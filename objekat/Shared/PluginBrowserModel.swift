@@ -96,6 +96,14 @@ enum PluginCategoryPalette {
         return ordered(used: Array(named.keys), order: order)
     }
 
+    /// The words a colour category goes by on a label (a tab, a "+" zone, the drag's ghost): the NAME the hand
+    /// gave it, or `generic` — the wording of "a colour category" — when it has none (nil, or blank). The store
+    /// already cuts a name down to `PluginCategoryStore.maxNameLength`; it is passed on as it is.
+    static func label(name: String?, generic: @autoclosure () -> String) -> String {
+        guard let name, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return generic() }
+        return name
+    }
+
     /// `tabs` with the tab at `from` taken out and put back at `to` (an index in the row WITHOUT it,
     /// @see TabReorder.targetIndex).
     static func moved(_ tabs: [Int], from: Int, to: Int) -> [Int] {
