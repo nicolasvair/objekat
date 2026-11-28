@@ -194,6 +194,25 @@ struct Main {
         check(PluginCategoryPalette.moved([9, 1, 4], from: 2, to: 0) == [4, 9, 1], "last tab dropped first")
         check(PluginCategoryPalette.moved([9, 1, 4], from: 1, to: 1) == [9, 1, 4], "dropped where it was")
 
+        // A category's label: the NAME the hand gave it, the generic wording when it has none.
+        check(PluginCategoryPalette.label(name: "Dynamics", generic: "Colour category") == "Dynamics", "a named colour goes by its name")
+        check(PluginCategoryPalette.label(name: nil, generic: "Colour category") == "Colour category", "a nameless colour: the generic wording")
+        check(PluginCategoryPalette.label(name: "  \n ", generic: "Colour category") == "Colour category", "a blank name counts for nothing")
+        let longest = String(repeating: "m", count: PluginCategoryStore.maxNameLength)
+        check(PluginCategoryPalette.label(name: longest, generic: "x") == longest && longest.count == 40,
+              "a 40-character name is kept whole, not cut")
+        let suite = "pbm.label.\(UUID().uuidString)"
+        let store = PluginCategoryStore(defaults: UserDefaults(suiteName: suite)!)
+        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        store.setCategoryName(String(repeating: "é", count: 90), for: 4)
+        check(PluginCategoryPalette.label(name: store.categoryName(4), generic: "x").count == 40,
+              "the store cuts a longer name to 40 before it reaches a label")
+        check(PluginCategoryPalette.label(name: store.categoryName(5), generic: "generic") == "generic",
+              "a colour the store has no name for: the generic wording")
+        var genericAsked = false
+        _ = PluginCategoryPalette.label(name: "Named", generic: { genericAsked = true; return "g" }())
+        check(!genericAsked, "the generic wording is not even built for a named colour")
+
         // The search field's small language.
         let uad = P(name: "UAD Pultec EQP-1A", identifier: "u1")
         let uadx = P(name: "UADx Neve 1073", identifier: "u2")

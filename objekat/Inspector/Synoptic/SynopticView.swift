@@ -1207,7 +1207,10 @@ private struct SynopticPlusGhostView: View {
 
     private static let labelH: CGFloat = SynopticLayout.cardH - 6
 
-    var body: some View {
+    // The category's NAME is read from the store inside the body: tracked, so a rename shows on the ghost.
+    var body: some View { WithPerceptionTracking { perceivedBody } }
+
+    @ViewBuilder private var perceivedBody: some View {
         let to = CGPoint(x: from.x + translation.width, y: from.y + translation.height)
         let valid = isValid
         let tint = valid ? Color.accentColor : Color.secondary
@@ -1276,7 +1279,8 @@ private struct SynopticPlusGhostView: View {
         case .branch:                  return L("synoptic.plus.ghost.branch")
         case .send:                    return L("synoptic.plus.ghost.send")
         case .plugin(let name):        return name
-        case .category:                return L("plusAction.category")
+        // A colour category goes by the NAME the hand gave it ("● Name", the dot in the category's colour).
+        case .category(let i):         return PlusShortcutText.categoryLabel(PluginCategoryStore.shared.categoryName(i))
         case .pluginMissing(let name): return L("synoptic.plus.ghost.pluginMissing", name)
         case .notHere:                 return L("synoptic.plus.ghost.notHere")
         }

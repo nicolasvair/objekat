@@ -15067,6 +15067,29 @@
         }
       }
     },
+    "plusAction.help.categoryNamed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "open the browser on “%@”, the plugin chosen inserted here"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "abrir el navegador en «%@», el plugin elegido se inserta aquí"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ouvrir le navigateur sur « %@ », le plugin choisi inséré ici"
+          }
+        }
+      }
+    },
     "plusAction.help.gain": {
       "extractionState": "manual",
       "localizations": {
