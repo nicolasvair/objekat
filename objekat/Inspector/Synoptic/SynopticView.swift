@@ -18,6 +18,10 @@ struct SynopticView: View {
     /// cannot touch, and ⌫ would then eat the key to do nothing.
     @Binding var selectedInstrumentID: UUID?
     var scrolls = true              // false = embedded (the parent handles the scrolling)
+    /// Embedded only (`scrolls == false`): the VISIBLE size of the scroll view the parent has put this
+    /// view in. The marquee's surface is stretched to it, so that a drag may begin in the empty room round
+    /// the chain too. nil = unknown: the surface is then the padded canvas and no more.
+    var embeddedViewport: CGSize? = nil
     /// The colour of the object's FRAME (§B.5, D7: `customColor ?? stemColor`). The frame is laid for an
     /// OBJECT host only — one that has a mixer (`mix != nil`): a clip, a MIDI clip, a group, an aux; never
     /// for a stem or the Main (their popover). nil = a neutral grey until the caller passes the colour.
@@ -113,13 +117,47 @@ struct SynopticView: View {
         let d = currentDiagram
         Group {
             if scrolls {
-                ScrollView([.horizontal, .vertical]) { canvas(d).padding(20) }
+                // The visible size is read from OUTSIDE the scroll view: inside it, the content is only
+                // ever proposed its own size. `GeometryReader`'s closure is evaluated outside the tracked
+                // body, hence its own `WithPerceptionTracking`.
+                GeometryReader { geo in WithPerceptionTracking {
+                    ScrollView([.horizontal, .vertical]) {
+                        surface(d, viewport: geo.size, pad: Self.scrollPad)
+                    }
+                } }
             } else {
-                canvas(d).padding(8)
+                surface(d, viewport: embeddedViewport ?? .zero, pad: Self.embeddedPad)
             }
         }
         .contentShape(Rectangle())
         .onTapGesture { selection = []; selectedInstrumentID = nil }   // a click in empty space → deselect
+    }
+
+    /// The room round the canvas: horizontal, vertical. In a scroll view of its own (the popovers, the
+    /// window) it is 20 pt all round; embedded in the object inspector it is 8 pt on the sides and 16 above
+    /// and below (the 8 of this view + the 8 the inspector's column used to add on its own, now taken in
+    /// here so that the whole of it belongs to the marquee's surface).
+    private static let scrollPad = CGSize(width: 20, height: 20)
+    private static let embeddedPad = CGSize(width: 8, height: 16)
+
+    /// What the marquee is drawn on: the canvas, its padding, and at LEAST the visible area. A scroll
+    /// view lays content smaller than itself in the MIDDLE of its area, on both axes (measured on
+    /// macOS 15: a content of 140 × 140 in 300 × 360 sits at x 80, y 110), so the stretched surface is
+    /// centred as well and the canvas stays exactly where it was. The gesture lives on this surface and
+    /// not on the canvas: the canvas stops 16 pt above Source and below Out, and everything beyond used to
+    /// be a place a rectangle could not begin. Its points are brought back into the canvas's own
+    /// coordinates (@see SynopticMarquee.canvasPoint); the canvas keeps its own hit shape and context menu.
+    @ViewBuilder
+    private func surface(_ d: SynopticLayout.Diagram, viewport: CGSize, pad: CGSize) -> some View {
+        let toCanvas: (CGPoint) -> CGPoint = { p in
+            SynopticMarquee.canvasPoint(p, surface: viewport, canvas: d.canvasSize, pad: pad,
+                                        centredX: true, centredY: true)
+        }
+        canvas(d)
+            .padding(EdgeInsets(top: pad.height, leading: pad.width, bottom: pad.height, trailing: pad.width))
+            .frame(minWidth: viewport.width, minHeight: viewport.height, alignment: .center)
+            .contentShape(Rectangle())
+            .gesture(marqueeGesture(cards: d.placement.cards, blockers: marqueeBlockers(d), toCanvas: toCanvas))
     }
 
     @ViewBuilder
@@ -398,7 +436,6 @@ struct SynopticView: View {
             if hoveredWire != w { hoveredWire = w }
         })
         .contentShape(Rectangle())
-        .gesture(marqueeGesture(cards: d.placement.cards, blockers: marqueeBlockers(d)))
         .contextMenu {
             // On a STEREO wire, and only there: which channels the cable carries on (Stereo / Left / Right / Sum),
             // or, on the wire from the audio file, which channels of the file the chain gets.
@@ -705,19 +742,24 @@ struct SynopticView: View {
     ///    finger, not changing its mind;
     ///  • what was already selected (`marqueeBase`), so that widening AND narrowing the rectangle
     ///    both recompute from the same ground instead of piling up.
-    private func marqueeGesture(cards: [SynopticLayout.CardPlacement], blockers: [CGRect]) -> some Gesture {
+    ///
+    /// The gesture's own points are those of the SURFACE it is laid on (the canvas AND the room round it);
+    /// `toCanvas` brings them into the canvas's, where the cards, the blockers and the rectangle drawn
+    /// all live. A point in the margin comes out negative, and that is a perfectly good place to begin.
+    private func marqueeGesture(cards: [SynopticLayout.CardPlacement], blockers: [CGRect],
+                                toCanvas: @escaping (CGPoint) -> CGPoint) -> some Gesture {
         DragGesture(minimumDistance: 4)
             .onChanged { g in
                 if marqueeOrigin == nil {
-                    guard SynopticMarquee.startsMarquee(at: g.startLocation, cards: marqueeCards(cards),
+                    guard SynopticMarquee.startsMarquee(at: toCanvas(g.startLocation), cards: marqueeCards(cards),
                                                         blockers: blockers) else { return }
                     let flags = NSEvent.modifierFlags
                     marqueeAdds = flags.contains(.shift)
                     marqueeFlips = flags.contains(.command)
                     marqueeBase = (marqueeAdds || marqueeFlips) ? selection : []
-                    marqueeOrigin = g.startLocation
+                    marqueeOrigin = toCanvas(g.startLocation)
                 }
-                marqueeCurrent = g.location
+                marqueeCurrent = toCanvas(g.location)
                 applyMarquee(cards: cards)
             }
             .onEnded { _ in

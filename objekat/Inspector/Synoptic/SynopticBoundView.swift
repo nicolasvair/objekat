@@ -40,6 +40,9 @@ struct SynopticBoundView: View {
     var viewModel: EditViewModel
     let objectID: UUID
     var scrolls: Bool = true
+    /// Embedded (`scrolls == false`) only: the visible size of the parent's scroll view, so that the marquee's
+    /// surface can cover the empty room round the chain (@see SynopticView.embeddedViewport).
+    var embeddedViewport: CGSize? = nil
 
     /// The instrument card's highlight only — the FX selection lives in the view-model, since
     /// every gesture that acts on several cards needs the chain (@see pluginSelection).
@@ -265,6 +268,7 @@ struct SynopticBoundView: View {
 
         return SynopticView(root: root, selection: pluginSelection,
                             selectedInstrumentID: $selectedInstrumentID, scrolls: scrolls,
+                            embeddedViewport: embeddedViewport,
                             // The object's frame takes the block's own colour (§B.5, D7); a bus has none.
                             frameColor: obj.map { $0.customColor ?? viewModel.stemColor(for: $0.id) },
                             isMIDI: showsInstrumentSlot, midiInstrument: instLeaf,
