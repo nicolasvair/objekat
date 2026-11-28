@@ -238,8 +238,9 @@ final class EditViewModel {
     /// Kept on the view-model, like the other clipboards, so that it survives a change of tab.
     var sendClipboard: SendClipboard? = nil
     /// True while the SENDS are the last thing copied (every other copy puts it back to false): what lets a
-    /// ⌘V in the timeline, over several selected objects, land the sends on all of them
-    /// (@see performPasteShortcut).
+    /// ⌘V in the timeline, over several selected objects, land the sends on all of them — and, while the
+    /// signal view holds the keyboard for an inspected object's chain, win over a plugin card chosen there
+    /// ("the last copy wins", @see performPasteShortcut).
     var sendClipboardIsLive = false
     /// The objects whose BAKE (a background render) is UNDER WAY: a soft lock. The sub-tree
     /// stays live and playable, but creating/opening/detaching/dissolving is blocked while
