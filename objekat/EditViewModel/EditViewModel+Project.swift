@@ -270,7 +270,8 @@ extension EditViewModel {
                         canvasSettings: canvasSettings.isEmpty ? nil : canvasSettings,
                         recordInputs: recordInputs.isEmpty ? nil : recordInputs,
                         inputChains: inputChainsForDocument(),
-                        midiSequences: midiSequencesForDocument(items: items))
+                        midiSequences: midiSequencesForDocument(items: items),
+                        controlMappings: controlMappings.isEmpty ? nil : controlMappings)
     }
 
     /// The sequences a document keeps: the ones a clip of `items` still names (a take that was edited, or a
@@ -412,6 +413,7 @@ extension EditViewModel {
         canvasSettings = [:]        // another project starts the editors at their defaults
         setRecordInputs(RecordInputsConfig())   // ... and the card's inputs unpaired, unnamed
         setInputChains(InputChains())           // ... and their FX and instruments forgotten
+        setControlMappings([])                  // ... and no controller drives anything (format 40)
         consolidateEditStack.removeAll()
         resetTransientSessionState()
         timeSelection = nil

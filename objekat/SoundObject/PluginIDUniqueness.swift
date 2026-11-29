@@ -207,10 +207,16 @@ enum PluginIDUniqueness {
     ///
     /// `linkGroupID`, `detachedLinkGroupID`, `stateXML`, `isEnabled`, `colorIndex` and the block's
     /// `linkID` are untouched: a block's instance stays the mirror of its definition.
+    ///
+    /// `hostRemaps` is the table the host-scoped references above were rewritten with, handed back so
+    /// that the OTHER things aimed at a plugin by (host, id) can follow — the control mappings
+    /// (`remapped(_:hostRemaps:)`): host id → old plugin id → new plugin id. Same partial, per-host
+    /// semantics as the automation's: an id the host kept is absent.
     static func deduplicated(items: [SoundObject], stems: [Stem])
-        -> (items: [SoundObject], stems: [Stem], repairs: [Repair]) {
+        -> (items: [SoundObject], stems: [Stem], repairs: [Repair], hostRemaps: [UUID: [UUID: UUID]]) {
         var seen = Set<UUID>()
         var repairs: [Repair] = []
+        var hostRemaps: [UUID: [UUID: UUID]] = [:]
 
         /// Per-host state: which ids this host kept, and the partial old → new table.
         struct HostScan {
@@ -254,6 +260,7 @@ enum PluginIDUniqueness {
                     o.sends[j].plugins = rekey(o.sends[j].plugins, host: o.id, scan: &scan)
                 }
                 if !scan.table.isEmpty {
+                    hostRemaps[o.id] = scan.table
                     for i in o.automation.indices { o.automation[i].param = remap(o.automation[i].param, scan.table) }
                     o.automationTouchOrder = o.automationTouchOrder.map { remap($0, scan.table) }
                 }
@@ -269,8 +276,33 @@ enum PluginIDUniqueness {
             var s = original
             var scan = HostScan()
             s.plugins = rekey(s.plugins, host: s.id, scan: &scan)
+            if !scan.table.isEmpty { hostRemaps[s.id] = scan.table }
             return s
         }
-        return (fixedItems, fixedStems, repairs)
+        return (fixedItems, fixedStems, repairs, hostRemaps)
+    }
+
+    /// The control mappings (format 40) aimed at a plugin by (host, id) — `.param(objectID, .plugin(key, …))` and
+    /// `.stemPlugin(stemID, key, …)` — follow a plugin whose id was re-keyed. A mapping whose host or plugin the
+    /// table does not name is returned as it was (the same partial semantics as the automation's remap: an id the host
+    /// KEPT never moves, and a reference to a plugin that is not there stays as dangling as it was).
+    static func remapped(_ mappings: [ControlMapping], hostRemaps: [UUID: [UUID: UUID]]) -> [ControlMapping] {
+        guard !hostRemaps.isEmpty else { return mappings }
+        return mappings.map { original in
+            var m = original
+            switch m.target {
+            case .param(let objectID, .plugin(let key, let paramID)):
+                if let fresh = hostRemaps[objectID]?[key] {
+                    m.target = .param(objectID: objectID, ref: .plugin(pluginKey: fresh, paramID: paramID))
+                }
+            case .stemPlugin(let stemID, let key, let paramID):
+                if let fresh = hostRemaps[stemID]?[key] {
+                    m.target = .stemPlugin(stemID: stemID, pluginKey: fresh, paramID: paramID)
+                }
+            default:
+                break
+            }
+            return m
+        }
     }
 }

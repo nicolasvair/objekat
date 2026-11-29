@@ -58,6 +58,10 @@ struct ProjectDocument: Codable {
     /// The MIDI sequences the takes of a recording through a loop look through (format 37, @see `MidiSequenceWindow`):
     /// only the ones a `midiClip`'s `midiSequence` still names. nil/absent ⇒ none (every session written before).
     var midiSequences: [MidiSequence]?
+    /// The control mappings (format 40, docs/plan_midi_mapping.md): which controller (a MIDI CC or note, a key) drives which
+    /// parameter, switch or action — FIXED targets (UUIDs), outside the undo. nil/absent ⇒ none (every session written
+    /// before). See `ControlMapping`.
+    var controlMappings: [ControlMapping]?
     /// TRANSIENT, never encoded: what `LegacyGainMigration` did to this document when it was decoded
     /// (nil = not decoded from a file). Read by the load to report it (`project.load_status`).
     var legacyGainMigration: LegacyGainMigration.Report? = nil
@@ -65,7 +69,7 @@ struct ProjectDocument: Codable {
     enum CodingKeys: String, CodingKey {
         case schemaNote = "_readme"
         case version, items, stems, tempo, timeSigNumerator, timeSigDenominator
-        case gridMode, snapEnabled, viewport, leftPanel, markerLanes, comments, fxLinks, canvasSettings, recordInputs, inputChains, midiSequences
+        case gridMode, snapEnabled, viewport, leftPanel, markerLanes, comments, fxLinks, canvasSettings, recordInputs, inputChains, midiSequences, controlMappings
         // The Swift identifier is "consolidated" (@see plan_consolidate.md); the JSON key stays
         // "objectDefinitions" — every session on disk already carries the registry under that
         // key (cas E7: rename the code, never the key).
@@ -87,7 +91,8 @@ struct ProjectDocument: Codable {
          canvasSettings: [String: CanvasProjectSettings]? = nil,
          recordInputs: RecordInputsConfig? = nil,
          inputChains: InputChains? = nil,
-         midiSequences: [MidiSequence]? = nil) {
+         midiSequences: [MidiSequence]? = nil,
+         controlMappings: [ControlMapping]? = nil) {
         self.schemaNote = SessionSchema.note
         self.items = items
         self.stems = stems
@@ -106,6 +111,7 @@ struct ProjectDocument: Codable {
         self.recordInputs = recordInputs
         self.inputChains = inputChains
         self.midiSequences = midiSequences
+        self.controlMappings = controlMappings
     }
 }
 
