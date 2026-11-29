@@ -100,8 +100,18 @@ struct PluginBrowserView: View {
     /// monitor below: a monitor outlives the renders that made it and must not read the derived pages.
     @State private var shownCategoryTab: Int? = nil
     @State private var renameKeyMonitor: Any? = nil
-    /// The colour tab being dragged along the bar (its place in the row, the hand's travel).
-    @State private var colourDrag: (from: Int, dx: CGFloat)? = nil
+    /// The colour tab being dragged along the bar: its place in the row, the hand's travel, and the tabs' frames
+    /// FROZEN at the first move (@see TabReorder — the neighbours slide aside while it is judged).
+    @State private var colourDrag: ColourTabDrag? = nil
+    /// Every colour tab's frame in the bar's own coordinate space, MEASURED (a named tab is as wide as its name),
+    /// by palette index.
+    @State private var colourTabFrames: [Int: CGRect] = [:]
+
+    private struct ColourTabDrag {
+        let from: Int
+        let frames: [CGRect]
+        var dx: CGFloat = 0
+    }
 
     // MARK: Derived
 
@@ -274,18 +284,10 @@ struct PluginBrowserView: View {
                     tabCapsule(.all) { Text(L("pluginBrowser.tab.all")) }
                     let tabs = usedCategories
                     ForEach(Array(tabs.enumerated()), id: \.element) { position, index in WithPerceptionTracking {
-                        // The tooltip is the colour's NAME when the hand gave it one.
-                        tabCapsule(.plugins(.category(index)),
-                                   help: categories.categoryName(index) ?? L("pluginBrowser.tab.colour.help")) {
-                            Circle().fill(ObjekatPalette.pluginCategory(index)).frame(width: 9, height: 9)
-                        }
-                        .overlay(RightClickMenuOverlay(menu: { categoryTabMenu(index) }))
-                        .popover(isPresented: renamingBinding(index), arrowEdge: .bottom) { categoryRenamePopover(index) }
-                        .offset(x: colourTabOffset(position, count: tabs.count))
-                        .zIndex(colourDrag?.from == position ? 1 : 0)
-                        .gesture(colourTabDrag(position, tabs: tabs))
+                        colourTab(index, position: position, tabs: tabs)
                     } }
                 }
+                .coordinateSpace(name: Self.colourTabSpace)
             }
             if extraPages.fxLink || extraPages.send || hasPlusPage {
                 Divider().frame(height: 12)
@@ -323,35 +325,75 @@ struct PluginBrowserView: View {
             .helpIf(help)
     }
 
-    // MARK: Reordering the colour tabs (the project tabs' gesture, @see TabReorder)
-
-    /// Every colour tab has the same width — a 9 pt dot between two 10 pt paddings — so the frames the
-    /// reorder is judged against need no measuring.
-    private static let colourTabWidth: CGFloat = 29
-    private static let colourTabSpacing: CGFloat = 4
-
-    private func colourTabFrames(_ count: Int) -> [CGRect] {
-        (0..<count).map {
-            CGRect(x: CGFloat($0) * (Self.colourTabWidth + Self.colourTabSpacing), y: 0,
-                   width: Self.colourTabWidth, height: 20)
+    /// A colour tab. NAMED: a strip like a stem's (@see CategoryChip), open while its page is on screen; nameless:
+    /// the capsule with its dot, as ever. The tooltip is the colour's NAME when the hand gave it one.
+    @ViewBuilder
+    private func colourTab(_ index: Int, position: Int, tabs: [Int]) -> some View {
+        let target = PluginBrowserPage.plugins(.category(index))
+        let name = categories.categoryName(index)
+        let face = Group {
+            if let name {
+                tabChip(target, help: name) {
+                    CategoryChip(index: index, name: name, size: .tab, isOpen: currentPage == target)
+                }
+            } else {
+                tabCapsule(target, help: L("pluginBrowser.tab.colour.help")) {
+                    Circle().fill(ObjekatPalette.pluginCategory(index)).frame(width: 9, height: 9)
+                }
+            }
         }
+        face
+            .overlay(RightClickMenuOverlay(menu: { categoryTabMenu(index) }))
+            .popover(isPresented: renamingBinding(index), arrowEdge: .bottom) { categoryRenamePopover(index) }
+            .onGeometryChangeCompat(for: CGRect.self,
+                                    of: { $0.frame(in: .named(Self.colourTabSpace)) }) { frame in
+                colourTabFrames[index] = frame
+            }
+            .offset(x: colourTabOffset(position))
+            .zIndex(colourDrag?.from == position ? 1 : 0)
+            .gesture(colourTabDrag(position, tabs: tabs))
     }
 
+    /// A tab that wears its own chrome (a `CategoryChip`): no capsule, the same tap, trait and tooltip as
+    /// `tabCapsule`.
+    private func tabChip<Label: View>(_ target: PluginBrowserPage, help: String? = nil,
+                                      @ViewBuilder label: () -> Label) -> some View {
+        label()
+            .contentShape(RoundedRectangle(cornerRadius: StripStyle.cornerRadius))
+            .onTapGesture { select(target) }
+            .accessibilityAddTraits(.isButton)
+            .helpIf(help)
+    }
+
+    // MARK: Reordering the colour tabs (the project tabs' gesture, @see TabReorder)
+
+    private static let colourTabSpacing: CGFloat = 4
+    /// The bar's coordinate space, laid on the row INSIDE the scroll view: the tabs' frames and the drag's travel
+    /// are both read in content coordinates, which the dragged tab's own offset does not move.
+    /// `nonisolated`: read inside `onGeometryChange`'s `@Sendable` closure.
+    private nonisolated static let colourTabSpace = "pluginColourTabs"
+
     /// The dragged tab follows the hand; its neighbours slide aside to show where it would land.
-    private func colourTabOffset(_ position: Int, count: Int) -> CGFloat {
+    private func colourTabOffset(_ position: Int) -> CGFloat {
         guard let drag = colourDrag else { return 0 }
         if drag.from == position { return drag.dx }
-        let frames = colourTabFrames(count)
-        let target = TabReorder.targetIndex(frames: frames, dragged: drag.from, dx: drag.dx)
+        let target = TabReorder.targetIndex(frames: drag.frames, dragged: drag.from, dx: drag.dx)
         return TabReorder.shift(of: position, dragged: drag.from, target: target,
-                                frames: frames, spacing: Self.colourTabSpacing)
+                                frames: drag.frames, spacing: Self.colourTabSpacing)
     }
 
     private func colourTabDrag(_ position: Int, tabs: [Int]) -> some Gesture {
-        DragGesture(minimumDistance: 4)
-            .onChanged { colourDrag = (position, $0.translation.width) }
+        DragGesture(minimumDistance: 4, coordinateSpace: .named(Self.colourTabSpace))
+            .onChanged {
+                if colourDrag?.from != position {
+                    colourDrag = ColourTabDrag(from: position,
+                                               frames: tabs.map { colourTabFrames[$0] ?? .zero })
+                }
+                colourDrag?.dx = $0.translation.width
+            }
             .onEnded { value in
-                let target = TabReorder.targetIndex(frames: colourTabFrames(tabs.count), dragged: position,
+                guard let drag = colourDrag, drag.from == position else { colourDrag = nil; return }
+                let target = TabReorder.targetIndex(frames: drag.frames, dragged: position,
                                                     dx: value.translation.width)
                 colourDrag = nil
                 categories.setCategoryOrder(PluginCategoryPalette.moved(tabs, from: position, to: target))

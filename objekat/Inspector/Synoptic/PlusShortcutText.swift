@@ -38,7 +38,9 @@ enum PlusShortcutText {
 
     /// The action's short name, as a menu lists it.
     /// - Parameter missing: the action is a plugin that is not installed.
-    static func actionName(_ a: PlusAction, missing: Bool = false) -> String {
+    /// - Parameter categoryName: the NAME the hand gave the colour category (@see PluginCategoryStore.categoryName);
+    ///   it stands for "Colour category" in a `.category` action. Ignored by every other action.
+    static func actionName(_ a: PlusAction, missing: Bool = false, categoryName: String? = nil) -> String {
         switch a {
         case .none:           return L("plusAction.none")
         case .gain:           return L("synoptic.plus.ghost.gain")
@@ -46,12 +48,18 @@ enum PlusShortcutText {
         case .branch:         return L("synoptic.plus.ghost.branch")
         case .send:           return L("plusAction.send")
         case .plugin(let r):  return missing ? L("synoptic.plus.ghost.pluginMissing", r.name) : r.name
-        case .category:       return L("plusAction.category")
+        case .category:       return categoryLabel(categoryName)
         }
     }
 
+    /// A colour category's words on a label: its name, or the generic "Colour category" when it has none.
+    static func categoryLabel(_ name: String?) -> String {
+        PluginCategoryPalette.label(name: name, generic: L("plusAction.category"))
+    }
+
     /// What the action does, as a phrase that follows "Drag right: …" in a tooltip.
-    static func helpDescription(_ a: PlusAction, missing: Bool = false) -> String {
+    /// - Parameter categoryName: as in `actionName`; a NAMED category says which colour the browser opens on.
+    static func helpDescription(_ a: PlusAction, missing: Bool = false, categoryName: String? = nil) -> String {
         switch a {
         case .none:           return L("plusAction.none")
         case .gain:           return L("plusAction.help.gain")
@@ -60,7 +68,9 @@ enum PlusShortcutText {
         case .send:           return L("plusAction.help.send")
         case .plugin(let r):  return missing ? L("plusAction.help.pluginMissing", r.name)
                                              : L("plusAction.help.plugin", r.name)
-        case .category:       return L("plusAction.help.category")
+        case .category:
+            let name = PluginCategoryPalette.label(name: categoryName, generic: "")
+            return name.isEmpty ? L("plusAction.help.category") : L("plusAction.help.categoryNamed", name)
         }
     }
 }

@@ -157,7 +157,8 @@ struct PluginBrowserPlusPage<SearchRow: View>: View {
                 }
                 .gesture(carryGesture(action, from: slot, scale: scale))
                 .help(PlusShortcutText.directionLabel(slot.direction) + " · " + PlusShortcutText.levelName(slot.level)
-                      + " — " + PlusShortcutText.helpDescription(action, missing: missing))
+                      + " — " + PlusShortcutText.helpDescription(action, missing: missing,
+                                                                  categoryName: categoryName(of: action)))
                 .position(at)
         } else if slot.level == .far, store.map.action(slot.direction, .near) != .none {
             itemFace(store.map.action(slot.direction, .near), missing: false, width: width, stacked: true)
@@ -187,9 +188,27 @@ struct PluginBrowserPlusPage<SearchRow: View>: View {
         action.categoryIndex.map { ObjekatPalette.pluginCategory($0) }
     }
 
-    /// An action's face: its icon and its name — side by side in the palette, stacked in a zone. A colour
-    /// category shows its coloured icon alone: it has no name, its tab is a colour.
+    /// The name the hand gave the colour category an action stands for (nil for any other action, and for a
+    /// colour that has none).
+    private func categoryName(of action: PlusAction) -> String? {
+        action.categoryIndex.flatMap { categoryNames[$0] }
+    }
+
+    /// An action's face: its icon and its name — side by side in the palette, stacked in a zone. A NAMED colour
+    /// category is a strip like a stem's (@see CategoryChip: its dot and its name, cut at one line — the tooltip
+    /// says it whole); a colour with no name shows its coloured icon alone: its tab is only a colour.
+    @ViewBuilder
     private func itemFace(_ action: PlusAction, missing: Bool, width: CGFloat? = nil, stacked: Bool) -> some View {
+        if let i = action.categoryIndex, let name = categoryName(of: action) {
+            CategoryChip(index: i, name: name, size: stacked ? .zone : .palette,
+                         nameWidth: stacked ? width.map { max(20, $0 - 8) } : nil)
+        } else {
+            plainItemFace(action, missing: missing, width: width, stacked: stacked)
+        }
+    }
+
+    /// An action's face with its own chrome: the icon and the name of everything but a named colour category.
+    private func plainItemFace(_ action: PlusAction, missing: Bool, width: CGFloat? = nil, stacked: Bool) -> some View {
         let name = PlusShortcutText.actionName(action, missing: missing)
         let iconOnly = action.categoryIndex != nil
         let icon = Image(systemName: symbol(action, missing: missing))
@@ -299,8 +318,8 @@ struct PluginBrowserPlusPage<SearchRow: View>: View {
             .frame(maxWidth: action.pluginRef == nil ? nil : .infinity, alignment: .leading)
             .contentShape(Rectangle())
             .gesture(carryGesture(action, from: nil, scale: currentScale))
-            .help(help.map { PlusShortcutText.actionName(action) + " — " + $0 }
-                  ?? PlusShortcutText.helpDescription(action))
+            .help(help.map { PlusShortcutText.actionName(action, categoryName: categoryName(of: action)) + " — " + $0 }
+                  ?? PlusShortcutText.helpDescription(action, categoryName: categoryName(of: action)))
     }
 
     /// A plugin of the palette, drawn as the colour tabs draw it (@see PluginBrowserRowLabel), carried by drag.
@@ -314,30 +333,13 @@ struct PluginBrowserPlusPage<SearchRow: View>: View {
             .help(PlusShortcutText.helpDescription(.plugin(PlusPluginRef(p))))
     }
 
-    /// A colour category: its dot and its name, dressed like the other chips of the palette. Only a NAMED
-    /// category gets here (@see `categories`), but a name taken off since the page was drawn leaves the dot.
+    /// A colour category: its dot and its name, a strip like the tabs' and the stems'. Only a NAMED category gets
+    /// here (@see `categories`), but a name taken off since the page was drawn leaves the dot.
     private func categoryItem(_ i: Int) -> some View {
-        HStack(spacing: 5) {
-            Circle()
-                .fill(ObjekatPalette.pluginCategory(i))
-                .frame(width: 10, height: 10)
-            if let name = categoryNames[i] {
-                Text(verbatim: name)
-                    .font(.system(size: 10))
-                    .foregroundStyle(Color.primary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
-        }
-        .padding(.horizontal, 7)
-        .frame(height: 22)
-        .background(RoundedRectangle(cornerRadius: 5)
-            .fill(Color(nsColor: .controlBackgroundColor)))
-        .overlay(RoundedRectangle(cornerRadius: 5)
-            .strokeBorder(Color.secondary.opacity(0.35)))
-        .contentShape(Rectangle())
-        .gesture(carryGesture(.category(i), from: nil, scale: currentScale))
-        .help(PlusShortcutText.helpDescription(.category(i)))
+        CategoryChip(index: i, name: categoryNames[i], size: .palette)
+            .contentShape(Rectangle())
+            .gesture(carryGesture(.category(i), from: nil, scale: currentScale))
+            .help(PlusShortcutText.helpDescription(.category(i), categoryName: categoryNames[i]))
     }
 
     /// The circle's scale as drawn (read back from its frame: the palette has no GeometryReader of its own).

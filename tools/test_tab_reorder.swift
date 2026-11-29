@@ -114,6 +114,60 @@ enum TabReorderTest {
         }
     }
 
+    // MARK: - The plugin browser's colour tabs: a dot tab is narrow, a NAMED one is as wide as its name
+
+    // Four tabs: a dot (29), a named chip (96), a dot (29), a named chip (150). Measured, not assumed equal.
+    let colourSpacing: CGFloat = 4
+    let widths: [CGFloat] = [29, 96, 29, 150]
+    var colourFrames: [CGRect] = []
+    var cx: CGFloat = 0
+    for w in widths { colourFrames.append(CGRect(x: cx, y: 0, width: w, height: 22)); cx += w + colourSpacing }
+    // Midpoints: 14.5, 33+48 = 81, 133+14.5 = 147.5, 166+75 = 241.
+
+    // Forward: the first dot passes the 96-wide chip's midpoint (81) once its centre (14.5 + dx) does: dx > 66.5.
+    check("colour: dot short of the wide chip's midpoint stays",
+          TabReorder.targetIndex(frames: colourFrames, dragged: 0, dx: 66) == 0)
+    check("colour: dot past the wide chip's midpoint goes second",
+          TabReorder.targetIndex(frames: colourFrames, dragged: 0, dx: 67) == 1)
+    check("colour: dot past the second dot's midpoint (147.5) goes third",
+          TabReorder.targetIndex(frames: colourFrames, dragged: 0, dx: 134) == 2)
+    check("colour: dot past the last wide chip's midpoint (241) goes last",
+          TabReorder.targetIndex(frames: colourFrames, dragged: 0, dx: 227) == 3)
+    // Backward: the last, wide chip (centre 241) passes 147.5 below dx = -93.5, 81 below -160, 14.5 below -226.5.
+    check("colour: wide chip short of the dot's midpoint stays",
+          TabReorder.targetIndex(frames: colourFrames, dragged: 3, dx: -93) == 3)
+    check("colour: wide chip past the dot's midpoint goes third",
+          TabReorder.targetIndex(frames: colourFrames, dragged: 3, dx: -94) == 2)
+    check("colour: wide chip past the other chip's midpoint goes second",
+          TabReorder.targetIndex(frames: colourFrames, dragged: 3, dx: -161) == 1)
+    check("colour: wide chip past the first dot's midpoint goes first",
+          TabReorder.targetIndex(frames: colourFrames, dragged: 3, dx: -227) == 0)
+    // The room a neighbour gives is the DRAGGED tab's own width: 150 + 4 for the wide chip, 29 + 4 for a dot.
+    check("colour: a dot moved ahead of the wide chip slides it by the DOT's width",
+          TabReorder.shift(of: 1, dragged: 0, target: 1, frames: colourFrames, spacing: colourSpacing) == -33)
+    check("colour: the wide chip moved to the front slides every other by ITS width",
+          (0..<3).allSatisfy {
+              TabReorder.shift(of: $0, dragged: 3, target: 0, frames: colourFrames, spacing: colourSpacing) == 154
+          })
+    // The preview lands every tab where the reordered row lays it out, whatever the widths.
+    for dragged in 0..<4 {
+        for target in 0..<4 {
+            var order = Array(0..<4)
+            let moved = order.remove(at: dragged)
+            order.insert(moved, at: target)
+            var x: CGFloat = 0
+            var laidOut: [Int: CGFloat] = [:]
+            for i in order { laidOut[i] = x; x += colourFrames[i].width + colourSpacing }
+            for i in 0..<4 where i != dragged {
+                let preview = colourFrames[i].minX
+                    + TabReorder.shift(of: i, dragged: dragged, target: target,
+                                       frames: colourFrames, spacing: colourSpacing)
+                check("colour: drag \(dragged) → \(target): tab \(i) previewed where it lands",
+                      abs(preview - laidOut[i]!) < 1e-9, "\(preview) vs \(laidOut[i]!)")
+            }
+        }
+    }
+
     print("\n\(total) assertion(s), " + (fails.isEmpty ? "ALL PASS" : "\(fails.count) FAILED: \(fails)"))
     exit(fails.isEmpty ? 0 : 1)
   }
