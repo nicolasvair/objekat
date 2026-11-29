@@ -15,6 +15,9 @@
 //
 //     swiftc -parse-as-library \
 //         ../objekat/App/LaunchArguments.swift \
+//         ../objekat/ControlMapping/ControlMapping.swift \
+//         ../objekat/ControlMapping/MappableAction.swift \
+//         ../objekat/ControlMapping/ControlTargetLaw.swift \
 //         ../objekat/EditViewModel/EditViewModel+Types.swift \
 //         ../objekat/EditViewModel/SessionSchema.swift \
 //         ../objekat/Inspector/Synoptic/SynopticGraph.swift \

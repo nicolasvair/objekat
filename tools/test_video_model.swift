@@ -29,6 +29,9 @@
 //         ../objekat/Shared/Localization.swift \
 //         ../objekat/SoundObject/GainStage.swift \
 //         ../objekat/SoundObject/LegacyGainMigration.swift \
+//         ../objekat/ControlMapping/ControlMapping.swift \
+//         ../objekat/ControlMapping/MappableAction.swift \
+//         ../objekat/ControlMapping/ControlTargetLaw.swift \
 //         ../objekat/EditViewModel/EditViewModel+Types.swift \
 //         ../objekat/EditViewModel/SessionSchema.swift \
 //         ../objekat/App/LaunchArguments.swift \
@@ -296,7 +299,7 @@ enum VideoModelTest {
         check("the notice documents the `video` key",
               SessionSchema.note.contains { $0.hasPrefix("video (format 39)") }
               && SessionSchema.note.joined().contains("samples/video/"))
-        check("the notice names the current format", SessionSchema.note[0].contains("format 39"))
+        check("the notice names the current format", SessionSchema.note[0].contains("format 40"))
 
         // Folders
         check("samples/video is a project audio sub-folder", ConsolidateFolders.audioSubfolders.contains("samples/video"))
