@@ -14,16 +14,15 @@ import Foundation
 // in the target's units) or, when it carries none, the target's DEFAULT range below:
 //
 //   volume   −96 … 0 dB            (the user's call: a fader that starts silent and ends at unity)
-//   send     −96 … 0 dB            (N1: the same as the volume)
+//   send     −60 … 0 dB            (N1, revised 2026-11-29: from the send's own floor `sendMinDb` to unity)
 //   pan      −1 … 1
 //   plugin   0 … 1                 (the normalisation `ParamRef.plugin` already has — an object's
 //                                   plugin, a bus's plugin, a gain stage included)
 //   switch / action                no law: always a button
 //
 // What the TARGET can physically take is wider than the default and is the `limits`: an explicit
-// min or max outside them is refused by the API. (The send's own setter clamps at `sendMinDb`, so the
-// first part of a send travel from −96 sits below the floor and reads as silence — a consequence of
-// N1 as written, not a bug of this file.)
+// min or max outside them is refused by the API. (A send cannot go below its setter's floor `sendMinDb`,
+// so neither its default nor its limits do.)
 
 enum ControlTargetLaw {
 
@@ -34,7 +33,7 @@ enum ControlTargetLaw {
         case .param(_, let ref):
             switch ref {
             case .volume:                     return (-96, 0)
-            case .send:                       return (-96, 0)
+            case .send:                       return (sendMinDb, 0)
             case .pan:                        return (-1, 1)
             case .plugin:                     return (0, 1)
             case .chainInGain, .chainOutGain: return nil
@@ -50,7 +49,7 @@ enum ControlTargetLaw {
         case .param(_, let ref):
             switch ref {
             case .volume:                     return ref.valueRange                  // −96 … 40 dB
-            case .send:                       return -96...sendMaxDb                 // the default's floor included
+            case .send:                       return sendMinDb...sendMaxDb           // −60 … +6 dB, the setter's own range
             case .pan:                        return ref.valueRange                  // −1 … 1
             case .plugin:                     return ref.valueRange                  // 0 … 1
             case .chainInGain, .chainOutGain: return nil

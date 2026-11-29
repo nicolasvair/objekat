@@ -1,7 +1,7 @@
 // The control-mapping MODEL (docs/plan_midi_mapping.md, increment 1), asserted with no screen: the Codable round trip of
 // every source / target / option, the defaults the file leaves out, the closed unions failing on an unknown `type`,
 // the stable action ids (an unknown one kept verbatim), the law of a target's travel (linear, min > max inverted,
-// the volume's and the send's default -96…0 dB — N1), the part of the button rule the model owns, the document's
+// the volume's default -96…0 dB, the send's -60…0 dB — N1 revised), the part of the button rule the model owns, the document's
 // `controlMappings` key and format 40, and the remap a plugin-id repair applies to a mapping (`PluginIDUniqueness`).
 // Same model dependencies as `test_plugin_id_uniqueness.swift`, plus the two ControlMapping files; run from `tools/`:
 //
@@ -296,7 +296,7 @@ enum ControlMappingCodableTest {
                 ControlTargetLaw.defaultRange(for: t).map { "\($0.min)…\($0.max)" } ?? "none"
             }
             check("law: the volume's default course is -96 … 0 dB", range(vol) == "-96.0…0.0", range(vol))
-            check("law: the send's default course is -96 … 0 dB too (N1)", range(send) == "-96.0…0.0", range(send))
+            check("law: the send's default course is -60 … 0 dB (N1 revised)", range(send) == "-60.0…0.0", range(send))
             check("law: pan -1 … 1, plugin and bus plugin 0 … 1",
                   range(pan) == "-1.0…1.0" && range(plug) == "0.0…1.0" && range(stem) == "0.0…1.0")
             check("law: a switch, an action and the legacy trims have no travel",
@@ -312,7 +312,7 @@ enum ControlMappingCodableTest {
                   "\(ControlTargetLaw.units(forNormalized: 64 / 127, min: b.min, max: b.max))")
             check("law: volume by default, CC 127 → 0 dB", near(ControlTargetLaw.units(forNormalized: 127 / 127, min: b.min, max: b.max), 0))
             let sb = ControlTargetLaw.bounds(of: ControlMapping(source: cc, target: send))!
-            check("law: a send by default is the same course as the volume", sb.min == -96 && sb.max == 0)
+            check("law: a send by default runs from its floor -60 to 0 dB", sb.min == -60 && sb.max == 0)
 
             // A stated course, in the target's units.
             let ranged = ControlMapping(source: cc, target: vol, minValue: -24, maxValue: 0)
@@ -346,8 +346,8 @@ enum ControlMappingCodableTest {
             check("law: units → normalised → units is stable over a CC's 128 values", worst < 1e-5, "\(worst)")
 
             // What a mapping's ends may be set to.
-            check("limits: volume -96 … 40, send -96 … the send's ceiling, pan -1 … 1, plugin 0 … 1",
-                  ControlTargetLaw.limits(for: vol) == -96...40 && ControlTargetLaw.limits(for: send) == -96...sendMaxDb
+            check("limits: volume -96 … 40, send -60 … the send's ceiling, pan -1 … 1, plugin 0 … 1",
+                  ControlTargetLaw.limits(for: vol) == -96...40 && ControlTargetLaw.limits(for: send) == sendMinDb...sendMaxDb
                   && ControlTargetLaw.limits(for: pan) == -1...1 && ControlTargetLaw.limits(for: plug) == 0...1
                   && ControlTargetLaw.limits(for: stem) == 0...1)
             check("limits: the DEFAULT range is always inside the limits",

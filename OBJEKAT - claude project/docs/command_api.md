@@ -2192,9 +2192,9 @@ build loses nothing here.
 a CC on a parameter can be `continuous`, and it is the default mode there. A file that says `continuous` for a note is read as
 `toggle` (`effective_mode`), and stays as written.
 
-**The travel** is linear in the target's units. A volume and a send default to **−96…0 dB** (CC 0 → −96 dB, CC 64 → about −47.6 dB,
-CC 127 → 0 dB), a pan to −1…1, a plugin parameter to 0…1. `min` > `max` runs it backwards (the same as `invert`). The limits
-of the ends: volume −96…+40 dB, send −96 dB up to the send ceiling, pan −1…1, plugin 0…1.
+**The travel** is linear in the target's units. A volume defaults to **−96…0 dB** (CC 0 → −96 dB, CC 64 → about −47.6 dB,
+CC 127 → 0 dB), a send to **−60…0 dB** (its own floor to unity), a pan to −1…1, a plugin parameter to 0…1. `min` > `max` runs it backwards (the same as `invert`). The limits
+of the ends: volume −96…+40 dB, send −60 dB (its floor) up to the send ceiling (+6 dB), pan −1…1, plugin 0…1.
 
 **Not in this increment, and not checked yet**: that a key is free of an application shortcut, that a device is plugged in,
 a duplicate (source, target) pair (that is the learning's rule, not the file's). A repaired plugin id (`project.open` with

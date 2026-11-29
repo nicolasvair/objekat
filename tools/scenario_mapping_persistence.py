@@ -4,7 +4,7 @@
 the project file does with them. Nothing here listens to a device or drives a target — that is increment 2 and 3.
 
   C1  `mapping.add` of a CC on a volume, a note on a mute, a key on an action, a CC on a plugin parameter, a CC on a
-      send and a CC on a bus plugin; the defaults are the plan's (volume and send -96…0 dB, mode toggle for a button)
+      send and a CC on a bus plugin; the defaults are the plan's (volume -96…0 dB, send -60…0 dB, mode toggle for a button)
   C2  what `add` refuses: `continuous` for a note, an unknown action, an object that is not there, an end outside the
       target's limits, a switch with a travel
   C3  `update` (mode, ends, target moved) and `remove`; a CC moved onto a switch stops being continuous
@@ -119,8 +119,8 @@ def run(c):
 
     m_send = c.send("mapping.add", {"source": cc(21),
                                     "target": {"type": "param", "object_id": a, "param": "send:" + aux}})["mapping"]
-    check("C1 CC on a send: the send's default travel is -96…0 dB too (N1)",
-          near(m_send["range"]["min"], -96) and near(m_send["range"]["max"], 0), m_send)
+    check("C1 CC on a send: the send's default travel is -60…0 dB (N1 revised)",
+          near(m_send["range"]["min"], -60) and near(m_send["range"]["max"], 0), m_send)
 
     m_note = c.send("mapping.add", {"source": {"type": "midiNote", "device": DEVICE, "channel": 1, "note": 60},
                                     "target": {"type": "objectSwitch", "object_id": b, "kind": "mute"}})["mapping"]
