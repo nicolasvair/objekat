@@ -80,9 +80,16 @@ struct ObjectInspectorView: View {
     private func singleObjectColumns(id: UUID, obj: SoundObject) -> some View {
         // Scrolling on both axes: the vertical signal view can exceed the dock's height (with many
         // plugins) → one has to be able to get down to the 'clip' and 'stems' areas.
-        ScrollView([.horizontal, .vertical], showsIndicators: true) {
-            pluginsSynopticColumn(id: id, obj: obj)
-        }
+        //
+        // The visible size is read from OUTSIDE the scroll view and handed to the signal view: its
+        // marquee surface is stretched to it, so that a rectangle may begin anywhere in the room round the
+        // chain and not only on the chain's own pixels. (A `GeometryReader`'s closure is evaluated
+        // outside the tracked body, hence its own `WithPerceptionTracking`.)
+        GeometryReader { geo in WithPerceptionTracking {
+            ScrollView([.horizontal, .vertical], showsIndicators: true) {
+                pluginsSynopticColumn(id: id, obj: obj, viewport: geo.size)
+            }
+        } }
     }
 
     /// The dB label of a send level (-∞ at the floor).
@@ -92,11 +99,12 @@ struct ObjectInspectorView: View {
 
     // MARK: - Plugins column
 
-    private func pluginsSynopticColumn(id: UUID, obj: SoundObject) -> some View {
+    private func pluginsSynopticColumn(id: UUID, obj: SoundObject, viewport: CGSize) -> some View {
+        // No padding of its own: the 8 pt that used to be laid above and below here are the signal view's
+        // now (its `embeddedPad`), so they belong to the marquee's surface instead of being a dead strip.
         VStack(alignment: .leading, spacing: 6) {
-            SynopticBoundView(viewModel: viewModel, objectID: id, scrolls: false)
+            SynopticBoundView(viewModel: viewModel, objectID: id, scrolls: false, embeddedViewport: viewport)
         }
-        .padding(.vertical, 8)
     }
 
     // MARK: - Multiple selection

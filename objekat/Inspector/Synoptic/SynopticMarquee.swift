@@ -27,6 +27,32 @@ enum SynopticMarquee {
         !cards.contains { $0.frame.contains(point) } && !blockers.contains { $0.contains(point) }
     }
 
+    /// Brings a point of the gesture's SURFACE back into the CANVAS's own coordinates (the cards' frames
+    /// live there). The surface is the canvas, its padding, and — when the visible area is larger than
+    /// that — the empty space the scroll view lays round it, so that a drag may begin ANYWHERE in the
+    /// view, not only on the canvas itself (a rectangle that started a little above Source, in the
+    /// margin, used to be a drag of nothing).
+    ///
+    /// `surface` is the VISIBLE size (what the surface is at least as large as); the content, when it is
+    /// the larger of the two, simply fills it and there is nothing to shift by. When it is the smaller,
+    /// a surface laid with a centred alignment puts the padded canvas in the middle of the free room,
+    /// and `centredX` / `centredY` say on which axis that is the case (an axis not centred hugs the
+    /// leading / top edge). The result is NOT clamped: a point above or to the left of the canvas
+    /// comes out negative, which `startsMarquee` and `touching` read as the plain geometry it is.
+    static func canvasPoint(_ p: CGPoint, surface: CGSize, canvas: CGSize, pad: CGSize,
+                            centredX: Bool, centredY: Bool) -> CGPoint {
+        let freeX = centredX ? max(0, (surface.width - (canvas.width + 2 * pad.width)) / 2) : 0
+        let freeY = centredY ? max(0, (surface.height - (canvas.height + 2 * pad.height)) / 2) : 0
+        return CGPoint(x: p.x - pad.width - freeX, y: p.y - pad.height - freeY)
+    }
+
+    /// The same, with one padding on all four sides.
+    static func canvasPoint(_ p: CGPoint, surface: CGSize, canvas: CGSize, pad: CGFloat,
+                            centredX: Bool, centredY: Bool) -> CGPoint {
+        canvasPoint(p, surface: surface, canvas: canvas, pad: CGSize(width: pad, height: pad),
+                    centredX: centredX, centredY: centredY)
+    }
+
     /// A MARQUEE takes every card it TOUCHES — a card half caught is caught. Containment was the
     /// first rule here (the clips' rubber band applies it, and on a canvas where parallel branches
     /// sit side by side it was meant to keep a rectangle drawn down one branch from sweeping up its
