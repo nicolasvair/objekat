@@ -190,6 +190,16 @@ extension EditViewModel {
         pasteSends(onto: allObjectsFlat.map(\.id).filter { selectedIDs.contains($0) })
     }
 
+    /// The same paste, onto what the signal view / the inspector is about (@see inspectorTargetIDs): the
+    /// selection — several objects, each one pasted — or, with none, the object inspected on its own.
+    /// ⌘V's door when a surface of the inspector holds the keyboard; `pasteSendsOntoSelection` stays the
+    /// timeline's (and `send.paste`'s default), where an inspected object alone leaves ⌘V to the caret.
+    @discardableResult
+    func pasteSendsOntoInspectorTarget() -> Int {
+        let targets = inspectorTargetIDs
+        return pasteSends(onto: allObjectsFlat.map(\.id).filter { targets.contains($0) })
+    }
+
     /// The same paste, onto the objects named (the machine's door: `send.paste`).
     @discardableResult
     func pasteSends(onto targets: [UUID]) -> Int {

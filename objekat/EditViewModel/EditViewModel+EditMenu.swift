@@ -123,10 +123,22 @@ extension EditViewModel {
     /// ⌘V.
     @discardableResult
     func performPasteShortcut() -> EditShortcutBranch {
-        // The send cards hold the keyboard: the sends copied go onto the objects selected (the one the signal
-        // view shows, which is the whole selection while it shows anything).
+        // The send cards hold the keyboard: the sends copied go onto the objects the signal view is about —
+        // the selection, or, with none, the object the inspector shows on its own (a click on the time half
+        // of its block: @see inspectorTargetIDs).
         if sendSurfaceHasKeyboard, sendClipboard != nil {
-            pasteSendsOntoSelection()          // internal undo push
+            pasteSendsOntoInspectorTarget()    // internal undo push
+            return .sends
+        }
+        // THE LAST COPY WINS. The sends are the last thing copied (`sendClipboardIsLive`, put back to false by
+        // every other copy, plugins' included) and the signal view holds the keyboard for the chain of an object
+        // the inspector shows — a click in its empty space, on a plugin card or on a row of a send's mini-chain
+        // takes the keyboard for that chain, and the sends are still what the hand just copied: ⌘V lays them,
+        // plugin card chosen or not. Plugins copied AFTER the sends leave the flag down and fall through to
+        // `pastePlugins`, as before. A stem or the Main is no object of the inspector: its chain keeps ⌘V.
+        if sendClipboardIsLive, sendClipboard != nil, let host = selectedPluginHostID,
+           inspectorTargetIDs.contains(host) {
+            pasteSendsOntoInspectorTarget()    // internal undo push
             return .sends
         }
         // The sends are the LAST thing copied and objects are selected in the timeline (several, perhaps:

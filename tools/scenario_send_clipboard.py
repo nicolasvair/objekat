@@ -12,6 +12,10 @@ What it proves, with no screen:
     level's curve; ⌘V lays them on every object selected, OVERWRITES a send that already goes to that
     aux, ignores a target that is an aux and an aux the project does not hold, in ONE undo step;
   • ⌫ on the cards deletes them in one step, and gives the keyboard back;
+  • a click in the INSPECTOR (the signal view's empty space, a plugin card, an object inspected on its own)
+    does not take ⌘V away from the sends: the LAST COPY wins (sends copied after plugins → the sends,
+    plugins copied after the sends → the plugins), and the targets are the selection or, with none,
+    the inspected object; with no surface holding the keyboard, ⌘V stays at the caret;
   • the Send tool's double click (`send.reset_level`) and ⌫ (`send.reset_selected`) put sends at -inf,
     one undo step each, nothing for a send under a curve.
 
@@ -201,6 +205,131 @@ with ObjekatClient(SOCK) as c:
           and any(o["id"] == D for o in cmd("object.list")["objects"]), str(r))
     cmd("edit.undo"); idle()
     check("...in ONE undo step", abs(sends(D)[X1]["level_db"] + 6) < 1e-3 and abs(sends(E)[X2]["level_db"] + 12) < 1e-3)
+
+    # ── a click in the INSPECTOR: the last copy wins, an inspected object is a target ──────────────
+    # A fresh object T, so that every case starts from "no send" and ends with ONE ⌘Z putting it back.
+    T = cmd("object.add", path=BIP, lane=8, start=0)["id"]
+    cmd("plugin.add", host=T, identifier="reverb", format="TracktionInternal")
+    idle()
+    sa = sends(A)
+    crv_a = curve(A, X1)
+
+    def chain_t():
+        return [p["id"] for p in cmd("plugin.list", host=T)["plugins"]]
+
+    CARD = chain_t()[0]
+    check("(setup) T has one plugin card and no send", len(chain_t()) == 1 and sends(T) == {}, str(sends(T)))
+
+    def copy_sends(aux=X1):
+        """⌘C on A's card `aux`, then the keyboard goes back."""
+        cmd("selection.set", ids=[A])
+        cmd("send.select", id=A, auxes=[aux])
+        r = cmd("edit.copy")
+        cmd("send.deselect")
+        return r
+
+    def copy_plugin():
+        """⌘C on T's plugin card."""
+        cmd("selection.set", ids=[T])
+        cmd("plugin.select", host=T, plugins=[CARD])
+        r = cmd("edit.copy")
+        cmd("plugin.deselect")
+        return r
+
+    def rich_on(oid):
+        s = sends(oid).get(X1)
+        return (s is not None and abs(s["level_db"] + 6) < 1e-3 and s["enabled"]
+                and s["position"] == "pre_fader" and len(s["plugins"]) == 1
+                and curve(oid, X1) == crv_a)
+
+    def undone(label):
+        cmd("edit.undo"); idle()
+        check(label + ": ONE ⌘Z takes the paste back", X1 not in sends(T) and chain_t() == [CARD],
+              str((sends(T), chain_t())))
+
+    # a) the signal view's empty space holds the keyboard, the sends are the last copy
+    check("(a) sends copied", copy_sends()["branch"] == "sends")
+    cmd("selection.set", ids=[T])
+    cmd("plugin.select", host=T, plugins=[])
+    r = cmd("edit.paste"); idle()
+    check("(a) click in the signal view's empty space, then ⌘V: branch sends", r["branch"] == "sends", str(r))
+    check("(a) X1 laid on T whole: -6 dB, pre-fader, plugin, curve", rich_on(T), str((sends(T), curve(T, X1))))
+    check("(a) T's own chain is left alone", chain_t() == [CARD], str(chain_t()))
+    undone("(a)")
+
+    # b) plugins copied BEFORE the sends: the sends are the last copy
+    check("(b) a card copied", copy_plugin()["branch"] == "plugins")
+    check("(b) sends copied after it", copy_sends()["branch"] == "sends")
+    cmd("selection.set", ids=[T])
+    cmd("plugin.select", host=T, plugins=[])
+    r = cmd("edit.paste"); idle()
+    check("(b) ⌘V: branch sends", r["branch"] == "sends", str(r))
+    check("(b) X1 on T, the chain unchanged, the plugin clipboard still holds its card",
+          rich_on(T) and chain_t() == [CARD] and cmd("plugin.selection")["clipboard"] == 1,
+          str((sends(T), chain_t())))
+    undone("(b)")
+
+    # c) plugins copied AFTER the sends: the plugins
+    check("(c) sends copied", copy_sends()["branch"] == "sends")
+    check("(c) a card copied after them", copy_plugin()["branch"] == "plugins")
+    check("(c) the sends are no longer the last copy", cmd("send.selection")["clipboard_live"] is False)
+    cmd("selection.set", ids=[T])
+    cmd("plugin.select", host=T, plugins=[CARD])
+    r = cmd("edit.paste"); idle()
+    check("(c) ⌘V: branch plugins", r["branch"] == "plugins", str(r))
+    check("(c) the card is pasted, no send is laid", len(chain_t()) == 2 and sends(T) == {}, str((chain_t(), sends(T))))
+    cmd("edit.undo"); idle()
+    check("(c) ONE ⌘Z takes the plugin back", chain_t() == [CARD], str(chain_t()))
+
+    # d) a plugin card chosen, the sends copied last: the sends (the user's decision)
+    check("(d) a card copied", copy_plugin()["branch"] == "plugins")
+    check("(d) sends copied after it", copy_sends()["branch"] == "sends")
+    cmd("selection.set", ids=[T])
+    cmd("plugin.select", host=T, plugins=[CARD])
+    r = cmd("edit.paste"); idle()
+    check("(d) a plugin card chosen, ⌘V: branch sends", r["branch"] == "sends", str(r))
+    check("(d) X1 on T, the chain unchanged", rich_on(T) and chain_t() == [CARD], str((sends(T), chain_t())))
+    undone("(d)")
+
+    # e) an object INSPECTED on its own (time half of its block): a target
+    check("(e) sends copied", copy_sends()["branch"] == "sends")
+    cmd("selection.clear")
+    r = cmd("selection.click", id=T, zone="time")
+    check("(e) nothing selected, T inspected", r["count"] == 0 and r["inspected_id"] == T, str(r))
+    cmd("plugin.select", host=T, plugins=[])
+    r = cmd("edit.paste"); idle()
+    check("(e) inspected object + signal view clicked, ⌘V: branch sends", r["branch"] == "sends", str(r))
+    check("(e) X1 laid on the inspected object", rich_on(T), str(sends(T)))
+    undone("(e)")
+
+    # f) inspected + a send card of its own chosen
+    cmd("send.create", id=T, aux=X2)
+    cmd("send.set_level", id=T, aux=X2, db=-20)
+    idle()
+    check("(f) sends copied", copy_sends()["branch"] == "sends")
+    cmd("selection.clear")
+    r = cmd("selection.click", id=T, zone="time")
+    check("(f) T inspected again", r["count"] == 0 and r["inspected_id"] == T, str(r))
+    cmd("send.select", id=T, auxes=[X2])
+    check("(f) the cards hold the keyboard", cmd("send.selection")["has_keyboard"] is True)
+    r = cmd("edit.paste"); idle()
+    sT = sends(T)
+    check("(f) ⌘V: branch sends, laid on the inspected object (X1 added, X2 untouched)",
+          r["branch"] == "sends" and rich_on(T) and abs(sT[X2]["level_db"] + 20) < 1e-3, str((r, sT)))
+    cmd("edit.undo"); idle()
+    check("(f) ONE ⌘Z takes the paste back", X1 not in sends(T) and X2 in sends(T), str(sends(T)))
+
+    # g) non-regression: inspected, no surface holds the keyboard ⇒ ⌘V stays at the caret (the objects)
+    check("(g) sends copied", copy_sends()["branch"] == "sends")
+    cmd("selection.clear")
+    cmd("selection.click", id=T, zone="time")
+    cmd("plugin.deselect"); cmd("send.deselect")
+    check("(g) no surface holds the keyboard",
+          cmd("plugin.selection")["has_keyboard"] is False and cmd("send.selection")["has_keyboard"] is False)
+    before = sends(T)
+    r = cmd("edit.paste"); idle()
+    check("(g) ⌘V: branch objects, no send laid on the inspected object",
+          r["branch"] == "objects" and sends(T) == before, str((r, sends(T))))
 
 print("\n%d assertions, %d failed" % (total, len(fails)))
 sys.exit(1 if fails else 0)
