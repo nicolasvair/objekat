@@ -1527,6 +1527,11 @@ final class EditViewModel {
     /// Written through `setRecordInputs` / `editRecordInputs` (@see EditViewModel+Record), which also
     /// tell the engine which pairs to describe.
     var recordInputs = RecordInputsConfig()
+    /// The control mappings of THIS project (format 40, docs/plan_midi_mapping.md): which controller key, note or CC
+    /// drives which parameter, switch or action. Outside the undo — a mapping is a setting of the session, not an edit of
+    /// the matter — but a change marks the project modified. Replaced on every load, emptied by a new project. Read and
+    /// written through `EditViewModel+ControlMapping`.
+    var controlMappings: [ControlMapping] = []
     /// The FX on the card's inputs and the instruments on the MIDI inputs, kept IN THE PROJECT and in the undo
     /// (docs/plan_groupes_midi.md, E9). Read and written through `EditViewModel+InputChains`.
     var inputChains = InputChains()

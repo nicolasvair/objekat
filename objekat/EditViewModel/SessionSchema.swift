@@ -18,7 +18,7 @@ enum SessionSchema {
 
     /// Version of the session format. THIS is where it gets bumped, along with the text that
     /// describes it.
-    static let formatVersion = 39
+    static let formatVersion = 40
 
     /// One entry per line: JSON has no multi-line string, and an array stays readable in the raw
     /// file where one long string full of `\n` does not.
@@ -339,11 +339,37 @@ enum SessionSchema {
         "  the clip plays from its own notes and needs the sequence only to REVEAL more when an edge is pulled out. The",
         "  first edit of the notes drops `midiSequence` (the clip becomes a classic one); a sequence no clip names is",
         "  not written. Sequences are never edited. A single-pass recording has none.",
+        "controlMappings (format 40, optional: a build that does not know it ignores the key and LOSES the list on its",
+        "  next save) — which external control drives what: [ { id, source, target, mode?, takeover?, invert?, min?, max?,",
+        "  feedback? } ]. NO mapping travels with a copy: targets are FIXED (UUIDs), so a duplicated object has none,",
+        "  and nothing is copied between projects. Outside the undo history.",
+        "  source — { type: \"midiCC\", device: { id, name }, channel, number } (channel 1-16, number 0-127), or",
+        "  { type: \"midiNote\", device, channel, note }, or { type: \"key\", keyCode, modifiers?, display? } (the PHYSICAL",
+        "  key code of the computer keyboard, modifiers a list of \"alt\" \"cmd\" \"ctrl\" \"shift\", display = the label shown",
+        "  in lists). `device.id` is the id the engine gave the controller, `name` its name: a project opened where the",
+        "  id differs finds the device again by its name; a controller that is not plugged in leaves the mapping inert.",
+        "  target — { type: \"param\", objectID, param } (param is a ParamRef, as in `automation[].param`: volume, pan, a",
+        "  send, a plugin parameter of THAT object), or { type: \"stemPlugin\", stemID, pluginKey, paramID } (a parameter",
+        "  of a plugin of a bus — a stem or the Main, which is the first stem — gain stages included), or",
+        "  { type: \"objectSwitch\", objectID, kind: \"mute\" }, or { type: \"action\", action } (a stable id of a closed",
+        "  catalogue: transport.playStop, transport.play, transport.stop, transport.pause, transport.record,",
+        "  transport.loop, transport.toStart, nav.nextMarker, nav.prevMarker, nav.zoomIn, nav.zoomOut, nav.scrollLeft,",
+        "  nav.scrollRight). An id this build does not know is kept as it is and inert.",
+        "  A mapping whose target no longer exists is an ORPHAN: it stays in the file, inert.",
+        "  mode — \"continuous\" (the value follows the control; only a CC on a parameter), \"toggle\" (each press flips; a",
+        "  parameter alternates between max and min) or \"momentary\" (pressed = max, released = min). WRITTEN ONLY WHEN IT",
+        "  IS NOT \"continuous\". A note, a key, a switch or an action is always read as a button.",
+        "  takeover — what happens when the control and the target disagree: \"scaled\" (the target catches up",
+        "  proportionally; absent = this) or \"jump\" (the target takes the control's value at once).",
+        "  min / max — the ends of the travel in the TARGET'S OWN units (dB for a volume or a send, -1..1 for a pan, 0..1",
+        "  for a plugin parameter); linear between them, min > max runs it backwards. Absent = the target's default:",
+        "  volume and send -96..0 dB, pan -1..1, plugin 0..1. invert — true reverses the travel (written only when",
+        "  true). feedback — true asks the controller to be told the value back (written only when true).",
         "",
         "IDS — every `id` in this file is UNIQUE in the whole project, whatever it names: items (at every",
         "  depth of the tree), plugins (plain ones, racks, `fxBlock` entries AND the instances they hold,",
         "  instruments, the plugins of stems), fxLinks and their definition plugins, stems,",
-        "  objectDefinitions, marker rows, markers, comments, MIDI notes.",
+        "  objectDefinitions, marker rows, markers, comments, MIDI notes, control mappings.",
         "  A plugin's id is the key of ONE live instance in the audio engine. Two entries carrying the same",
         "  id fight over that one instance: only one of them gets the plugin, the other plays DRY, and",
         "  nothing on screen says why (the app detects it when it opens the file and offers a repair).",
@@ -353,7 +379,8 @@ enum SessionSchema {
         "  Only the fields that POINT at an id repeat it, and they are meant to: stemID, sends[].auxID,",
         "  definitionID (and objectDefinitions[].dependsOn[].definitionID), fxBlock.linkID, linkGroupID",
         "  and detachedLinkGroupID (shared by every member of a link on purpose), automation[].param",
-        "  .pluginKey / .auxID, automationTouch[], comments[].parentID. Never give a fresh id to one of those.",
+        "  .pluginKey / .auxID, automationTouch[], comments[].parentID, controlMappings[].target (objectID, stemID,",
+        "  pluginKey, param.pluginKey / .auxID). Never give a fresh id to one of those.",
         "",
         "TO ACT ON THIS PROJECT — prefer the app's command API (UNIX socket, JSON-lines, `help`",
         "  describes itself): it keeps the invariants this file does not state. Editing the JSON",

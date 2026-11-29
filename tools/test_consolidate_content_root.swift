@@ -37,6 +37,9 @@
 //         ../objekat/Shared/Localization.swift \
 //         ../objekat/SoundObject/GainStage.swift \
 //         ../objekat/SoundObject/LegacyGainMigration.swift \
+//         ../objekat/ControlMapping/ControlMapping.swift \
+//         ../objekat/ControlMapping/MappableAction.swift \
+//         ../objekat/ControlMapping/ControlTargetLaw.swift \
 //         ../objekat/EditViewModel/EditViewModel+Types.swift \
 //         ../objekat/EditViewModel/SessionSchema.swift \
 //         ../objekat/App/LaunchArguments.swift \

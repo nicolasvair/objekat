@@ -235,6 +235,8 @@ extension EditViewModel {
         setRecordInputs(doc.recordInputs ?? RecordInputsConfig())
         setInputChains(doc.inputChains ?? InputChains())
         midiSequences = Dictionary((doc.midiSequences ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        // The control mappings (format 40) are aimed at plugins by (host, id): a repair that re-keyed one moves them with it.
+        setControlMappings(PluginIDUniqueness.remapped(doc.controlMappings ?? [], hostRemaps: fixed.hostRemaps))
         consolidateEditStack.removeAll()
         resetTransientSessionState(preservingClipboard: preservingClipboard)
 
@@ -320,13 +322,14 @@ extension EditViewModel {
     /// for a file with duplicates that is left as it is, the line saying so. Machine-facing, English.
     private static func repairedForLoad(items: [SoundObject], stems: [Stem],
                                         duplicates: [PluginIDUniqueness.DuplicateDetail], repair: Bool)
-        -> (items: [SoundObject], stems: [Stem], repairs: [PluginIDUniqueness.Repair]) {
-        if duplicates.isEmpty { return (items, stems, []) }
+        -> (items: [SoundObject], stems: [Stem], repairs: [PluginIDUniqueness.Repair],
+            hostRemaps: [UUID: [UUID: UUID]]) {
+        if duplicates.isEmpty { return (items, stems, [], [:]) }
         guard repair else {
             let hosts = Set(duplicates.flatMap { $0.sites.map(\.hostID) }).count
             NSLog("[LOAD] %d plugin id(s) duplicated across %d hosts — NOT repaired",
                   duplicates.count, hosts)
-            return (items, stems, [])
+            return (items, stems, [], [:])
         }
         let fixed = PluginIDUniqueness.deduplicated(items: items, stems: stems)
         if !fixed.repairs.isEmpty {

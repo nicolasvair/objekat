@@ -225,6 +225,8 @@ re-baked, no cascade). The setting belongs to the object (its definition), not t
 - Session format 37 → 38: `objectDefinitions[].closeMode` (absent or unknown = `ask`).
 - Session format 38 → 39: `video` on a clip (the picture of an imported movie: `pixelSize`, `nominalFPS`); absent = an
   ordinary clip, which is every session written before 39. See "Video: the picture" below.
+- Session format 39 → 40: top-level `controlMappings` (the control mappings: a MIDI CC / note / key tied to a FIXED target);
+  absent = none, which is every session written before 40. See "Control mapping" below.
 - **Dropping into an open object whose content is a lone clip** (`debug.file_drop`, `clipboard.paste`,
   `group.reparent`, any door onto `addChild`): the content root A is ENVELOPED in a new neutral group A'
   (A's window, lane 0) on the first addition, the new material lands inside A', and the session's
@@ -2152,6 +2154,51 @@ in context, the time selection dropped, and with `time` the cursor goes there; `
 not open on screen. The three answer like `selection.get`, which now carries **`selected_note_ids`** (sorted) and
 **`focused_midi_clip`** (the clip whose open piano roll holds the keyboard, or `null`). In a headless session
 `edit.paste` on the `midi_notes` branch moves the cursor itself (no window drains the request).
+
+### Control mapping (`mapping.*`)
+
+A **mapping** ties a control (a MIDI CC, a MIDI note, a key of the computer keyboard) to a FIXED target of the project:
+a parameter of an object (`volume`, `pan`, a send, a plugin parameter), a parameter of a plugin of a bus (the Main
+included), a switch (`mute`), or an action of the transport / the navigation. The target is an id, not a place: a mapping
+follows neither a copy (`object.duplicate`) nor a paste across projects, and a target that has gone is an ORPHAN — the
+mapping stays in the file, inert, and works again if the target comes back (an undo of the delete). Design:
+`docs/plan_midi_mapping.md`. **Increment 1 only**: the list, its CRUD and its place in the project file; nothing here
+listens to a device, and nothing is applied to a target yet.
+
+Mappings are OUTSIDE THE UNDO (a setting of the session, like the loop: ⌘Z neither creates nor undoes one) but they mark the
+project modified; they are saved in the project (**session format 40**, key `controlMappings`, absent when there is none, so a
+format 39 file opens with none). Defaults are not written: a mapping that is a CC on a volume is `id` + `source` + `target`.
+
+Two spellings, on purpose. A **source** is spelled as the session file spells it, so what `mapping.list` returns can be
+handed back to `mapping.add`: `{type: "midiCC", device: {id, name?}, channel: 1…16, number: 0…127}`,
+`{type: "midiNote", device, channel, note}`, `{type: "key", keyCode, modifiers?: ["alt","cmd","ctrl","shift"], display?}`
+(`keyCode` is the PHYSICAL key; `display` is a label for the human and plays no part in what the mapping is). A **target** is
+spelled the way the rest of this API spells things: `{type: "param", object_id, param}` with `param` as in `automation.*`
+(`"volume"`, `"pan"`, `"send:<aux uuid>"`, `"plugin:<plugin uuid>:<paramID>"`), `{type: "stemPlugin", stem_id, plugin_key,
+param_id}` (`stem_id: "main"` is the Main bus), `{type: "objectSwitch", object_id, kind: "mute"}`,
+`{type: "action", action}`. The actions are `transport.playStop`, `.play`, `.stop`, `.pause`, `.record`, `.loop`,
+`.toStart`, and `nav.nextMarker`, `.prevMarker`, `.zoomIn`, `.zoomOut`, `.scrollLeft`, `.scrollRight`. An action id the build does not
+know is refused by `add`, but one read from a file is KEPT verbatim and inert (`target.known: false`), so a file from a later
+build loses nothing here.
+
+| Command | What it does |
+|---|---|
+| `mapping.list` | `source?` (`midi` / `key` / `all`) → `mappings`, `count`, `total`, in the order they were made. Each: `id`, `source`, `target`, `mode`, `effective_mode`, `takeover`, `invert`, `min`, `max` (the FILE's, `null` = the target's default), `range` (`{min, max}` really used, in the target's units; `null` for a switch or an action), `feedback`, `target_found` (a MODEL question: the object, the bus, the plugin are in the project) |
+| `mapping.add` | `source`, `target`, `mode?`, `takeover?`, `invert?`, `min?`, `max?`, `feedback?` → `mapping`, `count`. The target must exist (`not_found`). Refused (`bad_params`): `continuous` for anything but a CC on a parameter; an end outside the target's limits; an end for a target with no travel; an unknown source type or action |
+| `mapping.update` | `id` + any of the fields of `add` (`min` / `max` `null` = back to the default) → `mapping`. A source or target change that leaves a `continuous` mapping on a pair that cannot be continuous, with no `mode` given, makes it `toggle`. Same refusals as `add`; `not_found` for an unknown `id` |
+| `mapping.remove` | `id` → `removed`, `count`; `not_found` for an unknown `id` |
+
+**The button rule** is derived, never stored: a note, a key, a switch or an action is a BUTTON (`toggle` or `momentary`); only
+a CC on a parameter can be `continuous`, and it is the default mode there. A file that says `continuous` for a note is read as
+`toggle` (`effective_mode`), and stays as written.
+
+**The travel** is linear in the target's units. A volume defaults to **−96…0 dB** (CC 0 → −96 dB, CC 64 → about −47.6 dB,
+CC 127 → 0 dB), a send to **−60…0 dB** (its own floor to unity), a pan to −1…1, a plugin parameter to 0…1. `min` > `max` runs it backwards (the same as `invert`). The limits
+of the ends: volume −96…+40 dB, send −60 dB (its floor) up to the send ceiling (+6 dB), pan −1…1, plugin 0…1.
+
+**Not in this increment, and not checked yet**: that a key is free of an application shortcut, that a device is plugged in,
+a duplicate (source, target) pair (that is the learning's rule, not the file's). A repaired plugin id (`project.open` with
+`repair_plugin_ids`, or the repair on demand) is FOLLOWED by the mappings aimed at the re-keyed plugin of that same host.
 
 ### Sliding the time selection
 
