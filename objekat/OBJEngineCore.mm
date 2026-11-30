@@ -8484,6 +8484,16 @@ static void objClearARAState(te::WaveAudioClip& clip) {
     }
 }
 
+- (float)pluginParamValue:(NSString*)pluginKey index:(int)index {
+    if (!pluginKey || index < 0) return NAN;
+    auto it = _pluginMap.find(std::string([pluginKey UTF8String]));
+    if (it == _pluginMap.end() || !it->second) return NAN;
+    // Par valeur, comme partout : le tableau est une copie, jamais une référence sur l'état interne du plugin.
+    const auto params = it->second->getAutomatableParameters();
+    if (index >= (int) params.size() || params[(size_t) index] == nullptr) return NAN;
+    return params[(size_t) index]->getCurrentValue();
+}
+
 // Retire les courbes d'automation d'un arbre de plugin — sur une COPIE, jamais sur l'arbre vivant.
 // @see -getPluginStateXML:, qui dit pourquoi.
 static void objStripAutomationCurves(juce::ValueTree& tree) {

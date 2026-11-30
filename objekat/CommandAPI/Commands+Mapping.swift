@@ -257,6 +257,23 @@ extension CommandRegistry {
         return .object(o)
     }
 
+    static func controlOutcomeJSON(_ o: ControlEventBus.Outcome) -> JSONValue {
+        .object(["mapping_id": .string(o.mappingID.uuidString),
+                 "kind": .string(o.kind.rawValue),
+                 "ran": .bool(o.ran),
+                 "reason": o.reason.map { JSONValue.string($0) } ?? .null,
+                 "value": o.value.map { number($0) } ?? .null,
+                 "action": o.action.map { JSONValue.string($0) } ?? .null])
+    }
+
+    /// Whether an action needs the timeline on screen: zoom and scroll answer `no_interface` headless.
+    static func controlActionNeedsInterface(_ a: MappableAction) -> Bool {
+        switch a {
+        case .navZoomIn, .navZoomOut, .navScrollLeft, .navScrollRight: return true
+        default: return false
+        }
+    }
+
     // MARK: Registration
 
     func registerMappingCommands() {
@@ -425,8 +442,11 @@ extension CommandRegistry {
                  (as `mapping.list` spells one), `payload` ({type: "value", value 0…1} for a CC, {type: "press", velocity \
                  0…1} or {type: "release"} for a note or a key), `raw` (the 0…127 the controller sent, or null), \
                  `origin` ("midi" | "inject"), `timestamp` (the monotonic clock of the machine, taken when a MIDI message \
-                 arrived), `age_ms` (since the main thread published it)}, and `total` (published since the session \
-                 began). `clear` empties the tail first (a test's start). Outside the undo.
+                 arrived), `age_ms` (since the main thread published it), `outcomes` (what the router made of it, mapping by \
+                 mapping: `{mapping_id, kind: "write"|"action", ran, reason (why not: "unchanged", "target_not_ready", \
+                 "no_interface", "already_playing"…), value (a write: what was laid, in the target's units; a switch 1 on / \
+                 0 off), action (the catalogue id)}` — empty when nothing is mapped to the source or nothing mapped is active)}, \
+                 and `total` (published since the session began). `clear` empties the tail first (a test's start). Outside the undo.
                  """,
                  params: [ParamSpec("n", "int", required: false, "How many (default 50, at most 512)."),
                           ParamSpec("clear", "bool", required: false, "Empty the tail before answering (default false).")],
@@ -450,7 +470,8 @@ extension CommandRegistry {
                                 "raw": r.event.raw.map { JSONValue.int($0) } ?? .null,
                                 "origin": .string(r.origin.rawValue),
                                 "timestamp": .number(r.event.timestamp),
-                                "age_ms": .number(max(0, (now - r.publishedAt) * 1000))])
+                                "age_ms": .number(max(0, (now - r.publishedAt) * 1000)),
+                                "outcomes": .array(r.outcomes.map(Self.controlOutcomeJSON))])
             }
             return .object(["events": .array(events), "count": .int(events.count),
                             "total": .int(vm.controlBus.published)])
@@ -459,18 +480,19 @@ extension CommandRegistry {
         register("mapping.inject",
                  summary: """
                  Publishes a control event on the bus as if a device had sent it — for tests and, later, for the \
-                 sources that live in another process. NOTHING is consumed (the engine's filter is not involved) and, in \
-                 this increment, nothing is applied to a target: it only shows in `mapping.events.tail` and reaches the \
+                 sources that live in another process. NOTHING is consumed (the engine's filter is not involved), but the event is routed exactly like a \
+                 device's: it is applied to the active targets of the mappings that listen to its source (its device must be one \
+                 that is plugged in, like a mapping's), shows in `mapping.events.tail` with its `outcomes`, and reaches the \
                  bus's subscribers. `source` as in `mapping.add`; exactly one of `value` (0…1, for a `midiCC`), `press` \
                  (true, or a velocity 0…1, for a `midiNote` or a `key`) or `release` (true, for a `midiNote` or a `key`) — \
                  a payload that does not fit the source is `bad_params`. Answers the published event, as `mapping.events.tail` \
-                 spells it. Outside the undo.
+                 spells it. What it writes lays its own coalesced undo point, the same door as a device.
                  """,
                  params: [ParamSpec("source", "object", "The control (see `mapping.add`)."),
                           ParamSpec("value", "number", required: false, "0…1, for a CC."),
                           ParamSpec("press", "number", required: false, "true or a velocity 0…1, for a note or a key."),
                           ParamSpec("release", "bool", required: false, "true, for a note or a key.")],
-                 undo: .none) { p in
+                 undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let source = try Self.controlSource(from: p.raw["source"])
             let given = ["value", "press", "release"].filter { p.raw[$0] != nil }
@@ -501,6 +523,107 @@ extension CommandRegistry {
                                      timestamp: ProcessInfo.processInfo.systemUptime, raw: raw)
             vm.injectControlEvent(event)
             return .object(["published": .bool(true), "total": .int(vm.controlBus.published)])
+        }
+
+        // MARK: Routing, activity, application (increment 3)
+
+        register("mapping.state",
+                 summary: """
+                 What each mapping is doing now. `position` (seconds) and `position_source` say where the head is read: \
+                 "cursor" (stopped), "playhead" (playing), "paused", or "given" when `t` is passed (the activity is asked \
+                 at that instant instead). `mappings`, in the project's order: `id`, `target_found` (the object, bus or \
+                 plugin is in the project), `source_live` (the device is plugged in; a key is always there), `active_now` \
+                 (the target is under the head — an infinite bus, a bus plugin and an action always are — and found, and \
+                 the source live), `is_button` (the button rule: a note, a key, a switch, an action or a non-continuous \
+                 mode), `last_controller_value` (the last 0…1 its source sent, as sent — null before the first message), \
+                 `synced` (its last write put the target on the controller's position; null before one), `engaged` (a \
+                 momentary press whose release is still to come). `router`: counters of the session — `events_routed`, \
+                 `writes_applied`, `undo_points_opened`, `activity_builds` (O(N) walks of the tree), `activity_adopted` \
+                 (the router's own writes that kept the index valid instead of costing a walk), `sources_tracked`. \
+                 `reset: true` forgets what the router knows of the controllers (the knobs' positions, the buttons' edges, \
+                 the toggles, the undo gesture) and zeroes the counters — a test's start: the next CC of every source is \
+                 « the first », so it is absorbed. Outside the undo.
+                 """,
+                 params: [ParamSpec("t", "number", required: false, "Read the activity at this instant (seconds) instead of at the head."),
+                          ParamSpec("reset", "bool", required: false, "Forget the router's memory and zero the counters first (default false).")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            if try p.bool("reset", or: false) {
+                let rt = vm.controlRuntime
+                rt.router.reset()
+                rt.undo.reset()
+                rt.eventsRouted = 0; rt.writesApplied = 0; rt.undoPointsOpened = 0
+                rt.activityBuilds = 0; rt.activityAdopted = 0
+            }
+            var at: Double? = nil
+            if p.raw["t"] != nil {
+                guard let d = p.raw["t"]?.doubleValue, d.isFinite else { throw Self.badParams("'t' must be a number of seconds") }
+                at = d
+            }
+            let r = vm.controlMappingStates(at: at)
+            let rt = vm.controlRuntime
+            let list = r.states.map { st -> JSONValue in
+                .object(["id": .string(st.mapping.id.uuidString),
+                         "target_found": .bool(st.targetFound),
+                         "source_live": .bool(st.sourceLive),
+                         "active_now": .bool(st.activeNow),
+                         "is_button": .bool(ControlRouter.isButton(st.mapping)),
+                         "last_controller_value": st.lastControllerValue.map { Self.number($0) } ?? .null,
+                         "synced": st.synced.map { JSONValue.bool($0) } ?? .null,
+                         "engaged": .bool(st.engaged)])
+            }
+            return .object(["position": .number(r.position), "position_source": .string(r.source),
+                            "mappings": .array(list), "count": .int(list.count),
+                            "router": .object(["events_routed": .int(rt.eventsRouted),
+                                               "writes_applied": .int(rt.writesApplied),
+                                               "undo_points_opened": .int(rt.undoPointsOpened),
+                                               "activity_builds": .int(rt.activityBuilds),
+                                               "activity_adopted": .int(rt.activityAdopted),
+                                               "sources_tracked": .int(rt.router.lastValue.count)])])
+        }
+
+        register("mapping.activity",
+                 summary: """
+                 Which mapped targets a controller would drive at instant `t` (default: where the head is). `active`: the \
+                 mappings whose target is active — `{mapping_id, target}`; `inactive`: the ids of those that are not \
+                 (the object is elsewhere on the timeline, or the source is absent); `orphans`: the ids whose target is no \
+                 longer in the project. An object is active when `t` falls in its window as seen from the root — through the \
+                 windows of every group above it, and through the fold of a LOOPING group (active on every lap); an infinite \
+                 bus, a bus plugin and an action always are; a muted object is active all the same. Answers `position` and \
+                 `position_source` as `mapping.state` does. Outside the undo.
+                 """,
+                 params: [ParamSpec("t", "number", required: false, "The instant to ask about, in seconds (default: the head).")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            var at: Double? = nil
+            if p.raw["t"] != nil {
+                guard let d = p.raw["t"]?.doubleValue, d.isFinite else { throw Self.badParams("'t' must be a number of seconds") }
+                at = d
+            }
+            let r = vm.controlMappingStates(at: at)
+            var active: [JSONValue] = [], inactive: [JSONValue] = [], orphans: [JSONValue] = []
+            for st in r.states {
+                let id = JSONValue.string(st.mapping.id.uuidString)
+                if !st.targetFound { orphans.append(id) }
+                else if st.activeNow { active.append(.object(["mapping_id": id, "target": Self.controlTargetJSON(st.mapping.target)])) }
+                else { inactive.append(id) }
+            }
+            return .object(["position": .number(r.position), "position_source": .string(r.source),
+                            "active": .array(active), "inactive": .array(inactive), "orphans": .array(orphans),
+                            "active_count": .int(active.count)])
+        }
+
+        register("mapping.actions",
+                 summary: """
+                 The closed catalogue of actions a control can be mapped to (transport and navigation, never editing): \
+                 `actions`, each `{id, needs_interface}` — `needs_interface` actions (zoom, scroll) answer \
+                 `ran: false, reason: "no_interface"` in `mapping.events.tail` when the app runs headless. An action runs on \
+                 the rising edge of its source, whatever the mode, and pushes no undo point. Outside the undo.
+                 """,
+                 undo: .none) { _ in
+            .object(["actions": .array(MappableAction.catalogue.map {
+                .object(["id": .string($0.id), "needs_interface": .bool(Self.controlActionNeedsInterface($0))])
+            }), "count": .int(MappableAction.catalogue.count)])
         }
     }
 }

@@ -569,6 +569,11 @@
 // Chaque dict : @{@"name":…, @"paramID":…, @"value":@float, @"minValue":@float, @"maxValue":@float, @"valueAsString":…}
 - (NSArray<NSDictionary*>*)getPluginParams:(NSString*)pluginKey;
 - (void)setPluginParam:(NSString*)pluginKey index:(int)index value:(float)value;
+// La valeur COURANTE d'un seul paramètre (unité réelle du paramètre, la même que `getPluginParams:`), sans
+// construire le tableau de tous les autres — la lecture d'un contrôleur MIDI qui bouge (reprise graduée, INC 3
+// du mapping) ne peut pas payer `valueAsString` de chaque paramètre à chaque CC. NAN si le plugin ou l'index
+// est inconnu (instance externe pas encore chargée comprise).
+- (float)pluginParamValue:(NSString*)pluginKey index:(int)index;
 
 // MARK: - Automations — courbes de paramètre
 //

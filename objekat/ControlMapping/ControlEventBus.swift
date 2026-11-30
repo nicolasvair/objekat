@@ -22,11 +22,30 @@ final class ControlEventBus {
         case inject
     }
 
+    /// What the router did with ONE mapping because of an event (increment 3): kept on the event's record so that a test —
+    /// and, later, the window — can read what a message really caused, headless included.
+    struct Outcome: Equatable {
+        enum Kind: String { case write, action }
+        let mappingID: UUID
+        let kind: Kind
+        /// A write: the target moved (or already stood there: `ran` false, reason "unchanged"). An action: it ran.
+        let ran: Bool
+        /// Why not, when `ran` is false: "unchanged", "target_not_ready", "no_interface", "already_playing"…
+        let reason: String?
+        /// A write: the value laid on the target, in the target's units (a switch: 1 on, 0 off).
+        let value: Float?
+        /// An action: its catalogue id.
+        let action: String?
+    }
+
     struct Record {
         let event: ControlEvent
         let origin: Origin
         /// When the main thread published it (`ProcessInfo.systemUptime`), to tell its age.
         let publishedAt: TimeInterval
+        /// What the router made of it, mapping by mapping, in the project's order. Empty: nothing was mapped to the
+        /// source, or nothing of what was mapped is active here.
+        var outcomes: [Outcome] = []
     }
 
     /// How many events the tail keeps.
@@ -57,6 +76,13 @@ final class ControlEventBus {
         ring.append(Record(event: event, origin: origin, publishedAt: ProcessInfo.processInfo.systemUptime))
         if ring.count > Self.tailCapacity { ring.removeFirst(ring.count - Self.tailCapacity) }
         for s in subscribers { s.handler(event, origin) }
+    }
+
+    /// Attaches what the router did to the event published LAST (the router is a subscriber, called while `publish`
+    /// is still running, so the last record is the event it has just handled).
+    func annotateLast(_ outcomes: [Outcome]) {
+        guard !outcomes.isEmpty, !ring.isEmpty else { return }
+        ring[ring.count - 1].outcomes = outcomes
     }
 
     /// The last `n` events, oldest first.

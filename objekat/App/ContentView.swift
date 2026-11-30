@@ -96,7 +96,7 @@ struct ContentView: View {
                         selectionCursor: viewModel.cursorPosition,
                         isPlaying: session.isPlaying,
                         isPaused: session.pausedAt != nil,
-                        onTogglePlayback: { if session.isPlaying { session.stop() } else { session.play() } },
+                        onTogglePlayback: { session.togglePlay() },
                         onTogglePause: { session.togglePause() },
                         onToggleRecord: { session.toggleRecording() },
                         onMoveCursor: { t in

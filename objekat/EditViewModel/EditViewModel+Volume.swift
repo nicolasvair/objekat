@@ -50,6 +50,16 @@ extension EditViewModel {
         isDirty = true
     }
 
+    /// Sets the mute of ONE precise object to a given state (the same engine write as `toggleMute`, with the state named
+    /// instead of flipped): the door a controller's mute switch comes in by (@see EditViewModel+ControlMapping). Nothing
+    /// happens when the object is already there.
+    func setMute(id: UUID, _ muted: Bool) {
+        guard let cur = find(id: id)?.isMuted, cur != muted else { return }
+        update(id: id) { $0.isMuted = muted }
+        pushMix(id)
+        isDirty = true
+    }
+
     func toggleMuteSelected() {
         guard !selectedIDs.isEmpty else { return }
         let targetMuted = selectedIDs.contains { id in

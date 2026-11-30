@@ -1254,6 +1254,8 @@ final class EditViewModel {
     }
 
     @PerceptionIgnored var applyHorizontalZoom: ((Double) -> Void)?
+    /// Scrolls the timeline sideways by a fraction of the viewport (+ right, − left): the `nav.scroll*` actions. nil with no view.
+    @PerceptionIgnored var scrollHorizontallyByViewport: ((Double) -> Void)?
     @PerceptionIgnored var applyVerticalZoom: ((Double) -> Void)?
     @PerceptionIgnored var beginHorizontalZoomDrag: (() -> Void)?
     @PerceptionIgnored var endHorizontalZoomDrag: (() -> Void)?
@@ -1534,8 +1536,17 @@ final class EditViewModel {
     var controlMappings: [ControlMapping] = [] {
         // The engine's MIDI filter must follow (@see `recompileControlMidiSnapshot`): a load, a tab restored and every
         // add / update / remove pass through here.
-        didSet { if controlMappings != oldValue { recompileControlMidiSnapshot() } }
+        didSet {
+            if controlMappings != oldValue {
+                controlMappingsEpoch &+= 1
+                recompileControlMidiSnapshot()
+            }
+        }
     }
+    /// Bumped whenever the mappings change: what the routing table and the activity index were built from.
+    @PerceptionIgnored var controlMappingsEpoch = 0
+    /// The router, its table, the activity index and the undo coalescer (@see `ControlRuntime`): session state, never saved.
+    @PerceptionIgnored let controlRuntime = ControlRuntime()
     /// Where every control event — a MIDI message the engine consumed, an injected one — is published and read
     /// (@see `ControlEventBus`). The session's, not the project's: nothing here is saved.
     let controlBus = ControlEventBus()

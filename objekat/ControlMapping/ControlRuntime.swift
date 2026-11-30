@@ -1,0 +1,59 @@
+import Foundation
+
+// MARK: - What the control routing remembers while the app runs (docs/plan_midi_mapping.md, 2.5 / 2.7 / 2.10)
+//
+// One reference-typed bag, so that the view-model carries ONE stored property for all of increment 3 instead of a dozen
+// (an extension cannot add storage). Nothing here is the project's and nothing here is saved:
+//
+//  - the ROUTER's state (the position of each knob, the edges of each button, a toggle's last answer) — the position of
+//    a physical control belongs to the session, whatever the tabs do;
+//  - the ROUTING TABLE (source → its mappings), rebuilt when the mappings or the devices change;
+//  - the ACTIVITY INDEX, rebuilt lazily when `items` has been written since — and NOT rebuilt for the writes the router
+//    itself makes (a volume or a mute moves no window: those writes are adopted into the stamp);
+//  - the UNDO COALESCER (a controller's movements, per source);
+//  - the HOOKS the session fills (where the head is, how an action runs), so the view-model needs no session.
+//
+// None of it is in the undo snapshot or in what `isPatchable` compares: this is the same family as the loop and the
+// `automationTouchOrder`'s opposite — state that moves with NO touch of the model, hence nothing for an undo to
+// rebuild an object over.
+
+@MainActor
+final class ControlRuntime {
+
+    var router = ControlRouter()
+    var undo = ControlUndoCoalescer()
+    var busToken: Int? = nil
+
+    // The routing table.
+    var table: [ControlRouter.Key: [ControlMapping]] = [:]
+    var tableEpoch = -1
+    var tableDevices: [MidiInputInfo] = []
+
+    // The activity index.
+    var activity = ControlActivityIndex()
+    var activityItemsStamp = -1
+    var activityEpoch = -1
+
+    // Counters, for `mapping.state` and the tests: what routing cost and did.
+    var eventsRouted = 0
+    var activityBuilds = 0
+    var activityAdopted = 0
+    var writesApplied = 0
+    var undoPointsOpened = 0
+
+    // What the session lends.
+    /// The head — and which head it is: "cursor" (stopped), "playhead" (playing), "paused".
+    var position: (() -> (time: Double, kind: String))? = nil
+    var runAction: ((MappableAction) -> ControlActionOutcome)? = nil
+
+    init() {}
+}
+
+/// What running an action came to (@see `ObjekatSession.runControlAction`): it ran, or why it did not.
+struct ControlActionOutcome: Equatable {
+    var ran: Bool
+    var reason: String? = nil
+
+    static let done = ControlActionOutcome(ran: true)
+    static func refused(_ reason: String) -> ControlActionOutcome { .init(ran: false, reason: reason) }
+}
