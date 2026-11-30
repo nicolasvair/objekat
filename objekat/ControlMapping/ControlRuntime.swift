@@ -11,6 +11,8 @@ import Foundation
 //  - the ACTIVITY INDEX, rebuilt lazily when `items` has been written since — and NOT rebuilt for the writes the router
 //    itself makes (a volume or a mute moves no window: those writes are adopted into the stamp);
 //  - the UNDO COALESCER (a controller's movements, per source);
+//  - the AUTOMATION OVERRIDES: the automated parameters a controller holds over, until the transport next starts rolling
+//    (docs/plan_midi_mapping.md 2.9) — a state of play, like the loop: never in `items`, never in an undo snapshot;
 //  - the HOOKS the session fills (where the head is, how an action runs), so the view-model needs no session.
 //
 // None of it is in the undo snapshot or in what `isPatchable` compares: this is the same family as the loop and the
@@ -41,6 +43,13 @@ final class ControlRuntime {
     var writesApplied = 0
     var undoPointsOpened = 0
 
+    // The parameters a controller holds over their automation (INC 4), in the order they were taken. Lifted by
+    // `ObjekatSession.willStartRolling()` and by a project load (@see EditViewModel.releaseControlAutomationOverrides).
+    var automationOverrides: [ControlAutomationOverride] = []
+    /// Counters for the tests: how many holds were raised and how many times the lot was lifted (whether or not it held anything).
+    var overridesRaised = 0
+    var overridesLifted = 0
+
     // What a CUT does to the mappings aimed at what it cuts (increment 3b, @see EditViewModel+MappingCut).
     /// What the session answers by itself when a cut meets mappings: ask, or always the same answer. Session-only.
     var cutPolicy: MappingCutPolicy = .ask
@@ -55,6 +64,12 @@ final class ControlRuntime {
     var runAction: ((MappableAction) -> ControlActionOutcome)? = nil
 
     init() {}
+}
+
+/// One automated parameter a controller holds over: the object and the parameter, as the model names them.
+struct ControlAutomationOverride: Hashable {
+    let objectID: UUID
+    let ref: ParamRef
 }
 
 /// What running an action came to (@see `ObjekatSession.runControlAction`): it ran, or why it did not.

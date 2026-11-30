@@ -2193,6 +2193,8 @@ build loses nothing here.
 | `mapping.inject` | `source` + exactly one of `value` (0…1, a `midiCC`), `press` (`true` or a velocity 0…1, a `midiNote` or a `key`), `release` (`true`, same) → `published`, `total`. Publishes the event on the bus as a device would; the engine's filter is not involved (nothing is consumed). **Since increment 3 the event is ROUTED like a device's** (the mapped targets move, the tail shows the `outcomes`); its device must be one that is plugged in, like a mapping's, or it routes to nothing. A payload that does not fit the source is `bad_params` |
 | `mapping.state` | `t?`, `reset?` → what each mapping is doing: `position` / `position_source` (`"cursor"` while stopped, `"playhead"` while rolling, `"paused"`, `"given"` when `t` is passed), `mappings` (in the project's order: `id`, `target_found`, `source_live` (the device is plugged in), `active_now`, `is_button`, `last_controller_value` (0…1 as sent, `null` before the first message), `synced` (its last write put the target on the controller's position, `null` before one), `engaged` (a momentary press whose release is still to come)), `count`, `router` (session counters: `events_routed`, `writes_applied`, `undo_points_opened`, `activity_builds` (O(N) walks of the tree), `activity_adopted` (the router's own writes that kept the index valid instead of costing a walk), `sources_tracked`). `reset: true` first forgets the router's memory (the knobs' positions, the buttons' edges, the toggles, the undo gesture) and zeroes the counters — **a test's start**: the next CC of every source is « the first » and is absorbed |
 | `mapping.activity` | `t?` → which mapped targets a controller would drive at `t` (default: the head): `active` (`[{mapping_id, target}]`), `inactive` (mapping ids: the object is elsewhere, or the source is absent), `orphans` (mapping ids whose target is gone), `active_count`, `position`, `position_source` |
+| `mapping.overrides` | `clear?` → the automated parameters a controller holds over right now (INC 4, plan 2.9): `overrides` (`[{object_id, param, automated, engine_bypassed}]`, in the order they were taken), `count`, `engine_count` (what the engine remembers), `raised` / `lifted` (session counters). `clear: true` lets go of everything, as a start of rolling does. Outside the undo |
+| `mapping.debug.param_value` | `object_id`, `param` (`volume`, `pan`, `send:<aux uuid>`, `plugin:<plugin uuid>:<paramID>`) → what the ENGINE holds: `value` (in the parameter's own unit), `bypassed` (the curve's flag), `points`. A debug reading, never the model's; `not_found` when the object or its parameter is not there |
 | `mapping.set_cut_policy` | `policy` (`ask` / `left` / `right` / `both` / `remove`) → `policy`. The session's answer to the question of a cut (see below). `ask` = the default; any other value answers without asking. Not saved with the project. `bad_params` for anything else |
 | `mapping.cut_policy` | → `policy`, and `last` = what the last cut did (`choice`, `asked`, `cancelled`, `retargeted`, `added`, `removed`, `unresolved`) |
 | `mapping.actions` | → `actions` (`[{id, needs_interface}]`: the closed catalogue; zoom and scroll need the interface and answer `no_interface` headless), `count` |
@@ -2245,12 +2247,21 @@ no graph rebuild on a knob move, nothing the UI does not already do.
   coalescing: 0.5 s of rest, per source; a point pushed by somebody else or a ⌘Z in between cuts it), a button press is a point of its
   own, a momentary release never is, an event that changes nothing opens none, several targets of one event share one point, and an
   action pushes none. The point is laid BEFORE the first modification (never pushed-then-popped).
-- **The controller never writes automation.** It lays the static value; the interplay with a curve (the override that lasts until the
-  next stop, 2.9) is a later increment — for now an automated parameter goes on being read from its curve while rolling.
+- **The controller never writes automation, and it wins over a curve (increment 4, 2.9).** It lays the static value through the
+  ordinary setters; when the target carries a curve (`.param` targets only — stems and mutes have none), the curve is HELD
+  (Tracktion's per-curve `bypass` flag, set through `OBJEngineCore setAutomationOverride:`) so the parameter keeps the controller's
+  value while rolling. The hold lasts until the transport next STARTS rolling from stop or pause — `play`, a resume after a pause,
+  a recording begun from either (`ObjekatSession.willStartRolling`); a lap of a loop is not a start and keeps it. Opening or
+  resetting a project lifts it too. It is a state of play: not in the undo, not in the file; the engine re-applies the flag when a
+  curve is pushed again (a recompilation drops it). `mapping.overrides` lists the holds, `mapping.debug.param_value` reads the
+  engine's side. **OPEN POINT**: renders on a COPY of the Edit (background export, bake, consolidation) play the curve
+  (`stripHiddenTracksFromRenderCopy:` clears the flags), but a DIRECT export renders the live Edit where the flag is raised, so it
+  currently renders the controller's value — see the increment's report.
 - Outcomes are the way a headless run sees all this: `mapping.events.tail` after a `mapping.inject` or a `midi.virtual.send`
   (`settle` on `midi.virtual.status` + `mapping.midi_filter` `queued == 0` first), `mapping.state`, `mapping.activity`.
 - Scenarios: `tools/test_control_router.swift` (the pure router / activity / coalescer), `scenario_mapping_apply.py`, `_stems.py`,
-  `_actions.py`, `_activity.py`, `_takeover.py`, `_undo.py`, `_orphan.py`.
+  `_actions.py`, `_activity.py`, `_takeover.py`, `_undo.py`, `_orphan.py`, `_automation.py` (increment 4: hold, lift on play / resume / recording,
+  loop laps, recompilation, export).
 
 **Learning (increment 5).** « Mapping mode », Ableton's way: one POINTS at a function, then MOVES a controller; the first thing that
 comes in becomes the mapping (`takeover: scaled`, `mode` by the button rule: a CC on a parameter is continuous, anything else a

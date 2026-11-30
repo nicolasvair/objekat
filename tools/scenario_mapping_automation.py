@@ -1,0 +1,303 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Control mappings, INCREMENT 4 of docs/plan_midi_mapping.md: a controller WINS over an automation curve, until the
+transport next STARTS rolling. The curve's own `bypass` flag does it (no engine patch); the engine remembers what it holds
+because the flag does not survive a chain recompilation.
+
+  A  after a stop: the controller's value, `bypassed`, the override listed; the transport's start gives the curve back;
+     a parameter with no curve is never held; the controller wrote NO point
+  B  while rolling: a hold, kept across the stop, lifted by the next play
+  C  pause / resume: the hold survives the pause, the resume lifts it
+  D  recording from stop and from pause lifts it; a refused recording does not
+  E  a loop: laps do not lift
+  F  a plugin parameter (built-in), curve 0→1 over [0, 8 s]
+  G  a recompilation and an undo during a hold: still held
+  H  an export (24 bits) during a hold renders the CURVE, and leaves the live hold alone
+  I  a project load lets go
+
+    ./scenario_mapping_automation.py /path/to/objekat.app
+
+Headless only (`--virtual-audio --virtual-midi`, never a window). Exit: 0 if every assertion passes, 1 otherwise, 2 on bad usage.
+"""
+import array, os, tempfile, time, wave
+from mapping_scenario_common import *
+
+BIN = usage(__doc__)
+CURVE_DB = -24.0
+
+
+def wait_for(pred, timeout=8.0, step=0.05):
+    end = time.time() + timeout
+    while time.time() < end:
+        v = pred()
+        if v:
+            return v
+        time.sleep(step)
+    return pred()
+
+
+def probe(c, oid, param):
+    return c.send("mapping.debug.param_value", {"object_id": oid, "param": param})
+
+
+def held(c):
+    return c.send("mapping.overrides")
+
+
+def wav_peak(path):
+    """The loudest sample of a WAV, 0…1 (16 or 24 bits, read by hand: `wave` hands the bytes over as they are)."""
+    with wave.open(path, "rb") as w:
+        sw, raw = w.getsampwidth(), w.readframes(w.getnframes())
+    if sw == 2:
+        a = array.array("h"); a.frombytes(raw)
+        return max(abs(v) for v in a) / 32768.0 if len(a) else 0.0
+    if sw == 3:
+        peak = 0
+        for i in range(0, len(raw) - 2, 3):
+            peak = max(peak, abs(int.from_bytes(raw[i:i + 3], "little", signed=True)))
+        return peak / 8388608.0
+    raise RuntimeError("unexpected sample width %d" % sw)
+
+
+def body(c):
+    tmp = tempfile.mkdtemp(prefix="objk-automation-")
+    dev = device(c)
+    c.send("project.save_as", {"path": os.path.join(tmp, "p", "p.objekat.json")})
+
+    # A: an audio clip looped to 8 s (volume curve, constant −24 dB, static 0 dB) ; B: the same at 20 s, with a built-in lowpass
+    # whose cutoff curve rises 0 → 1 over its 8 s ; C: a plain clip at 50 s, the reference of the export.
+    a = add_clip(c, lane=0, start=0)
+    b = add_clip(c, lane=1, start=20)
+    ref = add_clip(c, lane=2, start=50)
+    for o in (a, b):
+        c.send("object.set_loop", {"id": o, "enabled": True})
+        c.send("object.set_duration", {"id": o, "duration": 8.0})
+    plug = c.send("plugin.add", {"host": b, "identifier": "lowpass"})["plugin"]["id"]
+    c.send("automation.set_points", {"id": a, "param": "volume",
+                                     "points": [{"t": 0, "v": CURVE_DB}, {"t": 8, "v": CURVE_DB}]})
+    c.send("automation.set_points", {"id": b, "param": "plugin:%s:frequency" % plug,
+                                     "points": [{"t": 0, "v": 0.0}, {"t": 8, "v": 1.0}]})
+    c.send("wait_idle", {"timeout_ms": 8000})
+    FREQ = "plugin:%s:frequency" % plug
+
+    m_vol = add(c, src_cc(dev, 20), t_param(a, "volume"), takeover="jump")
+    m_pan = add(c, src_cc(dev, 21), t_param(a, "pan"), takeover="jump")
+    m_frq = add(c, src_cc(dev, 22), t_param(b, FREQ), takeover="jump")
+    m_pse = add(c, src_note(dev, 90), t_action("transport.pause"))
+    reset(c)
+    seek(c, 0.1)
+
+    curve_before = c.send("automation.list", {"id": a})
+    pt0 = probe(c, a, "volume")
+    check("the engine carries the 2-point curve, not bypassed", pt0["points"] == 2 and pt0["bypassed"] is False, pt0)
+    check("nothing is held", held(c)["count"] == 0 and held(c)["engine_count"] == 0, held(c))
+
+    # ── A ---------------------------------------------------------------------------------------------------
+    section("A  after a stop: the controller wins; the transport's start gives the curve back")
+    cc(c, dev, 20, 0.5)                                    # the first message of a source is absorbed
+    o = outcome_for(cc(c, dev, 20, 0.9), m_vol)
+    check("CC 0.9 lays −9.6 dB on the automated volume", o and o["ran"] and near(o["value"], -9.6, 0.2), o)
+    p = probe(c, a, "volume")
+    check("the ENGINE holds the controller's value and the curve is bypassed",
+          p["bypassed"] is True and near(p["value"], -9.6, 0.2) and p["held_by_controller"] is True, p)
+    h = held(c)
+    check("`mapping.overrides` lists it, automated and bypassed on the engine's side",
+          h["count"] == 1 and h["engine_count"] == 1 and h["overrides"][0]["object_id"] == a
+          and h["overrides"][0]["param"] == "volume" and h["overrides"][0]["automated"] is True
+          and h["overrides"][0]["engine_bypassed"] is True, h)
+    check("the model's volume is the controller's too (one writer)", near(volume(c, a), -9.6, 0.2), volume(c, a))
+    cc(c, dev, 20, 0.95)
+    check("a second write of the same parameter holds it once", held(c)["count"] == 1, held(c))
+    cc(c, dev, 21, 0.5)
+    o = outcome_for(cc(c, dev, 21, 0.75), m_pan)
+    check("the pan has no curve: written, and never held",
+          o and o["ran"] and held(c)["count"] == 1 and probe(c, a, "pan")["bypassed"] is False, (o, held(c)))
+    check("the controller wrote NO point (the object's automation is identical)",
+          c.send("automation.list", {"id": a}) == curve_before)
+
+    lifted = held(c)["lifted"]
+    c.send("transport.play")
+    check("the first play lifts the hold at once", held(c)["count"] == 0 and held(c)["engine_count"] == 0, held(c))
+    check("... and counts the lift", held(c)["lifted"] == lifted + 1, held(c)["lifted"])
+    check("the curve rules again (not bypassed)", probe(c, a, "volume")["bypassed"] is False)
+    check("the engine value follows the curve (−24 dB) while rolling",
+          wait_for(lambda: near(probe(c, a, "volume")["value"], CURVE_DB, 0.5)), probe(c, a, "volume"))
+    c.send("transport.stop")
+    seek(c, 0.1)
+
+    # ── B ---------------------------------------------------------------------------------------------------
+    section("B  while rolling: a hold, kept across the stop, lifted by the next play")
+    c.send("transport.play")
+    time.sleep(0.15)
+    o = outcome_for(cc(c, dev, 20, 0.7), m_vol)
+    check("a controller moves the volume while it rolls", o and o["ran"] and near(o["value"], -28.8, 0.2), o)
+    time.sleep(0.2)
+    p = probe(c, a, "volume")
+    check("rolling, the engine value stays the controller's (the curve would say −24)",
+          p["bypassed"] is True and near(p["value"], -28.8, 0.3), p)
+    c.send("transport.stop")
+    check("a STOP does not lift the hold", held(c)["count"] == 1 and probe(c, a, "volume")["bypassed"] is True, held(c))
+    seek(c, 0.1)
+    c.send("transport.play")
+    check("the next play does", held(c)["count"] == 0 and probe(c, a, "volume")["bypassed"] is False, held(c))
+    c.send("transport.stop")
+    seek(c, 0.1)
+
+    # ── C ---------------------------------------------------------------------------------------------------
+    section("C  pause / resume")
+    c.send("transport.play")
+    time.sleep(0.15)
+    cc(c, dev, 20, 0.9)
+    check("held while rolling", held(c)["count"] == 1, held(c))
+    press(c, src_note(dev, 90)); release(c, src_note(dev, 90))
+    ts = c.send("transport.state")
+    check("paused", ts["playing"] is False and ts["paused_at"] is not None, ts)
+    check("a PAUSE does not lift the hold", held(c)["count"] == 1 and probe(c, a, "volume")["bypassed"] is True, held(c))
+    cc(c, dev, 20, 0.6)
+    check("a controller can still move it while paused (stays one hold)", held(c)["count"] == 1)
+    press(c, src_note(dev, 90)); release(c, src_note(dev, 90))
+    check("resumed", c.send("transport.state")["playing"] is True)
+    check("the RESUME lifts it: the curve again", held(c)["count"] == 0 and probe(c, a, "volume")["bypassed"] is False, held(c))
+    check("... and the engine reads the curve",
+          wait_for(lambda: near(probe(c, a, "volume")["value"], CURVE_DB, 0.5)), probe(c, a, "volume"))
+    c.send("transport.stop")
+    seek(c, 0.1)
+
+    # ── D ---------------------------------------------------------------------------------------------------
+    section("D  a recording lifts it, from stop and from pause; a refused one does not")
+    zone = c.send("rec.drop", {"first": 0, "lane": 30, "time": 0.0})["group"]
+    cc(c, dev, 20, 0.2)
+    cc(c, dev, 20, 0.9)
+    check("held, stopped", held(c)["count"] == 1, held(c))
+    check("a recording that is REFUSED (nothing armed) lifts nothing",
+          refused(c, "rec.start") == "invalid_state" and held(c)["count"] == 1, held(c))
+    c.send("rec.arm", {"group": zone, "on": True})
+    c.send("rec.start")
+    check("a recording begun from STOP lifts it", held(c)["count"] == 0 and probe(c, a, "volume")["bypassed"] is False, held(c))
+    time.sleep(0.2)
+    cc(c, dev, 20, 0.3)
+    check("while recording, a controller still takes hold", held(c)["count"] == 1, held(c))
+    c.send("rec.stop")
+    check("the end of a recording is not a start", held(c)["count"] == 1, held(c))
+    seek(c, 0.1)
+    c.send("transport.play")
+    time.sleep(0.15)
+    press(c, src_note(dev, 90)); release(c, src_note(dev, 90))
+    check("paused", c.send("transport.state")["playing"] is False)
+    cc(c, dev, 20, 0.9)
+    check("a hold taken while paused", held(c)["count"] == 1, held(c))
+    c.send("rec.start")
+    check("a recording begun from PAUSE lifts it", held(c)["count"] == 0 and probe(c, a, "volume")["bypassed"] is False, held(c))
+    c.send("rec.stop")
+    c.send("rec.arm", {"group": zone, "on": False})
+    seek(c, 0.1)
+
+    # ── E ---------------------------------------------------------------------------------------------------
+    section("E  a loop: laps do not lift")
+    c.send("debug.transport_loop", {"start": 0.0, "end": 0.5, "enabled": True})
+    seek(c, 0.0)
+    c.send("transport.play")
+    time.sleep(0.1)
+    cc(c, dev, 20, 0.65)
+    check("a hold inside the loop", held(c)["count"] == 1, held(c))
+    seen = set()
+    end = time.time() + 1.5                      # three laps of 0.5 s
+    while time.time() < end:
+        seen.add(c.send("transport.state")["position"] < 0.2)
+        time.sleep(0.05)
+    p = probe(c, a, "volume")
+    check("the head went round (it was seen near the start and further on)", seen == {True, False}, seen)
+    check("two laps later the controller's value is still there",
+          held(c)["count"] == 1 and p["bypassed"] is True and near(p["value"], -33.6, 0.4), (p, held(c)))
+    c.send("transport.stop")
+    c.send("debug.transport_loop", {"enabled": False})
+    seek(c, 0.1)
+    c.send("transport.play")
+    check("stop + play: the curve", held(c)["count"] == 0 and probe(c, a, "volume")["bypassed"] is False, held(c))
+    c.send("transport.stop")
+
+    # ── F ---------------------------------------------------------------------------------------------------
+    section("F  a built-in's parameter, curve 0 → 1 over [0, 8 s]")
+    seek(c, 24.0)                                # B starts at 20: the curve reads 0.5
+    cc(c, dev, 22, 0.2)
+    o = outcome_for(cc(c, dev, 22, 1.0), m_frq)
+    check("CC 1.0 puts the cutoff at the top of its range", o and o["ran"], o)
+    p = probe(c, b, FREQ)
+    check("the engine holds the controller's 22 kHz, bypassed", p["bypassed"] is True and near(p["value"], 22000, 50), p)
+    check("`mapping.overrides` names the plugin parameter",
+          any(x["param"] == FREQ and x["engine_bypassed"] for x in held(c)["overrides"]), held(c))
+    c.send("transport.play")
+    check("play lifts it", held(c)["count"] == 0 and probe(c, b, FREQ)["bypassed"] is False, held(c))
+    v1 = wait_for(lambda: probe(c, b, FREQ)["value"] < 21000 and probe(c, b, FREQ)["value"]) or probe(c, b, FREQ)["value"]
+    time.sleep(0.5)
+    v2 = probe(c, b, FREQ)["value"]
+    check("the cutoff FOLLOWS THE CURVE while rolling (rising, not the controller's 22 kHz)", v1 < 21000 and v2 > v1, (v1, v2))
+    c.send("transport.stop")
+    seek(c, 24.0)
+
+    # ── G ---------------------------------------------------------------------------------------------------
+    section("G  a recompilation and an undo during a hold")
+    cc(c, dev, 22, 0.4)
+    cc(c, dev, 22, 0.8)
+    check("held", held(c)["count"] == 1 and probe(c, b, FREQ)["bypassed"] is True, held(c))
+    plug2 = c.send("plugin.add", {"host": b, "identifier": "lowpass"})["plugin"]["id"]
+    c.send("wait_idle", {"timeout_ms": 8000})
+    check("another plugin added to the chain (a recompilation): still held, still the controller's value",
+          probe(c, b, FREQ)["bypassed"] is True and held(c)["count"] == 1, (probe(c, b, FREQ), held(c)))
+    c.send("edit.undo")
+    c.send("wait_idle", {"timeout_ms": 8000})
+    check("the undo of that gesture: still held",
+          probe(c, b, FREQ)["bypassed"] is True and held(c)["count"] == 1, (probe(c, b, FREQ), held(c)))
+    check("the undo is not made unrecoverable by it: the object and its plugin are there",
+          c.send("object.get", {"id": b})["id"] == b
+          and any(x["id"] == plug for x in c.send("plugin.list", {"host": b})["plugins"]), c.send("plugin.list", {"host": b}))
+    c.send("transport.play")
+    c.send("transport.stop")
+    check("the next start lifts it all the same", held(c)["count"] == 0 and probe(c, b, FREQ)["bypassed"] is False, held(c))
+
+    # ── H ---------------------------------------------------------------------------------------------------
+    section("H  an export during a hold renders the curve")
+    OUT = lambda n: os.path.join(tmp, n)
+
+    def render_peak(name, start, end, background=False):
+        r = c.send("export.run", {"format": "wav", "sample_rate": 44100, "bit_depth": 24, "dithering": False,
+                                  "start": start, "end": end, "path": OUT(name), "background": background})
+        c.send("job.wait", {"id": r["job_id"], "timeout_ms": 120000})
+        return wav_peak(OUT(name))
+
+    c.send("object.set_pan", {"ids": [a], "pan": 0})     # the pan CC of section A left it off centre
+    p_ref = render_peak("ref.wav", 50.0, 50.4)          # the clip at 0 dB, no curve
+    seek(c, 0.1)
+    cc(c, dev, 20, 0.2)
+    cc(c, dev, 20, 0.9)                                  # −9.6 dB held; the curve says −24
+    check("held before the export", held(c)["count"] == 1 and probe(c, a, "volume")["bypassed"] is True, held(c))
+    p_hold = render_peak("hold.wav", 0.0, 0.4)
+    ratio_db = 20.0 * __import__("math").log10(p_hold / p_ref) if p_hold > 0 and p_ref > 0 else None
+    check("the reference clip is audible", p_ref > 0.05, p_ref)
+    p_bg = render_peak("hold_bg.wav", 0.0, 0.4, background=True)
+    bg_db = 20.0 * __import__("math").log10(p_bg / p_ref) if p_bg > 0 and p_ref > 0 else None
+    check("a render on a COPY of the Edit (background) follows the CURVE (−24 dB under the reference)",
+          bg_db is not None and near(bg_db, CURVE_DB, 1.5), bg_db)
+    # OPEN POINT (see the increment's report): the DIRECT export (the default) renders the LIVE Edit, where the flag is
+    # raised — there is no copy to strip. It must render the curve all the same (decided: an export always renders the automation).
+    check("a DIRECT export (the live Edit) follows the CURVE too, not the controller's −9.6",
+          ratio_db is not None and near(ratio_db, CURVE_DB, 1.5), ratio_db)
+    check("the live hold is untouched by the export",
+          held(c)["count"] == 1 and probe(c, a, "volume")["bypassed"] is True and near(probe(c, a, "volume")["value"], -9.6, 0.3),
+          (held(c), probe(c, a, "volume")))
+    c.send("mapping.overrides", {"clear": True})
+    check("`clear` lets go", held(c)["count"] == 0 and probe(c, a, "volume")["bypassed"] is False, held(c))
+    p_free = render_peak("free.wav", 0.0, 0.4)
+    check("the same export with nothing held gives the same level",
+          p_free > 0 and abs(20.0 * __import__("math").log10(p_free / p_hold)) < 0.3, (p_free, p_hold))
+
+    # ── I ---------------------------------------------------------------------------------------------------
+    section("I  a project load lets go")
+    cc(c, dev, 20, 0.2)
+    cc(c, dev, 20, 0.9)
+    check("held", held(c)["count"] == 1, held(c))
+    c.send("project.new")
+    check("a new project: nothing held, on the engine's side either", held(c)["count"] == 0 and held(c)["engine_count"] == 0, held(c))
+
+
+run(BIN, "automation", body)

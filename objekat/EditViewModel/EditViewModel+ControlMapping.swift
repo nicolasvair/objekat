@@ -212,7 +212,8 @@ extension EditViewModel {
 //  - NOTHING IS REBUILT ON A KNOB MOVE. The activity index depends on windows and hierarchy; the router's own writes move
 //    neither, so they are adopted into its stamp (`activityAdopted`) instead of costing an O(N) walk per CC.
 //  - The CONTROLLER NEVER WRITES AUTOMATION, and an automated parameter is written all the same (its static value); the
-//    curve's override is INC 4 — `noteControlWrite` is the one door it will hang on.
+//    curve is then put aside until the transport next starts rolling (INC 4, `noteControlWrite`; a state of play, outside
+//    the undo and outside the file).
 
 /// One write, planned: what it would do, decided before anything is touched.
 private struct PlannedControlWrite {
@@ -360,9 +361,32 @@ extension EditViewModel {
 
     // MARK: Application
 
-    /// The door INC 4 hangs the automation override on: called with the target of every write about to be made.
-    /// Nothing yet — the controller lays the static value and the curve, if any, goes on being read (plan 2.9).
-    private func noteControlWrite(to target: ControlTarget) {}
+    /// The controller has just WRITTEN a target (plan 2.9): if that parameter carries a curve, the controller wins over it until
+    /// the transport next starts rolling (`releaseControlAutomationOverrides`). Called AFTER the write, so that the explicit
+    /// value the parameter falls back on is already the controller's — the other way round, the sound would take the old static
+    /// value for the length of a block. Only a write that changes something comes here: the router's decision, not a mere
+    /// message. Nothing is written into the model, nothing is pushed in the undo, nothing is saved.
+    private func noteControlWrite(to target: ControlTarget) {
+        guard case .param(let id, let ref) = target, isAutomated(ref, on: id),
+              let engine, let t = Self.engineTarget(for: ref) else { return }
+        let held = ControlAutomationOverride(objectID: id, ref: ref)
+        let rt = controlRuntime
+        guard !rt.automationOverrides.contains(held) else { return }
+        rt.automationOverrides.append(held)
+        rt.overridesRaised += 1
+        engine.setAutomationOverride(true, forObject: id.uuidString, target: t.target, targetKey: t.key, paramID: t.paramID)
+    }
+
+    /// The controllers let go of the automation: every curve rules again. Called by every door that takes the transport from
+    /// « not rolling » to « rolling » (`ObjekatSession.willStartRolling`) and by a project load or a tab switch. Idempotent;
+    /// free when nothing is held.
+    func releaseControlAutomationOverrides() {
+        let rt = controlRuntime
+        rt.overridesLifted += 1
+        guard !rt.automationOverrides.isEmpty || (engine?.automationOverrideCount() ?? 0) > 0 else { return }
+        rt.automationOverrides = []
+        engine?.clearAutomationOverrides()
+    }
 
     private func plannedPluginWrite(_ w: ControlRouter.Write, pluginKey: UUID, paramID: String,
                                     units v: Float) -> PlannedControlWrite? {
@@ -461,8 +485,8 @@ extension EditViewModel {
             if opens { pushUndo(); rt.undoPointsOpened += 1 }
             batchItemsMutation {
                 for p in changing {
-                    noteControlWrite(to: p.write.target)
                     p.apply()
+                    noteControlWrite(to: p.write.target)
                 }
             }
             isDirty = true

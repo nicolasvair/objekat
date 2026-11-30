@@ -699,6 +699,77 @@ extension CommandRegistry {
                             "active_count": .int(active.count)])
         }
 
+        // MARK: Controller over automation (increment 4)
+
+        register("mapping.overrides",
+                 summary: """
+                 The automated parameters a controller holds over right now (docs/plan_midi_mapping.md 2.9). When a \
+                 controller writes a parameter that carries an automation curve, it wins over the curve until the transport \
+                 next STARTS rolling from stop or pause (a play, a resume after a pause, a recording begun from either) — \
+                 not at every lap of a loop. `overrides`: `{object_id, param, automated, engine_bypassed}` in the order they \
+                 were taken (`automated`: the object still carries points on it; `engine_bypassed`: the curve's flag on the \
+                 engine's side — it can be false for a parameter the engine does not carry right now). `count`; \
+                 `engine_count` (what the engine remembers: the two agree outside a load); `raised` / `lifted`: counters of \
+                 the session. The hold is a state of play: outside the undo, outside the file, and a render on a copy (background export, bake, \
+                 consolidation) plays the automation (a DIRECT export does not yet: open point). `clear: true` lets go of everything, as a start of rolling does. \
+                 The controller never writes automation. Outside the undo.
+                 """,
+                 params: [ParamSpec("clear", "bool", required: false, "Let go of every hold first (default false).")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            if try p.bool("clear", or: false) { vm.releaseControlAutomationOverrides() }
+            let rt = vm.controlRuntime
+            let list = rt.automationOverrides.map { o -> JSONValue in
+                var bypassed: JSONValue = .null
+                if let t = EditViewModel.engineTarget(for: o.ref),
+                   let probe = vm.engine?.automationParamProbe(forObject: o.objectID.uuidString, target: t.target,
+                                                               targetKey: t.key, paramID: t.paramID) {
+                    bypassed = .bool(probe["bypassed"]?.boolValue ?? false)
+                }
+                return .object(["object_id": .string(o.objectID.uuidString),
+                                "param": .string(Self.automationParamName(o.ref)),
+                                "automated": .bool(vm.isAutomated(o.ref, on: o.objectID)),
+                                "engine_bypassed": bypassed])
+            }
+            return .object(["overrides": .array(list), "count": .int(list.count),
+                            "engine_count": .int(vm.engine?.automationOverrideCount() ?? 0),
+                            "raised": .int(rt.overridesRaised), "lifted": .int(rt.overridesLifted)])
+        }
+
+        register("mapping.debug.param_value",
+                 summary: """
+                 What the ENGINE holds for one parameter of an object — a debug reading, never the model's: `value` (its \
+                 value now, in the parameter's own unit: dB for a volume or a send, −1…1 for a pan, the plugin's own range \
+                 for a plugin parameter — while the transport rolls it follows the curve unless a controller holds over it), \
+                 `bypassed` (the curve's flag a controller raised), `points` (what the engine's curve carries). \
+                 `param`: "volume", "pan", "send:<aux uuid>" or "plugin:<plugin uuid>:<paramID>". `not_found` when the \
+                 object, or its engine parameter, is not there. Outside the undo.
+                 """,
+                 params: [ParamSpec("object_id", "uuid", "The object."),
+                          ParamSpec("param", "string|object", "The parameter.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("object_id")
+            guard vm.find(id: id) != nil else {
+                throw CommandError(code: .not_found, message: "no object \(id.uuidString)")
+            }
+            let ref = try Self.automationParam(p)
+            guard let t = EditViewModel.engineTarget(for: ref) else {
+                throw Self.badParams("'param': a legacy trim has no engine parameter")
+            }
+            guard let probe = vm.engine?.automationParamProbe(forObject: id.uuidString, target: t.target,
+                                                              targetKey: t.key, paramID: t.paramID) else {
+                throw CommandError(code: .not_found, message: "the engine has no parameter \(Self.automationParamName(ref)) for \(id.uuidString)")
+            }
+            return .object(["object_id": .string(id.uuidString),
+                            "param": .string(Self.automationParamName(ref)),
+                            "value": .number(probe["value"]?.doubleValue ?? 0),
+                            "bypassed": .bool(probe["bypassed"]?.boolValue ?? false),
+                            "points": .int(probe["points"]?.intValue ?? 0),
+                            "held_by_controller": .bool(vm.controlRuntime.automationOverrides
+                                .contains(ControlAutomationOverride(objectID: id, ref: ref)))])
+        }
+
         register("mapping.actions",
                  summary: """
                  The closed catalogue of actions a control can be mapped to (transport and navigation, never editing): \

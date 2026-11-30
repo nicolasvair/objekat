@@ -610,6 +610,35 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
                  targetKey:(NSString* _Nullable)targetKey
                    paramID:(NSString* _Nullable)paramID;
 
+// MARK: Contrôleur > automation (docs/plan_midi_mapping.md 2.9, INC 4)
+//
+// Quand un contrôleur MIDI touche un paramètre automatisé, il l'emporte sur la courbe jusqu'au prochain DÉPART de la
+// lecture. Le moteur n'a rien de plus à faire que lever le drapeau `bypass` de la courbe de Tracktion (un atomique lu
+// par `isEnabledAt`) : le paramètre garde alors sa valeur EXPLICITE — celle que l'écriture du contrôleur vient de poser
+// par le setter ordinaire — en lecture comme à l'arrêt. Aucun patch moteur.
+//
+// Un état de SESSION : jamais dans le modèle, jamais dans un instantané d'annulation, jamais dans un rendu (les copies
+// de rendu — export, cuisson, consolidation — le retirent de leur arbre). Le moteur retient l'adresse de ce qu'il tient,
+// car le drapeau ne survit pas à une recompilation de chaîne (un NOUVEAU paramètre) : chaque `setAutomationCurve:` le
+// repose sur le paramètre d'aujourd'hui.
+//
+// Silencieux si la cible n'existe pas côté moteur (comme `setAutomationCurve:`).
+- (void)setAutomationOverride:(BOOL)on
+                    forObject:(NSString*)uuid
+                       target:(OBJAutomationTarget)target
+                    targetKey:(NSString* _Nullable)targetKey
+                      paramID:(NSString* _Nullable)paramID;
+// Tous les contrôleurs lâchent : les courbes reprennent la main. Appelé au départ de la lecture et au chargement.
+- (void)clearAutomationOverrides;
+// Combien de paramètres le moteur tient aujourd'hui (test).
+- (NSInteger)automationOverrideCount;
+// Ce que le MOTEUR sait d'un paramètre : {value: valeur courante dans l'unité du paramètre, bypassed: BOOL, points: int}.
+// nil si le paramètre n'existe pas côté moteur. Lecture de débogage (`mapping.debug.param_value`).
+- (NSDictionary<NSString*, NSNumber*>* _Nullable)automationParamProbeForObject:(NSString*)uuid
+                                                                        target:(OBJAutomationTarget)target
+                                                                     targetKey:(NSString* _Nullable)targetKey
+                                                                       paramID:(NSString* _Nullable)paramID;
+
 // LINK d'instances de plugin : associe pluginKey à un groupe (groupID). Tant que ≥2
 // plugins partagent un groupID, toute modif d'un paramètre automatable de l'un FAITE PAR UNE MAIN
 // — un geste sur l'instance, une écriture de l'hôte (setPluginParam:), ou tant que son éditeur natif
