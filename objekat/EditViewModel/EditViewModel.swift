@@ -1553,6 +1553,9 @@ final class EditViewModel {
     /// « Consume everything that comes from a device »: the state learning will put the filter in. Session-only (never
     /// saved, dropped when a project loads); for now armed by `mapping.midi_filter {learning}` alone.
     @PerceptionIgnored var controlMidiLearning = false
+    /// Mapping mode (docs/plan_midi_mapping.md, 2.11): the function waiting for a controller, the filter on sources, what the
+    /// last controller did. Session-only, like `controlMidiLearning` — and what the « MIDI mapping » window shows.
+    let controlLearn = ControlLearn()
     /// What the engine's filter was last told, so that an unchanged snapshot is not sent again.
     @PerceptionIgnored var lastControlMidiSnapshot: ControlMidiSnapshot? = nil
     /// The FX on the card's inputs and the instruments on the MIDI inputs, kept IN THE PROJECT and in the undo
@@ -1910,7 +1913,7 @@ final class EditViewModel {
         // the new project maps (@see `recompileControlMidiSnapshot`, plan 2.14).
         didSet {
             guard (oldValue == nil) != (loadState == nil) else { return }
-            if loadState != nil { controlMidiLearning = false }
+            if loadState != nil { controlMidiLearning = false; controlLearn.reset() }
             recompileControlMidiSnapshot()
         }
     }

@@ -694,5 +694,98 @@ extension CommandRegistry {
                 .object(["id": .string($0.id), "needs_interface": .bool(Self.controlActionNeedsInterface($0))])
             }), "count": .int(MappableAction.catalogue.count)])
         }
+
+        // MARK: Learning (increment 5)
+
+        register("mapping.learn.start",
+                 summary: """
+                 Enters mapping mode (the top « MIDI mapping » button): the engine's filter consumes EVERYTHING a device \
+                 sends (so nothing plays or records and no mapping moves its target — the router is not fed), and what comes \
+                 in is learned. Designate a function (`mapping.learn.pick`, or touch a fader, a pan, a send, a plugin \
+                 parameter, a mute in the app), then move a controller: the mapping is made; moving ANOTHER controller while \
+                 the function is still pending replaces the source. `sources`: "midi", "key" or "all" (default: the last \
+                 choice, « all » at first) — only MIDI is learned in this build, the keyboard comes later. Answers what \
+                 `mapping.learn.status` does. `invalid_state` while a project loads. Session only, never saved, never in the \
+                 undo; dropped when a project loads, a tab changes or `mapping.learn.stop`.
+                 """,
+                 params: [ParamSpec("sources", "string", required: false, "midi | key | all.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            var sources: ControlLearn.Sources? = nil
+            if let s = try p.optionalString("sources") {
+                guard let v = ControlLearn.Sources(rawValue: s) else { throw Self.badParams("'sources' must be midi, key or all") }
+                sources = v
+            }
+            guard vm.startControlLearning(sources: sources) else {
+                throw CommandError(code: .invalid_state, message: "a project is loading")
+            }
+            return Self.controlLearnStatusJSON(vm)
+        }
+
+        register("mapping.learn.pick",
+                 summary: """
+                 Designates the function the next controller will drive, as touching it in the app does (`target` is spelled \
+                 as in `mapping.add`). Picking the function already pending changes nothing; picking another forgets the \
+                 controller that was just bound to the previous one. `clear: true` forgets the pending function instead. \
+                 `invalid_state` outside mapping mode; `not_found` for a target that is not in the project; `bad_params` \
+                 for one nothing can be mapped to (a legacy trim, the volume, pan, send or mute of a picture).
+                 """,
+                 params: [ParamSpec("target", "object", required: false, "The function (see `mapping.add`)."),
+                          ParamSpec("clear", "bool", required: false, "Forget the pending function.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            guard vm.controlLearn.active else {
+                throw CommandError(code: .invalid_state, message: "not in mapping mode (mapping.learn.start)")
+            }
+            if try p.bool("clear", or: false) {
+                vm.clearControlPending()
+                return Self.controlLearnStatusJSON(vm)
+            }
+            let target = try Self.controlTarget(from: p.raw["target"], in: vm)
+            guard vm.pickControlTarget(target) else {
+                throw Self.badParams("target: nothing can be mapped to that function")
+            }
+            return Self.controlLearnStatusJSON(vm)
+        }
+
+        register("mapping.learn.status",
+                 summary: """
+                 Mapping mode now. `active`; `source_filter` (midi | key | all); `pending` (the target waiting for a \
+                 controller, in `mapping.list`'s spelling, null = none) and `pending_label` (what the window names it); \
+                 `bound_mapping` (the mapping a controller made for it since it was designated, null = none yet); `last` = \
+                 {kind: created | replaced | existing, mapping_id} for the last controller that was learned; `picks` and \
+                 `bindings` (counters of the session); `filter_learning` (the engine's consume-everything state).
+                 """,
+                 undo: .none) { _ in
+            Self.controlLearnStatusJSON(try CommandContext.shared.requireViewModel())
+        }
+
+        register("mapping.learn.stop",
+                 summary: "Leaves mapping mode: the pending function is forgotten, the engine's filter consumes only what is mapped again. Mappings made stay. Answers `mapping.learn.status` (inactive).",
+                 undo: .none) { _ in
+            let vm = try CommandContext.shared.requireViewModel()
+            vm.stopControlLearning()
+            return Self.controlLearnStatusJSON(vm)
+        }
+    }
+
+    static func controlLearnStatusJSON(_ vm: EditViewModel) -> JSONValue {
+        let l = vm.controlLearn
+        var o: [String: JSONValue] = [
+            "active": .bool(l.active),
+            "source_filter": .string(l.sourceFilter.rawValue),
+            "pending": l.pending.map { controlTargetJSON($0) } ?? .null,
+            "pending_label": l.pending.map { JSONValue.string(vm.controlTargetLabel($0)) } ?? .null,
+            "bound_mapping": l.boundMappingID.map { JSONValue.string($0.uuidString) } ?? .null,
+            "picks": .int(l.picks),
+            "bindings": .int(l.bindings),
+            "filter_learning": .bool(vm.controlMidiLearning),
+        ]
+        if let r = l.lastResult {
+            o["last"] = .object(["kind": .string(r.kind.rawValue), "mapping_id": .string(r.mappingID.uuidString)])
+        } else {
+            o["last"] = .null
+        }
+        return .object(o)
     }
 }

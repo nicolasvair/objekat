@@ -49,7 +49,15 @@ extension EditViewModel {
         let itemsBefore = items, dirtyBefore = isDirty
         pushUndo(function, file, line)
         groupInstrumentRefusal = nil
+        controlLearn.swallowed = false
         action()
+        // A mute button clicked in mapping mode designated a function and changed nothing: no undo point either.
+        if controlLearn.swallowed, items == itemsBefore {
+            controlLearn.swallowed = false
+            _ = undoStack.popLast()
+            isDirty = dirtyBefore
+            return
+        }
         // A gesture the rule of an instrument group turned down changed nothing: it leaves no undo point behind.
         if groupInstrumentRefusal != nil, items == itemsBefore {
             _ = undoStack.popLast()

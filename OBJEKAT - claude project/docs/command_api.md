@@ -2196,6 +2196,10 @@ build loses nothing here.
 | `mapping.set_cut_policy` | `policy` (`ask` / `left` / `right` / `both` / `remove`) → `policy`. The session's answer to the question of a cut (see below). `ask` = the default; any other value answers without asking. Not saved with the project. `bad_params` for anything else |
 | `mapping.cut_policy` | → `policy`, and `last` = what the last cut did (`choice`, `asked`, `cancelled`, `retargeted`, `added`, `removed`, `unresolved`) |
 | `mapping.actions` | → `actions` (`[{id, needs_interface}]`: the closed catalogue; zoom and scroll need the interface and answer `no_interface` headless), `count` |
+| `mapping.learn.start` | `sources?` (`midi` / `key` / `all`, default: the last choice) → the learning status (below). Enters **mapping mode**: the filter consumes EVERYTHING a device sends and what comes in is learned. `invalid_state` while a project loads |
+| `mapping.learn.pick` | `target` (spelled as in `mapping.add`) or `clear: true` → the status. Designates the function the next controller will drive, as touching it in the app does. `invalid_state` outside mapping mode; `not_found` for a target that is not in the project; `bad_params` for one nothing can be mapped to (a legacy trim, the volume / pan / send / mute of a picture) |
+| `mapping.learn.status` | → `active`, `source_filter`, `pending` (the target waiting, `mapping.list`'s spelling, `null` = none), `pending_label` (what the window calls it), `bound_mapping` (the mapping a controller made for it since it was designated), `last` (`{kind: created | replaced | existing, mapping_id}`), `picks`, `bindings` (session counters), `filter_learning` |
+| `mapping.learn.stop` | → the status (inactive). The pending function is forgotten, the filter consumes only what is mapped again; the mappings made stay |
 
 **Listening to MIDI (increment 2).** The engine carries a filter in front of every incoming MIDI message (engine patch `0052`, in
 `MidiInputDevice::handleIncomingMidiMessage`): a message whose SOURCE is mapped — device, channel, CC or note — is CONSUMED, whether
@@ -2244,6 +2248,26 @@ no graph rebuild on a knob move, nothing the UI does not already do.
   (`settle` on `midi.virtual.status` + `mapping.midi_filter` `queued == 0` first), `mapping.state`, `mapping.activity`.
 - Scenarios: `tools/test_control_router.swift` (the pure router / activity / coalescer), `scenario_mapping_apply.py`, `_stems.py`,
   `_actions.py`, `_activity.py`, `_takeover.py`, `_undo.py`, `_orphan.py`.
+
+**Learning (increment 5).** « Mapping mode », Ableton's way: one POINTS at a function, then MOVES a controller; the first thing that
+comes in becomes the mapping (`takeover: scaled`, `mode` by the button rule: a CC on a parameter is continuous, anything else a
+toggle). While it is on:
+- the filter consumes EVERYTHING of a device (`midi_filter.learning` is true) — nothing plays or records, a note nobody mapped included —
+  and **no mapping drives its target**: the router is shown the events (so that knobs' positions stay true) but serves nobody, which is
+  what lets one turn an already mapped knob to give it a second job;
+- a function is designated by TOUCHING it, as in the interface: a fader (`object.set_gain`, the inspector, the synoptic's boxes), a pan, a
+  send's level, a plugin parameter of an object, of a stem or of the Main (a built-in's slider through `plugin.set_param`, a knob
+  grabbed in a VST's own window through the engine's gesture hook), or by `mapping.learn.pick`. **Touching a fader still moves it**; a
+  **mute** button does not (it has no touch that is not a toggle): it only designates, no undo point is left. A selection of several
+  objects designates the last touched, a mute of several designates nothing;
+- the pending function stays pending after it has been bound: moving ANOTHER controller **replaces** the source of the mapping just
+  made (`last.kind: "replaced"`), the same one going on changes nothing, and designating another function closes the binding. A pair
+  (source, function) that already exists is not duplicated (`last.kind: "existing"`). One CC may have several mappings: no refusal;
+- with nothing pending a controller makes nothing (and is consumed all the same); a key release never makes a mapping; the computer
+  keyboard is not learned yet (`sources: "key"` listens to nothing in this build);
+- mapping mode is session state: never saved, never in the undo, dropped when a project loads, a tab changes, the mapping window
+  closes or `mapping.learn.stop` / `mapping.midi_filter {learning: false}` is called.
+Scenario: `tools/scenario_mapping_learn.py` (the real road, headless).
 
 **What a cut does to the mappings (increment 3b).** A mapping names its object by id, and a cut that leaves TWO pieces gives the
 right one a NEW id (the left keeps the original's). So a cut that would leave both pieces of an object carrying mappings **asks

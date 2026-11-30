@@ -27,6 +27,8 @@ extension EditViewModel {
 
     /// Replaces the project's mappings. Never marks the project modified.
     func setControlMappings(_ list: [ControlMapping]) {
+        // Another document is coming in (a new project, an opening, a tab restored): mapping mode stays behind.
+        if controlLearn.active { stopControlLearning() }
         if controlMappings != list { controlMappings = list }
     }
 
@@ -155,9 +157,11 @@ extension EditViewModel {
                                       learning: next.learning)
     }
 
-    /// Arms or disarms the « consume everything » state. The learning increment (5) owns the gesture; until then this is
-    /// the one switch (`mapping.midi_filter {learning}`), session-only, dropped when a project loads or a tab changes.
+    /// Arms or disarms the « consume everything » state. The learning gesture (`startControlLearning`, increment 5) owns it;
+    /// `mapping.midi_filter {learning}` stays as the bare switch, session-only, dropped when a project loads or a tab changes.
     func setControlMidiLearning(_ on: Bool) {
+        // Mapping mode cannot outlive the filter's consume-everything state it stands on.
+        if !on, controlLearn.active { controlLearn.reset() }
         guard controlMidiLearning != on else { return }
         controlMidiLearning = on
         recompileControlMidiSnapshot()
@@ -338,6 +342,8 @@ extension EditViewModel {
     /// nothing then either, and the model is not stable).
     func routeControlEvent(_ event: ControlEvent) {
         guard !isLoadingProject else { return }
+        // Mapping mode: what comes in makes a mapping, or is ignored; it drives nothing (@see `learnControlEvent`).
+        if controlLearn.active { learnControlEvent(event); return }
         guard let key = controlKey(of: event.source) else { return }
         let rt = controlRuntime
         let mappings = controlRouteTable()[key] ?? []

@@ -44,6 +44,8 @@ extension EditViewModel {
     /// Toggles the mute of ONE precise object (used by the synoptic's "clip" rectangle,
     /// independent of the selection).
     func toggleMute(id: UUID) {
+        // Mapping mode: a mute button designates its function and toggles nothing (it has no touch that is not a toggle).
+        if controlLearn.active { controlLearn.swallowed = true; learnTouched(.objectSwitch(objectID: id, kind: .mute)); return }
         guard let cur = find(id: id)?.isMuted else { return }
         update(id: id) { $0.isMuted = !cur }
         pushMix(id)
@@ -62,6 +64,12 @@ extension EditViewModel {
 
     func toggleMuteSelected() {
         guard !selectedIDs.isEmpty else { return }
+        // Mapping mode: designates the mute of the selected object (one only — a selection of several is no one function).
+        if controlLearn.active {
+            controlLearn.swallowed = true
+            if selectedIDs.count == 1, let id = selectedIDs.first { learnTouched(.objectSwitch(objectID: id, kind: .mute)) }
+            return
+        }
         let targetMuted = selectedIDs.contains { id in
             !(find(id: id)?.isMuted ?? false)
         }
