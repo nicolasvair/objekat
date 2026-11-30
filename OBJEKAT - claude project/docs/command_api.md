@@ -2184,7 +2184,7 @@ build loses nothing here.
 
 | Command | What it does |
 |---|---|
-| `mapping.list` | `source?` (`midi` / `key` / `all`) → `mappings`, `count`, `total`, in the order they were made. Each: `id`, `source`, `target`, `mode`, `effective_mode`, `takeover`, `invert`, `min`, `max` (the FILE's, `null` = the target's default), `range` (`{min, max}` really used, in the target's units; `null` for a switch or an action), `feedback`, `target_found` (a MODEL question: the object, the bus, the plugin are in the project) |
+| `mapping.list` | `source?` (`midi` / `key` / `all`), `active_only?` (only the mappings whose target is active at the head), `t?` (read the activity at this instant) → `mappings`, `count`, `total`, in the order they were made. Each: `id`, `source`, `target`, `mode`, `effective_mode`, `takeover`, `invert`, `min`, `max` (the FILE's, `null` = the target's default), `range` (`{min, max}` really used, in the target's units; `null` for a switch or an action), `feedback`, `target_found` (a MODEL question: the object, the bus, the plugin are in the project), `active_now`, `device_present` (the device is plugged in; a key always is), `source_label` / `target_label` (what the window shows) |
 | `mapping.add` | `source`, `target`, `mode?`, `takeover?`, `invert?`, `min?`, `max?`, `feedback?` → `mapping`, `count`. The target must exist (`not_found`). Refused (`bad_params`): `continuous` for anything but a CC on a parameter; an end outside the target's limits; an end for a target with no travel; an unknown source type or action |
 | `mapping.update` | `id` + any of the fields of `add` (`min` / `max` `null` = back to the default) → `mapping`. A source or target change that leaves a `continuous` mapping on a pair that cannot be continuous, with no `mode` given, makes it `toggle`. Same refusals as `add`; `not_found` for an unknown `id` |
 | `mapping.remove` | `id` → `removed`, `count`; `not_found` for an unknown `id` |
@@ -2200,6 +2200,9 @@ build loses nothing here.
 | `mapping.learn.pick` | `target` (spelled as in `mapping.add`) or `clear: true` → the status. Designates the function the next controller will drive, as touching it in the app does. `invalid_state` outside mapping mode; `not_found` for a target that is not in the project; `bad_params` for one nothing can be mapped to (a legacy trim, the volume / pan / send / mute of a picture) |
 | `mapping.learn.status` | → `active`, `source_filter`, `pending` (the target waiting, `mapping.list`'s spelling, `null` = none), `pending_label` (what the window calls it), `bound_mapping` (the mapping a controller made for it since it was designated), `last` (`{kind: created | replaced | existing, mapping_id}`), `picks`, `bindings` (session counters), `filter_learning` |
 | `mapping.learn.stop` | → the status (inactive). The pending function is forgotten, the filter consumes only what is mapped again; the mappings made stay |
+| `mapping.window.open` | → `mapping.window.status`. Opens (or fronts) the « MIDI mapping » window, the one the Window menu opens; `invalid_state` with `--headless`: no window is ever created then |
+| `mapping.window.close` | → `mapping.window.status`. Closes it (which also leaves mapping mode); closing nothing is not an error |
+| `mapping.window.status` | `active_only?`, `source_filter?` (set the window's two filters, no window needed) → `has_interface`, `open`, `active_only`, `source_filter`, `learning`, `hint` (the sentence under the top bar), `rows` (what the list shows with those filters), `total` |
 
 **Listening to MIDI (increment 2).** The engine carries a filter in front of every incoming MIDI message (engine patch `0052`, in
 `MidiInputDevice::handleIncomingMidiMessage`): a message whose SOURCE is mapped — device, channel, CC or note — is CONSUMED, whether
@@ -2268,6 +2271,16 @@ toggle). While it is on:
 - mapping mode is session state: never saved, never in the undo, dropped when a project loads, a tab changes, the mapping window
   closes or `mapping.learn.stop` / `mapping.midi_filter {learning: false}` is called.
 Scenario: `tools/scenario_mapping_learn.py` (the real road, headless).
+
+**The window (increment 6).** Opened from the Window menu only (« MIDI mapping », no shortcut), a window of its own. Top bar: **Mapping mode**
+(the learning of increment 5: start / stop), **Active objects** (the list narrows to the mappings whose target is active under the head —
+under the caret when stopped), an **Expert** switch (greyed: increment 7) and the sources MIDI / Keyboard / All (also the source filter of
+the learning; the keys are inert until the keyboard is learned). Under it, the sentence of what mapping mode waits for, then the
+**actions** (enabled in mapping mode: clicking one designates it), then the list: activity dot (a warning triangle when the target is no
+longer in the project or the device is not plugged in), controller, function (owner in bold), takeover (Scaled / Jump, continuous
+mappings only), « Send back » (saved, greyed until the output step), ✕. ↑ / ↓ move the selection, ⌫ / ⌦ remove the mapping selected (and never
+the objects of the project). Closing the window, loading a project and switching tab leave mapping mode. Headless, no window is ever
+created: `mapping.window.*` and `mapping.list`'s `active_only` / `t` are what the scenarios read (`scenario_mapping_window_headless.py`).
 
 **What a cut does to the mappings (increment 3b).** A mapping names its object by id, and a cut that leaves TWO pieces gives the
 right one a NEW id (the left keeps the original's). So a cut that would leave both pieces of an object carrying mappings **asks

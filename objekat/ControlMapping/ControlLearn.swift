@@ -49,6 +49,9 @@ final class ControlLearn {
     /// Learning is on.
     var active = false
     var sourceFilter: Sources = .all
+    /// The window's « active objects » filter: only the mappings whose target is active at the head. A view filter, kept
+    /// here so that the window and `mapping.window.status` read one value; it survives learning stopping.
+    var activeOnly = false
     /// The function waiting for a controller (or already bound to one: @see `boundMappingID`).
     var pending: ControlTarget? = nil
     /// The mapping `pending` already owns because a controller arrived since it was designated. nil = none yet.

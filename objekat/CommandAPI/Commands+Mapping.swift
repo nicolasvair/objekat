@@ -355,22 +355,39 @@ extension CommandRegistry {
                  (continuous|toggle|momentary), `effective_mode` (what a pair that cannot be continuous is read as), \
                  `takeover` (jump|scaled), `invert`, `min` / `max` (the file's, null = the target's default), `range` (the ends \
                  really used, in the target's units; null for a switch or an action), `feedback`, `target_found` (the object, \
-                 bus or plugin is in the project — an orphan answers false). Outside the undo. Mappings are saved in the \
-                 project (format 40).
+                 bus or plugin is in the project — an orphan answers false), `active_now` (the target is under the head — or at `t` — \
+                 and found, and the source live), `device_present` (the device is plugged in; a key is always there), \
+                 `source_label` / `target_label` (what the MIDI mapping window shows). `active_only` keeps the active ones. \
+                 Outside the undo. Mappings are saved in the project (format 40).
                  """,
                  params: [ParamSpec("source", "string", required: false,
-                                    "Only the sources of this family: \"midi\", \"key\" or \"all\" (default).")],
+                                    "Only the sources of this family: \"midi\", \"key\" or \"all\" (default)."),
+                          ParamSpec("active_only", "bool", required: false,
+                                    "Only the mappings whose target is active at the head (or at `t`) — the window's « active objects » filter (default false)."),
+                          ParamSpec("t", "number", required: false,
+                                    "Read the activity at this instant (seconds) instead of at the head.")],
                  undo: .none) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let filter = try p.string("source", or: "all")
-            guard ["all", "midi", "key"].contains(filter) else {
+            guard let sources = ControlLearn.Sources(rawValue: filter) else {
                 throw Self.badParams("'source' must be midi, key or all")
             }
-            let list = vm.controlMappings.filter {
-                filter == "all" || (filter == "midi" ? $0.source.isMIDI : $0.source.isKey)
+            let activeOnly = try p.bool("active_only", or: false)
+            var at: Double? = nil
+            if p.raw["t"] != nil {
+                guard let d = p.raw["t"]?.doubleValue, d.isFinite else { throw Self.badParams("'t' must be a number of seconds") }
+                at = d
             }
-            return .object(["mappings": .array(list.map { Self.controlMappingJSON($0, in: vm) }),
-                            "count": .int(list.count),
+            let rows = vm.controlMappingRows(activeOnly: activeOnly, sources: sources, at: at)
+            let list = rows.map { row -> JSONValue in
+                var o = Self.controlMappingJSON(row.mapping, in: vm).objectValue ?? [:]
+                o["active_now"] = .bool(row.activeNow)
+                o["device_present"] = .bool(row.sourceLive)
+                o["source_label"] = .string(row.sourceLabel)
+                o["target_label"] = .string(row.targetLabel)
+                return .object(o)
+            }
+            return .object(["mappings": .array(list), "count": .int(list.count),
                             "total": .int(vm.controlMappings.count)])
         }
 
@@ -767,6 +784,60 @@ extension CommandRegistry {
             vm.stopControlLearning()
             return Self.controlLearnStatusJSON(vm)
         }
+
+        // MARK: The window (increment 6)
+
+        register("mapping.window.open",
+                 summary: "Opens (or brings to the front) the « MIDI mapping » window, the one the Window menu opens. `invalid_state` when there is no interface (--headless): no window is ever created then. Answers `mapping.window.status`.",
+                 undo: .none) { _ in
+            let vm = try CommandContext.shared.requireViewModel()
+            guard MidiMappingWindow.shared.show(vm) else {
+                throw CommandError(code: .invalid_state, message: "no interface (--headless): the MIDI mapping window cannot open")
+            }
+            return Self.controlWindowStatusJSON(vm)
+        }
+
+        register("mapping.window.close",
+                 summary: "Closes the « MIDI mapping » window (which also leaves mapping mode). Nothing to close is not an error. Answers `mapping.window.status`.",
+                 undo: .none) { _ in
+            let vm = try CommandContext.shared.requireViewModel()
+            MidiMappingWindow.shared.close()
+            return Self.controlWindowStatusJSON(vm)
+        }
+
+        register("mapping.window.status",
+                 summary: """
+                 The « MIDI mapping » window. `has_interface` (false = --headless: it can never open), `open`, `active_only` \
+                 (the window's « active objects » filter), `source_filter` (midi | key | all), `learning` (mapping mode), \
+                 `hint` (the sentence under the top bar), `rows` (how many mappings the list shows with those filters), \
+                 `total`. Passing `active_only` or `source_filter` sets that filter first (without opening the window).
+                 """,
+                 params: [ParamSpec("active_only", "bool", required: false, "Set the « active objects » filter."),
+                          ParamSpec("source_filter", "string", required: false, "Set the source filter: midi | key | all.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            if let s = try p.optionalString("source_filter") {
+                guard let v = ControlLearn.Sources(rawValue: s) else { throw Self.badParams("'source_filter' must be midi, key or all") }
+                vm.controlLearn.sourceFilter = v
+            }
+            if p.raw["active_only"] != nil { vm.controlLearn.activeOnly = try p.bool("active_only", or: false) }
+            return Self.controlWindowStatusJSON(vm)
+        }
+    }
+
+    static func controlWindowStatusJSON(_ vm: EditViewModel) -> JSONValue {
+        let l = vm.controlLearn
+        let rows = vm.controlMappingRows(activeOnly: l.activeOnly, sources: l.sourceFilter)
+        return .object([
+            "has_interface": .bool(!LaunchArguments.process.headless),
+            "open": .bool(MidiMappingWindow.shared.isVisible),
+            "active_only": .bool(l.activeOnly),
+            "source_filter": .string(l.sourceFilter.rawValue),
+            "learning": .bool(l.active),
+            "hint": .string(vm.controlLearnHint()),
+            "rows": .int(rows.count),
+            "total": .int(vm.controlMappings.count),
+        ])
     }
 
     static func controlLearnStatusJSON(_ vm: EditViewModel) -> JSONValue {

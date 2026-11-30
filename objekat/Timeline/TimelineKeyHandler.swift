@@ -84,6 +84,8 @@ extension TimelineView {
             if event.window is ScriptCanvasPanel { return event }
             // The picture preview has no wheel either: the stale hover would zoom the timeline.
             if event.window is VideoPreviewPanel { return event }
+            // The mapping window scrolls its own list: the stale hover would pan / zoom the timeline.
+            if event.window is MidiMappingNSWindow { return event }
             InputProbe.shared.observe(event)   // what `input.*` sees (@see InputProbe) — a no-op at rest
             // The anti-reentrance guard (step 4): no zoom/value-scroll while a project load owns
             // the model.
@@ -478,6 +480,7 @@ extension TimelineView {
         magnifyMonitor = NSEvent.addLocalMonitorForEvents(matching: .magnify) { event in
             if event.window is ScriptCanvasPanel { return event }   // the canvas has its own pinch
             if event.window is VideoPreviewPanel { return event }   // nothing to pinch in a picture
+            if event.window is MidiMappingNSWindow { return event } // nor in a list of mappings
             // The anti-reentrance guard (step 4): no pinch-zoom while a project load owns the model.
             if vm.isLoadingProject { return event }
             // Like the wheel: only a pinch over the timeline zooms it.
@@ -1141,6 +1144,11 @@ extension TimelineView {
             // A script canvas's window has its own keys (⌘Z walks ITS history, Space plays its audio):
             // this monitor is app-wide, and ⌘Z there would have undone the PROJECT.
             if event.window is ScriptCanvasPanel { return event }
+            // The « MIDI mapping » window's list owns ⌫ / ⌦ and the arrows: a ⌫ meant for a mapping must never delete the
+            // OBJECTS selected in the project window (the other keys — space, the tools — go on serving the timeline,
+            // as they do from a plugin window).
+            if event.type == .keyDown, event.window is MidiMappingNSWindow,
+               [51, 117, 123, 124, 125, 126].contains(event.keyCode) { return event }
             // The plugin browser is a modal sheet: its keys are its own (modifier changes still go
             // through, so that a ⌘ / ⌥ held across its opening is not left "held" in the view-model).
             if vm.pluginBrowserOpen && event.type != .flagsChanged { return event }

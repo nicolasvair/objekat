@@ -35,6 +35,9 @@ final class KeyboardClaim {
         /// list hold the keyboard? » that ⌘R asks (@see RenameShortcutRoute): ⌘R is not a key the monitor lets
         /// through, the monitor runs it itself and READS this owner.
         case inputs
+        /// The « MIDI mapping » window's list: ↑ / ↓ move the selection, ⌫ / ⌦ remove the mapping selected. Released when
+        /// the window stops being the key one (its own list never holds the keyboard from the main window).
+        case mappingList
         case valueField(UUID)
     }
 
@@ -86,6 +89,14 @@ final class KeyboardClaim {
         case .inputs:
             // ↑ / ↓ seulement (une liste plate : ← / → ne veulent rien dire), ⇧ compris pour étendre.
             return [125, 126].contains(event.keyCode)
+
+        case .mappingList:
+            // ↑ / ↓ (⇧ included), and ⌫ / ⌦ bare: removing a mapping must never reach the objects' deletion.
+            if event.keyCode == 125 || event.keyCode == 126 { return true }
+            if event.keyCode == 51 || event.keyCode == 117 {
+                return event.modifierFlags.intersection(TimelineView.heldModifiers).isEmpty
+            }
+            return false
 
         case .valueField:
             // `heldModifiers` lives on `TimelineView` (the type `TimelineKeyHandler.swift`

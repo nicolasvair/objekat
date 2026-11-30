@@ -110,6 +110,12 @@ source, not a translation.
 | Même carte que la sortie | Same card as the output | Misma tarjeta que la salida | the first row of the audio menu's « Input » section: the default, the inputs are the output card's own |
 | agrégat privé | private aggregate | agregado privado | the CoreAudio device the engine builds, invisible to the user and to every list, to open an input card that is not the output card as ONE device (input first, output as the clock); the output card's name is what is shown |
 | micro Bluetooth (bascule) | Bluetooth microphone (switch) | micrófono Bluetooth (cambio) | opening a headset's microphone flips it from music to the call profile; the engine waits for the system to settle (`stabilising`) before it builds the aggregate |
+| mapping MIDI | MIDI mapping | mapeo MIDI | the link between a controller (a MIDI CC or note, later a key) and a function of the project (a setting, a switch, an action): `ControlMapping`, saved in the project (format 40). The window of the same name is opened from the Window menu only |
+| mode mapping | mapping mode | modo mapeo | the top button of the MIDI mapping window (`ControlLearn`): one designates a function by touching it (or picks an action), then moves a controller, and the mapping is made. All the MIDI of the controllers is captured meanwhile; another controller moved while the function is still pending REPLACES the source |
+| en attente (d'une fonction) | waiting (of a function) | en espera | the function designated in mapping mode that no controller has been bound to yet (`ControlLearn.pending`) |
+| objets actifs (filtre) | active objects (filter) | objetos activos | the window's filter that lists only the mappings whose target is active: under the playhead (under the caret when stopped); an infinite bus, a bus plugin and an action always are |
+| reprise (d'un mapping) | takeover | recuperación | what a continuous mapping does when the controller and the setting are not in the same place: Saut (`jump`, the setting takes the value at once) / Graduée (`scaled`, the default: it catches up proportionally, Ableton's « Value Scaling ») — Jump / Scaled — Salto / Graduada |
+| renvoi au contrôleur | feedback to the controller | retorno al controlador | the value sent back to the controller's motorised or lit control (`feedback` in the file); the window's column shows the saved box, greyed « étape 2 »: nothing acts on it before the output step |
 
 ## What does not get translated
 
