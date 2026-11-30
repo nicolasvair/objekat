@@ -94,6 +94,7 @@ final class ObjekatSession {
         viewModel.engine = engine
         viewModel.installARAHooks()
         viewModel.installMidiHooks()
+        installControlHooks()
         // An ARA plugin (Melodyne's own play button, a click in its ruler) asks the HOST to move the
         // transport: the session stays master. Loop requests are ignored in v1.
         engine.onARATransportRequest = { [weak self] kind, a, _ in
@@ -301,6 +302,11 @@ final class ObjekatSession {
         // Stock `TransportControl::play` brings a head that is before the loop (or within 0.1 s of its end) back to the loop's
         // start: the loop is therefore handed over AFTER the start, to the head where it really is.
         syncTracktionLoop(head: playheadPosition)
+    }
+
+    /// Space: plays from the cursor, or stops. The one definition the bar, the key and a mapped control share.
+    func togglePlay() {
+        if isPlaying { stop() } else { play() }
     }
 
     /// Record: the armed zones' inputs are recorded from here to the next stop. Stopped, it plays AND

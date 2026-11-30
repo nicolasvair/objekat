@@ -1274,6 +1274,12 @@ struct TimelineView: View {
             }
             viewModel.endHorizontalZoomDrag = { hZoomHeld = false }
             viewModel.applyHorizontalZoom = { newPPS in applyZoom(newPPS) }
+            // `nav.scrollLeft` / `nav.scrollRight` (a mapped control): a fraction of the viewport, bounded like the scroll itself.
+            viewModel.scrollHorizontallyByViewport = { fraction in
+                let maxX = max(0, totalDuration * pixelsPerSecond - Double(viewportWidth))
+                let x = min(CGFloat(maxX), max(0, scrollOffsetX + CGFloat(fraction) * viewportWidth))
+                if x != scrollOffsetX { scrollTo(x: x, y: scrollOffsetY) }
+            }
             // The one door `waveform.preload` calls through: a script has no Canvas to trigger
             // `ensureWaveformsLoaded`, and this closure is the only other way in.
             viewModel.preloadWaveforms = { paths in for p in paths { waveformCache.load(filePath: p) } }

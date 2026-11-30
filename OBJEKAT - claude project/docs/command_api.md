@@ -2162,8 +2162,9 @@ a parameter of an object (`volume`, `pan`, a send, a plugin parameter), a parame
 included), a switch (`mute`), or an action of the transport / the navigation. The target is an id, not a place: a mapping
 follows neither a copy (`object.duplicate`) nor a paste across projects, and a target that has gone is an ORPHAN — the
 mapping stays in the file, inert, and works again if the target comes back (an undo of the delete). Design:
-`docs/plan_midi_mapping.md`. **Increments 1 and 2**: the list, its CRUD and its place in the project file (1), and LISTENING to MIDI —
-the consumption filter, the event bus and its tail (2, engine patch `0052`); nothing is applied to a target yet.
+`docs/plan_midi_mapping.md`. **Increments 1, 2 and 3**: the list, its CRUD and its place in the project file (1), LISTENING to MIDI —
+the consumption filter, the event bus and its tail (2, engine patch `0052`) — and APPLYING it: the router, the activity under
+the head, the takeover, the buttons, the actions and the undo (3, see « Applying a controller » below).
 
 Mappings are OUTSIDE THE UNDO (a setting of the session, like the loop: ⌘Z neither creates nor undoes one) but they mark the
 project modified; they are saved in the project (**session format 40**, key `controlMappings`, absent when there is none, so a
@@ -2188,8 +2189,11 @@ build loses nothing here.
 | `mapping.update` | `id` + any of the fields of `add` (`min` / `max` `null` = back to the default) → `mapping`. A source or target change that leaves a `continuous` mapping on a pair that cannot be continuous, with no `mode` given, makes it `toggle`. Same refusals as `add`; `not_found` for an unknown `id` |
 | `mapping.remove` | `id` → `removed`, `count`; `not_found` for an unknown `id` |
 | `mapping.midi_filter` | `learning?` (bool), `reset_counters?` (bool) → the state of the engine's MIDI filter: `installed`, `learning`, `devices` (`[{id, cc, notes}]`: how many CC and note sources are mapped per device id — what the engine was last told), `held_notes` (`[{id, held}]`: note-ons let through whose note-off has not come), counters `consumed`, `passed`, `ignored`, `dropped`, `coalesced`, `delivered`, `queued`, and `bus_published`, `bus_subscribers`. `learning` is the consume-everything switch (session-only, never saved; a project load drops it) — the learning commands of a later increment will own it |
-| `mapping.events.tail` | `n?` (default 50, max 512), `clear?` → `events` (oldest first; each `{source, payload, raw, origin, timestamp, age_ms}`, `payload` = `{type: "value", value 0…1}` for a CC, `{type: "press", velocity}` / `{type: "release"}` for a note or a key; `origin` `"midi"` or `"inject"`), `count`, `total` |
-| `mapping.inject` | `source` + exactly one of `value` (0…1, a `midiCC`), `press` (`true` or a velocity 0…1, a `midiNote` or a `key`), `release` (`true`, same) → `published`, `total`. Publishes the event on the bus as a device would; the engine's filter is not involved (nothing is consumed), nothing is applied to a target yet. A payload that does not fit the source is `bad_params` |
+| `mapping.events.tail` | `n?` (default 50, max 512), `clear?` → `events` (oldest first; each `{source, payload, raw, origin, timestamp, age_ms, outcomes}`, `payload` = `{type: "value", value 0…1}` for a CC, `{type: "press", velocity}` / `{type: "release"}` for a note or a key; `origin` `"midi"` or `"inject"`; **`outcomes`** (increment 3) = what the router made of the event, one entry per mapping that DID something or was refused: `{mapping_id, kind: "write"\|"action", ran, reason, value, action}`; `reason` is why it did not run — `"unchanged"` (the target already had that value), `"target_not_found"`, `"target_not_ready"` (a plugin parameter the instance does not expose yet), `"no_sound"` (a picture), `"legacy_target"`, `"mismatch"`, or, for an action, `"already_playing"`, `"no_armed_zone"`, `"no_loop_region"`, `"no_marker"`, `"no_interface"`, `"recording"`, `"loading"`; `value` = what was laid, in the target's units (dB, −1…1, 0…1 for a plugin, 1 / 0 for a switch); `outcomes` is `[]` when nothing mapped listens, the first message of a knob was absorbed, or the target is not under the head), `count`, `total` |
+| `mapping.inject` | `source` + exactly one of `value` (0…1, a `midiCC`), `press` (`true` or a velocity 0…1, a `midiNote` or a `key`), `release` (`true`, same) → `published`, `total`. Publishes the event on the bus as a device would; the engine's filter is not involved (nothing is consumed). **Since increment 3 the event is ROUTED like a device's** (the mapped targets move, the tail shows the `outcomes`); its device must be one that is plugged in, like a mapping's, or it routes to nothing. A payload that does not fit the source is `bad_params` |
+| `mapping.state` | `t?`, `reset?` → what each mapping is doing: `position` / `position_source` (`"cursor"` while stopped, `"playhead"` while rolling, `"paused"`, `"given"` when `t` is passed), `mappings` (in the project's order: `id`, `target_found`, `source_live` (the device is plugged in), `active_now`, `is_button`, `last_controller_value` (0…1 as sent, `null` before the first message), `synced` (its last write put the target on the controller's position, `null` before one), `engaged` (a momentary press whose release is still to come)), `count`, `router` (session counters: `events_routed`, `writes_applied`, `undo_points_opened`, `activity_builds` (O(N) walks of the tree), `activity_adopted` (the router's own writes that kept the index valid instead of costing a walk), `sources_tracked`). `reset: true` first forgets the router's memory (the knobs' positions, the buttons' edges, the toggles, the undo gesture) and zeroes the counters — **a test's start**: the next CC of every source is « the first » and is absorbed |
+| `mapping.activity` | `t?` → which mapped targets a controller would drive at `t` (default: the head): `active` (`[{mapping_id, target}]`), `inactive` (mapping ids: the object is elsewhere, or the source is absent), `orphans` (mapping ids whose target is gone), `active_count`, `position`, `position_source` |
+| `mapping.actions` | → `actions` (`[{id, needs_interface}]`: the closed catalogue; zoom and scroll need the interface and answer `no_interface` headless), `count` |
 
 **Listening to MIDI (increment 2).** The engine carries a filter in front of every incoming MIDI message (engine patch `0052`, in
 `MidiInputDevice::handleIncomingMidiMessage`): a message whose SOURCE is mapped — device, channel, CC or note — is CONSUMED, whether
@@ -2208,6 +2212,36 @@ kinds are eaten silently). Never looked at (`ignored`): « All MIDI Ins » (a mi
   recording zone does); a device that is not there leaves the mapping inert;
 - `midi.virtual.send` takes the real road: its messages pass the same filter, and a consumed one is not mirrored to « All MIDI Ins ».
   Counters can be read before and after, `reset_counters` zeroes them.
+
+**Applying a controller (increment 3).** An event goes: engine filter (MIDI thread) → queue → main → bus → **router** → targets. All on the
+main thread, through the same setters as the interface (`updateVolume`, `updatePan`, `setSendLevel`, `setMute`, `setPluginParam`):
+no graph rebuild on a knob move, nothing the UI does not already do.
+- **Active = under the head.** An object is driven only while the head is in its window, SEEN FROM THE ROOT — through the windows of
+  every group above it and through the fold of every LOOPING group (« active on every lap », as the video's own fold). The head is the
+  playhead while rolling, the pause point while paused, the caret (`cursor`) when stopped. An infinite bus or aux, a plugin of a stem
+  or of the Main, and an action are always active. A **muted object stays active** (that is what lets a controller un-mute it). Several
+  active targets on one source move together; one CC can carry several mappings.
+- **A mapping on a device that is not plugged in is inert** (`source_live: false`); a controller is told apart by its LIVE device id, so a
+  device whose id changed is found again by name, as for the recording zones.
+- **Takeover**, per mapping: `jump` lays the knob's value at once; `scaled` (the default, Ableton's *Value Scaling*) brings the target
+  across in proportion — going up `p' = p + (c1 − c0)(1 − p)/(1 − c0)`, going down `p' = p − (c0 − c1)p/c0` — and meets the knob EXACTLY
+  at the ends of its travel; when the two already agree (within half a 7-bit step) it simply follows. **The first message of a source
+  (its position unknown) is absorbed**: it fixes `c0` and writes nothing, for both takeovers. A knob that moves while its target is
+  inactive keeps being followed, so it acts at once when the head arrives. No pickup, no relative encoder.
+- **Buttons** (a note, a key, a switch, an action, any mode but `continuous`): pressed = a CC at 64/127 or more, a note-on, a key down;
+  the **rising edge** acts, never the first message's absorption, no takeover. `toggle`: a switch flips; a continuous target alternates
+  between its two ends. `momentary`: pressed = `max` (a switch: on), released = `min` (off) — and the RELEASE acts even if the target is
+  no longer under the head (otherwise the object would stay muted for good). An action runs on the rising edge whatever its mode.
+- **Undo.** The controller's movements on targets are in the history; the mappings are not. A knob's sweep is ONE undo point (the wheel's
+  coalescing: 0.5 s of rest, per source; a point pushed by somebody else or a ⌘Z in between cuts it), a button press is a point of its
+  own, a momentary release never is, an event that changes nothing opens none, several targets of one event share one point, and an
+  action pushes none. The point is laid BEFORE the first modification (never pushed-then-popped).
+- **The controller never writes automation.** It lays the static value; the interplay with a curve (the override that lasts until the
+  next stop, 2.9) is a later increment — for now an automated parameter goes on being read from its curve while rolling.
+- Outcomes are the way a headless run sees all this: `mapping.events.tail` after a `mapping.inject` or a `midi.virtual.send`
+  (`settle` on `midi.virtual.status` + `mapping.midi_filter` `queued == 0` first), `mapping.state`, `mapping.activity`.
+- Scenarios: `tools/test_control_router.swift` (the pure router / activity / coalescer), `scenario_mapping_apply.py`, `_stems.py`,
+  `_actions.py`, `_activity.py`, `_takeover.py`, `_undo.py`, `_orphan.py`.
 
 **The button rule** is derived, never stored: a note, a key, a switch or an action is a BUTTON (`toggle` or `momentary`); only
 a CC on a parameter can be `continuous`, and it is the default mode there. A file that says `continuous` for a note is read as

@@ -178,12 +178,341 @@ extension EditViewModel {
             guard let event = ControlEvent(engine: d, deviceName: { id in
                 midiInputs.first { $0.id == id }?.name ?? id
             }) else { continue }
+            installControlRouting()
             controlBus.publish(event, origin: .midi)
         }
     }
 
     /// A control event that did not come from a device (`mapping.inject`).
     func injectControlEvent(_ event: ControlEvent) {
+        installControlRouting()
         controlBus.publish(event, origin: .inject)
     }
+}
+
+
+// MARK: - Routing and application (increment 3 — docs/plan_midi_mapping.md, 2.5 to 2.10)
+//
+// What comes out of the bus goes through the pure `ControlRouter`, which says WHAT to write; this extension owns what the
+// router must not know — whether a target is active here, what it is worth now, the undo, and the setters.
+//
+//  - ONE WRITER. Every write goes through the door the inspector uses for the same thing (`updateVolume`, `updatePan`,
+//    `setSendLevel`, `setPluginParam` on the stem or the object, `setMute`); the model stays the sole author and no engine
+//    call is made on the side. Several targets of one event share one `batchItemsMutation`.
+//  - UNDO. A controller's movements are one gesture per source (`ControlUndoCoalescer`, 0.5 s); a button press is a
+//    gesture of its own; a momentary release and an action never push. The point is pushed BEFORE the first modification,
+//    and only if the event is going to change something (decided first, never pushed-then-popped).
+//  - NOTHING HERE TOUCHES THE UNDO'S WHITELIST. The router's state, the routing table, the activity index live in
+//    `ControlRuntime`, outside `items`: they cannot make an object "unrecoverable" on ⌘Z. The only thing that moves in the
+//    model is the value itself (and the `automationTouchOrder` the setters already record).
+//  - NOTHING IS REBUILT ON A KNOB MOVE. The activity index depends on windows and hierarchy; the router's own writes move
+//    neither, so they are adopted into its stamp (`activityAdopted`) instead of costing an O(N) walk per CC.
+//  - The CONTROLLER NEVER WRITES AUTOMATION, and an automated parameter is written all the same (its static value); the
+//    curve's override is INC 4 — `noteControlWrite` is the one door it will hang on.
+
+/// One write, planned: what it would do, decided before anything is touched.
+private struct PlannedControlWrite {
+    let write: ControlRouter.Write
+    /// The value it lays, in the target's units (a switch: 1 on, 0 off) — for the log.
+    let value: Float
+    /// It would change the target (a write that lands where the target already stands is not an edit).
+    let changes: Bool
+    let apply: () -> Void
+}
+
+extension EditViewModel {
+
+    // MARK: Wiring
+
+    /// Subscribes the router to the bus. Idempotent; called wherever an event can first be published.
+    func installControlRouting() {
+        let rt = controlRuntime
+        guard rt.busToken == nil else { return }
+        rt.busToken = controlBus.subscribe { [weak self] event, _ in
+            MainActor.assumeIsolated { self?.routeControlEvent(event) }
+        }
+    }
+
+    /// The live device a mapping's or an event's reference stands for, or nil when there is none or it is not a source
+    /// (« All MIDI Ins », the computer keyboard).
+    func controlLiveDevice(_ ref: MidiDeviceRef) -> String? {
+        guard let live = MidiInputResolver.resolve(MidiInputRef(id: ref.id, name: ref.name), in: midiInputs),
+              !live.isComputerKeyboard, live.id != MidiInputResolver.allInputsID else { return nil }
+        return live.id
+    }
+
+    /// The router's key of a mapping's source against the devices there are now.
+    func controlKey(of source: ControlSource) -> ControlRouter.Key? {
+        ControlRouter.key(of: source, device: { controlLiveDevice($0) })
+    }
+
+    // MARK: Table, position, activity
+
+    private func controlRouteTable() -> [ControlRouter.Key: [ControlMapping]] {
+        let rt = controlRuntime
+        if rt.tableEpoch != controlMappingsEpoch || rt.tableDevices != midiInputs {
+            var table: [ControlRouter.Key: [ControlMapping]] = [:]
+            for m in controlMappings {
+                if let k = controlKey(of: m.source) { table[k, default: []].append(m) }
+            }
+            rt.table = table
+            rt.tableEpoch = controlMappingsEpoch
+            rt.tableDevices = midiInputs
+            rt.router.prune(keeping: Set(controlMappings.map(\.id)))
+        }
+        return rt.table
+    }
+
+    /// Where the head is, for the activity question: the cursor when stopped, the playhead when rolling, the pause point.
+    func controlPosition() -> (time: Double, kind: String) {
+        controlRuntime.position?() ?? (cursorPosition, "cursor")
+    }
+
+    /// The activity index, rebuilt only when `items` has been written (outside the router's own writes) or the mappings'
+    /// targets may have changed. One O(N) walk, for the target objects only.
+    func controlActivityIndex() -> ControlActivityIndex {
+        let rt = controlRuntime
+        if rt.activityItemsStamp != itemsWriteCount || rt.activityEpoch != controlMappingsEpoch {
+            rt.activity = ControlActivityIndex(items: items, targets: Set(controlMappings.compactMap { $0.target.objectID }))
+            rt.activityItemsStamp = itemsWriteCount
+            rt.activityEpoch = controlMappingsEpoch
+            rt.activityBuilds += 1
+        }
+        return rt.activity
+    }
+
+    /// Whether a mapping's target is active at `t`: it must exist (the model's resolution, plugin-in-chain guard included),
+    /// and an object must be under the head. A bus plugin and an action are always active; an infinite bus too, by its window.
+    func controlTargetIsActive(_ target: ControlTarget, at t: Double, index: ControlActivityIndex) -> Bool {
+        guard controlTargetResolves(target) else { return false }
+        switch target {
+        case .action, .stemPlugin:
+            return true
+        case .param(let id, _), .objectSwitch(let id, _):
+            return index.isActive(id, at: t) ?? false
+        }
+    }
+
+    // MARK: What a target is worth now
+
+    /// A plugin parameter's current value, 0…1 over its own range. One light engine read (never the whole parameter list).
+    func controlPluginNormalized(_ pluginKey: UUID, _ paramID: String) -> Float? {
+        guard let engine, let info = pluginParamInfos(pluginKey)[paramID] else { return nil }
+        let v = engine.pluginParamValue(pluginKey.uuidString, index: Int32(info.index))
+        guard v.isFinite else { return nil }
+        let lo = info.range.lowerBound, hi = info.range.upperBound
+        guard hi > lo else { return 0 }
+        return ((v - lo) / (hi - lo)).clamped(to: 0...1)
+    }
+
+    /// The target's value now, in its own units — what the router measures a takeover against. nil = unknown.
+    func controlCurrentUnits(_ target: ControlTarget) -> Float? {
+        switch target {
+        case .param(let id, let ref):
+            guard let o = find(id: id) else { return nil }
+            switch ref {
+            case .volume: return o.volume
+            case .pan:    return o.pan
+            case .send(let auxID):
+                guard let s = o.sends.first(where: { $0.auxID == auxID }) else { return nil }
+                return s.enabled ? s.levelDb : sendMinDb
+            case .plugin(let key, let paramID):
+                return controlPluginNormalized(key, paramID)
+            case .chainInGain, .chainOutGain:
+                return nil
+            }
+        case .stemPlugin(_, let key, let paramID):
+            return controlPluginNormalized(key, paramID)
+        case .objectSwitch(let id, let kind):
+            switch kind {
+            case .mute: return find(id: id).map { $0.isMuted ? 1 : 0 }
+            }
+        case .action:
+            return nil
+        }
+    }
+
+    // MARK: Routing
+
+    /// One event off the bus: through the router, then onto the targets. Dropped while a project loads (the filter consumes
+    /// nothing then either, and the model is not stable).
+    func routeControlEvent(_ event: ControlEvent) {
+        guard !isLoadingProject else { return }
+        guard let key = controlKey(of: event.source) else { return }
+        let rt = controlRuntime
+        let mappings = controlRouteTable()[key] ?? []
+        rt.eventsRouted += 1
+        let t = controlPosition().time
+        let index = controlActivityIndex()
+        let env = ControlRouter.Environment(
+            isActive: { self.controlTargetIsActive($0, at: t, index: index) },
+            currentUnits: { self.controlCurrentUnits($0) })
+        let writes = rt.router.route(event, key: key, mappings: mappings, env: env)
+        guard !writes.isEmpty else { return }
+        controlBus.annotateLast(applyControlWrites(writes, key: key))
+    }
+
+    // MARK: Application
+
+    /// The door INC 4 hangs the automation override on: called with the target of every write about to be made.
+    /// Nothing yet — the controller lays the static value and the curve, if any, goes on being read (plan 2.9).
+    private func noteControlWrite(to target: ControlTarget) {}
+
+    private func plannedPluginWrite(_ w: ControlRouter.Write, pluginKey: UUID, paramID: String,
+                                    units v: Float) -> PlannedControlWrite? {
+        guard let info = pluginParamInfos(pluginKey)[paramID] else { return nil }
+        let engineValue = denormalizedPluginValue(v, pluginKey: pluginKey, paramID: paramID)
+        let current = engine?.pluginParamValue(pluginKey.uuidString, index: Int32(info.index)) ?? .nan
+        let span = max(info.range.upperBound - info.range.lowerBound, 1e-9)
+        let changes = !current.isFinite || abs(engineValue - current) > span * 1e-5
+        let index = info.index
+        return PlannedControlWrite(write: w, value: v, changes: changes) { [self] in
+            setPluginParam(pluginID: pluginKey, index: index, value: engineValue)
+        }
+    }
+
+    private func plannedControlWrite(_ w: ControlRouter.Write) -> (PlannedControlWrite?, String) {
+        switch (w.target, w.value) {
+        case (.param(let id, let ref), .units(let v)):
+            guard let o = find(id: id) else { return (nil, "target_not_found") }
+            if o.isPicture { return (nil, "no_sound") }
+            switch ref {
+            case .volume:
+                let n = Self.roundedVolume(v)
+                return (PlannedControlWrite(write: w, value: n, changes: n != o.volume) { [self] in
+                    updateVolume(id: id, volume: v)
+                }, "")
+            case .pan:
+                let n = v.clamped(to: -1...1)
+                return (PlannedControlWrite(write: w, value: n, changes: abs(n - o.pan) > 1e-6) { [self] in
+                    updatePan(id: id, pan: v)
+                }, "")
+            case .send(let auxID):
+                guard let s = o.sends.first(where: { $0.auxID == auxID }) else { return (nil, "target_not_found") }
+                let n = v.clamped(to: sendMinDb...sendMaxDb)
+                let cur = s.enabled ? s.levelDb : sendMinDb
+                return (PlannedControlWrite(write: w, value: n, changes: abs(n - cur) > 1e-4) { [self] in
+                    setSendLevel(from: id, to: auxID, levelDb: v)
+                }, "")
+            case .plugin(let key, let paramID):
+                if let p = plannedPluginWrite(w, pluginKey: key, paramID: paramID, units: v) { return (p, "") }
+                return (nil, "target_not_ready")
+            case .chainInGain, .chainOutGain:
+                return (nil, "legacy_target")
+            }
+        case (.stemPlugin(_, let key, let paramID), .units(let v)):
+            if let p = plannedPluginWrite(w, pluginKey: key, paramID: paramID, units: v) { return (p, "") }
+            return (nil, "target_not_ready")
+        case (.objectSwitch(let id, let kind), .flag(let on)):
+            guard let o = find(id: id) else { return (nil, "target_not_found") }
+            switch kind {
+            case .mute:
+                return (PlannedControlWrite(write: w, value: on ? 1 : 0, changes: o.isMuted != on) { [self] in
+                    setMute(id: id, on)
+                }, "")
+            }
+        default:
+            return (nil, "mismatch")
+        }
+    }
+
+    /// Lays the router's writes on their targets, and answers what became of each mapping, in the order the router gave.
+    func applyControlWrites(_ writes: [ControlRouter.Write], key: ControlRouter.Key) -> [ControlEventBus.Outcome] {
+        let rt = controlRuntime
+        var outcomes: [UUID: ControlEventBus.Outcome] = [:]
+        var planned: [PlannedControlWrite] = []
+
+        for w in writes {
+            if case .trigger = w.value {
+                guard case .action(let action) = w.target else { continue }
+                let r = rt.runAction?(action) ?? .refused("no_session")
+                outcomes[w.mappingID] = .init(mappingID: w.mappingID, kind: .action, ran: r.ran, reason: r.reason,
+                                              value: nil, action: action.id)
+                continue
+            }
+            let (plan, reason) = plannedControlWrite(w)
+            if let plan {
+                planned.append(plan)
+                if !plan.changes {
+                    outcomes[w.mappingID] = .init(mappingID: w.mappingID, kind: .write, ran: false, reason: "unchanged",
+                                                  value: plan.value, action: nil)
+                }
+            } else {
+                outcomes[w.mappingID] = .init(mappingID: w.mappingID, kind: .write, ran: false, reason: reason,
+                                              value: nil, action: nil)
+            }
+        }
+
+        let changing = planned.filter(\.changes)
+        if !changing.isEmpty {
+            let now = ProcessInfo.processInfo.systemUptime
+            let pressed = changing.contains { $0.write.isButton && !$0.write.isRelease }
+            let sweeping = changing.contains { !$0.write.isButton }
+            let opens = pressed || (sweeping
+                && rt.undo.opensPoint(key: key, now: now, pushCount: undoPushCount, depth: undoStack.count))
+            // The activity index stays valid across writes that move no window: remember whether it is fresh NOW.
+            let indexWasFresh = rt.activityItemsStamp == itemsWriteCount && rt.activityEpoch == controlMappingsEpoch
+            if opens { pushUndo(); rt.undoPointsOpened += 1 }
+            batchItemsMutation {
+                for p in changing {
+                    noteControlWrite(to: p.write.target)
+                    p.apply()
+                }
+            }
+            isDirty = true
+            rt.writesApplied += changing.count
+            if changing.contains(where: { !$0.write.isRelease }) {
+                rt.undo.wrote(key: key, now: now, pushCount: undoPushCount, depth: undoStack.count)
+            }
+            if indexWasFresh {
+                rt.activityItemsStamp = itemsWriteCount
+                rt.activityAdopted += 1
+            }
+            for p in changing {
+                outcomes[p.write.mappingID] = .init(mappingID: p.write.mappingID, kind: .write, ran: true, reason: nil,
+                                                    value: p.value, action: nil)
+            }
+        }
+        return writes.compactMap { outcomes[$0.mappingID] }
+    }
+
+    // MARK: Reading back (the API's `mapping.state` / `mapping.activity`)
+
+    struct ControlMappingState {
+        let mapping: ControlMapping
+        let targetFound: Bool
+        /// The source's device is plugged in (a key is always there).
+        let sourceLive: Bool
+        /// Active at the position asked about; false for an orphan or a source that is absent.
+        let activeNow: Bool
+        let lastControllerValue: Float?
+        let synced: Bool?
+        let engaged: Bool
+    }
+
+    /// Every mapping's state at `t` (the head if nil), and where `t` came from.
+    func controlMappingStates(at t: Double? = nil) -> (position: Double, source: String, states: [ControlMappingState]) {
+        let rt = controlRuntime
+        let head = controlPosition()
+        let time = t ?? head.time
+        let index = controlActivityIndex()
+        let states = controlMappings.map { m -> ControlMappingState in
+            let key = controlKey(of: m.source)
+            let found = controlTargetResolves(m.target)
+            return ControlMappingState(
+                mapping: m, targetFound: found, sourceLive: key != nil,
+                activeNow: key != nil && controlTargetIsActive(m.target, at: time, index: index),
+                lastControllerValue: key.flatMap { rt.router.lastValue[$0] },
+                synced: rt.router.synced[m.id],
+                engaged: rt.router.engaged.contains(m.id))
+        }
+        return (time, t == nil ? head.kind : "given", states)
+    }
+
+    /// The marks of the visible marker rows, as the positions `nav.nextMarker` / `nav.prevMarker` walk through.
+    func controlMarkerTimes() -> [Double] {
+        Array(Set(visibleMarkerLanes.flatMap { $0.markers.map(\.time) })).sorted()
+    }
+    func nextMarkerTime(after t: Double) -> Double? { controlMarkerTimes().first { $0 > t + 1e-4 } }
+    func previousMarkerTime(before t: Double) -> Double? { controlMarkerTimes().last { $0 < t - 1e-4 } }
 }
