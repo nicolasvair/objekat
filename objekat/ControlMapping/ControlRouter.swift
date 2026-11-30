@@ -120,6 +120,16 @@ struct ControlRouter {
         engaged = engaged.intersection(ids)
     }
 
+    /// Forgets what is kept about these mappings' TARGETS — whether the last write synced, the toggle's last answer — because
+    /// a cut has just aimed them (or their copies) at another object (increment 3b, plan 2.17). What stays is what belongs to
+    /// the PHYSICAL control and not to the target: the source's last value and pressed state (the knob is where it is), and a
+    /// momentary press still held (its release must still be heard).
+    mutating func forget(_ ids: Set<UUID>) {
+        guard !ids.isEmpty else { return }
+        synced = synced.filter { !ids.contains($0.key) }
+        toggleOn = toggleOn.filter { !ids.contains($0.key) }
+    }
+
     // MARK: The button rule (2.6)
 
     /// A mapping is a button as soon as its mode is not `continuous`, or its target is a switch or an action, or its

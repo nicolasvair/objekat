@@ -456,6 +456,21 @@ enum ControlRouterTest {
             r.reset()
             check("reset: the router forgets the knobs and the edges", r.lastValue.isEmpty && r.pressed.isEmpty)
         }
+        do {
+            // INC 3b: a cut re-aims a mapping at another object — what was kept about its OLD target goes, the knob's position stays.
+            var r = Router(); let w = World()
+            let m = mapping(tp), t = mapping(noteSrc(), mute, mode: .toggle)
+            w.active = [tp, mute]; w.units[tp] = 0.2; w.units[mute] = 0
+            play(&r, cc(0.5), [m], w); play(&r, cc(0.9), [m], w)
+            play(&r, on(), [t], w)
+            check("forget: setup — a synced flag and a toggle answer are held", r.synced[m.id] != nil && r.toggleOn[t.id] != nil)
+            let held = r.lastValue
+            r.forget([m.id, t.id])
+            check("forget: the synced flag and the toggle answer of the re-aimed mappings go", r.synced[m.id] == nil && r.toggleOn[t.id] == nil)
+            check("forget: the physical control's position stays", r.lastValue == held && !r.lastValue.isEmpty)
+            r.forget([])
+            check("forget: nothing named, nothing forgotten", r.lastValue == held)
+        }
 
         // MARK: 7. Activity — which objects are under the head
 
