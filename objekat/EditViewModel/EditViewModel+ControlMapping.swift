@@ -2,9 +2,10 @@ import Foundation
 
 // MARK: - The control mappings, as the project keeps them (docs/plan_midi_mapping.md, 2.13)
 //
-// INCREMENT 1: storage, persistence, and the three writes the API's CRUD needs. Listening to a
-// device, routing a value to its target, learning and the window are later increments and will live
-// beside this in the same extension family.
+// INCREMENT 1: storage, persistence, and the three writes the API's CRUD needs. INCREMENT 2 (at the end of this
+// file): LISTENING — which MIDI sources the engine's filter must consume, and what comes back from it. Routing a
+// value to its target, learning and the window are later increments and will live beside this in the same
+// extension family.
 //
 // Two doors, exactly like the card's recording inputs (@see EditViewModel+Record), and for the same reason:
 //
@@ -82,5 +83,107 @@ extension EditViewModel {
         let removed = controlMappings.remove(at: i)
         isDirty = true
         return removed
+    }
+}
+
+
+// MARK: - Listening to MIDI (increment 2 — docs/plan_midi_mapping.md 2.3 / 2.4)
+//
+// The engine owns a FILTER in front of every incoming MIDI message (engine patch 0052). This side tells it, as an
+// immutable SNAPSHOT, which sources are mapped — it consumes those whether or not their target is active, so a
+// mapped controller never plays an instrument or lands in a take — and receives what it consumed, as events, on the
+// main thread, to publish on the bus.
+//
+// The snapshot is RECOMPILED whenever what it is made of changes:
+//  - the mappings (`controlMappings.didSet`: a new project, a load, a tab restored, every add / update / remove);
+//  - a project LOADING (`loadState.didSet`): while one loads, the snapshot is empty and nothing is consumed — a
+//    message that comes during a load goes to the instruments (decided, plan 2.14) — and learning is dropped;
+//  - the list of MIDI devices (`refreshMidiInputs`): a mapping names a device by id and falls back on its name
+//    (`MidiInputResolver`), so a controller that shows up under another id is found again, and one that is
+//    unplugged simply stops being listed. A mapping on a device that is not there is inert, kept in the file.
+// Two devices are never a source: « All MIDI Ins » (a mirror) and the computer keyboard (its own road, increment 8).
+// A mapping naming either is accepted by the model and inert here.
+
+/// What the engine's filter was last told. Compared, so an unchanged snapshot is not sent again.
+struct ControlMidiSnapshot: Equatable {
+    struct Device: Equatable {
+        var id: String
+        var cc: [Int]          // (channel − 1) × 128 + controller, sorted
+        var notes: [Int]       // (channel − 1) × 128 + note, sorted
+    }
+    var devices: [Device] = []
+    var learning = false
+}
+
+extension EditViewModel {
+
+    /// The snapshot the project's mappings call for, against the devices listed now. Pure.
+    static func controlMidiSnapshot(mappings: [ControlMapping], devices: [MidiInputInfo], loading: Bool,
+                                    learning: Bool) -> ControlMidiSnapshot {
+        guard !loading else { return ControlMidiSnapshot() }
+        var cc: [String: Set<Int>] = [:], notes: [String: Set<Int>] = [:], order: [String] = []
+        func device(_ ref: MidiDeviceRef) -> String? {
+            guard let live = MidiInputResolver.resolve(MidiInputRef(id: ref.id, name: ref.name), in: devices),
+                  !live.isComputerKeyboard, live.id != MidiInputResolver.allInputsID else { return nil }
+            if cc[live.id] == nil { cc[live.id] = []; notes[live.id] = []; order.append(live.id) }
+            return live.id
+        }
+        for m in mappings {
+            switch m.source {
+            case .midiCC(let d, let channel, let number):
+                if let id = device(d) { cc[id]?.insert((channel - 1) * 128 + number) }
+            case .midiNote(let d, let channel, let note):
+                if let id = device(d) { notes[id]?.insert((channel - 1) * 128 + note) }
+            case .key:
+                break
+            }
+        }
+        return ControlMidiSnapshot(
+            devices: order.sorted().map { .init(id: $0, cc: (cc[$0] ?? []).sorted(), notes: (notes[$0] ?? []).sorted()) },
+            learning: learning)
+    }
+
+    /// Compiles the snapshot and, if it differs from the last one, hands it to the engine. Idempotent; a no-op until the
+    /// engine is there (`installMidiHooks` calls it once it is).
+    func recompileControlMidiSnapshot() {
+        guard let engine else { return }
+        let next = Self.controlMidiSnapshot(mappings: controlMappings, devices: midiInputs,
+                                            loading: isLoadingProject, learning: controlMidiLearning)
+        guard next != lastControlMidiSnapshot else { return }
+        lastControlMidiSnapshot = next
+        engine.setControlMidiSnapshot(next.devices.map { ["device": $0.id, "cc": $0.cc, "notes": $0.notes] as [String: Any] },
+                                      learning: next.learning)
+    }
+
+    /// Arms or disarms the « consume everything » state. The learning increment (5) owns the gesture; until then this is
+    /// the one switch (`mapping.midi_filter {learning}`), session-only, dropped when a project loads or a tab changes.
+    func setControlMidiLearning(_ on: Bool) {
+        guard controlMidiLearning != on else { return }
+        controlMidiLearning = on
+        recompileControlMidiSnapshot()
+    }
+
+    /// Installs the receiver of what the filter consumed. Idempotent. Called with the other MIDI hooks.
+    func installControlMidiHooks() {
+        guard let engine else { return }
+        engine.onControlMidiEvents = { [weak self] events in
+            MainActor.assumeIsolated { self?.ingestControlMidiEvents(events) }
+        }
+        recompileControlMidiSnapshot()
+    }
+
+    /// What the engine consumed, normalised and published on the bus, oldest first.
+    func ingestControlMidiEvents(_ events: [[String: Any]]) {
+        for d in events {
+            guard let event = ControlEvent(engine: d, deviceName: { id in
+                midiInputs.first { $0.id == id }?.name ?? id
+            }) else { continue }
+            controlBus.publish(event, origin: .midi)
+        }
+    }
+
+    /// A control event that did not come from a device (`mapping.inject`).
+    func injectControlEvent(_ event: ControlEvent) {
+        controlBus.publish(event, origin: .inject)
     }
 }

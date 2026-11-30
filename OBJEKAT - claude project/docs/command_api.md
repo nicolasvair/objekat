@@ -2162,8 +2162,8 @@ a parameter of an object (`volume`, `pan`, a send, a plugin parameter), a parame
 included), a switch (`mute`), or an action of the transport / the navigation. The target is an id, not a place: a mapping
 follows neither a copy (`object.duplicate`) nor a paste across projects, and a target that has gone is an ORPHAN — the
 mapping stays in the file, inert, and works again if the target comes back (an undo of the delete). Design:
-`docs/plan_midi_mapping.md`. **Increment 1 only**: the list, its CRUD and its place in the project file; nothing here
-listens to a device, and nothing is applied to a target yet.
+`docs/plan_midi_mapping.md`. **Increments 1 and 2**: the list, its CRUD and its place in the project file (1), and LISTENING to MIDI —
+the consumption filter, the event bus and its tail (2, engine patch `0052`); nothing is applied to a target yet.
 
 Mappings are OUTSIDE THE UNDO (a setting of the session, like the loop: ⌘Z neither creates nor undoes one) but they mark the
 project modified; they are saved in the project (**session format 40**, key `controlMappings`, absent when there is none, so a
@@ -2187,6 +2187,27 @@ build loses nothing here.
 | `mapping.add` | `source`, `target`, `mode?`, `takeover?`, `invert?`, `min?`, `max?`, `feedback?` → `mapping`, `count`. The target must exist (`not_found`). Refused (`bad_params`): `continuous` for anything but a CC on a parameter; an end outside the target's limits; an end for a target with no travel; an unknown source type or action |
 | `mapping.update` | `id` + any of the fields of `add` (`min` / `max` `null` = back to the default) → `mapping`. A source or target change that leaves a `continuous` mapping on a pair that cannot be continuous, with no `mode` given, makes it `toggle`. Same refusals as `add`; `not_found` for an unknown `id` |
 | `mapping.remove` | `id` → `removed`, `count`; `not_found` for an unknown `id` |
+| `mapping.midi_filter` | `learning?` (bool), `reset_counters?` (bool) → the state of the engine's MIDI filter: `installed`, `learning`, `devices` (`[{id, cc, notes}]`: how many CC and note sources are mapped per device id — what the engine was last told), `held_notes` (`[{id, held}]`: note-ons let through whose note-off has not come), counters `consumed`, `passed`, `ignored`, `dropped`, `coalesced`, `delivered`, `queued`, and `bus_published`, `bus_subscribers`. `learning` is the consume-everything switch (session-only, never saved; a project load drops it) — the learning commands of a later increment will own it |
+| `mapping.events.tail` | `n?` (default 50, max 512), `clear?` → `events` (oldest first; each `{source, payload, raw, origin, timestamp, age_ms}`, `payload` = `{type: "value", value 0…1}` for a CC, `{type: "press", velocity}` / `{type: "release"}` for a note or a key; `origin` `"midi"` or `"inject"`), `count`, `total` |
+| `mapping.inject` | `source` + exactly one of `value` (0…1, a `midiCC`), `press` (`true` or a velocity 0…1, a `midiNote` or a `key`), `release` (`true`, same) → `published`, `total`. Publishes the event on the bus as a device would; the engine's filter is not involved (nothing is consumed), nothing is applied to a target yet. A payload that does not fit the source is `bad_params` |
+
+**Listening to MIDI (increment 2).** The engine carries a filter in front of every incoming MIDI message (engine patch `0052`, in
+`MidiInputDevice::handleIncomingMidiMessage`): a message whose SOURCE is mapped — device, channel, CC or note — is CONSUMED, whether
+or not its target is active at that moment (the filter knows sources, never the activity), so it reaches no instrument, no recording
+and no « All MIDI Ins ». It arrives instead on the main thread as a normalised `ControlEvent` on the bus (`mapping.events.tail` shows
+it, `origin: "midi"`). While `learning` is on, EVERY message of a device is consumed (notes and CCs are queued as events; the other
+kinds are eaten silently). Never looked at (`ignored`): « All MIDI Ins » (a mirror) and the computer keyboard. Rules worth knowing:
+- **no stuck notes** — a note-on that was let through (unmapped) leaves a bit behind; its note-off passes too, even if a mapping took
+  the note, or learning started, meanwhile (`held_notes`). The reverse — a consumed note-on whose mapping is gone before its note-off —
+  lets the note-off pass, which an instrument ignores;
+- the queue between the MIDI thread and the main thread is bounded (4096): a consumed message that finds it full is lost and counted in
+  `dropped`; at the drain, CCs of one source are coalesced (only the last of a run stays, except values 0 and 127, which a button
+  sends);
+- the snapshot of mapped sources is recompiled at every change of the mappings, of the device list and of the project (a project
+  LOADING consumes nothing; a tab switch goes through that); a mapping names its device by id and falls back on its name (as a
+  recording zone does); a device that is not there leaves the mapping inert;
+- `midi.virtual.send` takes the real road: its messages pass the same filter, and a consumed one is not mirrored to « All MIDI Ins ».
+  Counters can be read before and after, `reset_counters` zeroes them.
 
 **The button rule** is derived, never stored: a note, a key, a switch or an action is a BUTTON (`toggle` or `momentary`); only
 a CC on a parameter can be `continuous`, and it is the default mode there. A file that says `continuous` for a note is read as

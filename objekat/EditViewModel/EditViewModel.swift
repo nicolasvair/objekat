@@ -1531,7 +1531,19 @@ final class EditViewModel {
     /// drives which parameter, switch or action. Outside the undo — a mapping is a setting of the session, not an edit of
     /// the matter — but a change marks the project modified. Replaced on every load, emptied by a new project. Read and
     /// written through `EditViewModel+ControlMapping`.
-    var controlMappings: [ControlMapping] = []
+    var controlMappings: [ControlMapping] = [] {
+        // The engine's MIDI filter must follow (@see `recompileControlMidiSnapshot`): a load, a tab restored and every
+        // add / update / remove pass through here.
+        didSet { if controlMappings != oldValue { recompileControlMidiSnapshot() } }
+    }
+    /// Where every control event — a MIDI message the engine consumed, an injected one — is published and read
+    /// (@see `ControlEventBus`). The session's, not the project's: nothing here is saved.
+    let controlBus = ControlEventBus()
+    /// « Consume everything that comes from a device »: the state learning will put the filter in. Session-only (never
+    /// saved, dropped when a project loads); for now armed by `mapping.midi_filter {learning}` alone.
+    @PerceptionIgnored var controlMidiLearning = false
+    /// What the engine's filter was last told, so that an unchanged snapshot is not sent again.
+    @PerceptionIgnored var lastControlMidiSnapshot: ControlMidiSnapshot? = nil
     /// The FX on the card's inputs and the instruments on the MIDI inputs, kept IN THE PROJECT and in the undo
     /// (docs/plan_groupes_midi.md, E9). Read and written through `EditViewModel+InputChains`.
     var inputChains = InputChains()
@@ -1882,7 +1894,15 @@ final class EditViewModel {
     /// Progress of a project load in flight — `nil` = not loading. Read by `ProjectLoadOverlay`
     /// and by `project.load_status`; PER SESSION (an instance property, not a singleton), so a
     /// future multi-project-tabs session gets one each. @see EditViewModel+ProjectLoad.swift
-    var loadState: ProjectLoadState? = nil
+    var loadState: ProjectLoadState? = nil {
+        // While a project loads nothing is consumed and learning is dropped; when it is done the filter is told what
+        // the new project maps (@see `recompileControlMidiSnapshot`, plan 2.14).
+        didSet {
+            guard (oldValue == nil) != (loadState == nil) else { return }
+            if loadState != nil { controlMidiLearning = false }
+            recompileControlMidiSnapshot()
+        }
+    }
 
     /// The anti-reentrance guard (step 4 of project_load_progress_plan): true for exactly the
     /// span `loadState` is non-nil. Read by the keyboard/scroll/pinch handlers, the File menu, the

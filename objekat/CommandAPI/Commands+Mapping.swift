@@ -383,5 +383,124 @@ extension CommandRegistry {
             }
             return .object(["removed": .string(id.uuidString), "count": .int(vm.controlMappings.count)])
         }
+
+        // MARK: Listening (increment 2)
+
+        register("mapping.midi_filter",
+                 summary: """
+                 The state of the engine's MIDI filter (engine patch 0052), which sits in front of every incoming MIDI \
+                 message and CONSUMES the ones a mapping owns — whether or not the target is active — so that they reach \
+                 no instrument, no recording, no « All MIDI Ins ». Answers `installed`, `learning` (while true, EVERY \
+                 message of a device is consumed), `devices` (what the engine was last told, per device id: how many CC \
+                 and note sources are mapped), `held_notes` (note-ons the filter let through whose note-off has not come: \
+                 their note-off will pass too, whatever a mapping says meanwhile — no stuck notes), the counters \
+                 `consumed`, `passed`, `ignored` (« All MIDI Ins » and the computer keyboard, never a source), `dropped` \
+                 (consumed but lost: the queue to the main thread is bounded), `coalesced` (CCs merged at the drain: of a \
+                 run from one source only the last stays, a 0 or a 127 never goes), `delivered` (events handed to the \
+                 bus), `queued`, `bus_published`. `learning` sets the \
+                 consume-everything state (session-only, never saved, dropped when a project loads; the learning \
+                 commands of a later increment will own it); `reset_counters` zeroes the counters. A project loading \
+                 consumes nothing. Outside the undo.
+                 """,
+                 params: [ParamSpec("learning", "bool", required: false, "Consume everything that comes from a device (true) or only what is mapped (false)."),
+                          ParamSpec("reset_counters", "bool", required: false, "Zero the counters before answering.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let engine = try CommandContext.shared.requireEngine()
+            if let on = try p.optionalBool("learning") { vm.setControlMidiLearning(on) }
+            if try p.bool("reset_counters", or: false) { engine.resetControlMidiCounters() }
+            vm.recompileControlMidiSnapshot()
+            var out = JSONValue.fromFoundation(engine.controlMidiFilterStatus())
+            if case .object(var o) = out {
+                o["bus_published"] = .int(vm.controlBus.published)
+                o["bus_subscribers"] = .int(vm.controlBus.subscriberCount)
+                out = .object(o)
+            }
+            return out
+        }
+
+        register("mapping.events.tail",
+                 summary: """
+                 The last control events the bus received, OLDEST FIRST (up to 512 are kept): `events`, each `{source} \
+                 (as `mapping.list` spells one), `payload` ({type: "value", value 0…1} for a CC, {type: "press", velocity \
+                 0…1} or {type: "release"} for a note or a key), `raw` (the 0…127 the controller sent, or null), \
+                 `origin` ("midi" | "inject"), `timestamp` (the monotonic clock of the machine, taken when a MIDI message \
+                 arrived), `age_ms` (since the main thread published it)}, and `total` (published since the session \
+                 began). `clear` empties the tail first (a test's start). Outside the undo.
+                 """,
+                 params: [ParamSpec("n", "int", required: false, "How many (default 50, at most 512)."),
+                          ParamSpec("clear", "bool", required: false, "Empty the tail before answering (default false).")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            if try p.bool("clear", or: false) { vm.controlBus.clearTail() }
+            let n = try p.int("n", or: 50)
+            guard (0...ControlEventBus.tailCapacity).contains(n) else {
+                throw Self.badParams("'n' must be in 0…\(ControlEventBus.tailCapacity)")
+            }
+            let now = ProcessInfo.processInfo.systemUptime
+            let events = vm.controlBus.tail(n).map { r -> JSONValue in
+                let payload: JSONValue
+                switch r.event.payload {
+                case .value(let v): payload = .object(["type": "value", "value": Self.number(v)])
+                case .press(let v): payload = .object(["type": "press", "velocity": Self.number(v)])
+                case .release:      payload = .object(["type": "release"])
+                }
+                return .object(["source": Self.controlSourceJSON(r.event.source),
+                                "payload": payload,
+                                "raw": r.event.raw.map { JSONValue.int($0) } ?? .null,
+                                "origin": .string(r.origin.rawValue),
+                                "timestamp": .number(r.event.timestamp),
+                                "age_ms": .number(max(0, (now - r.publishedAt) * 1000))])
+            }
+            return .object(["events": .array(events), "count": .int(events.count),
+                            "total": .int(vm.controlBus.published)])
+        }
+
+        register("mapping.inject",
+                 summary: """
+                 Publishes a control event on the bus as if a device had sent it — for tests and, later, for the \
+                 sources that live in another process. NOTHING is consumed (the engine's filter is not involved) and, in \
+                 this increment, nothing is applied to a target: it only shows in `mapping.events.tail` and reaches the \
+                 bus's subscribers. `source` as in `mapping.add`; exactly one of `value` (0…1, for a `midiCC`), `press` \
+                 (true, or a velocity 0…1, for a `midiNote` or a `key`) or `release` (true, for a `midiNote` or a `key`) — \
+                 a payload that does not fit the source is `bad_params`. Answers the published event, as `mapping.events.tail` \
+                 spells it. Outside the undo.
+                 """,
+                 params: [ParamSpec("source", "object", "The control (see `mapping.add`)."),
+                          ParamSpec("value", "number", required: false, "0…1, for a CC."),
+                          ParamSpec("press", "number", required: false, "true or a velocity 0…1, for a note or a key."),
+                          ParamSpec("release", "bool", required: false, "true, for a note or a key.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let source = try Self.controlSource(from: p.raw["source"])
+            let given = ["value", "press", "release"].filter { p.raw[$0] != nil }
+            guard given.count == 1 else { throw Self.badParams("give exactly one of 'value', 'press', 'release'") }
+            let payload: ControlEvent.Payload
+            var raw: Int?
+            switch given[0] {
+            case "value":
+                guard case .midiCC = source else { throw Self.badParams("'value' is for a midiCC source; a note or a key is pressed and released") }
+                guard let v = p.raw["value"]?.doubleValue, (0...1).contains(v) else { throw Self.badParams("'value' must be a number in 0…1") }
+                payload = .value(Float(v)); raw = Int((v * 127).rounded())
+            case "press":
+                if case .midiCC = source { throw Self.badParams("'press' is for a note or a key; a CC carries a 'value'") }
+                var velocity = 1.0
+                if let v = p.raw["press"]?.doubleValue {
+                    guard (0...1).contains(v) else { throw Self.badParams("'press' as a velocity must be in 0…1") }
+                    velocity = v
+                } else if p.raw["press"]?.boolValue != true {
+                    throw Self.badParams("'press' must be true or a velocity 0…1")
+                }
+                payload = .press(velocity: Float(velocity)); raw = Int((velocity * 127).rounded())
+            default:
+                if case .midiCC = source { throw Self.badParams("'release' is for a note or a key; a CC carries a 'value'") }
+                guard p.raw["release"]?.boolValue == true else { throw Self.badParams("'release' must be true") }
+                payload = .release; raw = 0
+            }
+            let event = ControlEvent(source: source, payload: payload,
+                                     timestamp: ProcessInfo.processInfo.systemUptime, raw: raw)
+            vm.injectControlEvent(event)
+            return .object(["published": .bool(true), "total": .int(vm.controlBus.published)])
+        }
     }
 }
