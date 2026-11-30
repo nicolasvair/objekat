@@ -1195,6 +1195,26 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 - (NSString* _Nullable)sendVirtualMidiEvents:(NSArray<NSDictionary<NSString*, id>*>* _Nonnull)events
                                       device:(NSString* _Nullable)deviceID;
 
+// CONTROL MAPPING — the MIDI side (docs/plan_midi_mapping.md 2.3 / 2.4, increment 2; engine patch 0052). The engine
+// asks a filter BEFORE it routes an incoming MIDI message (to the instruments, a recording, "All MIDI Ins"): a message
+// a mapping owns is CONSUMED — whether or not its target is active — and arrives here instead, as an event. The rules
+// (a note let through keeps its note-off, learning consumes all, the bounded queue) are in OBJControlMidiFilter.h.
+// The computer keyboard's input and "All MIDI Ins" are never looked at.
+/// Tells the filter which sources are mapped. `entries`: one per device, `{device: <MIDI input id>, cc: [<(channel-1)*128 +
+/// controller>], notes: [<(channel-1)*128 + note>]}` (NSNumbers); `learning` consumes EVERYTHING that comes from a device.
+/// An empty array and NO = nothing is consumed. Replaces the previous snapshot as a whole; main thread.
+- (void)setControlMidiSnapshot:(NSArray<NSDictionary<NSString*, id>*>* _Nonnull)entries learning:(BOOL)learning;
+/// Called on the MAIN thread with the messages the filter consumed since the last call, oldest first, CCs of one source
+/// coalesced (a 0 or a 127 is never dropped). Each `{device, kind: "cc"|"on"|"off", channel (1…16), number, value (0…127;
+/// 0 for an off), t (seconds, monotonic: ProcessInfo.systemUptime's clock, taken on the thread that delivered it)}`.
+@property (nonatomic, copy, nullable) void (^onControlMidiEvents)(NSArray<NSDictionary<NSString*, id>*>* _Nonnull events);
+/// `{installed, learning, devices: [{id, cc, notes}] (the snapshot: how many sources are mapped per device), held_notes:
+/// [{id, held}] (the note-ons the filter let through whose note-off has not come, per device), consumed, passed, ignored,
+/// dropped, coalesced, delivered, queued}`.
+- (NSDictionary<NSString*, id>* _Nonnull)controlMidiFilterStatus;
+/// Zeroes the counters (a test's start).
+- (void)resetControlMidiCounters;
+
 // Appelé sur le thread PRINCIPAL à chaque fois que juce::AudioDeviceManager diffuse un
 // changement (device ouvert / fermé / redémarré, taux ou buffer changés, liste de devices
 // changée). Coalescé par JUCE. Ne porte rien : le récepteur relit -audioDeviceSnapshot

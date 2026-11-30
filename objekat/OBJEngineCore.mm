@@ -13,6 +13,7 @@
 #include <tracktion_engine/tracktion_engine.h>
 #include <tracktion_graph/tracktion_graph.h>   // PlayHead complet : la boucle donnée à la tête (setLoopRangeRollingIn)
 #include "OBJGainPlugin.h"
+#include "OBJControlMidiFilter.h"   // which incoming MIDI a mapping owns (engine patch 0052) — pure C++, shared with its test
 #include "OBJGainStagePlugin.h"
 #include "OBJWindowFadePlugin.h"
 #include "OBJChannelModePlugin.h"
@@ -1529,6 +1530,7 @@ struct OBJLatencyWatcher : public juce::Timer {
 - (void)stopRecordingIfCardChanged;   // @see "Recording"
 - (void)checkCardPresence;           // @see "The input card is gone"
 - (void)midiDevicesChanged;      // @see "MIDI inputs"
+- (void)drainControlMidi;        // @see "Control mapping — MIDI"
 - (void)syncMidiZoneMonitors;    // @see "MIDI inputs"
 - (void)syncMidiInputMonitors;   // @see "Input chains"
 - (void)stripHiddenTracksFromRenderCopy:(juce::ValueTree&)state;   // @see "Input chains"
@@ -1742,6 +1744,42 @@ struct OBJMidiActivity : public juce::MidiKeyboardState::Listener {
 struct OBJMidiDevicesWatcher : public juce::ChangeListener {
     __unsafe_unretained OBJEngineCore* owner = nil;
     void changeListenerCallback(juce::ChangeBroadcaster*) override { [owner midiDevicesChanged]; }
+};
+
+// The engine's door for the control mapping (patch 0052): tracktion calls `consumeIncoming` on the thread that delivers
+// each MIDI message (CoreMIDI's, the injecting thread of the virtual device), before anything else sees it. All the
+// rules live in objctl::FilterCore; this only turns a juce message into plain numbers, leaves out the two devices that
+// are never a source ("All MIDI Ins", a mirror; the computer keyboard, which has its own road), and asks the main
+// thread for a drain when the queue goes from empty to not. It never blocks and, once a device has been seen, never
+// allocates — apart from the block of that one `dispatch_async`.
+struct OBJControlMidiFilter : public te::MidiInputMessageFilter {
+    objctl::FilterCore core;
+    __unsafe_unretained OBJEngineCore* owner = nil;
+
+    static uint64_t nowNs() { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }   // ProcessInfo.systemUptime's clock
+
+    /// The part of `consumeIncoming` that does not need a tracktion device (the test hook of
+    /// `-sendVirtualMidiEvents:` uses neither).
+    bool consume(const juce::String& deviceID, const juce::String& deviceName, const juce::MidiMessage& m) noexcept {
+        if (deviceID == "all_midi_in" || deviceName == kOBJComputerKeyboardMidiName) { core.noteIgnored(); return false; }
+        objctl::Kind kind = objctl::Kind::other;
+        int number = 0, value = 0;
+        if (m.isController())      { kind = objctl::Kind::cc;      number = m.getControllerNumber(); value = m.getControllerValue(); }
+        else if (m.isNoteOn())     { kind = objctl::Kind::noteOn;  number = m.getNoteNumber();       value = m.getVelocity(); }
+        else if (m.isNoteOff())    { kind = objctl::Kind::noteOff; number = m.getNoteNumber(); }   // includes a note-on of velocity 0
+        bool needWake = false;
+        const auto verdict = core.decide(std::string_view(deviceID.toRawUTF8(), deviceID.getNumBytesAsUTF8()), kind,
+                                         m.getChannel(), number, value, nowNs(), needWake);
+        if (needWake) {
+            __unsafe_unretained OBJEngineCore* me = owner;
+            dispatch_async(dispatch_get_main_queue(), ^{ [me drainControlMidi]; });
+        }
+        return verdict == objctl::Verdict::consumed;
+    }
+
+    bool consumeIncoming(te::MidiInputDevice& dev, const juce::MidiMessage& m) noexcept override {
+        return consume(dev.getDeviceID(), dev.getName(), m);
+    }
 };
 
 struct OBJDeviceChangeWatcher : public juce::ChangeListener {
@@ -2322,6 +2360,7 @@ struct OBJExportLoadScope {
     std::map<std::string, te::Plugin::Ptr>                    _midiListenGain;
     std::map<std::string, std::unique_ptr<OBJMidiActivity>>   _midiActivity;
     std::unique_ptr<OBJMidiDevicesWatcher>                    _midiWatcher;
+    std::unique_ptr<OBJControlMidiFilter>                     _controlFilter;   // engine patch 0052
     std::map<std::string, double>                             _midiAdjustBeforeRecord;
     int                                                       _midiScanBeforeRecord;
     std::atomic<int>                                          _virtualMidiSent;
@@ -2747,6 +2786,11 @@ static BOOL gOBJAudioDisabled = NO;
         _midiWatcher = std::make_unique<OBJMidiDevicesWatcher>();
         _midiWatcher->owner = self;
         _engine->getDeviceManager().addChangeListener(_midiWatcher.get());
+        // The control mapping's filter in front of every incoming MIDI message (engine patch 0052): installed BEFORE the
+        // first device exists, removed first thing in -dealloc (it names `self`). Empty snapshot: nothing is consumed.
+        _controlFilter = std::make_unique<OBJControlMidiFilter>();
+        _controlFilter->owner = self;
+        te::MidiInputDevice::setIncomingMessageFilter(_controlFilter.get());
         // The computer keyboard's MIDI input: created ONCE, here, and never again whatever the mode does. A change
         // of the device list destroys and rebuilds every input instance (@see -midiDevicesChanged), which would
         // cut a live monitor or a recording: the mode is a flag on the app's side, the device is always there.
@@ -2818,6 +2862,7 @@ static BOOL gOBJAudioDisabled = NO;
 
 - (void)dealloc {
     te::ARAHostTransportHook::handler = nullptr;   // il capture `self`
+    te::MidiInputDevice::setIncomingMessageFilter(nullptr);   // le filtre MIDI nomme `self` (patch 0052)
     if (_midiWatcher)
         _engine->getDeviceManager().removeChangeListener(_midiWatcher.get());
     _midiActivity.clear();
@@ -13431,9 +13476,11 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
         for (auto& ev : plan) {
             std::this_thread::sleep_until(t0 + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
                                                    std::chrono::duration<double, std::milli>(ev.ms)));
-            // Timestamp 0 = "now" for Tracktion (MidiInputDevice::handleIncomingMessage).
-            target->handleIncomingMidiMessage(nullptr, ev.m);
-            if (viaAll) all->handleIncomingMidiMessage(nullptr, ev.m);
+            // Timestamp 0 = "now" for Tracktion (MidiInputDevice::handleIncomingMessage). The same road as a physical
+            // device's message, filter included (patch 0052): the filter is asked ONCE, by the target's own door, and a
+            // message it consumed reaches neither the target nor the "All MIDI Ins" mirror.
+            const bool consumed = target->handleIncomingMidiMessageReportingConsumption(nullptr, ev.m);
+            if (viaAll && !consumed) all->handleIncomingMidiMessage(nullptr, ev.m);
             me->_virtualMidiSent++;
             me->_virtualMidiPending--;
         }
@@ -13458,6 +13505,79 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
         return YES;
     }
     return NO;
+}
+
+// MARK: Control mapping — MIDI (docs/plan_midi_mapping.md 2.3 / 2.4, increment 2)
+//
+// The filter itself is `OBJControlMidiFilter` (above, the adapter of engine patch 0052) over `objctl::FilterCore`
+// (OBJControlMidiFilter.h, where the rules are). What is here is the main thread's half: the snapshot that says which
+// sources are mapped, and the drain that hands the consumed messages to Swift.
+
+- (void)setControlMidiSnapshot:(NSArray<NSDictionary<NSString*, id>*>*)entries learning:(BOOL)learning {
+    if (!_controlFilter) return;
+    auto snap = std::make_shared<objctl::Snapshot>();
+    snap->learning = learning;
+    auto fill = [](std::bitset<objctl::kSlots>& bits, id list) {
+        if (![list isKindOfClass:[NSArray class]]) return;
+        for (id n in (NSArray*)list) {
+            if (![n isKindOfClass:[NSNumber class]]) continue;
+            const NSInteger slot = [n integerValue];
+            if (slot >= 0 && slot < objctl::kSlots) bits.set((size_t) slot);
+        }
+    };
+    for (NSDictionary* e in entries) {
+        NSString* dev = e[@"device"];
+        if (![dev isKindOfClass:[NSString class]] || dev.length == 0) continue;
+        objctl::DeviceSources s;
+        s.id = std::string([dev UTF8String]);
+        fill(s.cc, e[@"cc"]);
+        fill(s.notes, e[@"notes"]);
+        _controlFilter->core.prepareDevice(s.id);          // so that the message thread never makes a state
+        snap->devices.push_back(std::move(s));
+    }
+    _controlFilter->core.setSnapshot(snap);
+}
+
+- (void)drainControlMidi {
+    if (!_controlFilter) return;
+    auto& core = _controlFilter->core;
+    auto& events = core.takePending();
+    if (events.empty()) { core.releasePending(); return; }
+    core.coalesce(events);
+    NSMutableArray* out = [NSMutableArray arrayWithCapacity:events.size()];
+    for (const auto& e : events) {
+        NSString* kind = e.kind == objctl::Kind::cc ? @"cc" : e.kind == objctl::Kind::noteOn ? @"on" : @"off";
+        [out addObject:@{ @"device": [NSString stringWithUTF8String:e.device->id.c_str()],
+                          @"kind": kind,
+                          @"channel": @((int) e.channel),
+                          @"number": @((int) e.number),
+                          @"value": @((int) e.value),
+                          @"t": @((double) e.timeNs / 1.0e9) }];
+    }
+    core.noteDelivered(events.size());
+    core.releasePending();
+    if (self.onControlMidiEvents) self.onControlMidiEvents(out);
+}
+
+- (NSDictionary<NSString*, id>*)controlMidiFilterStatus {
+    if (!_controlFilter) return @{ @"installed": @NO };
+    auto& core = _controlFilter->core;
+    const auto snap = core.currentSnapshot();
+    NSMutableArray* devices = [NSMutableArray array];
+    for (const auto& d : snap->devices)
+        [devices addObject:@{ @"id": [NSString stringWithUTF8String:d.id.c_str()],
+                              @"cc": @((int) d.cc.count()), @"notes": @((int) d.notes.count()) }];
+    NSMutableArray* helds = [NSMutableArray array];
+    for (const auto& s : core.devicesSeen())
+        if (s.second > 0) [helds addObject:@{ @"id": [NSString stringWithUTF8String:s.first.c_str()], @"held": @(s.second) }];
+    const auto c = core.counters();
+    return @{ @"installed": @YES, @"learning": @(snap->learning), @"devices": devices, @"held_notes": helds,
+              @"consumed": @(c.consumed), @"passed": @(c.passed), @"ignored": @(c.ignored), @"dropped": @(c.dropped),
+              @"coalesced": @(c.coalesced), @"delivered": @(c.delivered), @"queued": @(core.queued()) };
+}
+
+- (void)resetControlMidiCounters {
+    if (_controlFilter) _controlFilter->core.resetCounters();
 }
 
 // MARK: Virtual card (--virtual-audio)

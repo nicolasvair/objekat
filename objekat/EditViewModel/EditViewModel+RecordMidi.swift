@@ -39,7 +39,10 @@ extension EditViewModel {
                                  isComputerKeyboard: (d["computerKeyboard"] as? NSNumber)?.boolValue ?? false)
         }
         let ordered = MidiInputResolver.ordered(list)
-        if ordered != midiInputs { midiInputs = ordered }
+        if ordered != midiInputs {
+            midiInputs = ordered
+            recompileControlMidiSnapshot()      // a mapping finds its device again, or loses it (increment 2)
+        }
     }
 
     /// Listens to the engine's MIDI device list: refreshes it, re-arms the zones (the engine rebuilt its
@@ -59,6 +62,7 @@ extension EditViewModel {
             MainActor.assumeIsolated { self?.syncInputChains() }
         }
         refreshMidiInputs()
+        installControlMidiHooks()
     }
 
     /// The present device `ref` stands for.

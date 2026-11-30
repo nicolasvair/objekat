@@ -583,7 +583,15 @@ Checked as still biting: `develop` still had the linear `std::find`.
   one, cumulatively, while the takes laid were muted as they should be (no clip mute can cut it: the note is not in the model).
   Under the flag `isLivePlayOverActive()` is false (nothing is kept) and `processSection` never replays what a buffer may hold.
   Branch `objekat-record-playover-0051` (`c568be26795`, NOT published on the fork), commit on top of `objekat-record-loop-0050`
-  (`10e6401b937`). File: `tracktion_MidiInputDeviceNode.cpp`. The next number is `0052`.
+  (`10e6401b937`). File: `tracktion_MidiInputDeviceNode.cpp`.
+- `0052` — **an input-message filter the host can consume with** (`tools/scenario_mapping_consume.py`,
+  `tools/test_control_midi_filter.cpp`; docs/plan_midi_mapping.md, increment 2). `MidiInputDevice::handleIncomingMidiMessage
+  (juce::MidiInput*, ...)` — the one door of CoreMIDI, of the injected virtual device and of the computer keyboard — first asks an
+  optional `MidiInputMessageFilter` (a process-wide atomic pointer, `MidiInputDevice::setIncomingMessageFilter`): a message it
+  consumes reaches nothing else (no device instance, no recording, no `keyboardState`, no « All MIDI Ins » mirror). With no filter
+  installed the path is the old one. `handleIncomingMidiMessageReportingConsumption` is the same door returning whether the message
+  was consumed (for a caller that mirrors by hand). Branch `objekat-mapping-0052` (`abc8e6281fa`, NOT published on the fork),
+  commit on top of `objekat-record-playover-0051`. Files: `tracktion_MidiInputDevice.{h,cpp}`. The next number is `0053`.
 
 **Not carried over:** the 3.2 series' `0002-wavenode-dynamic-offset-time-for-varispeed` (the
 `.patch` file no longer exists anywhere; the commit it carried survives only on the local engine
