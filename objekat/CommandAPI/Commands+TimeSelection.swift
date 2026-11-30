@@ -507,28 +507,36 @@ extension CommandRegistry {
         }
 
         register("timesel.cut",
-                 summary: "Cuts the content of the time selection (copy, then delete).",
+                 summary: "Cuts the content of the time selection (copy, then delete). A hole pierced inside an object that mappings are aimed at asks, or takes `mapping_on_cut`.",
+                 params: [CommandRegistry.mappingOnCutSpec],
                  // `deleteTimeSelection` pushes its own undo, and `cutTimeSelection` calls it.
-                 undo: .handled) { _ in
+                 undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             guard vm.timeSelection != nil else {
                 throw CommandError(code: .invalid_state, message: "no time selection")
             }
-            vm.cutTimeSelection()
-            return .object(["copied": .int(vm.clipboard?.clips.count ?? 0)])
+            let onCut = try CommandRegistry.mappingOnCut(from: p)
+            vm.cutTimeSelection(mappingOnCut: onCut)
+            var answer: [String: JSONValue] = ["copied": .int(vm.clipboard?.clips.count ?? 0)]
+            answer.merge(CommandRegistry.mappingCutJSON(vm)) { a, _ in a }
+            return .object(answer)
         }
 
         register("timesel.delete",
-                 summary: "Deletes the content of the time selection (without going through the clipboard).",
-                 undo: .handled) { _ in
+                 summary: "Deletes the content of the time selection (without going through the clipboard). A hole pierced inside an object that mappings are aimed at asks, or takes `mapping_on_cut`.",
+                 params: [CommandRegistry.mappingOnCutSpec],
+                 undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             guard vm.timeSelection != nil else {
                 throw CommandError(code: .invalid_state, message: "no time selection")
             }
             let before = vm.laneEntries.count
-            vm.deleteTimeSelection()
-            return .object(["objects_before": .int(before),
-                            "objects_after": .int(vm.laneEntries.count)])
+            let onCut = try CommandRegistry.mappingOnCut(from: p)
+            vm.deleteTimeSelection(mappingOnCut: onCut)
+            var answer: [String: JSONValue] = ["objects_before": .int(before),
+                                               "objects_after": .int(vm.laneEntries.count)]
+            answer.merge(CommandRegistry.mappingCutJSON(vm)) { a, _ in a }
+            return .object(answer)
         }
 
         register("timesel.ripple_delete",
@@ -538,8 +546,9 @@ extension CommandRegistry {
                         + "of its lanes was selected). A selection traced in the RULER "
                         + "(`timesel.set from_ruler`) also ripples the marker band: marks after the "
                         + "range slide back, points inside it go, regions lose the overlap "
-                        + "(`markers_follow`).",
-                 undo: .handled) { _ in
+                        + "(`markers_follow`). An object that mappings are aimed at and the passage cuts in two asks, or takes `mapping_on_cut`.",
+                 params: [CommandRegistry.mappingOnCutSpec],
+                 undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             guard let sel = vm.timeSelection else {
                 throw CommandError(code: .invalid_state, message: "no time selection")
@@ -547,12 +556,15 @@ extension CommandRegistry {
             let container = vm.rippleContainerID(forLanes: sel.lanes)
             let marksFollow = vm.timeSelectionFromRuler && container == nil
             let before = vm.laneEntries.count
-            vm.rippleDeleteTimeSelection()
-            return .object(["objects_before": .int(before),
-                            "objects_after": .int(vm.laneEntries.count),
-                            "markers_follow": .bool(marksFollow),
-                            "closed": .number(sel.timeRange.upperBound - sel.timeRange.lowerBound),
-                            "container": container.map { .string($0.uuidString) } ?? .null])
+            let onCut = try CommandRegistry.mappingOnCut(from: p)
+            vm.rippleDeleteTimeSelection(mappingOnCut: onCut)
+            var answer: [String: JSONValue] = ["objects_before": .int(before),
+                                               "objects_after": .int(vm.laneEntries.count),
+                                               "markers_follow": .bool(marksFollow),
+                                               "closed": .number(sel.timeRange.upperBound - sel.timeRange.lowerBound),
+                                               "container": container.map { .string($0.uuidString) } ?? .null]
+            answer.merge(CommandRegistry.mappingCutJSON(vm)) { a, _ in a }
+            return .object(answer)
         }
 
         register("timesel.insert_time",

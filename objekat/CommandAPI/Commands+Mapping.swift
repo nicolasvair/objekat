@@ -274,9 +274,78 @@ extension CommandRegistry {
         }
     }
 
+    // MARK: What a cut does to the mappings (increment 3b — docs/plan_midi_mapping.md 2.17)
+
+    /// The parameter every command that can cut an object in two takes: the answer to the question a cut puts to the
+    /// mappings aimed at that object, given in advance. Absent = the session's policy (`mapping.set_cut_policy`).
+    static let mappingOnCutSpec = ParamSpec(
+        "mapping_on_cut", "string", required: false,
+        "What becomes of the MAPPINGS aimed at an object this cut leaves in two pieces: 'left' (they stay on the left piece), "
+      + "'right' (they move to the right one), 'both' (they stay AND an independent copy aims at the right piece) or 'remove'. "
+      + "Absent = the session's policy (`mapping.set_cut_policy`, default 'left' — the interface would ask). A cut that keeps "
+      + "one side asks nothing: the mappings follow the survivor. The answer says what was done (`mapping_*`).")
+
+    static func mappingOnCut(from p: CommandParams) throws -> MappingCutChoice? {
+        guard p.raw["mapping_on_cut"] != nil else { return nil }
+        let name = try p.string("mapping_on_cut")
+        guard let c = MappingCutChoice(rawValue: name) else {
+            throw badParams("'mapping_on_cut': left, right, both or remove was expected")
+        }
+        return c
+    }
+
+    /// What the last gesture did to the mappings, as the commands that cut append it to their answer: the answer used, the
+    /// ids re-aimed, copied (`mapping_added`, the NEW ids), removed, and those that could not follow (a plugin with no
+    /// counterpart on the right piece). `mapping_cancelled` only when a question was cancelled (never over the API).
+    static func mappingCutJSON(_ vm: EditViewModel) -> [String: JSONValue] {
+        let o = vm.controlRuntime.lastCutOutcome
+        func ids(_ list: [UUID]) -> JSONValue { .array(list.map { .string($0.uuidString) }) }
+        return ["mapping_cut_choice": o.choice.map { JSONValue.string($0.rawValue) } ?? .null,
+                "mapping_retargeted": ids(o.effect.retargeted.map(\.mapping)),
+                "mapping_added": ids(o.effect.added.map(\.mapping.id)),
+                "mapping_removed": ids(o.effect.removed.map(\.mapping.id)),
+                "mapping_unresolved": ids(o.effect.unresolved)]
+    }
+
     // MARK: Registration
 
     func registerMappingCommands() {
+
+        register("mapping.set_cut_policy",
+                 summary: """
+                 What the session answers by itself when a cut leaves in two an object that mappings are aimed at (plan 2.17): \
+                 'ask' (the default — the interface asks Left / Right / Both / Remove / Cancel; a headless session, or a \
+                 dialogue policy other than 'ask', cannot be asked and answers 'left' after writing the question in \
+                 `app.dialogs` with kind `mapping_cut`), or 'left' | 'right' | 'both' | 'remove' to always answer the same \
+                 and never ask. A command's own `mapping_on_cut` wins over it. Session only (not saved in the project, not \
+                 in the undo). Answers `policy`.
+                 """,
+                 params: [ParamSpec("policy", "string", "ask | left | right | both | remove")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let name = try p.string("policy")
+            guard let policy = MappingCutPolicy(name: name) else {
+                throw Self.badParams("'policy': ask, left, right, both or remove was expected")
+            }
+            vm.controlRuntime.cutPolicy = policy
+            return .object(["policy": .string(policy.name)])
+        }
+
+        register("mapping.cut_policy",
+                 summary: "The session's answer to the question a cut puts to the mappings (`mapping.set_cut_policy`), and what the last gesture that met mappings did: `last` = {choice, asked, cancelled, retargeted, added, removed, unresolved}.",
+                 undo: .none) { _ in
+            let vm = try CommandContext.shared.requireViewModel()
+            let rt = vm.controlRuntime
+            let o = rt.lastCutOutcome
+            func ids(_ list: [UUID]) -> JSONValue { .array(list.map { .string($0.uuidString) }) }
+            return .object(["policy": .string(rt.cutPolicy.name),
+                            "last": .object(["choice": o.choice.map { JSONValue.string($0.rawValue) } ?? .null,
+                                             "asked": .bool(o.asked), "cancelled": .bool(o.cancelled),
+                                             "retargeted": ids(o.effect.retargeted.map(\.mapping)),
+                                             "added": ids(o.effect.added.map(\.mapping.id)),
+                                             "removed": ids(o.effect.removed.map(\.mapping.id)),
+                                             "unresolved": ids(o.effect.unresolved)])])
+        }
 
         register("mapping.list",
                  summary: """

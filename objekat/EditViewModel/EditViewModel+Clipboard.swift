@@ -569,24 +569,36 @@ extension EditViewModel {
         )
     }
 
-    func cutTimeSelection() {
-        copyTimeSelection()
-        deleteTimeSelection()
+    /// ⌘X over a time selection. The question to the mappings (@see EditViewModel+MappingCut) comes BEFORE the copy: a
+    /// cancelled cut must not have put anything on the clipboard.
+    func cutTimeSelection(mappingOnCut: MappingCutChoice? = nil) {
+        guard let sel = timeSelection else { return }
+        mappingCutGesture(bothSurvive: carveSplitCandidates(lo: sel.timeRange.lowerBound, hi: sel.timeRange.upperBound,
+                                                            lanes: sel.lanes),
+                          override: mappingOnCut) {
+            copyTimeSelection()
+            deleteTimeSelection()
+        }
     }
 
-    /// Deletes the content of the time selection (with no copy to the clipboard).
-    func deleteTimeSelection() {
+    /// Deletes the content of the time selection (with no copy to the clipboard). A hole pierced INSIDE an object a mapping is
+    /// aimed at leaves two pieces and asks which one the mapping goes with (@see EditViewModel+MappingCut).
+    func deleteTimeSelection(mappingOnCut: MappingCutChoice? = nil) {
         guard let sel = timeSelection else { return }
-        pushUndo()
-        guard carveTimeRange(lo: sel.timeRange.lowerBound,
-                             hi: sel.timeRange.upperBound,
-                             lanes: sel.lanes) else {
-            _ = undoStack.popLast()
-            return
+        mappingCutGesture(bothSurvive: carveSplitCandidates(lo: sel.timeRange.lowerBound, hi: sel.timeRange.upperBound,
+                                                            lanes: sel.lanes),
+                          override: mappingOnCut) {
+            pushUndo()
+            guard carveTimeRange(lo: sel.timeRange.lowerBound,
+                                 hi: sel.timeRange.upperBound,
+                                 lanes: sel.lanes) else {
+                _ = undoStack.popLast()
+                return
+            }
+            selectedIDs   = []
+            timeSelection = nil
+            isDirty       = true
         }
-        selectedIDs   = []
-        timeSelection = nil
-        isDirty       = true
     }
 
     /// Hollows the range [lo, hi] out of the given DISPLAY lanes and returns whether it took
@@ -600,26 +612,7 @@ extension EditViewModel {
     /// children, when the selection covers them, are carved like any object.
     @discardableResult
     func carveTimeRange(lo: Double, hi: Double, lanes: Set<Int>) -> Bool {
-        let affectedAll = laneEntries.filter { e in
-            if e.item.isInfiniteBus { return false }
-            if isSessionScaffold(e.item.id) { return false }   // E7: the stage / content root stay
-            return lanes.contains(e.displayLane)
-                && e.absStart < hi
-                && e.absStart + e.item.duration > lo
-        }.sorted { $0.depth < $1.depth }
-        let affectedGroupIDs = Set(affectedAll.compactMap { e -> UUID? in
-            guard case .group = e.item.kind else { return nil }
-            return e.item.id
-        })
-        let affected = affectedAll.filter { e in
-            // Excluded if ANY ancestor is already affected (it will take care of it itself).
-            var ancestor = parentGroup(for: e.item.id)
-            while let a = ancestor {
-                if affectedGroupIDs.contains(a.id) { return false }
-                ancestor = parentGroup(for: a.id)
-            }
-            return true
-        }
+        let affected = carveAffectedEntries(lo: lo, hi: hi, lanes: lanes)
         guard !affected.isEmpty else { return false }
 
         for entry in affected {
@@ -709,7 +702,8 @@ extension EditViewModel {
             } else {
                 // The hole splits the object in two (an infinite bus never gets here: it is
                 // filtered out of `affectedAll`).
-                if _splitInternal(id: id, atTime: hi) == nil {
+                let beforeHole = entry.item
+                guard let rightID = _splitInternal(id: id, atTime: hi) else {
                     // A safety net (split refused: degenerate bounds…): truncate at the
                     // selection's left edge rather than do nothing. What is left is an object whose
                     // END has gone, so it keeps its fade-out like the branch above — the net is a
@@ -728,6 +722,9 @@ extension EditViewModel {
                     }
                     continue
                 }
+                // Both pieces survive (the hole sits BETWEEN them): the mappings aimed at the object follow the answer
+                // the gesture settled before it began (@see EditViewModel+MappingCut).
+                noteMappingSplit(before: beforeHole, id: id, newID: rightID, keeping: nil)
                 update(id: id) { $0.duration = lo - s; $0.fadeOut = 0; EditViewModel.clampFades(&$0) }
                 if let obj = find(id: id) {
                     syncPosition(obj)
@@ -743,6 +740,33 @@ extension EditViewModel {
         }
 
         return true
+    }
+
+    /// The entries `carveTimeRange` works on: the objects of `lanes` the range [lo, hi] overlaps, without the infinite buses
+    /// and the stage of an open consolidated object, and without those an affected ANCESTOR will take care of itself. A
+    /// function of its own so that the question a cut puts to the mappings (`carveSplitCandidates`) reads the very same set
+    /// as the carve — two copies of this predicate would drift.
+    func carveAffectedEntries(lo: Double, hi: Double, lanes: Set<Int>) -> [LaneEntry] {
+        let affectedAll = laneEntries.filter { e in
+            if e.item.isInfiniteBus { return false }
+            if isSessionScaffold(e.item.id) { return false }   // E7: the stage / content root stay
+            return lanes.contains(e.displayLane)
+                && e.absStart < hi
+                && e.absStart + e.item.duration > lo
+        }.sorted { $0.depth < $1.depth }
+        let affectedGroupIDs = Set(affectedAll.compactMap { e -> UUID? in
+            guard case .group = e.item.kind else { return nil }
+            return e.item.id
+        })
+        return affectedAll.filter { e in
+            // Excluded if ANY ancestor is already affected (it will take care of it itself).
+            var ancestor = parentGroup(for: e.item.id)
+            while let a = ancestor {
+                if affectedGroupIDs.contains(a.id) { return false }
+                ancestor = parentGroup(for: a.id)
+            }
+            return true
+        }
     }
 
     /// Removes the range [cutLo, cutHi] (absolute) from the DIRECT children of `groupID`,

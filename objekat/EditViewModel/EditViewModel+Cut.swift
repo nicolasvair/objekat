@@ -89,12 +89,26 @@ extension EditViewModel {
     /// is dropped: cutting the group already settled what happens to its content, and cutting the
     /// child as well would undo the very point of the rule. Zone deletion (`carveTimeRange`) and
     /// the other internal callers stay deep (`windowOnly` false).
+    ///
+    /// MAPPINGS (docs/plan_midi_mapping.md 2.17, @see EditViewModel+MappingCut): a plain division of objects a mapping is
+    /// aimed at ASKS, once for the whole gesture and BEFORE anything is touched — Left / Right / Both / Remove, or cancel
+    /// (nothing moves, no undo point, `[]` comes back). `mappingOnCut` is the answer given in advance (the API's
+    /// `mapping_on_cut`); a cut that keeps one side asks nothing, the mappings follow the survivor.
     @discardableResult
     func cut(ids requestedIDs: [UUID], atTime splitTime: Double, keeping: CutKeepSide?,
-             windowOnly: Bool = false) -> Set<UUID> {
+             windowOnly: Bool = false, mappingOnCut: MappingCutChoice? = nil) -> Set<UUID> {
         var ids = cuttableIDs(requestedIDs)
         if windowOnly { ids = droppingDescendants(ids) }
         guard !ids.isEmpty else { return [] }
+        return mappingCutGesture(bothSurvive: keeping == nil ? cutSplitCandidates(ids: ids, atTime: splitTime) : [],
+                                 override: mappingOnCut) {
+            cutAsked(ids: ids, atTime: splitTime, keeping: keeping, windowOnly: windowOnly)
+        } ?? []
+    }
+
+    /// `cut(ids:atTime:keeping:windowOnly:)` once the question to the mappings is settled.
+    private func cutAsked(ids: [UUID], atTime splitTime: Double, keeping: CutKeepSide?,
+                          windowOnly: Bool) -> Set<UUID> {
         // While playing, the cut is HEARD: the left half would go quiet at once while the right
         // one — its plugins still to instantiate, then the 120 ms damper on graph rebuilds —
         // enters the graph much later (a hole of 170-220 ms on a heavy project, more with UADx).
@@ -154,6 +168,10 @@ extension EditViewModel {
             pairs = pairs.map {
                 $0.left == id ? CrossfadePair(left: newID, right: $0.right) : $0
             }
+            // The mappings aimed at this object: re-aimed, copied or removed (a division, with the answer of the gesture), or
+            // following the survivor (a cut that keeps one side). BEFORE the switch below throws a piece away: the survivor's
+            // plugins are read from the model.
+            noteMappingSplit(before: before, id: id, newID: newID, keeping: keeping)
             switch keeping {
             case nil:      result.formUnion([id, newID])
             case .left?:   remove(id: newID)

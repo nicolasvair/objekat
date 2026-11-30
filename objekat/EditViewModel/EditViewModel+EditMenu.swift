@@ -83,7 +83,13 @@ extension EditViewModel {
             cutSelectedMidiNotes()         // the piano-roll context (internal undo push)
             return .midiNotes
         } else if timeSelection != nil {
-            edit { cutTimeSelection() }
+            // The question to the mappings comes BEFORE `edit` pushes its point: a cancelled ⌘X leaves no trace at all.
+            if let sel = timeSelection {
+                mappingCutGesture(bothSurvive: carveSplitCandidates(lo: sel.timeRange.lowerBound,
+                                                                    hi: sel.timeRange.upperBound, lanes: sel.lanes)) {
+                    edit { cutTimeSelection() }
+                }
+            }
             return .timeSelection
         } else if !selectedIDs.isEmpty {
             edit { cutSelected() }

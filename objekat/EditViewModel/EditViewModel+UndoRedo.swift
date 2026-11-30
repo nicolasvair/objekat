@@ -12,9 +12,13 @@ extension EditViewModel {
         Diag.log(.undo, "undo (pile \(undoStack.count + 1) → \(undoStack.count), redo \(redoStack.count + 1))")
         // The snapshot of the LIVE state serves twice: it goes onto the redo stack, and it serves
         // as the reference `applySnapshot` compares against (rebuild only what differs).
-        let live = currentSnapshot()
+        var live = currentSnapshot()
+        // What the cut after this point did to the mappings travels with the pair of states (@see EditSnapshot.mappingCuts):
+        // the redo step will find it on the snapshot the live state leaves behind.
+        live.mappingCuts = snapshot.mappingCuts
         redoStack.append(live)
         applySnapshot(snapshot, live: live)
+        if !snapshot.mappingCuts.isEmpty { applyMappingCutEffects(snapshot.mappingCuts, reverse: true) }
     }
 
     func redo() {
@@ -23,9 +27,11 @@ extension EditViewModel {
             return
         }
         Diag.log(.undo, "redo (pile \(undoStack.count) → \(undoStack.count + 1), redo \(redoStack.count))")
-        let live = currentSnapshot()
+        var live = currentSnapshot()
+        live.mappingCuts = snapshot.mappingCuts
         undoStack.append(live)
         applySnapshot(snapshot, live: live)
+        if !snapshot.mappingCuts.isEmpty { applyMappingCutEffects(snapshot.mappingCuts, reverse: false) }
     }
 
     /// Gives the last undo point back as if the gesture it covered had never happened: the state goes back
@@ -103,9 +109,7 @@ extension EditViewModel {
         if undoTransactionDepth == 0 {
             // Overwrites the intermediate points the primitives pushed: only the run's own, taken
             // before anything, must remain.
-            if undoStack.count > depthWithOwnEntry {
-                undoStack.removeSubrange(depthWithOwnEntry...)
-            }
+            truncateUndoStack(to: depthWithOwnEntry)
             redoStack = []
         }
         return result

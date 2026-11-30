@@ -275,12 +275,21 @@ extension EditViewModel {
     /// lanes: the marks of the band follow (@see `rippleMarkerLanes`). The same range covering
     /// every lane but traced in the timeline leaves them where they are — the rubber band names
     /// lanes, the ruler names the timeline itself.
-    func rippleDeleteTimeSelection() {
+    func rippleDeleteTimeSelection(mappingOnCut: MappingCutChoice? = nil) {
         guard let sel = timeSelection else { return }
         let lo = sel.timeRange.lowerBound
         let hi = sel.timeRange.upperBound
         let container = rippleContainerID(forLanes: sel.lanes)
         let rows = rippleRows(forLanes: sel.lanes)
+        // The ripple hollows out every row of its scope: an object straddling the passage is cut in two, and a mapping aimed
+        // at it asks which piece it goes with — once, before anything is touched (@see EditViewModel+MappingCut).
+        mappingCutGesture(bothSurvive: rippleSplitCandidates(lo: lo, hi: hi, container: container, rows: rows),
+                          override: mappingOnCut) {
+            rippleDeleteTimeSelectionAsked(lo: lo, hi: hi, container: container, rows: rows)
+        }
+    }
+
+    private func rippleDeleteTimeSelectionAsked(lo: Double, hi: Double, container: UUID?, rows: Set<RippleRow>) {
         // Read BEFORE anything writes `timeSelection` (its didSet drops the ruler origin). The
         // band's marks live on the TIMELINE: a ripple scoped inside a group never moves them.
         let marksFollow = timeSelectionFromRuler && container == nil
@@ -387,16 +396,30 @@ extension EditViewModel {
     /// AFTER it, so those still to be done keep the positions just read. The other way round we
     /// would be guessing where they had slid to.
     @discardableResult
-    func rippleDeleteSelectedObjects() -> Bool {
+    func rippleDeleteSelectedObjects(mappingOnCut: MappingCutChoice? = nil) -> Bool {
         // `effectiveSelectedIDs`, not `selectedIDs`: a child whose ancestor is selected too is
         // dropped. Its span is already inside its parent's, and rippling it in the parent's own
         // scope would close the same gap twice.
-        var remaining = rippleVisibleIDs(effectiveSelectedIDs).filter { !isSessionScaffold($0) }
+        let remaining = rippleVisibleIDs(effectiveSelectedIDs).filter { !isSessionScaffold($0) }
         guard !remaining.isEmpty else { return false }
         let container = rippleContainerID(forObjects: remaining)
         // The rows the SELECTED objects sit on, read once: the objects go one by one and the rows
         // are what stays (@see RippleRow).
         let rows = rippleRows(forLanes: Set(laneEntries.filter { remaining.contains($0.item.id) }.map(\.displayLane)))
+        // An object of another row straddling one of the spans is cut in two by the ripple, and a mapping aimed at it asks
+        // which piece it goes with — once for the whole gesture, read on the geometry as it is NOW (the spans are
+        // taken one by one afterwards, but only what comes AFTER a gap ever moves).
+        let straddled = remaining.compactMap { find(id: $0) }.reduce(into: Set<UUID>()) { acc, o in
+            acc.formUnion(rippleSplitCandidates(lo: o.startTime, hi: o.startTime + o.duration,
+                                                container: container, rows: rows))
+        }
+        return mappingCutGesture(bothSurvive: straddled, override: mappingOnCut) {
+            rippleDeleteSelectedObjectsAsked(remaining, container: container, rows: rows)
+        } ?? false
+    }
+
+    private func rippleDeleteSelectedObjectsAsked(_ ids: Set<UUID>, container: UUID?, rows: Set<RippleRow>) -> Bool {
+        var remaining = ids
         pushUndo()
         var closed = false
         // Re-read at every step rather than take a snapshot: a removal can have trimmed or
@@ -429,11 +452,21 @@ extension EditViewModel {
     /// ⌥ + cut by dragging: the half pulled away goes, and the scope closes up over its span. The
     /// scope is read the same way as for the time selection — the shallowest of the objects the
     /// cut aims at.
-    func rippleCut(ids: [UUID], grabbedID: UUID, atTime t: Double, keeping: CutKeepSide) {
+    func rippleCut(ids: [UUID], grabbedID: UUID, atTime t: Double, keeping: CutKeepSide,
+                   mappingOnCut: MappingCutChoice? = nil) {
         guard let range = rippleCutRange(grabbedID: grabbedID, atTime: t, keeping: keeping) else { return }
         let lanes = Set(laneEntries.filter { ids.contains($0.item.id) }.map(\.displayLane))
         let container = rippleContainerID(forLanes: lanes)
         let rows = rippleRows(forLanes: lanes)
+        // The cut itself keeps ONE side (the mappings follow the survivor, no question); what asks is the ripple that closes
+        // over it, which hollows out every row of the scope and cuts in two what straddles the span.
+        mappingCutGesture(bothSurvive: rippleSplitCandidates(lo: range.lo, hi: range.hi, container: container, rows: rows),
+                          override: mappingOnCut) {
+            rippleCutAsked(range: range, container: container, rows: rows)
+        }
+    }
+
+    private func rippleCutAsked(range: (lo: Double, hi: Double), container: UUID?, rows: Set<RippleRow>) {
         engine?.beginPlaybackEdit()           // @see cut(ids:atTime:keeping:)
         defer { engine?.endPlaybackEdit() }
         pushUndo()

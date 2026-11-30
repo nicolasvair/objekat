@@ -105,10 +105,17 @@ extension CommandRegistry {
                                     "Empty the journal after reading it (default false).")]) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let entries = vm.dialogJournal.map { record in
-                JSONValue.object(["title": .string(record.title),
-                                  "info": .string(record.info),
-                                  "answer": .string(record.answer),
-                                  "at": .number(record.at.timeIntervalSince1970)])
+                var entry: [String: JSONValue] = ["title": .string(record.title),
+                                                  "info": .string(record.info),
+                                                  "answer": .string(record.answer),
+                                                  "at": .number(record.at.timeIntervalSince1970)]
+                // A question a script is meant to recognise carries its kind and what it was about (@see MappingCutOutcome).
+                if let kind = record.kind {
+                    entry["kind"] = .string(kind)
+                    entry["objects"] = .array(record.objects.map { .string($0) })
+                    entry["mappings"] = .array(record.mappings.map { .string($0) })
+                }
+                return JSONValue.object(entry)
             }
             if try p.bool("clear", or: false) { vm.clearDialogJournal() }
             return .object(["dialogs": .array(entries),
@@ -867,7 +874,8 @@ extension CommandRegistry {
                                     "true = the Cut TOOL's rule for a group: only its window is "
                                   + "cut, its children stay whole in each half (the right half "
                                   + "gets independent copies). Default false = the deep cut that "
-                                  + "distributes the children, as before.")],
+                                  + "distributes the children, as before."),
+                          CommandRegistry.mappingOnCutSpec],
                  // `cut` already pushes its undo (and removes it if it cut nothing).
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
@@ -896,10 +904,13 @@ extension CommandRegistry {
             // EditViewModel+Cut, "a cut does not re-aim the selection"). `selection` is the new
             // field, for a caller that wants to verify the rule itself with no screen.
             let windowOnly = try p.bool("window_only", or: false)
-            let pieces = vm.cut(ids: ids, atTime: t, keeping: keeping, windowOnly: windowOnly)
-            return .object(["ids": .array(pieces.map { .string($0.uuidString) }),
-                            "count": .int(pieces.count),
-                            "selection": .array(vm.selectedIDs.map { .string($0.uuidString) })])
+            let onCut = try CommandRegistry.mappingOnCut(from: p)
+            let pieces = vm.cut(ids: ids, atTime: t, keeping: keeping, windowOnly: windowOnly, mappingOnCut: onCut)
+            var answer: [String: JSONValue] = ["ids": .array(pieces.map { .string($0.uuidString) }),
+                                               "count": .int(pieces.count),
+                                               "selection": .array(vm.selectedIDs.map { .string($0.uuidString) })]
+            answer.merge(CommandRegistry.mappingCutJSON(vm)) { a, _ in a }
+            return .object(answer)
         }
 
         register("object.explode",
@@ -1012,7 +1023,8 @@ extension CommandRegistry {
                  params: [ParamSpec("id", "uuid", "The object grabbed; its half gives the hole its length."),
                           ParamSpec("seconds", "number", "Instant to cut at."),
                           ParamSpec("keep", "string", required: false,
-                                    "The side KEPT: 'left' (default) or 'right'.")],
+                                    "The side KEPT: 'left' (default) or 'right'."),
+                          CommandRegistry.mappingOnCutSpec],
                  // `rippleCut` pushes its undo, and drops it if it changed nothing.
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
@@ -1033,11 +1045,14 @@ extension CommandRegistry {
                 throw CommandError(code: .invalid_state, message: "the cut leaves no half to remove")
             }
             let before = vm.laneEntries.count
-            vm.rippleCut(ids: [id], grabbedID: id, atTime: t, keeping: keep)
-            return .object(["objects_before": .int(before),
-                            "objects_after": .int(vm.laneEntries.count),
-                            "removed_from": .number(range.lo),
-                            "removed_to": .number(range.hi)])
+            let onCut = try CommandRegistry.mappingOnCut(from: p)
+            vm.rippleCut(ids: [id], grabbedID: id, atTime: t, keeping: keep, mappingOnCut: onCut)
+            var answer: [String: JSONValue] = ["objects_before": .int(before),
+                                               "objects_after": .int(vm.laneEntries.count),
+                                               "removed_from": .number(range.lo),
+                                               "removed_to": .number(range.hi)]
+            answer.merge(CommandRegistry.mappingCutJSON(vm)) { a, _ in a }
+            return .object(answer)
         }
 
         register("object.ripple_delete",
@@ -1045,7 +1060,8 @@ extension CommandRegistry {
                         + "they took: the ⌥⌫ with no time selection. Acts on the lanes of those "
                         + "objects only, bounded by the container — inside a group, only objects of "
                         + "that group slide, and only on those lanes.",
-                 params: [ParamSpec("ids", "array<uuid>", required: false, "Objects to ripple away.")],
+                 params: [ParamSpec("ids", "array<uuid>", required: false, "Objects to ripple away."),
+                          CommandRegistry.mappingOnCutSpec],
                  // `rippleDeleteSelectedObjects` pushes its undo, and drops it if it changed nothing.
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
@@ -1067,12 +1083,15 @@ extension CommandRegistry {
             }
             let container = vm.rippleContainerID(forObjects: targets)
             let before = vm.laneEntries.count
-            guard vm.rippleDeleteSelectedObjects() else {
+            let onCut = try CommandRegistry.mappingOnCut(from: p)
+            guard vm.rippleDeleteSelectedObjects(mappingOnCut: onCut) else {
                 throw CommandError(code: .invalid_state, message: "the ripple would change nothing")
             }
-            return .object(["objects_before": .int(before),
-                            "objects_after": .int(vm.laneEntries.count),
-                            "container": container.map { .string($0.uuidString) } ?? .null])
+            var answer: [String: JSONValue] = ["objects_before": .int(before),
+                                               "objects_after": .int(vm.laneEntries.count),
+                                               "container": container.map { .string($0.uuidString) } ?? .null]
+            answer.merge(CommandRegistry.mappingCutJSON(vm)) { a, _ in a }
+            return .object(answer)
         }
 
         // MARK: edit

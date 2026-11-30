@@ -2167,7 +2167,7 @@ the consumption filter, the event bus and its tail (2, engine patch `0052`) — 
 the head, the takeover, the buttons, the actions and the undo (3, see « Applying a controller » below).
 
 Mappings are OUTSIDE THE UNDO (a setting of the session, like the loop: ⌘Z neither creates nor undoes one) but they mark the
-project modified; they are saved in the project (**session format 40**, key `controlMappings`, absent when there is none, so a
+project modified — with ONE exception, what a CUT did to them (« What a cut does to the mappings » below); they are saved in the project (**session format 40**, key `controlMappings`, absent when there is none, so a
 format 39 file opens with none). Defaults are not written: a mapping that is a CC on a volume is `id` + `source` + `target`.
 
 Two spellings, on purpose. A **source** is spelled as the session file spells it, so what `mapping.list` returns can be
@@ -2193,6 +2193,8 @@ build loses nothing here.
 | `mapping.inject` | `source` + exactly one of `value` (0…1, a `midiCC`), `press` (`true` or a velocity 0…1, a `midiNote` or a `key`), `release` (`true`, same) → `published`, `total`. Publishes the event on the bus as a device would; the engine's filter is not involved (nothing is consumed). **Since increment 3 the event is ROUTED like a device's** (the mapped targets move, the tail shows the `outcomes`); its device must be one that is plugged in, like a mapping's, or it routes to nothing. A payload that does not fit the source is `bad_params` |
 | `mapping.state` | `t?`, `reset?` → what each mapping is doing: `position` / `position_source` (`"cursor"` while stopped, `"playhead"` while rolling, `"paused"`, `"given"` when `t` is passed), `mappings` (in the project's order: `id`, `target_found`, `source_live` (the device is plugged in), `active_now`, `is_button`, `last_controller_value` (0…1 as sent, `null` before the first message), `synced` (its last write put the target on the controller's position, `null` before one), `engaged` (a momentary press whose release is still to come)), `count`, `router` (session counters: `events_routed`, `writes_applied`, `undo_points_opened`, `activity_builds` (O(N) walks of the tree), `activity_adopted` (the router's own writes that kept the index valid instead of costing a walk), `sources_tracked`). `reset: true` first forgets the router's memory (the knobs' positions, the buttons' edges, the toggles, the undo gesture) and zeroes the counters — **a test's start**: the next CC of every source is « the first » and is absorbed |
 | `mapping.activity` | `t?` → which mapped targets a controller would drive at `t` (default: the head): `active` (`[{mapping_id, target}]`), `inactive` (mapping ids: the object is elsewhere, or the source is absent), `orphans` (mapping ids whose target is gone), `active_count`, `position`, `position_source` |
+| `mapping.set_cut_policy` | `policy` (`ask` / `left` / `right` / `both` / `remove`) → `policy`. The session's answer to the question of a cut (see below). `ask` = the default; any other value answers without asking. Not saved with the project. `bad_params` for anything else |
+| `mapping.cut_policy` | → `policy`, and `last` = what the last cut did (`choice`, `asked`, `cancelled`, `retargeted`, `added`, `removed`, `unresolved`) |
 | `mapping.actions` | → `actions` (`[{id, needs_interface}]`: the closed catalogue; zoom and scroll need the interface and answer `no_interface` headless), `count` |
 
 **Listening to MIDI (increment 2).** The engine carries a filter in front of every incoming MIDI message (engine patch `0052`, in
@@ -2242,6 +2244,31 @@ no graph rebuild on a knob move, nothing the UI does not already do.
   (`settle` on `midi.virtual.status` + `mapping.midi_filter` `queued == 0` first), `mapping.state`, `mapping.activity`.
 - Scenarios: `tools/test_control_router.swift` (the pure router / activity / coalescer), `scenario_mapping_apply.py`, `_stems.py`,
   `_actions.py`, `_activity.py`, `_takeover.py`, `_undo.py`, `_orphan.py`.
+
+**What a cut does to the mappings (increment 3b).** A mapping names its object by id, and a cut that leaves TWO pieces gives the
+right one a NEW id (the left keeps the original's). So a cut that would leave both pieces of an object carrying mappings **asks
+once** (one question per GESTURE, whatever the number of objects): **Left** (the default button: the mappings stay), **Right** (they
+move to the new piece), **Both** (they stay, and an INDEPENDENT copy — new id, same source and options, no memory of its own — aims
+at the right piece, right after its original in the list) or **Remove** (they go); Esc / **Cancel** cancels the whole cut: nothing moves,
+no undo point. A plugin parameter follows the plugin of its piece (the right piece's plugins are clones under new ids). A cut that
+keeps ONE side (the Cut tool dragged, `keep`, a crop) asks nothing: the mappings follow the survivor, the right one included. Not asked:
+the descendants of a cut group, the isolation of a time selection, `splitAtTimeSelectionBounds`. Asked for: the Cut tool,
+`object.split_at`, a time selection's ⌘X / ⌫ / ⌥⌫ (only for the objects the hole cuts in two — a tail or a head crop asks nothing),
+and the ripples (`object.ripple_cut` / `object.ripple_delete` act on the grabbed lanes, where nothing can straddle: nothing asked).
+- **The effect is in the undo**: ⌘Z of the cut also undoes what it did to the mappings (retargeting, copies, removals), ⇧⌘Z does it
+  again with the SAME ids. It touches only the mappings it names, and only if they are still there: a mapping the hand removed since
+  stays removed, one it added since is left alone. A batch / a consolidate session that folds its undo points folds the effects too.
+- **Runtime**: a re-aimed mapping forgets what the router kept about its OLD target (`synced` back to `null`, the toggle state), not the
+  knob's position (`last_controller_value`); a copy starts with none.
+- **Headless**: no dialogue, ever. The question is journalled in `app.dialogs` (`kind: "mapping_cut"`, `objects`, `mappings`, and the
+  `answer`), and answered by `mapping_on_cut` if the command has it (`left` / `right` / `both` / `remove`), else by the session's policy
+  (`mapping.set_cut_policy`), else `left`. In the interface the dialogue honours the dialogue policy like any other (`assume_yes` =
+  Left).
+- **`mapping_on_cut`** (optional, on `object.split_at`, `object.ripple_cut`, `object.ripple_delete`, `timesel.cut`, `timesel.delete`,
+  `timesel.ripple_delete`) wins over the policy. These commands answer `mapping_cut_choice` (`null` when nothing was at stake),
+  `mapping_retargeted`, `mapping_added`, `mapping_removed`, `mapping_unresolved` (ids of mappings that could not follow the right piece:
+  they stayed on the left one). `bad_params` for an unknown value.
+- Scenarios: `tools/test_mapping_cut_planner.swift` (the pure planner and the effect's replay), `tools/scenario_mapping_cut.py`.
 
 **The button rule** is derived, never stored: a note, a key, a switch or an action is a BUTTON (`toggle` or `momentary`); only
 a CC on a parameter can be `continuous`, and it is the default mode there. A file that says `continuous` for a note is read as

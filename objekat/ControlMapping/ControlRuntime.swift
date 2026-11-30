@@ -41,6 +41,14 @@ final class ControlRuntime {
     var writesApplied = 0
     var undoPointsOpened = 0
 
+    // What a CUT does to the mappings aimed at what it cuts (increment 3b, @see EditViewModel+MappingCut).
+    /// What the session answers by itself when a cut meets mappings: ask, or always the same answer. Session-only.
+    var cutPolicy: MappingCutPolicy = .ask
+    /// The answer of the gesture RUNNING now (nil outside one): the carve and the cut read it where they split.
+    var cutChoice: MappingCutChoice? = nil
+    /// What the last gesture that met mappings did, for the API's answers and the tests.
+    var lastCutOutcome = MappingCutOutcome()
+
     // What the session lends.
     /// The head — and which head it is: "cursor" (stopped), "playhead" (playing), "paused".
     var position: (() -> (time: Double, kind: String))? = nil
