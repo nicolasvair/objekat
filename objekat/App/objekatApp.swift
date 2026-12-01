@@ -414,6 +414,9 @@ struct ObjekatMenus {
             Button(L("menu.window.videoPreview")) {
                 VideoPreviewWindow.shared.toggle(workspace.session.videoPreview)
             }
+            Button(L("menu.window.midiMapping")) {
+                MidiMappingWindow.shared.show(viewModel)
+            }
             Button(L("menu.window.nextTab")) { selectRelativeTab(by: 1) }
                 .keyboardShortcut(.tab, modifiers: [.control])
                 .disabled(workspace.tabs.count < 2)

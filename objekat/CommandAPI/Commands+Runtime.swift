@@ -483,9 +483,7 @@ extension CommandRegistry {
 
         // Overwrites the intermediate undos pushed by sub-commands that handle their own (cut,
         // paste, group operations): only the batch's must remain, the one taken before anything.
-        if vm.undoStack.count > depthWithBatchEntry {
-            vm.undoStack.removeSubrange(depthWithBatchEntry...)
-        }
+        vm.truncateUndoStack(to: depthWithBatchEntry)
         vm.redoStack = []
 
         if let firstError, stopOnError {

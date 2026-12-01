@@ -597,6 +597,8 @@ extension EditViewModel {
     /// OLD document's ids into a truly different one, with no remap, is the corruption this reset
     /// exists to prevent.
     func resetTransientSessionState(preservingClipboard: Bool = false) {
+        // A controller's hold over an automation belongs to the document it was taken in (docs/plan_midi_mapping.md 2.9).
+        releaseControlAutomationOverrides()
         selectedAnnotation = nil
         pluginPresetStatus = [:]          // a preset's name is this document's history
         presetTouchQuietUntil = [:]

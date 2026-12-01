@@ -96,7 +96,8 @@ extension EditViewModel {
                 .filter { $0.absStart < t - 0.001 && $0.absStart + $0.item.duration > t + 0.001 }
                 .map(\.item.id)
             guard !crossing.isEmpty else { continue }
-            cut(ids: crossing, atTime: t, keeping: nil)
+            // An isolation makes fragments of what the hand framed: it asks nothing of the mappings (they stay on the left piece).
+            cut(ids: crossing, atTime: t, keeping: nil, mappingOnCut: .left)
         }
         let pieces = timeSelectionInterior(sel).map(\.item.id)
         selectIDs(Set(pieces))

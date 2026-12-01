@@ -2158,6 +2158,14 @@ struct OBJExportLoadScope {
     double preRoll     = 0.0;         // secondes d'après-plage tenues (latence, pré-roll)
 };
 
+// The address of one automated parameter a controller holds over (@see `_automationOverrides`).
+struct OBJAutomationOverrideRec {
+    std::string uuid;
+    OBJAutomationTarget target = OBJAutomationTargetVolume;
+    std::string targetKey;
+    std::string paramID;
+};
+
 @interface OBJEngineCore ()
 - (OBJExportLoadScope)exportLoadScopeFrom:(double)startSecs to:(double)endSecs
                               livePlugins:(const te::Plugin::Array&)livePlugins;
@@ -2407,6 +2415,11 @@ struct OBJExportLoadScope {
     // objectID → fader ObjGain (volume/pan) dans sa plugin-list hôte. Repère EXPLICITE : la
     // chaîne contient d'autres ObjGain (gains de voie, sorties de bloc…), on ne peut plus « prendre le premier ».
     std::unordered_map<std::string, te::Plugin::Ptr>          _faderGainMap;
+    // The automation parameters a CONTROLLER holds over (docs/plan_midi_mapping.md 2.9): key = host + target + key + paramID
+    // → the address `automatableParamForObject:` resolves. A runtime state of the session, never saved and never in an
+    // undo snapshot. The curve's `bypass` flag lives in the parameter's tree and does not survive a chain recompilation
+    // (a NEW parameter), so every push of a curve reads this table again (@see -setAutomationCurve:…).
+    std::map<std::string, OBJAutomationOverrideRec>           _automationOverrides;
     // objectID → ObjWindowFade (fenêtre + fades post-FX), en fin de chaîne hôte.
     std::unordered_map<std::string, te::Plugin::Ptr>          _windowFadeMap;
     // Objects heard ONLY through their sends (the solo of an aux they feed, @see
@@ -11359,6 +11372,46 @@ static void objDumpPluginList(te::PluginList& pl,
 //
 // @see la déclaration dans OBJEngineCore.h pour le contrat (remplacement en bloc, temps edit).
 
+// MARK: Controller over automation (docs/plan_midi_mapping.md 2.9, INC 4)
+//
+// A MIDI controller that touches an automated parameter wins over its curve until the transport next STARTS rolling. No
+// patch: Tracktion's own curve flag (`AutomationCurve::bypass`, an atomic) does it — `isEnabledAt` then answers false, the
+// parameter keeps its EXPLICIT value (`currentParameterValue`, which the controller's write has just set through the
+// ordinary setter) instead of reading the curve, both while rolling (`updateFromAutomationSources`) and at rest
+// (`updateToFollowCurve`). The flag is a property of the curve's own tree: it survives `curve.clear()` (only the children go)
+// but not a chain recompilation, hence the table `_automationOverrides` and its re-application at every push of a curve.
+// It must never reach a RENDER (@see objClearCurveBypass), and never the model: it is a state of the session, not an edit.
+
+static std::string objAutomationOverrideKey(NSString* uuid, OBJAutomationTarget target, NSString* targetKey, NSString* paramID) {
+    return std::string(uuid ? [uuid UTF8String] : "") + "|" + std::to_string((int) target) + "|"
+         + std::string(targetKey ? [targetKey UTF8String] : "") + "|" + std::string(paramID ? [paramID UTF8String] : "");
+}
+
+/// Raises or lowers the curve's `bypass`, writing only when it changes (a write is a tree notification). At REST the
+/// parameter is then told to follow what it now follows — its explicit value (raised) or the curve at the head (lowered):
+/// a write made just before can have been overtaken by a follow-the-curve pass that still saw the curve enabled, which
+/// would leave `currentValue` on the curve's value while the flag says the controller rules (seen on a built-in's
+/// parameter). Rolling, the audio thread does it at every block (`updateFromAutomationSources`).
+static void objSetCurveBypass(te::Edit* edit, te::AutomatableParameter& param, bool on) {
+    auto& curve = param.getCurve();
+    if (curve.bypass.get() == on) return;
+    curve.bypass = on;
+    if (edit && !edit->getTransport().isPlaying())
+        param.updateToFollowCurve(edit->getTransport().getPosition());
+}
+
+/// Removes the `bypass` of every curve of a COPY of the Edit's state — the render clones are made of `createCopy`, which
+/// carries the flag a controller has raised. An export, a bake and a consolidation always render the automation.
+static void objClearCurveBypass(juce::ValueTree& tree) {
+    for (int i = tree.getNumChildren(); --i >= 0;) {
+        juce::ValueTree child = tree.getChild(i);
+        if (child.hasType(te::IDs::AUTOMATIONCURVE))
+            child.removeProperty(te::IDs::bypass, nullptr);
+        else
+            objClearCurveBypass(child);
+    }
+}
+
 // Retrouve le paramètre automatable visé par une cible d'automation. nil quand la chaîne n'a
 // pas (encore) le plugin correspondant — fader d'un objet pas encore posé, envoi non câblé, plugin retiré depuis. Cas normal, pas une erreur : le modèle Swift fait foi
 // et repoussera la courbe quand la cible existera (compileUserRack, syncBridge, syncAdd).
@@ -11417,6 +11470,12 @@ static void objDumpPluginList(te::PluginList& pl,
                                                                   paramID:paramID];
     if (!param) return;
 
+    // A controller holds over this parameter (INC 4): the flag is put back on whatever parameter this is NOW — a chain
+    // recompiled since the controller moved has made a new one, whose curve reads again. Nothing to look up when no
+    // controller holds anything, which is nearly always.
+    if (!_automationOverrides.empty())
+        objSetCurveBypass(_edit.get(), *param, _automationOverrides.count(objAutomationOverrideKey(uuid, target, targetKey, paramID)) > 0);
+
     auto& curve = param->getCurve();
     const int had = curve.getNumPoints();
     const NSUInteger want = points.count;
@@ -11447,6 +11506,59 @@ static void objDumpPluginList(te::PluginList& pl,
     // Courbe vidée : rien à forcer. L'itérateur tombe à nul au prochain tick et le paramètre
     // reprend sa valeur explicite — celle du dernier setGainDb/setLevelDb (@see
     // AutomatableParameter::updateToFollowCurve).
+}
+
+// A controller takes hold of an automated parameter (`on`), or lets go of it. Idempotent. The parameter is looked up NOW and
+// the address is remembered, so a recompiled chain gets the flag back when its curve is next pushed.
+- (void)setAutomationOverride:(BOOL)on
+                    forObject:(NSString*)uuid
+                       target:(OBJAutomationTarget)target
+                    targetKey:(NSString*)targetKey
+                      paramID:(NSString*)paramID {
+    if (!uuid) return;
+    const std::string key = objAutomationOverrideKey(uuid, target, targetKey, paramID);
+    if (on) {
+        OBJAutomationOverrideRec rec;
+        rec.uuid = [uuid UTF8String];
+        rec.target = target;
+        rec.targetKey = targetKey ? [targetKey UTF8String] : "";
+        rec.paramID = paramID ? [paramID UTF8String] : "";
+        _automationOverrides[key] = rec;
+    } else {
+        _automationOverrides.erase(key);
+    }
+    if (auto param = [self automatableParamForObject:uuid target:target targetKey:targetKey paramID:paramID])
+        objSetCurveBypass(_edit.get(), *param, on == YES);
+}
+
+// Every controller lets go: the curves rule again. What the transport's next start calls, and what a project load does.
+- (void)clearAutomationOverrides {
+    auto held = std::move(_automationOverrides);
+    _automationOverrides.clear();
+    for (auto& kv : held) {
+        const auto& r = kv.second;
+        NSString* uuid = [NSString stringWithUTF8String:r.uuid.c_str()];
+        NSString* tk = r.targetKey.empty() ? nil : [NSString stringWithUTF8String:r.targetKey.c_str()];
+        NSString* pid = r.paramID.empty() ? nil : [NSString stringWithUTF8String:r.paramID.c_str()];
+        if (auto param = [self automatableParamForObject:uuid target:r.target targetKey:tk paramID:pid])
+            objSetCurveBypass(_edit.get(), *param, false);
+    }
+}
+
+- (NSInteger)automationOverrideCount { return (NSInteger) _automationOverrides.size(); }
+
+// What the ENGINE holds for a parameter: its value now, its explicit (static) value, whether the curve is bypassed, how many
+// points it carries. nil when the parameter does not exist on the engine's side. Debug reading (`mapping.debug.param_value`).
+- (NSDictionary*)automationParamProbeForObject:(NSString*)uuid
+                                        target:(OBJAutomationTarget)target
+                                     targetKey:(NSString*)targetKey
+                                       paramID:(NSString*)paramID {
+    auto param = [self automatableParamForObject:uuid target:target targetKey:targetKey paramID:paramID];
+    if (!param) return nil;
+    auto& curve = param->getCurve();
+    return @{ @"value":    @(param->getCurrentValue()),
+              @"bypassed": @(curve.bypass.get() ? YES : NO),
+              @"points":   @(curve.getNumPoints()) };
 }
 
 // The host-aware door of the same: the state is not applied when the key belongs to the chain of
@@ -12951,6 +13063,9 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
 // them (an input's FX, an instrument) must never be instantiated again for a render: the tracks are cut out of the
 // copy before it is loaded.
 - (void)stripHiddenTracksFromRenderCopy:(juce::ValueTree&)state {
+    // A render ALWAYS plays the automation: the flag a controller raised on a curve (docs/plan_midi_mapping.md 2.9) is a
+    // state of the live session and must not travel into the clone. Every render copy goes through here.
+    objClearCurveBypass(state);
     std::set<te::EditItemID> hidden;
     for (auto& kv : _inputTrackIDs)    hidden.insert(kv.second);
     for (auto& kv : _midiZoneTracks)   hidden.insert(kv.second.track);

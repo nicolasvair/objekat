@@ -19,6 +19,11 @@ final class KeyboardLayoutWatcher {
     private var characters: [UInt16: String] = [:]
 
     @PerceptionIgnored private var observer: NSObjectProtocol?
+    /// What each physical key types now (plain and with ⇧), read on demand for the user-key mappings (increment 8) and
+    /// dropped whenever the layout changes. Not observed: it is a cache, not a state.
+    @PerceptionIgnored private var typedCache: [UInt16: TypedKeys] = [:]
+    /// Bumped at every refresh that changed the layout, so what was computed from it (the key conflicts) knows to be redone.
+    @PerceptionIgnored private(set) var layoutEpoch = 0
 
     private init() {
         refresh()
@@ -51,6 +56,48 @@ final class KeyboardLayoutWatcher {
         if newFamily != family { family = newFamily }
         if newName != name { name = newName }
         if read.characters != characters { characters = read.characters }
+        // The typed keys of the user's mappings are re-read lazily, from the layout in force.
+        typedCache.removeAll()
+        layoutEpoch += 1   // only called at creation and when the system says the input source changed
+    }
+
+    /// What the physical key `keyCode` types in the layout in force: without modifiers and with ⇧ (both lowercased). Cached until
+    /// the layout changes. `.none` where the layout gives nothing (no layout data, a function key).
+    func typedKeys(forKeyCode keyCode: UInt16) -> TypedKeys {
+        if let hit = typedCache[keyCode] { return hit }
+        let plain = Self.translate(keyCode: keyCode, shift: false)
+        let shifted = Self.translate(keyCode: keyCode, shift: true)
+        let typed = TypedKeys(plain: plain, shifted: shifted)
+        typedCache[keyCode] = typed
+        return typed
+    }
+
+    /// One key through `UCKeyTranslate` in the current layout, with or without ⇧ (the display action: dead keys do not compose).
+    /// nil for a key that types nothing printable.
+    private static func translate(keyCode: UInt16, shift: Bool) -> String? {
+        guard var source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue() else { return nil }
+        if TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) == nil {
+            guard let ascii = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue() else { return nil }
+            source = ascii
+        }
+        guard let rawData = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { return nil }
+        let layoutData = Unmanaged<CFData>.fromOpaque(rawData).takeUnretainedValue()
+        guard let bytes = CFDataGetBytePtr(layoutData) else { return nil }
+        let layout = UnsafeRawPointer(bytes).assumingMemoryBound(to: UCKeyboardLayout.self)
+        var deadKeys: UInt32 = 0
+        var length = 0
+        var buffer = [UniChar](repeating: 0, count: 4)
+        let modifierState: UInt32 = shift ? UInt32(shiftKey >> 8) & 0xFF : 0
+        let status = UCKeyTranslate(layout, keyCode, UInt16(kUCKeyActionDisplay), modifierState,
+                                    UInt32(LMGetKbdType()), OptionBits(kUCKeyTranslateNoDeadKeysMask),
+                                    &deadKeys, buffer.count, &length, &buffer)
+        withExtendedLifetime(source) {}
+        guard status == noErr, length > 0 else { return nil }
+        let s = String(utf16CodeUnits: buffer, count: length)
+        // A control character (a function key, an arrow) is no letter, no punctuation.
+        guard let first = s.unicodeScalars.first, first.value >= 0x20, first.value != 0x7F,
+              !(0xF700...0xF8FF).contains(first.value) else { return nil }
+        return s.lowercased()
     }
 
     // MARK: Reading the system

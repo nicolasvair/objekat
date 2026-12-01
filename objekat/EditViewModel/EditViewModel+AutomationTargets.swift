@@ -141,6 +141,9 @@ extension EditViewModel {
     /// memory of having moved it. And the call is free when the parameter is already at the head — by
     /// far the most frequent case, a drag passing through here on every frame.
     func recordAutomationTouch(_ objectID: UUID, _ ref: ParamRef) {
+        // Mapping mode: the touch designates the function (before the guard below — a parameter already at the head of the
+        // memory is still the one being pointed at).
+        if controlLearn.active { learnTouched(.param(objectID: objectID, ref: ref)) }
         guard let obj = find(id: objectID), obj.automationTouchOrder.first != ref else { return }
         update(id: objectID) { $0.recordAutomationTouch(ref) }
     }
@@ -148,7 +151,11 @@ extension EditViewModel {
     /// A plugin parameter has just been touched, named by the key the ENGINE uses.
     /// Finds the object carrying it: the bridge knows only plugins, not objects.
     func recordPluginParamTouch(pluginKey: UUID, paramID: String) {
-        guard let objectID = objectIDOwningPlugin(pluginKey) else { return }
+        guard let objectID = objectIDOwningPlugin(pluginKey) else {
+            // No object carries it: a bus's plugin (a stem's or the Main's) is a mappable function all the same.
+            learnTouchedPlugin(pluginKey, paramID)
+            return
+        }
         recordAutomationTouch(objectID, .plugin(pluginKey: pluginKey, paramID: paramID))
     }
 

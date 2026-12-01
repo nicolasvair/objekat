@@ -27,6 +27,8 @@ extension EditViewModel {
 
     /// Replaces the project's mappings. Never marks the project modified.
     func setControlMappings(_ list: [ControlMapping]) {
+        // Another document is coming in (a new project, an opening, a tab restored): mapping mode stays behind.
+        if controlLearn.active { stopControlLearning() }
         if controlMappings != list { controlMappings = list }
     }
 
@@ -155,9 +157,11 @@ extension EditViewModel {
                                       learning: next.learning)
     }
 
-    /// Arms or disarms the « consume everything » state. The learning increment (5) owns the gesture; until then this is
-    /// the one switch (`mapping.midi_filter {learning}`), session-only, dropped when a project loads or a tab changes.
+    /// Arms or disarms the « consume everything » state. The learning gesture (`startControlLearning`, increment 5) owns it;
+    /// `mapping.midi_filter {learning}` stays as the bare switch, session-only, dropped when a project loads or a tab changes.
     func setControlMidiLearning(_ on: Bool) {
+        // Mapping mode cannot outlive the filter's consume-everything state it stands on.
+        if !on, controlLearn.active { controlLearn.reset() }
         guard controlMidiLearning != on else { return }
         controlMidiLearning = on
         recompileControlMidiSnapshot()
@@ -208,7 +212,8 @@ extension EditViewModel {
 //  - NOTHING IS REBUILT ON A KNOB MOVE. The activity index depends on windows and hierarchy; the router's own writes move
 //    neither, so they are adopted into its stamp (`activityAdopted`) instead of costing an O(N) walk per CC.
 //  - The CONTROLLER NEVER WRITES AUTOMATION, and an automated parameter is written all the same (its static value); the
-//    curve's override is INC 4 — `noteControlWrite` is the one door it will hang on.
+//    curve is then put aside until the transport next starts rolling (INC 4, `noteControlWrite`; a state of play, outside
+//    the undo and outside the file).
 
 /// One write, planned: what it would do, decided before anything is touched.
 private struct PlannedControlWrite {
@@ -248,14 +253,23 @@ extension EditViewModel {
 
     // MARK: Table, position, activity
 
-    private func controlRouteTable() -> [ControlRouter.Key: [ControlMapping]] {
+    /// The routing table: source → the mappings that listen to it. A KEY mapping whose key the app, the menu or the system
+    /// already uses is IN CONFLICT (@see `controlKeyConflicts`) and is left out: it stays in the file, flagged and inert, and
+    /// works again if the app ever gives the key back. The table is rebuilt when the mappings, the devices or the keyboard
+    /// layout change (a key types another character on another layout).
+    func controlRouteTable() -> [ControlRouter.Key: [ControlMapping]] {
         let rt = controlRuntime
-        if rt.tableEpoch != controlMappingsEpoch || rt.tableDevices != midiInputs {
+        let layoutEpoch = KeyboardLayoutWatcher.shared.layoutEpoch
+        if rt.tableEpoch != controlMappingsEpoch || rt.tableDevices != midiInputs || rt.tableLayoutEpoch != layoutEpoch {
+            let conflicts = controlKeyConflicts()
             var table: [ControlRouter.Key: [ControlMapping]] = [:]
             for m in controlMappings {
+                if conflicts[m.id] != nil { continue }
                 if let k = controlKey(of: m.source) { table[k, default: []].append(m) }
             }
             rt.table = table
+            rt.keyConflicts = conflicts
+            rt.tableLayoutEpoch = layoutEpoch
             rt.tableEpoch = controlMappingsEpoch
             rt.tableDevices = midiInputs
             rt.router.prune(keeping: Set(controlMappings.map(\.id)))
@@ -338,6 +352,15 @@ extension EditViewModel {
     /// nothing then either, and the model is not stable).
     func routeControlEvent(_ event: ControlEvent) {
         guard !isLoadingProject else { return }
+        // A render (export, direct or in the background; bake; consolidation): the controllers drive NOTHING. The filter has
+        // consumed the message already (it reaches no instrument), and here it goes no further: no write, no hold, no undo
+        // point, no action, no learning. @see `isRenderingForControllers`
+        if isRenderingForControllers {
+            ignoreControlEventDuringRender(event)
+            return
+        }
+        // Mapping mode: what comes in makes a mapping, or is ignored; it drives nothing (@see `learnControlEvent`).
+        if controlLearn.active { learnControlEvent(event); return }
         guard let key = controlKey(of: event.source) else { return }
         let rt = controlRuntime
         let mappings = controlRouteTable()[key] ?? []
@@ -352,11 +375,57 @@ extension EditViewModel {
         controlBus.annotateLast(applyControlWrites(writes, key: key))
     }
 
+    /// A render is under way: an export (a direct one, one in the background, a batch of regions), a bake, a consolidation or
+    /// the cascade of re-bakes. The controllers are inert for as long as it lasts (decided: « it must never act during an
+    /// export »; bakes and consolidations by consistency). Read live, from the flags the tab switch already reads.
+    var isRenderingForControllers: Bool {
+        exportJob?.isRunning == true || exportBatch?.isActive == true
+            || !bakingIDs.isEmpty || !recomputingConsolidateIDs.isEmpty || isCascadingRebake
+    }
+
+    /// Lays « ignored_render » on the event's record, mapping by mapping, so that a script (and the window, later) can see that
+    /// the controller was heard and deliberately not obeyed. Touches neither the router (its takeover state stays as it was),
+    /// nor the model, nor the undo.
+    private func ignoreControlEventDuringRender(_ event: ControlEvent) {
+        let rt = controlRuntime
+        rt.eventsIgnoredDuringRender += 1
+        guard let key = controlKey(of: event.source), let mappings = controlRouteTable()[key], !mappings.isEmpty else { return }
+        controlBus.annotateLast(mappings.map { m in
+            if case .action(let a) = m.target {
+                return .init(mappingID: m.id, kind: .action, ran: false, reason: "ignored_render", value: nil, action: a.id)
+            }
+            return .init(mappingID: m.id, kind: .write, ran: false, reason: "ignored_render", value: nil, action: nil)
+        })
+    }
+
     // MARK: Application
 
-    /// The door INC 4 hangs the automation override on: called with the target of every write about to be made.
-    /// Nothing yet — the controller lays the static value and the curve, if any, goes on being read (plan 2.9).
-    private func noteControlWrite(to target: ControlTarget) {}
+    /// The controller has just WRITTEN a target (plan 2.9): if that parameter carries a curve, the controller wins over it until
+    /// the transport next starts rolling (`releaseControlAutomationOverrides`). Called AFTER the write, so that the explicit
+    /// value the parameter falls back on is already the controller's — the other way round, the sound would take the old static
+    /// value for the length of a block. Only a write that changes something comes here: the router's decision, not a mere
+    /// message. Nothing is written into the model, nothing is pushed in the undo, nothing is saved.
+    private func noteControlWrite(to target: ControlTarget) {
+        guard case .param(let id, let ref) = target, isAutomated(ref, on: id),
+              let engine, let t = Self.engineTarget(for: ref) else { return }
+        let held = ControlAutomationOverride(objectID: id, ref: ref)
+        let rt = controlRuntime
+        guard !rt.automationOverrides.contains(held) else { return }
+        rt.automationOverrides.append(held)
+        rt.overridesRaised += 1
+        engine.setAutomationOverride(true, forObject: id.uuidString, target: t.target, targetKey: t.key, paramID: t.paramID)
+    }
+
+    /// The controllers let go of the automation: every curve rules again. Called by every door that takes the transport from
+    /// « not rolling » to « rolling » (`ObjekatSession.willStartRolling`) and by a project load or a tab switch. Idempotent;
+    /// free when nothing is held.
+    func releaseControlAutomationOverrides() {
+        let rt = controlRuntime
+        rt.overridesLifted += 1
+        guard !rt.automationOverrides.isEmpty || (engine?.automationOverrideCount() ?? 0) > 0 else { return }
+        rt.automationOverrides = []
+        engine?.clearAutomationOverrides()
+    }
 
     private func plannedPluginWrite(_ w: ControlRouter.Write, pluginKey: UUID, paramID: String,
                                     units v: Float) -> PlannedControlWrite? {
@@ -455,8 +524,8 @@ extension EditViewModel {
             if opens { pushUndo(); rt.undoPointsOpened += 1 }
             batchItemsMutation {
                 for p in changing {
-                    noteControlWrite(to: p.write.target)
                     p.apply()
+                    noteControlWrite(to: p.write.target)
                 }
             }
             isDirty = true
@@ -488,6 +557,8 @@ extension EditViewModel {
         let lastControllerValue: Float?
         let synced: Bool?
         let engaged: Bool
+        /// A key the app (or the system, or the computer keyboard) already uses: the mapping is inert (increment 8).
+        let conflict: UserKeyDecision?
     }
 
     /// Every mapping's state at `t` (the head if nil), and where `t` came from.
@@ -496,15 +567,19 @@ extension EditViewModel {
         let head = controlPosition()
         let time = t ?? head.time
         let index = controlActivityIndex()
+        _ = controlRouteTable()   // brings the key conflicts up to date
+        let conflicts = rt.keyConflicts
         let states = controlMappings.map { m -> ControlMappingState in
             let key = controlKey(of: m.source)
             let found = controlTargetResolves(m.target)
+            let conflict = conflicts[m.id]
             return ControlMappingState(
                 mapping: m, targetFound: found, sourceLive: key != nil,
-                activeNow: key != nil && controlTargetIsActive(m.target, at: time, index: index),
+                activeNow: key != nil && conflict == nil && controlTargetIsActive(m.target, at: time, index: index),
                 lastControllerValue: key.flatMap { rt.router.lastValue[$0] },
                 synced: rt.router.synced[m.id],
-                engaged: rt.router.engaged.contains(m.id))
+                engaged: rt.router.engaged.contains(m.id),
+                conflict: conflict)
         }
         return (time, t == nil ? head.kind : "given", states)
     }

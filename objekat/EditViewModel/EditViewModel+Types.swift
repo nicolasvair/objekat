@@ -197,6 +197,13 @@ struct EditSnapshot {
     var fxLinks: [FXLink]? = nil
     // The chains of the inputs (plan_groupes_midi.md, E9). Optional = the snapshots that do not carry them leave the live ones.
     var inputChains: InputChains? = nil
+    // What the cut that FOLLOWS this point did to the mappings (docs/plan_midi_mapping.md 2.17, increment 3b): the mappings
+    // are outside the history on purpose, with this ONE exception — a cut re-aims, copies or removes the ones aimed at
+    // the object it cuts, and ⌘Z must give them back. Carried by the point TAKEN BEFORE the gesture, applied backwards
+    // by an undo and forwards by a redo (the live snapshot a step leaves behind carries the same list, so the opposite
+    // step finds it). Empty for every other gesture, hence for almost every snapshot. It is NOT part of what `isPatchable`
+    // compares (that is the objects alone): an undo is never turned into a rebuild by it.
+    var mappingCuts: [MappingCutEffect] = []
 }
 
 // MARK: - Common types

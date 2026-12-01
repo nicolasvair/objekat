@@ -1,0 +1,422 @@
+import SwiftUI
+import Perception
+import Combine
+
+// MARK: - The content of the « MIDI mapping » window (docs/plan_midi_mapping.md, 1.1 — increment 6)
+//
+// Top to bottom: the bar (mapping mode, the « active objects » filter, the Expert switch, the sources), the sentence that says
+// what mapping mode waits for, the ACTIONS one can designate (enabled in mapping mode only: a list of functions that are not on
+// screen anywhere else), and the list of the project's mappings.
+//
+// EXPERT (increment 7) adds four columns before the takeover — Invert, Min, Max (in the TARGET's units: dB for a fader or a send,
+// the plain number for a pan or a plugin parameter), Mode (continuous / toggle / momentary) — and, after it, « Send back », greyed
+// and marked « step 2 » (the box is saved with the mapping, nothing acts on it yet). Everything they set is the model's and the
+// router's own (@see `ControlExpert`, which keeps the half that has no view): editing one is outside the undo, like every
+// mapping. Min and Max are `DragValueBox`es — they take the keyboard through `KeyboardClaim` like every value box, so that a
+// digit typed into one is not the timeline's tool, nor ↑ / ↓ its arrows.
+//
+// THE LIST IS A SNAPSHOT. The rows (labels, activity at the head, device present) are computed by the view model into @State,
+// refreshed a few times a second and whenever the mappings or the filters change — never inside `body`, which `items` changing
+// at every frame of a drag would otherwise re-run for nothing.
+//
+// STALE CLOSURES. The only long-lived closures here are those of the key handlers and of the value boxes (a drag outlives the
+// render that started it); they reach the model through `viewModel` (a reference, never stale) and change a mapping with
+// `updateControlMapping { m in … }`, which hands them the CURRENT value — never the `row` they were built with, which is a
+// snapshot of the previous tick.
+
+struct MidiMappingView: View {
+    let viewModel: EditViewModel
+
+    @State private var rows: [ControlMappingRow] = []
+    @State private var selection: UUID?
+    @FocusState private var listFocused: Bool
+
+    private let tick = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
+
+    // Column widths, shared by the header and the rows.
+    private static let statusWidth: CGFloat = 26
+    private static let deleteWidth: CGFloat = 28
+    private static let invertWidth: CGFloat = 56
+    private static let boundWidth: CGFloat = 68
+    private static let modeWidth: CGFloat = 108
+    private static let feedbackWidth: CGFloat = 84
+    private static func sourceWidth(_ expert: Bool) -> CGFloat { expert ? 170 : 230 }
+    private static func takeoverWidth(_ expert: Bool) -> CGFloat { expert ? 108 : 120 }
+
+    var body: some View { WithPerceptionTracking { perceivedBody } }
+
+    private var perceivedBody: some View {
+        let learn = viewModel.controlLearn
+        return VStack(alignment: .leading, spacing: 10) {
+            topBar(learn)
+            Text(viewModel.controlLearnHint())
+                .font(.callout)
+                .foregroundColor(learn.pending == nil ? .secondary : .primary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(minHeight: 18)
+            actionsSection(learn)
+            Divider()
+            listHeader(learn)
+            list(learn)
+        }
+        .padding(14)
+        .frame(minWidth: learn.expert ? MidiMappingWindow.expertMinWidth : MidiMappingWindow.minWidth, minHeight: 360)
+        .onAppear { refresh(); MidiMappingWindow.shared.applyExpertLayout(learn.expert) }
+        .onReceive(tick) { _ in refresh() }
+        .onChangeCompat(of: viewModel.controlMappings) { _, _ in refresh() }
+        .onChangeCompat(of: learn.activeOnly) { _, _ in refresh() }
+        .onChangeCompat(of: learn.expert) { _, on in
+            // A habit of whoever sits here, not a setting of the project: remembered across launches, never saved in the file.
+            UserDefaults.standard.set(on, forKey: ControlLearn.expertDefaultsKey)
+            MidiMappingWindow.shared.applyExpertLayout(on)
+        }
+        .onChangeCompat(of: learn.sourceFilter) { _, _ in refresh() }
+    }
+
+    // MARK: Top bar
+
+    private func topBar(_ learn: ControlLearn) -> some View {
+        HStack(spacing: 14) {
+            Button {
+                if learn.active { viewModel.stopControlLearning() } else { viewModel.startControlLearning() }
+            } label: {
+                Label(L("mapping.window.learn"), systemImage: learn.active ? "dot.radiowaves.left.and.right" : "slider.horizontal.3")
+                    .frame(minWidth: 130)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(learn.active ? .orange : .gray)
+            .disabled(viewModel.isLoadingProject)
+            .help(L("mapping.window.learn.help"))
+
+            Toggle(L("mapping.window.activeOnly"), isOn: Binding(get: { learn.activeOnly }, set: { learn.activeOnly = $0 }))
+                .toggleStyle(.switch)
+                .help(L("mapping.window.activeOnly.help"))
+
+            Toggle(L("mapping.window.expert"), isOn: Binding(get: { learn.expert }, set: { learn.expert = $0 }))
+                .toggleStyle(.switch)
+                .help(L("mapping.window.expert.help"))
+
+            Spacer(minLength: 8)
+
+            Picker("", selection: Binding(get: { learn.sourceFilter }, set: { learn.sourceFilter = $0 })) {
+                Text(L("mapping.window.sources.midi")).tag(ControlLearn.Sources.midi)
+                Text(L("mapping.window.sources.key")).tag(ControlLearn.Sources.key)
+                Text(L("mapping.window.sources.all")).tag(ControlLearn.Sources.all)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 210)
+        }
+    }
+
+    // MARK: Actions
+
+    private func actionsSection(_ learn: ControlLearn) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text(L("mapping.window.actions.title")).font(.subheadline.weight(.semibold))
+                if !learn.active {
+                    Text(L("mapping.window.actions.needLearn")).font(.caption).foregroundColor(.secondary)
+                }
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 128), spacing: 6)], alignment: .leading, spacing: 6) {
+                ForEach(MappableAction.catalogue, id: \.id) { action in
+                    let target = ControlTarget.action(action)
+                    let isPending = learn.pending == target
+                    Button {
+                        viewModel.pickControlTarget(target)
+                    } label: {
+                        Text(viewModel.controlActionLabel(action)).lineLimit(1).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(isPending ? .orange : nil)
+                    .disabled(!learn.active)
+                }
+            }
+        }
+    }
+
+    // MARK: List
+
+    private func listHeader(_ learn: ControlLearn) -> some View {
+        let expert = learn.expert
+        return HStack(spacing: 0) {
+            Color.clear.frame(width: Self.statusWidth, height: 1)
+            Text(L("mapping.window.col.source")).frame(width: Self.sourceWidth(expert), alignment: .leading)
+            Text(L("mapping.window.col.target")).frame(maxWidth: .infinity, alignment: .leading)
+            if expert {
+                Text(L("mapping.window.col.invert")).frame(width: Self.invertWidth, alignment: .center)
+                Text(L("mapping.window.col.min")).frame(width: Self.boundWidth, alignment: .center)
+                Text(L("mapping.window.col.max")).frame(width: Self.boundWidth, alignment: .center)
+                Text(L("mapping.window.col.mode")).frame(width: Self.modeWidth, alignment: .leading)
+            }
+            Text(L("mapping.window.col.takeover")).frame(width: Self.takeoverWidth(expert), alignment: .leading)
+            if expert {
+                VStack(spacing: 0) {
+                    Text(L("mapping.window.col.feedback"))
+                    Text(L("mapping.window.col.feedback.soon")).font(.caption2.weight(.regular))
+                }
+                .frame(width: Self.feedbackWidth, alignment: .center)
+            }
+            Color.clear.frame(width: Self.deleteWidth, height: 1)
+        }
+        .font(.caption.weight(.semibold))
+        .foregroundColor(.secondary)
+    }
+
+    private func list(_ learn: ControlLearn) -> some View {
+        ScrollView {
+            if rows.isEmpty {
+                Text(emptyText(learn))
+                    .font(.callout)
+                    .foregroundColor(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 28)
+            } else {
+                LazyVStack(spacing: 0) {
+                    ForEach(rows) { row in
+                        rowView(row, bound: learn.boundMappingID == row.id, expert: learn.expert)
+                        Divider()
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(NSColor.textBackgroundColor).opacity(0.5))
+        .cornerRadius(4)
+        .focusable()
+        .focused($listFocused)
+        .onChangeCompat(of: listFocused) { _, f in
+            if f { KeyboardClaim.shared.claim(.mappingList) } else { KeyboardClaim.shared.release(.mappingList) }
+        }
+        .onKeyPressCompat(.upArrow, focused: listFocused) { moveSelection(-1); return .handled }
+        .onKeyPressCompat(.downArrow, focused: listFocused) { moveSelection(+1); return .handled }
+        .onKeyPressCompat(keys: [.delete, .deleteForward], focused: listFocused) { press in
+            guard press.modifiers.isEmpty || press.modifiers == [.numericPad] else { return .ignored }
+            deleteSelected()
+            return .handled
+        }
+    }
+
+    private func emptyText(_ learn: ControlLearn) -> String {
+        let narrowed = learn.activeOnly || learn.sourceFilter != .all
+        return narrowed && !viewModel.controlMappings.isEmpty ? L("mapping.window.empty.filtered") : L("mapping.window.empty")
+    }
+
+    private func rowView(_ row: ControlMappingRow, bound: Bool, expert: Bool) -> some View {
+        let selected = selection == row.id
+        return HStack(spacing: 0) {
+            statusCell(row).frame(width: Self.statusWidth)
+            Text(row.sourceLabel)
+                .lineLimit(1).truncationMode(.middle)
+                .frame(width: Self.sourceWidth(expert), alignment: .leading)
+            targetText(row)
+                .lineLimit(1).truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if expert {
+                invertCell(row).frame(width: Self.invertWidth)
+                boundCell(row, high: false).frame(width: Self.boundWidth)
+                boundCell(row, high: true).frame(width: Self.boundWidth)
+                modeCell(row).frame(width: Self.modeWidth, alignment: .leading)
+            }
+            takeoverCell(row).frame(width: Self.takeoverWidth(expert), alignment: .leading)
+            if expert {
+                // « Send back to the controller »: the box is saved with the mapping but nothing acts on it before step 2.
+                Toggle("", isOn: .constant(row.mapping.feedback))
+                    .labelsHidden()
+                    .disabled(true)
+                    .help(L("mapping.window.row.feedback.soon"))
+                    .frame(width: Self.feedbackWidth)
+            }
+            Button {
+                viewModel.deleteControlMapping(id: row.id)
+                if selection == row.id { selection = nil }
+                refresh()
+            } label: {
+                Image(systemName: "xmark")
+            }
+            .buttonStyle(.borderless)
+            .foregroundColor(.secondary)
+            .help(L("mapping.window.row.delete"))
+            .frame(width: Self.deleteWidth)
+        }
+        .padding(.vertical, 5)
+        .background(selected ? Color.accentColor.opacity(0.28) : (bound ? Color.orange.opacity(0.18) : Color.clear))
+        .contentShape(Rectangle())
+        .onTapGesture {
+            selection = row.id
+            listFocused = true
+        }
+    }
+
+    private func targetText(_ row: ControlMappingRow) -> Text {
+        if row.owner.isEmpty { return Text(row.what) }
+        return Text(row.owner).bold() + Text(" · " + row.what)
+    }
+
+    @ViewBuilder
+    private func statusCell(_ row: ControlMappingRow) -> some View {
+        if let conflict = row.conflict {
+            // A key the app already uses (increment 8): the mapping is kept, and does nothing.
+            Image(systemName: "exclamationmark.octagon.fill").foregroundColor(.red)
+                .help(conflict.kind == "reserved"
+                      ? L("mapping.window.row.keyReserved")
+                      : L("mapping.window.row.keyConflict", conflict.label))
+        } else if !row.targetFound {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.yellow)
+                .help(L("mapping.window.row.targetMissing"))
+        } else if !row.sourceLive {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.yellow)
+                .help(L("mapping.window.row.sourceMissing"))
+        } else {
+            Circle()
+                .fill(row.activeNow ? Color.green : Color.gray.opacity(0.35))
+                .frame(width: 8, height: 8)
+                .help(L(row.activeNow ? "mapping.window.row.active" : "mapping.window.row.inactive"))
+        }
+    }
+
+    /// Only a mapping READ continuously has a takeover to choose (a button has no controller position to catch up on). One that
+    /// COULD be continuous — a CC on a parameter — but has been put in toggle or momentary shows the choice greyed, so that the
+    /// column does not jump when the mode changes; a switch, an action, a note or a key never had one: a dash.
+    @ViewBuilder
+    private func takeoverCell(_ row: ControlMappingRow) -> some View {
+        let m = row.mapping
+        if ControlMapping.allowsContinuous(source: m.source, target: m.target) {
+            Picker("", selection: Binding(
+                get: { m.takeover },
+                set: { new in
+                    viewModel.updateControlMapping(id: row.id) { $0.takeover = new }
+                    refreshRow(row.id)
+                })) {
+                Text(L("mapping.window.row.takeover.scaled")).tag(ControlMapping.Takeover.scaled)
+                Text(L("mapping.window.row.takeover.jump")).tag(ControlMapping.Takeover.jump)
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .disabled(!ControlExpert.offersTakeover(m))
+            .help(L("mapping.window.row.takeover.help"))
+        } else {
+            Text("—").foregroundColor(.secondary)
+        }
+    }
+
+    // MARK: Expert cells (increment 7)
+
+    /// « Invert »: a box on a mapping that has a travel; a dash on a switch or an action (nothing to run backwards).
+    @ViewBuilder
+    private func invertCell(_ row: ControlMappingRow) -> some View {
+        if let t = ControlExpert.travel(of: row.mapping) {
+            Toggle("", isOn: Binding(
+                get: { t.inverted },
+                set: { on in
+                    viewModel.updateControlMapping(id: row.id) { $0 = ControlExpert.settingInverted(on, on: $0) }
+                    refreshRow(row.id)
+                }))
+                .labelsHidden()
+                .help(L("mapping.window.row.invert.help"))
+        } else {
+            Text("—").foregroundColor(.secondary)
+        }
+    }
+
+    /// One end of the travel, in the target's own units. A drag, ↑ / ↓, a typed number, a double click (or ⌫) back to the law's
+    /// default: the usual value box, so the keyboard goes through `KeyboardClaim` as everywhere else.
+    @ViewBuilder
+    private func boundCell(_ row: ControlMappingRow, high: Bool) -> some View {
+        if let t = ControlExpert.travel(of: row.mapping),
+           let style = ControlExpert.boxStyle(for: row.mapping.target),
+           let limits = ControlTargetLaw.limits(for: row.mapping.target) {
+            let id = row.id
+            DragValueBox(value: Double(high ? t.hi : t.lo),
+                         format: { ControlExpert.format(Float($0), style: style) },
+                         range: Double(limits.lowerBound)...Double(limits.upperBound),
+                         pointsPerStep: CGFloat(style.pointsPerStep), snap: style.snaps, width: Self.boundWidth - 8,
+                         keyStep: style.keyStep, fineKeyStep: style.fineKeyStep, coarseKeyStep: style.coarseKeyStep,
+                         help: L(high ? "mapping.window.row.max.help" : "mapping.window.row.min.help"),
+                         onChange: { v in
+                             viewModel.updateControlMapping(id: id) {
+                                 $0 = high ? ControlExpert.settingHi(Float(v), on: $0) : ControlExpert.settingLo(Float(v), on: $0)
+                             }
+                             refreshRow(id)
+                         },
+                         onReset: {
+                             viewModel.updateControlMapping(id: id) {
+                                 $0 = high ? ControlExpert.resettingHi(on: $0) : ControlExpert.resettingLo(on: $0)
+                             }
+                             refreshRow(id)
+                         })
+        } else {
+            Text("—").foregroundColor(.secondary)
+        }
+    }
+
+    /// Literal keys on purpose: `xcstrings.py orphans` reads the code for them, and a key built by concatenation is invisible to it.
+    private func modeLabel(_ mode: ControlMapping.Mode) -> String {
+        switch mode {
+        case .continuous: return L("mapping.window.mode.continuous")
+        case .toggle:     return L("mapping.window.mode.toggle")
+        case .momentary:  return L("mapping.window.mode.momentary")
+        }
+    }
+
+    /// How the control's value is read. `continuous` only where the pair can have it; an action runs on the rising edge
+    /// whatever one says, so it shows a dash.
+    @ViewBuilder
+    private func modeCell(_ row: ControlMappingRow) -> some View {
+        let modes = ControlExpert.offeredModes(for: row.mapping)
+        if modes.isEmpty {
+            Text("—").foregroundColor(.secondary)
+        } else {
+            Picker("", selection: Binding(
+                get: { row.mapping.effectiveMode },
+                set: { new in
+                    viewModel.updateControlMapping(id: row.id) { $0 = ControlExpert.settingMode(new, on: $0) }
+                    refreshRow(row.id)
+                })) {
+                ForEach(modes, id: \.self) { mode in
+                    Text(modeLabel(mode)).tag(mode)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .help(L("mapping.window.row.mode.help"))
+        }
+    }
+
+    // MARK: Keyboard
+
+    private func moveSelection(_ delta: Int) {
+        guard !rows.isEmpty else { return }
+        if let s = selection, let i = rows.firstIndex(where: { $0.id == s }) {
+            selection = rows[min(max(i + delta, 0), rows.count - 1)].id
+        } else {
+            selection = delta > 0 ? rows.first?.id : rows.last?.id
+        }
+    }
+
+    private func deleteSelected() {
+        guard let s = selection, let i = rows.firstIndex(where: { $0.id == s }) else { return }
+        let next = rows.indices.contains(i + 1) ? rows[i + 1].id : (i > 0 ? rows[i - 1].id : nil)
+        viewModel.deleteControlMapping(id: s)
+        selection = next
+        refresh()
+    }
+
+    // MARK: Snapshot
+
+    /// Re-reads ONE mapping's settings into the row that shows it (what a value box does at every frame of a drag), keeping the
+    /// labels and the activity the last full refresh computed.
+    private func refreshRow(_ id: UUID) {
+        guard let i = rows.firstIndex(where: { $0.id == id }), let m = viewModel.controlMapping(id: id) else { return }
+        let next = rows[i].with(mapping: m)
+        if next != rows[i] { rows[i] = next }
+    }
+
+    private func refresh() {
+        let learn = viewModel.controlLearn
+        let next = viewModel.controlMappingRows(activeOnly: learn.activeOnly, sources: learn.sourceFilter)
+        if next != rows { rows = next }
+        if let s = selection, !next.contains(where: { $0.id == s }) { selection = nil }
+    }
+}

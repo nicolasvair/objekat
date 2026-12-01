@@ -1418,10 +1418,14 @@ extension EditViewModel {
     /// their turn when the parent closes. Gestures made OUTSIDE the content during the session
     /// lose their separate undo points and fold into the closing's.
     private func closeSessionUndo(pushing before: EditSnapshot?) {
+        // What a cut did to the mappings inside the session moves onto the closing's point with the rest (no kept entry
+        // would be the right home for it: the closing's is the one whose transition leads to the live state).
+        var droppedCuts: [MappingCutEffect] = []
         if let depth = consolidateEditStack.last?.undoDepthAtOpen, depth < undoStack.count {
-            undoStack.removeSubrange(max(0, depth)...)
+            droppedCuts = truncateUndoStack(to: max(0, depth), foldingInto: false)
         }
-        if let before {
+        if var before {
+            before.mappingCuts += droppedCuts
             undoStack.append(before)
             if undoStack.count > 50 { undoStack.removeFirst(); shiftSessionUndoDepths() }
         }

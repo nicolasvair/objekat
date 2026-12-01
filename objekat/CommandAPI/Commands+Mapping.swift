@@ -254,6 +254,14 @@ extension CommandRegistry {
         } else {
             o["range"] = .null
         }
+        // What the window's Expert columns show: the same travel, normalised (min ≤ max, the direction in `invert`) —
+        // `min > max` and a ticked `invert` are one and the same thing (@see `ControlExpert`).
+        if let t = ControlExpert.travel(of: m) {
+            o["display"] = .object(["min": number(t.lo), "max": number(t.hi), "invert": .bool(t.inverted)])
+        } else {
+            o["display"] = .null
+        }
+        o["modes"] = .array(ControlExpert.offeredModes(for: m).map { .string($0.rawValue) })
         return .object(o)
     }
 
@@ -274,9 +282,78 @@ extension CommandRegistry {
         }
     }
 
+    // MARK: What a cut does to the mappings (increment 3b — docs/plan_midi_mapping.md 2.17)
+
+    /// The parameter every command that can cut an object in two takes: the answer to the question a cut puts to the
+    /// mappings aimed at that object, given in advance. Absent = the session's policy (`mapping.set_cut_policy`).
+    static let mappingOnCutSpec = ParamSpec(
+        "mapping_on_cut", "string", required: false,
+        "What becomes of the MAPPINGS aimed at an object this cut leaves in two pieces: 'left' (they stay on the left piece), "
+      + "'right' (they move to the right one), 'both' (they stay AND an independent copy aims at the right piece) or 'remove'. "
+      + "Absent = the session's policy (`mapping.set_cut_policy`, default 'left' — the interface would ask). A cut that keeps "
+      + "one side asks nothing: the mappings follow the survivor. The answer says what was done (`mapping_*`).")
+
+    static func mappingOnCut(from p: CommandParams) throws -> MappingCutChoice? {
+        guard p.raw["mapping_on_cut"] != nil else { return nil }
+        let name = try p.string("mapping_on_cut")
+        guard let c = MappingCutChoice(rawValue: name) else {
+            throw badParams("'mapping_on_cut': left, right, both or remove was expected")
+        }
+        return c
+    }
+
+    /// What the last gesture did to the mappings, as the commands that cut append it to their answer: the answer used, the
+    /// ids re-aimed, copied (`mapping_added`, the NEW ids), removed, and those that could not follow (a plugin with no
+    /// counterpart on the right piece). `mapping_cancelled` only when a question was cancelled (never over the API).
+    static func mappingCutJSON(_ vm: EditViewModel) -> [String: JSONValue] {
+        let o = vm.controlRuntime.lastCutOutcome
+        func ids(_ list: [UUID]) -> JSONValue { .array(list.map { .string($0.uuidString) }) }
+        return ["mapping_cut_choice": o.choice.map { JSONValue.string($0.rawValue) } ?? .null,
+                "mapping_retargeted": ids(o.effect.retargeted.map(\.mapping)),
+                "mapping_added": ids(o.effect.added.map(\.mapping.id)),
+                "mapping_removed": ids(o.effect.removed.map(\.mapping.id)),
+                "mapping_unresolved": ids(o.effect.unresolved)]
+    }
+
     // MARK: Registration
 
     func registerMappingCommands() {
+
+        register("mapping.set_cut_policy",
+                 summary: """
+                 What the session answers by itself when a cut leaves in two an object that mappings are aimed at (plan 2.17): \
+                 'ask' (the default — the interface asks Left / Right / Both / Remove / Cancel; a headless session, or a \
+                 dialogue policy other than 'ask', cannot be asked and answers 'left' after writing the question in \
+                 `app.dialogs` with kind `mapping_cut`), or 'left' | 'right' | 'both' | 'remove' to always answer the same \
+                 and never ask. A command's own `mapping_on_cut` wins over it. Session only (not saved in the project, not \
+                 in the undo). Answers `policy`.
+                 """,
+                 params: [ParamSpec("policy", "string", "ask | left | right | both | remove")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let name = try p.string("policy")
+            guard let policy = MappingCutPolicy(name: name) else {
+                throw Self.badParams("'policy': ask, left, right, both or remove was expected")
+            }
+            vm.controlRuntime.cutPolicy = policy
+            return .object(["policy": .string(policy.name)])
+        }
+
+        register("mapping.cut_policy",
+                 summary: "The session's answer to the question a cut puts to the mappings (`mapping.set_cut_policy`), and what the last gesture that met mappings did: `last` = {choice, asked, cancelled, retargeted, added, removed, unresolved}.",
+                 undo: .none) { _ in
+            let vm = try CommandContext.shared.requireViewModel()
+            let rt = vm.controlRuntime
+            let o = rt.lastCutOutcome
+            func ids(_ list: [UUID]) -> JSONValue { .array(list.map { .string($0.uuidString) }) }
+            return .object(["policy": .string(rt.cutPolicy.name),
+                            "last": .object(["choice": o.choice.map { JSONValue.string($0.rawValue) } ?? .null,
+                                             "asked": .bool(o.asked), "cancelled": .bool(o.cancelled),
+                                             "retargeted": ids(o.effect.retargeted.map(\.mapping)),
+                                             "added": ids(o.effect.added.map(\.mapping.id)),
+                                             "removed": ids(o.effect.removed.map(\.mapping.id)),
+                                             "unresolved": ids(o.effect.unresolved)])])
+        }
 
         register("mapping.list",
                  summary: """
@@ -286,22 +363,44 @@ extension CommandRegistry {
                  (continuous|toggle|momentary), `effective_mode` (what a pair that cannot be continuous is read as), \
                  `takeover` (jump|scaled), `invert`, `min` / `max` (the file's, null = the target's default), `range` (the ends \
                  really used, in the target's units; null for a switch or an action), `feedback`, `target_found` (the object, \
-                 bus or plugin is in the project — an orphan answers false). Outside the undo. Mappings are saved in the \
-                 project (format 40).
+                 bus or plugin is in the project — an orphan answers false), `active_now` (the target is under the head — or at `t` — \
+                 and found, and the source live), `device_present` (the device is plugged in; a key is always there), \
+                 `source_label` / `target_label` (what the MIDI mapping window shows), `conflict` (a KEY the app, the system or the \
+                 computer keyboard already uses: `{kind: app|system|reserved, label, shortcut_id}` — the mapping is kept, flagged and \
+                 inert, and `active_now` is false; null = none). `active_only` keeps the active ones. \
+                 Outside the undo. Mappings are saved in the project (format 40).
                  """,
                  params: [ParamSpec("source", "string", required: false,
-                                    "Only the sources of this family: \"midi\", \"key\" or \"all\" (default).")],
+                                    "Only the sources of this family: \"midi\", \"key\" or \"all\" (default)."),
+                          ParamSpec("active_only", "bool", required: false,
+                                    "Only the mappings whose target is active at the head (or at `t`) — the window's « active objects » filter (default false)."),
+                          ParamSpec("t", "number", required: false,
+                                    "Read the activity at this instant (seconds) instead of at the head.")],
                  undo: .none) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let filter = try p.string("source", or: "all")
-            guard ["all", "midi", "key"].contains(filter) else {
+            guard let sources = ControlLearn.Sources(rawValue: filter) else {
                 throw Self.badParams("'source' must be midi, key or all")
             }
-            let list = vm.controlMappings.filter {
-                filter == "all" || (filter == "midi" ? $0.source.isMIDI : $0.source.isKey)
+            let activeOnly = try p.bool("active_only", or: false)
+            var at: Double? = nil
+            if p.raw["t"] != nil {
+                guard let d = p.raw["t"]?.doubleValue, d.isFinite else { throw Self.badParams("'t' must be a number of seconds") }
+                at = d
             }
-            return .object(["mappings": .array(list.map { Self.controlMappingJSON($0, in: vm) }),
-                            "count": .int(list.count),
+            let rows = vm.controlMappingRows(activeOnly: activeOnly, sources: sources, at: at)
+            let list = rows.map { row -> JSONValue in
+                var o = Self.controlMappingJSON(row.mapping, in: vm).objectValue ?? [:]
+                o["active_now"] = .bool(row.activeNow)
+                o["device_present"] = .bool(row.sourceLive)
+                o["source_label"] = .string(row.sourceLabel)
+                o["target_label"] = .string(row.targetLabel)
+                o["conflict"] = row.conflict.map { c in
+                    JSONValue.object(["kind": .string(c.kind), "label": .string(c.label), "shortcut_id": .string(c.shortcutID)])
+                } ?? .null
+                return .object(o)
+            }
+            return .object(["mappings": .array(list), "count": .int(list.count),
                             "total": .int(vm.controlMappings.count)])
         }
 
@@ -317,8 +416,10 @@ extension CommandRegistry {
                  (`not_found` otherwise). `mode` defaults to continuous for a CC on a parameter and to toggle for anything else; \
                  `continuous` is refused (`bad_params`) for a note, a key, a switch or an action. `min` / `max` in the target's \
                  units (dB for a volume or a send, -1…1 for a pan, 0…1 for a plugin), inside its limits; min > max is the same \
-                 as `invert`; a switch or an action has no travel to bound. NOT checked yet: that a key is free of an app \
-                 shortcut, that a device is plugged in. Outside the undo; marks the project modified.
+                 as `invert`; a switch or an action has no travel to bound. A KEY the app, its menu or the system already uses is \
+                 refused (`invalid_state`, `details.taken_by` {id, label, kind} — `mapping.shortcuts` lists them), and so is a bare \
+                 letter of the Computer Keyboard input (`details.reserved`; the same letter with ⌘ ⌥ ⌃ or ⇧ is accepted if the app \
+                 does not use that combination). NOT checked: that a device is plugged in. Outside the undo; marks the project modified.
                  """,
                  params: [ParamSpec("source", "object", "The control (see the summary)."),
                           ParamSpec("target", "object", "What it drives (see the summary)."),
@@ -341,6 +442,7 @@ extension CommandRegistry {
             if let v = p.raw["max"] { m.maxValue = try Self.parseBound(v, "max") }
             if p.raw["feedback"] != nil { m.feedback = try p.bool("feedback") }
             try Self.validate(m)
+            if case .key(let chord) = m.source { try Self.refuseTakenKey(chord, in: vm) }
             vm.addControlMapping(m)
             return .object(["mapping": Self.controlMappingJSON(m, in: vm), "count": .int(vm.controlMappings.count)])
         }
@@ -350,8 +452,8 @@ extension CommandRegistry {
                  Changes a mapping (`id`) and answers it (`mapping`). Any of `source`, `target`, `mode`, `takeover`, `invert`, \
                  `min`, `max`, `feedback`, spelled as in `mapping.add` (`min` / `max` null = back to the target's default). A \
                  `source` or `target` change that leaves a `continuous` mapping a pair that cannot be continuous, with no `mode` \
-                 given, makes it toggle. The same rules as `add` apply to the result (`bad_params`, `not_found`). Outside the \
-                 undo; marks the project modified when something changed.
+                 given, makes it toggle. The same rules as `add` apply to the result (`bad_params`, `not_found`, and `invalid_state` for a key that is \
+                 taken — checked only when `source` is given). Outside the undo; marks the project modified when something changed.
                  """,
                  params: [ParamSpec("id", "uuid", "The mapping."),
                           ParamSpec("source", "object", required: false, "A new control."),
@@ -383,6 +485,9 @@ extension CommandRegistry {
             if let v = p.raw["max"] { m.maxValue = try Self.parseBound(v, "max") }
             if p.raw["feedback"] != nil { m.feedback = try p.bool("feedback") }
             try Self.validate(m)
+            // Only a source the caller wrote is checked: a mapping already in conflict (a file edited by hand, a key the app
+            // took since) stays updatable for its other fields.
+            if p.raw["source"] != nil, case .key(let chord) = m.source { try Self.refuseTakenKey(chord, in: vm) }
             let stored = m
             vm.updateControlMapping(id: id) { $0 = stored }
             return .object(["mapping": Self.controlMappingJSON(stored, in: vm)])
@@ -441,7 +546,7 @@ extension CommandRegistry {
                  The last control events the bus received, OLDEST FIRST (up to 512 are kept): `events`, each `{source} \
                  (as `mapping.list` spells one), `payload` ({type: "value", value 0…1} for a CC, {type: "press", velocity \
                  0…1} or {type: "release"} for a note or a key), `raw` (the 0…127 the controller sent, or null), \
-                 `origin` ("midi" | "inject"), `timestamp` (the monotonic clock of the machine, taken when a MIDI message \
+                 `origin` ("midi" | "inject" | "key"), `timestamp` (the monotonic clock of the machine, taken when a MIDI message \
                  arrived), `age_ms` (since the main thread published it), `outcomes` (what the router made of it, mapping by \
                  mapping: `{mapping_id, kind: "write"|"action", ran, reason (why not: "unchanged", "target_not_ready", \
                  "no_interface", "already_playing"…), value (a write: what was laid, in the target's units; a switch 1 on / \
@@ -539,7 +644,9 @@ extension CommandRegistry {
                  `synced` (its last write put the target on the controller's position; null before one), `engaged` (a \
                  momentary press whose release is still to come). `router`: counters of the session — `events_routed`, \
                  `writes_applied`, `undo_points_opened`, `activity_builds` (O(N) walks of the tree), `activity_adopted` \
-                 (the router's own writes that kept the index valid instead of costing a walk), `sources_tracked`. \
+                 (the router's own writes that kept the index valid instead of costing a walk), `sources_tracked`. `keys`: the user's \
+                 keys — `held` (taken on their press, release still to come), `presses`, `repeats_swallowed`, `releases`, \
+                 `forced_releases` (a lost keyUp, or the focus lost), `conflicts` (mappings on a key the app uses: inert). \
                  `reset: true` forgets what the router knows of the controllers (the knobs' positions, the buttons' edges, \
                  the toggles, the undo gesture) and zeroes the counters — a test's start: the next CC of every source is \
                  « the first », so it is absorbed. Outside the undo.
@@ -553,6 +660,7 @@ extension CommandRegistry {
                 rt.router.reset()
                 rt.undo.reset()
                 rt.eventsRouted = 0; rt.writesApplied = 0; rt.undoPointsOpened = 0
+                rt.keyPresses = 0; rt.keyRepeatsSwallowed = 0; rt.keyReleases = 0; rt.keyForcedReleases = 0
                 rt.activityBuilds = 0; rt.activityAdopted = 0
             }
             var at: Double? = nil
@@ -579,7 +687,13 @@ extension CommandRegistry {
                                                "undo_points_opened": .int(rt.undoPointsOpened),
                                                "activity_builds": .int(rt.activityBuilds),
                                                "activity_adopted": .int(rt.activityAdopted),
-                                               "sources_tracked": .int(rt.router.lastValue.count)])])
+                                               "sources_tracked": .int(rt.router.lastValue.count)]),
+                            "keys": .object(["held": .int(rt.heldKeys.chords.count),
+                                             "presses": .int(rt.keyPresses),
+                                             "repeats_swallowed": .int(rt.keyRepeatsSwallowed),
+                                             "releases": .int(rt.keyReleases),
+                                             "forced_releases": .int(rt.keyForcedReleases),
+                                             "conflicts": .int(rt.keyConflicts.count)])])
         }
 
         register("mapping.activity",
@@ -613,6 +727,78 @@ extension CommandRegistry {
                             "active_count": .int(active.count)])
         }
 
+        // MARK: Controller over automation (increment 4)
+
+        register("mapping.overrides",
+                 summary: """
+                 The automated parameters a controller holds over right now (docs/plan_midi_mapping.md 2.9). When a \
+                 controller writes a parameter that carries an automation curve, it wins over the curve until the transport \
+                 next STARTS rolling from stop or pause (a play, a resume after a pause, a recording begun from either) — \
+                 not at every lap of a loop. `overrides`: `{object_id, param, automated, engine_bypassed}` in the order they \
+                 were taken (`automated`: the object still carries points on it; `engine_bypassed`: the curve's flag on the \
+                 engine's side — it can be false for a parameter the engine does not carry right now). `count`; \
+                 `engine_count` (what the engine remembers: the two agree outside a load); `raised` / `lifted`: counters of \
+                 the session; `rendering` (a render is under way: the controllers are inert) and `ignored_render` (messages heard and not obeyed, session counter). The hold is a state of play: outside the undo, outside the file, and a render on a copy (background export, bake, \
+                 consolidation) plays the automation: an export lifts every hold at its start, and no controller acts during a render. `clear: true` lets go of everything, as a start of rolling does. \
+                 The controller never writes automation. Outside the undo.
+                 """,
+                 params: [ParamSpec("clear", "bool", required: false, "Let go of every hold first (default false).")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            if try p.bool("clear", or: false) { vm.releaseControlAutomationOverrides() }
+            let rt = vm.controlRuntime
+            let list = rt.automationOverrides.map { o -> JSONValue in
+                var bypassed: JSONValue = .null
+                if let t = EditViewModel.engineTarget(for: o.ref),
+                   let probe = vm.engine?.automationParamProbe(forObject: o.objectID.uuidString, target: t.target,
+                                                               targetKey: t.key, paramID: t.paramID) {
+                    bypassed = .bool(probe["bypassed"]?.boolValue ?? false)
+                }
+                return .object(["object_id": .string(o.objectID.uuidString),
+                                "param": .string(Self.automationParamName(o.ref)),
+                                "automated": .bool(vm.isAutomated(o.ref, on: o.objectID)),
+                                "engine_bypassed": bypassed])
+            }
+            return .object(["overrides": .array(list), "count": .int(list.count),
+                            "engine_count": .int(vm.engine?.automationOverrideCount() ?? 0),
+                            "raised": .int(rt.overridesRaised), "lifted": .int(rt.overridesLifted),
+                            "rendering": .bool(vm.isRenderingForControllers), "ignored_render": .int(rt.eventsIgnoredDuringRender)])
+        }
+
+        register("mapping.debug.param_value",
+                 summary: """
+                 What the ENGINE holds for one parameter of an object — a debug reading, never the model's: `value` (its \
+                 value now, in the parameter's own unit: dB for a volume or a send, −1…1 for a pan, the plugin's own range \
+                 for a plugin parameter — while the transport rolls it follows the curve unless a controller holds over it), \
+                 `bypassed` (the curve's flag a controller raised), `points` (what the engine's curve carries). \
+                 `param`: "volume", "pan", "send:<aux uuid>" or "plugin:<plugin uuid>:<paramID>". `not_found` when the \
+                 object, or its engine parameter, is not there. Outside the undo.
+                 """,
+                 params: [ParamSpec("object_id", "uuid", "The object."),
+                          ParamSpec("param", "string|object", "The parameter.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("object_id")
+            guard vm.find(id: id) != nil else {
+                throw CommandError(code: .not_found, message: "no object \(id.uuidString)")
+            }
+            let ref = try Self.automationParam(p)
+            guard let t = EditViewModel.engineTarget(for: ref) else {
+                throw Self.badParams("'param': a legacy trim has no engine parameter")
+            }
+            guard let probe = vm.engine?.automationParamProbe(forObject: id.uuidString, target: t.target,
+                                                              targetKey: t.key, paramID: t.paramID) else {
+                throw CommandError(code: .not_found, message: "the engine has no parameter \(Self.automationParamName(ref)) for \(id.uuidString)")
+            }
+            return .object(["object_id": .string(id.uuidString),
+                            "param": .string(Self.automationParamName(ref)),
+                            "value": .number(probe["value"]?.doubleValue ?? 0),
+                            "bypassed": .bool(probe["bypassed"]?.boolValue ?? false),
+                            "points": .int(probe["points"]?.intValue ?? 0),
+                            "held_by_controller": .bool(vm.controlRuntime.automationOverrides
+                                .contains(ControlAutomationOverride(objectID: id, ref: ref)))])
+        }
+
         register("mapping.actions",
                  summary: """
                  The closed catalogue of actions a control can be mapped to (transport and navigation, never editing): \
@@ -625,5 +811,165 @@ extension CommandRegistry {
                 .object(["id": .string($0.id), "needs_interface": .bool(Self.controlActionNeedsInterface($0))])
             }), "count": .int(MappableAction.catalogue.count)])
         }
+
+        // MARK: Learning (increment 5)
+
+        register("mapping.learn.start",
+                 summary: """
+                 Enters mapping mode (the top « MIDI mapping » button): the engine's filter consumes EVERYTHING a device \
+                 sends (so nothing plays or records and no mapping moves its target — the router is not fed), and what comes \
+                 in is learned. Designate a function (`mapping.learn.pick`, or touch a fader, a pan, a send, a plugin \
+                 parameter, a mute in the app), then move a controller: the mapping is made; moving ANOTHER controller while \
+                 the function is still pending replaces the source. `sources`: "midi", "key" or "all" (default: the last \
+                 choice, « all » at first) — with « key » or « all », a KEY of the computer keyboard is learned too, once a function is \
+                 pending: a free key becomes the mapping, a key the app already uses is refused (the app does not act on it; \
+                 `key_refusal` says why), a bare Esc forgets the function. Answers what \
+                 `mapping.learn.status` does. `invalid_state` while a project loads. Session only, never saved, never in the \
+                 undo; dropped when a project loads, a tab changes or `mapping.learn.stop`.
+                 """,
+                 params: [ParamSpec("sources", "string", required: false, "midi | key | all.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            var sources: ControlLearn.Sources? = nil
+            if let s = try p.optionalString("sources") {
+                guard let v = ControlLearn.Sources(rawValue: s) else { throw Self.badParams("'sources' must be midi, key or all") }
+                sources = v
+            }
+            guard vm.startControlLearning(sources: sources) else {
+                throw CommandError(code: .invalid_state, message: "a project is loading")
+            }
+            return Self.controlLearnStatusJSON(vm)
+        }
+
+        register("mapping.learn.pick",
+                 summary: """
+                 Designates the function the next controller will drive, as touching it in the app does (`target` is spelled \
+                 as in `mapping.add`). Picking the function already pending changes nothing; picking another forgets the \
+                 controller that was just bound to the previous one. `clear: true` forgets the pending function instead. \
+                 `invalid_state` outside mapping mode; `not_found` for a target that is not in the project; `bad_params` \
+                 for one nothing can be mapped to (a legacy trim, the volume, pan, send or mute of a picture).
+                 """,
+                 params: [ParamSpec("target", "object", required: false, "The function (see `mapping.add`)."),
+                          ParamSpec("clear", "bool", required: false, "Forget the pending function.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            guard vm.controlLearn.active else {
+                throw CommandError(code: .invalid_state, message: "not in mapping mode (mapping.learn.start)")
+            }
+            if try p.bool("clear", or: false) {
+                vm.clearControlPending()
+                return Self.controlLearnStatusJSON(vm)
+            }
+            let target = try Self.controlTarget(from: p.raw["target"], in: vm)
+            guard vm.pickControlTarget(target) else {
+                throw Self.badParams("target: nothing can be mapped to that function")
+            }
+            return Self.controlLearnStatusJSON(vm)
+        }
+
+        register("mapping.learn.status",
+                 summary: """
+                 Mapping mode now. `active`; `source_filter` (midi | key | all); `pending` (the target waiting for a \
+                 controller, in `mapping.list`'s spelling, null = none) and `pending_label` (what the window names it); \
+                 `bound_mapping` (the mapping a controller made for it since it was designated, null = none yet); `last` = \
+                 {kind: created | replaced | existing, mapping_id} for the last controller that was learned; `picks` and \
+                 `bindings` (counters of the session); `key_refusal` ({key, kind: app|system|reserved, label, shortcut_id} — the last \
+                 key refused because the app, the system or the computer keyboard already has it; null = none) and `key_refusals` \
+                 (their count); `filter_learning` (the engine's consume-everything state).
+                 """,
+                 undo: .none) { _ in
+            Self.controlLearnStatusJSON(try CommandContext.shared.requireViewModel())
+        }
+
+        register("mapping.learn.stop",
+                 summary: "Leaves mapping mode: the pending function is forgotten, the engine's filter consumes only what is mapped again. Mappings made stay. Answers `mapping.learn.status` (inactive).",
+                 undo: .none) { _ in
+            let vm = try CommandContext.shared.requireViewModel()
+            vm.stopControlLearning()
+            return Self.controlLearnStatusJSON(vm)
+        }
+
+        // MARK: The window (increment 6)
+
+        register("mapping.window.open",
+                 summary: "Opens (or brings to the front) the « MIDI mapping » window, the one the Window menu opens. `invalid_state` when there is no interface (--headless): no window is ever created then. Answers `mapping.window.status`.",
+                 undo: .none) { _ in
+            let vm = try CommandContext.shared.requireViewModel()
+            guard MidiMappingWindow.shared.show(vm) else {
+                throw CommandError(code: .invalid_state, message: "no interface (--headless): the MIDI mapping window cannot open")
+            }
+            return Self.controlWindowStatusJSON(vm)
+        }
+
+        register("mapping.window.close",
+                 summary: "Closes the « MIDI mapping » window (which also leaves mapping mode). Nothing to close is not an error. Answers `mapping.window.status`.",
+                 undo: .none) { _ in
+            let vm = try CommandContext.shared.requireViewModel()
+            MidiMappingWindow.shared.close()
+            return Self.controlWindowStatusJSON(vm)
+        }
+
+        register("mapping.window.status",
+                 summary: """
+                 The « MIDI mapping » window. `has_interface` (false = --headless: it can never open), `open`, `active_only` \
+                 (the window's « active objects » filter), `source_filter` (midi | key | all), `expert` (the window's Expert \
+                 switch: Invert, Min, Max, Mode and the greyed « Send back » columns), `learning` (mapping mode), \
+                 `hint` (the sentence under the top bar), `rows` (how many mappings the list shows with those filters), \
+                 `total`. Passing `active_only`, `source_filter` or `expert` sets that setting first (without opening the window).
+                 """,
+                 params: [ParamSpec("active_only", "bool", required: false, "Set the « active objects » filter."),
+                          ParamSpec("source_filter", "string", required: false, "Set the source filter: midi | key | all."),
+                          ParamSpec("expert", "bool", required: false, "Set the window's Expert switch.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            if let s = try p.optionalString("source_filter") {
+                guard let v = ControlLearn.Sources(rawValue: s) else { throw Self.badParams("'source_filter' must be midi, key or all") }
+                vm.controlLearn.sourceFilter = v
+            }
+            if p.raw["active_only"] != nil { vm.controlLearn.activeOnly = try p.bool("active_only", or: false) }
+            if p.raw["expert"] != nil { vm.controlLearn.expert = try p.bool("expert", or: false) }
+            return Self.controlWindowStatusJSON(vm)
+        }
+    }
+
+    static func controlWindowStatusJSON(_ vm: EditViewModel) -> JSONValue {
+        let l = vm.controlLearn
+        let rows = vm.controlMappingRows(activeOnly: l.activeOnly, sources: l.sourceFilter)
+        return .object([
+            "has_interface": .bool(!LaunchArguments.process.headless),
+            "open": .bool(MidiMappingWindow.shared.isVisible),
+            "active_only": .bool(l.activeOnly),
+            "source_filter": .string(l.sourceFilter.rawValue),
+            "expert": .bool(l.expert),
+            "learning": .bool(l.active),
+            "hint": .string(vm.controlLearnHint()),
+            "rows": .int(rows.count),
+            "total": .int(vm.controlMappings.count),
+        ])
+    }
+
+    static func controlLearnStatusJSON(_ vm: EditViewModel) -> JSONValue {
+        let l = vm.controlLearn
+        var o: [String: JSONValue] = [
+            "active": .bool(l.active),
+            "source_filter": .string(l.sourceFilter.rawValue),
+            "pending": l.pending.map { controlTargetJSON($0) } ?? .null,
+            "pending_label": l.pending.map { JSONValue.string(vm.controlTargetLabel($0)) } ?? .null,
+            "bound_mapping": l.boundMappingID.map { JSONValue.string($0.uuidString) } ?? .null,
+            "picks": .int(l.picks),
+            "bindings": .int(l.bindings),
+            "key_refusals": .int(l.keyRefusals),
+            "key_refusal": l.keyRefusal.map { r in
+                JSONValue.object(["key": .string(r.key), "kind": .string(r.kind), "label": .string(r.label),
+                                  "shortcut_id": .string(r.shortcutID)])
+            } ?? .null,
+            "filter_learning": .bool(vm.controlMidiLearning),
+        ]
+        if let r = l.lastResult {
+            o["last"] = .object(["kind": .string(r.kind.rawValue), "mapping_id": .string(r.mappingID.uuidString)])
+        } else {
+            o["last"] = .null
+        }
+        return .object(o)
     }
 }

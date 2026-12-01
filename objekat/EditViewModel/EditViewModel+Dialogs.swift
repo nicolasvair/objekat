@@ -31,6 +31,12 @@ struct DialogRecord: Sendable {
     /// What the policy answered in the user's place ("reported", "yes", "no"…).
     let answer: String
     let at: Date
+    /// What KIND of question it was, when a script is meant to recognise it without reading a localised sentence
+    /// (`"mapping_cut"`); nil for the older ones.
+    var kind: String? = nil
+    /// The ids the question was about (the objects, the mappings), in the order asked — empty for the older ones.
+    var objects: [String] = []
+    var mappings: [String] = []
 }
 
 /// The answer to the "project modified" guard — three outcomes, not two.
@@ -48,8 +54,10 @@ extension EditViewModel {
     /// again.
     private static let maxDialogRecords = 100
 
-    func recordDialog(_ title: String, _ info: String, answer: String) {
-        dialogJournal.append(DialogRecord(title: title, info: info, answer: answer, at: Date()))
+    func recordDialog(_ title: String, _ info: String, answer: String,
+                      kind: String? = nil, objects: [String] = [], mappings: [String] = []) {
+        dialogJournal.append(DialogRecord(title: title, info: info, answer: answer, at: Date(),
+                                          kind: kind, objects: objects, mappings: mappings))
         if dialogJournal.count > Self.maxDialogRecords {
             dialogJournal.removeFirst(dialogJournal.count - Self.maxDialogRecords)
         }

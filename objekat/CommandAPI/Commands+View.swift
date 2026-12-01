@@ -296,7 +296,10 @@ extension CommandRegistry {
                  would: letters, digits, punctuation, `left` `right` `up` `down` `space` `return` \
                  `escape` `delete` `tab` `home` `end` `pageup` `pagedown`. `claimed: true` in the \
                  answer means the timeline let the key through to someone else — a text field \
-                 or a value box held the keyboard (@see KeyboardClaim).
+                 or a value box held the keyboard (@see KeyboardClaim). `monitor_outcome` ("consumed" | \
+                 "passed" | "unseen") says what the timeline's key monitor did with the first press — the app's \
+                 own shortcut or a USER mapping of the key consumed it, or nobody did — and `user_mapping` \
+                 names the mapping that served it (null = none); `key_outcomes` has one entry per press.
                  """,
                  params: [ParamSpec("key", "string", "The key."),
                           ParamSpec("modifiers", "array<string>", required: false, "shift, cmd, alt, ctrl."),
@@ -320,6 +323,14 @@ extension CommandRegistry {
             guard case .object(var o) = try await Self.run(inputs, p, hover: false) else { return .null }
             o["claimed"] = .bool(claim != nil)
             o["claimed_by"] = .stringOrNull(claim)
+            // What the timeline's key monitor did with the (first) keyDown: it consumed the key (the app acted on it, or a user
+            // mapping took it) or let it through; `user_mapping` is the mapping that served it (null = none). `key_outcomes` has
+            // one entry per press (a `repeat`). "unseen" = the monitor never reached it (another window's own keys).
+            let seen = InputProbe.shared.keyOutcomes
+            o["monitor_outcome"] = .string(seen.first.map { $0.consumed ? "consumed" : "passed" } ?? "unseen")
+            o["user_mapping"] = seen.first?.userMapping.map { JSONValue.string($0.uuidString) } ?? .null
+            o["key_outcomes"] = .array(seen.map { .object(["consumed": .bool($0.consumed),
+                                                          "user_mapping": $0.userMapping.map { JSONValue.string($0.uuidString) } ?? .null]) })
             return .object(o)
         }
 

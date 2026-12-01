@@ -84,6 +84,8 @@ extension TimelineView {
             if event.window is ScriptCanvasPanel { return event }
             // The picture preview has no wheel either: the stale hover would zoom the timeline.
             if event.window is VideoPreviewPanel { return event }
+            // The mapping window scrolls its own list: the stale hover would pan / zoom the timeline.
+            if event.window is MidiMappingNSWindow { return event }
             InputProbe.shared.observe(event)   // what `input.*` sees (@see InputProbe) — a no-op at rest
             // The anti-reentrance guard (step 4): no zoom/value-scroll while a project load owns
             // the model.
@@ -478,6 +480,7 @@ extension TimelineView {
         magnifyMonitor = NSEvent.addLocalMonitorForEvents(matching: .magnify) { event in
             if event.window is ScriptCanvasPanel { return event }   // the canvas has its own pinch
             if event.window is VideoPreviewPanel { return event }   // nothing to pinch in a picture
+            if event.window is MidiMappingNSWindow { return event } // nor in a list of mappings
             // The anti-reentrance guard (step 4): no pinch-zoom while a project load owns the model.
             if vm.isLoadingProject { return event }
             // Like the wheel: only a pinch over the timeline zooms it.
@@ -570,6 +573,8 @@ extension TimelineView {
                     vm.soloKeyHeld = false
                     // The computer keyboard's notes: their keyUp goes to the next application too.
                     vm.allNotesOff()
+                    // The same for the user's keys (a momentary mapping must never stay engaged).
+                    vm.releaseAllControlKeys()
                     // ⌘-Tab away in the middle of holding 's' lifts the temporary solo, exactly as
                     // a plain release would — the rule stated above (no other owner exists any
                     // more for a temporary layer) now holds with NO exception.
@@ -1127,6 +1132,24 @@ extension TimelineView {
             return event
         }
 
+        // THE USER'S KEYS (docs/plan_midi_mapping.md 2.12, increment 8): served LAST — only for a key the app has just declined.
+        // `afterApp` is what `handleKeyDown` answered: nil = the app took the key, nothing more to do. The `return event` it ends
+        // on is NOT « nobody used this » (⌫, Esc, the arrows and `m` act asynchronously and fall through), which is why a
+        // mapping on a key the app uses is in CONFLICT and absent from the route table (`AppShortcutCatalog`): such a key finds
+        // no mapping here. The three early exits of `handleKeyDown` (a project loading, a text field, a claimant of the keyboard)
+        // are asked again, since they answer `event` too. Shared by the monitor and by the plugin windows' relay.
+        let serveUserKeys: (NSEvent, NSEvent?) -> NSEvent? = { event, afterApp in
+            guard afterApp != nil, event.type == .keyDown else { return afterApp }
+            if vm.isLoadingProject || isTextInput() || KeyboardClaim.shared.owns(event) { return afterApp }
+            let served = vm.userKeyDown(keyCode: event.keyCode, modifiers: KeyModifiers(event.modifierFlags),
+                                        isRepeat: event.isARepeat)
+            if served.consumed {
+                InputProbe.shared.noteUserKey(served.mappingIDs.first)
+                return nil
+            }
+            return afterApp
+        }
+
         let monitorBody: (NSEvent) -> NSEvent? = { event in
             // THE COMPUTER KEYBOARD'S RELEASE comes before every early exit below: a note that was started must be
             // ended whatever window or sheet holds the keyboard by now (a plugin browser opened under a held key,
@@ -1135,12 +1158,21 @@ extension TimelineView {
                 InputProbe.shared.observe(event)
                 return nil
             }
+            // THE USER'S KEYS' RELEASE, for the same reason and in the same place: found by key code in the table of the keys
+            // a mapping took, whatever window or sheet has the keyboard by now (a momentary mapping must never stay engaged).
+            // The event is not consumed: nothing else was ever going to act on the release of a key the app does not use.
+            if event.type == .keyUp { vm.userKeyUp(keyCode: event.keyCode) }
             // ⌘ appearing ends every note too: the key still down is about to be part of a shortcut, and its
             // release will be read as one.
             if event.type == .flagsChanged, event.modifierFlags.contains(.command) { vm.allNotesOff() }
             // A script canvas's window has its own keys (⌘Z walks ITS history, Space plays its audio):
             // this monitor is app-wide, and ⌘Z there would have undone the PROJECT.
             if event.window is ScriptCanvasPanel { return event }
+            // The « MIDI mapping » window's list owns ⌫ / ⌦ and the arrows: a ⌫ meant for a mapping must never delete the
+            // OBJECTS selected in the project window (the other keys — space, the tools — go on serving the timeline,
+            // as they do from a plugin window).
+            if event.type == .keyDown, event.window is MidiMappingNSWindow,
+               [51, 117, 123, 124, 125, 126].contains(event.keyCode) { return event }
             // The plugin browser is a modal sheet: its keys are its own (modifier changes still go
             // through, so that a ⌘ / ⌥ held across its opening is not left "held" in the view-model).
             if vm.pluginBrowserOpen && event.type != .flagsChanged { return event }
@@ -1186,6 +1218,19 @@ extension TimelineView {
                 return event
             }
 
+            // MAPPING MODE WAITING FOR A KEY (plan 2.11, increment 8): with a function pending and the filter on keys, the key is
+            // READ by the learning — a free one becomes the mapping, a taken one is refused with its reason, a bare Esc forgets
+            // the function — and the app does NOT act on it. After the text fields and the claimants of the keyboard, and
+            // ahead of the computer keyboard and the plugin windows: whatever window has the keyboard, the next key is the answer.
+            // With nothing pending the keyboard keeps its behaviour.
+            if event.type == .keyDown, vm.controlLearn.active, !vm.isLoadingProject, !isTextInput(),
+               !KeyboardClaim.shared.owns(event),
+               let learned = vm.learnKeyDown(keyCode: event.keyCode, modifiers: KeyModifiers(event.modifierFlags),
+                                             isRepeat: event.isARepeat),
+               learned.consumed {
+                if !event.isARepeat { cheat.schedule(nil, in: vm) }
+                return nil
+            }
             // THE COMPUTER KEYBOARD (mode on): the note keys and `w` / `x` are taken HERE, before the plugin window
             // is served, because a plugin window in front is the usual place one plays from (a decision of the
             // plan, B2) — and ONLY those keys: everything else, ⇧ + letter included, follows the path it always
@@ -1209,10 +1254,11 @@ extension TimelineView {
             // us through `handleKeyDown` via the JUCE relay installed on the window. Typing in the
             // plugin no longer triggers a tool; a key the plugin ignores goes on driving the timeline.
             if vm.engine?.isPluginEditorWindowKey() == true { return event }
-            return handleKeyDown(event)
+            return serveUserKeys(event, handleKeyDown(event))
         }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { event in
             let passedThrough = monitorBody(event)
+            InputProbe.shared.finishKey(event, consumed: passedThrough == nil)   // what `input.key` reports (a no-op at rest)
             // Below macOS 14 SwiftUI has no `.onKeyPress`: the key an event leaves alone here is
             // offered to the handlers of the focused views (@see KeyPressFallbackHub).
             if let passedThrough, passedThrough.type != .flagsChanged, Self.keyPressFallbackActive,
@@ -1224,7 +1270,7 @@ extension TimelineView {
 
         // The end of the chain for plugin windows: what the plugin let through.
         vm.engine?.setPluginKeyFallback { event in
-            handleKeyDown(event) == nil
+            serveUserKeys(event, handleKeyDown(event)) == nil
         }
     }
 
@@ -1265,6 +1311,7 @@ extension TimelineView {
         for o in focusObservers { NotificationCenter.default.removeObserver(o) }
         focusObservers = []
         viewModel.allNotesOff()   // the monitor that would have read the keyUps is gone
+        viewModel.releaseAllControlKeys()   // …and the user's keys with it
         viewModel.engine?.setPluginKeyFallback(nil)   // the relay was holding on to `handleKeyDown`
     }
 

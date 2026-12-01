@@ -292,6 +292,7 @@ final class ObjekatSession {
         // its whole duration — starting playback mid-load would race `applyProjectDocument`'s own
         // `engine?.stop()`/rebuild.
         guard !viewModel.isLoadingProject, !viewModel.isRecording else { return }
+        if !isPlaying { willStartRolling() }   // (a play while already playing is a seek: nothing starts)
         pausedAt = nil   // a plain playback starts from the cursor, not from the pause
         playheadPosition = viewModel.cursorPosition
         Diag.log(.trans, String(format: "play depuis %.3f s (boucle=%@)", playheadPosition,
@@ -302,6 +303,15 @@ final class ObjekatSession {
         // Stock `TransportControl::play` brings a head that is before the loop (or within 0.1 s of its end) back to the loop's
         // start: the loop is therefore handed over AFTER the start, to the head where it really is.
         syncTracktionLoop(head: playheadPosition)
+    }
+
+    /// The one door every start of rolling goes through — a play from stop or from pause, a resume after a pause, a recording
+    /// begun from stop or pause (never a punch-in on a transport that already rolls, never a lap of the loop, which does not
+    /// pass through here). A MIDI controller that touched an automated parameter held over its curve until now: the curves
+    /// rule again from this start on (docs/plan_midi_mapping.md 2.9). Called BEFORE the engine rolls, so that the first block
+    /// already reads them. A new door that starts the transport must call it.
+    private func willStartRolling() {
+        viewModel.releaseControlAutomationOverrides()
     }
 
     /// Space: plays from the cursor, or stops. The one definition the bar, the key and a mapped control share.
@@ -322,6 +332,7 @@ final class ObjekatSession {
             engine.deactivateTracktionLoop()
             tracktionLoopActive = false
         }
+        let wasRolling = isPlaying
         if !isPlaying {
             pausedAt = nil
             playheadPosition = viewModel.cursorPosition
@@ -334,6 +345,9 @@ final class ObjekatSession {
             Diag.log(.trans, "rec refusé : \(why)")
             return why
         }
+        // Lifted once the recording has really begun (a refusal starts nothing, so a controller keeps its hold); a punch-in on a
+        // transport that already rolls is not a start.
+        if !wasRolling { willStartRolling() }
         isPlaying = true
         return nil
     }
@@ -367,6 +381,7 @@ final class ObjekatSession {
             let t = pausedAt ?? playheadPosition
             pausedAt = nil
             playheadPosition = t
+            willStartRolling()   // a resume counts: pause → rolling
             engine.seek(to: t)
             isPlaying = true
             engine.play()
