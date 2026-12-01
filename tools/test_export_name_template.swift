@@ -195,6 +195,31 @@ struct TestExportNameTemplate {
     check("the defaults name no unknown key",
           T.unknownKeys(T.defaultProject).isEmpty && T.unknownKeys(T.defaultRegions).isEmpty)
 
+    // ── The labels the interface offers, read from the catalogue ───────────────────────────────
+    // `ExportNameTemplate+Labels` shows these in the three languages; each must be an alias the
+    // parser takes back for the SAME key, or what a click lays down would not mean what it says.
+    let catalogue = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().appendingPathComponent("objekat/Resources/Localizable.xcstrings")
+    let strings = (try? Data(contentsOf: catalogue))
+        .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        .flatMap { $0["strings"] as? [String: Any] }
+    check("the catalogue is readable", strings != nil, catalogue.path)
+    let catalogueNames: [(T.Key, String)] = [
+        (.project, "project"), (.region, "region"), (.n02, "n02"), (.date, "date"),
+        (.time, "time"), (.format, "format"), (.rate, "rate"), (.bits, "bits")]
+    check("every key has a label name here", Set(catalogueNames.map(\.0)) == Set(T.Key.allCases))
+    for (key, name) in catalogueNames {
+        let entry = strings?["export.nameKey." + name] as? [String: Any]
+        let localizations = entry?["localizations"] as? [String: Any]
+        for lang in ["fr", "en", "es"] {
+            let value = ((localizations?[lang] as? [String: Any])?["stringUnit"] as? [String: Any])?["value"] as? String
+            check("export.nameKey.\(name) in \(lang) is a label of {\(key.rawValue)}",
+                  value != nil && T.canonicalized(value ?? "") == "{\(key.rawValue)}"
+                  && T.unknownKeys(value ?? "").isEmpty,
+                  "«\(value ?? "nil")»")
+        }
+    }
+
     print("")
     if fails.isEmpty {
         print("\(total) assertions, all pass")
