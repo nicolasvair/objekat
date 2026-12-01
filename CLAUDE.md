@@ -3293,6 +3293,21 @@ a second one elsewhere. The most exposed points:
   the key and loses it at its next save. API: `export.prefs.get` (`stored` / `effective`), `export.prefs.set`,
   `export.run {remember: true}` (launch as the panel does), `export.name_preview`, `name_template` on
   `export.run` / `export.regions`. `tools/scenario_export_prefs.py` asserts it end to end.
+  Verified with no screen (Debug, each scenario on its OWN fresh headless instance, `--no-recent --language=en`):
+  `tools/scenario_export_prefs.py` 68 ALL PASS (first run); `scenario_export_regions` ALL PASS,
+  `scenario_export_preview` 83, `scenario_families` 313, `scenario_markers` ALL PASS, `scenario_tabs` 106,
+  `scenario_consolidate` ALL PASS, `scenario_spectral_editor` ALL PASS; `smoke.jsonl` 15/15 ok;
+  `test_export_name_template.swift` 118 and `test_region_export_naming.swift` 28; i18n 1163 keys (+8), none of
+  them an orphan; no window on any headless pid. A Debug build adds no warning in any touched file.
+  Two things the series CHANGED outside its brief: `enum ProjectPaths` moved, unchanged, into its own file
+  (`EditViewModel/ProjectPaths.swift`) so the standalone tests that compile `ProjectDocument` can link
+  `ExportProjectPrefs` without dragging `EditViewModel` in; and four tests got that on their `swiftc` line
+  (`test_control_router`, `test_control_mapping_codable`, `test_mapping_cut_planner`, `test_user_key_router`).
+  **Red before this series, still red**: `scenario_plugin_expert` (`plugin.gain_reduction` was removed by
+  324f1ba8), `scenario_consolidate_variant` (a race on a REVERSED consolidated render: `sp1.0r` / `sp1.3r`
+  fail one run in two, on a Nov-28 Debug build as well as here), 26 standalone tests whose `swiftc` line is
+  stale (`LoopRetrim`, `MidiSequenceRef`, `MonoFold`, `LeftPanelState`, `Perception`…), and
+  `test_video_player_loop` (wants a corpus argument).
   **Not seen on screen**: nothing of the window itself — the folder falling back, the picker opening with its
   boxes as left, the file names the picker now shows. **Not in this series**: a field in the panel to EDIT the
   templates (the key labels exist, `ExportNameTemplate+Labels`, with no reader yet) — until then they are set
