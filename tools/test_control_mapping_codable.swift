@@ -9,6 +9,7 @@
 //         ../objekat/ControlMapping/ControlMapping.swift \
 //         ../objekat/ControlMapping/MappableAction.swift \
 //         ../objekat/ControlMapping/ControlTargetLaw.swift \
+//         ../objekat/ControlMapping/MappingCutPlanner.swift \
 //         ../objekat/SoundObject/SoundObject.swift \
 //         ../objekat/SoundObject/MidiSequenceWindow.swift \
 //         ../objekat/Shared/LoopRetrim.swift \
