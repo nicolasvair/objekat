@@ -34,7 +34,7 @@ def body(c):
     m_mute = add(c, src_note(dev, 60), t_mute(a))
     m_snd = add(c, src_cc(dev, 21), t_param(b, "send:" + aux), takeover="jump")
     m_plg = add(c, src_cc(dev, 22), t_param(b, "plugin:%s:frequency" % plug), takeover="jump")
-    m_act = add(c, src_key(49), t_action("transport.playStop"))
+    m_act = add(c, src_key(111), t_action("transport.playStop"))
     reset(c)
     for n in (20, 21, 22):
         cc(c, dev, n, 0.5)
