@@ -113,6 +113,9 @@ extension CommandRegistry {
                                               + "not 'path'")
                 }
                 settings.rangeMode = .regions
+                // The files are named after the regions, nothing more — what the API has always
+                // written. (The panel's own default also carries the project's name.)
+                settings.regionsNameTemplate = "{region}"
                 if p.raw["regions"] != nil {
                     let ids = try p.uuids("regions")
                     let known = Set(vm.exportRegions.map(\.id))
@@ -139,7 +142,9 @@ extension CommandRegistry {
                     throw CommandError(code: .invalid_state,
                                        message: "folder not found: \(settings.folder.path)")
                 }
-                let targets = vm.exportRegionTargets(ids: settings.regionIDs)
+                let targets = vm.exportRegionTargets(ids: settings.regionIDs,
+                                                     template: settings.regionsNameTemplate,
+                                                     settings: settings)
                 guard !targets.isEmpty else {
                     throw CommandError(code: .invalid_state,
                                        message: "no region selected (see export.regions / "
@@ -400,7 +405,7 @@ extension CommandRegistry {
             } ?? vm.projectFolder
             if let folder { settings.folder = folder }
 
-            let names = vm.exportRegionFileNames
+            let names = vm.exportRegionFileNames(template: "{region}", settings: settings)
             let warnings: [UUID: [ExportRegionWarning]] = folder == nil
                 ? [:] : vm.exportRegionWarnings(names: names, settings: settings)
             let entries = vm.exportRegions

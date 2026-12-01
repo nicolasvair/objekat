@@ -83,7 +83,18 @@ struct ExportSettings: Equatable {
     var dithering: Bool = true
     /// Destination folder — the project's folder by default (@see EditViewModel+Export).
     var folder: URL = FileManager.default.homeDirectoryForCurrentUser
+    /// The file's name, extension excluded — what `destinationURL` is made of. The panel fills it
+    /// in; the API imposes it (`path`). @see `resolvesNameAtLaunch`
     var name: String = "Export"
+    /// The NAME TEMPLATES, one per scope (@see ExportNameTemplate): the single file of the project
+    /// and in-out scopes, and the files of the regions scope. Canonical keys, as they are stored.
+    var projectNameTemplate: String = ExportNameTemplate.defaultProject
+    var regionsNameTemplate: String = ExportNameTemplate.defaultRegions
+    /// True when `name` is NOT imposed but resolved from `projectNameTemplate` at the moment the
+    /// export starts (a script's `name_template`). The panel's own settings leave it false: its
+    /// Name field is pre-filled from the template when it opens, and what is typed there is the
+    /// name. Always false for the single renders of a regions batch, whose names are frozen.
+    var resolvesNameAtLaunch: Bool = false
     /// An imposed range, in seconds, short-circuiting `rangeMode`. The panel does not use it — it
     /// edits the I/O markers, and that is intended. The API, on the other hand, has to be able to
     /// export a range WITHOUT moving the user's markers: a script has no business leaving traces

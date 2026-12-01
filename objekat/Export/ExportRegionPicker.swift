@@ -32,7 +32,8 @@ struct ExportRegionPicker: View {
     @ViewBuilder private var perceivedBody: some View {
         let groups = viewModel.exportRegionGroups
         let total = groups.reduce(0) { $0 + $1.entries.count }
-        let names = viewModel.exportRegionFileNames
+        let names = viewModel.exportRegionFileNames(template: settings.regionsNameTemplate,
+                                                    settings: settings)
         let warnings: [UUID: [ExportRegionWarning]] = frozen
             ? [:] : viewModel.exportRegionWarnings(names: names, settings: settings)
 
@@ -115,8 +116,8 @@ struct ExportRegionPicker: View {
             }
             if let assigned = names[e.id] { return assigned.base + "." + ext }
             // Unticked: the name it would take on its own (dimmed, and not checked for collisions).
-            let base = RegionExportNaming.sanitise(e.name)
-            return (base.isEmpty ? L("export.regions.fallbackName", e.number) : base) + "." + ext
+            return viewModel.exportRegionStandaloneName(
+                e, template: settings.regionsNameTemplate, settings: settings) + "." + ext
         }()
 
         HStack(alignment: .center, spacing: 8) {

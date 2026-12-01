@@ -26,7 +26,7 @@ import AppKit
 // UNTICKED ones (`exportRegionsDeselected`): all ticked the first time, a region laid later is
 // ticked too, and the set is transient (not in the session file, emptied on every load).
 //
-// NAMES. @see RegionExportNaming. Collisions are resolved among the TICKED regions only, in
+// NAMES. @see RegionExportNaming, ExportNameTemplate (`ExportSettings.regionsNameTemplate`). Collisions are resolved among the TICKED regions only, in
 // start-time order: a file that will not be written cannot collide. The price is that ticking a
 // region can rename another one's file — the picker shows every file name live, so it is seen.
 
@@ -137,19 +137,35 @@ extension EditViewModel {
     // MARK: - Names
 
     /// The file name each of these regions would get, for the given ones in start-time order.
-    private func exportRegionNames(for entries: [ExportRegionEntry])
+    /// `template` names the file (@see ExportNameTemplate); `context` is shared by the whole batch
+    /// — ONE instant for every file, so `{time}` cannot change between two regions.
+    private func exportRegionNames(for entries: [ExportRegionEntry], template: String,
+                                   context: ExportNameTemplate.Context)
         -> [UUID: RegionExportNaming.Assigned] {
         let assigned = RegionExportNaming.assign(
             names: entries.map(\.name), numbers: entries.map(\.number),
+            template: template, context: context,
             fallback: { L("export.regions.fallbackName", $0) })
         var out: [UUID: RegionExportNaming.Assigned] = [:]
         for (e, a) in zip(entries, assigned) { out[e.id] = a }
         return out
     }
 
-    /// The file name (without extension) of every TICKED region, as it would be written now.
-    var exportRegionFileNames: [UUID: RegionExportNaming.Assigned] {
-        exportRegionNames(for: selectedExportRegions)
+    /// The file name (without extension) of every TICKED region, as it would be written now with
+    /// `template`, for the format, rate and depth of `settings`.
+    func exportRegionFileNames(template: String, settings: ExportSettings)
+        -> [UUID: RegionExportNaming.Assigned] {
+        exportRegionNames(for: selectedExportRegions, template: template,
+                          context: exportNameContext(for: settings))
+    }
+
+    /// The name one region would take ON ITS OWN — what the picker dims on an unticked row (not
+    /// checked for collisions, which only exist among the ticked ones).
+    func exportRegionStandaloneName(_ entry: ExportRegionEntry, template: String,
+                                    settings: ExportSettings) -> String {
+        exportRegionNames(for: [entry], template: template,
+                          context: exportNameContext(for: settings))[entry.id]?.base
+            ?? L("export.regions.fallbackName", entry.number)
     }
 
     /// The warnings of the ticked regions. The "file exists" one reads the disk, so it is only
@@ -172,7 +188,10 @@ extension EditViewModel {
 
     /// The renders a launch would make: the ids given (API) or else the ticked regions, frozen
     /// with their file names. An id that is not a region is left out — the caller checks.
-    func exportRegionTargets(ids: [UUID]?) -> [ExportBatch.Target] {
+    /// The names are resolved HERE, once, against one context (one `Date()` for the whole batch):
+    /// the files announced are the files written.
+    func exportRegionTargets(ids: [UUID]?, template: String,
+                             settings: ExportSettings) -> [ExportBatch.Target] {
         let chosen: [ExportRegionEntry]
         if let ids {
             let wanted = Set(ids)
@@ -180,7 +199,8 @@ extension EditViewModel {
         } else {
             chosen = selectedExportRegions
         }
-        let names = exportRegionNames(for: chosen)
+        let names = exportRegionNames(for: chosen, template: template,
+                                      context: exportNameContext(for: settings))
         return chosen.map { e in
             ExportBatch.Target(id: e.id, regionName: e.name,
                                fileBase: names[e.id]?.base ?? "Region \(e.number)",
@@ -210,7 +230,9 @@ extension EditViewModel {
                 return
             }
         }
-        let targets = exportRegionTargets(ids: settings.regionIDs)
+        let targets = exportRegionTargets(ids: settings.regionIDs,
+                                          template: settings.regionsNameTemplate,
+                                          settings: settings)
         guard !targets.isEmpty else {
             exportAlert(L("export.error.noRegions.title"), L("export.error.noRegions.info"))
             return
@@ -255,6 +277,7 @@ extension EditViewModel {
             let target = batch.targets[i]
             var s = batch.settings
             s.name = target.fileBase
+            s.resolvesNameAtLaunch = false      // the name is frozen in the target
             s.explicitRange = target.start...target.end
             s.regionIDs = nil
             batch.outcomes[i] = .running

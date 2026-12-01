@@ -113,8 +113,7 @@ extension EditViewModel {
         let folder = projectFolder
             ?? FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser
-        let name = (projectName == L("project.untitled") || projectName.isEmpty) ? L("export.defaultName") : projectName
-        return ExportSettings(rangeMode: loopRegion != nil ? .inOut : .wholeProject,
+        var settings = ExportSettings(rangeMode: loopRegion != nil ? .inOut : .wholeProject,
                               timeFieldMode: timeField,
                               renderInBackground: d.bool(forKey: Self.exportBackgroundKey),
                               format: format,
@@ -122,7 +121,48 @@ extension EditViewModel {
                               bitDepth: depth > 0 ? depth : 24,
                               dithering: dithering,
                               folder: folder,
-                              name: name)
+                              name: exportProjectNameForTemplate)
+        // The Name field opens on the project template resolved — `{project}`, the project's
+        // name, as it always was.
+        settings.clampToFormat()        // {rate} and {bits} read the values the panel will show
+        settings.name = resolvedExportName(for: settings)
+        return settings
+    }
+
+    // MARK: - Name templates
+
+    /// The project's name as a name template sees it: an untitled project is named like an export
+    /// with no name, rather than "Untitled".
+    var exportProjectNameForTemplate: String {
+        (projectName == L("project.untitled") || projectName.isEmpty) ? L("export.defaultName") : projectName
+    }
+
+    /// What the template keys are worth for these settings, NOW. A batch asks once and resolves
+    /// every file against the same context.
+    func exportNameContext(for settings: ExportSettings, now: Date = Date())
+        -> ExportNameTemplate.Context {
+        ExportNameTemplate.Context(
+            project: exportProjectNameForTemplate, date: now, timeZone: .current,
+            format: settings.format.label, sampleRate: settings.sampleRate,
+            bitDepth: settings.format.isIntegerPCM ? settings.bitDepth : nil)
+    }
+
+    /// The single file's name these settings give: `projectNameTemplate` resolved, or the default
+    /// export name when the template has nothing to say.
+    func resolvedExportName(for settings: ExportSettings) -> String {
+        let name = ExportNameTemplate.resolve(settings.projectNameTemplate,
+                                              context: exportNameContext(for: settings))
+        return name.isEmpty ? L("export.defaultName") : name
+    }
+
+    /// Settings that ask for their name to be resolved from the template at the moment of the launch
+    /// (the API's `name_template`) get it here, so the file is named by the instant it STARTS at.
+    private func resolvingLaunchName(_ settings: ExportSettings) -> ExportSettings {
+        guard settings.resolvesNameAtLaunch, settings.rangeMode != .regions else { return settings }
+        var s = settings
+        s.name = resolvedExportName(for: s)
+        s.resolvesNameAtLaunch = false
+        return s
     }
 
     func persistExportPreferences(_ s: ExportSettings) {
@@ -226,6 +266,7 @@ extension EditViewModel {
     ///     ONCE for all its files, not once per region.
     func runExport(_ settings: ExportSettings, persistingPreferences: Bool = true,
                    confirmedOverwrite: Bool = false) {
+        let settings = resolvingLaunchName(settings)
         guard let engine else { return }
         guard exportJob?.isRunning != true else { return }
         // The regions scope is a batch of renders, not one: it has its own launcher, which comes
