@@ -62,6 +62,10 @@ struct ProjectDocument: Codable {
     /// parameter, switch or action — FIXED targets (UUIDs), outside the undo. nil/absent ⇒ none (every session written
     /// before). See `ControlMapping`.
     var controlMappings: [ControlMapping]?
+    /// The last settings of the export window for THIS project (format 41): scope, ticked regions, format, rates,
+    /// name templates, folder… Every field optional; outside the undo and never marks the project modified.
+    /// nil/absent ⇒ the project has no opinion (every session written before). See `ExportProjectPrefs`.
+    var exportPrefs: ExportProjectPrefs?
     /// TRANSIENT, never encoded: what `LegacyGainMigration` did to this document when it was decoded
     /// (nil = not decoded from a file). Read by the load to report it (`project.load_status`).
     var legacyGainMigration: LegacyGainMigration.Report? = nil
@@ -69,7 +73,7 @@ struct ProjectDocument: Codable {
     enum CodingKeys: String, CodingKey {
         case schemaNote = "_readme"
         case version, items, stems, tempo, timeSigNumerator, timeSigDenominator
-        case gridMode, snapEnabled, viewport, leftPanel, markerLanes, comments, fxLinks, canvasSettings, recordInputs, inputChains, midiSequences, controlMappings
+        case gridMode, snapEnabled, viewport, leftPanel, markerLanes, comments, fxLinks, canvasSettings, recordInputs, inputChains, midiSequences, controlMappings, exportPrefs
         // The Swift identifier is "consolidated" (@see plan_consolidate.md); the JSON key stays
         // "objectDefinitions" — every session on disk already carries the registry under that
         // key (cas E7: rename the code, never the key).
@@ -92,7 +96,8 @@ struct ProjectDocument: Codable {
          recordInputs: RecordInputsConfig? = nil,
          inputChains: InputChains? = nil,
          midiSequences: [MidiSequence]? = nil,
-         controlMappings: [ControlMapping]? = nil) {
+         controlMappings: [ControlMapping]? = nil,
+         exportPrefs: ExportProjectPrefs? = nil) {
         self.schemaNote = SessionSchema.note
         self.items = items
         self.stems = stems
@@ -112,6 +117,19 @@ struct ProjectDocument: Codable {
         self.inputChains = inputChains
         self.midiSequences = midiSequences
         self.controlMappings = controlMappings
+        self.exportPrefs = exportPrefs
+    }
+
+    /// The document as a file laid down in `projectFolder` writes it: the export window's folder
+    /// relative when it lives there (in memory, and in a parked tab's document, it is absolute — the
+    /// same boundary the clips' paths cross, @see `ProjectPaths`).
+    /// (`encodedSession()` of an UNSAVED project passes "/" as its folder: nothing is inside "/" in the
+    /// sense meant here, so the folder is left as it is.)
+    func withPortableExportPrefs(projectFolder: URL) -> ProjectDocument {
+        guard projectFolder.standardizedFileURL.path != "/" else { return self }
+        var d = self
+        d.exportPrefs = exportPrefs?.portable(projectFolder: projectFolder)
+        return d
     }
 }
 

@@ -1039,9 +1039,16 @@ final class EditViewModel {
     var exportBatch: ExportBatch? = nil
     /// The regions the export panel has UNTICKED. Stored as the exception and not as the selection:
     /// a region laid after the panel was first opened is ticked by default (nobody has said no to
-    /// it), and "all selected the first time" needs no initialisation. Transient — it belongs to
-    /// the session in memory, not to the project file — and emptied whenever a project is loaded.
+    /// it), and "all selected the first time" needs no initialisation. LIVE state, the one the
+    /// panel reads and writes: it is written into the project file (`exportPrefs.deselectedRegions`,
+    /// filtered on the regions that still exist) and read back at every load — which first empties
+    /// it, then gives it the stored ids that still name a region.
     var exportRegionsDeselected: Set<UUID> = []
+    /// The last settings of the export window for THIS project (format 41, @see ExportProjectPrefs),
+    /// the folder absolute. The ticked boxes are NOT kept here but merged from the live
+    /// `exportRegionsDeselected` when the document is built. NO isDirty and NO undo, like the
+    /// viewport and `canvasSettings`: how the window was left is not an edit of the sound.
+    var exportProjectPrefs: ExportProjectPrefs? = nil
     /// The peaks of the render in progress, min/max interleaved, one pair per bucket already
     /// filled — so its LENGTH says how far the render has got. Read from the engine's tap by the
     /// same timer that reads the progress. @see OBJEngineCore `exportPeaks`, ExportWaveformView.

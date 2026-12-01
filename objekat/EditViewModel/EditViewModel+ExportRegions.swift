@@ -24,7 +24,8 @@ import AppKit
 // the marks an object carries are not regions for this purpose — they live in the object's frame
 // and follow it, they are not the project's own sections. The selection is kept as the set of
 // UNTICKED ones (`exportRegionsDeselected`): all ticked the first time, a region laid later is
-// ticked too, and the set is transient (not in the session file, emptied on every load).
+// ticked too. The set is LIVE state, and it travels with the project (`exportPrefs.deselectedRegions`,
+// format 41): emptied at every load, then given back the stored ids that still name a region.
 //
 // NAMES. @see RegionExportNaming, ExportNameTemplate (`ExportSettings.regionsNameTemplate`). Collisions are resolved among the TICKED regions only, in
 // start-time order: a file that will not be written cannot collide. The price is that ticking a

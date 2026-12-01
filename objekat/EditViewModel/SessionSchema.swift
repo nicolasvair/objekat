@@ -18,7 +18,7 @@ enum SessionSchema {
 
     /// Version of the session format. THIS is where it gets bumped, along with the text that
     /// describes it.
-    static let formatVersion = 40
+    static let formatVersion = 41
 
     /// One entry per line: JSON has no multi-line string, and an array stays readable in the raw
     /// file where one long string full of `\n` does not.
@@ -366,6 +366,18 @@ enum SessionSchema {
         "  volume and send -96..0 dB, pan -1..1, plugin 0..1. invert — true reverses the travel (written only when",
         "  true). feedback — true asks the controller to be told the value back (written only when true).",
         "",
+        "exportPrefs (format 41, optional; a prior build ignores the key and LOSES it at its next save) — the last",
+        "  settings of the export window of THIS project, every field optional: { scope, deselectedRegions, format,",
+        "  sampleRate, bitDepth, dithering, projectNameTemplate, regionsNameTemplate, folder, renderInBackground,",
+        "  timeFieldUnit }. scope — \"wholeProject\", \"inOut\" or \"regions\" (a value this build does not know is",
+        "  ignored: the window opens on its usual range). deselectedRegions — the ids of the regions the window has",
+        "  UNTICKED (the exception; a region laid later is ticked), only regions that still exist, sorted. format —",
+        "  \"wav\", \"flac\" or \"mp3\". timeFieldUnit — the unit of the IN/OUT fields (a gridMode). folder — RELATIVE",
+        "  to the project folder if it lies inside it, else absolute; a folder that does not exist or cannot be",
+        "  written to is not used at the next opening. The two templates carry canonical English keys {project}",
+        "  {region} {n:02} {date} {time} {format} {rate} {bits}; whatever else sits between braces is kept as it is",
+        "  (an unknown key is text). Outside the undo history; changing it does not mark the project modified.",
+        "",
         "IDS — every `id` in this file is UNIQUE in the whole project, whatever it names: items (at every",
         "  depth of the tree), plugins (plain ones, racks, `fxBlock` entries AND the instances they hold,",
         "  instruments, the plugins of stems), fxLinks and their definition plugins, stems,",
@@ -380,7 +392,7 @@ enum SessionSchema {
         "  definitionID (and objectDefinitions[].dependsOn[].definitionID), fxBlock.linkID, linkGroupID",
         "  and detachedLinkGroupID (shared by every member of a link on purpose), automation[].param",
         "  .pluginKey / .auxID, automationTouch[], comments[].parentID, controlMappings[].target (objectID, stemID,",
-        "  pluginKey, param.pluginKey / .auxID). Never give a fresh id to one of those.",
+        "  pluginKey, param.pluginKey / .auxID), exportPrefs.deselectedRegions[] (marker ids). Never give a fresh id to one of those.",
         "",
         "TO ACT ON THIS PROJECT — prefer the app's command API (UNIX socket, JSON-lines, `help`",
         "  describes itself): it keeps the invariants this file does not state. Editing the JSON",

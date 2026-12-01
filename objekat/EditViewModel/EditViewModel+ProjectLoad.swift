@@ -247,6 +247,11 @@ extension EditViewModel {
         isRestoringTransport = false
         if let g = doc.gridMode { gridMode = g }
         snapEnabled = doc.snapEnabled ?? true
+        // The export window's last settings (format 41), the templates read back in canonical keys. The ticked boxes
+        // are what `resetTransientSessionState` just emptied, given back minus the regions that no longer exist:
+        // an id naming nothing is purged here and is not written again at the next save.
+        exportProjectPrefs = doc.exportPrefs?.canonicalized()
+        exportRegionsDeselected = Set(doc.exportPrefs?.deselectedRegions ?? []).intersection(exportRegions.map(\.id))
 
         if let vp = doc.viewport {
             pixelsPerSecond = max(Self.minPixelsPerSecond, vp.pixelsPerSecond)
