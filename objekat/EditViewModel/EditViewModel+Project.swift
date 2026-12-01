@@ -295,7 +295,27 @@ extension EditViewModel {
     /// (`stems`) count as referrers too, so a bin used on a bus only is not thrown away.
     private func fxLinksDoc(for items: [SoundObject], stems: [Stem]) -> [FXLink]? {
         let links = fxLinksForPersistence(items: items, stems: stems)
+        adoptPersistedDefinitionStates(links)
         return links.isEmpty ? nil : links
+    }
+
+    /// What a save wrote as a definition's state goes back into the REGISTRY too. The written state
+    /// comes from the member that carried the bin's last real edit (`linkGroupAuthority`), a fact
+    /// the engine only holds at runtime: left in the document alone, the registry kept the state of
+    /// the bin's birth, and the next save made after that fact was gone (every member rebuilt at
+    /// once, the edited member deleted) wrote the OLD state back — a bin whose 13 members all sound
+    /// the new EQ, with a definition holding the old one, flagged as divergent at the next opening
+    /// (1 December 2026). Written only where it differs: the registry is observed.
+    private func adoptPersistedDefinitionStates(_ links: [FXLink]) {
+        for link in links {
+            guard let i = fxLinkIndex(link.id) else { continue }
+            for d in link.plugins {
+                guard let s = d.stateXML, !s.isEmpty,
+                      let k = fxLinks[i].plugins.firstIndex(where: { $0.id == d.id }),
+                      fxLinks[i].plugins[k].stateXML != s else { continue }
+                fxLinks[i].plugins[k].stateXML = s
+            }
+        }
     }
 
     /// Serialises the current session (with refreshed plugin states) into JSON. The paths of the
