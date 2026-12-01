@@ -373,7 +373,7 @@ enum SessionSchema {
         "  ignored: the window opens on its usual range). deselectedRegions — the ids of the regions the window has",
         "  UNTICKED (the exception; a region laid later is ticked), only regions that still exist, sorted. format —",
         "  \"wav\", \"flac\" or \"mp3\". timeFieldUnit — the unit of the IN/OUT fields (a gridMode). folder — RELATIVE",
-        "  to the project folder if it lies inside it, else absolute; a folder that does not exist or cannot be",
+        "  to the project folder if it lies inside it (\".\" for the folder itself), else absolute; a folder that does not exist or cannot be",
         "  written to is not used at the next opening. The two templates carry canonical English keys {project}",
         "  {region} {n:02} {date} {time} {format} {rate} {bits}; whatever else sits between braces is kept as it is",
         "  (an unknown key is text). Outside the undo history; changing it does not mark the project modified.",

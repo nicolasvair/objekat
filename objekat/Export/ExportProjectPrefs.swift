@@ -58,10 +58,15 @@ struct ExportProjectPrefs: Codable, Equatable {
     // MARK: - The folder across the file boundary
 
     /// The prefs as they are WRITTEN into a file laid down in `projectFolder`: the folder relative
-    /// when it lives there. The model and the parked document keep it absolute.
+    /// when it lives there ("." for the folder itself). The model and the parked document keep it absolute.
     func portable(projectFolder: URL) -> ExportProjectPrefs {
         var p = self
-        p.folder = folder.map { ProjectPaths.portable($0, projectFolder: projectFolder) }
+        p.folder = folder.map { path in
+            // The project folder ITSELF is written "." — otherwise a copy of the project made in the Finder
+            // would go on exporting into the ORIGINAL's folder, the absolute path still being there.
+            if URL(fileURLWithPath: path).standardizedFileURL.path == projectFolder.standardizedFileURL.path { return "." }
+            return ProjectPaths.portable(path, projectFolder: projectFolder)
+        }
         return p
     }
 

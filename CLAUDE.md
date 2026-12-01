@@ -3260,6 +3260,44 @@ a second one elsewhere. The most exposed points:
   falls outside the bake until the window is extended). Not tested (out of scope): an object dropped into another
   instance's live MIRROR, which is replaced when the session ends.
 
+- **Export name templates, and the export window's memory per project** (1 December 2026, ON THE BRANCH
+  `feat/export-name-prefs`, six commits, NOT merged, nothing pushed). **Names.** A file is named by a
+  TEMPLATE with `{keys}` in it: `{project}` `{region}` `{n:02}` `{date}` (yyyy-MM-dd) `{time}` (HH-mm)
+  `{format}` `{rate}` `{bits}`. The arithmetic is a unit of its own, `Export/ExportNameTemplate` (no view,
+  no `L()`: `tools/test_export_name_template.swift`), beside `RegionExportNaming`. Canonical keys are
+  English and are what is STORED; what one types may use the aliases of the three interface languages
+  (`{projet}`, `{fréq}`, `{fecha}`…, case and accents ignored), rewritten by `canonicalized`. An unknown
+  `{key}` is kept as typed and flagged, a stray brace is text. A key with nothing to say (`{region}` outside
+  a regions export, `{bits}` in MP3) is EMPTY, and the separators it leaves behind are cleaned up (a
+  literal made only of ` -_–—.,·` is a separator; neighbours merge keeping the left one; none at either
+  end) — so `{project} - {region}` gives `proj` outside a regions export. A batch resolves EVERY file
+  against ONE instant (one `Date()`), frozen into `ExportBatch.Target.fileBase`; the ` (2)` deduplication is
+  unchanged. Cost, accepted: the final trim of separators means a region named `Verse -` loses its dash
+  (the old `sanitise` alone kept it). **The panel starts from `{project}` and `{project} - {region}`; the API
+  keeps naming its files as it always did** (the project's name, the regions' own names) unless given a
+  `name_template`: **the API reads no UI preference** is still the doctrine, and a region exported from the
+  panel is now `Project - Verse`, which is intended. **Memory.** Session format 40 → 41, optional key
+  `exportPrefs` (`ExportProjectPrefs`: every field optional, strings/numbers/bools/UUIDs ONLY — an enum in
+  that sub-structure would make a value from a later build fail the WHOLE document). It holds the last
+  scope, ticked regions, format, rate, depth, dithering, templates, folder, background flag and IN/OUT unit.
+  OUTSIDE the undo and it never marks the project modified (like the viewport): a panel export updates it in
+  memory and it reaches the file at the next save. The ticks stay LIVE in `exportRegionsDeselected` and are
+  merged (filtered on existing regions, sorted) when the document is built; the load empties them, then gives
+  back the stored ids that still name a region. The folder is ABSOLUTE in memory, the parked tab included, and
+  relative in the three writers (save, save a copy, an inactive tab's save) — `.` for the project folder
+  itself, so a copy made in the Finder does not export into the original. Opening priority, FIELD by field:
+  project > app preferences > defaults; a stored "regions" with no region or "in-out" with no zone opens on
+  the whole project (no marker is ever laid to honour a memory), a folder that is gone or unwritable falls
+  back on the project folder. The app preferences live in memory under `--headless`/`--no-recent` and the
+  user's real domain is neither read nor written there (`ExportPreferenceStore`). A build before 41 ignores
+  the key and loses it at its next save. API: `export.prefs.get` (`stored` / `effective`), `export.prefs.set`,
+  `export.run {remember: true}` (launch as the panel does), `export.name_preview`, `name_template` on
+  `export.run` / `export.regions`. `tools/scenario_export_prefs.py` asserts it end to end.
+  **Not seen on screen**: nothing of the window itself — the folder falling back, the picker opening with its
+  boxes as left, the file names the picker now shows. **Not in this series**: a field in the panel to EDIT the
+  templates (the key labels exist, `ExportNameTemplate+Labels`, with no reader yet) — until then they are set
+  through the API (`export.prefs.set`) and the panel only uses them.
+
 ### A parked project
 
 `claude/tracktion-au-seamless-swap-j2t708` — "switching an FX with no seam". One unmerged

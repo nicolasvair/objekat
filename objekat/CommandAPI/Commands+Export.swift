@@ -65,7 +65,13 @@ extension CommandRegistry {
                           ParamSpec("background", "bool", required: false,
                                     "Render on a COPY of the project (default false). The copy "
                                     + "instantiates every plugin before starting — slower to "
-                                    + "get going, but the app stays usable.")],
+                                    + "get going, but the app stays usable."),
+                          ParamSpec("remember", "bool", required: false,
+                                    "Launch as the panel does (default false): the settings become the "
+                                    + "window's next ones — the app's preferences AND this project's "
+                                    + "`exportPrefs` (see `export.prefs.get`). The project is NOT marked "
+                                    + "modified: the new prefs reach the file at the next save. "
+                                    + "A script's export otherwise writes no preference.")],
                  // An export doesn't change the project: nothing to undo.
                  undo: .none) { p in
             let vm = try CommandContext.shared.requireViewModel()
@@ -77,6 +83,7 @@ extension CommandRegistry {
 
             var settings = ExportSettings()
             try CommandAdapters.exportEncoding(p, into: &settings)
+            let remember = try p.optionalBool("remember") ?? false
             settings.dithering = try p.optionalBool("dithering") ?? true
             settings.renderInBackground = try p.optionalBool("background") ?? false
 
@@ -157,7 +164,7 @@ extension CommandRegistry {
                 }
 
                 let jobID = JobRegistry.shared.begin(command: "export.run")
-                vm.runExport(settings, persistingPreferences: false)
+                vm.runExport(settings, persistingPreferences: remember)
                 // Refused before any work (unwritable folder, an overwrite turned down by the
                 // dialogue policy), or every region refused: no batch under way.
                 guard vm.exportBatch?.isActive == true else {
@@ -248,7 +255,7 @@ extension CommandRegistry {
 
             var destination = settings.destinationURL
             let jobID = JobRegistry.shared.begin(command: "export.run")
-            vm.runExport(settings, persistingPreferences: false)
+            vm.runExport(settings, persistingPreferences: remember)
 
             // `runExport` can refuse BEFORE doing any work (unreadable folder, an overwrite turned
             // down by the dialogue policy): it then leaves a message and creates no job. Letting it
@@ -536,10 +543,107 @@ extension CommandRegistry {
             return .object(answer)
         }
 
+        // MARK: The window's memory — per project
+
+        register("export.prefs.get",
+                 summary: "What the export window remembers FOR THIS PROJECT (read-only). `stored` is the "
+                        + "project's own `exportPrefs` as they stand in memory (null when it has none; "
+                        + "`folder` absolute; `deselected_regions` the ids of the regions unticked in the "
+                        + "picker, only those that still exist) — saved with the project at the next save. "
+                        + "`effective` is what the window WOULD open on, computed without opening anything: "
+                        + "field by field the project's value, else the app's last export, else the "
+                        + "defaults; a stored scope that means nothing here (regions with no region, in-out "
+                        + "with no zone) opens on the whole project, a stored folder that is gone or not "
+                        + "writable on the project folder. `name` is the file name the window would "
+                        + "propose.") { _ in
+            let vm = try CommandContext.shared.requireViewModel()
+            return CommandAdapters.exportPrefsPayload(vm)
+        }
+
+        register("export.prefs.set",
+                 summary: "Writes the export window's memory for THIS project, the way a manual export "
+                        + "does — without exporting (`export.run remember:true` is the other way). Only "
+                        + "the fields given are changed; `clear` forgets every stored field first. "
+                        + "Templates are stored in canonical keys. Outside the undo history, and the "
+                        + "project is NOT marked modified (the prefs reach the file at the next save). "
+                        + "Answers like `export.prefs.get`. The ticked regions are set with "
+                        + "`export.set_regions`.",
+                 params: [ParamSpec("clear", "bool", required: false,
+                                    "true = drop every stored field before applying the others."),
+                          ParamSpec("scope", "string", required: false, "project | inout | regions."),
+                          ParamSpec("format", "string", required: false, "mp3, wav or flac."),
+                          ParamSpec("sample_rate", "number", required: false, "44100, 48000, 88200 or 96000."),
+                          ParamSpec("bit_depth", "int", required: false, "16 or 24."),
+                          ParamSpec("dithering", "bool", required: false, ""),
+                          ParamSpec("project_name_template", "string", required: false,
+                                    "The template of the single file (project and in-out scopes)."),
+                          ParamSpec("regions_name_template", "string", required: false,
+                                    "The template of the regions scope's files."),
+                          ParamSpec("folder", "string", required: false,
+                                    "The destination folder (stored as given, absolute; it is not "
+                                    + "required to exist: the window falls back on the project folder)."),
+                          ParamSpec("render_in_background", "bool", required: false, ""),
+                          ParamSpec("time_field_unit", "string", required: false,
+                                    "Time or BPM: the unit of the IN/OUT fields.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            var prefs = vm.exportProjectPrefs ?? ExportProjectPrefs()
+            if try p.optionalBool("clear") ?? false { prefs = ExportProjectPrefs() }
+            if let v = try p.optionalString("scope") {
+                switch v.lowercased() {
+                case "project", "wholeproject": prefs.scope = ExportSettings.TimeRangeMode.wholeProject.rawValue
+                case "inout":                   prefs.scope = ExportSettings.TimeRangeMode.inOut.rawValue
+                case "regions":                 prefs.scope = ExportSettings.TimeRangeMode.regions.rawValue
+                default:
+                    throw CommandError(code: .bad_params, message: "'scope' expected: project, inout or regions")
+                }
+            }
+            if let v = try p.optionalString("format") {
+                guard ExportSettings.FileFormat(rawValue: v.lowercased()) != nil else {
+                    throw CommandError(code: .bad_params, message: "'format' expected: mp3, wav or flac")
+                }
+                prefs.format = v.lowercased()
+            }
+            if let v = try p.optionalDouble("sample_rate") {
+                guard [44100, 48000, 88200, 96000].contains(v) else {
+                    throw CommandError(code: .bad_params, message: "'sample_rate' expected: 44100, 48000, 88200 or 96000")
+                }
+                prefs.sampleRate = v
+            }
+            if let v = try p.optionalInt("bit_depth") {
+                guard v == 16 || v == 24 else {
+                    throw CommandError(code: .bad_params, message: "'bit_depth' expected: 16 or 24")
+                }
+                prefs.bitDepth = v
+            }
+            if let v = try p.optionalBool("dithering") { prefs.dithering = v }
+            if let v = try p.optionalString("project_name_template") {
+                prefs.projectNameTemplate = ExportNameTemplate.canonicalized(v)
+            }
+            if let v = try p.optionalString("regions_name_template") {
+                prefs.regionsNameTemplate = ExportNameTemplate.canonicalized(v)
+            }
+            if let v = try p.optionalString("folder") {
+                prefs.folder = URL(fileURLWithPath: (v as NSString).expandingTildeInPath, isDirectory: true)
+                    .standardizedFileURL.path
+            }
+            if let v = try p.optionalBool("render_in_background") { prefs.renderInBackground = v }
+            if let v = try p.optionalString("time_field_unit") {
+                guard let unit = GridMode.allCases.first(where: { $0.rawValue.lowercased() == v.lowercased() }) else {
+                    throw CommandError(code: .bad_params, message: "'time_field_unit' expected: Time or BPM")
+                }
+                prefs.timeFieldUnit = unit.rawValue
+            }
+            vm.exportProjectPrefs = prefs
+            return CommandAdapters.exportPrefsPayload(vm)
+        }
+
         register("export.set_regions",
                  summary: "Ticks or unticks regions for the `regions` export scope — what the picker's "
                         + "checkboxes and its Select all / Select none / Invert buttons do. The ticks "
-                        + "live in the session (memory), not in the project file. `action`: select, "
+                        + "belong to the PROJECT: the unticked ones are saved with it "
+                        + "(`exportPrefs`, session format 41) and come back when it is reopened; "
+                        + "changing them does not mark it modified. `action`: select, "
                         + "deselect (both take `regions`), only (ticks exactly `regions`), all, none, "
                         + "invert. Answers with the ticked ids.",
                  params: [ParamSpec("action", "string", "select | deselect | only | all | none | invert."),

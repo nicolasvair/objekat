@@ -31,6 +31,32 @@ import UniformTypeIdentifiers
 // it is only put in place once the render has succeeded: a cancelled or failed export cannot
 // leave a truncated file in place of the one it was overwriting.
 
+/// Where the export window keeps what it remembers ACROSS projects (the preferences). A test never
+/// touches — nor reads — the user's real domain: under `--headless` or `--no-recent` the values
+/// live in a dictionary that dies with the process, and a read goes there first, then to the
+/// command line's own `-key value` arguments, and nowhere else. The behaviour is identical, so a
+/// scenario can still assert it. (@see PluginCategoryStore.processIsEphemeral)
+enum ExportPreferenceStore {
+    private static var memory: [String: Any] = [:]
+
+    static func object(forKey key: String) -> Any? {
+        guard PluginCategoryStore.processIsEphemeral else { return UserDefaults.standard.object(forKey: key) }
+        return memory[key] ?? UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)[key]
+    }
+
+    static func double(forKey key: String) -> Double? {
+        (object(forKey: key) as? NSNumber)?.doubleValue ?? (object(forKey: key) as? String).flatMap(Double.init)
+    }
+
+    static func integer(forKey key: String) -> Int? {
+        (object(forKey: key) as? NSNumber)?.intValue ?? (object(forKey: key) as? String).flatMap(Int.init)
+    }
+
+    static func set(_ value: Any, forKey key: String) {
+        if PluginCategoryStore.processIsEphemeral { memory[key] = value } else { UserDefaults.standard.set(value, forKey: key) }
+    }
+}
+
 extension EditViewModel {
 
     // MARK: - Preference keys
@@ -94,39 +120,81 @@ extension EditViewModel {
         exportPanelPresented = true
     }
 
-    /// The initial settings: the format kept from the last export, the project's folder and name.
-    private func makeExportSettings() -> ExportSettings {
-        let d = UserDefaults.standard
-        let format = ExportSettings.FileFormat(rawValue: d.string(forKey: Self.exportFormatKey) ?? "")
+    /// The settings the window OPENS on — and `export.prefs.get`'s `effective`, which computes them
+    /// without opening anything. Field by field: what THIS project last used (`exportProjectPrefs`),
+    /// else what the app last used (the preferences), else the defaults. The name templates have no
+    /// app-wide equivalent: the project's, else the defaults.
+    ///
+    /// A project's value that makes no sense here is ignored, field by field, as if it were absent
+    /// (a file may come from a later build): an unknown scope or format, a folder that is gone, a
+    /// range that has nothing to show.
+    func makeExportSettings() -> ExportSettings {
+        let stored = exportProjectPrefs
+        let d = ExportPreferenceStore.self
+
+        let format = stored?.format.flatMap(ExportSettings.FileFormat.init(rawValue:))
+            ?? (d.object(forKey: Self.exportFormatKey) as? String).flatMap(ExportSettings.FileFormat.init(rawValue:))
             ?? .mp3
-        let rate = d.double(forKey: Self.exportSampleRateKey)
-        let depth = d.integer(forKey: Self.exportBitDepthKey)
-        // The unit of the IN/OUT fields: the last export choice if there was one, otherwise the timeline's
+        let rate = positive(stored?.sampleRate) ?? positive(d.double(forKey: Self.exportSampleRateKey)) ?? 44100
+        let depth = stored?.bitDepth.flatMap { $0 > 0 ? $0 : nil }
+            ?? d.integer(forKey: Self.exportBitDepthKey).flatMap { $0 > 0 ? $0 : nil } ?? 24
+        // The unit of the IN/OUT fields: the last choice if there was one, otherwise the timeline's
         // grid mode — the one the user already reads their project in.
-        let timeField = GridMode(rawValue: d.string(forKey: Self.exportTimeFieldKey) ?? "")
+        let timeField = stored?.timeFieldUnit.flatMap(GridMode.init(rawValue:))
+            ?? (d.object(forKey: Self.exportTimeFieldKey) as? String).flatMap(GridMode.init(rawValue:))
             ?? gridMode
-        // `bool(forKey:)` is false when the key does not exist: without this existence test,
-        // dithering would be unchecked on the first export instead of following its default (on).
-        let dithering = d.object(forKey: Self.exportDitheringKey) as? Bool ?? true
-        // The project's folder is the expected destination ("it saves into the folder with the
-        // same name"); with no saved project, the desktop rather than an arbitrary folder.
-        let folder = projectFolder
-            ?? FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
-            ?? FileManager.default.homeDirectoryForCurrentUser
-        var settings = ExportSettings(rangeMode: loopRegion != nil ? .inOut : .wholeProject,
+        // An absent key is not "false": dithering follows its default (on) until somebody says otherwise.
+        let dithering = stored?.dithering ?? d.object(forKey: Self.exportDitheringKey) as? Bool ?? true
+        let background = stored?.renderInBackground ?? d.object(forKey: Self.exportBackgroundKey) as? Bool ?? false
+
+        var settings = ExportSettings(rangeMode: openingRangeMode(stored?.scope),
                               timeFieldMode: timeField,
-                              renderInBackground: d.bool(forKey: Self.exportBackgroundKey),
+                              renderInBackground: background,
                               format: format,
-                              sampleRate: rate > 0 ? rate : 44100,
-                              bitDepth: depth > 0 ? depth : 24,
+                              sampleRate: rate,
+                              bitDepth: depth,
                               dithering: dithering,
-                              folder: folder,
+                              folder: openingFolder(stored?.folder),
                               name: exportProjectNameForTemplate)
+        if let t = stored?.projectNameTemplate, !t.isEmpty { settings.projectNameTemplate = t }
+        if let t = stored?.regionsNameTemplate, !t.isEmpty { settings.regionsNameTemplate = t }
         // The Name field opens on the project template resolved — `{project}`, the project's
         // name, as it always was.
         settings.clampToFormat()        // {rate} and {bits} read the values the panel will show
         settings.name = resolvedExportName(for: settings)
         return settings
+    }
+
+    private func positive(_ v: Double?) -> Double? { v.flatMap { $0 > 0 ? $0 : nil } }
+
+    /// The range the window opens on. The rule that always was — the IN/OUT zone if one is laid,
+    /// otherwise the whole project — gives way to what the project last used, when that still means
+    /// something: a stored "regions" with no region, or a stored "in-out" with no zone, opens on the
+    /// whole project (no marker is ever laid to honour a memory), and an unknown value is ignored.
+    private func openingRangeMode(_ stored: String?) -> ExportSettings.TimeRangeMode {
+        let usual: ExportSettings.TimeRangeMode = loopRegion != nil ? .inOut : .wholeProject
+        guard let raw = stored, let mode = ExportSettings.TimeRangeMode(rawValue: raw) else { return usual }
+        switch mode {
+        case .wholeProject: return .wholeProject
+        case .inOut:        return loopRegion != nil ? .inOut : .wholeProject
+        case .regions:      return exportRegions.isEmpty ? .wholeProject : .regions
+        }
+    }
+
+    /// The folder the window opens on: the one this project last exported to if it still exists, is a
+    /// folder and can be written to; otherwise the project's folder ("it saves into the folder with
+    /// the same name"); with no saved project, the desktop rather than an arbitrary folder.
+    private func openingFolder(_ stored: String?) -> URL {
+        if let path = stored, !path.isEmpty {
+            var isDir: ObjCBool = false
+            let fm = FileManager.default
+            if fm.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue, fm.isWritableFile(atPath: path) {
+                return URL(fileURLWithPath: path, isDirectory: true)
+            }
+        }
+        return projectFolder
+            ?? FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
+            ?? FileManager.default.homeDirectoryForCurrentUser
     }
 
     // MARK: - Name templates
@@ -165,20 +233,41 @@ extension EditViewModel {
         return s
     }
 
+    /// Remembers these settings as the window's next ones: in the app's preferences (what a project with
+    /// no opinion falls back on) AND in the project (`exportProjectPrefs`, saved with it). The second never
+    /// marks the project modified — how the window was left is not an edit — so it reaches the file at the
+    /// next save, whenever that is. The ticked regions are not copied here: they are live
+    /// (`exportRegionsDeselected`) and merged when the document is built.
     func persistExportPreferences(_ s: ExportSettings) {
-        let d = UserDefaults.standard
+        let d = ExportPreferenceStore.self
         d.set(s.format.rawValue, forKey: Self.exportFormatKey)
         d.set(s.sampleRate, forKey: Self.exportSampleRateKey)
         d.set(s.bitDepth, forKey: Self.exportBitDepthKey)
         d.set(s.dithering, forKey: Self.exportDitheringKey)
         d.set(s.timeFieldMode.rawValue, forKey: Self.exportTimeFieldKey)
         d.set(s.renderInBackground, forKey: Self.exportBackgroundKey)
+
+        var p = exportProjectPrefs ?? ExportProjectPrefs()
+        p.scope = s.rangeMode.rawValue
+        p.format = s.format.rawValue
+        p.sampleRate = s.sampleRate
+        p.bitDepth = s.bitDepth
+        p.dithering = s.dithering
+        p.projectNameTemplate = ExportNameTemplate.canonicalized(s.projectNameTemplate)
+        p.regionsNameTemplate = ExportNameTemplate.canonicalized(s.regionsNameTemplate)
+        p.folder = s.folder.path
+        p.renderInBackground = s.renderInBackground
+        p.timeFieldUnit = s.timeFieldMode.rawValue
+        exportProjectPrefs = p
     }
 
     /// Keeps the unit of the IN/OUT fields as soon as it changes, without waiting for an export: switching
     /// Time ↔ BPM then giving up on exporting is still a choice, and it is found again on reopening.
     func persistExportTimeFieldMode(_ mode: GridMode) {
-        UserDefaults.standard.set(mode.rawValue, forKey: Self.exportTimeFieldKey)
+        ExportPreferenceStore.set(mode.rawValue, forKey: Self.exportTimeFieldKey)
+        var p = exportProjectPrefs ?? ExportProjectPrefs()
+        p.timeFieldUnit = mode.rawValue
+        exportProjectPrefs = p
     }
 
     // MARK: - The time span

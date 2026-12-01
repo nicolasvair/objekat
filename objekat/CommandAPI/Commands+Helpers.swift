@@ -479,6 +479,40 @@ extension CommandAdapters {
         settings.bitDepth = depth
     }
 
+    /// An `ExportProjectPrefs` as the API shows it (snake_case, only the fields that are set).
+    static func exportPrefsJSON(_ p: ExportProjectPrefs) -> JSONValue {
+        var o: [String: JSONValue] = [:]
+        if let v = p.scope { o["scope"] = .string(v) }
+        if let v = p.deselectedRegions { o["deselected_regions"] = .array(v.map { .string($0.uuidString) }) }
+        if let v = p.format { o["format"] = .string(v) }
+        if let v = p.sampleRate { o["sample_rate"] = .number(v) }
+        if let v = p.bitDepth { o["bit_depth"] = .int(v) }
+        if let v = p.dithering { o["dithering"] = .bool(v) }
+        if let v = p.projectNameTemplate { o["project_name_template"] = .string(v) }
+        if let v = p.regionsNameTemplate { o["regions_name_template"] = .string(v) }
+        if let v = p.folder { o["folder"] = .string(v) }
+        if let v = p.renderInBackground { o["render_in_background"] = .bool(v) }
+        if let v = p.timeFieldUnit { o["time_field_unit"] = .string(v) }
+        return .object(o)
+    }
+
+    /// `export.prefs.get` / `export.prefs.set`: what is stored, and what the window would open on.
+    static func exportPrefsPayload(_ vm: EditViewModel) -> JSONValue {
+        let e = vm.makeExportSettings()
+        let effective = ExportProjectPrefs(
+            scope: e.rangeMode.rawValue, deselectedRegions: nil, format: e.format.rawValue,
+            sampleRate: e.sampleRate, bitDepth: e.bitDepth, dithering: e.dithering,
+            projectNameTemplate: e.projectNameTemplate, regionsNameTemplate: e.regionsNameTemplate,
+            folder: e.folder.path, renderInBackground: e.renderInBackground,
+            timeFieldUnit: e.timeFieldMode.rawValue)
+        guard case .object(var eff) = exportPrefsJSON(effective) else { return .null }
+        eff["name"] = .string(e.name)
+        return .object([
+            "stored": vm.exportPrefsForDocument().map { exportPrefsJSON($0) } ?? .null,
+            "effective": .object(eff),
+        ])
+    }
+
     static func exportPayload(_ job: ExportJob) -> JSONValue {
         var phase = "finished"
         var failure: String? = nil
