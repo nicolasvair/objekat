@@ -2261,8 +2261,9 @@ no graph rebuild on a knob move, nothing the UI does not already do.
   filter has consumed the message (it reaches no instrument), the router never sees it, so no write, no hold, no undo point, no
   action, no learning capture; the event's outcomes read `ignored_render` (`ran: false`, one per mapping of the source) and
   `mapping.overrides` counts them (`ignored_render`; `rendering` says whether a render is under way). The router's takeover
-  state is left as it was. A fresh render ramps an automated gain from its STATIC value to the curve over its first ~80 ms
-  (pre-existing smoothing, visible after a controller moved the static value): read a render's level after it.
+  state is left as it was. A render starts on the curve's value at its start time: the object's gain plugin (`ObjGainPlugin`)
+  re-seeds its smoothing at the first block it processes after `initialise`, when the parameter already holds the curve's
+  value — it used to glide for ~50 ms from the static value a controller had left.
 - Outcomes are the way a headless run sees all this: `mapping.events.tail` after a `mapping.inject` or a `midi.virtual.send`
   (`settle` on `midi.virtual.status` + `mapping.midi_filter` `queued == 0` first), `mapping.state`, `mapping.activity`.
 - Scenarios: `tools/test_control_router.swift` (the pure router / activity / coalescer), `scenario_mapping_apply.py`, `_stems.py`,

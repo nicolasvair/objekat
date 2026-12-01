@@ -167,6 +167,12 @@ public:
         smoothedGainL.setCurrentAndTargetValue (smoothedGainL.getTargetValue());
         smoothedGainR.setCurrentAndTargetValue (smoothedGainR.getTargetValue());
         smoothedGain.setCurrentAndTargetValue  (smoothedGain.getTargetValue());
+        // ... mais ce « niveau demandé » n'est que la valeur COURANTE du paramètre, c'est-à-dire la valeur STATIQUE : l'automation
+        // ne l'a pas encore posé (elle le fait au premier bloc, dans `applyToBufferWithAutomation`, juste avant `applyToBuffer`).
+        // Un rendu (clone, ou plugin vivant redéinitialisé) démarrait donc à la valeur statique puis glissait ~50 ms vers la
+        // courbe : le premier pic d'un export était faux dès qu'un contrôleur avait déplacé la valeur statique. On reprend donc
+        // le niveau une seconde fois, au premier bloc, quand le paramètre a la valeur de la courbe à l'instant de départ.
+        snapOnFirstBlock = true;
     }
 
     void deinitialise() override {}
@@ -182,6 +188,14 @@ public:
         {
             const auto numChans = buffer->getNumChannels();
             updateTargets (numChans > 2);
+
+            if (snapOnFirstBlock)
+            {
+                snapOnFirstBlock = false;
+                smoothedGainL.setCurrentAndTargetValue (smoothedGainL.getTargetValue());
+                smoothedGainR.setCurrentAndTargetValue (smoothedGainR.getTargetValue());
+                smoothedGain.setCurrentAndTargetValue  (smoothedGain.getTargetValue());
+            }
 
             if (sourceIsMono && numChans > 1)
                 buffer->copyFrom (1, fc.bufferStartSample, *buffer, 0, fc.bufferStartSample,
@@ -234,6 +248,8 @@ private:
     /// La rampe courante est-elle la rampe de coupure ? Évite de reconfigurer à chaque bloc.
     bool   rampIsFast = false;
     bool sourceIsMono = false;   // relevé à l'initialise (voir applyToBuffer)
+    /// Vrai de l'`initialise` au premier bloc traité : le lissage reprend alors la valeur de la COURBE à l'instant de départ.
+    bool snapOnFirstBlock = false;
     /// Canaux vus en entrée par le graphe, relevés à la construction du nœud. -1 = jamais
     /// interrogé (le fader n'est pas dans un graphe) → l'initialise s'en remet au clip porteur.
     int  numInputChannels = -1;

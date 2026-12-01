@@ -45,11 +45,11 @@ def held(c):
     return c.send("mapping.overrides")
 
 
-def wav_peak(path, skip=0.0):
+def wav_peak(path, skip=0.0, until=None):
     """The loudest sample of a WAV after `skip` seconds, 0…1 (16 or 24 bits, read by hand: `wave` hands the bytes over as they are)."""
     with wave.open(path, "rb") as w:
         sw, ch, sr, raw = w.getsampwidth(), w.getnchannels(), w.getframerate(), w.readframes(w.getnframes())
-    raw = raw[int(skip * sr) * ch * sw:]
+    raw = raw[int(skip * sr) * ch * sw:(int(until * sr) * ch * sw if until is not None else None)]
     if sw == 2:
         a = array.array("h"); a.frombytes(raw)
         return max(abs(v) for v in a) / 32768.0 if len(a) else 0.0
@@ -261,10 +261,6 @@ def body(c):
     section("H  an export lifts every hold, renders the curve, and the controllers are inert for its whole length")
     OUT = lambda n: os.path.join(tmp, n)
     import math
-    # A FRESH render (a clone, or a plugin re-prepared) ramps the object's gain from its STATIC value to the curve over the first
-    # ~80 ms (the gain smoothing is seeded by the static value): a pre-existing artefact, not this increment's. The levels are
-    # read after it, so that they say what the automation is worth and not where the ramp started.
-    SKIP = 0.25
 
     def export_args(name, start, end, background=False):
         return {"format": "wav", "sample_rate": 44100, "bit_depth": 24, "dithering": False,
@@ -273,7 +269,7 @@ def body(c):
     def render_peak(name, start, end, background=False):
         r = c.send("export.run", export_args(name, start, end, background))
         c.send("job.wait", {"id": r["job_id"], "timeout_ms": 120000})
-        return wav_peak(OUT(name), skip=SKIP)
+        return wav_peak(OUT(name))
 
     def db(p, ref):
         return 20.0 * math.log10(p / ref) if p > 0 and ref > 0 else None
@@ -292,6 +288,11 @@ def body(c):
     d = db(p_hold, p_ref)
     check("a DIRECT export renders the CURVE (−24 dB under the reference), not the controller's −9.6",
           d is not None and near(d, CURVE_DB, 1.5), d)
+    # The FIRST block of a render is already at the curve's level: the gain smoothing starts from the curve at the start time,
+    # not from the controller's static value (ObjGainPlugin, snapped at the first block). 0.1139 vs 0.0347 before the fix.
+    early, steady = wav_peak(OUT("hold.wav"), until=0.04), wav_peak(OUT("hold.wav"), skip=0.25)
+    check("the first 40 ms of the direct render are not louder than the steady level (no glide from the static value)",
+          steady > 0 and early <= steady * 1.05, (early, steady))
     check("the export lifted the hold at its start, and does not give it back",
           held(c)["count"] == 0 and held(c)["engine_count"] == 0 and held(c)["lifted"] == lifted + 1
           and probe(c, a, "volume")["bypassed"] is False, (held(c), probe(c, a, "volume")))
@@ -303,6 +304,9 @@ def body(c):
     p_bg = render_peak("hold_bg.wav", 0.0, 0.7, background=True)
     d = db(p_bg, p_ref)
     check("a render on a COPY (background) renders the CURVE too", d is not None and near(d, CURVE_DB, 1.5), d)
+    early, steady = wav_peak(OUT("hold_bg.wav"), until=0.04), wav_peak(OUT("hold_bg.wav"), skip=0.25)
+    check("... from its very first block (the clone's gain does not glide from the static −9.6 dB)",
+          steady > 0 and early <= steady * 1.05, (early, steady))
     check("... and the hold was lifted at its start there as well", held(c)["count"] == 0, held(c))
 
     # H3  a message arriving DURING a render drives nothing: no write, no hold, no undo point, outcome `ignored_render`.
@@ -334,7 +338,7 @@ def body(c):
     check("once the render is over the controller drives again (and holds)",
           o is not None and o["ran"] and held(c)["count"] == 1, (o, held(c)))
     c.send("mapping.overrides", {"clear": True})
-    p_during = wav_peak(OUT("during.wav"), skip=SKIP)
+    p_during = wav_peak(OUT("during.wav"))
     p_clean = render_peak("during_clean.wav", 0.0, 60.0)    # the same span, with no message during it
     dd = db(p_during, p_clean)
     check("the render the messages were sent DURING is the one an undisturbed render gives (peak within 0.3 dB)",
