@@ -112,7 +112,11 @@ extension EditViewModel {
         alert.alertStyle = .warning
         alert.showsSuppressionButton = true
         alert.suppressionButton?.title = L("fxLinkDivergence.useMajority")
-        alert.suppressionButton?.state = .off
+        // Ticked when some bin's definition is NOT what most members play: the members are what is
+        // heard, so the safe repair there keeps them and corrects the definition. Repairing on such a
+        // definition would lay an older state on every member (the CLAR bin of 1 December 2026:
+        // 13 members on the current EQ, a definition left on the old one).
+        alert.suppressionButton?.state = details.contains(where: { !$0.definitionInMajority }) ? .on : .off
         alert.addButton(withTitle: L("fxLinkDivergence.repair"))
         alert.addButton(withTitle: L("fxLinkDivergence.copyReport"))
         let dont = alert.addButton(withTitle: L("fxLinkDivergence.dontRepair"))

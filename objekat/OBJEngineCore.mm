@@ -9292,11 +9292,14 @@ static float objDbToLinear(double db) { return (float) std::pow(10.0, db / 20.0)
         if (kv.second == group) remaining.push_back(kv.first);
     if (remaining.empty()) _groupCanonical.erase(group);
     // L'autorité quitte le groupe : elle passe à un membre qui reste — il a reçu la même
-    // modification (mirror ou synchro d'état). Plus personne : la définition enregistrée redevient
-    // la référence.
+    // modification (mirror ou synchro d'état). Plus personne : elle RESTE sur ce membre. Une
+    // reconstruction (annulation, groupement, déplacement) retire TOUS les membres puis les remet
+    // sous la même clé ; effacer l'autorité ici faisait oublier la dernière modification, et la
+    // sauvegarde suivante réécrivait l'ancien état comme définition du bac (1er décembre 2026).
+    // Une clé qui ne revient jamais ne gêne personne : le donneur exige un membre présent
+    // (-relinkPluginAdoptingGroup:), la sauvegarde un membre du modèle portant cet id.
     if (auto ait = _linkGroupAuthority.find(group); ait != _linkGroupAuthority.end() && ait->second == pk) {
-        if (remaining.empty()) _linkGroupAuthority.erase(ait);
-        else { std::sort(remaining.begin(), remaining.end()); ait->second = remaining.front(); }
+        if (!remaining.empty()) { std::sort(remaining.begin(), remaining.end()); ait->second = remaining.front(); }
     }
     [self updateLinkStateTimer];
 }

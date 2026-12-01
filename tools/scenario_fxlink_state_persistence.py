@@ -3,7 +3,7 @@
 """FX link settings survive open + save — a scenario that ASSERTS.
 
     ./scenario_fxlink_state_persistence.py --app=/path/to/objekat.app [--trials=8] [--jobs=3]
-        [--cases=a,p,b,c,d,e,f,h,n,s,v] [--work=DIR] [--seed=N] [--fixture-app=/path/to/other.app]
+        [--cases=a,p,b,r,c,d,e,f,h,n,s,v] [--work=DIR] [--seed=N] [--fixture-app=/path/to/other.app]
         [--wait=8] [--real=/tmp/copy/of/a/project.objekat] [--keep] [--h-notick]
         [--v-real=/tmp/copy/a.objekat=<bins>,/tmp/copy/b.objekat=<bins>]
 
@@ -55,6 +55,8 @@ their result is re-opened --trials times):
   (p) the same, forcing `details: "paraminfo"` (the parameter list rebuilt for real — patch 0036);
   (b) change a parameter on the LAST member of a link, save, re-open: every instance AND the
       definition carry the change, and nothing else moved;
+  (r) edit one member, then rebuild EVERY member at once (group their hosts, undo) before saving:
+      the definition still follows the edit (the CLAR bin of 1 December 2026);
   (c) attach / detach (+ edit the detached one) / reattach / remove_block, each saved and re-opened;
   (d) duplicate and copy-paste a linked group: the original does not move, the copy follows the bin;
   (e) three open + save cycles in a row end in the same values as the first;
@@ -108,7 +110,7 @@ TOL = 1e-6
 TOL_WEISS = 1e-5          # its host parameters are float32 in the chunk
 
 # ── command line ──────────────────────────────────────────────────────────────────────────────
-opts = {"trials": "8", "jobs": "3", "cases": "a,p,b,c,d,e,f,h,n,s,v", "seed": "20261004", "wait": "8"}
+opts = {"trials": "8", "jobs": "3", "cases": "a,p,b,r,c,d,e,f,h,n,s,v", "seed": "20261004", "wait": "8"}
 for a in sys.argv[1:]:
     if a in ("-h", "--help"):
         print(__doc__)
@@ -352,7 +354,7 @@ class App:
         self.proc = subprocess.Popen([os.path.join(self.app, "Contents", "MacOS", "objekat"), "--headless", "--api",
                                       "--no-audio", "--no-recent", "--socket=" + self.sock],
                                      stdout=self.log, stderr=subprocess.STDOUT)
-        for _ in range(150):
+        for _ in range(600):   # 2 min: loading a 1 000-plugin cache alone takes ~30 s
             if os.path.exists(self.sock):
                 break
             if self.proc.poll() is not None:
@@ -1105,6 +1107,42 @@ def main():
         check("(b) the saved file: every instance reads like its definition", not fi, "; ".join(fi[:3]))
         cur_snap = new_snap
         report("(b) reopen + force", run_trials("b_force", cur, TRIALS, "force", cur_snap), "the edit survives open + save")
+
+    # ── (r) ────────────────────────────────────────────────────────────────────────────────────
+    # The CLAR bin of 1 December 2026: an edit on one member, then EVERY member rebuilt at once
+    # (grouping their hosts, then undoing it) before any save. The engine used to forget which member
+    # carried the last edit when the group emptied, so the save wrote the bin's OLD state as its
+    # definition while every member played the new one.
+    if "r" in CASES:
+        print("\n-- (r) edit a member, rebuild every member, save, reopen")
+
+        def step_r(a, exp):
+            out = []
+            lp = link_by_name(a, "PHA 1")
+            idp = attached_instances(lp)
+            hosts = [m["host"] for m in lp["members"] if not m["detached"]]
+            last = idp[-1]
+            old = a.live([last], {last: PHA})[last]
+            a.cmd("plugin.set_param", plugin=last, index=8, value=0.6123)
+            settle(a, 1.5)
+            new = a.live([last], {last: PHA})[last]
+            out.append(("(r) the edit took on the member", not same(old, new), describe(old, new)))
+            a.cmd("group.create", ids=hosts)
+            settle(a, 1.5)
+            a.cmd("edit.undo")
+            settle(a, 2.0)
+            vals = a.live(idp, {i: PHA for i in idp})
+            out.append(("(r) after the rebuild every member still carries the edit",
+                        all(same(vals[i], new) for i in idp),
+                        "; ".join(sid(i) + " " + describe(new, vals[i]) for i in idp if not same(vals[i], new))))
+            return out
+
+        cur, checks = mutate(base_manifest, os.path.join(WORK, "r_fix"), "r_mutate", step_r)
+        run_checks(checks)
+        r_snap = snapshot(cur)
+        fi = fixture_issues(r_snap)
+        check("(r) the saved file: every instance reads like its definition (the definition followed)",
+              not fi, "; ".join(fi[:3]))
 
     # ── (c) ────────────────────────────────────────────────────────────────────────────────────
     if "c" in CASES:
