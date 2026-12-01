@@ -42,6 +42,11 @@
 //         ../objekat/ControlMapping/MappableAction.swift \
 //         ../objekat/ControlMapping/ControlTargetLaw.swift \
 //         ../objekat/EditViewModel/EditViewModel+Types.swift \
+//         ../objekat/Export/ExportProjectPrefs.swift \
+//         ../objekat/Export/ExportNameTemplate.swift \
+//         ../objekat/Export/RegionExportNaming.swift \
+//         ../objekat/EditViewModel/ProjectPaths.swift \
+//         ../objekat/SoundObject/ConsolidateFolders.swift \
 //         ../objekat/EditViewModel/SessionSchema.swift \
 //         ../objekat/App/LaunchArguments.swift \
 //         ../objekat/SoundObject/CrossProjectImport.swift \
