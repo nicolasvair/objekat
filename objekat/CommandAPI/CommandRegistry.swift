@@ -250,6 +250,7 @@ final class CommandRegistry {
         registerMIDICommands()
         registerComputerKeyboardCommands()
         registerMappingCommands()
+        registerMappingKeyCommands()
         registerConsolidateCommands()
         registerDiskUsageCommands()
         registerFlacArchiveCommands()

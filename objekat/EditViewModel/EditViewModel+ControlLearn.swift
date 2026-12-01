@@ -33,6 +33,7 @@ extension EditViewModel {
         controlLearn.pending = nil
         controlLearn.boundMappingID = nil
         controlLearn.lastResult = nil
+        controlLearn.keyRefusal = nil
         controlLearn.active = true
         setControlMidiLearning(true)
         return true
@@ -56,6 +57,7 @@ extension EditViewModel {
         if controlLearn.pending == target { return true }
         controlLearn.pending = target
         controlLearn.boundMappingID = nil
+        controlLearn.keyRefusal = nil
         controlLearn.picks += 1
         return true
     }
@@ -115,9 +117,10 @@ extension EditViewModel {
             let env = ControlRouter.Environment(isActive: { _ in false }, currentUnits: { _ in nil })
             _ = controlRuntime.router.route(event, key: key, mappings: [], env: env)
         }
-        // A control going back up never makes a mapping; the computer keyboard is increment 8's.
+        // A control going back up never makes a mapping.
         if case .release = event.payload { return }
-        guard event.source.isMIDI, learn.sourceFilter.includesMIDI, let target = learn.pending else { return }
+        // The filter says which family is listened to (a key that reaches here was found free by `learnKeyDown`).
+        guard learn.sourceFilter.includes(event.source), let target = learn.pending else { return }
         let source = event.source
 
         // The function already has a mapping made by a controller since it was designated: another controller REPLACES that

@@ -253,14 +253,23 @@ extension EditViewModel {
 
     // MARK: Table, position, activity
 
-    private func controlRouteTable() -> [ControlRouter.Key: [ControlMapping]] {
+    /// The routing table: source → the mappings that listen to it. A KEY mapping whose key the app, the menu or the system
+    /// already uses is IN CONFLICT (@see `controlKeyConflicts`) and is left out: it stays in the file, flagged and inert, and
+    /// works again if the app ever gives the key back. The table is rebuilt when the mappings, the devices or the keyboard
+    /// layout change (a key types another character on another layout).
+    func controlRouteTable() -> [ControlRouter.Key: [ControlMapping]] {
         let rt = controlRuntime
-        if rt.tableEpoch != controlMappingsEpoch || rt.tableDevices != midiInputs {
+        let layoutEpoch = KeyboardLayoutWatcher.shared.layoutEpoch
+        if rt.tableEpoch != controlMappingsEpoch || rt.tableDevices != midiInputs || rt.tableLayoutEpoch != layoutEpoch {
+            let conflicts = controlKeyConflicts()
             var table: [ControlRouter.Key: [ControlMapping]] = [:]
             for m in controlMappings {
+                if conflicts[m.id] != nil { continue }
                 if let k = controlKey(of: m.source) { table[k, default: []].append(m) }
             }
             rt.table = table
+            rt.keyConflicts = conflicts
+            rt.tableLayoutEpoch = layoutEpoch
             rt.tableEpoch = controlMappingsEpoch
             rt.tableDevices = midiInputs
             rt.router.prune(keeping: Set(controlMappings.map(\.id)))
@@ -548,6 +557,8 @@ extension EditViewModel {
         let lastControllerValue: Float?
         let synced: Bool?
         let engaged: Bool
+        /// A key the app (or the system, or the computer keyboard) already uses: the mapping is inert (increment 8).
+        let conflict: UserKeyDecision?
     }
 
     /// Every mapping's state at `t` (the head if nil), and where `t` came from.
@@ -556,15 +567,19 @@ extension EditViewModel {
         let head = controlPosition()
         let time = t ?? head.time
         let index = controlActivityIndex()
+        _ = controlRouteTable()   // brings the key conflicts up to date
+        let conflicts = rt.keyConflicts
         let states = controlMappings.map { m -> ControlMappingState in
             let key = controlKey(of: m.source)
             let found = controlTargetResolves(m.target)
+            let conflict = conflicts[m.id]
             return ControlMappingState(
                 mapping: m, targetFound: found, sourceLive: key != nil,
-                activeNow: key != nil && controlTargetIsActive(m.target, at: time, index: index),
+                activeNow: key != nil && conflict == nil && controlTargetIsActive(m.target, at: time, index: index),
                 lastControllerValue: key.flatMap { rt.router.lastValue[$0] },
                 synced: rt.router.synced[m.id],
-                engaged: rt.router.engaged.contains(m.id))
+                engaged: rt.router.engaged.contains(m.id),
+                conflict: conflict)
         }
         return (time, t == nil ? head.kind : "given", states)
     }

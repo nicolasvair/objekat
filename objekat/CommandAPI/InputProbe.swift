@@ -82,7 +82,31 @@ final class InputProbe {
         }
     }
 
-    func resetCounters() { syntheticSeen = 0; realSeen = 0 }
+    func resetCounters() { syntheticSeen = 0; realSeen = 0; keyOutcomes.removeAll(); pendingUserMapping = nil }
+
+    // MARK: What the key monitor did with each keyDown (`input.key`'s `monitor_outcome`, increment 8)
+
+    /// What the timeline's key monitor answered to one keyDown: it consumed the key (the app acted, or a user mapping took it) or
+    /// let it through, and the user mapping that served it, if one did.
+    struct KeyOutcome: Equatable {
+        let keyCode: UInt16
+        let consumed: Bool
+        let userMapping: UUID?
+    }
+
+    /// The outcomes since `resetCounters`, in order. Recorded only while someone listens (`isActive`).
+    private(set) var keyOutcomes: [KeyOutcome] = []
+    private var pendingUserMapping: UUID? = nil
+
+    /// A user mapping has just taken the key being handled (called by the monitor, before it answers).
+    func noteUserKey(_ id: UUID?) { pendingUserMapping = id }
+
+    /// The monitor has answered a key: lays down what it did. A no-op at rest, like `observe`.
+    func finishKey(_ event: NSEvent, consumed: Bool) {
+        defer { pendingUserMapping = nil }
+        guard isActive, event.type == .keyDown else { return }
+        keyOutcomes.append(KeyOutcome(keyCode: event.keyCode, consumed: consumed, userMapping: pendingUserMapping))
+    }
 
     // MARK: The hook
 

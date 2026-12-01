@@ -13,8 +13,8 @@ import Perception
 //    turning an already mapped knob to give it a second job must not also drag the first one).
 //  - `pending`: the function waiting for a controller. It stays pending after it has been bound: moving ANOTHER controller
 //    replaces the source of the mapping just made (plan 2.11), until another function is designated.
-//  - `sourceFilter`: which sources the list shows AND which the learning listens to. Only MIDI is learned in this increment —
-//    the computer keyboard comes with increment 8 — so « keyboard » learns nothing yet.
+//  - `sourceFilter`: which sources the list shows AND which the learning listens to: MIDI, the computer keyboard (increment 8:
+//    a key the app does not already use), or both.
 //
 // Session state: never saved, never in the undo, dropped when a project loads, a tab changes or the window closes.
 
@@ -30,6 +30,22 @@ final class ControlLearn {
         var includesMIDI: Bool { self != .key }
         /// Whether a key of the computer keyboard passes the filter.
         var includesKeys: Bool { self != .midi }
+        /// Whether a source passes the filter.
+        func includes(_ source: ControlSource) -> Bool { source.isMIDI ? includesMIDI : includesKeys }
+    }
+
+    /// A key that was pressed while a function was pending and could not become its controller: the app, the system or the
+    /// computer keyboard already has it (increment 8). Said under the top bar until the next key, the next function or the end
+    /// of mapping mode.
+    struct KeyRefusal: Equatable {
+        /// « ⌥F5 », as the list would write it.
+        var key: String
+        /// "app" | "system" | "reserved".
+        var kind: String
+        /// What it already does (« Couper (C) »); empty for the computer keyboard's notes.
+        var label: String
+        /// The catalogue id of what has it (empty for the computer keyboard's notes).
+        var shortcutID: String
     }
 
     /// What the last controller that arrived did.
@@ -63,6 +79,8 @@ final class ControlLearn {
     /// The mapping `pending` already owns because a controller arrived since it was designated. nil = none yet.
     var boundMappingID: UUID? = nil
     var lastResult: Result? = nil
+    /// The last key refused (@see `KeyRefusal`), nil when the last key was accepted or nothing was pressed.
+    var keyRefusal: KeyRefusal? = nil
 
     /// A mute button was clicked while learning: it designated its object and did NOT toggle it. `edit` reads it to drop the
     /// undo point it pushed for a gesture that changed nothing.
@@ -71,6 +89,7 @@ final class ControlLearn {
     // Counters, for `mapping.learn.status` and the tests.
     var picks = 0
     var bindings = 0
+    var keyRefusals = 0
 
     init() {}
 
@@ -80,5 +99,6 @@ final class ControlLearn {
         pending = nil
         boundMappingID = nil
         lastResult = nil
+        keyRefusal = nil
     }
 }

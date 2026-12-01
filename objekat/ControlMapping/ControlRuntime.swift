@@ -31,6 +31,20 @@ final class ControlRuntime {
     var tableEpoch = -1
     var tableDevices: [MidiInputInfo] = []
 
+    /// The mappings whose key the app (or the system) already uses: inert, flagged (increment 8). Rebuilt with the table.
+    var keyConflicts: [UUID: UserKeyDecision] = [:]
+    /// What the table was last built against beyond the mappings and the devices: the keyboard layout (a key types another
+    /// character on another layout, so a mapping may fall in or out of conflict).
+    var tableLayoutEpoch = -1
+
+    /// The keys the user's mappings (or the learning) took on their press, to find their release (increment 8).
+    var heldKeys = UserKeyState()
+    /// Counters for `mapping.state` and the tests: keys served, repeats swallowed, releases found, releases forced.
+    var keyPresses = 0
+    var keyRepeatsSwallowed = 0
+    var keyReleases = 0
+    var keyForcedReleases = 0
+
     // The activity index.
     var activity = ControlActivityIndex()
     var activityItemsStamp = -1

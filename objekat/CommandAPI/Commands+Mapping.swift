@@ -365,7 +365,9 @@ extension CommandRegistry {
                  really used, in the target's units; null for a switch or an action), `feedback`, `target_found` (the object, \
                  bus or plugin is in the project — an orphan answers false), `active_now` (the target is under the head — or at `t` — \
                  and found, and the source live), `device_present` (the device is plugged in; a key is always there), \
-                 `source_label` / `target_label` (what the MIDI mapping window shows). `active_only` keeps the active ones. \
+                 `source_label` / `target_label` (what the MIDI mapping window shows), `conflict` (a KEY the app, the system or the \
+                 computer keyboard already uses: `{kind: app|system|reserved, label, shortcut_id}` — the mapping is kept, flagged and \
+                 inert, and `active_now` is false; null = none). `active_only` keeps the active ones. \
                  Outside the undo. Mappings are saved in the project (format 40).
                  """,
                  params: [ParamSpec("source", "string", required: false,
@@ -393,6 +395,9 @@ extension CommandRegistry {
                 o["device_present"] = .bool(row.sourceLive)
                 o["source_label"] = .string(row.sourceLabel)
                 o["target_label"] = .string(row.targetLabel)
+                o["conflict"] = row.conflict.map { c in
+                    JSONValue.object(["kind": .string(c.kind), "label": .string(c.label), "shortcut_id": .string(c.shortcutID)])
+                } ?? .null
                 return .object(o)
             }
             return .object(["mappings": .array(list), "count": .int(list.count),
@@ -411,8 +416,10 @@ extension CommandRegistry {
                  (`not_found` otherwise). `mode` defaults to continuous for a CC on a parameter and to toggle for anything else; \
                  `continuous` is refused (`bad_params`) for a note, a key, a switch or an action. `min` / `max` in the target's \
                  units (dB for a volume or a send, -1…1 for a pan, 0…1 for a plugin), inside its limits; min > max is the same \
-                 as `invert`; a switch or an action has no travel to bound. NOT checked yet: that a key is free of an app \
-                 shortcut, that a device is plugged in. Outside the undo; marks the project modified.
+                 as `invert`; a switch or an action has no travel to bound. A KEY the app, its menu or the system already uses is \
+                 refused (`invalid_state`, `details.taken_by` {id, label, kind} — `mapping.shortcuts` lists them), and so is a bare \
+                 letter of the Computer Keyboard input (`details.reserved`; the same letter with ⌘ ⌥ ⌃ or ⇧ is accepted if the app \
+                 does not use that combination). NOT checked: that a device is plugged in. Outside the undo; marks the project modified.
                  """,
                  params: [ParamSpec("source", "object", "The control (see the summary)."),
                           ParamSpec("target", "object", "What it drives (see the summary)."),
@@ -435,6 +442,7 @@ extension CommandRegistry {
             if let v = p.raw["max"] { m.maxValue = try Self.parseBound(v, "max") }
             if p.raw["feedback"] != nil { m.feedback = try p.bool("feedback") }
             try Self.validate(m)
+            if case .key(let chord) = m.source { try Self.refuseTakenKey(chord, in: vm) }
             vm.addControlMapping(m)
             return .object(["mapping": Self.controlMappingJSON(m, in: vm), "count": .int(vm.controlMappings.count)])
         }
@@ -444,8 +452,8 @@ extension CommandRegistry {
                  Changes a mapping (`id`) and answers it (`mapping`). Any of `source`, `target`, `mode`, `takeover`, `invert`, \
                  `min`, `max`, `feedback`, spelled as in `mapping.add` (`min` / `max` null = back to the target's default). A \
                  `source` or `target` change that leaves a `continuous` mapping a pair that cannot be continuous, with no `mode` \
-                 given, makes it toggle. The same rules as `add` apply to the result (`bad_params`, `not_found`). Outside the \
-                 undo; marks the project modified when something changed.
+                 given, makes it toggle. The same rules as `add` apply to the result (`bad_params`, `not_found`, and `invalid_state` for a key that is \
+                 taken — checked only when `source` is given). Outside the undo; marks the project modified when something changed.
                  """,
                  params: [ParamSpec("id", "uuid", "The mapping."),
                           ParamSpec("source", "object", required: false, "A new control."),
@@ -477,6 +485,9 @@ extension CommandRegistry {
             if let v = p.raw["max"] { m.maxValue = try Self.parseBound(v, "max") }
             if p.raw["feedback"] != nil { m.feedback = try p.bool("feedback") }
             try Self.validate(m)
+            // Only a source the caller wrote is checked: a mapping already in conflict (a file edited by hand, a key the app
+            // took since) stays updatable for its other fields.
+            if p.raw["source"] != nil, case .key(let chord) = m.source { try Self.refuseTakenKey(chord, in: vm) }
             let stored = m
             vm.updateControlMapping(id: id) { $0 = stored }
             return .object(["mapping": Self.controlMappingJSON(stored, in: vm)])
@@ -535,7 +546,7 @@ extension CommandRegistry {
                  The last control events the bus received, OLDEST FIRST (up to 512 are kept): `events`, each `{source} \
                  (as `mapping.list` spells one), `payload` ({type: "value", value 0…1} for a CC, {type: "press", velocity \
                  0…1} or {type: "release"} for a note or a key), `raw` (the 0…127 the controller sent, or null), \
-                 `origin` ("midi" | "inject"), `timestamp` (the monotonic clock of the machine, taken when a MIDI message \
+                 `origin` ("midi" | "inject" | "key"), `timestamp` (the monotonic clock of the machine, taken when a MIDI message \
                  arrived), `age_ms` (since the main thread published it), `outcomes` (what the router made of it, mapping by \
                  mapping: `{mapping_id, kind: "write"|"action", ran, reason (why not: "unchanged", "target_not_ready", \
                  "no_interface", "already_playing"…), value (a write: what was laid, in the target's units; a switch 1 on / \
@@ -633,7 +644,9 @@ extension CommandRegistry {
                  `synced` (its last write put the target on the controller's position; null before one), `engaged` (a \
                  momentary press whose release is still to come). `router`: counters of the session — `events_routed`, \
                  `writes_applied`, `undo_points_opened`, `activity_builds` (O(N) walks of the tree), `activity_adopted` \
-                 (the router's own writes that kept the index valid instead of costing a walk), `sources_tracked`. \
+                 (the router's own writes that kept the index valid instead of costing a walk), `sources_tracked`. `keys`: the user's \
+                 keys — `held` (taken on their press, release still to come), `presses`, `repeats_swallowed`, `releases`, \
+                 `forced_releases` (a lost keyUp, or the focus lost), `conflicts` (mappings on a key the app uses: inert). \
                  `reset: true` forgets what the router knows of the controllers (the knobs' positions, the buttons' edges, \
                  the toggles, the undo gesture) and zeroes the counters — a test's start: the next CC of every source is \
                  « the first », so it is absorbed. Outside the undo.
@@ -647,6 +660,7 @@ extension CommandRegistry {
                 rt.router.reset()
                 rt.undo.reset()
                 rt.eventsRouted = 0; rt.writesApplied = 0; rt.undoPointsOpened = 0
+                rt.keyPresses = 0; rt.keyRepeatsSwallowed = 0; rt.keyReleases = 0; rt.keyForcedReleases = 0
                 rt.activityBuilds = 0; rt.activityAdopted = 0
             }
             var at: Double? = nil
@@ -673,7 +687,13 @@ extension CommandRegistry {
                                                "undo_points_opened": .int(rt.undoPointsOpened),
                                                "activity_builds": .int(rt.activityBuilds),
                                                "activity_adopted": .int(rt.activityAdopted),
-                                               "sources_tracked": .int(rt.router.lastValue.count)])])
+                                               "sources_tracked": .int(rt.router.lastValue.count)]),
+                            "keys": .object(["held": .int(rt.heldKeys.chords.count),
+                                             "presses": .int(rt.keyPresses),
+                                             "repeats_swallowed": .int(rt.keyRepeatsSwallowed),
+                                             "releases": .int(rt.keyReleases),
+                                             "forced_releases": .int(rt.keyForcedReleases),
+                                             "conflicts": .int(rt.keyConflicts.count)])])
         }
 
         register("mapping.activity",
@@ -801,7 +821,9 @@ extension CommandRegistry {
                  in is learned. Designate a function (`mapping.learn.pick`, or touch a fader, a pan, a send, a plugin \
                  parameter, a mute in the app), then move a controller: the mapping is made; moving ANOTHER controller while \
                  the function is still pending replaces the source. `sources`: "midi", "key" or "all" (default: the last \
-                 choice, « all » at first) — only MIDI is learned in this build, the keyboard comes later. Answers what \
+                 choice, « all » at first) — with « key » or « all », a KEY of the computer keyboard is learned too, once a function is \
+                 pending: a free key becomes the mapping, a key the app already uses is refused (the app does not act on it; \
+                 `key_refusal` says why), a bare Esc forgets the function. Answers what \
                  `mapping.learn.status` does. `invalid_state` while a project loads. Session only, never saved, never in the \
                  undo; dropped when a project loads, a tab changes or `mapping.learn.stop`.
                  """,
@@ -851,7 +873,9 @@ extension CommandRegistry {
                  controller, in `mapping.list`'s spelling, null = none) and `pending_label` (what the window names it); \
                  `bound_mapping` (the mapping a controller made for it since it was designated, null = none yet); `last` = \
                  {kind: created | replaced | existing, mapping_id} for the last controller that was learned; `picks` and \
-                 `bindings` (counters of the session); `filter_learning` (the engine's consume-everything state).
+                 `bindings` (counters of the session); `key_refusal` ({key, kind: app|system|reserved, label, shortcut_id} — the last \
+                 key refused because the app, the system or the computer keyboard already has it; null = none) and `key_refusals` \
+                 (their count); `filter_learning` (the engine's consume-everything state).
                  """,
                  undo: .none) { _ in
             Self.controlLearnStatusJSON(try CommandContext.shared.requireViewModel())
@@ -934,6 +958,11 @@ extension CommandRegistry {
             "bound_mapping": l.boundMappingID.map { JSONValue.string($0.uuidString) } ?? .null,
             "picks": .int(l.picks),
             "bindings": .int(l.bindings),
+            "key_refusals": .int(l.keyRefusals),
+            "key_refusal": l.keyRefusal.map { r in
+                JSONValue.object(["key": .string(r.key), "kind": .string(r.kind), "label": .string(r.label),
+                                  "shortcut_id": .string(r.shortcutID)])
+            } ?? .null,
             "filter_learning": .bool(vm.controlMidiLearning),
         ]
         if let r = l.lastResult {

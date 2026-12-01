@@ -256,7 +256,13 @@ struct MidiMappingView: View {
 
     @ViewBuilder
     private func statusCell(_ row: ControlMappingRow) -> some View {
-        if !row.targetFound {
+        if let conflict = row.conflict {
+            // A key the app already uses (increment 8): the mapping is kept, and does nothing.
+            Image(systemName: "exclamationmark.octagon.fill").foregroundColor(.red)
+                .help(conflict.kind == "reserved"
+                      ? L("mapping.window.row.keyReserved")
+                      : L("mapping.window.row.keyConflict", conflict.label))
+        } else if !row.targetFound {
             Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.yellow)
                 .help(L("mapping.window.row.targetMissing"))
         } else if !row.sourceLive {

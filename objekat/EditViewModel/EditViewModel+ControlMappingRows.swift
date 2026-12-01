@@ -19,6 +19,15 @@ struct ControlMappingRow: Identifiable, Equatable {
     let sourceLive: Bool
     /// The target is active at the position asked about (and found, and the source live).
     let activeNow: Bool
+    /// A key the app already uses (increment 8): what it does there — « Couper (C) » — and who has it ("app" | "system" |
+    /// "reserved"). nil when the mapping is not in conflict. The mapping is inert while it is.
+    var conflict: Conflict? = nil
+
+    struct Conflict: Equatable {
+        var kind: String
+        var label: String
+        var shortcutID: String
+    }
 
     /// One line, the way a script reads it.
     var targetLabel: String { owner.isEmpty ? what : owner + " · " + what }
@@ -27,7 +36,7 @@ struct ControlMappingRow: Identifiable, Equatable {
     /// the activity, so the window patches the row it edits instead of recomputing the whole list at every frame of a drag.
     func with(mapping: ControlMapping) -> ControlMappingRow {
         ControlMappingRow(mapping: mapping, sourceLabel: sourceLabel, owner: owner, what: what,
-                          targetFound: targetFound, sourceLive: sourceLive, activeNow: activeNow)
+                          targetFound: targetFound, sourceLive: sourceLive, activeNow: activeNow, conflict: conflict)
     }
 }
 
@@ -46,9 +55,19 @@ extension EditViewModel {
             let parts = controlTargetParts(m.target)
             rows.append(ControlMappingRow(mapping: m, sourceLabel: controlSourceLabel(m.source),
                                           owner: parts.owner, what: parts.what, targetFound: st.targetFound,
-                                          sourceLive: st.sourceLive, activeNow: st.activeNow))
+                                          sourceLive: st.sourceLive, activeNow: st.activeNow,
+                                          conflict: st.conflict.map(controlRowConflict)))
         }
         return rows
+    }
+
+    /// What a conflicting key is, as the row says it.
+    func controlRowConflict(_ d: UserKeyDecision) -> ControlMappingRow.Conflict {
+        switch d {
+        case .app(let s):    return .init(kind: "app", label: controlKeyTakenLabel(d), shortcutID: s.id)
+        case .system(let s): return .init(kind: "system", label: controlKeyTakenLabel(d), shortcutID: s.id)
+        default:             return .init(kind: "reserved", label: controlKeyTakenLabel(d), shortcutID: "")
+        }
     }
 
     /// The sentence under the top bar: what mapping mode is waiting for, or what it has just done.
@@ -57,6 +76,12 @@ extension EditViewModel {
         guard learn.active else { return L("mapping.window.hint.off") }
         guard let pending = learn.pending else { return L("mapping.window.hint.pick") }
         let target = controlTargetLabel(pending)
+        // A key just refused (increment 8) says so, with what the key already does, until the next key or function.
+        if let r = learn.keyRefusal {
+            return r.kind == "reserved"
+                ? L("mapping.window.hint.keyReserved", r.key, target)
+                : L("mapping.window.hint.keyTaken", r.key, r.label, target)
+        }
         if let id = learn.boundMappingID, let m = controlMapping(id: id) {
             return L("mapping.window.hint.bound", target, controlSourceLabel(m.source))
         }

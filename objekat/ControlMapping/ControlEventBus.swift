@@ -20,6 +20,8 @@ final class ControlEventBus {
         case midi
         /// `mapping.inject` — a script or a test standing in for a device.
         case inject
+        /// A key of the computer keyboard a user mapping took (increment 8): the monitor, or `mapping.key`.
+        case key
     }
 
     /// What the router did with ONE mapping because of an event (increment 3): kept on the event's record so that a test —
