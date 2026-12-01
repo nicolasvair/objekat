@@ -3,7 +3,10 @@
 // message, the ends meeting exactly), the button rule (derived, thresholded at 64, rising edge, toggle, momentary and its
 // release that outlives the activity, actions), what « active » means under a head (windows, nested groups, the fold of a
 // looping group, infinite buses, a muted object, an id the index does not know), the walk that fills the index from the
-// real `SoundObject`, and the 0.5 s gesture of a knob's undo. Pure: no model but the types, no engine, no clock.
+// real `SoundObject`, and the 0.5 s gesture of a knob's undo — then (increment 7) the EXPERT settings the window writes: the
+// travel shown normalised (`min > max` is a ticked Invert), the ends held in the limits, the defaults left out, the modes a
+// pair offers, and the router reading all of it the way it reads the straight form. Pure: no model but the types, no engine,
+// no clock.
 //
 // The Swift files are the model's (the list of `test_control_mapping_codable.swift`) plus the five of increment 3; from the
 // repository root:
@@ -51,6 +54,8 @@
 //         ../objekat/Shared/VideoTimeMap.swift \
 //         ../objekat/Shared/WaveformShaping.swift \
 //         ../objekat/ControlMapping/ControlEvent.swift \
+//         ../objekat/ControlMapping/ControlExpert.swift \
+//         ../objekat/ControlMapping/MappingCutPlanner.swift \
 //         ../objekat/ControlMapping/ControlRouter.swift \
 //         ../objekat/ControlMapping/ControlActivityIndex.swift \
 //         ../objekat/ControlMapping/ControlActivityIndex+Items.swift \
@@ -595,6 +600,185 @@ enum ControlRouterTest {
             check("undo: another source has its own gesture", c.opensPoint(key: k2, now: 10.1, pushCount: 6, depth: 4))
             c.reset()
             check("undo: reset forgets", c.opensPoint(key: k, now: 10.1, pushCount: 6, depth: 4))
+        }
+
+
+        // MARK: 10. Expert (increment 7): what the window writes, and the router reading it
+
+        do {
+            // `min > max` and a ticked `invert` are ONE travel: the router must answer both alike, in every mode.
+            let backwards = mapping(tp, takeover: .jump, min: 0.8, max: 0.2)
+            let flipped   = mapping(tp, takeover: .jump, invert: true, min: 0.2, max: 0.8)
+            var ra = Router(), rb = Router(); let wa = World(), wb = World()
+            wa.active = [tp]; wb.active = [tp]
+            play(&ra, cc(0.5), [backwards], wa); play(&rb, cc(0.5), [flipped], wb)
+            var same = true
+            for v in [Float(0), 0.1, 0.25, 0.5, 0.9, 1] {
+                let a = unitsOf(play(&ra, cc(v), [backwards], wa)), b = unitsOf(play(&rb, cc(v), [flipped], wb))
+                if !near(a, b ?? -9, 1e-5) { same = false }
+            }
+            check("expert: min > max and « min < max + invert » drive the travel the same way (continuous)", same)
+            check("expert: …the knob at 0 gives the HIGH end of a flipped travel", near(unitsOf(play(&rb, cc(0), [flipped], wb)), 0.8))
+        }
+        do {
+            // The same, scaled: the takeover mirrors with the travel.
+            let backwards = mapping(tp, min: 0.8, max: 0.2)
+            let flipped   = mapping(tp, invert: true, min: 0.2, max: 0.8)
+            var ra = Router(), rb = Router(); let wa = World(), wb = World()
+            wa.active = [tp]; wb.active = [tp]
+            wa.units[tp] = 0.5; wb.units[tp] = 0.5
+            play(&ra, cc(0.3), [backwards], wa); play(&rb, cc(0.3), [flipped], wb)
+            let a = unitsOf(play(&ra, cc(0.6), [backwards], wa)), b = unitsOf(play(&rb, cc(0.6), [flipped], wb))
+            check("expert: …and under the scaled takeover", a != nil && near(a, b ?? -9, 1e-5), "\(String(describing: a)) vs \(String(describing: b))")
+        }
+        do {
+            // Invert and a backwards travel cancel each other.
+            var r = Router(); let w = World()
+            let m = mapping(tp, takeover: .jump, invert: true, min: 0.8, max: 0.2)
+            w.active = [tp]
+            play(&r, cc(0.5), [m], w)
+            check("expert: invert on a backwards travel runs it forwards again (0.25 → 0.2 + 0.25 × 0.6… mirrored twice)",
+                  near(unitsOf(play(&r, cc(0.25), [m], w)), 0.35))
+        }
+        do {
+            // Invert swaps the ends a press goes to — toggle.
+            var r = Router(); let w = World()
+            let m = mapping(noteSrc(), tp, mode: .toggle, invert: true, min: 0.2, max: 0.8)
+            w.active = [tp]; w.units[tp] = 0.3
+            check("expert: toggle + invert — from the low value it goes to the (inverted) far end, 0.8",
+                  near(unitsOf(play(&r, on(), [m], w)), 0.8))
+            play(&r, off(), [m], w)
+            check("expert: …and back", near(unitsOf(play(&r, on(), [m], w)), 0.2))
+        }
+        do {
+            // …and momentary: pressed = the end the inversion puts first.
+            var r = Router(); let w = World()
+            let m = mapping(noteSrc(), tp, mode: .momentary, invert: true, min: 0.2, max: 0.8)
+            w.active = [tp]
+            check("expert: momentary + invert — pressed gives min", near(unitsOf(play(&r, on(), [m], w)), 0.2))
+            check("expert: …released gives max", near(unitsOf(play(&r, off(), [m], w)), 0.8))
+        }
+        do {
+            // A backwards travel is read the same by the buttons.
+            var r1 = Router(), r2 = Router(); let w1 = World(), w2 = World()
+            let back = mapping(noteSrc(), tp, mode: .momentary, min: 0.8, max: 0.2)
+            let flip = mapping(noteSrc(), tp, mode: .momentary, invert: true, min: 0.2, max: 0.8)
+            w1.active = [tp]; w2.active = [tp]
+            let p1 = unitsOf(play(&r1, on(), [back], w1)), p2 = unitsOf(play(&r2, on(), [flip], w2))
+            let q1 = unitsOf(play(&r1, off(), [back], w1)), q2 = unitsOf(play(&r2, off(), [flip], w2))
+            check("expert: momentary, min > max ≡ invert — pressed", p1 != nil && near(p1, p2 ?? -9))
+            check("expert: …released", q1 != nil && near(q1, q2 ?? -9))
+            var r3 = Router(), r4 = Router(); let w3 = World(), w4 = World()
+            let tb = mapping(noteSrc(), tp, mode: .toggle, min: 0.8, max: 0.2)
+            let tf = mapping(noteSrc(), tp, mode: .toggle, invert: true, min: 0.2, max: 0.8)
+            w3.active = [tp]; w4.active = [tp]; w3.units[tp] = 0.5; w4.units[tp] = 0.5
+            let a1 = unitsOf(play(&r3, on(), [tb], w3)), a2 = unitsOf(play(&r4, on(), [tf], w4))
+            check("expert: toggle, min > max ≡ invert", a1 != nil && near(a1, a2 ?? -9))
+        }
+        do {
+            // dB laws in the window's units: a volume mapped −24…0 dB, a send −40…−6.
+            var r = Router(); let w = World()
+            let v = mapping(vol, takeover: .jump, min: -24, max: 0)
+            let sd = mapping(ccSrc(21), snd, takeover: .jump, min: -40, max: -6)
+            w.active = [vol, snd]
+            play(&r, cc(0.5), [v], w); play(&r, cc(0.5, 21), [sd], w)
+            check("expert: a volume's own ends in dB (−24…0, the middle is −12)", near(unitsOf(play(&r, cc(0.5), [v], w)), -12))
+            check("expert: …a send's too (−40…−6, the middle is −23)", near(unitsOf(play(&r, cc(0.5, 21), [sd], w)), -23))
+        }
+
+        // The travel as the window shows it.
+        do {
+            let v = mapping(vol)
+            let t = ControlExpert.travel(of: v)
+            check("expert/display: a volume with no ends shows the law's −96…0, not inverted",
+                  t == ControlExpert.Travel(lo: -96, hi: 0, inverted: false))
+            check("expert/display: a switch has no travel", ControlExpert.travel(of: mapping(mute)) == nil)
+            check("expert/display: an action has none", ControlExpert.travel(of: mapping(playStop)) == nil)
+            let back = mapping(pan, min: 1, max: -1)
+            check("expert/display: min > max is shown as min < max + Invert",
+                  ControlExpert.travel(of: back) == ControlExpert.Travel(lo: -1, hi: 1, inverted: true))
+            let both = mapping(pan, invert: true, min: 1, max: -1)
+            check("expert/display: …and with Invert already ticked, the two cancel",
+                  ControlExpert.travel(of: both) == ControlExpert.Travel(lo: -1, hi: 1, inverted: false))
+        }
+        do {
+            // Writing — the canonical form.
+            let v = mapping(vol)
+            let lo = ControlExpert.settingLo(-24, on: v)
+            check("expert/write: a low end off the default is stored; the high end stays the law's (nil)",
+                  lo.minValue == -24 && lo.maxValue == nil && !lo.invert)
+            let hi = ControlExpert.settingHi(-6, on: lo)
+            check("expert/write: both ends set", hi.minValue == -24 && hi.maxValue == -6)
+            let back = ControlExpert.settingLo(-96, on: hi)
+            check("expert/write: an end set back to the default is left out of the file", back.minValue == nil && back.maxValue == -6)
+            let low = ControlExpert.settingLo(-3, on: hi)
+            check("expert/write: the low end cannot pass the high one (held at it)", low.minValue == -6 && low.maxValue == -6)
+            let high = ControlExpert.settingHi(-40, on: hi)
+            check("expert/write: nor the high end go below the low one", high.minValue == -24 && high.maxValue == -24)
+            let out = ControlExpert.settingHi(99, on: v)
+            check("expert/write: an end is held inside the target's limits (volume tops at +40 dB)", out.maxValue == 40)
+            let floor = ControlExpert.settingLo(-500, on: v)
+            check("expert/write: …and at the bottom (−96 → the default, so nothing stored)", floor.minValue == nil)
+            let sendLow = ControlExpert.settingLo(-500, on: mapping(snd))
+            check("expert/write: a send is held at its own floor (−60: the default)", sendLow.minValue == nil)
+            check("expert/write: the pan's ends are held at −1 and 1",
+                  ControlExpert.settingHi(5, on: mapping(pan)).maxValue == nil && ControlExpert.settingLo(-5, on: mapping(pan)).minValue == nil)
+        }
+        do {
+            // Invert, in both directions, whichever way the pair was written.
+            let v = mapping(pan)
+            let inv = ControlExpert.settingInverted(true, on: v)
+            check("expert/invert: ticking it writes `invert` and nothing else", inv.invert && inv.minValue == nil && inv.maxValue == nil)
+            let off = ControlExpert.settingInverted(false, on: inv)
+            check("expert/invert: unticking it restores the straight mapping", off == v)
+            let backwards = mapping(pan, min: 1, max: -1)          // displayed: inverted
+            let straightened = ControlExpert.settingInverted(false, on: backwards)
+            check("expert/invert: unticking a stored min > max rewrites it forwards (min < max, no invert)",
+                  !straightened.invert && straightened.minValue == nil && straightened.maxValue == nil)
+            check("expert/invert: …which drives the travel forwards",
+                  ControlExpert.travel(of: straightened) == ControlExpert.Travel(lo: -1, hi: 1, inverted: false))
+            let sw = mapping(mute)
+            check("expert/invert: a switch has nothing to invert", ControlExpert.settingInverted(true, on: sw) == sw)
+        }
+        do {
+            // Reset to default (double click / ⌫ in a box).
+            let m = mapping(vol, min: -24, max: -6)
+            let r1 = ControlExpert.resettingLo(on: m), r2 = ControlExpert.resettingHi(on: m)
+            check("expert/reset: the low end goes back to the default and only it", r1.minValue == nil && r1.maxValue == -6)
+            check("expert/reset: so does the high end", r2.minValue == -24 && r2.maxValue == nil)
+            check("expert/reset: both resets leave the plain mapping", ControlExpert.resettingHi(on: r1).minValue == nil
+                  && ControlExpert.resettingHi(on: r1).maxValue == nil)
+        }
+        do {
+            // The modes a pair offers.
+            check("expert/modes: a CC on a parameter offers all three",
+                  ControlExpert.offeredModes(for: mapping(vol)) == [.continuous, .toggle, .momentary])
+            check("expert/modes: a CC on a mute offers no `continuous`",
+                  ControlExpert.offeredModes(for: mapping(mute)) == [.toggle, .momentary])
+            check("expert/modes: a note on a parameter neither",
+                  ControlExpert.offeredModes(for: mapping(noteSrc(), vol)) == [.toggle, .momentary])
+            let keySrc = ControlSource.key(KeyChord(keyCode: 96, modifiers: [.option], display: "⌥F5"))
+            check("expert/modes: a key neither", ControlExpert.offeredModes(for: mapping(keySrc, vol)) == [.toggle, .momentary])
+            check("expert/modes: an action offers none (it runs on the rising edge)", ControlExpert.offeredModes(for: mapping(playStop)).isEmpty)
+            let toggled = ControlExpert.settingMode(.toggle, on: mapping(vol))
+            check("expert/modes: the mode changes", toggled.mode == .toggle)
+            let nv = mapping(noteSrc(), vol), mu = mapping(mute)
+            check("expert/modes: a mode the pair cannot have is refused (continuous on a note)",
+                  ControlExpert.settingMode(.continuous, on: nv) == nv)
+            check("expert/modes: …and on a mute", ControlExpert.settingMode(.continuous, on: mu) == mu)
+            check("expert/takeover: offered to a continuous mapping only",
+                  ControlExpert.offersTakeover(mapping(vol)) && !ControlExpert.offersTakeover(toggled)
+                  && !ControlExpert.offersTakeover(mapping(mute)) && !ControlExpert.offersTakeover(mapping(noteSrc(), vol)))
+        }
+        do {
+            // How a box shows an end.
+            let db = ControlExpert.boxStyle(for: vol)!, pn = ControlExpert.boxStyle(for: pan)!
+            check("expert/box: dB for a volume and a send, snapping to the whole dB", db.unit == " dB" && db.snaps
+                  && ControlExpert.boxStyle(for: snd) == db)
+            check("expert/box: a pan, a stem plugin glide, two decimals, no unit", !pn.snaps && pn.decimals == 2 && pn.unit.isEmpty
+                  && ControlExpert.boxStyle(for: tp) == pn)
+            check("expert/box: a switch has no box", ControlExpert.boxStyle(for: mute) == nil && ControlExpert.boxStyle(for: playStop) == nil)
+            check("expert/box: the text", ControlExpert.format(-24, style: db) == "-24.0 dB" && ControlExpert.format(0.5, style: pn) == "0.50")
         }
 
         print("\n\(total - fails.count)/\(total) passed")

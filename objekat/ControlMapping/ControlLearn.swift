@@ -52,6 +52,12 @@ final class ControlLearn {
     /// The window's « active objects » filter: only the mappings whose target is active at the head. A view filter, kept
     /// here so that the window and `mapping.window.status` read one value; it survives learning stopping.
     var activeOnly = false
+    /// The window's « Expert » switch (increment 7): the columns that go beyond what learning sets up — Invert, Min, Max, Mode,
+    /// and the greyed « Send back ». A VIEW setting, never in the project and never in the undo; it is remembered from one launch
+    /// to the next (`UserDefaults`, written by the window) because it is a habit of whoever sits at the machine. Kept here, like
+    /// `activeOnly`, so that the window and `mapping.window.status` read one value.
+    var expert = UserDefaults.standard.bool(forKey: ControlLearn.expertDefaultsKey)
+    static let expertDefaultsKey = "objekat.mappingWindow.expert"
     /// The function waiting for a controller (or already bound to one: @see `boundMappingID`).
     var pending: ControlTarget? = nil
     /// The mapping `pending` already owns because a controller arrived since it was designated. nil = none yet.

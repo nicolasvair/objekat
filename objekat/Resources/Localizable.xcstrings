@@ -12399,6 +12399,121 @@
         }
       }
     },
+    "mapping.window.col.feedback.soon": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "step 2"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "etapa 2"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "étape 2"
+          }
+        }
+      }
+    },
+    "mapping.window.col.invert": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invert"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invertir"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inverser"
+          }
+        }
+      }
+    },
+    "mapping.window.col.max": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Max"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Máx"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Max"
+          }
+        }
+      }
+    },
+    "mapping.window.col.min": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Min"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mín"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Min"
+          }
+        }
+      }
+    },
+    "mapping.window.col.mode": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mode"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mode"
+          }
+        }
+      }
+    },
     "mapping.window.col.source": {
       "extractionState": "manual",
       "localizations": {
@@ -12537,25 +12652,25 @@
         }
       }
     },
-    "mapping.window.expert.soon": {
+    "mapping.window.expert.help": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Coming in a later step."
+            "value": "Shows each mapping's advanced settings: invert, min / max, mode (continuous, toggle, momentary), send back to the controller."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Disponible en una próxima etapa."
+            "value": "Muestra los ajustes avanzados de cada mapeo: invertir, mín / máx, modo (continuo, alternar, momentáneo), devolver al controlador."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Disponible dans une prochaine étape."
+            "value": "Affiche les réglages avancés de chaque mapping : inverser, min / max, mode (continu, bascule, momentané), renvoi au contrôleur."
           }
         }
       }
@@ -12698,6 +12813,75 @@
         }
       }
     },
+    "mapping.window.mode.continuous": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuous"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continu"
+          }
+        }
+      }
+    },
+    "mapping.window.mode.momentary": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Momentary"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Momentáneo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Momentané"
+          }
+        }
+      }
+    },
+    "mapping.window.mode.toggle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toggle"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alternar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bascule"
+          }
+        }
+      }
+    },
     "mapping.window.row.active": {
       "extractionState": "manual",
       "localizations": {
@@ -12786,6 +12970,98 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cible inactive à cet endroit"
+          }
+        }
+      }
+    },
+    "mapping.window.row.invert.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invert: the controller at full gives the setting's minimum, and the other way round."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invertir: el controlador al máximo da el mínimo del ajuste, y al revés."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inverser : le contrôleur à fond donne le minimum du réglage, et inversement."
+          }
+        }
+      }
+    },
+    "mapping.window.row.max.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Value of the setting when the controller is at its highest, in the function's own unit (dB, −1…1, 0…1). Drag, ↑ / ↓ or type; double-click or ⌫: back to the default. To run the other way, tick Invert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Valor del ajuste cuando el controlador está al máximo, en la unidad de la función (dB, −1…1, 0…1). Arrastrar, ↑ / ↓ o escribir; doble clic o ⌫: valor por defecto. Para recorrerlo al revés, marque Invertir."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Valeur du réglage quand le contrôleur est au plus haut, dans l'unité de la fonction (dB, −1…1, 0…1). Glisser, ↑ / ↓, saisie ; double-clic ou ⌫ : valeur par défaut. Pour courir en sens inverse, cochez Inverser."
+          }
+        }
+      }
+    },
+    "mapping.window.row.min.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Value of the setting when the controller is at its lowest, in the function's own unit (dB, −1…1, 0…1). Drag, ↑ / ↓ or type; double-click or ⌫: back to the default. To run the other way, tick Invert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Valor del ajuste cuando el controlador está al mínimo, en la unidad de la función (dB, −1…1, 0…1). Arrastrar, ↑ / ↓ o escribir; doble clic o ⌫: valor por defecto. Para recorrerlo al revés, marque Invertir."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Valeur du réglage quand le contrôleur est au plus bas, dans l'unité de la fonction (dB, −1…1, 0…1). Glisser, ↑ / ↓, saisie ; double-clic ou ⌫ : valeur par défaut. Pour courir en sens inverse, cochez Inverser."
+          }
+        }
+      }
+    },
+    "mapping.window.row.mode.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuous: the setting follows the controller. Toggle: each press flips between max and min (a switch simply flips). Momentary: pressed = max, released = min."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuo: el ajuste sigue al controlador. Alternar: cada pulsación pasa del máx al mín (un interruptor simplemente se invierte). Momentáneo: pulsado = máx, soltado = mín."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continu : le réglage suit le contrôleur. Bascule : chaque appui passe du max au min (un interrupteur, lui, s'inverse). Momentané : appuyé = max, relâché = min."
           }
         }
       }

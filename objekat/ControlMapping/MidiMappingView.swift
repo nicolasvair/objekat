@@ -4,17 +4,25 @@ import Combine
 
 // MARK: - The content of the « MIDI mapping » window (docs/plan_midi_mapping.md, 1.1 — increment 6)
 //
-// Top to bottom: the bar (mapping mode, the « active objects » filter, the Expert switch — greyed until increment 7 —, the
-// sources), the sentence that says what mapping mode waits for, the ACTIONS one can designate (enabled in mapping mode only:
-// a list of functions that are not on screen anywhere else), and the list of the project's mappings.
+// Top to bottom: the bar (mapping mode, the « active objects » filter, the Expert switch, the sources), the sentence that says
+// what mapping mode waits for, the ACTIONS one can designate (enabled in mapping mode only: a list of functions that are not on
+// screen anywhere else), and the list of the project's mappings.
+//
+// EXPERT (increment 7) adds four columns before the takeover — Invert, Min, Max (in the TARGET's units: dB for a fader or a send,
+// the plain number for a pan or a plugin parameter), Mode (continuous / toggle / momentary) — and, after it, « Send back », greyed
+// and marked « step 2 » (the box is saved with the mapping, nothing acts on it yet). Everything they set is the model's and the
+// router's own (@see `ControlExpert`, which keeps the half that has no view): editing one is outside the undo, like every
+// mapping. Min and Max are `DragValueBox`es — they take the keyboard through `KeyboardClaim` like every value box, so that a
+// digit typed into one is not the timeline's tool, nor ↑ / ↓ its arrows.
 //
 // THE LIST IS A SNAPSHOT. The rows (labels, activity at the head, device present) are computed by the view model into @State,
 // refreshed a few times a second and whenever the mappings or the filters change — never inside `body`, which `items` changing
 // at every frame of a drag would otherwise re-run for nothing.
 //
-// STALE CLOSURES. The only long-lived closures here are those of the key handlers; they reach the model through `viewModel`
-// (a reference, never stale) and the list through `rows` / `selection`, re-read at every render because the handlers are
-// re-registered with the view.
+// STALE CLOSURES. The only long-lived closures here are those of the key handlers and of the value boxes (a drag outlives the
+// render that started it); they reach the model through `viewModel` (a reference, never stale) and change a mapping with
+// `updateControlMapping { m in … }`, which hands them the CURRENT value — never the `row` they were built with, which is a
+// snapshot of the previous tick.
 
 struct MidiMappingView: View {
     let viewModel: EditViewModel
@@ -27,10 +35,13 @@ struct MidiMappingView: View {
 
     // Column widths, shared by the header and the rows.
     private static let statusWidth: CGFloat = 26
-    private static let sourceWidth: CGFloat = 230
-    private static let takeoverWidth: CGFloat = 120
-    private static let feedbackWidth: CGFloat = 70
     private static let deleteWidth: CGFloat = 28
+    private static let invertWidth: CGFloat = 56
+    private static let boundWidth: CGFloat = 68
+    private static let modeWidth: CGFloat = 108
+    private static let feedbackWidth: CGFloat = 84
+    private static func sourceWidth(_ expert: Bool) -> CGFloat { expert ? 170 : 230 }
+    private static func takeoverWidth(_ expert: Bool) -> CGFloat { expert ? 108 : 120 }
 
     var body: some View { WithPerceptionTracking { perceivedBody } }
 
@@ -45,15 +56,20 @@ struct MidiMappingView: View {
                 .frame(minHeight: 18)
             actionsSection(learn)
             Divider()
-            listHeader
+            listHeader(learn)
             list(learn)
         }
         .padding(14)
-        .frame(minWidth: 560, minHeight: 360)
-        .onAppear { refresh() }
+        .frame(minWidth: learn.expert ? MidiMappingWindow.expertMinWidth : MidiMappingWindow.minWidth, minHeight: 360)
+        .onAppear { refresh(); MidiMappingWindow.shared.applyExpertLayout(learn.expert) }
         .onReceive(tick) { _ in refresh() }
         .onChangeCompat(of: viewModel.controlMappings) { _, _ in refresh() }
         .onChangeCompat(of: learn.activeOnly) { _, _ in refresh() }
+        .onChangeCompat(of: learn.expert) { _, on in
+            // A habit of whoever sits here, not a setting of the project: remembered across launches, never saved in the file.
+            UserDefaults.standard.set(on, forKey: ControlLearn.expertDefaultsKey)
+            MidiMappingWindow.shared.applyExpertLayout(on)
+        }
         .onChangeCompat(of: learn.sourceFilter) { _, _ in refresh() }
     }
 
@@ -76,11 +92,9 @@ struct MidiMappingView: View {
                 .toggleStyle(.switch)
                 .help(L("mapping.window.activeOnly.help"))
 
-            // Increment 7's: kept in place so that the bar does not move when it arrives.
-            Toggle(L("mapping.window.expert"), isOn: .constant(false))
+            Toggle(L("mapping.window.expert"), isOn: Binding(get: { learn.expert }, set: { learn.expert = $0 }))
                 .toggleStyle(.switch)
-                .disabled(true)
-                .help(L("mapping.window.expert.soon"))
+                .help(L("mapping.window.expert.help"))
 
             Spacer(minLength: 8)
 
@@ -124,13 +138,26 @@ struct MidiMappingView: View {
 
     // MARK: List
 
-    private var listHeader: some View {
-        HStack(spacing: 0) {
+    private func listHeader(_ learn: ControlLearn) -> some View {
+        let expert = learn.expert
+        return HStack(spacing: 0) {
             Color.clear.frame(width: Self.statusWidth, height: 1)
-            Text(L("mapping.window.col.source")).frame(width: Self.sourceWidth, alignment: .leading)
+            Text(L("mapping.window.col.source")).frame(width: Self.sourceWidth(expert), alignment: .leading)
             Text(L("mapping.window.col.target")).frame(maxWidth: .infinity, alignment: .leading)
-            Text(L("mapping.window.col.takeover")).frame(width: Self.takeoverWidth, alignment: .leading)
-            Text(L("mapping.window.col.feedback")).frame(width: Self.feedbackWidth, alignment: .center)
+            if expert {
+                Text(L("mapping.window.col.invert")).frame(width: Self.invertWidth, alignment: .center)
+                Text(L("mapping.window.col.min")).frame(width: Self.boundWidth, alignment: .center)
+                Text(L("mapping.window.col.max")).frame(width: Self.boundWidth, alignment: .center)
+                Text(L("mapping.window.col.mode")).frame(width: Self.modeWidth, alignment: .leading)
+            }
+            Text(L("mapping.window.col.takeover")).frame(width: Self.takeoverWidth(expert), alignment: .leading)
+            if expert {
+                VStack(spacing: 0) {
+                    Text(L("mapping.window.col.feedback"))
+                    Text(L("mapping.window.col.feedback.soon")).font(.caption2.weight(.regular))
+                }
+                .frame(width: Self.feedbackWidth, alignment: .center)
+            }
             Color.clear.frame(width: Self.deleteWidth, height: 1)
         }
         .font(.caption.weight(.semibold))
@@ -148,7 +175,7 @@ struct MidiMappingView: View {
             } else {
                 LazyVStack(spacing: 0) {
                     ForEach(rows) { row in
-                        rowView(row, bound: learn.boundMappingID == row.id)
+                        rowView(row, bound: learn.boundMappingID == row.id, expert: learn.expert)
                         Divider()
                     }
                 }
@@ -176,23 +203,31 @@ struct MidiMappingView: View {
         return narrowed && !viewModel.controlMappings.isEmpty ? L("mapping.window.empty.filtered") : L("mapping.window.empty")
     }
 
-    private func rowView(_ row: ControlMappingRow, bound: Bool) -> some View {
+    private func rowView(_ row: ControlMappingRow, bound: Bool, expert: Bool) -> some View {
         let selected = selection == row.id
         return HStack(spacing: 0) {
             statusCell(row).frame(width: Self.statusWidth)
             Text(row.sourceLabel)
                 .lineLimit(1).truncationMode(.middle)
-                .frame(width: Self.sourceWidth, alignment: .leading)
+                .frame(width: Self.sourceWidth(expert), alignment: .leading)
             targetText(row)
                 .lineLimit(1).truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            takeoverCell(row).frame(width: Self.takeoverWidth, alignment: .leading)
-            // « Send back to the controller »: the box is saved with the mapping but nothing acts on it before step 2.
-            Toggle("", isOn: .constant(row.mapping.feedback))
-                .labelsHidden()
-                .disabled(true)
-                .help(L("mapping.window.row.feedback.soon"))
-                .frame(width: Self.feedbackWidth)
+            if expert {
+                invertCell(row).frame(width: Self.invertWidth)
+                boundCell(row, high: false).frame(width: Self.boundWidth)
+                boundCell(row, high: true).frame(width: Self.boundWidth)
+                modeCell(row).frame(width: Self.modeWidth, alignment: .leading)
+            }
+            takeoverCell(row).frame(width: Self.takeoverWidth(expert), alignment: .leading)
+            if expert {
+                // « Send back to the controller »: the box is saved with the mapping but nothing acts on it before step 2.
+                Toggle("", isOn: .constant(row.mapping.feedback))
+                    .labelsHidden()
+                    .disabled(true)
+                    .help(L("mapping.window.row.feedback.soon"))
+                    .frame(width: Self.feedbackWidth)
+            }
             Button {
                 viewModel.deleteControlMapping(id: row.id)
                 if selection == row.id { selection = nil }
@@ -235,24 +270,111 @@ struct MidiMappingView: View {
         }
     }
 
-    /// Only a continuous mapping has a takeover to choose (a switch, a button, an action has no travel to catch up on).
+    /// Only a mapping READ continuously has a takeover to choose (a button has no controller position to catch up on). One that
+    /// COULD be continuous — a CC on a parameter — but has been put in toggle or momentary shows the choice greyed, so that the
+    /// column does not jump when the mode changes; a switch, an action, a note or a key never had one: a dash.
     @ViewBuilder
     private func takeoverCell(_ row: ControlMappingRow) -> some View {
-        if row.mapping.effectiveMode == .continuous {
+        let m = row.mapping
+        if ControlMapping.allowsContinuous(source: m.source, target: m.target) {
             Picker("", selection: Binding(
-                get: { row.mapping.takeover },
+                get: { m.takeover },
                 set: { new in
                     viewModel.updateControlMapping(id: row.id) { $0.takeover = new }
-                    refresh()
+                    refreshRow(row.id)
                 })) {
                 Text(L("mapping.window.row.takeover.scaled")).tag(ControlMapping.Takeover.scaled)
                 Text(L("mapping.window.row.takeover.jump")).tag(ControlMapping.Takeover.jump)
             }
             .labelsHidden()
             .pickerStyle(.menu)
+            .disabled(!ControlExpert.offersTakeover(m))
             .help(L("mapping.window.row.takeover.help"))
         } else {
             Text("—").foregroundColor(.secondary)
+        }
+    }
+
+    // MARK: Expert cells (increment 7)
+
+    /// « Invert »: a box on a mapping that has a travel; a dash on a switch or an action (nothing to run backwards).
+    @ViewBuilder
+    private func invertCell(_ row: ControlMappingRow) -> some View {
+        if let t = ControlExpert.travel(of: row.mapping) {
+            Toggle("", isOn: Binding(
+                get: { t.inverted },
+                set: { on in
+                    viewModel.updateControlMapping(id: row.id) { $0 = ControlExpert.settingInverted(on, on: $0) }
+                    refreshRow(row.id)
+                }))
+                .labelsHidden()
+                .help(L("mapping.window.row.invert.help"))
+        } else {
+            Text("—").foregroundColor(.secondary)
+        }
+    }
+
+    /// One end of the travel, in the target's own units. A drag, ↑ / ↓, a typed number, a double click (or ⌫) back to the law's
+    /// default: the usual value box, so the keyboard goes through `KeyboardClaim` as everywhere else.
+    @ViewBuilder
+    private func boundCell(_ row: ControlMappingRow, high: Bool) -> some View {
+        if let t = ControlExpert.travel(of: row.mapping),
+           let style = ControlExpert.boxStyle(for: row.mapping.target),
+           let limits = ControlTargetLaw.limits(for: row.mapping.target) {
+            let id = row.id
+            DragValueBox(value: Double(high ? t.hi : t.lo),
+                         format: { ControlExpert.format(Float($0), style: style) },
+                         range: Double(limits.lowerBound)...Double(limits.upperBound),
+                         pointsPerStep: CGFloat(style.pointsPerStep), snap: style.snaps, width: Self.boundWidth - 8,
+                         keyStep: style.keyStep, fineKeyStep: style.fineKeyStep, coarseKeyStep: style.coarseKeyStep,
+                         help: L(high ? "mapping.window.row.max.help" : "mapping.window.row.min.help"),
+                         onChange: { v in
+                             viewModel.updateControlMapping(id: id) {
+                                 $0 = high ? ControlExpert.settingHi(Float(v), on: $0) : ControlExpert.settingLo(Float(v), on: $0)
+                             }
+                             refreshRow(id)
+                         },
+                         onReset: {
+                             viewModel.updateControlMapping(id: id) {
+                                 $0 = high ? ControlExpert.resettingHi(on: $0) : ControlExpert.resettingLo(on: $0)
+                             }
+                             refreshRow(id)
+                         })
+        } else {
+            Text("—").foregroundColor(.secondary)
+        }
+    }
+
+    /// Literal keys on purpose: `xcstrings.py orphans` reads the code for them, and a key built by concatenation is invisible to it.
+    private func modeLabel(_ mode: ControlMapping.Mode) -> String {
+        switch mode {
+        case .continuous: return L("mapping.window.mode.continuous")
+        case .toggle:     return L("mapping.window.mode.toggle")
+        case .momentary:  return L("mapping.window.mode.momentary")
+        }
+    }
+
+    /// How the control's value is read. `continuous` only where the pair can have it; an action runs on the rising edge
+    /// whatever one says, so it shows a dash.
+    @ViewBuilder
+    private func modeCell(_ row: ControlMappingRow) -> some View {
+        let modes = ControlExpert.offeredModes(for: row.mapping)
+        if modes.isEmpty {
+            Text("—").foregroundColor(.secondary)
+        } else {
+            Picker("", selection: Binding(
+                get: { row.mapping.effectiveMode },
+                set: { new in
+                    viewModel.updateControlMapping(id: row.id) { $0 = ControlExpert.settingMode(new, on: $0) }
+                    refreshRow(row.id)
+                })) {
+                ForEach(modes, id: \.self) { mode in
+                    Text(modeLabel(mode)).tag(mode)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .help(L("mapping.window.row.mode.help"))
         }
     }
 
@@ -276,6 +398,14 @@ struct MidiMappingView: View {
     }
 
     // MARK: Snapshot
+
+    /// Re-reads ONE mapping's settings into the row that shows it (what a value box does at every frame of a drag), keeping the
+    /// labels and the activity the last full refresh computed.
+    private func refreshRow(_ id: UUID) {
+        guard let i = rows.firstIndex(where: { $0.id == id }), let m = viewModel.controlMapping(id: id) else { return }
+        let next = rows[i].with(mapping: m)
+        if next != rows[i] { rows[i] = next }
+    }
 
     private func refresh() {
         let learn = viewModel.controlLearn

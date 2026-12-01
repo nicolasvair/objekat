@@ -23,6 +23,9 @@ final class MidiMappingNSWindow: NSWindow {}
 final class MidiMappingWindow: NSObject, NSWindowDelegate {
     static let shared = MidiMappingWindow()
     private static let autosaveName = "ObjekatMidiMappingWindow"
+    /// The narrowest the content may be: without and with the Expert columns (Invert, Min, Max, Mode, Send back).
+    static let minWidth: CGFloat = 560
+    static let expertMinWidth: CGFloat = 880
 
     private var window: MidiMappingNSWindow?
     private weak var viewModel: EditViewModel?
@@ -47,6 +50,23 @@ final class MidiMappingWindow: NSObject, NSWindowDelegate {
         window?.close()
     }
 
+    /// The Expert switch changed (or the window just showed it): the window may not be narrower than its columns, and one that
+    /// is gets widened — to the right, the left edge staying where the hand put it. Going back never narrows it: that is the
+    /// hand's to do.
+    func applyExpertLayout(_ expert: Bool) {
+        guard let w = window else { return }
+        let minWidth = expert ? Self.expertMinWidth : Self.minWidth
+        w.contentMinSize = NSSize(width: minWidth, height: 360)
+        let have = w.contentRect(forFrameRect: w.frame).width
+        guard have < minWidth else { return }
+        var frame = w.frame
+        frame.size.width += minWidth - have
+        if let screen = w.screen?.visibleFrame, frame.maxX > screen.maxX {
+            frame.origin.x = max(screen.minX, screen.maxX - frame.width)
+        }
+        w.setFrame(frame, display: true, animate: false)
+    }
+
     private func makeWindow() -> MidiMappingNSWindow {
         let frame = NSRect(x: 0, y: 0, width: 780, height: 560)
         let w = MidiMappingNSWindow(contentRect: frame,
@@ -54,7 +74,7 @@ final class MidiMappingWindow: NSObject, NSWindowDelegate {
                                     backing: .buffered, defer: false)
         w.title = L("mapping.window.title")
         w.isReleasedWhenClosed = false
-        w.contentMinSize = NSSize(width: 560, height: 360)
+        w.contentMinSize = NSSize(width: Self.minWidth, height: 360)
         w.delegate = self
         if !w.setFrameUsingName(Self.autosaveName) {
             if let main = NSApp.windows.first(where: { $0.styleMask.contains(.titled) && !($0 is MidiMappingNSWindow) && $0.isVisible }) {
@@ -72,10 +92,20 @@ final class MidiMappingWindow: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         viewModel?.stopControlLearning()
         KeyboardClaim.shared.release(.mappingList)
+        releaseValueBox()
         window?.contentView = nil
     }
 
     func windowDidResignKey(_ notification: Notification) {
         KeyboardClaim.shared.release(.mappingList)
+        releaseValueBox()
+    }
+
+    /// A Min / Max box of the list may hold the keyboard (`KeyboardClaim.valueField`). This window was the key one, so no other
+    /// window's box can legitimately hold it: leaving, the claim goes — through `revoke`, which makes the box commit what was
+    /// typed and let go of its focus — so that the digits and the arrows are the timeline's again at once, and not at the next
+    /// click on its canvas.
+    private func releaseValueBox() {
+        if case .valueField = KeyboardClaim.shared.owner { KeyboardClaim.shared.revoke() }
     }
 }

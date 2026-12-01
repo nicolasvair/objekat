@@ -254,6 +254,14 @@ extension CommandRegistry {
         } else {
             o["range"] = .null
         }
+        // What the window's Expert columns show: the same travel, normalised (min ≤ max, the direction in `invert`) —
+        // `min > max` and a ticked `invert` are one and the same thing (@see `ControlExpert`).
+        if let t = ControlExpert.travel(of: m) {
+            o["display"] = .object(["min": number(t.lo), "max": number(t.hi), "invert": .bool(t.inverted)])
+        } else {
+            o["display"] = .null
+        }
+        o["modes"] = .array(ControlExpert.offeredModes(for: m).map { .string($0.rawValue) })
         return .object(o)
     }
 
@@ -880,12 +888,14 @@ extension CommandRegistry {
         register("mapping.window.status",
                  summary: """
                  The « MIDI mapping » window. `has_interface` (false = --headless: it can never open), `open`, `active_only` \
-                 (the window's « active objects » filter), `source_filter` (midi | key | all), `learning` (mapping mode), \
+                 (the window's « active objects » filter), `source_filter` (midi | key | all), `expert` (the window's Expert \
+                 switch: Invert, Min, Max, Mode and the greyed « Send back » columns), `learning` (mapping mode), \
                  `hint` (the sentence under the top bar), `rows` (how many mappings the list shows with those filters), \
-                 `total`. Passing `active_only` or `source_filter` sets that filter first (without opening the window).
+                 `total`. Passing `active_only`, `source_filter` or `expert` sets that setting first (without opening the window).
                  """,
                  params: [ParamSpec("active_only", "bool", required: false, "Set the « active objects » filter."),
-                          ParamSpec("source_filter", "string", required: false, "Set the source filter: midi | key | all.")],
+                          ParamSpec("source_filter", "string", required: false, "Set the source filter: midi | key | all."),
+                          ParamSpec("expert", "bool", required: false, "Set the window's Expert switch.")],
                  undo: .none) { p in
             let vm = try CommandContext.shared.requireViewModel()
             if let s = try p.optionalString("source_filter") {
@@ -893,6 +903,7 @@ extension CommandRegistry {
                 vm.controlLearn.sourceFilter = v
             }
             if p.raw["active_only"] != nil { vm.controlLearn.activeOnly = try p.bool("active_only", or: false) }
+            if p.raw["expert"] != nil { vm.controlLearn.expert = try p.bool("expert", or: false) }
             return Self.controlWindowStatusJSON(vm)
         }
     }
@@ -905,6 +916,7 @@ extension CommandRegistry {
             "open": .bool(MidiMappingWindow.shared.isVisible),
             "active_only": .bool(l.activeOnly),
             "source_filter": .string(l.sourceFilter.rawValue),
+            "expert": .bool(l.expert),
             "learning": .bool(l.active),
             "hint": .string(vm.controlLearnHint()),
             "rows": .int(rows.count),

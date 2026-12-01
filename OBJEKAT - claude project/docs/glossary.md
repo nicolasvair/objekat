@@ -115,6 +115,9 @@ source, not a translation.
 | en attente (d'une fonction) | waiting (of a function) | en espera | the function designated in mapping mode that no controller has been bound to yet (`ControlLearn.pending`) |
 | objets actifs (filtre) | active objects (filter) | objetos activos | the window's filter that lists only the mappings whose target is active: under the playhead (under the caret when stopped); an infinite bus, a bus plugin and an action always are |
 | reprise (d'un mapping) | takeover | recuperación | what a continuous mapping does when the controller and the setting are not in the same place: Saut (`jump`, the setting takes the value at once) / Graduée (`scaled`, the default: it catches up proportionally, Ableton's « Value Scaling ») — Jump / Scaled — Salto / Graduada |
+| mode expert (du mapping) | expert mode (of a mapping) | modo experto | the window's Expert switch: the columns that go beyond what learning sets up — Invert / Inverser, Min, Max (in the target's units), Mode, and « Send back » / Renvoyer (greyed, step 2). A habit of the user, not a setting of the project (`ControlLearn.expert`, `ControlExpert`) |
+| mode (d'un mapping) | mode (of a mapping) | modo | how a control's value is read (`ControlMapping.Mode`): Continu / Continuous / Continuo (follows the controller), Bascule / Toggle / Alternar (each press flips: a switch flips, a parameter alternates between max and min), Momentané / Momentary / Momentáneo (pressed = max, released = min) |
+| inverser (un mapping) | invert (a mapping) | invertir | the controller at full gives the low end of the travel and the other way round; the same thing as a min above a max |
 | renvoi au contrôleur | feedback to the controller | retorno al controlador | the value sent back to the controller's motorised or lit control (`feedback` in the file); the window's column shows the saved box, greyed « étape 2 »: nothing acts on it before the output step |
 
 ## What does not get translated

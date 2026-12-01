@@ -22,6 +22,13 @@ struct ControlMappingRow: Identifiable, Equatable {
 
     /// One line, the way a script reads it.
     var targetLabel: String { owner.isEmpty ? what : owner + " · " + what }
+
+    /// The same row for a mapping whose SETTINGS changed (invert, min, max, mode…): nothing a setting does moves the labels or
+    /// the activity, so the window patches the row it edits instead of recomputing the whole list at every frame of a drag.
+    func with(mapping: ControlMapping) -> ControlMappingRow {
+        ControlMappingRow(mapping: mapping, sourceLabel: sourceLabel, owner: owner, what: what,
+                          targetFound: targetFound, sourceLive: sourceLive, activeNow: activeNow)
+    }
 }
 
 extension EditViewModel {
