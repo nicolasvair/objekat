@@ -710,8 +710,8 @@ extension CommandRegistry {
                  were taken (`automated`: the object still carries points on it; `engine_bypassed`: the curve's flag on the \
                  engine's side — it can be false for a parameter the engine does not carry right now). `count`; \
                  `engine_count` (what the engine remembers: the two agree outside a load); `raised` / `lifted`: counters of \
-                 the session. The hold is a state of play: outside the undo, outside the file, and a render on a copy (background export, bake, \
-                 consolidation) plays the automation (a DIRECT export does not yet: open point). `clear: true` lets go of everything, as a start of rolling does. \
+                 the session; `rendering` (a render is under way: the controllers are inert) and `ignored_render` (messages heard and not obeyed, session counter). The hold is a state of play: outside the undo, outside the file, and a render on a copy (background export, bake, \
+                 consolidation) plays the automation: an export lifts every hold at its start, and no controller acts during a render. `clear: true` lets go of everything, as a start of rolling does. \
                  The controller never writes automation. Outside the undo.
                  """,
                  params: [ParamSpec("clear", "bool", required: false, "Let go of every hold first (default false).")],
@@ -733,7 +733,8 @@ extension CommandRegistry {
             }
             return .object(["overrides": .array(list), "count": .int(list.count),
                             "engine_count": .int(vm.engine?.automationOverrideCount() ?? 0),
-                            "raised": .int(rt.overridesRaised), "lifted": .int(rt.overridesLifted)])
+                            "raised": .int(rt.overridesRaised), "lifted": .int(rt.overridesLifted),
+                            "rendering": .bool(vm.isRenderingForControllers), "ignored_render": .int(rt.eventsIgnoredDuringRender)])
         }
 
         register("mapping.debug.param_value",

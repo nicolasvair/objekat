@@ -12,7 +12,8 @@ because the flag does not survive a chain recompilation.
   E  a loop: laps do not lift
   F  a plugin parameter (built-in), curve 0→1 over [0, 8 s]
   G  a recompilation and an undo during a hold: still held
-  H  an export (24 bits) during a hold renders the CURVE, and leaves the live hold alone
+  H  an export (direct and on a copy) lifts every hold at its start and renders the CURVE; during a render the controllers
+     drive nothing (`ignored_render`: no write, no hold, no undo point, an action neither)
   I  a project load lets go
 
     ./scenario_mapping_automation.py /path/to/objekat.app
@@ -44,10 +45,11 @@ def held(c):
     return c.send("mapping.overrides")
 
 
-def wav_peak(path):
-    """The loudest sample of a WAV, 0…1 (16 or 24 bits, read by hand: `wave` hands the bytes over as they are)."""
+def wav_peak(path, skip=0.0):
+    """The loudest sample of a WAV after `skip` seconds, 0…1 (16 or 24 bits, read by hand: `wave` hands the bytes over as they are)."""
     with wave.open(path, "rb") as w:
-        sw, raw = w.getsampwidth(), w.readframes(w.getnframes())
+        sw, ch, sr, raw = w.getsampwidth(), w.getnchannels(), w.getframerate(), w.readframes(w.getnframes())
+    raw = raw[int(skip * sr) * ch * sw:]
     if sw == 2:
         a = array.array("h"); a.frombytes(raw)
         return max(abs(v) for v in a) / 32768.0 if len(a) else 0.0
@@ -256,40 +258,89 @@ def body(c):
     check("the next start lifts it all the same", held(c)["count"] == 0 and probe(c, b, FREQ)["bypassed"] is False, held(c))
 
     # ── H ---------------------------------------------------------------------------------------------------
-    section("H  an export during a hold renders the curve")
+    section("H  an export lifts every hold, renders the curve, and the controllers are inert for its whole length")
     OUT = lambda n: os.path.join(tmp, n)
+    import math
+    # A FRESH render (a clone, or a plugin re-prepared) ramps the object's gain from its STATIC value to the curve over the first
+    # ~80 ms (the gain smoothing is seeded by the static value): a pre-existing artefact, not this increment's. The levels are
+    # read after it, so that they say what the automation is worth and not where the ramp started.
+    SKIP = 0.25
+
+    def export_args(name, start, end, background=False):
+        return {"format": "wav", "sample_rate": 44100, "bit_depth": 24, "dithering": False,
+                "start": start, "end": end, "path": OUT(name), "background": background}
 
     def render_peak(name, start, end, background=False):
-        r = c.send("export.run", {"format": "wav", "sample_rate": 44100, "bit_depth": 24, "dithering": False,
-                                  "start": start, "end": end, "path": OUT(name), "background": background})
+        r = c.send("export.run", export_args(name, start, end, background))
         c.send("job.wait", {"id": r["job_id"], "timeout_ms": 120000})
-        return wav_peak(OUT(name))
+        return wav_peak(OUT(name), skip=SKIP)
+
+    def db(p, ref):
+        return 20.0 * math.log10(p / ref) if p > 0 and ref > 0 else None
 
     c.send("object.set_pan", {"ids": [a], "pan": 0})     # the pan CC of section A left it off centre
-    p_ref = render_peak("ref.wav", 50.0, 50.4)          # the clip at 0 dB, no curve
+    p_ref = render_peak("ref.wav", 50.0, 50.7)          # the clip at 0 dB, no curve
+    check("the reference clip is audible", p_ref > 0.05, p_ref)
     seek(c, 0.1)
+
+    # H1  a DIRECT export (the live Edit) during a hold: the hold is lifted at its start, the curve is rendered.
     cc(c, dev, 20, 0.2)
     cc(c, dev, 20, 0.9)                                  # −9.6 dB held; the curve says −24
     check("held before the export", held(c)["count"] == 1 and probe(c, a, "volume")["bypassed"] is True, held(c))
-    p_hold = render_peak("hold.wav", 0.0, 0.4)
-    ratio_db = 20.0 * __import__("math").log10(p_hold / p_ref) if p_hold > 0 and p_ref > 0 else None
-    check("the reference clip is audible", p_ref > 0.05, p_ref)
-    p_bg = render_peak("hold_bg.wav", 0.0, 0.4, background=True)
-    bg_db = 20.0 * __import__("math").log10(p_bg / p_ref) if p_bg > 0 and p_ref > 0 else None
-    check("a render on a COPY of the Edit (background) follows the CURVE (−24 dB under the reference)",
-          bg_db is not None and near(bg_db, CURVE_DB, 1.5), bg_db)
-    # OPEN POINT (see the increment's report): the DIRECT export (the default) renders the LIVE Edit, where the flag is
-    # raised — there is no copy to strip. It must render the curve all the same (decided: an export always renders the automation).
-    check("a DIRECT export (the live Edit) follows the CURVE too, not the controller's −9.6",
-          ratio_db is not None and near(ratio_db, CURVE_DB, 1.5), ratio_db)
-    check("the live hold is untouched by the export",
-          held(c)["count"] == 1 and probe(c, a, "volume")["bypassed"] is True and near(probe(c, a, "volume")["value"], -9.6, 0.3),
-          (held(c), probe(c, a, "volume")))
+    lifted = held(c)["lifted"]
+    p_hold = render_peak("hold.wav", 0.0, 0.7)
+    d = db(p_hold, p_ref)
+    check("a DIRECT export renders the CURVE (−24 dB under the reference), not the controller's −9.6",
+          d is not None and near(d, CURVE_DB, 1.5), d)
+    check("the export lifted the hold at its start, and does not give it back",
+          held(c)["count"] == 0 and held(c)["engine_count"] == 0 and held(c)["lifted"] == lifted + 1
+          and probe(c, a, "volume")["bypassed"] is False, (held(c), probe(c, a, "volume")))
+
+    # H2  the same on a COPY of the Edit (background).
+    cc(c, dev, 20, 0.2)
+    cc(c, dev, 20, 0.9)
+    check("held again", held(c)["count"] == 1, held(c))
+    p_bg = render_peak("hold_bg.wav", 0.0, 0.7, background=True)
+    d = db(p_bg, p_ref)
+    check("a render on a COPY (background) renders the CURVE too", d is not None and near(d, CURVE_DB, 1.5), d)
+    check("... and the hold was lifted at its start there as well", held(c)["count"] == 0, held(c))
+
+    # H3  a message arriving DURING a render drives nothing: no write, no hold, no undo point, outcome `ignored_render`.
+    cc(c, dev, 20, 0.3)                                  # (not rendering: absorbed as the first message of the knob)
+    vol_before = volume(c, a)
+    reset(c)
+    ign = held(c)["ignored_render"]
+    r = c.send("export.run", export_args("during.wav", 0.0, 60.0))          # long enough to be still running below
+    inside = c.send("export.status")
+    seen_running = inside.get("phase") in ("preparing", "rendering", "encoding")
+    out = cc(c, dev, 20, 0.95)
+    o = outcome_for(out, m_vol)
+    mid = held(c)
+    check("a render is under way when the message arrives", seen_running and mid["rendering"] is True, (inside.get("phase"), mid))
+    check("the message is heard and not obeyed: outcome `ignored_render`, nothing ran",
+          o is not None and o["ran"] is False and o["reason"] == "ignored_render", (o, out))
+    check("no hold was raised, no write applied, no undo point opened",
+          mid["count"] == 0 and router(c)["writes_applied"] == 0 and router(c)["undo_points_opened"] == 0,
+          (mid, router(c)))
+    check("the ignored message is counted", held(c)["ignored_render"] == ign + 1, held(c))
+    o2 = outcome_for(press(c, src_note(dev, 90)), m_pse)
+    check("an ACTION is ignored during a render as well (pause)",
+          o2 is not None and o2["ran"] is False and o2["reason"] == "ignored_render", o2)
+    c.send("job.wait", {"id": r["job_id"], "timeout_ms": 120000})
+    check("after the render: nothing changed — value, hold, and the knob answers again",
+          held(c)["count"] == 0 and near(volume(c, a), vol_before, 0.05), (held(c), volume(c, a), vol_before))
+    cc(c, dev, 20, 0.5)
+    o = outcome_for(cc(c, dev, 20, 0.9), m_vol)
+    check("once the render is over the controller drives again (and holds)",
+          o is not None and o["ran"] and held(c)["count"] == 1, (o, held(c)))
+    c.send("mapping.overrides", {"clear": True})
+    p_during = wav_peak(OUT("during.wav"), skip=SKIP)
+    p_clean = render_peak("during_clean.wav", 0.0, 60.0)    # the same span, with no message during it
+    dd = db(p_during, p_clean)
+    check("the render the messages were sent DURING is the one an undisturbed render gives (peak within 0.3 dB)",
+          dd is not None and abs(dd) < 0.3, (p_during, p_clean, dd))
     c.send("mapping.overrides", {"clear": True})
     check("`clear` lets go", held(c)["count"] == 0 and probe(c, a, "volume")["bypassed"] is False, held(c))
-    p_free = render_peak("free.wav", 0.0, 0.4)
-    check("the same export with nothing held gives the same level",
-          p_free > 0 and abs(20.0 * __import__("math").log10(p_free / p_hold)) < 0.3, (p_free, p_hold))
 
     # ── I ---------------------------------------------------------------------------------------------------
     section("I  a project load lets go")

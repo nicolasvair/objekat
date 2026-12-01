@@ -343,6 +343,13 @@ extension EditViewModel {
     /// nothing then either, and the model is not stable).
     func routeControlEvent(_ event: ControlEvent) {
         guard !isLoadingProject else { return }
+        // A render (export, direct or in the background; bake; consolidation): the controllers drive NOTHING. The filter has
+        // consumed the message already (it reaches no instrument), and here it goes no further: no write, no hold, no undo
+        // point, no action, no learning. @see `isRenderingForControllers`
+        if isRenderingForControllers {
+            ignoreControlEventDuringRender(event)
+            return
+        }
         // Mapping mode: what comes in makes a mapping, or is ignored; it drives nothing (@see `learnControlEvent`).
         if controlLearn.active { learnControlEvent(event); return }
         guard let key = controlKey(of: event.source) else { return }
@@ -357,6 +364,29 @@ extension EditViewModel {
         let writes = rt.router.route(event, key: key, mappings: mappings, env: env)
         guard !writes.isEmpty else { return }
         controlBus.annotateLast(applyControlWrites(writes, key: key))
+    }
+
+    /// A render is under way: an export (a direct one, one in the background, a batch of regions), a bake, a consolidation or
+    /// the cascade of re-bakes. The controllers are inert for as long as it lasts (decided: « it must never act during an
+    /// export »; bakes and consolidations by consistency). Read live, from the flags the tab switch already reads.
+    var isRenderingForControllers: Bool {
+        exportJob?.isRunning == true || exportBatch?.isActive == true
+            || !bakingIDs.isEmpty || !recomputingConsolidateIDs.isEmpty || isCascadingRebake
+    }
+
+    /// Lays « ignored_render » on the event's record, mapping by mapping, so that a script (and the window, later) can see that
+    /// the controller was heard and deliberately not obeyed. Touches neither the router (its takeover state stays as it was),
+    /// nor the model, nor the undo.
+    private func ignoreControlEventDuringRender(_ event: ControlEvent) {
+        let rt = controlRuntime
+        rt.eventsIgnoredDuringRender += 1
+        guard let key = controlKey(of: event.source), let mappings = controlRouteTable()[key], !mappings.isEmpty else { return }
+        controlBus.annotateLast(mappings.map { m in
+            if case .action(let a) = m.target {
+                return .init(mappingID: m.id, kind: .action, ran: false, reason: "ignored_render", value: nil, action: a.id)
+            }
+            return .init(mappingID: m.id, kind: .write, ran: false, reason: "ignored_render", value: nil, action: nil)
+        })
     }
 
     // MARK: Application

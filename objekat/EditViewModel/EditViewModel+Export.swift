@@ -281,6 +281,11 @@ extension EditViewModel {
         // asked of the view BEFORE, so that the interface's transport agrees with what
         // the engine is about to do.
         if !settings.renderInBackground { pendingPlaybackStop = true }
+        // An export always renders the automation: every hold a controller had over a curve is lifted HERE, exactly as the next
+        // start of rolling would (plan 2.9), and not given back at the end. The controllers are inert for the whole render
+        // (`isRenderingForControllers`), so nothing can raise a hold again while it runs. A direct render reads the LIVE Edit,
+        // where the curve's bypass flag would otherwise still be up.
+        releaseControlAutomationOverrides()
         exportCancelFlag = ExportCancelFlag()
         exportStatusClearWork?.cancel()
         exportStatusClearWork = nil

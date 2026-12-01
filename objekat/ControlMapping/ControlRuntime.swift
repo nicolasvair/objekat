@@ -49,6 +49,8 @@ final class ControlRuntime {
     /// Counters for the tests: how many holds were raised and how many times the lot was lifted (whether or not it held anything).
     var overridesRaised = 0
     var overridesLifted = 0
+    /// Messages heard and deliberately not obeyed because a render was under way (session counter).
+    var eventsIgnoredDuringRender = 0
 
     // What a CUT does to the mappings aimed at what it cuts (increment 3b, @see EditViewModel+MappingCut).
     /// What the session answers by itself when a cut meets mappings: ask, or always the same answer. Session-only.
