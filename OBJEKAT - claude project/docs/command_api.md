@@ -3301,10 +3301,48 @@ already written stay, and no working file or half-written region is left behind.
 
 | command | what it does |
 |---|---|
-| `export.regions {format?, folder?}` | Lists the regions: `id`, `lane`, `lane_name`, `lane_visible`, `name`, `start`, `end`, `duration`, `number`, `selected`, `file_name` (with extension; `null` if unticked) and `warnings`. `format` (default mp3) decides the extension, `folder` (default: the project folder) is what `file_exists` is checked against. Read-only. |
+| `export.regions {format?, folder?, name_template?, sample_rate?, bit_depth?}` | Lists the regions: `id`, `lane`, `lane_name`, `lane_visible`, `name`, `start`, `end`, `duration`, `number`, `selected`, `file_name` (with extension; `null` if unticked) and `warnings`. `format` (default mp3) decides the extension, `folder` (default: the project folder) is what `file_exists` is checked against. `name_template` (default `{region}`, the region's own name, which is what `export.run` writes) names the files — see « Name templates » below — and `sample_rate` / `bit_depth` feed `{rate}` / `{bits}`; the answer carries the `name_template` in its canonical form. Read-only. |
 | `export.set_regions {action, regions?}` | `action`: `select` / `deselect` (with `regions`), `only` (ticks exactly `regions`), `all`, `none`, `invert`. Answers `selected_count` and `selected`. `not_found` for an unknown id. |
-| `export.run {scope: "regions", folder?, regions?, …}` | Launches the batch. `regions` (marker ids) is used as given and **leaves the ticks alone**; absent, the ticked regions. `folder` must exist (default: the project folder). `path`, `start` and `end` are refused (`bad_params`): each region brings its own span and the files are named after the regions. `invalid_state` if nothing is ticked, `not_found` for an unknown id, `engine_error` if the launch is refused (an overwrite turned down by the dialogue policy). Answers `job_id`, `destination` (the folder) and `regions` (`id`, `name`, `file`, `start`, `end` — the files to come). `job.wait` resolves when the **whole batch** is over. |
+| `export.run {scope: "regions", folder?, regions?, name_template?, …}` | Launches the batch. `regions` (marker ids) is used as given and **leaves the ticks alone**; absent, the ticked regions. `folder` must exist (default: the project folder). `path`, `start` and `end` are refused (`bad_params`): each region brings its own span and the files are named after the regions — or by `name_template` (default `{region}`, i.e. the regions' own names alone). `invalid_state` if nothing is ticked, `not_found` for an unknown id, `engine_error` if the launch is refused (an overwrite turned down by the dialogue policy). Answers `job_id`, `destination` (the folder) and `regions` (`id`, `name`, `file`, `start`, `end` — the files to come, resolved once at the launch and frozen), plus `name_template` (canonical) and `unknown_keys` when there are some. `job.wait` resolves when the **whole batch** is over. |
 | `export.status` | Gains `batch` while a regions export exists (and until it is cleared): `active`, `total`, `current` (1-based, the region under way; `total` when over), `name`, `file`, `progress` (0…1 over the whole batch), `done` / `failed` / `cancelled`, `cancel_requested`, `folder`, and `results` (per region: `id`, `name`, `file`, `path`, `start`, `end`, `status` = pending / running / done / failed / cancelled, `error`). The top-level `phase` / `progress` / `destination` are those of the region under way; once the batch is over `phase` is `finished` if every region was written and `failed` (with `error` = the summary) if any failed or was cancelled. |
+
+#### Name templates
+
+`export.run` (every scope) and `export.regions` take a `name_template`; `export.name_preview` resolves one
+without exporting. A template is a string with `{keys}` in it:
+
+| key | value |
+|---|---|
+| `{project}` | the project's name (cut to 50 characters; « Export » for an unsaved project) |
+| `{region}` | the region's name, or « Region n » when it has none — empty outside the regions scope |
+| `{n:02}` | the region's number among ALL the project's regions, two digits (3 → `03`, 105 stays `105`) — empty outside the regions scope |
+| `{date}` | `yyyy-MM-dd`, local time, at the launch |
+| `{time}` | `HH-mm`, local time, at the launch |
+| `{format}` | `WAV`, `MP3`, `FLAC` |
+| `{rate}` | `44.1k`, `48k`, `88.2k`, `96k` |
+| `{bits}` | `16` or `24` — empty in MP3 |
+
+What one types may use the aliases of the three interface languages (`{projet}`, `{région}`, `{heure}`,
+`{fréq}`, `{fecha}`, `{proyecto}`…), case, accents and the spaces inside the braces being ignored;
+`canonical` (in `export.name_preview`) is the English form that would be stored. A `{key}` that is not
+known is **not an error**: it is kept as typed in the file name and listed in `unknown_keys`; `{n}`,
+`{line}`, `{bpm}`, `{version}` are such. A brace with no partner is plain text.
+
+A key with nothing to say disappears, and so do the separators it leaves behind: a *separator* is a literal
+made only of spaces and `- _ – — . , ·`; two neighbouring ones become one (the left one is kept), one at the
+start or the end goes. So `{project} - {region}` gives `proj` outside the regions scope, and
+`{project}_{bits}_{rate}` gives `proj_44.1k` in MP3. A literal holding anything else, like `({region})`, is
+never touched. The result is sanitised for the file system (no `/ : \`, no leading dot, 100 characters /
+200 bytes), and if nothing is left the default name is taken (the project's default export name, or
+« Region n »). Regions that still collide take ` (2)`, ` (3)`…, as ever.
+
+`name_template` and `path` both name the file: giving the two is `bad_params`. Without `name_template` the
+API names its files as it always did (the project's name; the regions' own names). The panel starts from
+`{project}` (a single file) and `{project} - {region}` (regions).
+
+| command | what it does |
+|---|---|
+| `export.name_preview {template, scope?, format?, sample_rate?, bit_depth?, folder?}` | Read-only. Answers `template` (as given), `canonical`, `unknown_keys`; scope `project` (default) adds `name`, `file_name` and `fell_back`; scope `regions` adds `names`: one entry per **ticked** region (`id`, `name`, `file_name`, `warnings` as in `export.regions`), made unique among them. |
 
 The `job.wait` result of an `export.run` carries the same `batch` object. A script never opens a window
 here either: `export.run` keeps the export panel, it does not open one, and on an instance with no

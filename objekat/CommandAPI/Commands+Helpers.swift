@@ -460,6 +460,25 @@ extension CommandAdapters {
         return format
     }
 
+    /// The encoding parameters shared by every export command: `format`, `sample_rate`,
+    /// `bit_depth` (the API's own defaults — MP3, 44.1 kHz, 24 bits), validated against the format.
+    static func exportEncoding(_ p: CommandParams, into settings: inout ExportSettings) throws {
+        settings.format = try exportFormat(p)
+        settings.sampleRate = try p.double("sample_rate", or: 44100)
+        guard settings.format.sampleRates.contains(settings.sampleRate) else {
+            throw CommandError(code: .bad_params,
+                               message: "sample rate not supported in \(settings.format.rawValue): "
+                                      + "\(Int(settings.sampleRate)) Hz (expected: "
+                                      + settings.format.sampleRates
+                                          .map { String(Int($0)) }.joined(separator: ", ") + ")")
+        }
+        let depth = try p.int("bit_depth", or: 24)
+        guard depth == 16 || depth == 24 else {
+            throw CommandError(code: .bad_params, message: "expected bit depth: 16 or 24")
+        }
+        settings.bitDepth = depth
+    }
+
     static func exportPayload(_ job: ExportJob) -> JSONValue {
         var phase = "finished"
         var failure: String? = nil
