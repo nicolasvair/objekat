@@ -42,8 +42,10 @@ struct ExportPanelView: View {
     /// The height the left column's content asks for, measured: a `ScrollView` has no ideal height of
     /// its own, and the sheet must size itself on the content (capped, see `maxColumnHeight`).
     @State private var columnContentHeight: CGFloat = 520
+    /// The way a chip writes into the template field (@see ExportTemplateField).
+    @State private var templateController = ExportTemplateFieldController()
 
-    private enum Field { case inPoint, outPoint, name }
+    private enum Field { case inPoint, outPoint }
 
     // MARK: - Geometry
 
@@ -256,14 +258,22 @@ struct ExportPanelView: View {
         }
     }
 
+    /// The settings an export launched from the window takes: the file's name is not the one the
+    /// window opened with, it is the template resolved at the instant the export STARTS.
+    private var launchSettings: ExportSettings {
+        var s = viewModel.exportSettings
+        s.resolvesNameAtLaunch = true
+        return s
+    }
+
     /// Launches the render in front of the hand (direct, or on a copy: the setting's).
     private func run() {
-        viewModel.runExport(viewModel.exportSettings)
+        viewModel.runExport(launchSettings)
     }
 
     /// Freezes the project as it is and queues an export of it.
     private func addToQueue() {
-        let s = viewModel.exportSettings
+        let s = launchSettings
         Task { @MainActor in
             let result = await viewModel.addToExportQueue(s, persistingPreferences: true)
             if case .failure(let refusal) = result, refusal != .overwriteDeclined {
@@ -514,20 +524,108 @@ struct ExportPanelView: View {
                     .fixedSize()
             }
 
-            if !regionsMode {
-                HStack(spacing: 12) {
-                    Text(L("export.field.name"))
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 78, alignment: .leading)
-                    TextField(noLabel, text: bound(\.name))
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 11))
-                        .focused($focusedField, equals: .name)
-                    Text(verbatim: ".\(settings.format.fileExtension)")
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(.secondary)
+            templateEditor
+
+            // Direct or in the background: a bare checkbox, no explanatory sentence. @see OBJEngineCore
+            Toggle(isOn: bound(\.renderInBackground)) {
+                Text(L("export.renderInBackground"))
+                    .font(.system(size: 11))
+            }
+            .toggleStyle(.checkbox)
+        }
+    }
+
+    // MARK: - The name template
+
+    /// The template the field edits: the regions' while the scope is Regions, the single file's
+    /// otherwise. Canonical keys, as stored.
+    private var templateText: String {
+        regionsMode ? settings.regionsNameTemplate : settings.projectNameTemplate
+    }
+
+    private func setTemplate(_ canonical: String) {
+        if regionsMode { viewModel.exportSettings.regionsNameTemplate = canonical }
+        else { viewModel.exportSettings.projectNameTemplate = canonical }
+    }
+
+    /// What the template gives NOW: the line to show, the `{keys}` that name nothing, and — for a
+    /// single file — its URL, which the "already exists" warning is computed on (so it answers for
+    /// the name that WILL be written, not for a name field that no longer exists).
+    private var templatePreview: (line: String?, unknown: [String], url: URL?) {
+        let ext = settings.format.fileExtension
+        if regionsMode {
+            let template = settings.regionsNameTemplate
+            let unknown = ExportNameTemplate.unknownKeys(template)
+            let ticked = viewModel.selectedExportRegions
+            guard let first = ticked.first else { return (nil, unknown, nil) }
+            let names = viewModel.exportRegionFileNames(template: template, settings: settings)
+            var line = L("export.template.preview", (names[first.id]?.base ?? "") + "." + ext)
+            if ticked.count > 1 { line += " (+\(ticked.count - 1))" }
+            return (line, unknown, nil)
+        }
+        let p = ExportTemplateEditing.preview(template: settings.projectNameTemplate,
+                                              context: viewModel.exportNameContext(for: settings),
+                                              fallback: L("export.defaultName"))
+        let url = settings.folder.appendingPathComponent(p.name).appendingPathExtension(ext)
+        return (L("export.template.preview", p.name + "." + ext), p.unknownKeys, url)
+    }
+
+    /// The template field, its chips, the preview of the name and what is wrong with it.
+    @ViewBuilder
+    private var templateEditor: some View {
+        let preview = templatePreview
+        // Under the label's column: the rows below the field line up with the field itself.
+        let indent: CGFloat = 90
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 12) {
+                Text(L("export.field.template"))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 78, alignment: .leading)
+                ExportTemplateField(canonical: templateText, invalid: !preview.unknown.isEmpty,
+                                    controller: templateController, onChange: setTemplate)
+                    .frame(height: 22)
+                Text(verbatim: ".\(settings.format.fileExtension)")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            }
+
+            if !preview.unknown.isEmpty {
+                Text(verbatim: L("export.template.unknownKeys",
+                                 preview.unknown.map { "{\($0)}" }.joined(separator: " ")))
+                    .font(.system(size: 10))
+                    .foregroundStyle(.orange)
+                    .lineLimit(2)
+                    .padding(.leading, indent)
+            }
+
+            // The keys, one click each: typed where the caret was. `{region}` and `{n:02}` mean
+            // something only in the Regions scope.
+            HStack(spacing: 4) {
+                ForEach(ExportTemplateEditing.chipKeys(regionsScope: regionsMode), id: \.rawValue) { key in
+                    Button { templateController.insert(key.label) } label: {
+                        Text(verbatim: key.label)
+                            .font(.system(size: 10, design: .monospaced))
+                            .lineLimit(1)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(Color.primary.opacity(0.07)))
+                            .overlay(Capsule().strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .help(L("export.template.chip.help", key.label))
                 }
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, indent)
+
+            if let line = preview.line {
+                Text(verbatim: line)
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .padding(.leading, indent)
             }
 
             if regionsMode {
@@ -536,18 +634,13 @@ struct ExportPanelView: View {
                     .font(.system(size: 10))
                     .foregroundStyle(.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
-            } else if FileManager.default.fileExists(atPath: settings.destinationURL.path) {
+                    .padding(.leading, indent)
+            } else if let url = preview.url, FileManager.default.fileExists(atPath: url.path) {
                 Label(L("export.file.exists"), systemImage: "exclamationmark.triangle")
                     .font(.system(size: 10))
                     .foregroundStyle(.orange)
+                    .padding(.leading, indent)
             }
-
-            // Direct or in the background: a bare checkbox, no explanatory sentence. @see OBJEngineCore
-            Toggle(isOn: bound(\.renderInBackground)) {
-                Text(L("export.renderInBackground"))
-                    .font(.system(size: 11))
-            }
-            .toggleStyle(.checkbox)
         }
     }
 
