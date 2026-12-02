@@ -3400,6 +3400,36 @@ from another one. On an instance with no interface (`--headless`) it only sets t
 returns nothing, and `tools/scenario_tabs.py` / `scenario_export_preview.py` assert it). With no
 job, or a finished one, `open: true` is the window's ordinary opening on fresh settings.
 
+**The window and the queue** (step 4 of the export rework). The window is 600 pt wide (three cards: Export,
+Format, Name and destination) and gains a right column of 340 pt as soon as the queue holds an element: the
+queue's own card (state, files, progress, regions of a batch, reorder by dragging a handle, remove, stop the
+running one, pause/resume, clear) and, at its head, the waveform of the element that renders. So:
+
+- `export.panel {open: true}` **during a queue element** (running, waiting or paused) is NOT refused any more:
+  it opens the window on the active tab's FRESH settings, with the queue column showing the element
+  (`export.status.panel_open: true`). The settings are those of a live export and stay editable while an
+  element renders; only a DIRECT render greys them. The "Export" button is off while the queue is active
+  (help text: add to the queue instead) and "Add to queue" stays available; `export.run` itself is still
+  refused (`invalid_state`) while the queue is active — see "Export queue".
+- `export.panel {open: true}` **during a direct render** shows that render again (its own settings, greyed),
+  as above.
+- A queue element renders from its frozen copy and is never "the live job" of the window: the window's
+  settings, range fields and the "Export" outcome icon read the live job only (`ExportJob.rendersFromSnapshot`
+  / `queueItemID` tell them apart).
+- With the window closed, the strip under the transport also shows a **paused queue that still holds waiting
+  elements** (no element rendering): *Show* opens the window, *Resume* resumes the queue; a running element
+  carries `· queue: N waiting`.
+
+**Looking at the window with no hand.** `view.snapshot {region: "sheet", appearance?: "light"|"dark",
+method?: "cache"|"layer", path}` writes a PNG of the SHEET attached to the document window (the export window),
+whole, whatever its place on the screen; `appearance` draws it in that appearance whatever the system's (the
+sheet's own is put back afterwards), so one run shoots both. `invalid_state` if no sheet is attached, `bad_params`
+for `method: "window"` (a sheet is not a region of the window). It needs a UI instance (`--headless` has no
+window: `invalid_state`). `tools/shoot_export_panel.py <socket> <folder>` drives the whole set of states (idle,
+IN–OUT in BPM, regions, an unknown template key, a paused queue, a running queue element, a direct render) in
+both appearances and lists the pictures with the sheet's size in `shots.txt`; it is a tool for the human's eye,
+asserts nothing and is never part of the suites.
+
 `export.status` (and the result of `job.wait` on an `export.run`) carries `project_name` — the
 project the render was **launched from**, frozen, so it still says so after the hand has moved to
 another tab — and `background` (the regime).
@@ -3502,8 +3532,10 @@ region. The queue is never saved with the project and does not resume at the nex
 | `export.queue.wait {id?, timeout_ms?}` | Waits for the element to end, or for the queue to be empty of unfinished elements. `timeout` (with the list in `details`) when the budget runs out. |
 
 **`active`** means an element is running, or elements wait and the queue is not paused. While the queue is
-active, `export.run` (and the panel) is **refused** with `invalid_state` and a message asking to add the
-export to the queue; a paused queue lets it through and the queue waits for it. `wait_idle` counts an active
+active, `export.run` is **refused** with `invalid_state` and a message asking to add the
+export to the queue; a paused queue lets it through and the queue waits for it. The WINDOW is not refused
+(`export.panel {open: true}` opens it, "Add to queue" being its way in; its "Export" button is simply off
+while the queue is active). `wait_idle` counts an active
 queue (reason `export queue`); a paused one does not count. `job.wait` / `export.status` carry
 `queue_item_id` on a render that is a queue element.
 

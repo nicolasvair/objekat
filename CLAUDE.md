@@ -3359,6 +3359,45 @@ a second one elsewhere. The most exposed points:
   while an element renders, real AU / ARA plugins in a frozen copy, the memory of a freeze on a big session,
   and the question asked when quitting.
 
+- **The export window, redone in SwiftUI** (2 December 2026, ON THE SAME BRANCH `feat/export-name-prefs`,
+  step 4, steps C1-C8, NOT merged, nothing pushed). Three `CapsuleCard`s (`Shared/CapsuleCard.swift`: Export /
+  Format / Name and destination, the title straddling the top edge) in a 600 pt column, and a 340 pt column on
+  its right (`ExportQueueColumn`) as soon as the queue holds an element; the render (`ExportRenderView`, lifted
+  out of the old panel with its Cancel button's action handed in) sits under the cards, or at the head of the
+  queue column when there is one. The column shrinks to 280 pt if the parent is narrow (`ContentView` measures
+  itself and hands `parentSize`; minimum window 700).
+  **What is pure, and tested alone** (`Export/ExportPanelState.swift`, `tools/test_export_panel_state.swift`, 116
+  assertions): the BUTTONS TABLE (`ExportPanelButtons.compute`: which of Add / Export is on, what Cancel
+  cancels, whether the queue column shows — a live render locks the settings; a queue element does NOT, Add
+  stays, Export is off with a help line while the queue is active), the template editing (`insert` at a
+  UTF-16 selection with surrogate safety, canonical <-> displayed keys, the chips offered per scope, the live
+  preview), and the reorder arithmetic (`ExportQueueReorder`, the frames frozen at drag start).
+  **A queue element is not "the" job of the window.** It renders from a frozen copy, so everything the window
+  reads about the LIVE export (settings lock, range fields, exported seconds, the outcome icon, the regions
+  picker's batch) filters on `!rendersFromSnapshot` / `queueItemID == nil`; the queue column reads the others.
+  `openExportPanel()` no longer alerts "already running" (key removed): it opens on fresh settings, over a
+  queue element too; `reopenExportPanel()` re-shows a DIRECT render's own settings. The first element added
+  to an empty queue lets the column open for 350 ms before the freeze (`pendingQueueReveal`), and the render
+  that follows waits 0.4 s (`launchDelay`) so the window is not resized under the engine's first moments.
+  **The template field is an `NSTextField`** (`ExportTemplateField`) because a chip clicked beside it must
+  insert its key where the caret WAS, and SwiftUI gives no caret: the coordinator keeps the last selection
+  (`didChangeSelectionNotification`), the click hands the focus back, restores it and types through
+  `insertText(_:replacementRange:)` (a real typing: undo, `controlTextDidChange`). It shows the interface's key
+  labels and stores canonical keys; it is not rewritten from the model while edited, or the caret would jump.
+  **The strip** says `· queue: N waiting` on a queue render and shows a paused queue that still holds
+  elements (Show / Resume). **API/tooling**: `export.panel {open: true}` over a queue element is accepted
+  (`panel_open: true`, no refusal); `view.snapshot {region: "sheet", appearance: "light"|"dark"}` photographs the
+  export sheet; `tools/shoot_export_panel.py` drives seven states in both appearances (UI instance only, NEVER
+  run by a suite, asserts nothing). i18n: +the `export.card.*`, `export.queue.*`, `export.template.*`,
+  `export.strip.queue*` keys, -`export.field.name`, -`export.error.alreadyRunning.*`.
+  Verified with no screen: see the final tests in the branch's last commit message; the scenarios gained the
+  two `export.panel` assertions (queue element: opened, no refusal; direct render: shown again).
+  **NOT SEEN ON SCREEN, and it is the whole of what remains**: the window at 600 and 940 pt; the first-add
+  transition (column opening, then the render); drag and drop of a waiting element (preview, drop); the
+  chips, the focus and the caret; IN / OUT fields and the BPM unit; light and dark; the height in regions mode
+  (the cards scroll past `parentSize.height - 210`); the listening; the fallback strip; macOS 12 (no
+  `ViewThatFits` / `Layout` / `scrollContentBackground` was used, but nothing ran there).
+
 ### A parked project
 
 `claude/tracktion-au-seamless-swap-j2t708` — "switching an FX with no seam". One unmerged

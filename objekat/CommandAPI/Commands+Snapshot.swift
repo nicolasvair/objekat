@@ -21,7 +21,11 @@ import Foundation
 ///   • `layer` — `CALayer.render(in:)` on the content view's layer: the layer tree's contents.
 ///
 /// The region is the VISIBLE TIMELINE by default (the hover tracker's visible rect: what
-/// `input.*` calls "the viewport", origin top-left), or the whole window (`region: "window"`).
+/// `input.*` calls "the viewport", origin top-left), or the whole window (`region: "window"`), or the
+/// SHEET attached to the window (`region: "sheet"`: the export window, today — its content view drawn by
+/// `cacheDisplay`, whole, wherever the sheet sits on the screen). A sheet is taken with `cache` or
+/// `layer` only; `appearance: "light" | "dark"` draws it in that appearance whatever the system's (the
+/// sheet's own is put back afterwards), so one run can shoot both.
 /// The answer carries a few numbers that let a script tell a blank picture from a real one without
 /// opening it: `distinct_colors` (sampled), `dominant_fraction` (the share of the most common
 /// colour) and an FNV-1a `hash` of the pixels.
@@ -34,7 +38,8 @@ extension CommandRegistry {
         register("view.snapshot",
                  summary: """
                  DEBUG. Writes a PNG of the timeline as rendered (the visible timeline by default, \
-                 or the whole window): `method` cache (NSView.cacheDisplay — default) | window \
+                 the whole window, or `region: "sheet"` — the sheet attached to the window, the \
+                 export window — with `appearance` light | dark): `method` cache (NSView.cacheDisplay — default) | window \
                  (CGWindowListCreateImage, came back blank in testing) | layer \
                  (CALayer.render). Answers the file, its pixel size, the scale, and \
                  `distinct_colors` / `dominant_fraction` / `hash` to tell a blank image from a real \
@@ -42,30 +47,58 @@ extension CommandRegistry {
                  """,
                  params: [ParamSpec("path", "string", "Where to write the PNG (absolute path)."),
                           ParamSpec("method", "string", required: false, "cache (default) | window | layer."),
-                          ParamSpec("region", "string", required: false, "timeline (default) | window.")],
+                          ParamSpec("region", "string", required: false,
+                                    "timeline (default) | window | sheet (the sheet attached to the window — the export window)."),
+                          ParamSpec("appearance", "string", required: false,
+                                    "sheet only: light | dark — draws the sheet in that appearance (default: the system's).")],
                  undo: .none) { p in
             let path = try p.string("path")
             let method = try p.string("method", or: "cache")
             let region = try p.string("region", or: "timeline")
+            let appearance = try p.string("appearance", or: "")
+            guard ["", "light", "dark"].contains(appearance) else {
+                throw CommandError(code: .bad_params, message: "appearance: light | dark")
+            }
             let host = try InputSynth.timelineHost()
             guard let window = host.window, let content = window.contentView else {
                 throw CommandError(code: .invalid_state, message: "no window (headless?)")
             }
-            // The region, in WINDOW coordinates (origin bottom-left).
-            let rectInWindow: CGRect
-            switch region {
-            case "timeline": rectInWindow = host.convert(host.visibleRect, to: nil)
-            case "window":   rectInWindow = content.convert(content.bounds, to: nil)
-            default:
-                throw CommandError(code: .bad_params, message: "region: timeline | window")
-            }
             let image: CGImage?
-            switch method {
-            case "window": image = Self.snapshotWindow(window, rectInWindow: rectInWindow)
-            case "cache":  image = Self.snapshotCache(content, rect: content.convert(rectInWindow, from: nil))
-            case "layer":  image = Self.snapshotLayer(content, rect: content.convert(rectInWindow, from: nil))
-            default:
-                throw CommandError(code: .bad_params, message: "method: window | cache | layer")
+            let rectInWindow: CGRect
+            if region == "sheet" {
+                // The sheet is a window of its own, attached to the document's: its content view, whole.
+                guard let sheet = window.attachedSheet, let sheetContent = sheet.contentView else {
+                    throw CommandError(code: .invalid_state,
+                                       message: "no sheet attached to the window (open it first: export.panel)")
+                }
+                guard method == "cache" || method == "layer" else {
+                    throw CommandError(code: .bad_params, message: "a sheet is taken with method: cache | layer")
+                }
+                let previous = sheet.appearance
+                if appearance == "light" { sheet.appearance = NSAppearance(named: .aqua) }
+                if appearance == "dark" { sheet.appearance = NSAppearance(named: .darkAqua) }
+                sheetContent.layoutSubtreeIfNeeded()
+                sheetContent.displayIfNeeded()
+                rectInWindow = sheetContent.convert(sheetContent.bounds, to: nil)
+                image = method == "layer"
+                    ? Self.snapshotLayer(sheetContent, rect: sheetContent.bounds)
+                    : Self.snapshotCache(sheetContent, rect: sheetContent.bounds)
+                sheet.appearance = previous
+            } else {
+                // The region, in WINDOW coordinates (origin bottom-left).
+                switch region {
+                case "timeline": rectInWindow = host.convert(host.visibleRect, to: nil)
+                case "window":   rectInWindow = content.convert(content.bounds, to: nil)
+                default:
+                    throw CommandError(code: .bad_params, message: "region: timeline | window | sheet")
+                }
+                switch method {
+                case "window": image = Self.snapshotWindow(window, rectInWindow: rectInWindow)
+                case "cache":  image = Self.snapshotCache(content, rect: content.convert(rectInWindow, from: nil))
+                case "layer":  image = Self.snapshotLayer(content, rect: content.convert(rectInWindow, from: nil))
+                default:
+                    throw CommandError(code: .bad_params, message: "method: window | cache | layer")
+                }
             }
             guard let image else {
                 throw CommandError(code: .internal_error,
@@ -86,6 +119,7 @@ extension CommandRegistry {
                 "path": .string(path),
                 "method": .string(method),
                 "region": .string(region),
+                "appearance": .string(appearance.isEmpty ? "system" : appearance),
                 "width": .int(image.width),
                 "height": .int(image.height),
                 "points_w": .number(Double(rectInWindow.width)),

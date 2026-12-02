@@ -364,12 +364,47 @@ with ObjekatClient(SOCK) as c:
             flight = (e.details or {}).get("in_flight", [])
             check("G: wait_idle names the export queue while it runs",
                   e.code == "timeout" and any("export queue" in s for s in flight), (e.code, flight))
+        # The window is not refused over a queue element: it opens (a STATE here, headless), the column shows it.
+        cmd("export.panel", open=False)
+        try:
+            opened = cmd("export.panel", open=True)
+            st = cmd("export.status")
+            check("G: export.panel {open: true} over a queue element is accepted (panel_open, no refusal)",
+                  opened.get("open") is True and st.get("panel_open") is True
+                  and st.get("queue_item_id") == l1["item_id"], (opened, st))
+        except ObjekatError as e:
+            check("G: export.panel {open: true} over a queue element is accepted (panel_open, no refusal)",
+                  False, e.code)
+        cmd("export.panel", open=False)
         cmd("export.queue.cancel_current")
         qwait()
         i1 = item(l1["item_id"])
         check("D: cancel_current → cancelled", i1["state"] == "cancelled", i1)
         check("D: the next ones are done", item(l2["item_id"])["state"] == "done" and item(l3["item_id"])["state"] == "done")
         check("D: no working file left", leftovers(long_dir) == [], leftovers(long_dir))
+
+        # A DIRECT render, the window closed then asked for: it shows THAT render again, settings untouched.
+        dpath = os.path.join(long_dir, "Direct.wav")
+        dr = cmd("export.run", path=dpath, format="wav", sample_rate=96000, bit_depth=24, dithering=False)
+        cmd("export.panel", open=False)
+        st0 = cmd("export.status")
+        if st0.get("running"):
+            opened = cmd("export.panel", open=True)
+            st = cmd("export.status")
+            check("G: export.panel {open: true} over a direct render shows that render again",
+                  opened.get("open") is True and st.get("panel_open") is True and st.get("running") is True
+                  and st.get("destination") == st0.get("destination") and "queue_item_id" not in st, (opened, st))
+            try:
+                cmd("export.cancel")
+            except ObjekatError:
+                pass
+        else:
+            print("..    G: the direct render finished before the panel could be asked for (not exercised)")
+        try:
+            cmd("job.wait", id=dr["job_id"], timeout_ms=120000)
+        except ObjekatError:
+            pass
+        cmd("export.panel", open=False)
     else:
         print("..    D: the long element was never caught running (finished too fast): cancel not exercised")
         qwait()
