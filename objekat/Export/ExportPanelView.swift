@@ -2,41 +2,94 @@ import SwiftUI
 import AppKit
 import Perception
 
-// The export panel (File ▸ Export…). A compact sheet: it leaves the timeline visible underneath,
-// which matters — setting IN and OUT here MOVES the ruler's markers, and the view reframes
-// itself on the exported range at every change. @see EditViewModel+Export
+// The export window (File ▸ Export…). A sheet that leaves the timeline visible underneath, which
+// matters — setting IN and OUT here MOVES the ruler's markers, and the view reframes itself on the
+// exported range at every change. @see EditViewModel+Export
+//
+// THREE CARDS, in the synoptic's look (`CapsuleCard`): Export (what is rendered: the whole project, an
+// IN–OUT span, or the ticked regions), Format (file format, rate, depth), Name and destination (the
+// folder, the name's template). Under them, when a render has something to show, the render itself
+// (`ExportRenderView`), on the window's own ground and outside any card. The footer carries the
+// estimated size and the three buttons: Close, Add to queue, Export.
+//
+// THE QUEUE'S COLUMN. Once the export queue holds anything the window grows a second column on the
+// right (`ExportQueueColumn`): the render of the element under way at its head, then the list of the
+// elements. Which buttons are alive, what is greyed and which render a Cancel stops is decided by
+// `ExportPanelButtons` (pure, tabulated and tested) — this file only reads its answer. The one thing
+// to keep in mind: only a render launched BY HAND from this window (`!rendersFromSnapshot`, the "live"
+// job) is described by the settings and freezes them. A queue element renders from a frozen copy: the
+// window goes on editing the NEXT export while it runs, and every read below that looks at "the job"
+// to decide what the settings show filters on that.
 //
 // The IN/OUT fields take seconds or bar:beat:tick, as you like: the setting does NOT touch the
-// timeline's grid mode, it concerns this panel alone (and it is kept from one export to the
-// next).
+// timeline's grid mode, it concerns this window alone (and it is kept from one export to the next).
 //
-// AND IT IS WHERE A DIRECT RENDER HAPPENS. It used to close on the Export button and hand
-// everything to a one-line strip: a percentage, and nothing of what was coming out. It stays now
-// — the settings go grey, the waveform grows at the bottom as the engine makes it, and a play
-// button hears the file while it is still being written. A render one only has a percentage of is
-// a render one cannot judge. Ticking "in the background" is what gives the strip its turn.
+// AND IT IS WHERE A DIRECT RENDER HAPPENS. It used to close on the Export button and hand everything
+// to a one-line strip: a percentage, and nothing of what was coming out. It stays now — the settings
+// go grey, the waveform grows at the bottom as the engine makes it, and a play button hears the file
+// while it is still being written. A render one only has a percentage of is a render one cannot
+// judge. Ticking "in the background" is what gives the strip its turn.
 
 struct ExportPanelView: View {
     @Perception.Bindable var viewModel: EditViewModel
+    /// The size of the window this sheet hangs from: the sheet may not be taller than it (the left column
+    /// scrolls instead) and its right column narrows when the window is.
+    var parentSize: CGSize = CGSize(width: 1200, height: 800)
 
     @State private var inText: String = ""
     @State private var outText: String = ""
     @FocusState private var focusedField: Field?
+    /// The height the left column's content asks for, measured: a `ScrollView` has no ideal height of
+    /// its own, and the sheet must size itself on the content (capped, see `maxColumnHeight`).
+    @State private var columnContentHeight: CGFloat = 520
 
     private enum Field { case inPoint, outPoint, name }
 
-    /// While a render runs the panel describes THAT render, whichever tab is in front: the render
+    // MARK: - Geometry
+
+    private static let leftWidth: CGFloat = 600
+    private static let rightWidthIdeal: CGFloat = 340
+    private static let rightWidthMin: CGFloat = 280
+    private static let margin: CGFloat = 20
+
+    /// The right column: its ideal width, narrower down to its minimum when the window is.
+    private var rightWidth: CGFloat {
+        max(Self.rightWidthMin, min(Self.rightWidthIdeal, parentSize.width - Self.leftWidth - 2 * Self.margin))
+    }
+
+    /// What the left column may take of the height: the window's, less the title, the footer and the
+    /// margins around the sheet.
+    private var maxColumnHeight: CGFloat { max(280, parentSize.height - 210) }
+
+    // MARK: - What the window shows
+
+    /// The render this window is showing — whichever it is (the one launched by hand, or a queue
+    /// element's: both are `exportJob`).
+    private var job: ExportJob? { viewModel.exportJob }
+    /// The render launched BY HAND from this window — the only one the settings describe and freeze. A
+    /// queue element's render is its own business.
+    private var liveJob: ExportJob? { job.flatMap { $0.rendersFromSnapshot ? nil : $0 } }
+    /// The regions batch launched by hand (a queue element's batch carries its `queueItemID`).
+    private var liveBatch: ExportBatch? {
+        viewModel.exportBatch.flatMap { $0.queueItemID == nil ? $0 : nil }
+    }
+
+    /// A live render runs, and the regions batch counts as running between two of its regions too, so
+    /// the settings do not flicker back to editable for the instant the next render takes to start.
+    private var isRendering: Bool { liveJob?.isRunning == true || liveBatch?.isActive == true }
+
+    /// While a live render runs the panel describes THAT render, whichever tab is in front: the render
     /// may have been launched from another one, and `exportSettings` (like the project's IN/OUT
     /// markers) belongs to the active document. Otherwise it edits the settings of the next export.
     private var settings: ExportSettings {
-        if let job, job.isRunning { return job.settings }
+        if let job = liveJob, job.isRunning { return job.settings }
         return viewModel.exportSettings
     }
 
-    /// A binding that READS what the panel is showing (`settings`: the running job's own while a
+    /// A binding that READS what the panel is showing (`settings`: the running live job's own while a
     /// render runs) and WRITES the settings of the next export. The controls are disabled under a
-    /// running render, so the write side is only ever reached with no job — but the READ side is
-    /// what keeps them from displaying another tab's values under it.
+    /// live render, so the write side is only ever reached with none — but the READ side is what keeps
+    /// them from displaying another tab's values under it.
     private func bound<T>(_ keyPath: WritableKeyPath<ExportSettings, T>) -> Binding<T> {
         Binding(get: { settings[keyPath: keyPath] },
                 set: { viewModel.exportSettings[keyPath: keyPath] = $0 })
@@ -47,19 +100,25 @@ struct ExportPanelView: View {
 
     /// The range that will be rendered, as the view-model computes it (the single source of truth).
     private var range: ClosedRange<Double>? {
-        if let job, job.isRunning { return job.renderedRange }   // frozen at the launch
+        if let job = liveJob, job.isRunning { return job.renderedRange }   // frozen at the launch
         return viewModel.exportTimeRange(for: settings)
     }
 
-    /// The regions scope: one file per ticked region, so there is no single span (no total is shown).
+    /// The regions scope: one file per ticked region, so there is no single span.
     private var regionsMode: Bool { settings.rangeMode == .regions }
 
+    /// The number of regions that will be (or are being) written.
+    private var regionsCount: Int {
+        if let b = liveBatch, b.isActive { return b.targets.count }
+        return viewModel.selectedExportRegions.count
+    }
+
     /// The length of audio the export will render, in seconds: the range's, or for the regions
-    /// scope the sum over the regions to be written (the batch's own while one runs). nil = nothing.
+    /// scope the sum over the regions to be written (the live batch's own while one runs). nil = nothing.
     private var exportedSeconds: Double? {
         if regionsMode {
             let total: Double
-            if let b = viewModel.exportBatch, b.isActive {
+            if let b = liveBatch, b.isActive {
                 total = b.targets.reduce(0) { $0 + ($1.end - $1.start) }
             } else {
                 total = viewModel.selectedExportRegions.reduce(0) { $0 + $1.duration }
@@ -69,7 +128,7 @@ struct ExportPanelView: View {
         return range.map { $0.upperBound - $0.lowerBound }
     }
 
-    /// Whether the Export button has something to do.
+    /// Whether the settings describe something to render.
     private var canRun: Bool { regionsMode ? exportedSeconds != nil : range != nil }
 
     private var durationLabel: String {
@@ -87,46 +146,41 @@ struct ExportPanelView: View {
         return String(format: bars < 10 ? L("export.duration.barsFine") : L("export.duration.bars"), bars)
     }
 
-    /// The render this panel is showing — its own, since a direct render no longer closes it.
-    private var job: ExportJob? { viewModel.exportJob }
-    /// A regions batch counts as rendering between two of its regions too, so the settings do not
-    /// flicker back to editable for the instant the next render takes to start.
-    private var isRendering: Bool { job?.isRunning == true || viewModel.exportBatch?.isActive == true }
+    /// Which buttons are alive, what is greyed, what a Cancel stops (@see ExportPanelButtons).
+    private var buttons: ExportPanelButtons.Outputs {
+        let q = viewModel.exportQueue
+        let live: ExportPanelButtons.LiveRender
+        if !isRendering { live = .none }
+        else if (liveJob?.settings ?? liveBatch?.settings)?.renderInBackground == true { live = .background }
+        else { live = .direct }
+        return ExportPanelButtons.compute(.init(live: live, queueActive: q.isActive,
+                                                queueHasRunning: q.hasRunning, queuePaused: q.paused,
+                                                queueHasPending: q.hasPending,
+                                                queueHasItems: !q.items.isEmpty, canRun: canRun))
+    }
 
     var body: some View { WithPerceptionTracking { perceivedBody } }
 
     @ViewBuilder private var perceivedBody: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        let buttons = self.buttons
+        VStack(alignment: .leading, spacing: 14) {
             Text(L("export.panel.title"))
                 .font(.system(size: 15, weight: .semibold))
+                .padding(.horizontal, Self.margin)
 
-            // The settings go on being READ while a render runs — one wants to see at what rate
-            // this is being made — but not edited: they were handed to the engine at the start,
-            // and a field answering the hand over a render it no longer describes would be a lie.
-            VStack(alignment: .leading, spacing: 16) {
-                timeRangeSection
-                Divider()
-                formatSection
-                Divider()
-                destinationSection
-                Divider()
-                renderModeSection
-            }
-            .disabled(isRendering)
-            .opacity(isRendering ? 0.5 : 1)
-
-            if job != nil {
-                Divider()
-                ExportRenderView(viewModel: viewModel, cancel: { viewModel.cancelExport() })
+            HStack(alignment: .top, spacing: 0) {
+                leftColumn(buttons)
+                    .frame(width: Self.leftWidth)
             }
 
-            footer
+            footer(buttons)
+                .padding(.horizontal, Self.margin)
         }
-        .padding(20)
-        .frame(width: 460)
+        .padding(.vertical, Self.margin)
+        .frame(width: Self.leftWidth)
         .onAppear(perform: syncTimeFields)
         .onChangeCompat(of: viewModel.loopRegion) { _, _ in syncTimeFields() }
-        .onChangeCompat(of: job?.isRunning) { _, _ in syncTimeFields() }
+        .onChangeCompat(of: liveJob?.isRunning) { _, _ in syncTimeFields() }
         // Changing unit does not touch the bounds: we show the same instants differently.
         .onChangeCompat(of: settings.timeFieldMode) { _, _ in syncTimeFields() }
         // The listening belongs to this panel: closing it stops the sound. The render, itself,
@@ -134,50 +188,95 @@ struct ExportPanelView: View {
         .onDisappear { viewModel.exportAudition.stop() }
     }
 
+    // MARK: - The left column
+
+    /// The three cards, then the render. In a scroll view of a capped height: the regions picker can
+    /// make the cards taller than the window.
+    @ViewBuilder
+    private func leftColumn(_ buttons: ExportPanelButtons.Outputs) -> some View {
+        ScrollView(.vertical) {
+            VStack(alignment: .leading, spacing: 16) {
+                // The settings go on being READ while a live render runs — one wants to see at what
+                // rate this is being made — but not edited: they were handed to the engine at the
+                // start, and a field answering the hand over a render it no longer describes would
+                // be a lie. A queue element's render freezes nothing here.
+                VStack(alignment: .leading, spacing: 16) {
+                    CapsuleCard(title: L("export.card.export")) { exportCardContent }
+                    CapsuleCard(title: L("export.card.format")) { formatCardContent }
+                    CapsuleCard(title: L("export.card.destination")) { destinationCardContent }
+                }
+                .disabled(buttons.settingsLocked)
+                .opacity(buttons.settingsLocked ? 0.5 : 1)
+
+                if job != nil {
+                    ExportRenderView(viewModel: viewModel, cancel: { cancelRender(buttons) })
+                        .padding(.horizontal, 2)
+                }
+            }
+            .padding(.horizontal, Self.margin)
+            // The capsules of the cards hang over their top edge: room for the first one.
+            .padding(.top, 10)
+            .padding(.bottom, 4)
+            .onGeometryChangeCompat(for: CGFloat.self, of: { $0.size.height }) { columnContentHeight = $0 }
+        }
+        .frame(height: min(columnContentHeight, maxColumnHeight))
+    }
+
+    /// What the render's Cancel stops: the live render, or the queue's running element.
+    private func cancelRender(_ buttons: ExportPanelButtons.Outputs) {
+        switch buttons.cancelTarget {
+        case .item:   _ = viewModel.cancelExportQueueCurrent()
+        case .direct, .none: viewModel.cancelExport()
+        }
+    }
+
     // MARK: - The buttons
 
     @ViewBuilder
-    private var footer: some View {
-        HStack {
-            if let job, !job.isRunning {
-                Text(job.resultDetail)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
-                    .layoutPriority(-1)
-            } else {
-                Text(estimatedSizeLabel)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
-            }
+    private func footer(_ buttons: ExportPanelButtons.Outputs) -> some View {
+        HStack(spacing: 10) {
+            Text(estimatedSizeLabel)
+                .font(.system(size: 10))
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
             Spacer()
 
-            if isRendering {
-                // (The render's own Cancel button lives in `ExportRenderView`.)
-                // Closing does NOT cancel: the render goes on and the strip takes it over.
-                Button(L("common.close")) { viewModel.exportPanelPresented = false }
-                    .keyboardShortcut(.cancelAction)
-            } else {
-                if job?.phase == .finished {
-                    Button(L("export.reveal")) { viewModel.revealExportedFileInFinder() }
-                        .controlSize(.regular)
-                }
-                Button(L("common.close")) { viewModel.exportPanelPresented = false }
-                    .keyboardShortcut(.cancelAction)
-                Button(L("export.panel.run")) { viewModel.runExport(viewModel.exportSettings) }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!canRun)
+            // Closing does NOT cancel a render: it goes on and the strip takes it over.
+            Button(L("common.close")) { viewModel.exportPanelPresented = false }
+                .keyboardShortcut(.cancelAction)
+
+            Button(L("export.queue.add")) { addToQueue() }
+                .disabled(!buttons.addEnabled)
+
+            // ONE primary button: Return does nothing when Export is off (a queue at work).
+            Button(L("export.panel.run")) { run() }
+                .keyboardShortcut(.defaultAction)
+                .disabled(!buttons.exportEnabled)
+                .helpIf(buttons.exportHelp == .queueActive ? L("export.queue.runDisabled.help") : nil)
+        }
+    }
+
+    /// Launches the render in front of the hand (direct, or on a copy: the setting's).
+    private func run() {
+        viewModel.runExport(viewModel.exportSettings)
+    }
+
+    /// Freezes the project as it is and queues an export of it.
+    private func addToQueue() {
+        let s = viewModel.exportSettings
+        Task { @MainActor in
+            let result = await viewModel.addToExportQueue(s, persistingPreferences: true)
+            if case .failure(let refusal) = result, refusal != .overwriteDeclined {
+                viewModel.exportAlert(refusal.title, refusal.info)
             }
         }
     }
 
-    // MARK: - Time selection
+    // MARK: - Card: Export (what is rendered)
 
     @ViewBuilder
-    private var timeRangeSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+    private var exportCardContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 Picker(noLabel, selection: Binding(
                     get: { settings.rangeMode },
@@ -199,6 +298,11 @@ struct ExportPanelView: View {
 
             if regionsMode {
                 ExportRegionPicker(viewModel: viewModel, settings: settings)
+                if regionsCount > 0 {
+                    Text(verbatim: Ln("export.regions.total", regionsCount, regionsCount, durationLabel))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
             }
 
             if settings.rangeMode == .inOut {
@@ -213,25 +317,25 @@ struct ExportPanelView: View {
                 }
             }
 
-            // A regions export has no single span: a total would mislead, each row shows its own.
+            // A regions export has no single span: a total over the ticked regions says it above.
             if !regionsMode {
-            HStack(spacing: 6) {
-                Text(L("export.field.duration"))
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                Text(durationLabel)
-                    .font(.system(size: 11, design: .monospaced))
-                if let bars = durationInBars {
-                    Text(verbatim: "(\(bars))")
-                        .font(.system(size: 10, design: .monospaced))
-                        .foregroundStyle(.tertiary)
+                HStack(spacing: 6) {
+                    Text(L("export.field.duration"))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                    Text(durationLabel)
+                        .font(.system(size: 11, design: .monospaced))
+                    if let bars = durationInBars {
+                        Text(verbatim: "(\(bars))")
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(.tertiary)
+                    }
+                    if range == nil {
+                        Text(L("export.range.empty"))
+                            .font(.system(size: 10))
+                            .foregroundStyle(.orange)
+                    }
                 }
-                if range == nil {
-                    Text(L("export.range.empty"))
-                        .font(.system(size: 10))
-                        .foregroundStyle(.orange)
-                }
-            }
             }
         }
     }
@@ -304,20 +408,20 @@ struct ExportPanelView: View {
     }
 
     private func syncTimeFields() {
-        // Under a running render the fields show the span being rendered, not the markers of
+        // Under a running live render the fields show the span being rendered, not the markers of
         // whichever tab is in front.
-        let shown: ClosedRange<Double>? = (job?.isRunning == true && settings.rangeMode == .inOut)
-            ? job?.renderedRange : viewModel.loopRegion
+        let shown: ClosedRange<Double>? = (liveJob?.isRunning == true && settings.rangeMode == .inOut)
+            ? liveJob?.renderedRange : viewModel.loopRegion
         guard let r = shown else { inText = ""; outText = ""; return }
         if focusedField != .inPoint  { inText  = formatTime(r.lowerBound) }
         if focusedField != .outPoint { outText = formatTime(r.upperBound) }
     }
 
-    // MARK: - Format
+    // MARK: - Card: Format
 
     @ViewBuilder
-    private var formatSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+    private var formatCardContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
                 Picker(noLabel, selection: Binding(
                     get: { settings.format },
@@ -358,16 +462,14 @@ struct ExportPanelView: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
                     .frame(width: 140)
+
+                    Toggle(isOn: bound(\.dithering)) {
+                        Text(L("export.dithering"))
+                            .font(.system(size: 11))
+                    }
+                    .toggleStyle(.checkbox)
                 }
                 Spacer()
-            }
-
-            if settings.format.isIntegerPCM {
-                Toggle(isOn: bound(\.dithering)) {
-                    Text(L("export.dithering"))
-                        .font(.system(size: 11))
-                }
-                .toggleStyle(.checkbox)
             }
         }
     }
@@ -381,7 +483,7 @@ struct ExportPanelView: View {
         }
     }
 
-    // MARK: - Destination
+    // MARK: - Card: Name and destination
 
     /// The export folder, the home directory shown as `~`.
     private var shownFolderPath: String {
@@ -390,15 +492,15 @@ struct ExportPanelView: View {
     }
 
     @ViewBuilder
-    private var destinationSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+    private var destinationCardContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
                 Text(L("export.field.folder"))
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .frame(width: 78, alignment: .leading)
                 // A path never asks for its own length: min/ideal 0 and a lowered priority, so a
-                // long folder cannot widen the 460 pt sheet — it is cut from the head instead.
+                // long folder cannot widen the sheet — it is cut from the head instead.
                 Text(verbatim: shownFolderPath)
                     .font(.system(size: 10, design: .monospaced))
                     .lineLimit(1)
@@ -439,18 +541,14 @@ struct ExportPanelView: View {
                     .font(.system(size: 10))
                     .foregroundStyle(.orange)
             }
-        }
-    }
 
-    // MARK: - Render mode
-
-    /// Direct or in the background: a bare checkbox, no explanatory sentence. @see OBJEngineCore
-    private var renderModeSection: some View {
-        Toggle(isOn: bound(\.renderInBackground)) {
-            Text(L("export.renderInBackground"))
-                .font(.system(size: 11))
+            // Direct or in the background: a bare checkbox, no explanatory sentence. @see OBJEngineCore
+            Toggle(isOn: bound(\.renderInBackground)) {
+                Text(L("export.renderInBackground"))
+                    .font(.system(size: 11))
+            }
+            .toggleStyle(.checkbox)
         }
-        .toggleStyle(.checkbox)
     }
 
     /// The file's approximate size: useful for an MP3 as for a 96 kHz/24-bit WAV, where the order

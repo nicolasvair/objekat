@@ -86,6 +86,24 @@ struct ExportRenderView: View {
                     }
                 }
 
+                // A render that has ended: where the file went (or why not), and the way to it.
+                if !job.isRunning {
+                    HStack(spacing: 8) {
+                        Text(job.resultDetail)
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
+                            .layoutPriority(-1)
+                        if job.phase == .finished {
+                            Button(L("export.reveal")) { viewModel.revealExportedFileInFinder() }
+                                .controlSize(.small)
+                                .fixedSize()
+                        }
+                    }
+                }
+
                 // The play head has caught the render up. Not a fault — the render is slower than
                 // real time just here — and saying it is what stops a silence reading as a bug.
                 if viewModel.exportAudition.isPlaying && viewModel.exportAudition.starved
@@ -115,7 +133,7 @@ struct ExportRenderView: View {
             HStack(spacing: 5) {
                 legendLetter("M", .mint)
                 legendLetter("S", .yellow)
-                legendLetter("I", .white)
+                legendLetter("I", .primary)
             }
         }
         .help(L("export.loudness.help"))

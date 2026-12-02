@@ -24,7 +24,10 @@ struct ExportRegionPicker: View {
     /// The settings the window is showing (the running job's own while a render runs).
     let settings: ExportSettings
 
-    private var batch: ExportBatch? { viewModel.exportBatch }
+    /// The batch launched by hand from the window. A queue element's batch (it carries its
+    /// `queueItemID`) renders from a frozen copy and freezes nothing here: its regions stay tickable
+    /// and each row goes on showing the name it WOULD take now.
+    private var batch: ExportBatch? { viewModel.exportBatch.flatMap { $0.queueItemID == nil ? $0 : nil } }
     private var frozen: Bool { batch?.isActive == true }
 
     var body: some View { WithPerceptionTracking { perceivedBody } }
