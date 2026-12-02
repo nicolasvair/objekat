@@ -335,16 +335,18 @@ with ObjekatClient(SOCK) as c:
     check("D: clear brings snapshot_count back to 0", qlist()["snapshot_count"] == 0)
     cmd("export.queue.resume")
 
-    # A long element (96 kHz, 40 minutes of mostly nothing) to cancel while it runs.
+    # A long element (96 kHz, 10 minutes of mostly nothing) to cancel while it runs.
     long_dir = os.path.join(WORK, "long")
-    LP, lids = build(long_dir, "Long", starts=(1.0, 2400.0))
+    tab_long = cmd("tab.new")["id"]
+    LP, lids = build(long_dir, "Long", starts=(1.0, 600.0))
     cmd("export.queue.pause")
 
     def add_long(name, **kw):
         return cmd("export.queue.add", path=os.path.join(long_dir, name), format="wav", sample_rate=96000,
                    bit_depth=24, dithering=False, **kw)
 
-    l1 = add_long("L1.wav"); l2 = add(os.path.join(long_dir, "L2.wav")); l3 = add(os.path.join(long_dir, "L3.wav"))
+    l1 = add_long("L1.wav"); l2 = add(os.path.join(long_dir, "L2.wav"), range="inout", start=0.0, end=2.0)
+    l3 = add(os.path.join(long_dir, "L3.wav"), range="inout", start=0.0, end=2.0)
     cmd("export.queue.resume")
     running = None
     for _ in range(600):
@@ -355,9 +357,13 @@ with ObjekatClient(SOCK) as c:
     if running:
         check("G: export.run is refused while the queue is active",
               refused("invalid_state", "export.run", path=os.path.join(long_dir, "no.wav"), format="wav")[0])
-        idle = cmd("wait_idle", timeout_ms=100)
-        check("G: wait_idle names the export queue while it runs",
-              any("export queue" in s for s in idle.get("in_flight", [])) or idle["idle"] is False, idle)
+        try:
+            cmd("wait_idle", timeout_ms=100)
+            check("G: wait_idle names the export queue while it runs", False, "it answered idle")
+        except ObjekatError as e:
+            flight = (e.details or {}).get("in_flight", [])
+            check("G: wait_idle names the export queue while it runs",
+                  e.code == "timeout" and any("export queue" in s for s in flight), (e.code, flight))
         cmd("export.queue.cancel_current")
         qwait()
         i1 = item(l1["item_id"])
@@ -369,7 +375,9 @@ with ObjekatClient(SOCK) as c:
         qwait()
 
     cmd("export.queue.pause")
-    add_long("L4.wav"); add_long("L5.wav"); add_long("L6.wav")
+    add_long("L4.wav")
+    add(os.path.join(long_dir, "L5.wav"), range="inout", start=0.0, end=2.0)
+    add(os.path.join(long_dir, "L6.wav"), range="inout", start=0.0, end=2.0)
     cmd("export.queue.resume")
     for _ in range(600):
         if qlist()["current"]:
@@ -388,9 +396,11 @@ with ObjekatClient(SOCK) as c:
         print("..    D: second long block not caught running")
         qwait()
     check("D: no working file left (second block)", leftovers(long_dir) == [])
+    cmd("tab.close", id=tab_long, discard=True)
+    cmd("tab.select", id=tab_a)
+    shutil.rmtree(long_dir, ignore_errors=True)
 
     # ═════════════════════════════ E — overwrite ═════════════════════════════
-    cmd("tab.select", id=tab_a)
     fresh_queue()
     exists = os.path.join(DIR_A, "exists.wav")
     shutil.copy(R0, exists)
