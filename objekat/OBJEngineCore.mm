@@ -2166,9 +2166,46 @@ struct OBJAutomationOverrideRec {
     std::string paramID;
 };
 
+// The trim gains (input / output / compensation, linear) a plugin carried on the LIVE graph, by plugin id.
+// A render clone recreates its plugins from the tree, so it must be told them: the table is read ONCE
+// (at the freeze for an export, at the clone for a bake) and never again. @see -liveTrimTable.
+struct OBJTrimGains { float inGain = 1.0f, outGain = 1.0f, compGain = 1.0f; };
+
+// A FROZEN export source: everything an export reads from the live Edit, taken at one instant, so that
+// the clone (and the render) can be made later — even after the document was edited or replaced by
+// another tab. The tree is cleaned (hidden tracks out, ARA archives stamped, curve bypass cleared) and
+// is never loaded itself: each render starts from `state.createCopy()`. One plug-in load scope per
+// range (a batch of regions is ONE snapshot with one range per region). @see -makeExportSnapshotForRanges:.
+struct OBJExportSnapshot {
+    juce::ValueTree                          state;
+    std::vector<std::pair<double, double>>   ranges;           // seconds, one per render
+    std::vector<OBJExportLoadScope>          scopes;           // same order as `ranges`
+    std::set<te::EditItemID>                 unionClips;       // clips kept by at least one range
+    bool                                     unionFiltering = false;   // false = some range loads every clip
+    std::map<te::EditItemID, OBJTrimGains>   trims;
+    // Journal only.
+    int    flushedCount = 0, livePluginCount = 0;
+    double flushMs = 0.0, scopeMs = 0.0, copyMs = 0.0;
+};
+
 @interface OBJEngineCore ()
 - (OBJExportLoadScope)exportLoadScopeFrom:(double)startSecs to:(double)endSecs
                               livePlugins:(const te::Plugin::Array&)livePlugins;
+// Export, three internal steps (the bridge's freeze / clone / render split). @see their definitions.
+- (std::shared_ptr<OBJExportSnapshot>)makeExportSnapshotForRanges:(const std::vector<std::pair<double, double>>&)ranges;
+- (std::unique_ptr<te::Edit>)cloneForExport:(const OBJExportSnapshot&)snap rangeIndex:(size_t)rangeIndex;
+- (void)startExportRender:(std::unique_ptr<te::Edit>&)clone
+                 filePath:(NSString*)filePath
+                    start:(double)startSecs
+                      end:(double)endSecs
+               sampleRate:(double)sampleRate
+                 bitDepth:(NSInteger)bitDepth
+                dithering:(BOOL)dithering
+                   direct:(BOOL)direct
+                   tStart:(double)tStart
+               completion:(void(^)(BOOL ok, NSString* _Nullable errorMessage))completion;
+- (std::map<te::EditItemID, OBJTrimGains>)liveTrimTable;
+- (void)installTrimProbes:(const std::map<te::EditItemID, OBJTrimGains>&)table onClone:(te::Edit&)clone;
 - (void)ensureMasterMeter;
 // Décide, sur la fréquence que la carte ouverte tourne DÉJÀ, de l'adopter ou — seulement si elle
 // est inutilisable — de la ramener à une fréquence proposée. @see la définition.
@@ -5727,6 +5764,112 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
 //     démarrage est immédiat. On arrête le transport et on déinitialise les plugins avant
 //     (comme le fait Renderer::renderToFile pour ses rendus sur Edit vivant), puis on rend la
 //     lecture au projet une fois le rendu fini.
+// Le rendu SUR COPIE se découpe en trois temps (le « pont » gel / clone / rendu), qui ne changent rien
+// à l'ordre ni au résultat d'un export lancé d'un seul geste, mais que la file d'exports appelle à
+// des moments différents :
+//   1. -makeExportSnapshotForRanges: — le GEL. Seul moment où l'on LIT l'Edit vivant : vidage des états
+//      de plugins, ensemble de clips à charger par plage, copie nettoyée de l'arbre, archives ARA, trims.
+//   2. -cloneForExport:rangeIndex: — le CLONE. Part d'un createCopy() FRAIS de l'arbre figé (jamais
+//      d'un clone réutilisé : un clone qui a rendu a ses plugins dans un état qui n'est plus le gel).
+//      Ne lit JAMAIS _edit.
+//   3. -startExportRender:… — le RENDU (renderer, sonde, rappel de fin). Ne lit _edit que pour le
+//      régime direct.
+- (std::shared_ptr<OBJExportSnapshot>)makeExportSnapshotForRanges:(const std::vector<std::pair<double, double>>&)ranges {
+    if (!_edit || ranges.empty()) return nullptr;
+    auto snap = std::make_shared<OBJExportSnapshot>();
+    snap->ranges = ranges;
+    const double tStart = juce::Time::getMillisecondCounterHiRes();
+
+    // Le clone instancie les AU déclarés dans l'arbre ; la plage borne ce qu'on REND, pas ce
+    // qu'on CHARGE. On restreint donc le chargement des plugins de CLIPS à ceux que la fenêtre
+    // fait sonner, en filtrant LARGE (@see exportLoadScopeFrom:to:livePlugins:) : pistes, stems,
+    // aux et Main restent chargés sans condition, et dans le doute un clip est gardé — un
+    // export muet est pire qu'un export lent.
+
+    // Sans ce flush, le clone partirait du dernier état SÉRIALISÉ des plugins et non de ce
+    // qu'on entend — un réglage touché depuis l'ouverture du projet ne serait pas dans le
+    // fichier exporté. @see renderTrackToFileAsync, même précaution.
+    auto livePlugins = objAllPluginsDeep(*_edit);
+    for (auto* p : livePlugins)
+        if (p && objCanFlushPluginState(*p)) { p->flushPluginStateToValueTree(); ++snap->flushedCount; }
+    snap->livePluginCount = (int) livePlugins.size();
+    const double tFlush = juce::Time::getMillisecondCounterHiRes();
+    snap->flushMs = tFlush - tStart;
+
+    // Une portée par plage (un lot de régions = un gel, une plage par région) ; l'union sert au
+    // tampon ARA, que le clone relit seul dans l'arbre.
+    snap->unionFiltering = true;
+    for (auto& r : ranges) {
+        snap->scopes.push_back([self exportLoadScopeFrom:r.first to:r.second livePlugins:livePlugins]);
+        const auto& sc = snap->scopes.back();
+        if (sc.clips.empty()) snap->unionFiltering = false;   // aucun filtre sur cette plage : tout est chargé
+        snap->unionClips.insert(sc.clips.begin(), sc.clips.end());
+    }
+    const double tScope = juce::Time::getMillisecondCounterHiRes();
+    snap->scopeMs = tScope - tFlush;
+
+    snap->state = _edit->state.createCopy();
+    [self stripHiddenTracksFromRenderCopy:snap->state];
+    {   // Source ARA : les retouches vivent dans l'instance, pas dans l'arbre (@see objStampARAArchives).
+        // Un clip ARA écarté est hors plage (donc muet) : repassé en lecture fichier, sans Melodyne.
+        int demoted = 0;
+        const int stamped = objStampARAArchives(_clipMap, snap->state,
+                                                snap->unionFiltering ? &snap->unionClips : nullptr, &demoted);
+        if (stamped > 0 || demoted > 0)
+            NSLog(@"[ARA] export : %d archive(s) transmise(s) au clone, %d source(s) repassée(s) en fichier",
+                  stamped, demoted);
+    }
+    // Les trims des plugins : la seule lecture du vivant que le clone ferait encore (@see liveTrimTable).
+    snap->trims = [self liveTrimTable];
+    snap->copyMs = juce::Time::getMillisecondCounterHiRes() - tScope;
+    NSLog(@"[PERF] export : gel — flush %d/%d plugin(s) %.0f ms | filtre %zu plage(s) %.0f ms | copie d'arbre %.0f ms "
+          @"| %zu trim(s)",
+          snap->flushedCount, snap->livePluginCount, snap->flushMs, ranges.size(), snap->scopeMs, snap->copyMs,
+          snap->trims.size());
+    return snap;
+}
+
+- (std::unique_ptr<te::Edit>)cloneForExport:(const OBJExportSnapshot&)snap rangeIndex:(size_t)rangeIndex {
+    if (rangeIndex >= snap.scopes.size() || !snap.state.isValid() || !_engine) return nullptr;
+    const OBJExportLoadScope& loadScope = snap.scopes[rangeIndex];
+    const bool filtering = !loadScope.clips.empty();
+    const double tStart = juce::Time::getMillisecondCounterHiRes();
+
+    auto stateCopy = snap.state.createCopy();
+    const double tCopy = juce::Time::getMillisecondCounterHiRes();
+    int refusedAU = 0, consultedAU = 0;
+    std::unique_ptr<te::Edit> clone;
+    {
+        std::optional<OBJRenderPluginFilter::ExportScope> pluginFilter;
+        if (filtering) pluginFilter.emplace(loadScope.clips);
+        clone = te::loadEditFromState(*_engine, stateCopy, te::Edit::EditRole::forRendering);
+        refusedAU = OBJRenderPluginFilter::refused;
+        consultedAU = OBJRenderPluginFilter::consulted;
+    }
+    const double tClone = juce::Time::getMillisecondCounterHiRes();
+    const auto& range = snap.ranges[rangeIndex];
+    if (filtering)
+        NSLog(@"[PERF] export : filtre IN-OUT [%.2f s → %.2f s] : %d/%d clips gardés "
+              @"(queue %.0f s, pré-roll %.0f s, calcul %.1f ms) | %d AU écartés / %d déclarés",
+              range.first, range.second, (int)loadScope.clips.size(), loadScope.clipsTotal,
+              loadScope.tailMargin, loadScope.preRoll, snap.scopeMs, refusedAU, consultedAU);
+    else
+        NSLog(@"[PERF] export : pas de filtre IN-OUT (aucun clip)");
+    if (!clone) return nullptr;
+    objUpgradeResamplingForRender(*clone);   // sincBest sur la copie ; le rendu DIRECT garde sincMedium
+
+    [self forcePluginStatesForRenderClone:*clone];
+    [self installTrimProbes:snap.trims onClone:*clone];
+    const double tForce = juce::Time::getMillisecondCounterHiRes();
+
+    const auto auCount = objCountExternalPlugins(*clone);
+    NSLog(@"[PERF] export : flush %d/%d plugin(s) %.0f ms | copie d'arbre %.0f ms | "
+          @"clone %.0f ms (%d/%d AU chargés) | ré-affirmation %.0f ms",
+          snap.flushedCount, snap.livePluginCount, snap.flushMs, snap.copyMs + (tCopy - tStart),
+          tClone - tCopy, auCount.loaded, auCount.declared, tForce - tClone);
+    return clone;
+}
+
 - (void)exportMixToFileAsync:(NSString*)filePath
                        start:(double)startSecs
                          end:(double)endSecs
@@ -5747,72 +5890,15 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
 
     const double tStart = juce::Time::getMillisecondCounterHiRes();
 
-    // Edit à rendre : le clone en régime « sur copie », l'Edit vivant en régime direct.
+    // Edit à rendre : le clone en régime « sur copie » (gel local, puis clone), l'Edit vivant en direct.
     std::unique_ptr<te::Edit> clone;
-    te::Edit* renderEdit = _edit.get();
 
     if (onEditCopy) {
-        // Le clone instancie les AU déclarés dans l'arbre ; la plage borne ce qu'on REND, pas ce
-        // qu'on CHARGE. On restreint donc le chargement des plugins de CLIPS à ceux que la fenêtre
-        // fait sonner, en filtrant LARGE (@see exportLoadScopeFrom:to:livePlugins:) : pistes, stems,
-        // aux et Main restent chargés sans condition, et dans le doute un clip est gardé — un
-        // export muet est pire qu'un export lent. Sans objet en rendu direct (rien n'est cloné).
-
-        // Sans ce flush, le clone partirait du dernier état SÉRIALISÉ des plugins et non de ce
-        // qu'on entend — un réglage touché depuis l'ouverture du projet ne serait pas dans le
-        // fichier exporté. @see renderTrackToFileAsync, même précaution.
-        auto livePlugins = objAllPluginsDeep(*_edit);
-        int flushedCount = 0;
-        for (auto* p : livePlugins)
-            if (p && objCanFlushPluginState(*p)) { p->flushPluginStateToValueTree(); ++flushedCount; }
-        const double tFlush = juce::Time::getMillisecondCounterHiRes();
-
-        const OBJExportLoadScope loadScope = [self exportLoadScopeFrom:startSecs to:endSecs livePlugins:livePlugins];
-        const bool filtering = !loadScope.clips.empty();
-        const double tScope = juce::Time::getMillisecondCounterHiRes();
-
-        auto stateCopy = _edit->state.createCopy();
-        [self stripHiddenTracksFromRenderCopy:stateCopy];
-        {   // Source ARA : les retouches vivent dans l'instance, pas dans l'arbre (@see objStampARAArchives).
-            // Un clip ARA écarté est hors plage (donc muet) : repassé en lecture fichier, sans Melodyne.
-            int demoted = 0;
-            const int stamped = objStampARAArchives(_clipMap, stateCopy,
-                                                    filtering ? &loadScope.clips : nullptr, &demoted);
-            if (stamped > 0 || demoted > 0)
-                NSLog(@"[ARA] export : %d archive(s) transmise(s) au clone, %d source(s) repassée(s) en fichier",
-                      stamped, demoted);
-        }
-        const double tCopy = juce::Time::getMillisecondCounterHiRes();
-        int refusedAU = 0, consultedAU = 0;
-        {
-            std::optional<OBJRenderPluginFilter::ExportScope> pluginFilter;
-            if (filtering) pluginFilter.emplace(loadScope.clips);
-            clone = te::loadEditFromState(*_engine, stateCopy, te::Edit::EditRole::forRendering);
-            refusedAU = OBJRenderPluginFilter::refused;
-            consultedAU = OBJRenderPluginFilter::consulted;
-        }
-        const double tClone = juce::Time::getMillisecondCounterHiRes();
-        if (filtering)
-            NSLog(@"[PERF] export : filtre IN-OUT [%.2f s → %.2f s] : %d/%d clips gardés "
-                  @"(queue %.0f s, pré-roll %.0f s, calcul %.1f ms) | %d AU écartés / %d déclarés",
-                  startSecs, endSecs, (int)loadScope.clips.size(), loadScope.clipsTotal,
-                  loadScope.tailMargin, loadScope.preRoll, tScope - tFlush, refusedAU, consultedAU);
-        else
-            NSLog(@"[PERF] export : pas de filtre IN-OUT (aucun clip)");
+        const std::vector<std::pair<double, double>> ranges { { startSecs, endSecs } };
+        auto snap = [self makeExportSnapshotForRanges:ranges];
+        if (!snap) { if (completion) completion(NO, @"Copie du projet impossible."); return; }
+        clone = [self cloneForExport:*snap rangeIndex:0];
         if (!clone) { if (completion) completion(NO, @"Copie du projet impossible."); return; }
-        objUpgradeResamplingForRender(*clone);   // sincBest sur la copie ; le rendu DIRECT garde sincMedium
-
-        [self forcePluginStatesForRenderClone:*clone];
-        [self installTrimProbesOnRenderClone:*clone];
-        const double tForce = juce::Time::getMillisecondCounterHiRes();
-
-        const auto auCount = objCountExternalPlugins(*clone);
-        NSLog(@"[PERF] export : flush %d/%d plugin(s) %.0f ms | copie d'arbre %.0f ms | "
-              @"clone %.0f ms (%d/%d AU chargés) | ré-affirmation %.0f ms",
-              flushedCount, livePlugins.size(), tFlush - tStart, tCopy - tFlush,
-              tClone - tCopy, auCount.loaded, auCount.declared, tForce - tClone);
-
-        renderEdit = clone.get();
     } else {
         // Rendu direct. Le graphe de rendu va s'emparer des plugins vivants : on arrête d'abord
         // le transport, puis on déinitialise les plugins pour qu'ils soient repréparés à la
@@ -5826,13 +5912,30 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
               juce::Time::getMillisecondCounterHiRes() - tStart);
     }
 
+    [self startExportRender:clone filePath:filePath start:startSecs end:endSecs sampleRate:sampleRate
+                   bitDepth:bitDepth dithering:dithering direct:!onEditCopy tStart:tStart completion:completion];
+}
+
+// Le RENDU d'un export : renderer, sonde de crêtes, rappel de fin, job. `clone` est l'Edit à rendre
+// (null en régime direct : on rend alors l'Edit vivant) ; il est PRIS ici (le job le possède).
+- (void)startExportRender:(std::unique_ptr<te::Edit>&)clone
+                 filePath:(NSString*)filePath
+                    start:(double)startSecs
+                      end:(double)endSecs
+               sampleRate:(double)sampleRate
+                 bitDepth:(NSInteger)bitDepth
+                dithering:(BOOL)dithering
+                   direct:(BOOL)direct
+                   tStart:(double)tStart
+               completion:(void(^)(BOOL ok, NSString* _Nullable errorMessage))completion {
     auto& dm = _engine->getDeviceManager();
+    te::Edit* renderEdit = direct ? _edit.get() : clone.get();
     te::Renderer::Parameters r(*renderEdit);
     // tracksToDo et allowedClips laissés VIDES : le renderer prend alors tout (@see
     // render_utils::createRenderTask, `allowedTracks = tracksToDo.isZero() ? nullptr : …`).
     r.destFile           = juce::File(juce::String::fromUTF8([filePath UTF8String]));
     if (!objClearRenderDestination(r.destFile)) {
-        if (!onEditCopy && _edit) _edit->getTransport().ensureContextAllocated();   // rendu direct : transport déjà arrêté
+        if (direct && _edit) _edit->getTransport().ensureContextAllocated();   // rendu direct : transport déjà arrêté
         if (completion) completion(NO, @"Le fichier de destination existe et ne peut pas être remplacé.");
         return;
     }
@@ -5870,7 +5973,6 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
     // celui-ci commence. @see OBJExportTap
     _exportTap = std::make_shared<OBJExportTap>();
 
-    const bool direct = !onEditCopy;
     auto handle = te::EditRenderer::render(r,
         [weakSelf, jobID, outFile, direct](tl::expected<juce::File, std::string> res) {
             const bool ok = res.has_value() && outFile.existsAsFile();
@@ -5922,7 +6024,7 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
     NSLog(@"[OBJ] export %@ [%.2f s → %.2f s] %.0f Hz / %ld bits%s (job %s, %s)",
           filePath, startSecs, endSecs, sampleRate, (long)bitDepth,
           dithering ? " + dithering" : "", jobID.c_str(),
-          onEditCopy ? "sur copie" : "direct");
+          direct ? "direct" : "sur copie");
 }
 
 - (NSNumber*)takeRenderPeakForFilePath:(NSString*)filePath {
@@ -8664,27 +8766,38 @@ static float objDbToLinear(double db) { return (float) std::pow(10.0, db / 20.0)
 
 // A render clone recreates its plugins from the tree: they carry no probe. Each one whose live twin
 // (same EditItemID) has trims gets a probe on a COPY of the gains, which measures nothing.
-- (void)installTrimProbesOnRenderClone:(te::Edit&)clone {
-    std::map<te::EditItemID, std::shared_ptr<OBJProbeState>> wanted;
+// Two steps, because an export reads the live graph at the FREEZE and installs on a clone much later:
+// -liveTrimTable (the only reader of `_probeStates` / `_pluginMap`) and -installTrimProbes:onClone:.
+- (std::map<te::EditItemID, OBJTrimGains>)liveTrimTable {
+    std::map<te::EditItemID, OBJTrimGains> table;
     for (auto& [key, st] : _probeStates) {
         if (!st || st->isNeutral()) continue;
         auto it = _pluginMap.find(key);
         if (it == _pluginMap.end() || !it->second) continue;
-        auto copy = std::make_shared<OBJProbeState>();
-        copy->inGain.store(st->inGain.load());
-        copy->outGain.store(st->outGain.load());
-        copy->compGain.store(st->compGain.load());
-        wanted[it->second->itemID] = copy;
+        table[it->second->itemID] = OBJTrimGains{ st->inGain.load(), st->outGain.load(), st->compGain.load() };
     }
-    if (wanted.empty()) return;
+    return table;
+}
+
+- (void)installTrimProbes:(const std::map<te::EditItemID, OBJTrimGains>&)table onClone:(te::Edit&)clone {
+    if (table.empty()) return;
     int installed = 0;
     for (auto* p : objAllPluginsDeep(clone)) {
         if (!p || p->objGetProbe() != nullptr) continue;
-        auto w = wanted.find(p->itemID);
-        if (w == wanted.end()) continue;
-        if (p->objInstallProbe(std::make_unique<OBJPluginProbe>(w->second, false))) ++installed;
+        auto w = table.find(p->itemID);
+        if (w == table.end()) continue;
+        auto copy = std::make_shared<OBJProbeState>();
+        copy->inGain.store(w->second.inGain);
+        copy->outGain.store(w->second.outGain);
+        copy->compGain.store(w->second.compGain);
+        if (p->objInstallProbe(std::make_unique<OBJPluginProbe>(copy, false))) ++installed;
     }
     NSLog(@"[TRIM] rendu : %d plugin(s) avec trims sur le clone", installed);
+}
+
+// The bake's path: the live graph is read at the moment of the clone (its envelope reads the live twin).
+- (void)installTrimProbesOnRenderClone:(te::Edit&)clone {
+    [self installTrimProbes:[self liveTrimTable] onClone:clone];
 }
 
 - (NSString* _Nullable)getPluginStateXML:(NSString*)pluginKey {
