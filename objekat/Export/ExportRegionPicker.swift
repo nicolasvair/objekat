@@ -24,7 +24,10 @@ struct ExportRegionPicker: View {
     /// The settings the window is showing (the running job's own while a render runs).
     let settings: ExportSettings
 
-    private var batch: ExportBatch? { viewModel.exportBatch }
+    /// The batch launched by hand from the window. A queue element's batch (it carries its
+    /// `queueItemID`) renders from a frozen copy and freezes nothing here: its regions stay tickable
+    /// and each row goes on showing the name it WOULD take now.
+    private var batch: ExportBatch? { viewModel.exportBatch.flatMap { $0.queueItemID == nil ? $0 : nil } }
     private var frozen: Bool { batch?.isActive == true }
 
     var body: some View { WithPerceptionTracking { perceivedBody } }
@@ -32,7 +35,8 @@ struct ExportRegionPicker: View {
     @ViewBuilder private var perceivedBody: some View {
         let groups = viewModel.exportRegionGroups
         let total = groups.reduce(0) { $0 + $1.entries.count }
-        let names = viewModel.exportRegionFileNames
+        let names = viewModel.exportRegionFileNames(template: settings.regionsNameTemplate,
+                                                    settings: settings)
         let warnings: [UUID: [ExportRegionWarning]] = frozen
             ? [:] : viewModel.exportRegionWarnings(names: names, settings: settings)
 
@@ -115,8 +119,8 @@ struct ExportRegionPicker: View {
             }
             if let assigned = names[e.id] { return assigned.base + "." + ext }
             // Unticked: the name it would take on its own (dimmed, and not checked for collisions).
-            let base = RegionExportNaming.sanitise(e.name)
-            return (base.isEmpty ? L("export.regions.fallbackName", e.number) : base) + "." + ext
+            return viewModel.exportRegionStandaloneName(
+                e, template: settings.regionsNameTemplate, settings: settings) + "." + ext
         }()
 
         HStack(alignment: .center, spacing: 8) {

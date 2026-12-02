@@ -3301,10 +3301,71 @@ already written stay, and no working file or half-written region is left behind.
 
 | command | what it does |
 |---|---|
-| `export.regions {format?, folder?}` | Lists the regions: `id`, `lane`, `lane_name`, `lane_visible`, `name`, `start`, `end`, `duration`, `number`, `selected`, `file_name` (with extension; `null` if unticked) and `warnings`. `format` (default mp3) decides the extension, `folder` (default: the project folder) is what `file_exists` is checked against. Read-only. |
-| `export.set_regions {action, regions?}` | `action`: `select` / `deselect` (with `regions`), `only` (ticks exactly `regions`), `all`, `none`, `invert`. Answers `selected_count` and `selected`. `not_found` for an unknown id. |
-| `export.run {scope: "regions", folder?, regions?, …}` | Launches the batch. `regions` (marker ids) is used as given and **leaves the ticks alone**; absent, the ticked regions. `folder` must exist (default: the project folder). `path`, `start` and `end` are refused (`bad_params`): each region brings its own span and the files are named after the regions. `invalid_state` if nothing is ticked, `not_found` for an unknown id, `engine_error` if the launch is refused (an overwrite turned down by the dialogue policy). Answers `job_id`, `destination` (the folder) and `regions` (`id`, `name`, `file`, `start`, `end` — the files to come). `job.wait` resolves when the **whole batch** is over. |
+| `export.regions {format?, folder?, name_template?, sample_rate?, bit_depth?}` | Lists the regions: `id`, `lane`, `lane_name`, `lane_visible`, `name`, `start`, `end`, `duration`, `number`, `selected`, `file_name` (with extension; `null` if unticked) and `warnings`. `format` (default mp3) decides the extension, `folder` (default: the project folder) is what `file_exists` is checked against. `name_template` (default `{region}`, the region's own name, which is what `export.run` writes) names the files — see « Name templates » below — and `sample_rate` / `bit_depth` feed `{rate}` / `{bits}`; the answer carries the `name_template` in its canonical form. Read-only. |
+| `export.set_regions {action, regions?}` | `action`: `select` / `deselect` (with `regions`), `only` (ticks exactly `regions`), `all`, `none`, `invert`. Answers `selected_count` and `selected`. `not_found` for an unknown id. The ticks **belong to the project** since session format 41: the unticked regions are saved with it (`exportPrefs.deselectedRegions`) and come back at the next opening; changing them does not mark the project modified. |
+| `export.run {scope: "regions", folder?, regions?, name_template?, …}` | Launches the batch. `regions` (marker ids) is used as given and **leaves the ticks alone**; absent, the ticked regions. `folder` must exist (default: the project folder). `path`, `start` and `end` are refused (`bad_params`): each region brings its own span and the files are named after the regions — or by `name_template` (default `{region}`, i.e. the regions' own names alone). `invalid_state` if nothing is ticked, `not_found` for an unknown id, `engine_error` if the launch is refused (an overwrite turned down by the dialogue policy). Answers `job_id`, `destination` (the folder) and `regions` (`id`, `name`, `file`, `start`, `end` — the files to come, resolved once at the launch and frozen), plus `name_template` (canonical) and `unknown_keys` when there are some. `job.wait` resolves when the **whole batch** is over. |
 | `export.status` | Gains `batch` while a regions export exists (and until it is cleared): `active`, `total`, `current` (1-based, the region under way; `total` when over), `name`, `file`, `progress` (0…1 over the whole batch), `done` / `failed` / `cancelled`, `cancel_requested`, `folder`, and `results` (per region: `id`, `name`, `file`, `path`, `start`, `end`, `status` = pending / running / done / failed / cancelled, `error`). The top-level `phase` / `progress` / `destination` are those of the region under way; once the batch is over `phase` is `finished` if every region was written and `failed` (with `error` = the summary) if any failed or was cancelled. |
+
+#### Name templates
+
+`export.run` (every scope) and `export.regions` take a `name_template`; `export.name_preview` resolves one
+without exporting. A template is a string with `{keys}` in it:
+
+| key | value |
+|---|---|
+| `{project}` | the project's name (cut to 50 characters; « Export » for an unsaved project) |
+| `{region}` | the region's name, or « Region n » when it has none — empty outside the regions scope |
+| `{n:02}` | the region's number among ALL the project's regions, two digits (3 → `03`, 105 stays `105`) — empty outside the regions scope |
+| `{date}` | `yyyy-MM-dd`, local time, at the launch |
+| `{time}` | `HH-mm`, local time, at the launch |
+| `{format}` | `WAV`, `MP3`, `FLAC` |
+| `{rate}` | `44.1k`, `48k`, `88.2k`, `96k` |
+| `{bits}` | `16` or `24` — empty in MP3 |
+
+What one types may use the aliases of the three interface languages (`{projet}`, `{région}`, `{heure}`,
+`{fréq}`, `{fecha}`, `{proyecto}`…), case, accents and the spaces inside the braces being ignored;
+`canonical` (in `export.name_preview`) is the English form that would be stored. A `{key}` that is not
+known is **not an error**: it is kept as typed in the file name and listed in `unknown_keys`; `{n}`,
+`{line}`, `{bpm}`, `{version}` are such. A brace with no partner is plain text.
+
+A key with nothing to say disappears, and so do the separators it leaves behind: a *separator* is a literal
+made only of spaces and `- _ – — . , ·`; two neighbouring ones become one (the left one is kept), one at the
+start or the end goes. So `{project} - {region}` gives `proj` outside the regions scope, and
+`{project}_{bits}_{rate}` gives `proj_44.1k` in MP3. A literal holding anything else, like `({region})`, is
+never touched. The result is sanitised for the file system (no `/ : \`, no leading dot, 100 characters /
+200 bytes), and if nothing is left the default name is taken (the project's default export name, or
+« Region n »). Regions that still collide take ` (2)`, ` (3)`…, as ever.
+
+`name_template` and `path` both name the file: giving the two is `bad_params`. Without `name_template` the
+API names its files as it always did (the project's name; the regions' own names). The panel starts from
+`{project}` (a single file) and `{project} - {region}` (regions).
+
+| command | what it does |
+|---|---|
+| `export.name_preview {template, scope?, format?, sample_rate?, bit_depth?, folder?}` | Read-only. Answers `template` (as given), `canonical`, `unknown_keys`; scope `project` (default) adds `name`, `file_name` and `fell_back`; scope `regions` adds `names`: one entry per **ticked** region (`id`, `name`, `file_name`, `warnings` as in `export.regions`), made unique among them. |
+
+#### The window's memory, per project (session format 41)
+
+What the export window was last used with is kept **for each project** — scope, ticked regions, format, rate,
+depth, dithering, the two name templates, the folder, background render, the unit of the IN/OUT fields — under
+the project file's optional `exportPrefs` key (every field optional; a build that does not know the key
+ignores it and loses it at its next save). It lives outside the undo history and **never marks the project
+modified**: the prefs reach the file at the next save. The folder is written relative to the project folder
+when it lies inside it (`.` for the folder itself), absolute otherwise; in memory and in the API it is always
+absolute. A new project starts with none.
+
+The window opens field by field on: the project's value, else the app's last export (the preferences), else
+the defaults — the templates having no app-wide equivalent. A stored scope that means nothing here opens on the
+whole project (regions with no region left, in-out with no zone: no marker is ever laid to honour a memory),
+and a stored folder that is gone or not writable falls back on the project folder (then the desktop). Under
+`--headless` or `--no-recent` the app-wide preferences live in memory (the user's real ones are neither read
+nor written), so a scenario is reproducible; `-export.format wav` style command-line arguments are still read.
+
+| command | what it does |
+|---|---|
+| `export.prefs.get` | Read-only. `stored`: the project's own prefs as they stand in memory (`null` when none; snake_case fields `scope`, `deselected_regions`, `format`, `sample_rate`, `bit_depth`, `dithering`, `project_name_template`, `regions_name_template`, `folder`, `render_in_background`, `time_field_unit`; only the fields that are set). `effective`: the settings the window WOULD open on, computed without opening anything, plus `name` (the file name it would propose). |
+| `export.prefs.set {clear?, scope?, format?, sample_rate?, bit_depth?, dithering?, project_name_template?, regions_name_template?, folder?, render_in_background?, time_field_unit?}` | Writes those fields into the project's prefs (`clear: true` drops every stored field first); templates are canonicalised (`{projet}` → `{project}`). `scope` is `project`, `inout` or `regions`. `undo: none`, the project is not marked modified. Answers like `export.prefs.get`. |
+| `export.run {…, remember: true}` | Launches as the panel does: the settings become the window's next ones (the app's preferences AND the project's prefs), the project is not marked modified. Default `false`: a script's export writes no preference, as it always was. |
 
 The `job.wait` result of an `export.run` carries the same `batch` object. A script never opens a window
 here either: `export.run` keeps the export panel, it does not open one, and on an instance with no
@@ -3338,6 +3399,36 @@ from another one. On an instance with no interface (`--headless`) it only sets t
 `export.status.panel_open` (with `panel_visible: false`); no window ever appears there (`CGWindowListCopyWindowInfo` on the pid
 returns nothing, and `tools/scenario_tabs.py` / `scenario_export_preview.py` assert it). With no
 job, or a finished one, `open: true` is the window's ordinary opening on fresh settings.
+
+**The window and the queue** (step 4 of the export rework). The window is 600 pt wide (three cards: Export,
+Format, Name and destination) and gains a right column of 340 pt as soon as the queue holds an element: the
+queue's own card (state, files, progress, regions of a batch, reorder by dragging a handle, remove, stop the
+running one, pause/resume, clear) and, at its head, the waveform of the element that renders. So:
+
+- `export.panel {open: true}` **during a queue element** (running, waiting or paused) is NOT refused any more:
+  it opens the window on the active tab's FRESH settings, with the queue column showing the element
+  (`export.status.panel_open: true`). The settings are those of a live export and stay editable while an
+  element renders; only a DIRECT render greys them. The "Export" button is off while the queue is active
+  (help text: add to the queue instead) and "Add to queue" stays available; `export.run` itself is still
+  refused (`invalid_state`) while the queue is active — see "Export queue".
+- `export.panel {open: true}` **during a direct render** shows that render again (its own settings, greyed),
+  as above.
+- A queue element renders from its frozen copy and is never "the live job" of the window: the window's
+  settings, range fields and the "Export" outcome icon read the live job only (`ExportJob.rendersFromSnapshot`
+  / `queueItemID` tell them apart).
+- With the window closed, the strip under the transport also shows a **paused queue that still holds waiting
+  elements** (no element rendering): *Show* opens the window, *Resume* resumes the queue; a running element
+  carries `· queue: N waiting`.
+
+**Looking at the window with no hand.** `view.snapshot {region: "sheet", appearance?: "light"|"dark",
+method?: "cache"|"layer", path}` writes a PNG of the SHEET attached to the document window (the export window),
+whole, whatever its place on the screen; `appearance` draws it in that appearance whatever the system's (the
+sheet's own is put back afterwards), so one run shoots both. `invalid_state` if no sheet is attached, `bad_params`
+for `method: "window"` (a sheet is not a region of the window). It needs a UI instance (`--headless` has no
+window: `invalid_state`). `tools/shoot_export_panel.py <socket> <folder>` drives the whole set of states (idle,
+IN–OUT in BPM, regions, an unknown template key, a paused queue, a running queue element, a direct render) in
+both appearances and lists the pictures with the sheet's size in `shots.txt`; it is a tool for the human's eye,
+asserts nothing and is never part of the suites.
 
 `export.status` (and the result of `job.wait` on an `export.run`) carries `project_name` — the
 project the render was **launched from**, frozen, so it still says so after the hand has moved to
@@ -3420,6 +3511,39 @@ read had the render stopped there), all in LUFS and `null` where the window has 
 is silence; plus `blocks`, `duration` and `summary` (the same object as `export.status.loudness`).
 `invalid_state` with no export. `tools/scenario_loudness.py` asserts all of it against generated WAVs
 (a 997 Hz stereo sine at −23 dBFS reads −23.0 LUFS; two levels 10 LU apart read an LRA of 10).
+
+### Export queue
+
+An **export queue element** is an export whose project was **frozen when it was added**: the engine keeps a
+copy of its state tree (an *export snapshot*), and the render is made later from that copy, whatever became of
+the project since (edited, closed, another tab in front). Elements are rendered **strictly one after the other**,
+always on a copy (never directly on the live project). A regions batch is ONE element: one freeze, one file per
+region. The queue is never saved with the project and does not resume at the next launch.
+
+| command | what it does |
+|---|---|
+| `export.queue.add {…}` | The parameters of `export.run` (same parsing), except `background` (only `true` is accepted) and `set_markers` (refused). Flushes the engine←model sync, freezes, and answers when the freeze is taken: `item_id`, `position` (0 = next), `project`, `files`, `renamed` (`[{from, to}]`: a file aimed at the name of another element or of a render in progress takes ` (2)`, ` (3)`…, never refused for that), `snapshot_ms`, plus `name_template` / `unknown_keys` as `export.run`. The overwrite question for existing files is asked ONCE, here (dialogue policy `app.set_dialog_policy`); declined → `engine_error`, nothing added. `invalid_state` while a DIRECT export is running, while a project loads or a tab switches, or when the range / folder / regions are unusable. |
+| `export.queue.list` | `paused`, `active`, `current`, `snapshot_count` (frozen copies the engine holds), `summary`, and `items`: `id`, `project`, `label`, `state` (pending / running / done / failed / cancelled), `message`, `warnings`, `progress`, `files` (`[{path, state, error?}]`), `renamed`, `batch` (`total` / `done` / `failed` / `cancelled`, regions only), `added_at` / `started_at` / `ended_at` (ISO 8601 or `null`). |
+| `export.queue.remove {id}` | Removes a waiting or finished element (releases its frozen copy). `invalid_state` for the running one, `not_found` for an unknown id. |
+| `export.queue.clear {cancel_current?}` | Empties the queue; the running element goes on unless `cancel_current: true`. |
+| `export.queue.cancel_current` | Cancels the running element (it ends `cancelled`, its working file is removed, the queue goes on). `export.cancel` does the same. `invalid_state` when nothing runs. |
+| `export.queue.move {id, to}` | Moves a WAITING element to a place among the waiting ones (0 = next). |
+| `export.queue.pause` / `export.queue.resume` | A paused queue does not start its next element (the running one finishes). |
+| `export.queue.wait {id?, timeout_ms?}` | Waits for the element to end, or for the queue to be empty of unfinished elements. `timeout` (with the list in `details`) when the budget runs out. |
+
+**`active`** means an element is running, or elements wait and the queue is not paused. While the queue is
+active, `export.run` is **refused** with `invalid_state` and a message asking to add the
+export to the queue; a paused queue lets it through and the queue waits for it. The WINDOW is not refused
+(`export.panel {open: true}` opens it, "Add to queue" being its way in; its "Export" button is simply off
+while the queue is active). `wait_idle` counts an active
+queue (reason `export queue`); a paused one does not count. `job.wait` / `export.status` carry
+`queue_item_id` on a render that is a queue element.
+
+At the element's turn the runner also waits for the end of a **recording** (not of playback). A source file
+gone since the freeze fails the element (`sourceMissing`); one whose size or date changed is rendered with a
+`warnings` entry. The FLAC archive and the disk clean-up are refused while any element is unfinished. The
+controllers stay inert for the whole queue. When the last element ends, ONE summary of the failures is raised
+(a `notify` dialogue, journalled in `app.dialogs`), and kept in `summary`.
 
 ### Saving a copy with the audio files
 

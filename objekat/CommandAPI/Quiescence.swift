@@ -61,6 +61,11 @@ enum Quiescence {
             if vm.exportJob?.isRunning == true || vm.exportBatch?.isActive == true {
                 reasons.append("export running")
             }
+            // The export queue: an element running or waiting with nothing holding it (a PAUSED queue
+            // with elements waiting is idle — it will not move by itself).
+            if vm.exportQueue.isActive {
+                reasons.append("export queue")
+            }
             if vm.isRecording {
                 reasons.append("recording")
             }

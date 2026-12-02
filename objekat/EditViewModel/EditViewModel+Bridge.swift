@@ -115,6 +115,14 @@ extension EditViewModel {
 
     // MARK: - Syncing the engine
 
+    /// An export is going on that the live Edit must not be touched for: a direct render, a render on a copy
+    /// launched from the project in front, or a render of the queue while its clone is being made.
+    var exportBlocksBridgeSync: Bool {
+        if let job = exportJob, job.isRunning, !(job.rendersFromSnapshot && job.phase != .preparing) { return true }
+        if let batch = exportBatch, batch.isActive, !batch.source.isSnapshot { return true }
+        return false
+    }
+
     /// Coalesces to ONE `syncBridge()` per main run-loop turn: a drag writes `items` on every frame.
     func scheduleBridgeSync() {
         guard !bridgeSyncScheduled else { return }
@@ -134,11 +142,15 @@ extension EditViewModel {
     /// marks the transaction dirty, hence rebuilds, only on a real change.
     /// `pushingAutomation: false` for the caller that pushes the curves itself right after
     /// (`resyncAllSends`).
-    func syncBridge(pushingAutomation: Bool = true) {
+    /// `force`: the caller (adding to the export queue) needs the engine to follow the model NOW and
+    /// has made sure no DIRECT render is reading the live Edit — a render on a copy owns its own.
+    func syncBridge(pushingAutomation: Bool = true, force: Bool = false) {
         guard let engine else { return }
         // Never modify the Edit during an export (the engine's own rule). Try again shortly: the
-        // model may have changed in the meantime and nothing else would sync it.
-        if exportJob?.isRunning == true || exportBatch?.isActive == true {
+        // model may have changed in the meantime and nothing else would sync it. A render of the export
+        // QUEUE does not count, once it is under way: it clones a copy frozen earlier and owns that clone,
+        // so the live engine goes on following the model (editing another tab meanwhile is its whole point).
+        if !force, exportBlocksBridgeSync {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
                 self?.scheduleBridgeSync()
             }

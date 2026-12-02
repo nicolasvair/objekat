@@ -9,7 +9,7 @@ the project file does with them. Nothing here listens to a device or drives a ta
       target's limits, a switch with a travel
   C3  `update` (mode, ends, target moved) and `remove`; a CC moved onto a switch stops being continuous
   C4  outside the undo (an edit.undo leaves the mappings alone) but the project IS marked modified
-  C5  `project.save_as` writes format 40, a `controlMappings` array, and NOT the defaults
+  C5  `project.save_as` writes format 41, a `controlMappings` array, and NOT the defaults
   C6  `project.open` gives back the same list (modulo nothing) and the project is not modified by the load
   C7  a format 39 file (no key) opens with no mapping; a new project forgets them
   C8  a mapping is a FIXED target: `object.duplicate` does not make the copy inherit it
@@ -219,7 +219,7 @@ def run(c):
     check("C4 an update that changes nothing does NOT mark the project modified", c.send("app.info").get("dirty") is False)
 
     doc = read_json(path)
-    check("C5 the file is format 40", doc.get("version") == 40, doc.get("version"))
+    check("C5 the file is format 41", doc.get("version") == 41, doc.get("version"))
     maps = doc.get("controlMappings")
     check("C5 `controlMappings` holds the five mappings, in order", isinstance(maps, list) and len(maps) == 5, maps)
     if isinstance(maps, list) and len(maps) == 5:

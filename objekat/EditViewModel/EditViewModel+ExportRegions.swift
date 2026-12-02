@@ -24,9 +24,10 @@ import AppKit
 // the marks an object carries are not regions for this purpose — they live in the object's frame
 // and follow it, they are not the project's own sections. The selection is kept as the set of
 // UNTICKED ones (`exportRegionsDeselected`): all ticked the first time, a region laid later is
-// ticked too, and the set is transient (not in the session file, emptied on every load).
+// ticked too. The set is LIVE state, and it travels with the project (`exportPrefs.deselectedRegions`,
+// format 41): emptied at every load, then given back the stored ids that still name a region.
 //
-// NAMES. @see RegionExportNaming. Collisions are resolved among the TICKED regions only, in
+// NAMES. @see RegionExportNaming, ExportNameTemplate (`ExportSettings.regionsNameTemplate`). Collisions are resolved among the TICKED regions only, in
 // start-time order: a file that will not be written cannot collide. The price is that ticking a
 // region can rename another one's file — the picker shows every file name live, so it is seen.
 
@@ -137,19 +138,35 @@ extension EditViewModel {
     // MARK: - Names
 
     /// The file name each of these regions would get, for the given ones in start-time order.
-    private func exportRegionNames(for entries: [ExportRegionEntry])
+    /// `template` names the file (@see ExportNameTemplate); `context` is shared by the whole batch
+    /// — ONE instant for every file, so `{time}` cannot change between two regions.
+    private func exportRegionNames(for entries: [ExportRegionEntry], template: String,
+                                   context: ExportNameTemplate.Context)
         -> [UUID: RegionExportNaming.Assigned] {
         let assigned = RegionExportNaming.assign(
             names: entries.map(\.name), numbers: entries.map(\.number),
+            template: template, context: context,
             fallback: { L("export.regions.fallbackName", $0) })
         var out: [UUID: RegionExportNaming.Assigned] = [:]
         for (e, a) in zip(entries, assigned) { out[e.id] = a }
         return out
     }
 
-    /// The file name (without extension) of every TICKED region, as it would be written now.
-    var exportRegionFileNames: [UUID: RegionExportNaming.Assigned] {
-        exportRegionNames(for: selectedExportRegions)
+    /// The file name (without extension) of every TICKED region, as it would be written now with
+    /// `template`, for the format, rate and depth of `settings`.
+    func exportRegionFileNames(template: String, settings: ExportSettings)
+        -> [UUID: RegionExportNaming.Assigned] {
+        exportRegionNames(for: selectedExportRegions, template: template,
+                          context: exportNameContext(for: settings))
+    }
+
+    /// The name one region would take ON ITS OWN — what the picker dims on an unticked row (not
+    /// checked for collisions, which only exist among the ticked ones).
+    func exportRegionStandaloneName(_ entry: ExportRegionEntry, template: String,
+                                    settings: ExportSettings) -> String {
+        exportRegionNames(for: [entry], template: template,
+                          context: exportNameContext(for: settings))[entry.id]?.base
+            ?? L("export.regions.fallbackName", entry.number)
     }
 
     /// The warnings of the ticked regions. The "file exists" one reads the disk, so it is only
@@ -172,7 +189,10 @@ extension EditViewModel {
 
     /// The renders a launch would make: the ids given (API) or else the ticked regions, frozen
     /// with their file names. An id that is not a region is left out — the caller checks.
-    func exportRegionTargets(ids: [UUID]?) -> [ExportBatch.Target] {
+    /// The names are resolved HERE, once, against one context (one `Date()` for the whole batch):
+    /// the files announced are the files written.
+    func exportRegionTargets(ids: [UUID]?, template: String,
+                             settings: ExportSettings) -> [ExportBatch.Target] {
         let chosen: [ExportRegionEntry]
         if let ids {
             let wanted = Set(ids)
@@ -180,7 +200,8 @@ extension EditViewModel {
         } else {
             chosen = selectedExportRegions
         }
-        let names = exportRegionNames(for: chosen)
+        let names = exportRegionNames(for: chosen, template: template,
+                                      context: exportNameContext(for: settings))
         return chosen.map { e in
             ExportBatch.Target(id: e.id, regionName: e.name,
                                fileBase: names[e.id]?.base ?? "Region \(e.number)",
@@ -210,7 +231,9 @@ extension EditViewModel {
                 return
             }
         }
-        let targets = exportRegionTargets(ids: settings.regionIDs)
+        let targets = exportRegionTargets(ids: settings.regionIDs,
+                                          template: settings.regionsNameTemplate,
+                                          settings: settings)
         guard !targets.isEmpty else {
             exportAlert(L("export.error.noRegions.title"), L("export.error.noRegions.info"))
             return
@@ -255,19 +278,26 @@ extension EditViewModel {
             let target = batch.targets[i]
             var s = batch.settings
             s.name = target.fileBase
+            s.resolvesNameAtLaunch = false      // the name is frozen in the target
             s.explicitRange = target.start...target.end
             s.regionIDs = nil
             batch.outcomes[i] = .running
             exportBatch = batch
+            exportQueueRefusal = nil
 
-            runExport(s, persistingPreferences: false, confirmedOverwrite: true)
+            // A batch of the queue renders from its frozen copy, one range of it per region.
+            let source = batch.source.snapshotRange(i)
+            runExport(s, persistingPreferences: false, confirmedOverwrite: true,
+                      source: source, queueItemID: batch.queueItemID)
 
             if exportJob?.isRunning == true, exportJob?.destination == s.destinationURL {
                 return   // under way: `exportBatchRegionDidEnd` will come back here
             }
             // Refused before it started.
             batch = exportBatch ?? batch
-            batch.outcomes[i] = .failed(L("export.error.renderFailed"))
+            batch.outcomes[i] = .failed(source.isSnapshot
+                                        ? (exportQueueRefusal ?? L("export.error.renderFailed"))
+                                        : L("export.error.renderFailed"))
             batch.current += 1
         }
         exportBatch = batch
@@ -330,9 +360,10 @@ extension EditViewModel {
         exportCancelFlag = nil
         scheduleExportStatusClear(after: failed > 0 ? 12 : 20)
         // A failure is reported ONCE, here, naming the regions; a cancellation is the hand's own
-        // decision and needs no modal.
-        if failed > 0 && !batch.cancelRequested {
+        // decision and needs no modal. A batch of the queue is reported by the queue's own summary.
+        if failed > 0 && !batch.cancelRequested && batch.queueItemID == nil {
             exportAlert(L("export.phase.failed"), summary)
         }
+        exportQueueRenderDidEnd(failure: nil, cancelled: batch.cancelRequested)
     }
 }

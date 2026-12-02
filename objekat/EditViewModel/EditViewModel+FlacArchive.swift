@@ -252,6 +252,8 @@ extension EditViewModel {
     /// The same, without the conversion's own flag (what the end of a conversion asks again).
     private var flacArchiveForeignBusyKey: String? {
         if exportJob?.isRunning == true || exportBatch?.isActive == true { return "diskUsage.busy.render" }
+        // An element still to render reads files of a project that may have changed since: it holds them.
+        if exportQueue.hasUnfinished { return "diskUsage.busy.render" }
         return diskUsageBaseBusyKey
     }
 

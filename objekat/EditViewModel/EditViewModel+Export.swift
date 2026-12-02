@@ -31,6 +31,32 @@ import UniformTypeIdentifiers
 // it is only put in place once the render has succeeded: a cancelled or failed export cannot
 // leave a truncated file in place of the one it was overwriting.
 
+/// Where the export window keeps what it remembers ACROSS projects (the preferences). A test never
+/// touches — nor reads — the user's real domain: under `--headless` or `--no-recent` the values
+/// live in a dictionary that dies with the process, and a read goes there first, then to the
+/// command line's own `-key value` arguments, and nowhere else. The behaviour is identical, so a
+/// scenario can still assert it. (@see PluginCategoryStore.processIsEphemeral)
+enum ExportPreferenceStore {
+    private static var memory: [String: Any] = [:]
+
+    static func object(forKey key: String) -> Any? {
+        guard PluginCategoryStore.processIsEphemeral else { return UserDefaults.standard.object(forKey: key) }
+        return memory[key] ?? UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)[key]
+    }
+
+    static func double(forKey key: String) -> Double? {
+        (object(forKey: key) as? NSNumber)?.doubleValue ?? (object(forKey: key) as? String).flatMap(Double.init)
+    }
+
+    static func integer(forKey key: String) -> Int? {
+        (object(forKey: key) as? NSNumber)?.intValue ?? (object(forKey: key) as? String).flatMap(Int.init)
+    }
+
+    static func set(_ value: Any, forKey key: String) {
+        if PluginCategoryStore.processIsEphemeral { memory[key] = value } else { UserDefaults.standard.set(value, forKey: key) }
+    }
+}
+
 extension EditViewModel {
 
     // MARK: - Preference keys
@@ -50,18 +76,39 @@ extension EditViewModel {
         items.map { $0.startTime + $0.duration }.max() ?? 0
     }
 
+    /// A render launched BY HAND from the window is under way (direct, in the background, or a regions
+    /// batch): the one the window's settings freeze. A queue element renders from a frozen copy and is
+    /// not this — the window opens on fresh settings over it.
+    var liveExportIsRendering: Bool {
+        if let job = exportJob, job.isRunning, !job.rendersFromSnapshot { return true }
+        if let batch = exportBatch, batch.isActive, batch.queueItemID == nil { return true }
+        return false
+    }
+
     func openExportPanel() {
-        if exportJob?.isRunning == true || exportBatch?.isActive == true {
-            exportAlert(L("export.error.alreadyRunning.title"), L("export.error.alreadyRunning.info"))
+        // A render of one's own is under way: the window goes back onto IT, there is no new export to
+        // start from fresh settings (and no alert: a menu item that answers "already running" when
+        // what one wants is to look at it is a wall).
+        if liveExportIsRendering {
+            reopenExportPanel()
             return
         }
-        guard projectContentEnd > 0 else {
+        // An empty project has nothing to export — but a queue that holds elements is worth opening
+        // the window for (the strip's "Show" of a paused queue lands here): Export and Add are off.
+        guard projectContentEnd > 0 || !exportQueue.items.isEmpty else {
             exportAlert(L("export.error.nothing.title"), L("export.error.noObjects.info"))
             return
         }
+        presentExportPanelOnFreshSettings()
+    }
+
+    /// Opens the window on the settings of the NEXT export, whatever the queue is doing: a queue element
+    /// renders from its own frozen copy and leaves the window free.
+    private func presentExportPanelOnFreshSettings() {
         // A finished export left on screen belongs to the one before: the panel opens on the
         // settings, not on yesterday's result. (It also releases the deferred clear, which the
-        // panel being open holds back — @see scheduleExportStatusClear.)
+        // panel being open holds back — @see scheduleExportStatusClear. A no-op while a render or
+        // the queue is at work: what they show stays.)
         dismissExportStatus()
         var s = makeExportSettings()
         s.clampToFormat()
@@ -81,11 +128,20 @@ extension EditViewModel {
     /// panel is a place to start again, so it gets the job's settings to edit — and drops the
     /// imposed range, which is the API's, not the panel's.
     ///
+    /// A job of the QUEUE is another matter: it renders from a frozen copy and its settings are not
+    /// the window's to show — the window opens on fresh settings and shows the element in its queue
+    /// column (the render at its head). It does not ask whether the project in front has anything in
+    /// it: the element is what is being looked at.
+    ///
     /// The flag is state and nothing else: it is ContentView's sheet that puts a window on the
     /// screen, and headless has no ContentView — so the same call is harmless there and readable
     /// through `export.status.panel_open`, exactly as `export.panel` always was.
     func reopenExportPanel() {
         guard let job = exportJob else { return }
+        if job.rendersFromSnapshot {
+            presentExportPanelOnFreshSettings()
+            return
+        }
         if !job.isRunning {
             var s = job.settings
             s.explicitRange = nil
@@ -94,51 +150,154 @@ extension EditViewModel {
         exportPanelPresented = true
     }
 
-    /// The initial settings: the format kept from the last export, the project's folder and name.
-    private func makeExportSettings() -> ExportSettings {
-        let d = UserDefaults.standard
-        let format = ExportSettings.FileFormat(rawValue: d.string(forKey: Self.exportFormatKey) ?? "")
+    /// The settings the window OPENS on — and `export.prefs.get`'s `effective`, which computes them
+    /// without opening anything. Field by field: what THIS project last used (`exportProjectPrefs`),
+    /// else what the app last used (the preferences), else the defaults. The name templates have no
+    /// app-wide equivalent: the project's, else the defaults.
+    ///
+    /// A project's value that makes no sense here is ignored, field by field, as if it were absent
+    /// (a file may come from a later build): an unknown scope or format, a folder that is gone, a
+    /// range that has nothing to show.
+    func makeExportSettings() -> ExportSettings {
+        let stored = exportProjectPrefs
+        let d = ExportPreferenceStore.self
+
+        let format = stored?.format.flatMap(ExportSettings.FileFormat.init(rawValue:))
+            ?? (d.object(forKey: Self.exportFormatKey) as? String).flatMap(ExportSettings.FileFormat.init(rawValue:))
             ?? .mp3
-        let rate = d.double(forKey: Self.exportSampleRateKey)
-        let depth = d.integer(forKey: Self.exportBitDepthKey)
-        // The unit of the IN/OUT fields: the last export choice if there was one, otherwise the timeline's
+        let rate = positive(stored?.sampleRate) ?? positive(d.double(forKey: Self.exportSampleRateKey)) ?? 44100
+        let depth = stored?.bitDepth.flatMap { $0 > 0 ? $0 : nil }
+            ?? d.integer(forKey: Self.exportBitDepthKey).flatMap { $0 > 0 ? $0 : nil } ?? 24
+        // The unit of the IN/OUT fields: the last choice if there was one, otherwise the timeline's
         // grid mode — the one the user already reads their project in.
-        let timeField = GridMode(rawValue: d.string(forKey: Self.exportTimeFieldKey) ?? "")
+        let timeField = stored?.timeFieldUnit.flatMap(GridMode.init(rawValue:))
+            ?? (d.object(forKey: Self.exportTimeFieldKey) as? String).flatMap(GridMode.init(rawValue:))
             ?? gridMode
-        // `bool(forKey:)` is false when the key does not exist: without this existence test,
-        // dithering would be unchecked on the first export instead of following its default (on).
-        let dithering = d.object(forKey: Self.exportDitheringKey) as? Bool ?? true
-        // The project's folder is the expected destination ("it saves into the folder with the
-        // same name"); with no saved project, the desktop rather than an arbitrary folder.
-        let folder = projectFolder
-            ?? FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
-            ?? FileManager.default.homeDirectoryForCurrentUser
-        let name = (projectName == L("project.untitled") || projectName.isEmpty) ? L("export.defaultName") : projectName
-        return ExportSettings(rangeMode: loopRegion != nil ? .inOut : .wholeProject,
+        // An absent key is not "false": dithering follows its default (on) until somebody says otherwise.
+        let dithering = stored?.dithering ?? d.object(forKey: Self.exportDitheringKey) as? Bool ?? true
+        let background = stored?.renderInBackground ?? d.object(forKey: Self.exportBackgroundKey) as? Bool ?? false
+
+        var settings = ExportSettings(rangeMode: openingRangeMode(stored?.scope),
                               timeFieldMode: timeField,
-                              renderInBackground: d.bool(forKey: Self.exportBackgroundKey),
+                              renderInBackground: background,
                               format: format,
-                              sampleRate: rate > 0 ? rate : 44100,
-                              bitDepth: depth > 0 ? depth : 24,
+                              sampleRate: rate,
+                              bitDepth: depth,
                               dithering: dithering,
-                              folder: folder,
-                              name: name)
+                              folder: openingFolder(stored?.folder),
+                              name: exportProjectNameForTemplate)
+        if let t = stored?.projectNameTemplate, !t.isEmpty { settings.projectNameTemplate = t }
+        if let t = stored?.regionsNameTemplate, !t.isEmpty { settings.regionsNameTemplate = t }
+        // The Name field opens on the project template resolved — `{project}`, the project's
+        // name, as it always was.
+        settings.clampToFormat()        // {rate} and {bits} read the values the panel will show
+        settings.name = resolvedExportName(for: settings)
+        return settings
     }
 
+    private func positive(_ v: Double?) -> Double? { v.flatMap { $0 > 0 ? $0 : nil } }
+
+    /// The range the window opens on. The rule that always was — the IN/OUT zone if one is laid,
+    /// otherwise the whole project — gives way to what the project last used, when that still means
+    /// something: a stored "regions" with no region, or a stored "in-out" with no zone, opens on the
+    /// whole project (no marker is ever laid to honour a memory), and an unknown value is ignored.
+    private func openingRangeMode(_ stored: String?) -> ExportSettings.TimeRangeMode {
+        let usual: ExportSettings.TimeRangeMode = loopRegion != nil ? .inOut : .wholeProject
+        guard let raw = stored, let mode = ExportSettings.TimeRangeMode(rawValue: raw) else { return usual }
+        switch mode {
+        case .wholeProject: return .wholeProject
+        case .inOut:        return loopRegion != nil ? .inOut : .wholeProject
+        case .regions:      return exportRegions.isEmpty ? .wholeProject : .regions
+        }
+    }
+
+    /// The folder the window opens on: the one this project last exported to if it still exists, is a
+    /// folder and can be written to; otherwise the project's folder ("it saves into the folder with
+    /// the same name"); with no saved project, the desktop rather than an arbitrary folder.
+    private func openingFolder(_ stored: String?) -> URL {
+        if let path = stored, !path.isEmpty {
+            var isDir: ObjCBool = false
+            let fm = FileManager.default
+            if fm.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue, fm.isWritableFile(atPath: path) {
+                return URL(fileURLWithPath: path, isDirectory: true)
+            }
+        }
+        return projectFolder
+            ?? FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
+            ?? FileManager.default.homeDirectoryForCurrentUser
+    }
+
+    // MARK: - Name templates
+
+    /// The project's name as a name template sees it: an untitled project is named like an export
+    /// with no name, rather than "Untitled".
+    var exportProjectNameForTemplate: String {
+        (projectName == L("project.untitled") || projectName.isEmpty) ? L("export.defaultName") : projectName
+    }
+
+    /// What the template keys are worth for these settings, NOW. A batch asks once and resolves
+    /// every file against the same context.
+    func exportNameContext(for settings: ExportSettings, now: Date = Date())
+        -> ExportNameTemplate.Context {
+        ExportNameTemplate.Context(
+            project: exportProjectNameForTemplate, date: now, timeZone: .current,
+            format: settings.format.label, sampleRate: settings.sampleRate,
+            bitDepth: settings.format.isIntegerPCM ? settings.bitDepth : nil)
+    }
+
+    /// The single file's name these settings give: `projectNameTemplate` resolved, or the default
+    /// export name when the template has nothing to say.
+    func resolvedExportName(for settings: ExportSettings) -> String {
+        let name = ExportNameTemplate.resolve(settings.projectNameTemplate,
+                                              context: exportNameContext(for: settings))
+        return name.isEmpty ? L("export.defaultName") : name
+    }
+
+    /// Settings that ask for their name to be resolved from the template at the moment of the launch
+    /// (the API's `name_template`) get it here, so the file is named by the instant it STARTS at.
+    func resolvingLaunchName(_ settings: ExportSettings) -> ExportSettings {
+        guard settings.resolvesNameAtLaunch, settings.rangeMode != .regions else { return settings }
+        var s = settings
+        s.name = resolvedExportName(for: s)
+        s.resolvesNameAtLaunch = false
+        return s
+    }
+
+    /// Remembers these settings as the window's next ones: in the app's preferences (what a project with
+    /// no opinion falls back on) AND in the project (`exportProjectPrefs`, saved with it). The second never
+    /// marks the project modified — how the window was left is not an edit — so it reaches the file at the
+    /// next save, whenever that is. The ticked regions are not copied here: they are live
+    /// (`exportRegionsDeselected`) and merged when the document is built.
     func persistExportPreferences(_ s: ExportSettings) {
-        let d = UserDefaults.standard
+        let d = ExportPreferenceStore.self
         d.set(s.format.rawValue, forKey: Self.exportFormatKey)
         d.set(s.sampleRate, forKey: Self.exportSampleRateKey)
         d.set(s.bitDepth, forKey: Self.exportBitDepthKey)
         d.set(s.dithering, forKey: Self.exportDitheringKey)
         d.set(s.timeFieldMode.rawValue, forKey: Self.exportTimeFieldKey)
         d.set(s.renderInBackground, forKey: Self.exportBackgroundKey)
+
+        var p = exportProjectPrefs ?? ExportProjectPrefs()
+        p.scope = s.rangeMode.rawValue
+        p.format = s.format.rawValue
+        p.sampleRate = s.sampleRate
+        p.bitDepth = s.bitDepth
+        p.dithering = s.dithering
+        p.projectNameTemplate = ExportNameTemplate.canonicalized(s.projectNameTemplate)
+        p.regionsNameTemplate = ExportNameTemplate.canonicalized(s.regionsNameTemplate)
+        p.folder = s.folder.path
+        p.renderInBackground = s.renderInBackground
+        p.timeFieldUnit = s.timeFieldMode.rawValue
+        exportProjectPrefs = p
     }
 
     /// Keeps the unit of the IN/OUT fields as soon as it changes, without waiting for an export: switching
     /// Time ↔ BPM then giving up on exporting is still a choice, and it is found again on reopening.
     func persistExportTimeFieldMode(_ mode: GridMode) {
-        UserDefaults.standard.set(mode.rawValue, forKey: Self.exportTimeFieldKey)
+        ExportPreferenceStore.set(mode.rawValue, forKey: Self.exportTimeFieldKey)
+        var p = exportProjectPrefs ?? ExportProjectPrefs()
+        p.timeFieldUnit = mode.rawValue
+        exportProjectPrefs = p
     }
 
     // MARK: - The time span
@@ -224,21 +383,41 @@ extension EditViewModel {
     ///   preference; it would be inconsistent for it to WRITE one.
     ///   - confirmedOverwrite: the overwrite question has already been asked — a regions batch asks
     ///     ONCE for all its files, not once per region.
+    ///   - source: where the render takes the project from. `.live` is the project in front, cloned (or
+    ///     rendered) now; `.snapshot` is a copy FROZEN earlier by the export queue (@see
+    ///     EditViewModel+ExportQueue): nothing of the live document is read, the range and the name are
+    ///     imposed, and the interface is left alone (no panel closing, no playback stop, no automation
+    ///     hold lifted — the project in front is not the one being rendered).
+    ///   - queueItemID: the queue element this render is, if any.
     func runExport(_ settings: ExportSettings, persistingPreferences: Bool = true,
-                   confirmedOverwrite: Bool = false) {
-        guard let engine else { return }
+                   confirmedOverwrite: Bool = false, source: ExportRenderSource = .live,
+                   queueItemID: UUID? = nil) {
+        let fromSnapshot = source.isSnapshot
+        let settings = fromSnapshot ? settings : resolvingLaunchName(settings)
+        guard engine != nil else { return }
         guard exportJob?.isRunning != true else { return }
+        // A refusal before any work: told to the hand (alert), or, for a render of the queue, kept for
+        // the element's own message — one modal per element would stack up behind a long queue.
+        func refuse(_ title: String, _ info: String) {
+            if fromSnapshot { exportQueueRefusal = info } else { exportAlert(title, info) }
+        }
+        // An export outside the queue while the queue is working: refused, the way to go is to add it
+        // to the queue. (A regions batch launched earlier chains its own regions through here: let it.)
+        if !fromSnapshot, exportBatch?.isActive != true, exportQueue.isActive {
+            exportAlert(L("export.queue.error.active.title"), L("export.queue.error.active.info"))
+            return
+        }
         // The regions scope is a batch of renders, not one: it has its own launcher, which comes
         // back here once per region with an imposed span (and so not through this branch).
-        if settings.rangeMode == .regions && settings.explicitRange == nil {
+        if !fromSnapshot, settings.rangeMode == .regions && settings.explicitRange == nil {
             runRegionsExport(settings, persistingPreferences: persistingPreferences)
             return
         }
-        guard let range = exportTimeRange(for: settings) else {
-            exportAlert(L("export.error.emptyRange.title"),
-                        settings.rangeMode == .inOut
-                        ? L("export.error.emptyRange.info")
-                        : L("export.error.noObjects.info"))
+        guard let range = fromSnapshot ? settings.explicitRange : exportTimeRange(for: settings) else {
+            refuse(L("export.error.emptyRange.title"),
+                   settings.rangeMode == .inOut
+                   ? L("export.error.emptyRange.info")
+                   : L("export.error.noObjects.info"))
             return
         }
 
@@ -246,7 +425,7 @@ extension EditViewModel {
         var isDir: ObjCBool = false
         guard fm.fileExists(atPath: settings.folder.path, isDirectory: &isDir), isDir.boolValue,
               fm.isWritableFile(atPath: settings.folder.path) else {
-            exportAlert(L("export.error.folder.title"), L("export.error.folder.info", settings.folder.lastPathComponent))
+            refuse(L("export.error.folder.title"), L("export.error.folder.info", settings.folder.lastPathComponent))
             return
         }
 
@@ -275,17 +454,18 @@ extension EditViewModel {
         // A background render launched FROM the panel closes it here, and the sheet then slides
         // away over ~0.25 s — an animation the clone below would freeze half-way, a sheet stuck
         // across the window until the render starts. @see the deferral further down.
-        let panelClosingNow = exportPanelPresented && settings.renderInBackground
-        exportPanelPresented = exportPanelPresented && !settings.renderInBackground
+        let panelClosingNow = !fromSnapshot && exportPanelPresented && settings.renderInBackground
+        if !fromSnapshot { exportPanelPresented = exportPanelPresented && !settings.renderInBackground }
         // A direct render: the engine is going to suspend playback (it renders the live project). It is
         // asked of the view BEFORE, so that the interface's transport agrees with what
         // the engine is about to do.
-        if !settings.renderInBackground { pendingPlaybackStop = true }
+        if !settings.renderInBackground && !fromSnapshot { pendingPlaybackStop = true }
         // An export always renders the automation: every hold a controller had over a curve is lifted HERE, exactly as the next
         // start of rolling would (plan 2.9), and not given back at the end. The controllers are inert for the whole render
         // (`isRenderingForControllers`), so nothing can raise a hold again while it runs. A direct render reads the LIVE Edit,
-        // where the curve's bypass flag would otherwise still be up.
-        releaseControlAutomationOverrides()
+        // where the curve's bypass flag would otherwise still be up. (A frozen copy was cleaned of it at the freeze, and the
+        // holds of the project in front are none of its business.)
+        if !fromSnapshot { releaseControlAutomationOverrides() }
         exportCancelFlag = ExportCancelFlag()
         exportStatusClearWork?.cancel()
         exportStatusClearWork = nil
@@ -296,8 +476,10 @@ extension EditViewModel {
                               destination: destination, previewSource: renderTarget,
                               renderedDuration: range.upperBound - range.lowerBound,
                               settings: settings,
-                              projectName: projectName,
-                              renderedRange: range)
+                              projectName: fromSnapshot ? source.projectName : projectName,
+                              renderedRange: range,
+                              queueItemID: queueItemID,
+                              rendersFromSnapshot: fromSnapshot)
         startExportProgressPolling()
 
         // MP3 goes through a FLOATING-POINT wave (32 bits): it is an intermediate, no reason
@@ -316,43 +498,87 @@ extension EditViewModel {
         // wait covers the sheet's own dismissal too: frozen mid-slide it would sit over the
         // strip for the whole clone. @see ExportProgressBar (its insertion is not animated, for
         // the same freeze).
-        let launchDelay = panelClosingNow ? 0.4 : 0.08
+        // The same wait for the FIRST element of the queue under an open window: the column has just
+        // made its appearance, and the clone of its frozen copy would catch the sheet half-way.
+        let queueColumnJustOpened = fromSnapshot && exportPanelPresented && exportQueue.items.count == 1
+        let launchDelay = (panelClosingNow || queueColumnJustOpened) ? 0.4 : 0.08
         DispatchQueue.main.asyncAfter(deadline: .now() + launchDelay) { [weak self] in
-            guard let self, let engine = self.engine, self.exportJob?.phase == .preparing else { return }
+            self?.beginExportRender(source: source, range: range, settings: settings,
+                                    renderTarget: renderTarget, destination: destination,
+                                    renderBitDepth: renderBitDepth)
+        }
+    }
+
+    /// The deferred half of `runExport`: hands the render to the engine, one frame after the "Preparing"
+    /// phase was drawn. Its own method, because a render of the queue may have to wait a little more.
+    private func beginExportRender(source: ExportRenderSource, range: ClosedRange<Double>,
+                                   settings: ExportSettings, renderTarget: URL, destination: URL,
+                                   renderBitDepth: Int) {
+        guard let engine = self.engine, self.exportJob?.phase == .preparing else { return }
+        // A cancel asked while the job was still `.preparing` (these ~80 ms, or the 0.4 s of a
+        // closing sheet) reached nobody: the engine has no job to stop yet, and the flag is only
+        // read by the encoders. Without this test the render would start anyway and run to its end.
+        if self.exportCancelFlag?.isCancelled == true {
+            self.stopExportProgressPolling()
+            self.finishExportWithFailure("Cancelled")
+            return
+        }
+        // The clone of a frozen copy is made on the main thread, and loadEditFromState briefly sets the
+        // engine's plugin filter: never in the middle of a project load or a tab switch. Try again shortly.
+        if source.isSnapshot,
+           self.isLoadingProject || CommandContext.shared.workspace?.isSwitching == true {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+                self?.beginExportRender(source: source, range: range, settings: settings,
+                                        renderTarget: renderTarget, destination: destination,
+                                        renderBitDepth: renderBitDepth)
+            }
+            return
+        }
+        let finish: (Bool, String?) -> Void = { [weak self] ok, errorMessage in
+            guard let self else { return }
+            self.stopExportProgressPolling()
+            // One last reading: the poll runs at 10 Hz and the render's last buckets land
+            // between two beats. Without this the waveform would stop a hair short of its end.
+            self.readExportPeaks()
+            self.readExportLoudness()
+            guard ok else {
+                try? FileManager.default.removeItem(at: renderTarget)
+                self.finishExportWithFailure(errorMessage ?? L("export.error.renderFailed"))
+                return
+            }
+            switch settings.format {
+            case .wav:
+                self.placeExportResult(from: renderTarget, to: destination)
+            case .flac:
+                self.encodeExportToFlac(renderedWave: renderTarget,
+                                        destination: destination,
+                                        settings: settings)
+            case .mp3:
+                self.encodeExportToMp3(renderedWave: renderTarget,
+                                       destination: destination,
+                                       settings: settings)
+            }
+        }
+        if case .snapshot(let id, _, let rangeIndex) = source {
+            // The frozen copy: the engine clones its own tree and never reads the live Edit.
+            engine.exportMix(toFileAsync: renderTarget.path, fromSnapshot: id, rangeIndex: rangeIndex,
+                             start: range.lowerBound, end: range.upperBound,
+                             sampleRate: settings.sampleRate,
+                             bitDepth: renderBitDepth,
+                             dithering: settings.format.isIntegerPCM && settings.dithering,
+                             completion: finish)
+        } else {
             engine.exportMix(toFileAsync: renderTarget.path,
                              start: range.lowerBound, end: range.upperBound,
                              sampleRate: settings.sampleRate,
                              bitDepth: renderBitDepth,
                              dithering: settings.format.isIntegerPCM && settings.dithering,
-                             onEditCopy: settings.renderInBackground) { [weak self] ok, errorMessage in
-                guard let self else { return }
-                self.stopExportProgressPolling()
-                // One last reading: the poll runs at 10 Hz and the render's last buckets land
-                // between two beats. Without this the waveform would stop a hair short of its end.
-                self.readExportPeaks()
-                self.readExportLoudness()
-                guard ok else {
-                    try? FileManager.default.removeItem(at: renderTarget)
-                    self.finishExportWithFailure(errorMessage ?? L("export.error.renderFailed"))
-                    return
-                }
-                switch settings.format {
-                case .wav:
-                    self.placeExportResult(from: renderTarget, to: destination)
-                case .flac:
-                    self.encodeExportToFlac(renderedWave: renderTarget,
-                                            destination: destination,
-                                            settings: settings)
-                case .mp3:
-                    self.encodeExportToMp3(renderedWave: renderTarget,
-                                           destination: destination,
-                                           settings: settings)
-                }
-            }
-            // The call has returned: the clone is made, the render is running on its own thread.
-            // (Except on an immediate failure, which has already set the `failed` phase — hence the guard.)
-            if self.exportJob?.phase == .preparing { self.exportJob?.phase = .rendering }
+                             onEditCopy: settings.renderInBackground,
+                             completion: finish)
         }
+        // The call has returned: the clone is made, the render is running on its own thread.
+        // (Except on an immediate failure, which has already set the `failed` phase — hence the guard.)
+        if self.exportJob?.phase == .preparing { self.exportJob?.phase = .rendering }
     }
 
     /// Cancels the export under way: the engine stops at the next block, the MP3 encoder at the next
@@ -461,6 +687,9 @@ extension EditViewModel {
     /// (the overwrite was confirmed before launching).
     private func placeExportResult(from temp: URL, to destination: URL) {
         let fm = FileManager.default
+        // Told before `exportBatchRegionDidEnd` moves the batch on: a render that was a region of a batch
+        // is not the end of a queue element — the batch's own end is (@see finishExportBatch).
+        let inBatch = exportBatch?.isActive == true
         do {
             if fm.fileExists(atPath: destination.path) { try fm.removeItem(at: destination) }
             try fm.moveItem(at: temp, to: destination)
@@ -480,10 +709,12 @@ extension EditViewModel {
         exportCancelFlag = nil
         scheduleExportStatusClear(after: 20)
         exportBatchRegionDidEnd(failure: nil, cancelled: false)
+        if !inBatch { exportQueueRenderDidEnd(failure: nil, cancelled: false) }
     }
 
     private func finishExportWithFailure(_ message: String) {
         let wasCancelled = exportCancelFlag?.isCancelled == true || message == "Cancelled"
+        let inBatch = exportBatch?.isActive == true
         exportCancelFlag = nil
         // The partial wave is about to be deleted: nothing left to listen to.
         exportAudition.forget()
@@ -497,8 +728,13 @@ extension EditViewModel {
                                     cancelled: wasCancelled)
             return
         }
-        // A cancellation is the user's decision: the banner is enough, no modal.
-        if !wasCancelled { exportAlert(L("export.phase.failed"), message) }
+        // A cancellation is the user's decision: the banner is enough, no modal. A render of the queue
+        // reports through its element and the queue's one summary, not through a modal of its own.
+        if !wasCancelled, exportJob?.queueItemID == nil { exportAlert(L("export.phase.failed"), message) }
+        if !inBatch {
+            exportQueueRenderDidEnd(failure: wasCancelled ? L("export.error.cancelledShort") : message,
+                                    cancelled: wasCancelled)
+        }
     }
 
     /// Clears the banner afterwards (it stays a while so the result can be read and the
@@ -507,7 +743,7 @@ extension EditViewModel {
         exportStatusClearWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.exportJob?.isRunning != true,
-                  self.exportBatch?.isActive != true else { return }
+                  self.exportBatch?.isActive != true, !self.exportQueue.isActive else { return }
             // The panel is a place one STAYS: the result, its waveform and the file one is
             // listening to must not vanish from under the eyes after a delay. The strip is the
             // transient one — it is there that a few seconds is the right lifetime.
@@ -524,7 +760,7 @@ extension EditViewModel {
 
     /// Closes the banner at once (the ✕ button after an export has finished or failed).
     func dismissExportStatus() {
-        guard exportJob?.isRunning != true, exportBatch?.isActive != true else { return }
+        guard exportJob?.isRunning != true, exportBatch?.isActive != true, !exportQueue.isActive else { return }
         exportStatusClearWork?.cancel()
         exportStatusClearWork = nil
         exportAudition.forget()
@@ -649,7 +885,7 @@ extension EditViewModel {
     /// Overwrite an existing file? Goes through `confirm`: from the interface the modal
     /// shows as before, but an export driven by the API decides according to `dialogPolicy` instead
     /// of freezing the process on an invisible alert. See EditViewModel+Dialogs.
-    private func confirmOverwrite(_ url: URL) -> Bool {
+    func confirmOverwrite(_ url: URL) -> Bool {
         confirm(L("export.overwrite.title", url.lastPathComponent),
                 L("export.overwrite.info", url.deletingLastPathComponent().lastPathComponent),
                 yes: L("export.overwrite.replace"), no: L("common.cancel"))

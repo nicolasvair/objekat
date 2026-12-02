@@ -44,6 +44,14 @@ extension CommandRegistry {
                           ParamSpec("folder", "string", required: false,
                                     "regions scope only: the destination FOLDER (must exist). Default: "
                                     + "the project folder. `path` is refused in this scope."),
+                          ParamSpec("name_template", "string", required: false,
+                                    "Names the file(s) from a template: {project} {region} {n:02} {date} "
+                                    + "{time} {format} {rate} {bits} (aliases of the three languages "
+                                    + "accepted and rewritten to these canonical keys; an unknown {key} "
+                                    + "is kept as typed). Regions scope: one name per region (default "
+                                    + "`{region}`, the region's own name). Other scopes: the file's name "
+                                    + "in the project folder (default: the project's name). Refused "
+                                    + "(`bad_params`) with `path`. See `export.name_preview`."),
                           ParamSpec("start", "number|string", required: false,
                                     "Start. A number = seconds; a string = 'm:ss,cc' (1:30,5) or "
                                     + "'bar:beat:tick' (3:1:0), like the panel's own "
@@ -57,7 +65,13 @@ extension CommandRegistry {
                           ParamSpec("background", "bool", required: false,
                                     "Render on a COPY of the project (default false). The copy "
                                     + "instantiates every plugin before starting — slower to "
-                                    + "get going, but the app stays usable.")],
+                                    + "get going, but the app stays usable."),
+                          ParamSpec("remember", "bool", required: false,
+                                    "Launch as the panel does (default false): the settings become the "
+                                    + "window's next ones — the app's preferences AND this project's "
+                                    + "`exportPrefs` (see `export.prefs.get`). The project is NOT marked "
+                                    + "modified: the new prefs reach the file at the next save. "
+                                    + "A script's export otherwise writes no preference.")],
                  // An export doesn't change the project: nothing to undo.
                  undo: .none) { p in
             let vm = try CommandContext.shared.requireViewModel()
@@ -67,87 +81,23 @@ extension CommandRegistry {
                 throw CommandError(code: .invalid_state, message: "an export is already running")
             }
 
-            var settings = ExportSettings()
-            settings.format = try CommandAdapters.exportFormat(p)
-            settings.sampleRate = try p.double("sample_rate", or: 44100)
-            guard settings.format.sampleRates.contains(settings.sampleRate) else {
-                throw CommandError(code: .bad_params,
-                                   message: "sample rate not supported in \(settings.format.rawValue): "
-                                          + "\(Int(settings.sampleRate)) Hz (expected: "
-                                          + settings.format.sampleRates
-                                              .map { String(Int($0)) }.joined(separator: ", ") + ")")
+            // The queue is working: an export launched beside it would race its elements for the engine.
+            // Paused (or empty), the queue steps aside and waits for this one.
+            guard !vm.exportQueue.isActive else {
+                throw CommandError(code: .invalid_state,
+                                   message: "the export queue is active: add this export to it "
+                                          + "(export.queue.add), or pause the queue (export.queue.pause)")
             }
-            let depth = try p.int("bit_depth", or: 24)
-            guard depth == 16 || depth == 24 else {
-                throw CommandError(code: .bad_params, message: "expected bit depth: 16 or 24")
-            }
-            settings.bitDepth = depth
-            settings.dithering = try p.optionalBool("dithering") ?? true
-            settings.renderInBackground = try p.optionalBool("background") ?? false
 
-            // The span scope. `scope` is the name the regions feature introduced; `range` is the
-            // historical one. Both name the same thing.
-            let scopeParam = try p.optionalString("scope")?.lowercased()
-            let rangeParam = try p.optionalString("range")?.lowercased()
-            if let a = scopeParam, let b = rangeParam, a != b {
-                throw CommandError(code: .bad_params,
-                                   message: "'scope' and 'range' name the same thing and disagree")
-            }
-            let scope = scopeParam ?? rangeParam ?? "project"
+            let request = try CommandAdapters.exportRequest(from: p, vm: vm)
+            let settings = request.settings
+            let remember = request.remember
+            let nameTemplate = request.nameTemplate
 
-            // The range: both bounds or neither. Giving only one would leave the other to be
-            // guessed, and a command does not guess.
-            let hasStart = p.raw["start"] != nil, hasEnd = p.raw["end"] != nil
-
-            // REGIONS: a batch of renders, one per region, into a FOLDER. It has nothing to do with
-            // a single span or a single file name, so those are refused rather than ignored.
-            if scope == "regions" {
-                if hasStart || hasEnd {
-                    throw CommandError(code: .bad_params,
-                                       message: "'start'/'end' do not apply to the regions scope "
-                                              + "(each region brings its own span)")
-                }
-                if p.raw["path"] != nil {
-                    throw CommandError(code: .bad_params,
-                                       message: "the regions scope writes into a folder: use 'folder', "
-                                              + "not 'path'")
-                }
-                settings.rangeMode = .regions
-                if p.raw["regions"] != nil {
-                    let ids = try p.uuids("regions")
-                    let known = Set(vm.exportRegions.map(\.id))
-                    if let bad = ids.first(where: { !known.contains($0) }) {
-                        throw CommandError(code: .not_found,
-                                           message: "unknown region: \(bad.uuidString) "
-                                                  + "(see export.regions)")
-                    }
-                    settings.regionIDs = ids
-                }
-                if let raw = try p.optionalString("folder") {
-                    settings.folder = URL(fileURLWithPath: (raw as NSString).expandingTildeInPath,
-                                          isDirectory: true)
-                } else {
-                    guard let folder = vm.projectFolder else {
-                        throw CommandError(code: .invalid_state,
-                                           message: "project not saved: give 'folder'")
-                    }
-                    settings.folder = folder
-                }
-                var isDir: ObjCBool = false
-                guard FileManager.default.fileExists(atPath: settings.folder.path, isDirectory: &isDir),
-                      isDir.boolValue else {
-                    throw CommandError(code: .invalid_state,
-                                       message: "folder not found: \(settings.folder.path)")
-                }
-                let targets = vm.exportRegionTargets(ids: settings.regionIDs)
-                guard !targets.isEmpty else {
-                    throw CommandError(code: .invalid_state,
-                                       message: "no region selected (see export.regions / "
-                                              + "export.set_regions)")
-                }
-
+            if request.isRegions {
+                let targets = request.targets
                 let jobID = JobRegistry.shared.begin(command: "export.run")
-                vm.runExport(settings, persistingPreferences: false)
+                vm.runExport(settings, persistingPreferences: remember)
                 // Refused before any work (unwritable folder, an overwrite turned down by the
                 // dialogue policy), or every region refused: no batch under way.
                 guard vm.exportBatch?.isActive == true else {
@@ -156,76 +106,28 @@ extension CommandRegistry {
                                        message: "export refused — see `app.dialogs` for the reason")
                 }
                 CommandAdapters.followExport(jobID, in: vm, destination: settings.folder)
-                return .object([
+                // The files announced are the batch's own frozen ones (resolved ONCE at the launch),
+                // not a second resolution a minute boundary could have made different.
+                let launched = vm.exportBatch?.targets ?? targets
+                var answer: [String: JSONValue] = [
                     "job_id": .string(jobID),
                     "destination": .string(settings.folder.path),
-                    "regions": .array(targets.map { t in
+                    "name_template": .string(settings.regionsNameTemplate),
+                    "regions": .array(launched.map { t in
                         .object(["id": .string(t.id.uuidString),
                                  "name": .string(t.regionName),
                                  "file": .string(t.fileBase + "." + settings.format.fileExtension),
                                  "start": .number(t.start), "end": .number(t.end)])
                     }),
-                ])
+                ]
+                let unknown = ExportNameTemplate.unknownKeys(settings.regionsNameTemplate)
+                if !unknown.isEmpty { answer["unknown_keys"] = .array(unknown.map { .string($0) }) }
+                return .object(answer)
             }
 
-            if hasStart != hasEnd {
-                throw CommandError(code: .bad_params,
-                                   message: "'start' and 'end' come as a pair")
-            }
-            if hasStart {
-                let start = try CommandAdapters.exportTime(p, "start", in: vm)
-                let end = try CommandAdapters.exportTime(p, "end", in: vm)
-                guard end > start else {
-                    throw CommandError(code: .bad_params, message: "'end' must be beyond 'start'")
-                }
-                settings.explicitRange = start...end
-                // The panel moves the markers as soon as you type in its fields. Here it is an
-                // explicit choice: we go through its own methods to inherit their guards
-                // (minimum bounds, re-framing of the view).
-                if try p.optionalBool("set_markers") ?? false {
-                    vm.ensureExportInOutRange()
-                    vm.setExportOutPoint(end)
-                    vm.setExportInPoint(start)
-                }
-            } else {
-                switch scope {
-                case "project":
-                    settings.rangeMode = .wholeProject
-                    guard vm.projectContentEnd > 0 else {
-                        throw CommandError(code: .invalid_state,
-                                           message: "the project holds no object")
-                    }
-                case "inout":
-                    settings.rangeMode = .inOut
-                    guard let r = vm.loopRegion, r.upperBound > r.lowerBound else {
-                        throw CommandError(code: .invalid_state,
-                                           message: "no IN/OUT range set — give 'start' and "
-                                                  + "'end' (with set_markers to place them)")
-                    }
-                default:
-                    throw CommandError(code: .bad_params,
-                                       message: "'range' expected: project, inout or regions")
-                }
-            }
-
-            // Destination. `ExportSettings` assembles folder + name + extension: we take a full path
-            // apart to stay on that single definition of the final file.
-            if let raw = try p.optionalString("path") {
-                let url = URL(fileURLWithPath: (raw as NSString).expandingTildeInPath)
-                settings.folder = url.deletingLastPathComponent()
-                settings.name = url.deletingPathExtension().lastPathComponent
-            } else {
-                guard let folder = vm.projectFolder else {
-                    throw CommandError(code: .invalid_state,
-                                       message: "project not saved: give 'path'")
-                }
-                settings.folder = folder
-                settings.name = vm.projectName == L("project.untitled") ? L("export.defaultName") : vm.projectName
-            }
-
-            let destination = settings.destinationURL
+            var destination = settings.destinationURL
             let jobID = JobRegistry.shared.begin(command: "export.run")
-            vm.runExport(settings, persistingPreferences: false)
+            vm.runExport(settings, persistingPreferences: remember)
 
             // `runExport` can refuse BEFORE doing any work (unreadable folder, an overwrite turned
             // down by the dialogue policy): it then leaves a message and creates no job. Letting it
@@ -235,9 +137,16 @@ extension CommandRegistry {
                 throw CommandError(code: .engine_error,
                                    message: "export refused — see `app.dialogs` for the reason")
             }
+            if settings.resolvesNameAtLaunch, let job = vm.exportJob { destination = job.destination }
             CommandAdapters.followExport(jobID, in: vm, destination: destination)
-            return .object(["job_id": .string(jobID),
-                            "destination": .string(destination.path)])
+            var answer: [String: JSONValue] = ["job_id": .string(jobID),
+                                               "destination": .string(destination.path)]
+            if let nameTemplate {
+                answer["name_template"] = .string(nameTemplate)
+                let unknown = ExportNameTemplate.unknownKeys(nameTemplate)
+                if !unknown.isEmpty { answer["unknown_keys"] = .array(unknown.map { .string($0) }) }
+            }
+            return .object(answer)
         }
 
         register("export.panel",
@@ -391,16 +300,24 @@ extension CommandRegistry {
                                     "mp3 (default), wav or flac — decides the extension of `file_name`."),
                           ParamSpec("folder", "string", required: false,
                                     "The destination folder `file_exists` is checked against. Default: "
-                                    + "the project folder; without one, file_exists is never reported.")]) { p in
+                                    + "the project folder; without one, file_exists is never reported."),
+                          ParamSpec("name_template", "string", required: false,
+                                    "The template the files are named by (default `{region}`, as "
+                                    + "`export.run` writes them). `sample_rate` and `bit_depth` (as in "
+                                    + "`export.run`) feed {rate} and {bits}."),
+                          ParamSpec("sample_rate", "number", required: false, "As `export.run`."),
+                          ParamSpec("bit_depth", "int", required: false, "As `export.run`.")]) { p in
             let vm = try CommandContext.shared.requireViewModel()
             var settings = ExportSettings()
-            settings.format = try CommandAdapters.exportFormat(p)
+            try CommandAdapters.exportEncoding(p, into: &settings)
+            let template = try p.optionalString("name_template")
+                .map { ExportNameTemplate.canonicalized($0) } ?? "{region}"
             let folder: URL? = try p.optionalString("folder").map {
                 URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true)
             } ?? vm.projectFolder
             if let folder { settings.folder = folder }
 
-            let names = vm.exportRegionFileNames
+            let names = vm.exportRegionFileNames(template: template, settings: settings)
             let warnings: [UUID: [ExportRegionWarning]] = folder == nil
                 ? [:] : vm.exportRegionWarnings(names: names, settings: settings)
             let entries = vm.exportRegions
@@ -408,6 +325,7 @@ extension CommandRegistry {
                 "count": .int(entries.count),
                 "selected_count": .int(entries.filter { vm.isExportRegionSelected($0.id) }.count),
                 "folder": .stringOrNull(folder?.path),
+                "name_template": .string(template),
                 "regions": .array(entries.map { e -> JSONValue in
                     let selected = vm.isExportRegionSelected(e.id)
                     var o: [String: JSONValue] = [
@@ -432,10 +350,172 @@ extension CommandRegistry {
             ])
         }
 
+        register("export.name_preview",
+                 summary: "Resolves a NAME TEMPLATE without exporting anything (read-only): the keys "
+                        + "are {project} {region} {n:02} {date} (yyyy-MM-dd) {time} (HH-mm) {format} "
+                        + "(WAV, MP3, FLAC) {rate} (44.1k, 48k, 88.2k, 96k) {bits} (16 or 24; empty in "
+                        + "MP3). Aliases of the three interface languages ({projet}, {région}, "
+                        + "{fréq}, {fecha}…) are accepted and rewritten: `canonical` is what would be "
+                        + "stored. An unknown {key} is not an error: it is kept as typed and listed in "
+                        + "`unknown_keys`. Separators an empty key leaves behind are cleaned up. "
+                        + "scope `project` answers `name` (the file's name, extension excluded, and "
+                        + "`file_name` with it; `fell_back` when the template resolved to nothing and "
+                        + "the default export name was taken); scope `regions` answers `names`: one "
+                        + "entry per TICKED region (id, name, file_name, warnings — as in "
+                        + "`export.regions`), names made unique among them.",
+                 params: [ParamSpec("template", "string", "The template to resolve."),
+                          ParamSpec("scope", "string", required: false,
+                                    "project (default) or regions."),
+                          ParamSpec("format", "string", required: false,
+                                    "mp3 (default), wav or flac."),
+                          ParamSpec("sample_rate", "number", required: false, "As `export.run`."),
+                          ParamSpec("bit_depth", "int", required: false, "As `export.run`."),
+                          ParamSpec("folder", "string", required: false,
+                                    "regions scope: the folder `file_exists` is checked against "
+                                    + "(default: the project folder).")]) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let raw = try p.string("template")
+            let canonical = ExportNameTemplate.canonicalized(raw)
+            var settings = ExportSettings()
+            try CommandAdapters.exportEncoding(p, into: &settings)
+            var answer: [String: JSONValue] = [
+                "template": .string(raw),
+                "canonical": .string(canonical),
+                "unknown_keys": .array(ExportNameTemplate.unknownKeys(raw).map { .string($0) }),
+            ]
+            switch try p.string("scope", or: "project").lowercased() {
+            case "project":
+                settings.projectNameTemplate = canonical
+                let resolved = ExportNameTemplate.resolve(
+                    canonical, context: vm.exportNameContext(for: settings))
+                let name = resolved.isEmpty ? L("export.defaultName") : resolved
+                answer["name"] = .string(name)
+                answer["file_name"] = .string(name + "." + settings.format.fileExtension)
+                answer["fell_back"] = .bool(resolved.isEmpty)
+            case "regions":
+                let folder: URL? = try p.optionalString("folder").map {
+                    URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true)
+                } ?? vm.projectFolder
+                if let folder { settings.folder = folder }
+                let names = vm.exportRegionFileNames(template: canonical, settings: settings)
+                let warnings: [UUID: [ExportRegionWarning]] = folder == nil
+                    ? [:] : vm.exportRegionWarnings(names: names, settings: settings)
+                answer["names"] = .array(vm.selectedExportRegions.compactMap { e -> JSONValue? in
+                    guard let a = names[e.id] else { return nil }
+                    return .object([
+                        "id": .string(e.id.uuidString),
+                        "name": .string(a.base),
+                        "file_name": .string(a.base + "." + settings.format.fileExtension),
+                        "warnings": .array((warnings[e.id] ?? []).map { .string($0.rawValue) }),
+                    ])
+                })
+            default:
+                throw CommandError(code: .bad_params, message: "'scope' expected: project or regions")
+            }
+            return .object(answer)
+        }
+
+        // MARK: The window's memory — per project
+
+        register("export.prefs.get",
+                 summary: "What the export window remembers FOR THIS PROJECT (read-only). `stored` is the "
+                        + "project's own `exportPrefs` as they stand in memory (null when it has none; "
+                        + "`folder` absolute; `deselected_regions` the ids of the regions unticked in the "
+                        + "picker, only those that still exist) — saved with the project at the next save. "
+                        + "`effective` is what the window WOULD open on, computed without opening anything: "
+                        + "field by field the project's value, else the app's last export, else the "
+                        + "defaults; a stored scope that means nothing here (regions with no region, in-out "
+                        + "with no zone) opens on the whole project, a stored folder that is gone or not "
+                        + "writable on the project folder. `name` is the file name the window would "
+                        + "propose.") { _ in
+            let vm = try CommandContext.shared.requireViewModel()
+            return CommandAdapters.exportPrefsPayload(vm)
+        }
+
+        register("export.prefs.set",
+                 summary: "Writes the export window's memory for THIS project, the way a manual export "
+                        + "does — without exporting (`export.run remember:true` is the other way). Only "
+                        + "the fields given are changed; `clear` forgets every stored field first. "
+                        + "Templates are stored in canonical keys. Outside the undo history, and the "
+                        + "project is NOT marked modified (the prefs reach the file at the next save). "
+                        + "Answers like `export.prefs.get`. The ticked regions are set with "
+                        + "`export.set_regions`.",
+                 params: [ParamSpec("clear", "bool", required: false,
+                                    "true = drop every stored field before applying the others."),
+                          ParamSpec("scope", "string", required: false, "project | inout | regions."),
+                          ParamSpec("format", "string", required: false, "mp3, wav or flac."),
+                          ParamSpec("sample_rate", "number", required: false, "44100, 48000, 88200 or 96000."),
+                          ParamSpec("bit_depth", "int", required: false, "16 or 24."),
+                          ParamSpec("dithering", "bool", required: false, ""),
+                          ParamSpec("project_name_template", "string", required: false,
+                                    "The template of the single file (project and in-out scopes)."),
+                          ParamSpec("regions_name_template", "string", required: false,
+                                    "The template of the regions scope's files."),
+                          ParamSpec("folder", "string", required: false,
+                                    "The destination folder (stored as given, absolute; it is not "
+                                    + "required to exist: the window falls back on the project folder)."),
+                          ParamSpec("render_in_background", "bool", required: false, ""),
+                          ParamSpec("time_field_unit", "string", required: false,
+                                    "Time or BPM: the unit of the IN/OUT fields.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            var prefs = vm.exportProjectPrefs ?? ExportProjectPrefs()
+            if try p.optionalBool("clear") ?? false { prefs = ExportProjectPrefs() }
+            if let v = try p.optionalString("scope") {
+                switch v.lowercased() {
+                case "project", "wholeproject": prefs.scope = ExportSettings.TimeRangeMode.wholeProject.rawValue
+                case "inout":                   prefs.scope = ExportSettings.TimeRangeMode.inOut.rawValue
+                case "regions":                 prefs.scope = ExportSettings.TimeRangeMode.regions.rawValue
+                default:
+                    throw CommandError(code: .bad_params, message: "'scope' expected: project, inout or regions")
+                }
+            }
+            if let v = try p.optionalString("format") {
+                guard ExportSettings.FileFormat(rawValue: v.lowercased()) != nil else {
+                    throw CommandError(code: .bad_params, message: "'format' expected: mp3, wav or flac")
+                }
+                prefs.format = v.lowercased()
+            }
+            if let v = try p.optionalDouble("sample_rate") {
+                guard [44100, 48000, 88200, 96000].contains(v) else {
+                    throw CommandError(code: .bad_params, message: "'sample_rate' expected: 44100, 48000, 88200 or 96000")
+                }
+                prefs.sampleRate = v
+            }
+            if let v = try p.optionalInt("bit_depth") {
+                guard v == 16 || v == 24 else {
+                    throw CommandError(code: .bad_params, message: "'bit_depth' expected: 16 or 24")
+                }
+                prefs.bitDepth = v
+            }
+            if let v = try p.optionalBool("dithering") { prefs.dithering = v }
+            if let v = try p.optionalString("project_name_template") {
+                prefs.projectNameTemplate = ExportNameTemplate.canonicalized(v)
+            }
+            if let v = try p.optionalString("regions_name_template") {
+                prefs.regionsNameTemplate = ExportNameTemplate.canonicalized(v)
+            }
+            if let v = try p.optionalString("folder") {
+                prefs.folder = URL(fileURLWithPath: (v as NSString).expandingTildeInPath, isDirectory: true)
+                    .standardizedFileURL.path
+            }
+            if let v = try p.optionalBool("render_in_background") { prefs.renderInBackground = v }
+            if let v = try p.optionalString("time_field_unit") {
+                guard let unit = GridMode.allCases.first(where: { $0.rawValue.lowercased() == v.lowercased() }) else {
+                    throw CommandError(code: .bad_params, message: "'time_field_unit' expected: Time or BPM")
+                }
+                prefs.timeFieldUnit = unit.rawValue
+            }
+            vm.exportProjectPrefs = prefs
+            return CommandAdapters.exportPrefsPayload(vm)
+        }
+
         register("export.set_regions",
                  summary: "Ticks or unticks regions for the `regions` export scope — what the picker's "
                         + "checkboxes and its Select all / Select none / Invert buttons do. The ticks "
-                        + "live in the session (memory), not in the project file. `action`: select, "
+                        + "belong to the PROJECT: the unticked ones are saved with it "
+                        + "(`exportPrefs`, session format 41) and come back when it is reopened; "
+                        + "changing them does not mark it modified. `action`: select, "
                         + "deselect (both take `regions`), only (ticks exactly `regions`), all, none, "
                         + "invert. Answers with the ticked ids.",
                  params: [ParamSpec("action", "string", "select | deselect | only | all | none | invert."),
@@ -546,7 +626,9 @@ extension CommandRegistry {
         register("export.cancel",
                  summary: "Cancels the running export (the engine stops at the next block). A regions "
                         + "export stops cleanly: the region under way is interrupted, the following "
-                        + "ones are never started (status `cancelled`), those already written stay.",
+                        + "ones are never started (status `cancelled`), those already written stay. On an export "
+                        + "queue element it cancels that element (the queue goes on): same as "
+                        + "`export.queue.cancel_current`.",
                  undo: .none) { _ in
             let vm = try CommandContext.shared.requireViewModel()
             guard vm.exportJob?.isRunning == true || vm.exportBatch?.isActive == true else {
@@ -555,5 +637,190 @@ extension CommandRegistry {
             vm.cancelExport()
             return .object(["cancelled": .bool(true)])
         }
+    }
+}
+
+/// What `export.run` and `export.queue.add` read out of their parameters.
+struct ExportRequest {
+    var settings: ExportSettings
+    /// `remember`: the settings become the window's next ones.
+    var remember: Bool
+    /// The canonical name template, if one was given.
+    var nameTemplate: String?
+    /// The regions scope: a batch, `targets` being its renders (one per region, names resolved).
+    var isRegions: Bool
+    var targets: [ExportBatch.Target]
+}
+
+extension CommandAdapters {
+
+    /// Reads the parameters shared by `export.run` and `export.queue.add` — format, rate, depth,
+    /// dithering, scope, regions, folder, name template, range, path — and checks them against the project.
+    /// `forQueue`: the element is rendered from a frozen copy, so `background: false` and `set_markers`
+    /// (which would move the markers of the project in front) are refused. Nothing is launched here.
+    static func exportRequest(from p: CommandParams, vm: EditViewModel, forQueue: Bool = false) throws -> ExportRequest {
+        var settings = ExportSettings()
+        try CommandAdapters.exportEncoding(p, into: &settings)
+        let remember = try p.optionalBool("remember") ?? false
+        settings.dithering = try p.optionalBool("dithering") ?? true
+        if forQueue {
+            // A queue element is always rendered from its frozen copy: "background" has no other value.
+            if let background = try p.optionalBool("background"), !background {
+                throw CommandError(code: .bad_params,
+                                   message: "the queue always renders on a frozen copy: 'background: false' does not apply")
+            }
+            settings.renderInBackground = true
+        } else {
+            settings.renderInBackground = try p.optionalBool("background") ?? false
+        }
+
+        // The span scope. `scope` is the name the regions feature introduced; `range` is the
+        // historical one. Both name the same thing.
+        let scopeParam = try p.optionalString("scope")?.lowercased()
+        let rangeParam = try p.optionalString("range")?.lowercased()
+        if let a = scopeParam, let b = rangeParam, a != b {
+            throw CommandError(code: .bad_params,
+                               message: "'scope' and 'range' name the same thing and disagree")
+        }
+        let scope = scopeParam ?? rangeParam ?? "project"
+
+        // The NAME TEMPLATE, in its canonical form (the aliases of the three languages are
+        // rewritten, an unknown key is kept as typed). A template names a file the command
+        // chooses the folder of: `path` already names the file, so the two are exclusive.
+        let nameTemplate = try p.optionalString("name_template")
+            .map { ExportNameTemplate.canonicalized($0) }
+        if nameTemplate != nil, p.raw["path"] != nil {
+            throw CommandError(code: .bad_params,
+                               message: "'name_template' and 'path' both name the file: give one")
+        }
+
+        // The range: both bounds or neither. Giving only one would leave the other to be
+        // guessed, and a command does not guess.
+        let hasStart = p.raw["start"] != nil, hasEnd = p.raw["end"] != nil
+
+        // REGIONS: a batch of renders, one per region, into a FOLDER. It has nothing to do with
+        // a single span or a single file name, so those are refused rather than ignored.
+        if scope == "regions" {
+            if hasStart || hasEnd {
+                throw CommandError(code: .bad_params,
+                                   message: "'start'/'end' do not apply to the regions scope "
+                                          + "(each region brings its own span)")
+            }
+            if p.raw["path"] != nil {
+                throw CommandError(code: .bad_params,
+                                   message: "the regions scope writes into a folder: use 'folder', "
+                                          + "not 'path'")
+            }
+            settings.rangeMode = .regions
+            // The files are named after the regions, nothing more — what the API has always
+            // written. (The panel's own default also carries the project's name.)
+            settings.regionsNameTemplate = nameTemplate ?? "{region}"
+            if p.raw["regions"] != nil {
+                let ids = try p.uuids("regions")
+                let known = Set(vm.exportRegions.map(\.id))
+                if let bad = ids.first(where: { !known.contains($0) }) {
+                    throw CommandError(code: .not_found,
+                                       message: "unknown region: \(bad.uuidString) "
+                                              + "(see export.regions)")
+                }
+                settings.regionIDs = ids
+            }
+            if let raw = try p.optionalString("folder") {
+                settings.folder = URL(fileURLWithPath: (raw as NSString).expandingTildeInPath,
+                                      isDirectory: true)
+            } else {
+                guard let folder = vm.projectFolder else {
+                    throw CommandError(code: .invalid_state,
+                                       message: "project not saved: give 'folder'")
+                }
+                settings.folder = folder
+            }
+            var isDir: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: settings.folder.path, isDirectory: &isDir),
+                  isDir.boolValue else {
+                throw CommandError(code: .invalid_state,
+                                   message: "folder not found: \(settings.folder.path)")
+            }
+            let targets = vm.exportRegionTargets(ids: settings.regionIDs,
+                                                 template: settings.regionsNameTemplate,
+                                                 settings: settings)
+            guard !targets.isEmpty else {
+                throw CommandError(code: .invalid_state,
+                                   message: "no region selected (see export.regions / "
+                                          + "export.set_regions)")
+            }
+
+            return ExportRequest(settings: settings, remember: remember, nameTemplate: nameTemplate,
+                                 isRegions: true, targets: targets)
+        }
+
+        if hasStart != hasEnd {
+            throw CommandError(code: .bad_params,
+                               message: "'start' and 'end' come as a pair")
+        }
+        if hasStart {
+            let start = try CommandAdapters.exportTime(p, "start", in: vm)
+            let end = try CommandAdapters.exportTime(p, "end", in: vm)
+            guard end > start else {
+                throw CommandError(code: .bad_params, message: "'end' must be beyond 'start'")
+            }
+            settings.explicitRange = start...end
+            // The panel moves the markers as soon as you type in its fields. Here it is an
+            // explicit choice: we go through its own methods to inherit their guards
+            // (minimum bounds, re-framing of the view).
+            if try p.optionalBool("set_markers") ?? false {
+                if forQueue {
+                    throw CommandError(code: .bad_params,
+                                       message: "'set_markers' does not apply to the queue (it would move "
+                                              + "the markers of the project in front, not of the one frozen)")
+                }
+                vm.ensureExportInOutRange()
+                vm.setExportOutPoint(end)
+                vm.setExportInPoint(start)
+            }
+        } else {
+            switch scope {
+            case "project":
+                settings.rangeMode = .wholeProject
+                guard vm.projectContentEnd > 0 else {
+                    throw CommandError(code: .invalid_state,
+                                       message: "the project holds no object")
+                }
+            case "inout":
+                settings.rangeMode = .inOut
+                guard let r = vm.loopRegion, r.upperBound > r.lowerBound else {
+                    throw CommandError(code: .invalid_state,
+                                       message: "no IN/OUT range set — give 'start' and "
+                                              + "'end' (with set_markers to place them)")
+                }
+            default:
+                throw CommandError(code: .bad_params,
+                                   message: "'range' expected: project, inout or regions")
+            }
+        }
+
+        // Destination. `ExportSettings` assembles folder + name + extension: we take a full path
+        // apart to stay on that single definition of the final file.
+        if let raw = try p.optionalString("path") {
+            let url = URL(fileURLWithPath: (raw as NSString).expandingTildeInPath)
+            settings.folder = url.deletingLastPathComponent()
+            settings.name = url.deletingPathExtension().lastPathComponent
+        } else {
+            guard let folder = vm.projectFolder else {
+                throw CommandError(code: .invalid_state,
+                                   message: "project not saved: give 'path'")
+            }
+            settings.folder = folder
+            settings.name = vm.projectName == L("project.untitled") ? L("export.defaultName") : vm.projectName
+            if let nameTemplate {
+                // Resolved by `runExport` at the moment it starts; the destination announced
+                // below is read back from the job it made.
+                settings.projectNameTemplate = nameTemplate
+                settings.resolvesNameAtLaunch = true
+            }
+        }
+
+        return ExportRequest(settings: settings, remember: remember, nameTemplate: nameTemplate,
+                             isRegions: false, targets: [])
     }
 }

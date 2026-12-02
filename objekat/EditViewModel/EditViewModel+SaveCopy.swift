@@ -354,7 +354,7 @@ extension EditViewModel {
         let doc = projectDocument(items: rewrittenItems, consolidateDefinitions: closureDefs)
         let projectData: Data
         do {
-            projectData = try encoder.encode(doc)
+            projectData = try encoder.encode(doc.withPortableExportPrefs(projectFolder: destFolder))
         } catch {
             copyAlert(success: false,
                       info: L("saveCopy.encodeFailed", error.localizedDescription))

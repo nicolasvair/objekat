@@ -83,7 +83,18 @@ struct ExportSettings: Equatable {
     var dithering: Bool = true
     /// Destination folder — the project's folder by default (@see EditViewModel+Export).
     var folder: URL = FileManager.default.homeDirectoryForCurrentUser
+    /// The file's name, extension excluded — what `destinationURL` is made of. The panel fills it
+    /// in; the API imposes it (`path`). @see `resolvesNameAtLaunch`
     var name: String = "Export"
+    /// The NAME TEMPLATES, one per scope (@see ExportNameTemplate): the single file of the project
+    /// and in-out scopes, and the files of the regions scope. Canonical keys, as they are stored.
+    var projectNameTemplate: String = ExportNameTemplate.defaultProject
+    var regionsNameTemplate: String = ExportNameTemplate.defaultRegions
+    /// True when `name` is NOT imposed but resolved from `projectNameTemplate` at the moment the
+    /// export starts (a script's `name_template`). The panel's own settings leave it false: its
+    /// Name field is pre-filled from the template when it opens, and what is typed there is the
+    /// name. Always false for the single renders of a regions batch, whose names are frozen.
+    var resolvesNameAtLaunch: Bool = false
     /// An imposed range, in seconds, short-circuiting `rangeMode`. The panel does not use it — it
     /// edits the I/O markers, and that is intended. The API, on the other hand, has to be able to
     /// export a range WITHOUT moving the user's markers: a script has no business leaving traces
@@ -114,6 +125,35 @@ struct ExportSettings: Equatable {
         let k = hz / 1000
         let s = k == k.rounded() ? String(format: "%.0f", k) : String(format: "%.1f", k)
         return s.replacingOccurrences(of: ".", with: ",") + " kHz"
+    }
+}
+
+// MARK: - Where a render takes the project from
+
+/// What a render is made OF. `.live` is the project in front of the hand — cloned (or rendered) at the
+/// moment the render starts. `.snapshot` is a copy FROZEN earlier by the export queue
+/// (`OBJEngineCore.freezeExportSnapshot…`): the render starts from that copy alone, whatever became of the
+/// project since (edited, closed, replaced by another tab). One frozen copy can hold several ranges (a
+/// batch of regions): `rangeIndex` says which one this render is.
+enum ExportRenderSource: Equatable {
+    case live
+    case snapshot(id: String, projectName: String, rangeIndex: Int)
+
+    var isSnapshot: Bool {
+        if case .snapshot = self { return true }
+        return false
+    }
+
+    /// The name of the project the frozen copy was taken from ("" for the live one: the caller reads it).
+    var projectName: String {
+        if case .snapshot(_, let name, _) = self { return name }
+        return ""
+    }
+
+    /// The same copy, aimed at another of its ranges. `.live` stays `.live`.
+    func snapshotRange(_ index: Int) -> ExportRenderSource {
+        if case .snapshot(let id, let name, _) = self { return .snapshot(id: id, projectName: name, rangeIndex: index) }
+        return self
     }
 }
 
@@ -162,6 +202,11 @@ struct ExportJob: Equatable {
     /// Set when the LAST region of a regions batch has ended: the sentence that sums the batch up,
     /// which then replaces the last file's path as the result line. @see ExportBatch
     var batchResult: String? = nil
+    /// The export queue's element this render belongs to (nil for an export launched by hand).
+    var queueItemID: UUID? = nil
+    /// True when the render is made from a copy frozen by the queue: it reads nothing of the project in
+    /// front, so it neither pins it nor suspends the engine's sync.
+    var rendersFromSnapshot: Bool = false
 
     var isRunning: Bool { phase == .preparing || phase == .rendering || phase == .encoding }
 
@@ -172,7 +217,7 @@ struct ExportJob: Equatable {
     /// its own Edit and nothing the hand does to the active tab can reach it.
     /// @see EditViewModel.tabSwitchBlocker, OBJEngineCore `exportMixToFileAsync:`
     var pinsActiveDocument: Bool {
-        isRunning && (!settings.renderInBackground || phase == .preparing)
+        isRunning && !rendersFromSnapshot && (!settings.renderInBackground || phase == .preparing)
     }
 
     /// True while no numbered progress exists: the bar spins instead of filling.

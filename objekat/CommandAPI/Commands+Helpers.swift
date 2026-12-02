@@ -460,6 +460,59 @@ extension CommandAdapters {
         return format
     }
 
+    /// The encoding parameters shared by every export command: `format`, `sample_rate`,
+    /// `bit_depth` (the API's own defaults — MP3, 44.1 kHz, 24 bits), validated against the format.
+    static func exportEncoding(_ p: CommandParams, into settings: inout ExportSettings) throws {
+        settings.format = try exportFormat(p)
+        settings.sampleRate = try p.double("sample_rate", or: 44100)
+        guard settings.format.sampleRates.contains(settings.sampleRate) else {
+            throw CommandError(code: .bad_params,
+                               message: "sample rate not supported in \(settings.format.rawValue): "
+                                      + "\(Int(settings.sampleRate)) Hz (expected: "
+                                      + settings.format.sampleRates
+                                          .map { String(Int($0)) }.joined(separator: ", ") + ")")
+        }
+        let depth = try p.int("bit_depth", or: 24)
+        guard depth == 16 || depth == 24 else {
+            throw CommandError(code: .bad_params, message: "expected bit depth: 16 or 24")
+        }
+        settings.bitDepth = depth
+    }
+
+    /// An `ExportProjectPrefs` as the API shows it (snake_case, only the fields that are set).
+    static func exportPrefsJSON(_ p: ExportProjectPrefs) -> JSONValue {
+        var o: [String: JSONValue] = [:]
+        if let v = p.scope { o["scope"] = .string(v) }
+        if let v = p.deselectedRegions { o["deselected_regions"] = .array(v.map { .string($0.uuidString) }) }
+        if let v = p.format { o["format"] = .string(v) }
+        if let v = p.sampleRate { o["sample_rate"] = .number(v) }
+        if let v = p.bitDepth { o["bit_depth"] = .int(v) }
+        if let v = p.dithering { o["dithering"] = .bool(v) }
+        if let v = p.projectNameTemplate { o["project_name_template"] = .string(v) }
+        if let v = p.regionsNameTemplate { o["regions_name_template"] = .string(v) }
+        if let v = p.folder { o["folder"] = .string(v) }
+        if let v = p.renderInBackground { o["render_in_background"] = .bool(v) }
+        if let v = p.timeFieldUnit { o["time_field_unit"] = .string(v) }
+        return .object(o)
+    }
+
+    /// `export.prefs.get` / `export.prefs.set`: what is stored, and what the window would open on.
+    static func exportPrefsPayload(_ vm: EditViewModel) -> JSONValue {
+        let e = vm.makeExportSettings()
+        let effective = ExportProjectPrefs(
+            scope: e.rangeMode.rawValue, deselectedRegions: nil, format: e.format.rawValue,
+            sampleRate: e.sampleRate, bitDepth: e.bitDepth, dithering: e.dithering,
+            projectNameTemplate: e.projectNameTemplate, regionsNameTemplate: e.regionsNameTemplate,
+            folder: e.folder.path, renderInBackground: e.renderInBackground,
+            timeFieldUnit: e.timeFieldMode.rawValue)
+        guard case .object(var eff) = exportPrefsJSON(effective) else { return .null }
+        eff["name"] = .string(e.name)
+        return .object([
+            "stored": vm.exportPrefsForDocument().map { exportPrefsJSON($0) } ?? .null,
+            "effective": .object(eff),
+        ])
+    }
+
     static func exportPayload(_ job: ExportJob) -> JSONValue {
         var phase = "finished"
         var failure: String? = nil
@@ -482,6 +535,8 @@ extension CommandAdapters {
             "background": .bool(job.settings.renderInBackground),
         ]
         if let failure { payload["error"] = .string(failure) }
+        // The export queue's element this render is (null for an export launched by hand).
+        if let item = job.queueItemID { payload["queue_item_id"] = .string(item.uuidString) }
         return .object(payload)
     }
 

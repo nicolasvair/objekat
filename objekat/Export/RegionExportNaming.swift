@@ -11,6 +11,8 @@ import Foundation
 //      leading dot — a dotted name would hide the file, and `.objekat-export-…` is the export's own
 //      working-file prefix — trimmed, and bounded in characters AND in bytes);
 //   2. what is left EMPTY takes a fallback name (the caller's `Region <n>`, localised);
+//      (with a name TEMPLATE, @see ExportNameTemplate, rule 1 applies to the region's own name, which
+//      is then laid into the template, and rule 2 also covers a template that resolves to nothing);
 //   3. names that still COLLIDE take ` (2)`, ` (3)`… in the order they are given — which is the
 //      regions' START-TIME order, so the same project always gives the same files. A collision is
 //      tested case-insensitively and on the canonical form of the text, because APFS (the default
@@ -58,7 +60,9 @@ enum RegionExportNaming {
         var wasDeduplicated: Bool
     }
 
-    /// Assigns a file name to each region, in the order given (the start-time order).
+    /// Assigns a file name to each region, in the order given (the start-time order), the way the
+    /// export always did: the file IS the region's name. It is the template `{region}` — kept as a
+    /// door of its own so the arithmetic of a name stays asserted by the original test.
     /// - Parameters:
     ///   - names: the regions' own names, as typed.
     ///   - numbers: each region's number for the fallback — its place among ALL the project's
@@ -67,18 +71,43 @@ enum RegionExportNaming {
     ///   - fallback: makes the fallback name from a number ("Region 3").
     static func assign(names: [String], numbers: [Int],
                        fallback: (Int) -> String) -> [Assigned] {
+        assign(names: names, numbers: numbers, template: "{region}",
+               context: ExportNameTemplate.Context(
+                   project: "", date: Date(timeIntervalSince1970: 0),
+                   timeZone: TimeZone(identifier: "UTC") ?? .current,
+                   format: "WAV", sampleRate: 44100, bitDepth: 24),
+               fallback: fallback)
+    }
+
+    /// The same, with the file named by a TEMPLATE (@see ExportNameTemplate): `context` carries
+    /// everything but the region itself (project, date, format…), the region's own name and number
+    /// are laid in here, region by region.
+    ///
+    /// What is injected for `{region}` is the region's sanitised name, or the fallback name when it
+    /// has none — never empty, so a template naming the region never loses it. A template that
+    /// resolves to nothing at all takes the fallback name too. `usedFallback` keeps meaning "the
+    /// REGION had no name". The ` (2)` deduplication is applied last and is unchanged.
+    static func assign(names: [String], numbers: [Int], template: String,
+                       context: ExportNameTemplate.Context,
+                       fallback: (Int) -> String) -> [Assigned] {
         precondition(names.count == numbers.count)
         var taken = Set<String>()
         var out: [Assigned] = []
         out.reserveCapacity(names.count)
         for (i, raw) in names.enumerated() {
-            var base = sanitise(raw)
+            var fallbackName = sanitise(fallback(numbers[i]))
+            if fallbackName.isEmpty { fallbackName = "Region \(numbers[i])" }
+            var regionName = sanitise(raw)
             var usedFallback = false
-            if base.isEmpty {
+            if regionName.isEmpty {
                 usedFallback = true
-                base = sanitise(fallback(numbers[i]))
-                if base.isEmpty { base = "Region \(numbers[i])" }
+                regionName = fallbackName
             }
+            var c = context
+            c.region = regionName
+            c.number = numbers[i]
+            var base = ExportNameTemplate.resolve(template, context: c)
+            if base.isEmpty { base = fallbackName }
             var candidate = base
             var n = 1
             while taken.contains(collisionKey(candidate)) {

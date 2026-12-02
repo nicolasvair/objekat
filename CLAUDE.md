@@ -3260,6 +3260,144 @@ a second one elsewhere. The most exposed points:
   falls outside the bake until the window is extended). Not tested (out of scope): an object dropped into another
   instance's live MIRROR, which is replaced when the session ends.
 
+- **Export name templates, and the export window's memory per project** (1 December 2026, ON THE BRANCH
+  `feat/export-name-prefs`, six commits, NOT merged, nothing pushed). **Names.** A file is named by a
+  TEMPLATE with `{keys}` in it: `{project}` `{region}` `{n:02}` `{date}` (yyyy-MM-dd) `{time}` (HH-mm)
+  `{format}` `{rate}` `{bits}`. The arithmetic is a unit of its own, `Export/ExportNameTemplate` (no view,
+  no `L()`: `tools/test_export_name_template.swift`), beside `RegionExportNaming`. Canonical keys are
+  English and are what is STORED; what one types may use the aliases of the three interface languages
+  (`{projet}`, `{fréq}`, `{fecha}`…, case and accents ignored), rewritten by `canonicalized`. An unknown
+  `{key}` is kept as typed and flagged, a stray brace is text. A key with nothing to say (`{region}` outside
+  a regions export, `{bits}` in MP3) is EMPTY, and the separators it leaves behind are cleaned up (a
+  literal made only of ` -_–—.,·` is a separator; neighbours merge keeping the left one; none at either
+  end) — so `{project} - {region}` gives `proj` outside a regions export. A batch resolves EVERY file
+  against ONE instant (one `Date()`), frozen into `ExportBatch.Target.fileBase`; the ` (2)` deduplication is
+  unchanged. Cost, accepted: the final trim of separators means a region named `Verse -` loses its dash
+  (the old `sanitise` alone kept it). **The panel starts from `{project}` and `{project} - {region}`; the API
+  keeps naming its files as it always did** (the project's name, the regions' own names) unless given a
+  `name_template`: **the API reads no UI preference** is still the doctrine, and a region exported from the
+  panel is now `Project - Verse`, which is intended. **Memory.** Session format 40 → 41, optional key
+  `exportPrefs` (`ExportProjectPrefs`: every field optional, strings/numbers/bools/UUIDs ONLY — an enum in
+  that sub-structure would make a value from a later build fail the WHOLE document). It holds the last
+  scope, ticked regions, format, rate, depth, dithering, templates, folder, background flag and IN/OUT unit.
+  OUTSIDE the undo and it never marks the project modified (like the viewport): a panel export updates it in
+  memory and it reaches the file at the next save. The ticks stay LIVE in `exportRegionsDeselected` and are
+  merged (filtered on existing regions, sorted) when the document is built; the load empties them, then gives
+  back the stored ids that still name a region. The folder is ABSOLUTE in memory, the parked tab included, and
+  relative in the three writers (save, save a copy, an inactive tab's save) — `.` for the project folder
+  itself, so a copy made in the Finder does not export into the original. Opening priority, FIELD by field:
+  project > app preferences > defaults; a stored "regions" with no region or "in-out" with no zone opens on
+  the whole project (no marker is ever laid to honour a memory), a folder that is gone or unwritable falls
+  back on the project folder. The app preferences live in memory under `--headless`/`--no-recent` and the
+  user's real domain is neither read nor written there (`ExportPreferenceStore`). A build before 41 ignores
+  the key and loses it at its next save. API: `export.prefs.get` (`stored` / `effective`), `export.prefs.set`,
+  `export.run {remember: true}` (launch as the panel does), `export.name_preview`, `name_template` on
+  `export.run` / `export.regions`. `tools/scenario_export_prefs.py` asserts it end to end.
+  Verified with no screen (Debug, each scenario on its OWN fresh headless instance, `--no-recent --language=en`):
+  `tools/scenario_export_prefs.py` 68 ALL PASS (first run); `scenario_export_regions` ALL PASS,
+  `scenario_export_preview` 83, `scenario_families` 313, `scenario_markers` ALL PASS, `scenario_tabs` 106,
+  `scenario_consolidate` ALL PASS, `scenario_spectral_editor` ALL PASS; `smoke.jsonl` 15/15 ok;
+  `test_export_name_template.swift` 118 and `test_region_export_naming.swift` 28; i18n 1163 keys (+8), none of
+  them an orphan; no window on any headless pid. A Debug build adds no warning in any touched file.
+  Two things the series CHANGED outside its brief: `enum ProjectPaths` moved, unchanged, into its own file
+  (`EditViewModel/ProjectPaths.swift`) so the standalone tests that compile `ProjectDocument` can link
+  `ExportProjectPrefs` without dragging `EditViewModel` in; and four tests got that on their `swiftc` line
+  (`test_control_router`, `test_control_mapping_codable`, `test_mapping_cut_planner`, `test_user_key_router`).
+  **Red before this series, still red**: `scenario_plugin_expert` (`plugin.gain_reduction` was removed by
+  324f1ba8), `scenario_consolidate_variant` (a race on a REVERSED consolidated render: `sp1.0r` / `sp1.3r`
+  fail one run in two, on a Nov-28 Debug build as well as here), 26 standalone tests whose `swiftc` line is
+  stale (`LoopRetrim`, `MidiSequenceRef`, `MonoFold`, `LeftPanelState`, `Perception`…), and
+  `test_video_player_loop` (wants a corpus argument).
+  **Not seen on screen**: nothing of the window itself — the folder falling back, the picker opening with its
+  boxes as left, the file names the picker now shows. **Not in this series**: a field in the panel to EDIT the
+  templates (the key labels exist, `ExportNameTemplate+Labels`, with no reader yet) — until then they are set
+  through the API (`export.prefs.set`) and the panel only uses them.
+
+- **The export queue: freeze the project, render later from the frozen copy** (2 December 2026, ON THE
+  BRANCH `feat/export-name-prefs`, steps C1-C7 of step 3, NOT merged, nothing pushed; the interface is step 4).
+  **The engine.** `exportMixToFileAsync:…onEditCopy:` used to do three things in one: read the live Edit
+  (flush, scopes, union of clips, trims), clone it, render. It is now `freeze` (`OBJExportSnapshot`: a COPY of
+  the Edit's state tree plus the scopes, the union of clips and the trim table, all frozen) + `cloneForExport`
+  (a `forRendering` clone made from that copy, `ExportScope` still a static global set only during the
+  synchronous clone) + `startExportRender`. The bridge exposes the three: `freezeExportSnapshotForRanges:`,
+  `exportMixToFileAsync:fromSnapshot:rangeIndex:…`, `releaseExportSnapshot:` / `releaseAllExportSnapshots`
+  (`exportSnapshotCount`). A regions batch is ONE snapshot with one range per region, each region its own
+  clone from a fresh `createCopy()` of the frozen tree (a clone consumes the state it is made from). The
+  plugins are instantiated only at the element's turn, from the frozen copy, never from the live Edit.
+  **The queue** (`Export/ExportQueue.swift`) is a PURE generic FIFO — states, collisions on a path key, pause,
+  one summary — assertable alone (`tools/test_export_queue.swift`); the runner is
+  `EditViewModel+ExportQueue.swift`: `addToExportQueue` (flush the bridge sync, refuse a direct render, ask the
+  overwrite question once, freeze), `pumpExportQueue` (always deferred one turn of the main loop, so the render
+  that just ended finishes its own bookkeeping first), hooks at the end of every render
+  (`exportQueueRenderDidEnd`, called once per element: a batch calls it at its own end), and the quit question
+  (`confirmQuitDespiteExports`, ONE question before the recording ones). `runExport` gained a `source`
+  (`live` / `snapshot`): a render from a snapshot neither closes the export panel, nor pins the active
+  document, nor suspends the bridge sync after `.preparing` — the project in front may be edited, closed or
+  replaced. API: `export.queue.*` (`docs/command_api.md`, "Export queue").
+  **A bug fixed on the way**: a cancel asked during the ~80 ms of `.preparing` was lost (the deferred launch
+  never read the flag); it now fails the job with "Cancelled".
+  **Accepted differences**: a render from a copy is not guaranteed identical to a direct render (same sound
+  within RMS tolerance; a copy export and a queue export of the same project compare by hash).
+  Verified with no screen (Debug, each scenario on its OWN fresh headless instance, `--no-audio --no-recent
+  --language=en`): `tools/test_export_queue.swift` 79/79; `tools/scenario_export_queue.py` ALL PASS (54
+  assertions, twice): the key test (a queued A and B render as they were frozen, by hash of the `data` chunk,
+  whatever was edited or closed meanwhile; a guard proves the test is not empty), a delay tail not leaking into
+  the next element, a regions batch as ONE element (region 2 = that region exported alone), collisions
+  renamed, move/remove/clear/cancel_current/`export.cancel`, the overwrite question asked once, deferred
+  failures with ONE summary, `export.run` refused while the queue is active, `wait_idle` naming
+  `export queue`, `tab.select` working while an element renders, `snapshot_count` back to 0, no window.
+  Non-regression: `scenario_export_regions` ALL PASS, `scenario_export_prefs` 68, `scenario_export_preview`
+  76 (its output-device block, 7 assertions, is skipped without an audio device), `scenario_tabs` 106,
+  `scenario_consolidate` ALL PASS (phase A forged with the new build: no legacy app here), `scenario_families`
+  313, `scenario_markers` ALL PASS, `smoke.jsonl` 15/15 ok, `test_export_name_template` 118,
+  `test_region_export_naming` 28; i18n 1176 keys (+13), no new orphan; Debug AND Release build, the only
+  warnings on lines of the series are two `-Wnullability-completeness` ones on the new block parameter of
+  `OBJEngineCore.h` (the file's whole convention). The scenario found one bug the code review had not: an
+  element failing at its own turn (folder or source gone) never pumped the queue again (fixed, 19aaa8ac).
+  **Not run**: `scenario_plugin_expert` (needs an audio device; red before the series).
+  **Not seen on screen**: how long the UI freezes at an element's start (AU instantiation), editing in B
+  while an element renders, real AU / ARA plugins in a frozen copy, the memory of a freeze on a big session,
+  and the question asked when quitting.
+
+- **The export window, redone in SwiftUI** (2 December 2026, ON THE SAME BRANCH `feat/export-name-prefs`,
+  step 4, steps C1-C8, NOT merged, nothing pushed). Three `CapsuleCard`s (`Shared/CapsuleCard.swift`: Export /
+  Format / Name and destination, the title straddling the top edge) in a 600 pt column, and a 340 pt column on
+  its right (`ExportQueueColumn`) as soon as the queue holds an element; the render (`ExportRenderView`, lifted
+  out of the old panel with its Cancel button's action handed in) sits under the cards, or at the head of the
+  queue column when there is one. The column shrinks to 280 pt if the parent is narrow (`ContentView` measures
+  itself and hands `parentSize`; minimum window 700).
+  **What is pure, and tested alone** (`Export/ExportPanelState.swift`, `tools/test_export_panel_state.swift`, 116
+  assertions): the BUTTONS TABLE (`ExportPanelButtons.compute`: which of Add / Export is on, what Cancel
+  cancels, whether the queue column shows — a live render locks the settings; a queue element does NOT, Add
+  stays, Export is off with a help line while the queue is active), the template editing (`insert` at a
+  UTF-16 selection with surrogate safety, canonical <-> displayed keys, the chips offered per scope, the live
+  preview), and the reorder arithmetic (`ExportQueueReorder`, the frames frozen at drag start).
+  **A queue element is not "the" job of the window.** It renders from a frozen copy, so everything the window
+  reads about the LIVE export (settings lock, range fields, exported seconds, the outcome icon, the regions
+  picker's batch) filters on `!rendersFromSnapshot` / `queueItemID == nil`; the queue column reads the others.
+  `openExportPanel()` no longer alerts "already running" (key removed): it opens on fresh settings, over a
+  queue element too; `reopenExportPanel()` re-shows a DIRECT render's own settings. The first element added
+  to an empty queue lets the column open for 350 ms before the freeze (`pendingQueueReveal`), and the render
+  that follows waits 0.4 s (`launchDelay`) so the window is not resized under the engine's first moments.
+  **The template field is an `NSTextField`** (`ExportTemplateField`) because a chip clicked beside it must
+  insert its key where the caret WAS, and SwiftUI gives no caret: the coordinator keeps the last selection
+  (`didChangeSelectionNotification`), the click hands the focus back, restores it and types through
+  `insertText(_:replacementRange:)` (a real typing: undo, `controlTextDidChange`). It shows the interface's key
+  labels and stores canonical keys; it is not rewritten from the model while edited, or the caret would jump.
+  **The strip** says `· queue: N waiting` on a queue render and shows a paused queue that still holds
+  elements (Show / Resume). **API/tooling**: `export.panel {open: true}` over a queue element is accepted
+  (`panel_open: true`, no refusal); `view.snapshot {region: "sheet", appearance: "light"|"dark"}` photographs the
+  export sheet; `tools/shoot_export_panel.py` drives seven states in both appearances (UI instance only, NEVER
+  run by a suite, asserts nothing). i18n: +the `export.card.*`, `export.queue.*`, `export.template.*`,
+  `export.strip.queue*` keys, -`export.field.name`, -`export.error.alreadyRunning.*`.
+  Verified with no screen: see the final tests in the branch's last commit message; the scenarios gained the
+  two `export.panel` assertions (queue element: opened, no refusal; direct render: shown again).
+  **NOT SEEN ON SCREEN, and it is the whole of what remains**: the window at 600 and 940 pt; the first-add
+  transition (column opening, then the render); drag and drop of a waiting element (preview, drop); the
+  chips, the focus and the caret; IN / OUT fields and the BPM unit; light and dark; the height in regions mode
+  (the cards scroll past `parentSize.height - 210`); the listening; the fallback strip; macOS 12 (no
+  `ViewThatFits` / `Layout` / `scrollContentBackground` was used, but nothing ran there).
+
 ### A parked project
 
 `claude/tracktion-au-seamless-swap-j2t708` — "switching an FX with no seam". One unmerged

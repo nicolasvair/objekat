@@ -41,6 +41,11 @@
 //         ../objekat/SoundObject/GainStage.swift \
 //         ../objekat/SoundObject/LegacyGainMigration.swift \
 //         ../objekat/EditViewModel/EditViewModel+Types.swift \
+//         ../objekat/Export/ExportProjectPrefs.swift \
+//         ../objekat/Export/ExportNameTemplate.swift \
+//         ../objekat/Export/RegionExportNaming.swift \
+//         ../objekat/EditViewModel/ProjectPaths.swift \
+//         ../objekat/SoundObject/ConsolidateFolders.swift \
 //         ../objekat/EditViewModel/SessionSchema.swift \
 //         ../objekat/App/LaunchArguments.swift \
 //         ../objekat/Shared/BridgeScope.swift \
@@ -374,7 +379,7 @@ enum ControlMappingCodableTest {
             let doc = ProjectDocument(items: [], stems: nil, controlMappings: mappings)
             let data = try! encoder.encode(doc)
             let top = (try! JSONSerialization.jsonObject(with: data)) as! [String: Any]
-            check("document: the session is format 40", SessionSchema.formatVersion == 40 && top["version"] as? Int == 40)
+            check("document: the session is format 41", SessionSchema.formatVersion == 41 && top["version"] as? Int == 41)
             check("document: the key is `controlMappings`, an array of 3", (top["controlMappings"] as? [Any])?.count == 3)
             let back = try! decoder.decode(ProjectDocument.self, from: data)
             check("document: round trip keeps every mapping, in order", back.controlMappings == mappings)
@@ -390,7 +395,7 @@ enum ControlMappingCodableTest {
             check("document: a format 39 file reads with no mappings",
                   (try? decoder.decode(ProjectDocument.self, from: Data(v39.utf8)))?.controlMappings == nil)
             check("document: the notice describes the key and the format",
-                  SessionSchema.note.contains { $0.hasPrefix("controlMappings (format 40") } && SessionSchema.note[0].contains("format 40"))
+                  SessionSchema.note.contains { $0.hasPrefix("controlMappings (format 40") } && SessionSchema.note[0].contains("format 41"))
         }
 
         // MARK: 8. A plugin-id repair moves the mappings aimed at the re-keyed plugin

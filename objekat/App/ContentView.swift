@@ -27,6 +27,9 @@ struct ContentView: View {
     /// The monitor that gives back the click coming home from a plugin's window
     /// (@see FirstClickThrough). A token in a `@State`, removed in `.onDisappear`.
     @State private var firstClickMonitor: Any? = nil
+    /// The size of this window's content: the export sheet hangs from it and sizes itself on it (its
+    /// scroll column may not outgrow the window, its queue column narrows with it).
+    @State private var contentSize = CGSize(width: 1200, height: 800)
 
     // The left panel's tabs (`LeftPanelTabID`) and its width live in the view-model, which saves them with the
     // project (@see EditViewModel.leftPanelTab / leftPanelWidth). The inspector is a tab of its own
@@ -119,13 +122,14 @@ struct ContentView: View {
             .overlay { ProjectLoadOverlay(viewModel: viewModel) }
         }
         .frame(minWidth: 700, minHeight: 420)
+        .onGeometryChangeCompat(for: CGSize.self, of: { $0.size }) { contentSize = $0 }
         // The export panel: a compact sheet, placed high in the window — the timeline stays visible
         // underneath, which is what lets you SEE the I/O markers move as you set the range.
         // An explicit binding: `viewModel` is a computed shorthand on the session here, and you
         // cannot project a `$` from it.
         .sheet(isPresented: Binding(get: { exportPanelPresented },
                                     set: { session.viewModel.exportPanelPresented = $0 })) { WithPerceptionTracking {
-            ExportPanelView(viewModel: session.viewModel)
+            ExportPanelView(viewModel: session.viewModel, parentSize: contentSize)
         } }
         // An export rendering directly suspends playback on the engine side: the SESSION's transport
         // state has to follow, otherwise the button would stay on 'stop' and the playhead would

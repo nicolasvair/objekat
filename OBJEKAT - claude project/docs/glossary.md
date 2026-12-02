@@ -124,6 +124,7 @@ source, not a translation.
 | catalogue des raccourcis | shortcut catalogue | catálogo de atajos | `AppShortcutCatalog`: the declaration of every shortcut of the app (tools, transport, editing, navigation), of its menu and of the system, which the catalogue test checks against the code; with an interface the live menu is merged on top |
 | touche réservée (clavier ordinateur) | reserved key (Computer Keyboard) | tecla reservada | a note or octave key of the Computer Keyboard input: refused BARE as a mapping's key, free with ⌘ ⌥ ⌃ or ⇧ |
 | renvoi au contrôleur | feedback to the controller | retorno al controlador | the value sent back to the controller's motorised or lit control (`feedback` in the file); the window's column shows the saved box, greyed « étape 2 »: nothing acts on it before the output step |
+| modèle de nom (d'export) | name template | plantilla de nombre | the string an export's file name is made from: `{keys}` among literal text (`{project} - {region}`). The keys are English when STORED (`{project}` `{region}` `{n:02}` `{date}` `{time}` `{format}` `{rate}` `{bits}`) and typed in the interface's language (`{projet}`, `{région}`, `{heure}`, `{fréq}`, `{fecha}`, `{proyecto}`…), the aliases being rewritten to the canonical form; an unknown `{key}` is kept as typed. `ExportNameTemplate` |
 
 ## What does not get translated
 

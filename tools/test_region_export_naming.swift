@@ -7,7 +7,8 @@
 // always give the same files.
 //
 //     swiftc -parse-as-library \
-//         ../objekat/Export/RegionExportNaming.swift test_region_export_naming.swift \
+//         ../objekat/Export/RegionExportNaming.swift ../objekat/Export/ExportNameTemplate.swift \
+//         test_region_export_naming.swift \
 //         -o /tmp/regionnaming && /tmp/regionnaming
 //
 // Exit: 0 if every assertion passes, 1 otherwise.

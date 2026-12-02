@@ -271,7 +271,22 @@ extension EditViewModel {
                         recordInputs: recordInputs.isEmpty ? nil : recordInputs,
                         inputChains: inputChainsForDocument(),
                         midiSequences: midiSequencesForDocument(items: items),
-                        controlMappings: controlMappings.isEmpty ? nil : controlMappings)
+                        controlMappings: controlMappings.isEmpty ? nil : controlMappings,
+                        exportPrefs: exportPrefsForDocument())
+    }
+
+    /// What the document keeps of the export window's settings: the stored prefs, with the boxes the
+    /// panel has UNTICKED right now (`exportRegionsDeselected`, the live truth) merged in — restricted
+    /// to regions that still exist, and sorted so the file does not change between two saves. nil when
+    /// nothing is worth writing (the key is then absent). The folder stays ABSOLUTE here, as everywhere
+    /// in memory, the parked document of an inactive tab included; the writers make it relative
+    /// (@see `ExportProjectPrefs.portable`).
+    func exportPrefsForDocument() -> ExportProjectPrefs? {
+        var prefs = exportProjectPrefs ?? ExportProjectPrefs()
+        let existing = Set(exportRegions.map(\.id))
+        let unticked = exportRegionsDeselected.intersection(existing).sorted { $0.uuidString < $1.uuidString }
+        prefs.deselectedRegions = unticked.isEmpty ? nil : unticked
+        return prefs.isEmpty ? nil : prefs
     }
 
     /// The sequences a document keeps: the ones a clip of `items` still names (a take that was edited, or a
@@ -334,7 +349,7 @@ extension EditViewModel {
                                   consolidateDefinitions: Array(consolidateDefinitions.values))
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try encoder.encode(doc)
+        return try encoder.encode(doc.withPortableExportPrefs(projectFolder: folder))
     }
 
     /// Writes a version file: guarantees the project folder's tree
@@ -381,7 +396,7 @@ extension EditViewModel {
         try createProjectTree(in: folder)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(doc)
+        let data = try encoder.encode(doc.withPortableExportPrefs(projectFolder: folder))
         try data.write(to: fileURL, options: .atomic)
     }
 
@@ -431,6 +446,7 @@ extension EditViewModel {
         markerLanes = []
         comments = []
         canvasSettings = [:]        // another project starts the editors at their defaults
+        exportProjectPrefs = nil    // ... and the export window at the app's own preferences (format 41)
         setRecordInputs(RecordInputsConfig())   // ... and the card's inputs unpaired, unnamed
         setInputChains(InputChains())           // ... and their FX and instruments forgotten
         setControlMappings([])                  // ... and no controller drives anything (format 40)
@@ -526,6 +542,8 @@ extension EditViewModel {
                   migration.trims, migration.fxOutputs, migration.automationLanes, migration.clamped)
         }
         doc.items = resolvedItems(doc.items, projectFolder: url.deletingLastPathComponent())
+        // The export window's folder is written relative to the project folder when it lies inside it: absolute in memory.
+        doc.exportPrefs = doc.exportPrefs?.resolved(projectFolder: url.deletingLastPathComponent())
         return doc
     }
 
