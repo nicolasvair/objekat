@@ -76,18 +76,37 @@ extension EditViewModel {
         items.map { $0.startTime + $0.duration }.max() ?? 0
     }
 
+    /// A render launched BY HAND from the window is under way (direct, in the background, or a regions
+    /// batch): the one the window's settings freeze. A queue element renders from a frozen copy and is
+    /// not this — the window opens on fresh settings over it.
+    var liveExportIsRendering: Bool {
+        if let job = exportJob, job.isRunning, !job.rendersFromSnapshot { return true }
+        if let batch = exportBatch, batch.isActive, batch.queueItemID == nil { return true }
+        return false
+    }
+
     func openExportPanel() {
-        if exportJob?.isRunning == true || exportBatch?.isActive == true {
-            exportAlert(L("export.error.alreadyRunning.title"), L("export.error.alreadyRunning.info"))
+        // A render of one's own is under way: the window goes back onto IT, there is no new export to
+        // start from fresh settings (and no alert: a menu item that answers "already running" when
+        // what one wants is to look at it is a wall).
+        if liveExportIsRendering {
+            reopenExportPanel()
             return
         }
         guard projectContentEnd > 0 else {
             exportAlert(L("export.error.nothing.title"), L("export.error.noObjects.info"))
             return
         }
+        presentExportPanelOnFreshSettings()
+    }
+
+    /// Opens the window on the settings of the NEXT export, whatever the queue is doing: a queue element
+    /// renders from its own frozen copy and leaves the window free.
+    private func presentExportPanelOnFreshSettings() {
         // A finished export left on screen belongs to the one before: the panel opens on the
         // settings, not on yesterday's result. (It also releases the deferred clear, which the
-        // panel being open holds back — @see scheduleExportStatusClear.)
+        // panel being open holds back — @see scheduleExportStatusClear. A no-op while a render or
+        // the queue is at work: what they show stays.)
         dismissExportStatus()
         var s = makeExportSettings()
         s.clampToFormat()
@@ -107,11 +126,20 @@ extension EditViewModel {
     /// panel is a place to start again, so it gets the job's settings to edit — and drops the
     /// imposed range, which is the API's, not the panel's.
     ///
+    /// A job of the QUEUE is another matter: it renders from a frozen copy and its settings are not
+    /// the window's to show — the window opens on fresh settings and shows the element in its queue
+    /// column (the render at its head). It does not ask whether the project in front has anything in
+    /// it: the element is what is being looked at.
+    ///
     /// The flag is state and nothing else: it is ContentView's sheet that puts a window on the
     /// screen, and headless has no ContentView — so the same call is harmless there and readable
     /// through `export.status.panel_open`, exactly as `export.panel` always was.
     func reopenExportPanel() {
         guard let job = exportJob else { return }
+        if job.rendersFromSnapshot {
+            presentExportPanelOnFreshSettings()
+            return
+        }
         if !job.isRunning {
             var s = job.settings
             s.explicitRange = nil
@@ -468,7 +496,10 @@ extension EditViewModel {
         // wait covers the sheet's own dismissal too: frozen mid-slide it would sit over the
         // strip for the whole clone. @see ExportProgressBar (its insertion is not animated, for
         // the same freeze).
-        let launchDelay = panelClosingNow ? 0.4 : 0.08
+        // The same wait for the FIRST element of the queue under an open window: the column has just
+        // made its appearance, and the clone of its frozen copy would catch the sheet half-way.
+        let queueColumnJustOpened = fromSnapshot && exportPanelPresented && exportQueue.items.count == 1
+        let launchDelay = (panelClosingNow || queueColumnJustOpened) ? 0.4 : 0.08
         DispatchQueue.main.asyncAfter(deadline: .now() + launchDelay) { [weak self] in
             self?.beginExportRender(source: source, range: range, settings: settings,
                                     renderTarget: renderTarget, destination: destination,

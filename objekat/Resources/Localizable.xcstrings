@@ -6488,29 +6488,6 @@
         }
       }
     },
-    "export.queue.reveal.help": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show in Finder"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mostrar en el Finder"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Montrer dans le Finder"
-          }
-        }
-      }
-    },
     "export.queue.runDisabled.help": {
       "extractionState": "manual",
       "localizations": {
@@ -6645,29 +6622,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "En cours"
-          }
-        }
-      }
-    },
-    "export.queue.stop.help": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cancel this element’s render"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cancelar el renderizado de este elemento"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Annuler le rendu de cet élément"
           }
         }
       }

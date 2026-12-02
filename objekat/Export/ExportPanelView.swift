@@ -44,6 +44,10 @@ struct ExportPanelView: View {
     @State private var columnContentHeight: CGFloat = 520
     /// The way a chip writes into the template field (@see ExportTemplateField).
     @State private var templateController = ExportTemplateFieldController()
+    /// The FIRST add to the queue: the column is made room for BEFORE the project is frozen, so that
+    /// the sheet's widening is over (and drawn) when the freeze takes the main thread. Set by the Add
+    /// button, cleared when the add is answered.
+    @State private var pendingQueueReveal = false
 
     private enum Field { case inPoint, outPoint }
 
@@ -165,21 +169,30 @@ struct ExportPanelView: View {
 
     @ViewBuilder private var perceivedBody: some View {
         let buttons = self.buttons
+        let showsQueue = buttons.showsQueueColumn || pendingQueueReveal
         VStack(alignment: .leading, spacing: 14) {
             Text(L("export.panel.title"))
                 .font(.system(size: 15, weight: .semibold))
                 .padding(.horizontal, Self.margin)
 
             HStack(alignment: .top, spacing: 0) {
-                leftColumn(buttons)
+                leftColumn(buttons, showsQueue: showsQueue)
                     .frame(width: Self.leftWidth)
+                if showsQueue {
+                    ExportQueueColumn(viewModel: viewModel, width: rightWidth,
+                                      maxHeight: maxColumnHeight,
+                                      cancel: { cancelRender(buttons) })
+                }
             }
 
             footer(buttons)
                 .padding(.horizontal, Self.margin)
         }
         .padding(.vertical, Self.margin)
-        .frame(width: Self.leftWidth)
+        .frame(width: Self.leftWidth + (showsQueue ? rightWidth : 0))
+        // The sheet widens at once, with no animation: the freeze that follows takes the main thread,
+        // and a window caught half-way would stay half-way for as long as it lasts.
+        .animation(nil, value: showsQueue)
         .onAppear(perform: syncTimeFields)
         .onChangeCompat(of: viewModel.loopRegion) { _, _ in syncTimeFields() }
         .onChangeCompat(of: liveJob?.isRunning) { _, _ in syncTimeFields() }
@@ -195,7 +208,7 @@ struct ExportPanelView: View {
     /// The three cards, then the render. In a scroll view of a capped height: the regions picker can
     /// make the cards taller than the window.
     @ViewBuilder
-    private func leftColumn(_ buttons: ExportPanelButtons.Outputs) -> some View {
+    private func leftColumn(_ buttons: ExportPanelButtons.Outputs, showsQueue: Bool) -> some View {
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 16) {
                 // The settings go on being READ while a live render runs — one wants to see at what
@@ -210,7 +223,8 @@ struct ExportPanelView: View {
                 .disabled(buttons.settingsLocked)
                 .opacity(buttons.settingsLocked ? 0.5 : 1)
 
-                if job != nil {
+                // With the queue's column the render sits at ITS head; without, under the settings.
+                if job != nil && !showsQueue {
                     ExportRenderView(viewModel: viewModel, cancel: { cancelRender(buttons) })
                         .padding(.horizontal, 2)
                 }
@@ -271,11 +285,20 @@ struct ExportPanelView: View {
         viewModel.runExport(launchSettings)
     }
 
-    /// Freezes the project as it is and queues an export of it.
+    /// Freezes the project as it is and queues an export of it. The FIRST add makes room for the queue's
+    /// column and lets the window's widening settle before the freeze (350 ms) — the freeze is a stretch
+    /// of the main thread during which a half-drawn sheet would stay half-drawn.
     private func addToQueue() {
         let s = launchSettings
+        let first = viewModel.exportQueue.items.isEmpty
         Task { @MainActor in
+            if first {
+                pendingQueueReveal = true
+                try? await Task.compatSleep(.milliseconds(350))
+            }
             let result = await viewModel.addToExportQueue(s, persistingPreferences: true)
+            pendingQueueReveal = false
+            // A refusal is told, as the API tells it; a "no" to the overwrite question is an answer.
             if case .failure(let refusal) = result, refusal != .overwriteDeclined {
                 viewModel.exportAlert(refusal.title, refusal.info)
             }
