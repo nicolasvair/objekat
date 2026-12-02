@@ -3338,6 +3338,26 @@ a second one elsewhere. The most exposed points:
   never read the flag); it now fails the job with "Cancelled".
   **Accepted differences**: a render from a copy is not guaranteed identical to a direct render (same sound
   within RMS tolerance; a copy export and a queue export of the same project compare by hash).
+  Verified with no screen (Debug, each scenario on its OWN fresh headless instance, `--no-audio --no-recent
+  --language=en`): `tools/test_export_queue.swift` 79/79; `tools/scenario_export_queue.py` ALL PASS (54
+  assertions, twice): the key test (a queued A and B render as they were frozen, by hash of the `data` chunk,
+  whatever was edited or closed meanwhile; a guard proves the test is not empty), a delay tail not leaking into
+  the next element, a regions batch as ONE element (region 2 = that region exported alone), collisions
+  renamed, move/remove/clear/cancel_current/`export.cancel`, the overwrite question asked once, deferred
+  failures with ONE summary, `export.run` refused while the queue is active, `wait_idle` naming
+  `export queue`, `tab.select` working while an element renders, `snapshot_count` back to 0, no window.
+  Non-regression: `scenario_export_regions` ALL PASS, `scenario_export_prefs` 68, `scenario_export_preview`
+  76 (its output-device block, 7 assertions, is skipped without an audio device), `scenario_tabs` 106,
+  `scenario_consolidate` ALL PASS (phase A forged with the new build: no legacy app here), `scenario_families`
+  313, `scenario_markers` ALL PASS, `smoke.jsonl` 15/15 ok, `test_export_name_template` 118,
+  `test_region_export_naming` 28; i18n 1176 keys (+13), no new orphan; Debug AND Release build, the only
+  warnings on lines of the series are two `-Wnullability-completeness` ones on the new block parameter of
+  `OBJEngineCore.h` (the file's whole convention). The scenario found one bug the code review had not: an
+  element failing at its own turn (folder or source gone) never pumped the queue again (fixed, 19aaa8ac).
+  **Not run**: `scenario_plugin_expert` (needs an audio device; red before the series).
+  **Not seen on screen**: how long the UI freezes at an element's start (AU instantiation), editing in B
+  while an element renders, real AU / ARA plugins in a frozen copy, the memory of a freeze on a big session,
+  and the question asked when quitting.
 
 ### A parked project
 
