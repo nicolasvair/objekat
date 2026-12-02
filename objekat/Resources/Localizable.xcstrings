@@ -5062,52 +5062,6 @@
         }
       }
     },
-    "export.error.alreadyRunning.info": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wait for the current export to finish (or cancel it from the progress bar) before starting another one."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Espera a que termine la exportación en curso (o cancélala desde la barra de progreso) antes de lanzar otra."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Attendez la fin de l'export courant (ou annulez-le depuis le bandeau d'avancement) avant d'en lancer un autre."
-          }
-        }
-      }
-    },
-    "export.error.alreadyRunning.title": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Export already running"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Exportación ya en curso"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Export déjà en cours"
-          }
-        }
-      }
-    },
     "export.error.cancelled": {
       "extractionState": "manual",
       "localizations": {
