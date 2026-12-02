@@ -449,6 +449,14 @@ extension EditViewModel {
         let launchDelay = panelClosingNow ? 0.4 : 0.08
         DispatchQueue.main.asyncAfter(deadline: .now() + launchDelay) { [weak self] in
             guard let self, let engine = self.engine, self.exportJob?.phase == .preparing else { return }
+            // A cancel asked while the job was still `.preparing` (these ~80 ms, or the 0.4 s of a
+            // closing sheet) reached nobody: the engine has no job to stop yet, and the flag is only
+            // read by the encoders. Without this test the render would start anyway and run to its end.
+            if self.exportCancelFlag?.isCancelled == true {
+                self.stopExportProgressPolling()
+                self.finishExportWithFailure("Cancelled")
+                return
+            }
             engine.exportMix(toFileAsync: renderTarget.path,
                              start: range.lowerBound, end: range.upperBound,
                              sampleRate: settings.sampleRate,
