@@ -57,6 +57,15 @@ struct ExportProgressBar: View {
                             .truncationMode(.middle)
                     }
 
+                    // An element of the queue: how many are still waiting behind it.
+                    if job.queueItemID != nil, viewModel.exportQueue.pending.count > 0 {
+                        let waiting = viewModel.exportQueue.pending.count
+                        Text(verbatim: "· " + Ln("export.strip.queue", waiting, waiting))
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                            .fixedSize()
+                    }
+
                     // A direct render: playback is suspended for the length of the export. Saying so here
                     // saves you looking for why the transport has stopped answering.
                     if job.isRunning && !job.settings.renderInBackground {
@@ -126,6 +135,36 @@ struct ExportProgressBar: View {
             // The way OUT keeps its slide: nothing freezes when a job is dismissed.
             .transition(.asymmetric(insertion: .identity,
                                     removal: .move(edge: .top).combined(with: .opacity)))
+        } else if viewModel.exportJob == nil, !viewModel.exportPanelPresented,
+                  viewModel.exportQueue.paused, viewModel.exportQueue.hasPending {
+            pausedQueueStrip
+        }
+    }
+
+    /// The queue is PAUSED with elements waiting, nothing renders and no window shows it: without this
+    /// line the elements would sit there with nothing on screen to say so — and to resume.
+    @ViewBuilder
+    private var pausedQueueStrip: some View {
+        let waiting = viewModel.exportQueue.pending.count
+        VStack(spacing: 0) {
+            Divider()
+            HStack(spacing: 10) {
+                Image(systemName: "pause.circle")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                Text(verbatim: Ln("export.strip.queuePaused", waiting, waiting))
+                    .font(.system(size: 11, weight: .semibold))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 8)
+                Button(L("export.strip.show")) { viewModel.openExportPanel() }
+                    .controlSize(.small)
+                Button(L("export.queue.resume")) { viewModel.resumeExportQueue() }
+                    .controlSize(.small)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .background(Color.accentColor.opacity(0.08))
         }
     }
 

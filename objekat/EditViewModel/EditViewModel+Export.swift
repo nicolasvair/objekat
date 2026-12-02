@@ -93,7 +93,9 @@ extension EditViewModel {
             reopenExportPanel()
             return
         }
-        guard projectContentEnd > 0 else {
+        // An empty project has nothing to export — but a queue that holds elements is worth opening
+        // the window for (the strip's "Show" of a paused queue lands here): Export and Add are off.
+        guard projectContentEnd > 0 || !exportQueue.items.isEmpty else {
             exportAlert(L("export.error.nothing.title"), L("export.error.noObjects.info"))
             return
         }
