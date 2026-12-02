@@ -535,6 +535,8 @@ extension CommandAdapters {
             "background": .bool(job.settings.renderInBackground),
         ]
         if let failure { payload["error"] = .string(failure) }
+        // The export queue's element this render is (null for an export launched by hand).
+        if let item = job.queueItemID { payload["queue_item_id"] = .string(item.uuidString) }
         return .object(payload)
     }
 

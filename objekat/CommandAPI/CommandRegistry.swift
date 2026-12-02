@@ -255,6 +255,7 @@ final class CommandRegistry {
         registerDiskUsageCommands()
         registerFlacArchiveCommands()
         registerExportCommands()
+        registerExportQueueCommands()
         registerTimeSelectionCommands()
         registerCrossfadeCommands()
         registerMarkerCommands()
