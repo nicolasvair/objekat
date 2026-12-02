@@ -207,6 +207,9 @@ extension EditViewModel {
         if !bakingIDs.isEmpty || !recomputingConsolidateIDs.isEmpty || isCascadingRebake {
             return "diskUsage.busy.render"
         }
+        // The export queue renders copies of projects frozen earlier: the files they read may be ones the
+        // project no longer names, which a clean-up would take away from under them.
+        if exportQueue.hasUnfinished { return "diskUsage.busy.render" }
         if isEditingConsolidate || !consolidateEditStack.isEmpty { return "diskUsage.busy.consolidateEdit" }
         // A take being recorded: its file exists (the engine is writing it) and no object names it yet.
         if isRecording { return "diskUsage.busy.recording" }

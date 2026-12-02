@@ -53,7 +53,7 @@ extension EditViewModel {
         // can go and work in another tab meanwhile (the whole point of rendering in the background).
         // Only a DIRECT render (it reads the live Edit) and the clone being made (`.preparing`)
         // need the document in front to stay put. @see ExportJob.pinsActiveDocument
-        if exportJob?.pinsActiveDocument == true || exportBatch?.isActive == true {
+        if exportJob?.pinsActiveDocument == true || liveExportBatchIsActive {
             // A regions batch pins the document for its whole length, a render on a copy included:
             // every region clones the live Edit afresh (`launchNextBatchRegion` → `runExport` →
             // `exportMixToFileAsync` copies `_edit`, i.e. whichever document is in front THEN).
@@ -61,7 +61,7 @@ extension EditViewModel {
             // @see EditViewModel+ExportRegions
             // The sentence must say WHICH case it is: "only a direct export blocks this" read over a
             // background render (a regions batch, or the clone being made) contradicts itself.
-            if exportBatch?.isActive == true, exportBatch?.settings.renderInBackground == true {
+            if liveExportBatchIsActive, exportBatch?.settings.renderInBackground == true {
                 return "tabs.switch.refused.exportRegions"
             }
             if let job = exportJob, job.isRunning, job.settings.renderInBackground {
@@ -84,7 +84,14 @@ extension EditViewModel {
     /// switch's, but read by the doors that REPLACE the active document in place (New, Open,
     /// Recent): they tear the Edit down exactly as a switch does, and a direct render is reading it.
     var exportPinsActiveDocument: Bool {
-        exportJob?.pinsActiveDocument == true || exportBatch?.isActive == true || isRecording
+        exportJob?.pinsActiveDocument == true || liveExportBatchIsActive || isRecording
+    }
+
+    /// A regions batch launched from the project in front is under way. One of the export QUEUE renders from
+    /// copies frozen when it was added — each region clones its own frozen tree — so it pins nothing.
+    var liveExportBatchIsActive: Bool {
+        guard let b = exportBatch, b.isActive else { return false }
+        return !b.source.isSnapshot
     }
 
     /// The refusal a hand sees when one of those doors is used while `exportPinsActiveDocument`.

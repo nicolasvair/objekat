@@ -128,6 +128,35 @@ struct ExportSettings: Equatable {
     }
 }
 
+// MARK: - Where a render takes the project from
+
+/// What a render is made OF. `.live` is the project in front of the hand — cloned (or rendered) at the
+/// moment the render starts. `.snapshot` is a copy FROZEN earlier by the export queue
+/// (`OBJEngineCore.freezeExportSnapshot…`): the render starts from that copy alone, whatever became of the
+/// project since (edited, closed, replaced by another tab). One frozen copy can hold several ranges (a
+/// batch of regions): `rangeIndex` says which one this render is.
+enum ExportRenderSource: Equatable {
+    case live
+    case snapshot(id: String, projectName: String, rangeIndex: Int)
+
+    var isSnapshot: Bool {
+        if case .snapshot = self { return true }
+        return false
+    }
+
+    /// The name of the project the frozen copy was taken from ("" for the live one: the caller reads it).
+    var projectName: String {
+        if case .snapshot(_, let name, _) = self { return name }
+        return ""
+    }
+
+    /// The same copy, aimed at another of its ranges. `.live` stays `.live`.
+    func snapshotRange(_ index: Int) -> ExportRenderSource {
+        if case .snapshot(let id, let name, _) = self { return .snapshot(id: id, projectName: name, rangeIndex: index) }
+        return self
+    }
+}
+
 // MARK: - The state of a running export
 
 /// A live export: its phase, its progress, its destination. Carried by the view-model for the
@@ -173,6 +202,11 @@ struct ExportJob: Equatable {
     /// Set when the LAST region of a regions batch has ended: the sentence that sums the batch up,
     /// which then replaces the last file's path as the result line. @see ExportBatch
     var batchResult: String? = nil
+    /// The export queue's element this render belongs to (nil for an export launched by hand).
+    var queueItemID: UUID? = nil
+    /// True when the render is made from a copy frozen by the queue: it reads nothing of the project in
+    /// front, so it neither pins it nor suspends the engine's sync.
+    var rendersFromSnapshot: Bool = false
 
     var isRunning: Bool { phase == .preparing || phase == .rendering || phase == .encoding }
 
@@ -183,7 +217,7 @@ struct ExportJob: Equatable {
     /// its own Edit and nothing the hand does to the active tab can reach it.
     /// @see EditViewModel.tabSwitchBlocker, OBJEngineCore `exportMixToFileAsync:`
     var pinsActiveDocument: Bool {
-        isRunning && (!settings.renderInBackground || phase == .preparing)
+        isRunning && !rendersFromSnapshot && (!settings.renderInBackground || phase == .preparing)
     }
 
     /// True while no numbered progress exists: the bar spins instead of filling.

@@ -1037,6 +1037,17 @@ final class EditViewModel {
     var groupsFoldedFromAutomation: Set<UUID> = []
     /// @see EditViewModel+ExportRegions
     var exportBatch: ExportBatch? = nil
+    /// The EXPORT QUEUE (@see EditViewModel+ExportQueue): exports prepared now, each from a copy of its
+    /// project FROZEN at the moment it was added, rendered one after the other. It lives on the view-model,
+    /// not in a document: it outlives tab switches, and it is never saved — a relaunch starts empty.
+    var exportQueue = ExportQueue<ExportQueuePayload>()
+    /// The queue's last summary (the failures told once, when it emptied), kept for `export.queue.list`
+    /// until the next element is added.
+    var exportQueueSummary: String? = nil
+    /// Why the last render of the queue was refused before it started (no job exists to carry it).
+    @PerceptionIgnored var exportQueueRefusal: String? = nil
+    /// A pump of the queue is already posted.
+    @PerceptionIgnored var exportQueuePumpScheduled = false
     /// The regions the export panel has UNTICKED. Stored as the exception and not as the selection:
     /// a region laid after the panel was first opened is ticked by default (nobody has said no to
     /// it), and "all selected the first time" needs no initialisation. LIVE state, the one the

@@ -90,6 +90,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // queue) — refused outright rather than risking a half-loaded project on the next launch.
         // A tab switch under way is the same hazard under a different name.
         guard !vm.isLoadingProject, workspace?.isSwitching != true else { return .terminateCancel }
+        // Exports under way (a render, or a queue with elements waiting) are given up with the application:
+        // ONE question about them, before the ones about the recording and the unsaved projects — saving a
+        // project to quit is pointless if the answer here is "keep working". @see confirmQuitDespiteExports.
+        guard vm.confirmQuitDespiteExports() else { return .terminateCancel }
         // A recording ends with the application: its files are closed and the takes land in the project,
         // which the usual question below then offers to save.
         if vm.isRecording { workspace?.session.stop() }

@@ -283,15 +283,21 @@ extension EditViewModel {
             s.regionIDs = nil
             batch.outcomes[i] = .running
             exportBatch = batch
+            exportQueueRefusal = nil
 
-            runExport(s, persistingPreferences: false, confirmedOverwrite: true)
+            // A batch of the queue renders from its frozen copy, one range of it per region.
+            let source = batch.source.snapshotRange(i)
+            runExport(s, persistingPreferences: false, confirmedOverwrite: true,
+                      source: source, queueItemID: batch.queueItemID)
 
             if exportJob?.isRunning == true, exportJob?.destination == s.destinationURL {
                 return   // under way: `exportBatchRegionDidEnd` will come back here
             }
             // Refused before it started.
             batch = exportBatch ?? batch
-            batch.outcomes[i] = .failed(L("export.error.renderFailed"))
+            batch.outcomes[i] = .failed(source.isSnapshot
+                                        ? (exportQueueRefusal ?? L("export.error.renderFailed"))
+                                        : L("export.error.renderFailed"))
             batch.current += 1
         }
         exportBatch = batch
@@ -354,9 +360,10 @@ extension EditViewModel {
         exportCancelFlag = nil
         scheduleExportStatusClear(after: failed > 0 ? 12 : 20)
         // A failure is reported ONCE, here, naming the regions; a cancellation is the hand's own
-        // decision and needs no modal.
-        if failed > 0 && !batch.cancelRequested {
+        // decision and needs no modal. A batch of the queue is reported by the queue's own summary.
+        if failed > 0 && !batch.cancelRequested && batch.queueItemID == nil {
             exportAlert(L("export.phase.failed"), summary)
         }
+        exportQueueRenderDidEnd(failure: nil, cancelled: batch.cancelRequested)
     }
 }
