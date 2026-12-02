@@ -418,6 +418,9 @@ extension EditViewModel {
             engine?.releaseExportSnapshot(ended.payload.snapshotID)
         }
         reportExportQueueIfFinished()
+        // An element that ends WITHOUT a render ending (its source is gone, its folder is gone, the launch was
+        // refused) tells nobody else: the runner must look at the next one itself.
+        schedulePumpExportQueue()
     }
 
     /// When the last element has ended: ONE summary of what failed, instead of one modal each.
