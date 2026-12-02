@@ -355,6 +355,44 @@
                   completion:(void(^)(BOOL ok, NSString* _Nullable errorMessage))completion
                   NS_SWIFT_UI_ACTOR;
 
+// MARK: Export — copies figées (file d'exports)
+//
+// Le rendu SUR COPIE se fait en trois temps (geler, cloner, rendre) ; ces appels exposent le premier
+// et le troisième pour qu'un export puisse être préparé maintenant et rendu plus tard, sur un projet
+// qui a entre-temps été modifié, fermé ou remplacé par un autre onglet.
+//
+// `freezeExportSnapshotForRanges:` lit l'Edit vivant UNE fois (états de plugins vidés, plugins de
+// clips à charger par plage, copie nettoyée de l'arbre, archives ARA, trims) et garde le résultat
+// sous un identifiant. `ranges` = une paire @[début, fin] (secondes) par rendu à venir : un lot de
+// régions fait UN gel avec une plage par région (la portée de chargement des plugins est propre à
+// chaque plage ; les archives ARA suivent l'UNION des clips). nil si aucun projet, aucune plage, ou
+// une plage vide. Coût mémoire : une copie de l'arbre par gel (les chaînes sont partagées) — le
+// journal [PERF] « export : gel » le dit.
+//
+// Un gel vit jusqu'à `releaseExportSnapshot:` / `releaseAllExportSnapshots` : changer de projet ou
+// d'onglet ne le libère PAS, et un lot de plages rend plusieurs fois le même gel.
+- (NSString* _Nullable)freezeExportSnapshotForRanges:(NSArray<NSArray<NSNumber*>*>* _Nonnull)ranges;
+- (void)releaseExportSnapshot:(NSString* _Nonnull)snapshotID;
+- (void)releaseAllExportSnapshots;
+- (NSInteger)exportSnapshotCount;
+
+// Rend la plage `rangeIndex` d'un gel : un clone FRAIS de l'arbre figé (jamais un clone déjà rendu),
+// puis le rendu ordinaire sur copie (mêmes réglages que `exportMixToFileAsync:…onEditCopy:YES`).
+// Ne lit JAMAIS l'Edit vivant. `start`/`end` sont la fenêtre écrite (celle de la plage gelée en
+// pratique). Un identifiant inconnu (libéré, jamais gelé) ou une plage hors bornes fait échouer le
+// completion avec un message ; un export déjà en cours aussi. Même contrat de completion que
+// l'appel ci-dessus (main thread).
+- (void)exportMixToFileAsync:(NSString* _Nonnull)filePath
+                fromSnapshot:(NSString* _Nonnull)snapshotID
+                  rangeIndex:(NSInteger)rangeIndex
+                       start:(double)startSecs
+                         end:(double)endSecs
+                  sampleRate:(double)sampleRate
+                    bitDepth:(NSInteger)bitDepth
+                   dithering:(BOOL)dithering
+                  completion:(void(^)(BOOL ok, NSString* _Nullable errorMessage))completion
+                  NS_SWIFT_UI_ACTOR;
+
 // Crête (valeur absolue maximale, linéaire : 1.0 = 0 dBFS) du signal envoyé à l'écrivain par le
 // dernier rendu de piste FLAC vers `filePath`, avant quantification — nil si ce rendu n'a pas été
 // mesuré (destination non FLAC, rendu échoué). Lecture UNIQUE : la valeur est retirée. Au-delà de

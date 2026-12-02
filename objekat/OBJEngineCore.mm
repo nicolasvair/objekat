@@ -2718,6 +2718,10 @@ struct OBJExportSnapshot {
     // Crêtes du rendu d'export. Survit à la fin du job — c'est le lancement du suivant qui
     // l'efface, pour que la fenêtre garde sous les yeux ce qu'elle vient de produire.
     std::shared_ptr<OBJExportTap>                          _exportTap;
+    // Gels d'export en attente d'un rendu (id → gel). Aucun lien avec le document courant : un
+    // changement de projet / d'onglet n'y touche pas ; seul -releaseExportSnapshot: (ou le dealloc)
+    // les libère. @see -freezeExportSnapshotForRanges:.
+    std::map<std::string, std::shared_ptr<OBJExportSnapshot>> _exportSnapshots;
 }
 
 /// Drapeau global posé par main.swift AVANT toute construction du moteur (c'est `init` qui ouvre
@@ -6025,6 +6029,78 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
           filePath, startSecs, endSecs, sampleRate, (long)bitDepth,
           dithering ? " + dithering" : "", jobID.c_str(),
           direct ? "direct" : "sur copie");
+}
+
+// MARK: - Export — gels (copies figées du projet, rendues plus tard)
+//
+// Le gel prend, à UN instant, tout ce qu'un export lit de l'Edit vivant ; le rendu part ensuite de
+// ce gel seul. C'est ce qui permet à la file d'exports de rendre un projet tel qu'il était à
+// l'ajout alors que l'utilisateur l'a modifié depuis, ou a changé d'onglet. @see OBJExportSnapshot.
+
+- (NSString* _Nullable)freezeExportSnapshotForRanges:(NSArray<NSArray<NSNumber*>*>*)ranges {
+    if (!_edit || ranges.count == 0) return nil;
+    std::vector<std::pair<double, double>> rs;
+    for (NSArray<NSNumber*>* r in ranges) {
+        if (r.count < 2) return nil;
+        const double a = r[0].doubleValue, b = r[1].doubleValue;
+        if (!(b > a)) return nil;
+        rs.emplace_back(a, b);
+    }
+    auto snap = [self makeExportSnapshotForRanges:rs];
+    if (!snap) return nil;
+    NSString* key = [[NSUUID UUID] UUIDString];
+    _exportSnapshots[std::string([key UTF8String])] = std::move(snap);
+    return key;
+}
+
+- (void)releaseExportSnapshot:(NSString*)snapshotID {
+    if (!snapshotID) return;
+    _exportSnapshots.erase(std::string([snapshotID UTF8String]));
+}
+
+- (void)releaseAllExportSnapshots {
+    _exportSnapshots.clear();
+}
+
+- (NSInteger)exportSnapshotCount { return (NSInteger) _exportSnapshots.size(); }
+
+// Rendu d'UNE plage d'un gel : un clone FRAIS (createCopy() de l'arbre figé, plugins chargés selon la
+// portée de CETTE plage), puis le rendu ordinaire. Ne lit jamais l'Edit vivant ; ne touche pas au gel
+// (le libérer est l'affaire de l'appelant, un lot rendant plusieurs plages du même gel).
+- (void)exportMixToFileAsync:(NSString*)filePath
+                fromSnapshot:(NSString*)snapshotID
+                  rangeIndex:(NSInteger)rangeIndex
+                       start:(double)startSecs
+                         end:(double)endSecs
+                  sampleRate:(double)sampleRate
+                    bitDepth:(NSInteger)bitDepth
+                   dithering:(BOOL)dithering
+                  completion:(void(^)(BOOL ok, NSString* _Nullable errorMessage))completion {
+    if (!_exportJobID.empty()) {
+        if (completion) completion(NO, @"Un export est déjà en cours.");
+        return;
+    }
+    if (endSecs <= startSecs) {
+        if (completion) completion(NO, @"La sélection temporelle est vide.");
+        return;
+    }
+    auto it = snapshotID ? _exportSnapshots.find(std::string([snapshotID UTF8String])) : _exportSnapshots.end();
+    if (it == _exportSnapshots.end() || !it->second) {
+        if (completion) completion(NO, @"Copie figée du projet introuvable.");
+        return;
+    }
+    if (rangeIndex < 0 || (size_t) rangeIndex >= it->second->scopes.size()) {
+        if (completion) completion(NO, @"Plage inconnue dans la copie figée.");
+        return;
+    }
+    // Un clone se fait sur le message thread ; on tient le gel le temps de l'appel (le rappel ne le
+    // lit plus : le clone possède désormais sa propre copie de l'arbre).
+    auto snap = it->second;
+    const double tStart = juce::Time::getMillisecondCounterHiRes();
+    std::unique_ptr<te::Edit> clone = [self cloneForExport:*snap rangeIndex:(size_t) rangeIndex];
+    if (!clone) { if (completion) completion(NO, @"Copie du projet impossible."); return; }
+    [self startExportRender:clone filePath:filePath start:startSecs end:endSecs sampleRate:sampleRate
+                   bitDepth:bitDepth dithering:dithering direct:NO tStart:tStart completion:completion];
 }
 
 - (NSNumber*)takeRenderPeakForFilePath:(NSString*)filePath {
