@@ -3482,6 +3482,37 @@ is silence; plus `blocks`, `duration` and `summary` (the same object as `export.
 `invalid_state` with no export. `tools/scenario_loudness.py` asserts all of it against generated WAVs
 (a 997 Hz stereo sine at −23 dBFS reads −23.0 LUFS; two levels 10 LU apart read an LRA of 10).
 
+### Export queue
+
+An **export queue element** is an export whose project was **frozen when it was added**: the engine keeps a
+copy of its state tree (an *export snapshot*), and the render is made later from that copy, whatever became of
+the project since (edited, closed, another tab in front). Elements are rendered **strictly one after the other**,
+always on a copy (never directly on the live project). A regions batch is ONE element: one freeze, one file per
+region. The queue is never saved with the project and does not resume at the next launch.
+
+| command | what it does |
+|---|---|
+| `export.queue.add {…}` | The parameters of `export.run` (same parsing), except `background` (only `true` is accepted) and `set_markers` (refused). Flushes the engine←model sync, freezes, and answers when the freeze is taken: `item_id`, `position` (0 = next), `project`, `files`, `renamed` (`[{from, to}]`: a file aimed at the name of another element or of a render in progress takes ` (2)`, ` (3)`…, never refused for that), `snapshot_ms`, plus `name_template` / `unknown_keys` as `export.run`. The overwrite question for existing files is asked ONCE, here (dialogue policy `app.set_dialog_policy`); declined → `engine_error`, nothing added. `invalid_state` while a DIRECT export is running, while a project loads or a tab switches, or when the range / folder / regions are unusable. |
+| `export.queue.list` | `paused`, `active`, `current`, `snapshot_count` (frozen copies the engine holds), `summary`, and `items`: `id`, `project`, `label`, `state` (pending / running / done / failed / cancelled), `message`, `warnings`, `progress`, `files` (`[{path, state, error?}]`), `renamed`, `batch` (`total` / `done` / `failed` / `cancelled`, regions only), `added_at` / `started_at` / `ended_at` (ISO 8601 or `null`). |
+| `export.queue.remove {id}` | Removes a waiting or finished element (releases its frozen copy). `invalid_state` for the running one, `not_found` for an unknown id. |
+| `export.queue.clear {cancel_current?}` | Empties the queue; the running element goes on unless `cancel_current: true`. |
+| `export.queue.cancel_current` | Cancels the running element (it ends `cancelled`, its working file is removed, the queue goes on). `export.cancel` does the same. `invalid_state` when nothing runs. |
+| `export.queue.move {id, to}` | Moves a WAITING element to a place among the waiting ones (0 = next). |
+| `export.queue.pause` / `export.queue.resume` | A paused queue does not start its next element (the running one finishes). |
+| `export.queue.wait {id?, timeout_ms?}` | Waits for the element to end, or for the queue to be empty of unfinished elements. `timeout` (with the list in `details`) when the budget runs out. |
+
+**`active`** means an element is running, or elements wait and the queue is not paused. While the queue is
+active, `export.run` (and the panel) is **refused** with `invalid_state` and a message asking to add the
+export to the queue; a paused queue lets it through and the queue waits for it. `wait_idle` counts an active
+queue (reason `export queue`); a paused one does not count. `job.wait` / `export.status` carry
+`queue_item_id` on a render that is a queue element.
+
+At the element's turn the runner also waits for the end of a **recording** (not of playback). A source file
+gone since the freeze fails the element (`sourceMissing`); one whose size or date changed is rendered with a
+`warnings` entry. The FLAC archive and the disk clean-up are refused while any element is unfinished. The
+controllers stay inert for the whole queue. When the last element ends, ONE summary of the failures is raised
+(a `notify` dialogue, journalled in `app.dialogs`), and kept in `summary`.
+
 ### Saving a copy with the audio files
 
 `project.save_copy {path}` is the menu's "Save a copy with audio files…" without its panel: `path`

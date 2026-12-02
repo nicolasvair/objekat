@@ -3313,6 +3313,32 @@ a second one elsewhere. The most exposed points:
   templates (the key labels exist, `ExportNameTemplate+Labels`, with no reader yet) — until then they are set
   through the API (`export.prefs.set`) and the panel only uses them.
 
+- **The export queue: freeze the project, render later from the frozen copy** (2 December 2026, ON THE
+  BRANCH `feat/export-name-prefs`, steps C1-C7 of step 3, NOT merged, nothing pushed; the interface is step 4).
+  **The engine.** `exportMixToFileAsync:…onEditCopy:` used to do three things in one: read the live Edit
+  (flush, scopes, union of clips, trims), clone it, render. It is now `freeze` (`OBJExportSnapshot`: a COPY of
+  the Edit's state tree plus the scopes, the union of clips and the trim table, all frozen) + `cloneForExport`
+  (a `forRendering` clone made from that copy, `ExportScope` still a static global set only during the
+  synchronous clone) + `startExportRender`. The bridge exposes the three: `freezeExportSnapshotForRanges:`,
+  `exportMixToFileAsync:fromSnapshot:rangeIndex:…`, `releaseExportSnapshot:` / `releaseAllExportSnapshots`
+  (`exportSnapshotCount`). A regions batch is ONE snapshot with one range per region, each region its own
+  clone from a fresh `createCopy()` of the frozen tree (a clone consumes the state it is made from). The
+  plugins are instantiated only at the element's turn, from the frozen copy, never from the live Edit.
+  **The queue** (`Export/ExportQueue.swift`) is a PURE generic FIFO — states, collisions on a path key, pause,
+  one summary — assertable alone (`tools/test_export_queue.swift`); the runner is
+  `EditViewModel+ExportQueue.swift`: `addToExportQueue` (flush the bridge sync, refuse a direct render, ask the
+  overwrite question once, freeze), `pumpExportQueue` (always deferred one turn of the main loop, so the render
+  that just ended finishes its own bookkeeping first), hooks at the end of every render
+  (`exportQueueRenderDidEnd`, called once per element: a batch calls it at its own end), and the quit question
+  (`confirmQuitDespiteExports`, ONE question before the recording ones). `runExport` gained a `source`
+  (`live` / `snapshot`): a render from a snapshot neither closes the export panel, nor pins the active
+  document, nor suspends the bridge sync after `.preparing` — the project in front may be edited, closed or
+  replaced. API: `export.queue.*` (`docs/command_api.md`, "Export queue").
+  **A bug fixed on the way**: a cancel asked during the ~80 ms of `.preparing` was lost (the deferred launch
+  never read the flag); it now fails the job with "Cancelled".
+  **Accepted differences**: a render from a copy is not guaranteed identical to a direct render (same sound
+  within RMS tolerance; a copy export and a queue export of the same project compare by hash).
+
 ### A parked project
 
 `claude/tracktion-au-seamless-swap-j2t708` — "switching an FX with no seam". One unmerged
