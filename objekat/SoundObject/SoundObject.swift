@@ -928,6 +928,33 @@ struct SoundObject: Identifiable, Codable, Equatable {
     /// sends and the gain act on.
     var isSoundClip: Bool { isClip && !isPicture }
 
+    /// The audio files a group's composite draws (@see GroupWaveformDrawing.expand): every
+    /// descendant `.clip` at ANY depth, minus pictures, empty paths, and anything MUTED (a muted
+    /// clip, or a muted subgroup with everything under it — exactly what `expand` leaves out).
+    /// Order of first appearance, no duplicates. The caller passes the ROOT group's `children`:
+    /// the root itself is not filtered on its own mute (a muted group is drawn greyed on its own
+    /// block and still needs its peaks). The time window is deliberately NOT applied — it loads
+    /// everything audible, not only what is visible (`load` is idempotent).
+    static func compositeAudioPaths(_ children: [SoundObject]) -> [String] {
+        var seen = Set<String>()
+        var out: [String] = []
+        func walk(_ objs: [SoundObject]) {
+            for o in objs where !o.isMuted {
+                switch o.kind {
+                case .clip:
+                    let fp = o.filePath
+                    if !o.isPicture, !fp.isEmpty, seen.insert(fp).inserted { out.append(fp) }
+                case .group(let sub, _):
+                    walk(sub)
+                case .midiClip, .aux:
+                    continue
+                }
+            }
+        }
+        walk(children)
+        return out
+    }
+
     /// The roundness of the block's corners in the timeline. Defined here, on the model, because
     /// three places depend on it and have to agree: rendering (`SoundBlockView`, `GroupBlockView`),
     /// the hovered editing zones, and the link halos — a halo drawn at a different radius from its
