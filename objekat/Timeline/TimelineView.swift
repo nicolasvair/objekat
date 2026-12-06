@@ -814,7 +814,10 @@ struct TimelineView: View {
                     groupsCanvas: canvasGroups.count, groupsRich: partition.richGroups,
                     groupBandsCanvas: inlineBands.count,
                     richReasons: partition.reasons)
-                let _ = ensureWaveformsLoaded(plainVisible, groups: canvasGroups)
+                let _ = ensureWaveformsLoaded(
+                    plainVisible,
+                    groupItems: canvasGroups.map(\.item)
+                        + richVisible.compactMap { $0.item.isGroup ? $0.item : nil })
                 // The blocks, in two draws of ONE function (@see StickyLabel): the notch-driven
                 // Canvas (everything, but the names that depend on the exact scroll) and, above
                 // it, the sticky pass that draws ONLY those names, anchored on the exact viewport
@@ -3252,18 +3255,21 @@ struct TimelineView: View {
     /// It triggers the loading of the waveforms of the Canvas blocks (which no longer have a
     /// SoundBlockView's `.onAppear`). `load` is idempotent; we defer it outside the render so
     /// as not to mutate state while the body is being evaluated.
-    /// The groups the Canvas draws load their DIRECT clip children's waveforms, as `groupBlock`'s
-    /// `.onAppear` did for the rich view (the composite reads them).
-    private func ensureWaveformsLoaded(_ entries: [LaneEntry], groups: [CanvasGroup] = []) {
-        guard !entries.isEmpty || !groups.isEmpty else { return }
+    /// A folded group draws a composite of its WHOLE content, so `groupItems` (the groups the
+    /// Canvas draws AND the rich ones, infinite buses included) load every file that composite
+    /// reads: all descendant clips at ANY depth, muted ones left out (@see
+    /// `SoundObject.compositeAudioPaths`, which mirrors `GroupWaveformDrawing.expand`).
+    /// This runs on every pass of the blocks layer, over the current `items`, so a descendant
+    /// un-muted (or added) later has its file requested on the very next pass and its waveform
+    /// appears in the composite without opening/closing the group.
+    private func ensureWaveformsLoaded(_ entries: [LaneEntry], groupItems: [SoundObject] = []) {
+        guard !entries.isEmpty || !groupItems.isEmpty else { return }
         // Only the clips have a file: a MIDI clip's path is empty, and loading "" would spawn a task per pass.
         // (A picture has a path — the movie — and no waveform: never loaded.)
         var paths = entries.compactMap { $0.item.isSoundClip ? $0.item.filePath : nil }
-        for g in groups {
-            if case .group(let children, _) = g.item.kind {
-                for child in children {
-                    if case .clip(let fp, _, _, _, _) = child.kind, !child.isPicture { paths.append(fp) }
-                }
+        for g in groupItems {
+            if case .group(let children, _) = g.kind {
+                paths += SoundObject.compositeAudioPaths(children)
             }
         }
         DispatchQueue.main.async {
@@ -3996,11 +4002,7 @@ struct TimelineView: View {
         )
         .onAppear {
             if case .group(let children, _) = group.kind {
-                for child in children {
-                    if case .clip(let fp, _, _, _, _) = child.kind, !child.isPicture {
-                        waveformCache.load(filePath: fp)
-                    }
-                }
+                for fp in SoundObject.compositeAudioPaths(children) { waveformCache.load(filePath: fp) }
             }
         }
         .opacity(blockOpacity(for: group))
