@@ -6,11 +6,12 @@ import Foundation
 // sound objects. Two layers, which ADD UP — a single rule: what is heard is the union.
 //
 //     audible = closure(soloedIDs ∪ tempSoloRoots) ∪ the members of the soloed stems
-//               ∪ the AUXES fed by the above
+//               ∪ the AUXES fed by the above (an aux that is fed feeds the next one, to the end of the chain)
 //
 // plus, for an aux soloed DIRECTLY, what is SENT to it: its senders that the above leaves silent are
 // heard through their sends to it and through nothing else — their direct sound is cut at the tail of
-// their chain, their sends to any other aux gated (@see EditViewModel.wetListening).
+// their chain, their sends to any other aux gated (@see EditViewModel.wetListening). Since an aux may send
+// (format 42) that holds for the whole chain that ends in it: the auxes that feed it, and their senders.
 //
 //  1. A CONFIRMED solo (the "solo on" attribute): persistent until it is turned off (Esc, ⇧⌫,
 //     s+⏎ on what is already confirmed). Carried by `soloedIDs` (objects confirmed one by one) and
@@ -313,8 +314,12 @@ extension EditViewModel {
     /// nothing more to do — the other senders are at -96 dB and their tap is taken after
     /// their fader. That is what makes the send relevant at the clip level, and not at the bus level.
     ///
-    /// An aux does not send (`canRouteSend` excludes aux senders), so there is nothing to propagate down the
-    /// chain. An audible but MUTED sender opens its aux all the same: it sends nothing there, the
+    /// An aux sends too (format 42), so the propagation is a FIXED POINT: an aux that is heard through
+    /// what feeds it opens the aux it sends to, and so on down the chain. The one aux that does NOT open
+    /// anything is one soloed DIRECTLY and fed by nobody audible: soloing an aux is hearing what passes
+    /// through it, and not what it goes on to feed (the chain ending in it is heard, @see
+    /// `wetListening`; the auxes it sends to are heard only if something else makes them so). An
+    /// audible but MUTED sender opens its aux all the same: it sends nothing there, the
     /// bus turns over empty — inaudible, and no point duplicating here the silence rule, which
     /// is precisely composed only afterwards (@see refreshSolo).
     private func recomputeSoloAudible() {
@@ -335,12 +340,24 @@ extension EditViewModel {
         for leaf in allClips where isLeafAudible(leaf, parents: parents) { audible.insert(leaf.id) }
         closeOverAncestors()   // groups first: an audible group can itself send
 
-        for o in allObjectsFlat where !o.isAux && audible.contains(o.id) {
-            for s in o.sends where s.isRouted && sendIsAcceptedByPlan(from: o.id, to: s.auxID) {
-                audible.insert(s.auxID)
+        // The auxes soloed directly start by opening nothing; fed by an audible sender they open like any.
+        let flat = allObjectsFlat
+        let roots = soloRootIDs
+        let directAuxes = Set(flat.lazy.filter { $0.isAux && roots.contains($0.id) }.map(\.id))
+        var fed: Set<UUID> = []
+        var settled = false
+        while !settled {
+            settled = true
+            for o in flat where audible.contains(o.id) && (!directAuxes.contains(o.id) || fed.contains(o.id)) {
+                for s in o.sends where s.isRouted && sendIsAcceptedByPlan(from: o.id, to: s.auxID) {
+                    if audible.insert(s.auxID).inserted { settled = false }
+                    if fed.insert(s.auxID).inserted { settled = false }
+                }
             }
+            let before = audible.count
+            closeOverAncestors()   // a group's aux lights its ancestors too — and an audible group can send
+            if audible.count != before { settled = false }
         }
-        closeOverAncestors()   // a group's aux lights its ancestors too
 
         soloAudibleObjectIDs = audible
     }

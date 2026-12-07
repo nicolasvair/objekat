@@ -344,22 +344,38 @@ extension EditViewModel {
     /// What it does NOT do, deliberately: an aux heard by INHERITANCE (a soloed group or stem holding it)
     /// pulls nothing in — soloing a group is hearing it as it is; a sender already audible (soloed itself,
     /// or alongside) is heard whole, dry included; a muted sender stays silent (its fader is silenced by
-    /// the mute, and a pre-fader send by its gate — Q-U12). An aux does not send, so there is no chain of
-    /// auxes to follow.
+    /// the mute, and a pre-fader send by its gate — Q-U12).
+    ///
+    /// A chain of auxes (X → A → B, B soloed): A is not heard either, so it is pulled in like X — it joins
+    /// the wet zone, its direct output is cut, and the sends it keeps are those towards an aux of the
+    /// chain. `auxes` therefore holds the soloed auxes AND the auxes that feed them (`wetAuxes`: the
+    /// sends towards them are not gated).
     func wetListening(roots: Set<UUID>) -> (auxes: Set<UUID>, senders: Set<UUID>, zone: Set<UUID>) {
         guard hasAnySolo, !roots.isEmpty else { return ([], [], []) }
         let flat = allObjectsFlat
-        let auxes = Set(flat.lazy.filter { $0.isAux && roots.contains($0.id) }.map(\.id))
-        guard !auxes.isEmpty else { return ([], [], []) }
+        let soloed = Set(flat.lazy.filter { $0.isAux && roots.contains($0.id) }.map(\.id))
+        guard !soloed.isEmpty else { return ([], [], []) }
 
         let audible = soloAudibleObjectIDs
-        var candidates: Set<UUID> = []
-        for o in flat where !o.isAux && !audible.contains(o.id) {
-            if o.sends.contains(where: { $0.isRouted && auxes.contains($0.auxID)
-                                         && sendIsAcceptedByPlan(from: o.id, to: $0.auxID) }) {
-                candidates.insert(o.id)
+        func feeds(_ o: SoundObject, _ targets: Set<UUID>) -> Bool {
+            o.sends.contains(where: { $0.isRouted && targets.contains($0.auxID)
+                                      && sendIsAcceptedByPlan(from: o.id, to: $0.auxID) })
+        }
+        // The UPSTREAM closure (an aux sends too, format 42): the auxes that are not heard already and that
+        // feed a soloed aux, then those that feed them, and so on. They are the chain that ends in the
+        // soloed aux, heard like a sender is: through what they send down the chain, and nothing else.
+        var fed = soloed
+        var grew = true
+        while grew {
+            grew = false
+            for o in flat where o.isAux && !fed.contains(o.id) && !audible.contains(o.id) && feeds(o, fed) {
+                fed.insert(o.id)
+                grew = true
             }
         }
+        let auxes = fed
+        var candidates: Set<UUID> = []
+        for o in flat where !audible.contains(o.id) && feeds(o, auxes) { candidates.insert(o.id) }
         guard !candidates.isEmpty else { return (auxes, [], []) }
 
         let parents = parentIDMap()
