@@ -2,7 +2,7 @@
 // the model's encoding (a format-21 object decodes post-fader and re-encodes without the new keys),
 // the four positions and their round trip, "the marker wins over tap", the 5x5 transitions that keep
 // the marker <-> send bijection, and `sanitisingSends` (orphan, duplicate, nested in a rack branch,
-// nested in a bin, on an aux, idempotence). The "marker survives" tests of the transformations
+// nested in a bin, idempotence). The "marker survives" tests of the transformations
 // (copies, runs, removal…) are in the sections added by step 2.2 of the plan.
 //
 //     cd tools && swiftc -parse-as-library \
@@ -245,9 +245,11 @@ enum SendPositionTest {
             check("a marker two racks deep is hoisted after the top-level one",
                   names(deep.sanitisingSends().plugins) == ["//", "m", "Z"])
 
-            // On an aux object: removed.
+            // On an aux object (an aux sends since format 42): a marker with its send entry is kept, like an object's.
             let onAux = auxObject(plugins: [plugin("A"), m], sends: sendA)
-            check("a marker on an aux object is removed", names(onAux.sanitisingSends().plugins) == ["A"])
+            check("a marker on an aux object with its send is kept", names(onAux.sanitisingSends().plugins) == ["A", "//", "m"] || names(onAux.sanitisingSends().plugins) == ["A", "m"], "\(names(onAux.sanitisingSends().plugins))")
+            check("an orphan marker on an aux object is removed",
+                  names(auxObject(plugins: [plugin("A"), ObjectPlugin.makeSendMarker(for: auxB)]).sanitisingSends().plugins) == ["A"])
 
             // Idempotence on every case above.
             let all = [orphan, dup, inRack, inBin, deep, onAux]
@@ -308,7 +310,8 @@ enum SendPositionTest {
             check("orphan", rules([clip(plugins: [a, m2], sends: sendA)]) == ["orphan"])
             check("duplicate", rules([clip(plugins: [m, a, ObjectPlugin.makeSendMarker(for: auxA)], sends: sendA)]) == ["duplicate"])
             check("nested", rules([clip(plugins: [rackOf([[m]])], sends: sendA)]) == ["nested"])
-            check("on_aux", rules([auxObject(plugins: [m], sends: sendA)]) == ["on_aux"])
+            check("a marker on an aux with its send is clean", rules([auxObject(plugins: [m], sends: sendA)]).isEmpty)
+            check("an orphan marker on an aux is an orphan", rules([auxObject(plugins: [m2])]) == ["orphan"])
             var st = Stem(id: UUID(), name: "S", colorIndex: 0, format: .stereo); st.plugins = [m]
             check("on_stem", rules([], stems: [st]) == ["on_stem"])
             let phantom = ObjectPlugin(id: UUID(), name: "", manufacturer: "", identifier: "", formatName: "")

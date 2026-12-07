@@ -1,8 +1,8 @@
-From dfa519c176fba9e913f8a6faffd17423398589ba Mon Sep 17 00:00:00 2001
+From be9b2aba53640a8a7aa1ca14bd9d164677c52f9b Mon Sep 17 00:00:00 2001
 From: vair <79313360+nicolasvair@users.noreply.github.com>
 Date: Mon, 7 Dec 2026 18:34:49 +0100
-Subject: [PATCH] fix(playback): a graph the audio thread swapped out can be
- freed on request (objekat 0055)
+Subject: [PATCH 3/3] fix(playback): a graph the audio thread swapped out can
+ be freed on request (objekat 0055)
 
 A rebuilt playback graph is handed to the audio thread through LockFreeObject. retainRealTime() swaps the pushed
 object with the one it replaces, so the replaced graph stays alive in the pending slot until the NEXT pushNonRealTime()

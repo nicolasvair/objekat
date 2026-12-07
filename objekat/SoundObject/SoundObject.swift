@@ -783,8 +783,15 @@ struct SoundObject: Identifiable, Codable, Equatable {
     /// and an object whose only plugins sit on a send would otherwise never instantiate them.
     var needsChainCompile: Bool {
         plugins.contains(where: { !$0.isChainMarker })
-            || (!isAux && sends.contains { !$0.plugins.isEmpty })
+            || sends.contains { !$0.plugins.isEmpty }
     }
+
+    /// Whether the Aux tool lays send buttons on this block: every object does, an AUX only once it
+    /// SENDS (it holds at least one send entry — made from "Send to…" in the signal view). With none
+    /// it stays bare, since an aux that sends is a rare use that must not clutter the tool; the last
+    /// send removed, the buttons go. Read by the offer (`sendToolAuxes`), the three sites of the timeline
+    /// and the hit-test, so that the display and the gesture agree.
+    var showsSendButtons: Bool { !isAux || !sends.isEmpty }
 
     // MARK: Kind
 

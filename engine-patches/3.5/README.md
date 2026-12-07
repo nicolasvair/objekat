@@ -592,6 +592,16 @@ Checked as still biting: `develop` still had the linear `std::find`.
   installed the path is the old one. `handleIncomingMidiMessageReportingConsumption` is the same door returning whether the message
   was consumed (for a caller that mirrors by hand). Branch `objekat-mapping-0052` (`abc8e6281fa`, NOT published on the fork),
   commit on top of `objekat-record-playover-0051`. Files: `tracktion_MidiInputDevice.{h,cpp}`.
+- `0053` — **an aux return waits for the auxes of its level that send to it** (`tools/scenario_aux_to_aux.py`,
+  docs/plan_retouches_2026-12-06_C_aux_vers_aux.md). `createAuxReturns` mounted every aux of a level as SIBLING branches of one
+  SummingNode, with no order between them: an aux whose chain holds an `ObjBridgeSendPlugin` aimed at another aux of the same level
+  could be read by its target before it had written the block (silence, `blocks_uncovered`). `ObjAuxReturnNode` takes an optional list
+  of ORDERING inputs (last constructor parameter, empty by default; direct inputs whose audio is not consumed, awaited by
+  `isReadyToProcess`); `createAuxReturns` builds the returns in a stable topological order (Kahn, ties by the order of `auxClips`)
+  from the enabled `BridgeTapSource`s that aim at an aux reader, and enters a sending aux in the sum through a `ConnectedNode`. A loop
+  (which the application's plan never lets through) is ignored, logged in a debug build. With no aux-to-aux send the graph is that of
+  `0039`, node for node. Commit `69a59c51200` (NOT published on the fork), on top of `objekat-mapping-0052`. Files:
+  `tracktion_ContainerClipNode.{h,cpp}`, `tracktion_EditNodeBuilder.cpp`.
 - `0054` — **the host decides which files may be memory-mapped** (`tools/scenario_volume_eject.py`;
   docs/plan_retouches_2026-12-06_E_ejection_disque.md). Tracktion's `AudioFileCache` MAPS every WAV / AIFF / float file it plays
   (`CachedFile` → `AudioFileUtils::createMemoryMappedReader`) and `BufferedAudioFileManager` maps the whole COMPRESSED file
@@ -605,11 +615,7 @@ Checked as still biting: `develop` still had the linear `std::find`.
   which holds a descriptor), and `AudioFileUtils::createMemoryMappedReader` / `createMappedFileAndReaderFor` (belt and braces; the
   second cuts the compressed formats' mapped path: `BufferedAudioFileManager::get` answers null and `buildAudioReaderGraph` falls on
   `cache.createReader()`). Objekat answers `true` only for files of the BOOT disk (`OBJEngineBehaviour`, `statfs` + `f_fsid`).
-  Branch `objekat-volume-eject-0054` (`4a13d329d85`, NOT published on the fork), commit on top of `objekat-mapping-0052`
-  (`abc8e6281fa`). Files: `tracktion_EngineBehaviour.h`, `tracktion_AudioFileCache.cpp`, `tracktion_AudioFileUtils.cpp`.
-  **`0053` is taken by lot C (`feat/aux-to-aux`, a separate branch that ALSO starts from `abc8e6281fa`): the next free number
-  is `0056`, and whichever of 0053 / 0054 / 0055 is merged second into `main` must be rebased in the submodule on the other (the
-  files they touch should not overlap).**
+  Commit `fa57b8e9411` (NOT published on the fork), on top of 0053. Files: `tracktion_EngineBehaviour.h`, `tracktion_AudioFileCache.cpp`, `tracktion_AudioFileUtils.cpp`.
 - `0055` — **a graph the audio thread swapped out can be freed on request** (lot E, found by the first test run: a normal eject was
   still refused « Resource busy »). `LockFreeObject::retainRealTime()` swaps the pushed object with the one it replaces, so the
   REPLACED playback graph stays alive in the pending slot until the NEXT `pushNonRealTime()` — and its nodes own the file readers
@@ -618,10 +624,12 @@ Checked as still biting: `develop` still had the linear `std::find`.
   the real-time side only try-locks; clears the pending slot when no pushed object waits), exposed by
   `LockFreeMultiThreadedNodePlayer::releaseStaleGraph()`, `TracktionNodePlayer::releaseStaleGraph()` and
   `EditPlaybackContext::releaseStalePlaybackGraph()`. Nothing changes unless a host calls it. Called by
-  `-[OBJEngineCore releaseStalePlaybackGraph]` while the eject approval polls the process's descriptors. Branch
-  `objekat-volume-eject-0054` (`dfa519c176f`, NOT published on the fork), on top of 0054. Files: `tracktion_LockFreeObject.h`,
+  `-[OBJEngineCore releaseStalePlaybackGraph]` while the eject approval polls the process's descriptors. Commit
+  `be9b2aba536` (NOT published on the fork), on top of 0054. Files: `tracktion_LockFreeObject.h`,
   `tracktion_LockFreeMultiThreadedNodePlayer.h`, `tracktion_TracktionNodePlayer.h`, `tracktion_EditPlaybackContext.{h,cpp}`.
   Same ticket as 0054: the two are meant to be published together.
+- **0053, 0054 and 0055 (retouches of 6 December 2026) are stacked on ONE local branch of the fork, `objekat-retouches-0055`
+  (`69a59c51200` → `fa57b8e9411` → `be9b2aba536`, on top of `abc8e6281fa`), NOT published. The next free number is `0056`.**
 
 **Not carried over:** the 3.2 series' `0002-wavenode-dynamic-offset-time-for-varispeed` (the
 `.patch` file no longer exists anywhere; the commit it carried survives only on the local engine

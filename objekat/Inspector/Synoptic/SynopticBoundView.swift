@@ -186,7 +186,9 @@ struct SynopticBoundView: View {
         // aux no longer overlaps the object in time, or that the scope refuses, stays — greyed, with the
         // reason (Q-U15): moving an object never makes a send vanish from the chain. An aux shows at its
         // HEAD what it receives.
-        let canSend = obj != nil && !(obj?.isAux ?? true)
+        // An aux sends too (format 42): its departures are cards like an object's, beside the head that lists
+        // what it receives.
+        let canSend = obj != nil
         let sends: [SynopticSend] = canSend ? (obj?.sends ?? []).compactMap { snd in
             guard let aux = viewModel.find(id: snd.auxID) else { return nil }
             return SynopticSend(id: snd.auxID, name: aux.displayName,
@@ -408,18 +410,9 @@ struct SynopticBoundView: View {
             },
             onSetSourceChannels: { viewModel.setChannelMode(id: objectID, mode: Self.channelMode($0)) },
             onBeginSpeedEdit: { viewModel.pushUndo() },
-            // Touching a control: it names the 'future automation' row, without changing anything. An
-            // aux lists the sends it RECEIVES, so the send row belongs to the SENDER — the same
-            // inversion as `onSetSendLevel`, failing which we would remember the touch on the wrong
-            // object.
-            onTouchParam: { ref in
-                let isAux = viewModel.find(id: objectID)?.isAux ?? false
-                if isAux, case .send(let senderID) = ref {
-                    viewModel.recordAutomationTouch(senderID, .send(auxID: objectID))
-                } else {
-                    viewModel.recordAutomationTouch(objectID, ref)
-                }
-            },
+            // Touching a control: it names the 'future automation' row, without changing anything. (The
+            // rows of an aux's head belong to the SENDER: `onTouchReceivedSend` below.)
+            onTouchParam: { ref in viewModel.recordAutomationTouch(objectID, ref) },
             onSetVolume: { viewModel.updateVolume(id: objectID, volume: $0) },
             // A HAND's door, not `updatePan`: the pan lands on its tenth (@see EditViewModel+Pan),
             // or on its hundredth while ⇧ (the fine adjustment) is held.
@@ -444,24 +437,15 @@ struct SynopticBoundView: View {
                     : [objectID]
                 viewModel.setRecordTakeMode(mode, groups: targets)
             },
-            // An aux lists the sends it RECEIVES: the row carries the SENDER's id, and so it is the
-            // sender we set (sender → this aux). Otherwise we set this object → the target aux.
-            onSetSendLevel: { rowID, db in
-                let isAux = viewModel.find(id: objectID)?.isAux ?? false
-                let from = isAux ? rowID : objectID
-                let to   = isAux ? objectID : rowID
-                guard viewModel.handMayCreateSend(from: from, to: to) else { return }
-                viewModel.setSendLevel(from: from, to: to, levelDb: db)
-            },
-            onToggleSend: { rowID in
-                let isAux = viewModel.find(id: objectID)?.isAux ?? false
-                let from = isAux ? rowID : objectID
-                let to   = isAux ? objectID : rowID
-                guard viewModel.isSendEnabled(from: from, to: to) || viewModel.handMayCreateSend(from: from, to: to) else { return }
-                viewModel.edit {
-                    viewModel.setSendEnabled(from: from, to: to,
-                                             enabled: !viewModel.isSendEnabled(from: from, to: to))
-                }
+            // A departure: this object → the target aux of the card (the row's id). An aux's HEAD lists the
+            // sends it RECEIVES, the row carrying the SENDER's id: it is the sender we set (sender → this aux).
+            onSetSendLevel: { auxID, db in setSendLevelFromRow(from: objectID, to: auxID, db: db) },
+            onToggleSend: { auxID in toggleSendFromRow(from: objectID, to: auxID) },
+            onSetReceivedSendLevel: { senderID, db in setSendLevelFromRow(from: senderID, to: objectID, db: db) },
+            onToggleReceivedSend: { senderID in toggleSendFromRow(from: senderID, to: objectID) },
+            // …a row of the aux's HEAD names a send of the SENDER's: the touch is recorded there.
+            onTouchReceivedSend: { senderID in
+                viewModel.recordAutomationTouch(senderID, .send(auxID: objectID))
             },
             onBeginSendEdit: { viewModel.pushUndo() },
             onRemoveSend: { auxID in viewModel.edit { viewModel.removeSend(from: objectID, to: auxID) } },
@@ -871,6 +855,20 @@ struct SynopticBoundView: View {
             completion(data, nil); return nil
         }
         return provider
+    }
+
+    /// The level box of a send row, either direction (@see `onSetSendLevel`, `onSetReceivedSendLevel`).
+    private func setSendLevelFromRow(from: UUID, to: UUID, db: Float) {
+        guard viewModel.handMayCreateSend(from: from, to: to) else { return }
+        viewModel.setSendLevel(from: from, to: to, levelDb: db)
+    }
+
+    /// The on/off switch of a send row, either direction.
+    private func toggleSendFromRow(from: UUID, to: UUID) {
+        guard viewModel.isSendEnabled(from: from, to: to) || viewModel.handMayCreateSend(from: from, to: to) else { return }
+        viewModel.edit {
+            viewModel.setSendEnabled(from: from, to: to, enabled: !viewModel.isSendEnabled(from: from, to: to))
+        }
     }
 
     /// Refreshes the list of the sends an aux RECEIVES: we ADD the new senders without removing

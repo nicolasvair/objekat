@@ -1248,7 +1248,7 @@ extension CommandRegistry {
             switch try p.string("action") {
             case "begin_send":
                 let id = try p.uuid("id")
-                guard let obj = vm.find(id: id), !obj.isAux else {
+                guard let obj = vm.find(id: id) else {
                     throw CommandError(code: .invalid_state, message: "not a sender: \(id.uuidString)")
                 }
                 let position = try CommandAdapters.parseSendPosition(p, on: obj, fallback: .postFader)
@@ -1277,7 +1277,7 @@ extension CommandRegistry {
                  summary: """
                  DEBUG. The audit of send markers (docs/plan_sends_rework.md, INC 2): reads the model and \
                  answers `violations` [{host, path, rule}] — `orphan` (a marker with no send), `duplicate` \
-                 (two markers for one aux), `nested` (inside a parallel block or a bin), `on_aux`, `on_stem`, \
+                 (two markers for one aux), `nested` (inside a parallel block or a bin), `on_stem`, \
                  `in_instruments`, and `phantom` (an entry with no plugin identity that is neither a block \
                  nor a marker: what a marker becomes when a copy rebuilds it as a plugin) — AND the engine's half: \
                  for every sender whose sends are laid, `index_after_*` / `index_before_*` / `tap_position` \

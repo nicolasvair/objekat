@@ -50,7 +50,9 @@ extension EditViewModel {
     //     what makes a reverb shared at the Main possible and nothing else;
     //   • an aux inside the group that SENDS (`ancestorSource`): the aux's output is already summed
     //     into the group's own — that is a loop, excluded outright;
-    //   • anything that is not an aux (`hostNotAux`); and an aux, a stem or the Main never sends.
+    //   • anything that is not an aux (`hostNotAux`); a stem or the Main never sends;
+    //   • for an AUX sender (format 42): an aux in a group of its own level or deeper (`auxDescends` —
+    //     that group runs BEFORE the aux, always a loop). The rest is the same scope as an object's.
     // A send is also refused `cycle` when the keys already laid make the aux's return run BEFORE the
     // sender — a scheduling loop, decided by the plan, not here (@see `sendStatus`).
     // Accepted costs: the wet of an aux outside the sender's group does not obey the group's fader,
@@ -149,7 +151,7 @@ extension EditViewModel {
     /// `overlappingAuxes(for:)` for MANY senders at once: per sender, the auxes whose window
     /// overlaps it in time AND that are within its scope (@see `canRouteSend`), ordered by START
     /// (ties by position in `allAuxes`, which is the project's own order). A sender with nothing to
-    /// send to has no entry, and neither has an aux (a send has no meaning FROM an aux).
+    /// send to has no entry (an aux sends too, since format 42).
     ///
     /// The cost is the point, the same as `sendToolAuxes(forObjects:)` and for the same reasons:
     /// asked sender by sender it was O(K·A·N) — every pair paid a `find` and two `parentGroup`
@@ -173,7 +175,6 @@ extension EditViewModel {
     /// tier (@see `stableByOfferTier`). @see `canRouteSend`, of which this is the batch form — the
     /// equivalence is asserted by `debug.selection_send_scope`.
     private func reachableAuxes(forSenders senders: [SoundObject], ordered: [SoundObject]) -> [UUID: [SoundObject]] {
-        let senders = senders.filter { !$0.isAux }
         guard !senders.isEmpty, !ordered.isEmpty else { return [:] }
         let index = sendScopeIndex
         var result: [UUID: [SoundObject]] = [:]
@@ -183,8 +184,9 @@ extension EditViewModel {
             let reachable = ordered.filter { aux in
                 guard aux.id != s.id else { return false }
                 guard index.staticRefusal(sender: s.id, aux: aux.id) == nil else { return false }
-                // An infinite aux: a bus always active → it overlaps any sender.
-                if aux.isInfiniteBus { return true }
+                // An infinite aux: a bus always active → it overlaps any sender, and an infinite aux
+                // SENDER overlaps any aux.
+                if aux.isInfiniteBus || s.isInfiniteBus { return true }
                 return aux.startTime < oEnd && (aux.startTime + aux.duration) > oStart
             }
             if !reachable.isEmpty { result[s.id] = stableByOfferTier(reachable, sender: s) }
@@ -193,10 +195,19 @@ extension EditViewModel {
     }
 
     /// The auxes overlapping the object, ordered by vertical position (display lane) top → bottom.
-    /// That is the order of the Send tool's knob rows.
+    /// That is the order of the Send tool's knob rows. An aux has them only once it SENDS
+    /// (`SoundObject.showsSendButtons`): see the head of `sendToolAuxes(forObjects:)`.
     func sendToolAuxes(for objectID: UUID) -> [SoundObject] {
         guard let obj = find(id: objectID) else { return [] }
         return sendToolAuxes(forObjects: [obj])[objectID] ?? []
+    }
+
+    /// The same offer for ANY sender, an aux included — what the "Send to…" menu lists (an aux sends
+    /// since format 42). The Aux tool reads `sendToolAuxes`, which leaves out an aux that sends nothing
+    /// yet (no send button on an aux block until a send exists, D3).
+    func sendOfferAuxes(for objectID: UUID) -> [SoundObject] {
+        guard let obj = find(id: objectID) else { return [] }
+        return sendOfferAuxes(forObjects: [obj])[objectID] ?? []
     }
 
     /// `sendToolAuxes(for:)` for MANY senders at once — what the timeline asks for every block it
@@ -209,8 +220,18 @@ extension EditViewModel {
     /// by scanning. Here the auxes are collected and sorted ONCE, the lanes come from one
     /// dictionary, the parents from one `parentIDMap()`, the main stem is read once, and a pair
     /// costs a couple of comparisons. Senders with nothing to send to have no entry in the answer.
+    ///
+    /// An AUX has send buttons only once it SENDS: with no send an aux block stays bare under the Aux tool
+    /// (a rare use must not clutter it); the first send, made from "Send to…" in the signal view, brings
+    /// its buttons (and its wire), and removing the last one takes them away (lot C, decision of 7 December).
     func sendToolAuxes(forObjects senders: [SoundObject]) -> [UUID: [SoundObject]] {
-        let senders = senders.filter { !$0.isAux && !$0.isPicture }
+        sendOfferAuxes(forObjects: senders.filter(\.showsSendButtons))
+    }
+
+    /// `sendToolAuxes(forObjects:)` without the aux filter: the Send tool's order for any sender (a
+    /// picture sends nothing and is dropped here).
+    func sendOfferAuxes(forObjects senders: [SoundObject]) -> [UUID: [SoundObject]] {
+        let senders = senders.filter { !$0.isPicture }
         guard !senders.isEmpty else { return [:] }
         let auxes = allAuxes
         guard !auxes.isEmpty else { return [:] }
@@ -357,7 +378,7 @@ extension EditViewModel {
     func resetSelectedObjectsSends() -> Int {
         var jobs: [(sender: UUID, aux: UUID)] = []
         for id in selectedIDs {
-            guard let o = find(id: id), !o.isAux, !o.isPicture else { continue }
+            guard let o = find(id: id), !o.isPicture else { continue }
             for s in o.sends where (s.levelDb > sendResetDb || s.enabled)
                 && !isAutomated(.send(auxID: s.auxID), on: o) {
                 jobs.append((id, s.auxID))
@@ -378,13 +399,13 @@ extension EditViewModel {
         isDirty = true
     }
 
-    /// The senders (clips AND groups) with an ACTIVE send (level > -∞) towards `auxID`, in
+    /// The senders (clips, groups AND auxes) with an ACTIVE send (level > -∞) towards `auxID`, in
     /// time order. Used by the inspector when an aux is selected: the incoming sends are then
     /// listed so they can be adjusted straight from the aux.
     func activeSenders(toAux auxID: UUID) -> [UUID] {
         var result: [(id: UUID, start: Double)] = []
         func walk(_ arr: [SoundObject]) {
-            for o in arr where !o.isAux {
+            for o in arr {
                 if let s = o.sends.first(where: { $0.auxID == auxID }), s.levelDb > sendMinDb,
                    sendIsAcceptedByPlan(from: o.id, to: auxID) {   // what the plan lays, as the wires show it
                     result.append((o.id, o.startTime))
@@ -522,12 +543,11 @@ extension EditViewModel {
     }
 
     /// The machine's door (`send.set_position`): moves the send of `objectID` towards `auxID` to
-    /// `position`. `chain(i)` is clamped to the chain. False when the object has no such send (or is an
-    /// aux, which never sends); true otherwise, including when the send was already there (no write, no
-    /// engine work). Takes no undo point: the command bus (or the hand's door below) owns it.
+    /// `position`. `chain(i)` is clamped to the chain. False when the object has no such send; true
+    /// otherwise, including when the send was already there (no write, no engine work). Takes no undo point: the command bus (or the hand's door below) owns it.
     @discardableResult
     func setSendPosition(from objectID: UUID, to auxID: UUID, _ position: SendPosition) -> Bool {
-        guard let obj = find(id: objectID), !obj.isAux,
+        guard let obj = find(id: objectID),
               let current = obj.sendPosition(auxID: auxID) else { return false }
         var wanted = position
         if case .chain(let i) = position {
@@ -550,7 +570,7 @@ extension EditViewModel {
     /// The hand's door: an undo point BEFORE the write, popped if nothing moved (the convention).
     @discardableResult
     func setSendPositionFromHand(from objectID: UUID, to auxID: UUID, _ position: SendPosition) -> Bool {
-        guard let obj = find(id: objectID), !obj.isAux, let current = obj.sendPosition(auxID: auxID) else {
+        guard let obj = find(id: objectID), let current = obj.sendPosition(auxID: auxID) else {
             NSSound.beep()
             return false
         }

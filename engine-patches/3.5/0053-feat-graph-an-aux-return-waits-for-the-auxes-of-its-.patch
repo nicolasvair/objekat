@@ -1,0 +1,287 @@
+From 69a59c5120041c2dc17ffdbe9451abde07e32175 Mon Sep 17 00:00:00 2001
+From: vair <79313360+nicolasvair@users.noreply.github.com>
+Date: Mon, 7 Dec 2026 17:44:03 +0100
+Subject: [PATCH] feat(graph): an aux return waits for the auxes of its level
+ that send to it (objekat 0053)
+
+createAuxReturns mounts every aux of a level (the Main's, a stem's, a container's) as SIBLING branches of one
+SummingNode, each ObjAuxReturnNode depending only on the shared content node. Two siblings have no order, and the
+player is multi-threaded: when the chain of aux A holds an ObjBridgeSendPlugin aimed at aux B of the same level, B's
+return could read the send's ring before A had written the block (the reader then yields silence, counted as
+blocks_uncovered): holes, and not deterministic ones.
+
+ObjAuxReturnNode takes an optional list of ORDERING inputs (std::vector<std::shared_ptr<Node>>, last constructor
+parameter, empty by default). Like `dependency` they are direct inputs whose audio is not consumed; isReadyToProcess
+waits for each of them. createAuxReturns collects, per aux, the auxes of the level whose chain holds an enabled
+BridgeTapSource that aims at it and that it registered as a reader (the ids of objbridge_ids::sends), builds the
+returns in a stable topological order (ties: the order of auxClips) and gives each target the final output of its
+sources. The output of an aux that feeds another aux is owned by a shared_ptr and enters the sum through a
+ConnectedNode (the pattern of the dry branch). A loop, which the application's plan never lets through, is ignored
+(logged once in a debug build): never a blocked graph.
+
+With no aux-to-aux send the graph is the one of patch 0039, node for node.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../graph/tracktion_ContainerClipNode.cpp     |  21 ++-
+ .../graph/tracktion_ContainerClipNode.h       |  10 +-
+ .../graph/tracktion_EditNodeBuilder.cpp       | 141 +++++++++++++++++-
+ 3 files changed, 164 insertions(+), 8 deletions(-)
+
+diff --git a/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.cpp b/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.cpp
+index 0dcffbbdf94..4cd0c42999c 100644
+--- a/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.cpp
++++ b/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.cpp
+@@ -366,9 +366,11 @@ ObjAuxReturnNode::ObjAuxReturnNode (ProcessState& editProcessState,
+                                     int referenceLatencyNumSamples,
+                                     std::shared_ptr<BridgeBuild> bridgeBuild,
+                                     std::vector<int> bridgeReaderIndices,
+-                                    int declaredLatencyNumSamples)
++                                    int declaredLatencyNumSamples,
++                                    std::vector<std::shared_ptr<tracktion::graph::Node>> orderingInputs)
+     : TracktionEngineNode (editProcessState),
+       dependency (std::move (dependencyToUse)),
++      orderingNodes (std::move (orderingInputs)),
+       senderPlugins (std::move (sendersToUse)),
+       chainPlugins (std::move (auxChainPlugins)),
+       auxRange (auxTimeRange),
+@@ -418,7 +420,13 @@ tracktion::graph::NodeProperties ObjAuxReturnNode::getNodeProperties()
+ std::vector<tracktion::graph::Node*> ObjAuxReturnNode::getDirectInputNodes()
+ {
+     // L'audio de cette entrée n'est PAS consommé — seule l'arête compte, pour l'ordre.
+-    return { dependency.get() };
++    // Idem (patch 0053) pour les retours d'aux dont la chaîne envoie dans cet aux.
++    std::vector<tracktion::graph::Node*> inputs { dependency.get() };
++
++    for (auto& n : orderingNodes)
++        inputs.push_back (n.get());
++
++    return inputs;
+ }
+ 
+ void ObjAuxReturnNode::prepareToPlay (const tracktion::graph::PlaybackInitialisationInfo& info)
+@@ -528,7 +536,14 @@ void ObjAuxReturnNode::addTap (const juce::AudioBuffer<float>* tap, int tapNumSa
+ 
+ bool ObjAuxReturnNode::isReadyToProcess()
+ {
+-    return dependency->hasProcessed();
++    if (! dependency->hasProcessed())
++        return false;
++
++    for (auto& n : orderingNodes)
++        if (! n->hasProcessed())
++            return false;
++
++    return true;
+ }
+ 
+ void ObjAuxReturnNode::process (ProcessContext& pc)
+diff --git a/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.h b/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.h
+index 425759f3cd9..d91bdc54047 100644
+--- a/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.h
++++ b/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.h
+@@ -135,7 +135,12 @@ public:
+                       // build the node is the legacy one, byte for byte. docs/plan_sends_rework.md §A.2.
+                       std::shared_ptr<BridgeBuild> bridgeBuild = {},
+                       std::vector<int> bridgeReaderIndices = {},
+-                      int declaredLatencyNumSamples = 0);
++                      int declaredLatencyNumSamples = 0,
++                      // Patch 0053 — the aux returns of the SAME level whose chain holds a send that aims at
++                      // this aux (an aux sending to an aux). Like `dependency`, an ORDER edge only: their
++                      // audio is not consumed, but they must have run — their send tap writes the ring this
++                      // node's readers read. Empty (the usual case) = the node is the one of patch 0039.
++                      std::vector<std::shared_ptr<tracktion::graph::Node>> orderingInputs = {});
+ 
+     //==============================================================================
+     tracktion::graph::NodeProperties getNodeProperties() override;
+@@ -164,6 +169,9 @@ private:
+     //==============================================================================
+     std::shared_ptr<tracktion::graph::Node> dependency;
+ 
++    // Patch 0053 — @see le constructeur.
++    std::vector<std::shared_ptr<tracktion::graph::Node>> orderingNodes;
++
+     // Les Ptr tiennent les plugins en vie ; le vecteur parallèle évite un dynamic_cast par bloc.
+     std::vector<Plugin::Ptr> senderPlugins;
+     std::vector<ContainerAuxSend*> senders;
+diff --git a/modules/tracktion_engine/playback/graph/tracktion_EditNodeBuilder.cpp b/modules/tracktion_engine/playback/graph/tracktion_EditNodeBuilder.cpp
+index 68568c1e909..234543891db 100644
+--- a/modules/tracktion_engine/playback/graph/tracktion_EditNodeBuilder.cpp
++++ b/modules/tracktion_engine/playback/graph/tracktion_EditNodeBuilder.cpp
+@@ -885,6 +885,17 @@ std::unique_ptr<tracktion::graph::Node> createNodeForStepClip (StepClip& clip, c
+ // L'arête `retour_i → partagé` n'est pas décorative : elle seule ordonne les envois avant leur
+ // lecture. Deux frères d'un SummingNode n'ont aucun ordre garanti entre eux.
+ //
++// Patch 0053 — un aux qui ENVOIE dans un autre aux du même niveau (un ObjBridgeSendPlugin dans la
++// chaîne de A, dont la cible est B) : les deux retours sont frères, donc rien n'ordonne l'écriture
++// du tap de A avant la lecture de l'anneau par B (un bloc lu trop tôt rend du silence, de façon
++// non déterministe). On pose donc une arête EXPLICITE : le retour de B a pour entrée d'ordre la
++// sortie finale de A (`ObjAuxReturnNode::orderingInputs`). Les retours sont construits dans un
++// ordre topologique STABLE (à égalité, l'ordre des `auxClips`), et seule la sortie d'un aux qui
++// ENVOIE à un aux passe par un shared_ptr + un ConnectedNode dans la somme (même motif que la
++// branche sèche). Sans aucun envoi d'aux à aux, le graphe est identique à celui du patch 0039.
++// Un cycle (que le plan de l'application refuse) ne bloque jamais : ses arêtes sont ignorées.
++// @see docs/plan_retouches_2026-12-06_C_aux_vers_aux.md
++//
+ // Les envois sont cherchés au niveau supérieur de chacune des `senderLists`. Pas dans les
+ // branches d'un bloc parallèle : une branche n'est pas un objet, et l'application pose l'envoi
+ // en fin de chaîne. Dans un container, la chaîne du container lui-même n'en fait pas partie :
+@@ -969,12 +980,107 @@ static std::unique_ptr<Node> createAuxReturns (const std::vector<PluginList*>& s
+         summedNodes.push_back (std::move (connected));
+     }
+ 
+-    for (auto auxClip : auxClips)
++    // Patch 0053 — the auxes that send into another aux of this level. `sourcesOf[j]` = the indices
++    // (in `auxClips`) of the auxes whose chain holds a live bridge send aimed at aux j, which the
++    // target registered as one of its readers.
++    const auto numAuxes = (size_t) auxClips.size();
++    std::vector<std::vector<size_t>> sourcesOf (numAuxes);
++
++    if (params.includePlugins && params.bridgeBuild != nullptr)
+     {
++        for (size_t i = 0; i < numAuxes; ++i)
++        {
++            auto pluginList = auxClips[(int) i]->getPluginList();
++
++            if (pluginList == nullptr)
++                continue;
++
++            for (auto p : *pluginList)
++            {
++                if (! params.forRendering && p->isFrozen())
++                    continue;
++
++                auto tap = dynamic_cast<BridgeTapSource*> (p);
++
++                if (tap == nullptr || ! p->isEnabled())
++                    continue;
++
++                const auto targetID = tap->getBridgeTargetAuxClipID();
++
++                for (size_t j = 0; j < numAuxes; ++j)
++                {
++                    if (j == i || auxClips[(int) j]->itemID != targetID)
++                        continue;
++
++                    const auto readers = bridgeSendIDsOf (*auxClips[(int) j]);
++
++                    if (std::find (readers.begin(), readers.end(), p->itemID) != readers.end()
++                         && std::find (sourcesOf[j].begin(), sourcesOf[j].end(), i) == sourcesOf[j].end())
++                        sourcesOf[j].push_back (i);
++                }
++            }
++        }
++    }
++
++    // Stable topological order (Kahn): at each step the lowest index whose sources are all done.
++    std::vector<size_t> buildOrder;
++    buildOrder.reserve (numAuxes);
++    {
++        std::vector<bool> done (numAuxes, false);
++
++        while (buildOrder.size() < numAuxes)
++        {
++            bool picked = false;
++
++            for (size_t j = 0; j < numAuxes && ! picked; ++j)
++            {
++                if (done[j])
++                    continue;
++
++                if (std::all_of (sourcesOf[j].begin(), sourcesOf[j].end(), [&] (size_t i) { return done[i]; }))
++                {
++                    done[j] = true;
++                    buildOrder.push_back (j);
++                    picked = true;
++                }
++            }
++
++            if (! picked)
++            {
++                // A loop between aux returns: the application's plan refuses it, so this should not
++                // happen. Never block on it: forget the edges of what is left and carry on in order.
++                DBG ("ObjAuxReturnNode: aux-to-aux send loop ignored (patch 0053)");
++
++                for (size_t j = 0; j < numAuxes; ++j)
++                    if (! done[j])
++                        sourcesOf[j].clear();
++            }
++        }
++    }
++
++    std::vector<bool> feedsAnotherAux (numAuxes, false);
++
++    for (auto& sources : sourcesOf)
++        for (auto i : sources)
++            feedsAnotherAux[i] = true;
++
++    // The final output of the auxes that feed another aux (the order edge's source).
++    std::vector<std::shared_ptr<Node>> sharedOutputs (numAuxes);
++
++    for (auto auxIndex : buildOrder)
++    {
++        auto auxClip = auxClips[(int) auxIndex];
++
+         size_t nodeID = 0;
+         hash_combine (nodeID, (size_t) 0x0B7A0E37);
+         hash_combine (nodeID, auxClip->itemID.getRawID());
+ 
++        std::vector<std::shared_ptr<Node>> orderingInputs;
++
++        for (auto i : sourcesOf[auxIndex])
++            if (sharedOutputs[i] != nullptr)
++                orderingInputs.push_back (sharedOutputs[i]);
++
+         // Chaîne de FX de l'aux. Elle se branche en AVAL du nœud de retour, mais celui-ci en tient
+         // la liste : c'est lui qui voit les discontinuités et purge les queues. @see son process().
+         std::vector<Plugin::Ptr> chainPlugins;
+@@ -1006,7 +1112,8 @@ static std::unique_ptr<Node> createAuxReturns (const std::vector<PluginList*>& s
+                                                                        contentProps.latencyNumSamples,
+                                                                        params.bridgeBuild,
+                                                                        std::move (bridgeReaders.readers),
+-                                                                       bridgeReaders.declared);
++                                                                       bridgeReaders.declared,
++                                                                       std::move (orderingInputs));
+ 
+         if (params.includePlugins)
+         {
+@@ -1022,8 +1129,34 @@ static std::unique_ptr<Node> createAuxReturns (const std::vector<PluginList*>& s
+             }
+         }
+ 
+-        summedNodes.push_back (createFadeNodeForClip (*auxClip, auxClip->getEditTimeRange(),
+-                                                      std::move (returnNode), params));
++        auto output = createFadeNodeForClip (*auxClip, auxClip->getEditTimeRange(),
++                                             std::move (returnNode), params);
++
++        if (! feedsAnotherAux[auxIndex])
++        {
++            summedNodes.push_back (std::move (output));
++            continue;
++        }
++
++        // Patch 0053 — this aux's output is also an order input of the aux(es) it sends to: it is read
++        // by two nodes now, so it is owned by a shared_ptr and enters the sum through a ConnectedNode
++        // (the dry branch's pattern).
++        const auto outputProps = output->getNodeProperties();
++        sharedOutputs[auxIndex] = std::shared_ptr<Node> (std::move (output));
++
++        size_t connectedID = 0;
++        hash_combine (connectedID, (size_t) 0x0B7A0E38);
++        hash_combine (connectedID, auxClip->itemID.getRawID());
++
++        auto connected = std::make_unique<tracktion::graph::ConnectedNode> (connectedID);
++
++        for (int c = 0; c < outputProps.numberOfChannels; ++c)
++            connected->addAudioConnection (sharedOutputs[auxIndex], { c, c });
++
++        if (outputProps.hasMidi)
++            connected->addMidiConnection (sharedOutputs[auxIndex]);
++
++        summedNodes.push_back (std::move (connected));
+     }
+ 
+     return makeNode<tracktion::graph::SummingNode> (std::move (summedNodes));
+-- 
+2.50.1 (Apple Git-155)
+

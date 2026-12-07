@@ -286,8 +286,7 @@ extension EditViewModel {
             return []
         }
         let owner = find(id: objectID)
-        let sendChains = sendChainSpec(sender: objectID, sends: sends ?? owner?.sends ?? [],
-                                       isAux: owner?.isAux ?? false) { rackSpec(for: $0) }
+        let sendChains = sendChainSpec(sender: objectID, sends: sends ?? owner?.sends ?? []) { rackSpec(for: $0) }
         // Plan 2.5: the FX of an empty clip, or of a sub-group below a host, are compiled but disabled. The walk up
         // the tree is paid only by a chain that has something in it.
         let passive = !plugins.isEmpty && (owner.map { o in

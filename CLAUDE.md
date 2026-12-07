@@ -3013,7 +3013,7 @@ a second one elsewhere. The most exposed points:
 - **The scope of a send** (sends rework, INC 1 — on `feature/sends-inc1-scope`, see its entry): an
   object reaches ANY aux of its own stem or of the Main, at ANY group depth (an aux inside another group
   too: the return then comes out in that group and goes through its fader and FX). Two sibling stems still
-  do not see each other; an aux, a stem and the Main do not send; one send per (object, aux). The rule is
+  do not see each other; a stem and the Main do not send; an AUX sends since format 42 (lot C, to an aux of its stem or of the Main, of its own group level or above: `auxDescends`); one send per (object, aux). The rule is
   ONE pure unit, `Shared/BridgeScope.swift` (`SendIndex`), read by every site — the engine keeps no copy.
   Accepted costs: the wet of an aux OUTSIDE the sender's group does not obey that group's fader, FX or
   fades (the tap is upstream of them) but does obey its MUTE; the wet leaves its stem, so "Σ stems = mix"
@@ -3443,6 +3443,33 @@ a second one elsewhere. The most exposed points:
   retreat feels on the right. Known costs, unfixed: a mark under the label, at the right edge of the viewport, is no
   longer grabbable there (one scrolls); the hover over a label still shows the grab cursor of a mark hidden under it;
   the tooltip of the dot (`markers.lane.color.help`) is inert now that the label takes no hit.
+- **Aux to aux sends (lot C, 6 December 2026)** — branch `feat/aux-to-aux` (off `main` 4400538b), NOT merged, nothing
+  pushed; session format **42** (no migration: nothing is rewritten, a build before 42 keeps such sends written and
+  silent); engine patch **`0053`**, committed ONLY on a LOCAL branch of the fork (`objekat-aux-to-aux-0053`, in the
+  submodule clone) and NOT published (the user is asked again); `engine-patches/3.5/0053-*.patch` is its backup; **the
+  next free number was `0054`; after the merge of the retouches of 6 December the next one is `0056`**. Plan and journal: `docs/plan_retouches_2026-12-06_C_aux_vers_aux.md`; the test:
+  `tools/scenario_aux_to_aux.py` (written, NOT run).
+  **What changed.** An aux sends like any object (cards in its signal view, "Send to…", position, plugins on the send,
+  automation, copy / paste, cut — the right half of a cut aux carries copies of the sends). The `isAux` filters of the
+  model, the bridge topology, the hand and the API are lifted. **Under the Aux tool an aux block has NO send button by
+  default** (a rare use must not clutter it): the buttons appear as soon as the aux holds a send entry (made from "Send
+  to…" in the signal view) and the aux-to-aux wire leaves the first of them, like any object's; the last send removed,
+  they go (`SoundObject.showsSendButtons`, read by `sendToolAuxes`, the three sites of the timeline and the hit-test).
+  The "Send to…" menu, the card refusal text, `send.list`'s `available_auxes` and the pick read `sendOfferAuxes`. The
+  refusal `auxSource` is gone for sends (key and text removed; it stays for a sidechain key).
+  **The rule (`BridgeScope`)**: an aux reaches the auxes of its own stem or of the Main, and ONLY of a group of its own
+  level or ABOVE it (`auxDescends` refuses the other way, so the order between two auxes is always a plain level
+  order and never needs a rank); a loop is `cycle` as for any send. The aux-to-aux order of two siblings is an explicit
+  engine edge of weight 0 (no rank, no gate) carried by `0053`: an `ObjAuxReturnNode` waits for the auxes of its level
+  whose chain feeds it (Kahn order, ties by the model's order; a loop that the plan never lets through is ignored with a
+  DBG, never a blocked graph). With no aux-to-aux send the graph is the one of `0039`, node for node.
+  **Solo**: an audible sender opens the auxes it sends to, an aux included, a directly soloed one too (fixed point):
+  soloing A also lets B be heard, and what B feeds. The solo of B hears the whole chain that ENDS in it (wet only,
+  upstream closure in `wetListening`), and what B feeds.
+  **Verified** (test campaign of 7 December): the null test (no aux-to-aux send) is byte-identical to `main`, and
+  0053 is proven NECESSARY (without it AA1 is silent, non-deterministically). **NOT SEEN**: the buttons and the wire
+  of an aux under the Aux tool, the signal view of an aux; an INFINITE aux (drawn by its band view) has no button
+  layer yet.
 
 ### A parked project
 

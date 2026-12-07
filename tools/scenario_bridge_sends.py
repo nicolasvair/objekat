@@ -41,6 +41,10 @@ T2 (4) compares a post-fader send's export with the one an INC 1 build made of t
 set INC1_REF_DIR=<dir>; `--only T2REF` on the INC 1 app writes the reference there (it is NOT part of a
 normal run), T2 on the new app compares against it.
 
+U3 (undo of a send's position) reads the app's [UNDO] trace: launch the app with its stderr redirected to a file and
+give that file to the scenario, `APP_LOG=/path/to/app.log ./scenario_bridge_sends.py ...` (without it the trace is
+not read and the section says so; the rest of U3 still runs).
+
 NOT `--no-audio` (the bridge reads the device's clock); exits 2 if `app.info` says audio is not
 running. A DEBUG build (it reads `debug.bridge_report`). Exit: 0 if everything passes, 1 otherwise.
 """
@@ -577,7 +581,7 @@ def section_E(c):
 # --------------------------------------------------------------------------------------------------
 
 def section_F(c):
-    print("\n--- F  refusals: a group to its own aux, an aux as sender, the two-group cycle")
+    print("\n--- F  refusals: a group to its own aux, an aux as sender (accepted since format 42), the two-group cycle")
     fresh(c, "F1")
     x = c.send("object.add", {"path": out("imp.wav"), "lane": 0, "start": 0.0})["id"]
     a = c.send("aux.create", {"start": 0.0, "end": 3.0, "lane": 5})["id"]
@@ -590,7 +594,10 @@ def section_F(c):
     a2 = c.send("aux.create", {"start": 0.0, "end": 3.0, "lane": 9})["id"]
     lay_send(c, a, a2, -6.0)
     e = send_entry(c, a, a2)
-    check("F1: an aux as sender is refused auxSource", e is not None and e["refusal"] == "auxSource", e)
+    # An aux sends like any object since format 42: `a` (inside the group) -> `a2` (a Main aux above it) is an
+    # ordinary send, laid by the plan (its order is implied by the data, no rank). Its own scenario is
+    # scenario_aux_to_aux.py.
+    check("F1: an aux as sender is an ACTIVE send (format 42)", e is not None and e["status"] == "active", e)
     # the two-group cycle
     fresh(c, "F2")
     x1 = c.send("object.add", {"path": out("imp.wav"), "lane": 0, "start": 0.0})["id"]
@@ -1128,7 +1135,7 @@ def section_P(c):
     level_and_index("P the old-session send now sounds", dry, wet, -6.0)
     c.send("project.save")
     d2 = json.load(open(path))
-    check("P: saved again as format 41", d2.get("version") == 41, d2.get("version"))
+    check("P: saved again as format 41 or later", (d2.get("version") or 0) >= 41, d2.get("version"))
     blob = json.dumps(d2)
     check("P: neither the ghost send nor its curve survive the save", ghost not in blob, "")
 
@@ -2524,7 +2531,7 @@ def section_Z2(c):
     c.send("project.save")
     path = out("Z2/project.objekat")
     d1 = json.load(open(path))
-    check("Z2 file: saved as format 41", d1.get("version") == 41, d1.get("version"))
+    check("Z2 file: saved as format 41 or later", (d1.get("version") or 0) >= 41, d1.get("version"))
     ox = find_obj(d1["items"], x)
     ow = find_obj(d1["items"], w)
     markers = [p_ for p_ in ox.get("plugins", []) if "sendMarker" in p_]
@@ -2600,7 +2607,7 @@ def section_PF(c):
     c.send("project.save")
     d2 = json.load(open(path))
     blob2 = json.dumps(d2["items"])
-    check("PF1: saved as format 41, and still without marker or tap", d2.get("version") == 41 and "sendMarker" not in blob2 and '"tap"' not in blob2,
+    check("PF1: saved as format 41 or later, and still without marker or tap", (d2.get("version") or 0) >= 41 and "sendMarker" not in blob2 and '"tap"' not in blob2,
           d2.get("version"))
 
     # ---- (2) format 22 that breaks the rules: marker + tap, a duplicate marker, an orphan marker
@@ -3407,7 +3414,7 @@ def section_Z3(c):
     c.send("project.save")
     path = out("Z3/project.objekat")
     d1 = json.load(open(path))
-    check("Z3 file: saved as format 41", d1.get("version") == 41, d1.get("version"))
+    check("Z3 file: saved as format 41 or later", (d1.get("version") or 0) >= 41, d1.get("version"))
     ox, ow = find_obj(d1["items"], x), find_obj(d1["items"], w)
     fp = [p_["id"].upper() for p_ in (ox["sends"][0].get("plugins") or [])]
     check("Z3 file: the send carries its two plugins, same ids, in order", fp == [pid.upper(), lp.upper()], fp)
@@ -3450,7 +3457,7 @@ def section_Z3(c):
     c.send("project.save")
     d2 = json.load(open(path))
     check("Z3b: the format-22 file is re-saved as 24 with `items` identical",
-          d2.get("version") == 41 and json.dumps(d2["items"], sort_keys=True) == items0, d2.get("version"))
+          (d2.get("version") or 0) >= 41 and json.dumps(d2["items"], sort_keys=True) == items0, d2.get("version"))
 
     # ---- a hand-written 23 file: a bin, a marker and a LINKED leaf inside a send's plugins
     pipeline_offset_db(c)

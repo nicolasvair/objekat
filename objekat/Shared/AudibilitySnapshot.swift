@@ -24,7 +24,8 @@ nonisolated struct AudibilitySnapshot {
     /// The ANCESTOR groups of a direct solo: their fader must stay open even if they are muted,
     /// otherwise the container would multiply by zero the descendant that is meant to be heard.
     var soloRootAncestors: Set<UUID> = []
-    /// THE SOLO OF AN AUX (@see EditViewModel.wetListening): the auxes DIRECTLY soloed…
+    /// THE SOLO OF AN AUX (@see EditViewModel.wetListening): the auxes DIRECTLY soloed, and the auxes that feed
+    /// them (the chain ends in the soloed one)…
     var wetAuxes: Set<UUID> = []
     /// …the objects heard ONLY through their sends to them (the outermost sender of each path: its
     /// fader stays open, its direct output is cut at the tail of its chain by the engine)…

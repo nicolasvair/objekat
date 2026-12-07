@@ -337,12 +337,14 @@ def section_S6(c):
 
 
 def section_S7(c):
-    print("\n--- S7  an aux does not send: there is no aux -> aux chain to follow")
+    print("\n--- S7  an aux sends since format 42: A -> B is accepted (the chain's solo is in scenario_aux_to_aux.py, AA10)")
     fresh(c, "S7")
     a = aux(c, 5)
     b = aux(c, 6)
-    T.expect_error("S7: a send from an aux to another aux is refused",
-                   lambda: c.send("send.create", {"id": a, "aux": b}))
+    send(c, a, b, -6.0)
+    e = [e for e in c.send("send.list", {"id": a})["sends"] if e["aux"] == b]
+    check("S7: a send from an aux to another aux of its level is laid and active",
+          len(e) == 1 and e[0]["status"] == "active", e)
 
 
 fixtures()

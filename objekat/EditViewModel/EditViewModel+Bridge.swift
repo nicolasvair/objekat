@@ -87,12 +87,11 @@ extension EditViewModel {
         func walk(_ array: [SoundObject]) {
             for o in array {
                 addRoutes(host: o.id, chain: o.plugins, instruments: o.instruments,
-                          onSends: o.isAux ? [] : SendChain.sendPlugins(of: o))
-                if !o.isAux {
-                    for send in o.sends where isSendAlive(send, on: o) {
-                        routes.append(BridgeScope.Route(source: o.id, host: send.auxID, consumer: .auxInput(sender: o.id)))
-                        owners.append(.send(sender: o.id, aux: send.auxID))
-                    }
+                          onSends: SendChain.sendPlugins(of: o))
+                // An aux sends like any object since format 42 (the plan refuses what would loop).
+                for send in o.sends where isSendAlive(send, on: o) {
+                    routes.append(BridgeScope.Route(source: o.id, host: send.auxID, consumer: .auxInput(sender: o.id)))
+                    owners.append(.send(sender: o.id, aux: send.auxID))
                 }
                 if case .group(let children, _) = o.kind { walk(children) }
             }
@@ -271,11 +270,9 @@ extension EditViewModel {
         var out: [SendKey] = []
         func walk(_ array: [SoundObject]) {
             for o in array {
-                if !o.isAux {
-                    for send in o.sends where !send.plugins.isEmpty && !isSendAlive(send, on: o)
-                        && sendScopeIndex.staticRefusal(sender: o.id, aux: send.auxID) == nil {
-                        out.append(SendKey(sender: o.id, aux: send.auxID))
-                    }
+                for send in o.sends where !send.plugins.isEmpty && !isSendAlive(send, on: o)
+                    && sendScopeIndex.staticRefusal(sender: o.id, aux: send.auxID) == nil {
+                    out.append(SendKey(sender: o.id, aux: send.auxID))
                 }
                 if case .group(let children, _) = o.kind { walk(children) }
             }
@@ -464,7 +461,7 @@ extension EditViewModel {
         case .mainSource:                  return L("plugin.sidechain.reason.mainSource")
         case .cycle:                       return L("plugin.sidechain.reason.cycle")
         // Send-only refusals: a key never meets them (`staticRefusal` branches on the consumer).
-        case .hostNotAux, .stemSource, .outOfStem, .chainFull: return Self.sendReasonText(why)
+        case .hostNotAux, .stemSource, .outOfStem, .auxDescends, .chainFull: return Self.sendReasonText(why)
         }
     }
 
@@ -474,7 +471,10 @@ extension EditViewModel {
         case .unknownSource, .unknownHost: return L("send.reason.unknown")
         case .hostNotAux:                  return L("send.reason.hostNotAux")
         case .selfSource:                  return L("send.reason.selfSource")
-        case .auxSource:                   return L("send.reason.auxSource")
+        // A send is never refused `auxSource` since an aux may send (format 42): the case only keeps the switch
+        // exhaustive (the key it used to read is gone).
+        case .auxSource:                   return L("plugin.sidechain.reason.auxSource")
+        case .auxDescends:                 return L("send.reason.auxDescends")
         case .mainSource, .stemSource:     return L("send.reason.stemSource")
         case .ancestorSource:              return L("send.reason.ancestorSource")
         case .outOfStem:                   return L("send.reason.outOfStem")

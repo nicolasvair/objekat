@@ -95,7 +95,7 @@ extension CommandRegistry {
                             "reachable_auxes": .array(vm.allAuxes.filter { vm.canRouteSend(from: id, to: $0.id) }
                                                         .map { .string($0.id.uuidString) }),
                             // ...and what the tools OFFER: the reachable ones that overlap it in time.
-                            "available_auxes": .array(vm.sendToolAuxes(for: id).map {
+                            "available_auxes": .array(vm.sendOfferAuxes(for: id).map {
                                 .string($0.id.uuidString)
                             })])
         }
@@ -103,8 +103,9 @@ extension CommandRegistry {
         register("send.candidates",
                  summary: "Every aux in the project as seen from a sender: the plan's verdict "
                         + "(`refusal` null = a send would be accepted; else why: outOfStem, hostNotAux, "
-                        + "ancestorSource, cycle…; `send.list` can also say chainFull: the sender's plugin list is full), whether it overlaps the sender in time, its group path "
-                        + "and stem.",
+                        + "ancestorSource, auxDescends (an aux sender into a group of its own level), cycle…; "
+                        + "`send.list` can also say chainFull: the sender's plugin list is full), whether it "
+                        + "overlaps the sender in time, its group path and stem.",
                  params: [ParamSpec("id", "uuid", "Sending object.")]) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let id = try p.uuid("id")
@@ -123,7 +124,7 @@ extension CommandRegistry {
                                 "name": .string(aux.displayName),
                                 "group_path": .array(path),
                                 "stem": .string(stemName),
-                                "overlaps": .bool(aux.isInfiniteBus
+                                "overlaps": .bool(aux.isInfiniteBus || sender.isInfiniteBus
                                                   || (aux.startTime < sender.startTime + sender.duration
                                                       && aux.startTime + aux.duration > sender.startTime)),
                                 "refusal": refusals[aux.id].map { .string($0.rawValue) } ?? .null])
@@ -228,9 +229,6 @@ extension CommandRegistry {
             let auxID = try p.uuid("aux")
             try CommandAdapters.checkSendPair(id, auxID, in: vm)
             let object = vm.find(id: id)!
-            if object.isAux {
-                throw CommandError(code: .invalid_state, message: "an aux does not send")
-            }
             let position = try CommandAdapters.parseSendPosition(p, on: object, fallback: .postFader)
             if let why = vm.sendCreationRefusal(from: id, to: auxID) {
                 throw CommandError(code: .invalid_state, message: "send refused: \(why.rawValue)")
@@ -333,9 +331,6 @@ extension CommandRegistry {
             let id = try p.uuid("id")
             guard let object = vm.find(id: id) else {
                 throw CommandError(code: .not_found, message: "unknown object: \(id.uuidString)")
-            }
-            guard !object.isAux else {
-                throw CommandError(code: .invalid_state, message: "an aux has no send cards")
             }
             let auxes = p.raw["auxes"] == nil ? [] : try p.uuids("auxes")
             for a in auxes where !object.sends.contains(where: { $0.auxID == a }) {

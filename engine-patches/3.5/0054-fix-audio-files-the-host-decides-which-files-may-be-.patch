@@ -1,7 +1,7 @@
-From 4a13d329d856bc53b2e9a90474947825101a63e8 Mon Sep 17 00:00:00 2001
+From fa57b8e9411c19e5b3aece599a2cb06a83edf6b1 Mon Sep 17 00:00:00 2001
 From: vair <79313360+nicolasvair@users.noreply.github.com>
 Date: Mon, 7 Dec 2026 18:04:17 +0100
-Subject: [PATCH] fix(audio-files): the host decides which files may be
+Subject: [PATCH 2/3] fix(audio-files): the host decides which files may be
  memory-mapped (objekat 0054)
 
 The audio file cache memory-maps every WAV / AIFF / float file it plays (AudioFileCache::CachedFile, via

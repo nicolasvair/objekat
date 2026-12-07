@@ -21093,25 +21093,25 @@
         }
       }
     },
-    "send.reason.auxSource": {
+    "send.reason.auxDescends": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "an aux cannot send"
+            "value": "this aux cannot send into a group at its own level (loop)"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "un aux no puede enviar"
+            "value": "este aux no puede enviar a un grupo de su nivel (bucle)"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "un aux ne peut pas envoyer"
+            "value": "cet aux ne peut pas envoyer dans un groupe de son niveau (boucle)"
           }
         }
       }

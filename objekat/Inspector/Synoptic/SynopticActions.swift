@@ -139,10 +139,15 @@ struct SynopticActions {
     var onAssignMidiInput: ((MidiInputRef) -> Void)? = nil
     var onSetRecordTakeMode: ((RecordTakeMode) -> Void)? = nil
 
-    // The 'sends' zone (the foot): the level / on-off of a departure towards an aux. `id` = the
-    // target aux for a departure, the sending object for a received send (an aux's head).
+    // The 'sends' zone (the foot): the level / on-off of a departure towards an aux (`id` = the target aux).
     var onSetSendLevel: ((UUID, Float) -> Void)? = nil
     var onToggleSend: ((UUID) -> Void)? = nil
+    // An aux's HEAD lists the sends it RECEIVES: `id` = the SENDING object. Apart from the departures above
+    // because an aux sends too (format 42): the same host carries both directions, and the host's own kind no
+    // longer says which one a row is.
+    var onSetReceivedSendLevel: ((UUID, Float) -> Void)? = nil
+    var onToggleReceivedSend: ((UUID) -> Void)? = nil
+    var onTouchReceivedSend: ((UUID) -> Void)? = nil
     var onBeginSendEdit: (() -> Void)? = nil
     /// A send card's ✕ / menu "Delete": removes the send of that aux (its marker goes with it).
     var onRemoveSend: ((UUID) -> Void)? = nil

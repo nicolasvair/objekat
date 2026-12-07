@@ -13,17 +13,15 @@ import Foundation
 
 extension EditViewModel {
 
-    /// Derived host id → (sender, aux), for every send of every non-aux object. Lazy, dropped with
+    /// Derived host id → (sender, aux), for every send of every object (an aux's included, since format 42). Lazy, dropped with
     /// `items` (the same pattern as `sendScopeIndexCache`).
     var sendChainHosts: [UUID: SendKey] {
         if let sendChainHostsCache { return sendChainHostsCache }
         var index: [UUID: SendKey] = [:]
         func walk(_ array: [SoundObject]) {
             for o in array {
-                if !o.isAux {
-                    for send in o.sends {
-                        index[SendChain.hostID(sender: o.id, aux: send.auxID)] = SendKey(sender: o.id, aux: send.auxID)
-                    }
+                for send in o.sends {
+                    index[SendChain.hostID(sender: o.id, aux: send.auxID)] = SendKey(sender: o.id, aux: send.auxID)
                 }
                 if case .group(let children, _) = o.kind { walk(children) }
             }
@@ -64,9 +62,8 @@ extension EditViewModel {
     /// What the compile is told about the sends of an object: one entry per send that CARRIES plugins
     /// and that the bridge does not refuse (a refused send has no engine plugin and its mini-chain is
     /// not instantiated — the model keeps the states). `leaf` serialises one plugin.
-    func sendChainSpec(sender: UUID, sends: [AuxSend], isAux: Bool,
+    func sendChainSpec(sender: UUID, sends: [AuxSend],
                        leaf: ([ObjectPlugin]) -> [[String: Any]]) -> [[String: Any]] {
-        guard !isAux else { return [] }
         return sends.compactMap { send in
             guard !send.plugins.isEmpty, !sendCarrierIsRefused(sender: sender, aux: send.auxID) else { return nil }
             return ["aux": send.auxID.uuidString, "plugins": leaf(SendChain.sanitised(send.plugins))]
