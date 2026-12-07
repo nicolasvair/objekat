@@ -1204,6 +1204,36 @@ notes arrive (never a bar that fills); with one, the bar is the instrument's OUT
 the same mark above it. The engine's per-plugin level read 0 whenever the transport was stopped; an input's hidden track is live
 while it is stopped, so the condition is skipped for an input host (the host the caller names — an instrument has no owner entry).
 
+### Decision: an aux sends, to an aux of its own level or above (lot C, 6 December 2026)
+
+An aux may send to another aux (a reverb into a delay). The scope is the one of any send (its stem or the Main, any
+depth) with ONE added refusal, `auxDescends`: an aux does not send into an aux that sits in a group of its own level
+or deeper (the group would have to run before the aux, and in its scope an aux runs after every non-aux unit, so the
+send would always close a loop). A sender at the top level is looked at within its own stem (an aux of a stem reaches
+the aux of a group of the Main, which runs after it). Everything else — a loop, a stem, a send in a closed group —
+is judged by the same `BridgeScope` as for an object.
+
+**Why no rank.** Between two auxes of one level the order is implied by the data (a send from A to B means B reads
+A's output): the plan gives it NO rank and NO gate edge (weight 0), so a chain of auxes never costs a rank, a gate or
+a pass. What the plan cannot give is the order of the two RETURNS in the engine's graph: both are sibling branches of
+one summing node. That is the job of the engine patch **0053**: an aux return takes the auxes of its level that feed
+it as ORDERING inputs (awaited, not consumed) and `createAuxReturns` mounts the returns in a stable topological order.
+A loop that the plan never lets through is ignored there (never a blocked graph). With no aux-to-aux send the graph is
+the one of 0039, node for node.
+
+**Why a refusal of its own.** The old `auxSource` refused any aux sender; it stays for the KEYS of a sidechain (an aux
+is not the source of a key), but a send from an aux that would descend into a group needs a reason the user can read:
+`auxDescends` (fr / en / es texts, `send.reason.auxDescends`). The text of `send.reason.auxSource` went away.
+
+**Solo.** An audible sender opens the auxes it sends to, an aux included (a fixed point over the chain). The solo
+DIRECT of an aux hears the whole chain that ends in it, wet only: the auxes that feed it and their senders are heard
+through the send that leads to it, never dry; a directly soloed aux does not open the auxes it sends to unless
+something audible feeds it.
+
+**The Aux tool is unchanged.** An aux block shows no send knobs (`sendToolAuxes` keeps its filter); the departures of
+an aux live in its signal view (cards, "Send to…", position, plugins on the send) and are offered by `sendOfferAuxes`.
+Session format **42**, no migration (a build before 42 keeps such sends written and silent).
+
 ## The phases to come — decisions to take
 
 *The three entries that stood here are settled and were removed on 2026-08-31: fades and automation

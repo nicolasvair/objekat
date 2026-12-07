@@ -216,7 +216,11 @@ ACTIVE iff no static refusal applies AND the greedy plan does not refuse it as a
 2. `hostNotAux` (new) — the host is not an aux.
 3. `selfSource` — same id.
 4. `auxSource` — the sender is an aux. `mainSource` / `stemSource` (new) — the sender is the Main or
-   a stem (a stem can key a sidechain; it cannot send).
+   a stem (a stem can key a sidechain; it cannot send). **Since format 42 (lot C, 6 December 2026) an aux
+   MAY send**: `auxSource` now refuses only an aux as the source of a sidechain KEY; a send from an aux is
+   judged by 5-6 plus `auxDescends` (the target aux sits in a group of the sender's own level or deeper), and
+   the order of two auxes of one level is an explicit engine edge of weight 0 (patch 0053), no rank. See
+   `architecture_decisions.md`, "an aux sends".
 5. `ancestorSource` — the sender is an ancestor of the aux (a group sending to an aux it contains, at
    any depth): the wet would come back into the sender's own content.
 6. `outOfStem` (new) — `stemOf(top(aux))` is neither the Main nor `stemOf(top(sender))`. A child

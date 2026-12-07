@@ -3013,7 +3013,7 @@ a second one elsewhere. The most exposed points:
 - **The scope of a send** (sends rework, INC 1 — on `feature/sends-inc1-scope`, see its entry): an
   object reaches ANY aux of its own stem or of the Main, at ANY group depth (an aux inside another group
   too: the return then comes out in that group and goes through its fader and FX). Two sibling stems still
-  do not see each other; an aux, a stem and the Main do not send; one send per (object, aux). The rule is
+  do not see each other; a stem and the Main do not send; an AUX sends since format 42 (lot C, to an aux of its stem or of the Main, of its own group level or above: `auxDescends`); one send per (object, aux). The rule is
   ONE pure unit, `Shared/BridgeScope.swift` (`SendIndex`), read by every site — the engine keeps no copy.
   Accepted costs: the wet of an aux OUTSIDE the sender's group does not obey that group's fader, FX or
   fades (the tap is upstream of them) but does obey its MUTE; the wet leaves its stem, so "Σ stems = mix"
@@ -3397,6 +3397,31 @@ a second one elsewhere. The most exposed points:
   chips, the focus and the caret; IN / OUT fields and the BPM unit; light and dark; the height in regions mode
   (the cards scroll past `parentSize.height - 210`); the listening; the fallback strip; macOS 12 (no
   `ViewThatFits` / `Layout` / `scrollContentBackground` was used, but nothing ran there).
+
+- **Aux to aux sends (lot C, 6 December 2026)** — branch `feat/aux-to-aux` (off `main` 4400538b), NOT merged, nothing
+  pushed; session format **42** (no migration: nothing is rewritten, a build before 42 keeps such sends written and
+  silent); engine patch **`0053`**, committed ONLY on a LOCAL branch of the fork (`objekat-aux-to-aux-0053`, in the
+  submodule clone) and NOT published (the user is asked again); `engine-patches/3.5/0053-*.patch` is its backup; **the
+  next free number is `0054`**. Plan and journal: `docs/plan_retouches_2026-12-06_C_aux_vers_aux.md`; the test:
+  `tools/scenario_aux_to_aux.py` (written, NOT run).
+  **What changed.** An aux sends like any object (cards in its signal view, "Send to…", position, plugins on the send,
+  automation, copy / paste, cut — the right half of a cut aux carries copies of the sends). The `isAux` filters of the
+  model, the bridge topology, the hand and the API are lifted; the Aux TOOL keeps `sendToolAuxes` (an aux block shows
+  no send knobs, D3) while the "Send to…" menu, the card refusal text, `send.list`'s `available_auxes` and the pick read
+  `sendOfferAuxes`. The refusal `auxSource` is gone (key and text removed).
+  **The rule (`BridgeScope`)**: an aux reaches the auxes of its own stem or of the Main, and ONLY of a group of its own
+  level or ABOVE it (`auxDescends` refuses the other way, so the order between two auxes is always a plain level
+  order and never needs a rank); a loop is `cycle` as for any send. The aux-to-aux order of two siblings is an explicit
+  engine edge of weight 0 (no rank, no gate) carried by `0053`: an `ObjAuxReturnNode` waits for the auxes of its level
+  whose chain feeds it (Kahn order, ties by the model's order; a loop that the plan never lets through is ignored with a
+  DBG, never a blocked graph). With no aux-to-aux send the graph is the one of `0039`, node for node.
+  **Solo**: an audible sender opens the auxes it sends to, an aux included (fixed point). The solo DIRECT of an aux
+  hears the whole chain that ENDS in it (wet only, upstream closure in `wetListening`) and does not open the auxes it
+  sends to unless something audible feeds it (reading of the plan's AA10 c).
+  **NOT DONE / TO DECIDE**: the aux-to-aux wire on the timeline. The red wires belong to the Aux tool and start at the
+  send knobs of a block; an aux block has none, so there is no source for the wire (needs a decision on where it
+  leaves the block). **NOT SEEN**: the signal view of an aux on screen; the engine's wet-only mechanism on an aux key
+  (`ObjWindowFadePlugin` dry gate) — heard only by `AA10` once the campaign runs.
 
 ### A parked project
 

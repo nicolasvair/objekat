@@ -18,7 +18,7 @@ enum SessionSchema {
 
     /// Version of the session format. THIS is where it gets bumped, along with the text that
     /// describes it.
-    static let formatVersion = 41
+    static let formatVersion = 42
 
     /// One entry per line: JSON has no multi-line string, and an array stays readable in the raw
     /// file where one long string full of `\n` does not.
@@ -37,7 +37,7 @@ enum SessionSchema {
         "items — a TREE, not a flat list. A group carries its children in kind.children;",
         "  a child never appears at the top level.",
         "kind.type — clip (filePath, sourceOffset, fileDuration, speedRatio, isReversed),",
-        "  group (children, isExpanded), aux (only receives sends, holds no file),",
+        "  group (children, isExpanded), aux (receives sends, may send to another aux, holds no file),",
         "  midiClip (notes, lengthBeats; the virtual instrument lives in `instruments`).",
         "video (format 39) — on a CLIP only: the PICTURE of an imported video file. { pixelSize: { width, height },",
         "  nominalFPS }. The clip's `filePath` is the MOVIE (an .mp4 or .mov, referenced where it is: never",
@@ -99,6 +99,8 @@ enum SessionSchema {
         "  them. A session of an earlier format opens unchanged — sends once silent only because the",
         "  old, narrower scope did not reach their aux now SOUND. A send naming an aux that no longer",
         "  exists is dropped at load, with its automation.",
+        "  Since format 42 an AUX may send too (same scope; a send that would loop is silent and says why). A build",
+        "  before format 42 keeps such sends written but silent.",
         "  WHERE a send takes its signal (format 22): by default AFTER the object's fader and window (what",
         "  is heard of it). `tap` — \"preFader\" (before the pan / volume / mute, after every entry of",
         "  `plugins`) or \"input\" (before every entry of `plugins`) — says otherwise; it is WRITTEN ONLY WHEN IT IS",
