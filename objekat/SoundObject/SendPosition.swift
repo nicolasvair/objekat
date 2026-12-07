@@ -303,7 +303,6 @@ extension SoundObject {
     ///     is forbidden, the trunk is not);
     ///   • a marker without a send entry is removed (an orphan);
     ///   • two markers for one aux: the first is kept;
-    ///   • on an aux object (aux and Main do not send) every marker is removed;
     ///   • a send's `plugins` hold plain plugins only (a block, a bin, a marker there is dropped), and
     ///     none of them is linked (a link membership there is cleared);
     ///   • a send that has its marker holds `tap == .postFader` (the marker wins; the canonical form).
@@ -326,19 +325,18 @@ extension SoundObject {
             top.append(contentsOf: nested)
         }
 
-        // 2. Orphans, duplicates, aux objects.
+        // 2. Orphans, duplicates.
         let known = Set(o.sends.map(\.auxID))
         var kept: Set<UUID> = []
         top = top.filter { p in
             guard let m = p.sendMarker else { return true }
-            if o.isAux || !known.contains(m.auxID) || kept.contains(m.auxID) { return false }
+            if !known.contains(m.auxID) || kept.contains(m.auxID) { return false }
             kept.insert(m.auxID)
             return true
         }
         o.plugins = top
 
-        // 2b. A send's own plugins: plain plugins only, never linked (@see SendChain.sanitised); an aux never sends,
-        // its `sends` are left as they are (the load's purge owns that rule).
+        // 2b. A send's own plugins: plain plugins only, never linked (@see SendChain.sanitised).
         for i in o.sends.indices where !o.sends[i].plugins.isEmpty {
             let clean = SendChain.sanitised(o.sends[i].plugins)
             if clean != o.sends[i].plugins { o.sends[i].plugins = clean }

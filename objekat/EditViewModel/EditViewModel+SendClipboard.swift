@@ -116,7 +116,7 @@ extension EditViewModel {
     /// Empty if the sender has gone or nothing is selected.
     func orderedSelectedSendAuxIDs() -> [UUID] {
         guard let sender = selectedSendSenderID, !selectedSendAuxIDs.isEmpty,
-              let o = find(id: sender), !o.isAux else { return [] }
+              let o = find(id: sender) else { return [] }
         return o.sends.map(\.auxID).filter { selectedSendAuxIDs.contains($0) }
     }
 
@@ -142,7 +142,7 @@ extension EditViewModel {
     /// that holds nothing (no card chosen) leaves the previous clipboard alone. Returns how many were taken.
     @discardableResult
     func copySelectedSends() -> Int {
-        guard let sender = selectedSendSenderID, let object = find(id: sender), !object.isAux else { return 0 }
+        guard let sender = selectedSendSenderID, let object = find(id: sender) else { return 0 }
         let auxes = orderedSelectedSendAuxIDs()
         guard !auxes.isEmpty else { return 0 }
         // The plugins as templates under fresh ids, with the state read back off the live instances
@@ -166,12 +166,12 @@ extension EditViewModel {
 
     /// What a paste of the clipboard onto `targets` would lay, with the refusals already taken out:
     /// the (object, send) pairs. An aux the project does not hold is skipped (a clipboard from another
-    /// tab), so are an aux object, a picture, a send the plan would refuse and a mini-chain too big.
+    /// tab), so are a picture, a send the plan would refuse and a mini-chain too big.
     func sendPasteJobs(onto targets: [UUID]) -> [(target: UUID, entry: SendClipboardEntry)] {
         guard let clip = sendClipboard else { return [] }
         var jobs: [(target: UUID, entry: SendClipboardEntry)] = []
         for id in targets {
-            guard let o = find(id: id), !o.isAux, !o.isPicture else { continue }
+            guard let o = find(id: id), !o.isPicture else { continue }
             for entry in clip.entries {
                 let aux = entry.send.auxID
                 guard find(id: aux)?.isAux == true else { continue }

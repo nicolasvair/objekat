@@ -87,12 +87,11 @@ extension EditViewModel {
         func walk(_ array: [SoundObject]) {
             for o in array {
                 addRoutes(host: o.id, chain: o.plugins, instruments: o.instruments,
-                          onSends: o.isAux ? [] : SendChain.sendPlugins(of: o))
-                if !o.isAux {
-                    for send in o.sends where isSendAlive(send, on: o) {
-                        routes.append(BridgeScope.Route(source: o.id, host: send.auxID, consumer: .auxInput(sender: o.id)))
-                        owners.append(.send(sender: o.id, aux: send.auxID))
-                    }
+                          onSends: SendChain.sendPlugins(of: o))
+                // An aux sends like any object since format 42 (the plan refuses what would loop).
+                for send in o.sends where isSendAlive(send, on: o) {
+                    routes.append(BridgeScope.Route(source: o.id, host: send.auxID, consumer: .auxInput(sender: o.id)))
+                    owners.append(.send(sender: o.id, aux: send.auxID))
                 }
                 if case .group(let children, _) = o.kind { walk(children) }
             }
@@ -271,11 +270,9 @@ extension EditViewModel {
         var out: [SendKey] = []
         func walk(_ array: [SoundObject]) {
             for o in array {
-                if !o.isAux {
-                    for send in o.sends where !send.plugins.isEmpty && !isSendAlive(send, on: o)
-                        && sendScopeIndex.staticRefusal(sender: o.id, aux: send.auxID) == nil {
-                        out.append(SendKey(sender: o.id, aux: send.auxID))
-                    }
+                for send in o.sends where !send.plugins.isEmpty && !isSendAlive(send, on: o)
+                    && sendScopeIndex.staticRefusal(sender: o.id, aux: send.auxID) == nil {
+                    out.append(SendKey(sender: o.id, aux: send.auxID))
                 }
                 if case .group(let children, _) = o.kind { walk(children) }
             }

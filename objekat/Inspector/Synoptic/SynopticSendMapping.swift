@@ -36,7 +36,7 @@ extension EditViewModel {
         if case .refused(let why) = sendStatus(from: objectID, to: auxID) {
             return Self.sendReasonText(why)
         }
-        let reachable = sendToolAuxes(for: objectID)
+        let reachable = sendOfferAuxes(for: objectID)
         if !reachable.contains(where: { $0.id == auxID }) { return L("synoptic.send.noOverlap") }
         return nil
     }

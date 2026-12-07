@@ -577,7 +577,7 @@ def section_E(c):
 # --------------------------------------------------------------------------------------------------
 
 def section_F(c):
-    print("\n--- F  refusals: a group to its own aux, an aux as sender, the two-group cycle")
+    print("\n--- F  refusals: a group to its own aux, an aux as sender (accepted since format 42), the two-group cycle")
     fresh(c, "F1")
     x = c.send("object.add", {"path": out("imp.wav"), "lane": 0, "start": 0.0})["id"]
     a = c.send("aux.create", {"start": 0.0, "end": 3.0, "lane": 5})["id"]
@@ -590,7 +590,10 @@ def section_F(c):
     a2 = c.send("aux.create", {"start": 0.0, "end": 3.0, "lane": 9})["id"]
     lay_send(c, a, a2, -6.0)
     e = send_entry(c, a, a2)
-    check("F1: an aux as sender is refused auxSource", e is not None and e["refusal"] == "auxSource", e)
+    # An aux sends like any object since format 42: `a` (inside the group) -> `a2` (a Main aux above it) is an
+    # ordinary send, laid by the plan (its order is implied by the data, no rank). Its own scenario is
+    # scenario_aux_to_aux.py.
+    check("F1: an aux as sender is an ACTIVE send (format 42)", e is not None and e["status"] == "active", e)
     # the two-group cycle
     fresh(c, "F2")
     x1 = c.send("object.add", {"path": out("imp.wav"), "lane": 0, "start": 0.0})["id"]

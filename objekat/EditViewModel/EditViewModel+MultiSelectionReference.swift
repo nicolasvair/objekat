@@ -39,10 +39,11 @@ extension EditViewModel {
 
     /// `canRouteSend` for the wide scope (docs/plan_sends_rework.md §A.3), NAIVELY: no index, no node
     /// table — plain walks of `items`. An object reaches any aux of its own stem or of the Main, at any
-    /// depth, except an aux inside itself (a group's own descendant) and an aux that is itself.
+    /// depth, except an aux inside itself (a group's own descendant) and an aux that is itself — and, for an
+    /// AUX sender, a group of its own level (@see `auxDescends`).
     func _referenceCanRouteSend(from objectID: UUID, to auxID: UUID) -> Bool {
         guard objectID != auxID,
-              let sender = _referenceFind(id: objectID), !sender.isAux,
+              let sender = _referenceFind(id: objectID),
               let aux = _referenceFind(id: auxID), aux.isAux
         else { return false }
         // The aux is inside the sender: the walk up from the aux meets the sender.
@@ -52,7 +53,21 @@ extension EditViewModel {
             cursor = p.id
         }
         let auxStem = _referenceEffectiveStem(of: auxID)
-        return auxStem == nil || auxStem == _referenceEffectiveStem(of: objectID)
+        guard auxStem == nil || auxStem == _referenceEffectiveStem(of: objectID) else { return false }
+        // An AUX sender never descends into a group of its own level or deeper (`auxDescends`): the groups
+        // above the target, nearest first; the sender's own container is one of them but not the nearest, or
+        // (a top-level sender) the target is in a group of the sender's own stem.
+        if sender.isAux {
+            var above: [UUID] = []
+            var up = auxID
+            while let g = referenceParentGroup(for: up) { above.append(g.id); up = g.id }
+            if let p = referenceParentGroup(for: objectID) {
+                if above.first != p.id && above.contains(p.id) { return false }
+            } else if !above.isEmpty && auxStem == _referenceEffectiveStem(of: objectID) {
+                return false
+            }
+        }
+        return true
     }
 
     /// The offer's tier (Q-U3), naively: 0 = same group and same stem, 1 = same stem, 2 = the Main's aux
@@ -71,7 +86,7 @@ extension EditViewModel {
         let all = _referenceAllAuxes()
         let kept = all.enumerated().filter { (_, aux) in
             guard _referenceCanRouteSend(from: objectID, to: aux.id) else { return false }
-            if aux.isInfiniteBus { return true }
+            if aux.isInfiniteBus || obj.isInfiniteBus { return true }
             return aux.startTime < oEnd && (aux.startTime + aux.duration) > oStart
         }
         let sorted = kept.sorted { l, r in
@@ -87,7 +102,7 @@ extension EditViewModel {
     /// `selectionSendAuxes()` as it was (sorted by display lane alone — a tie there was left to the
     /// iteration order of a `Set`, so a comparison reads the LANES, not the order inside a lane).
     func _referenceSelectionSendAuxes() -> [SoundObject] {
-        let senders = selectedIDs.compactMap { _referenceFind(id: $0) }.filter { !$0.isAux }
+        let senders = selectedIDs.compactMap { _referenceFind(id: $0) }
         var seen = Set<UUID>()
         var result: [SoundObject] = []
         for s in senders {
@@ -115,7 +130,7 @@ extension EditViewModel {
     /// `selectedSenders(toAux:)` as it was.
     func _referenceSelectedSenders(toAux auxID: UUID) -> [UUID] {
         selectedIDs.compactMap { _referenceFind(id: $0) }
-            .filter { !$0.isAux && _referenceOverlappingAuxes(for: $0.id).contains { $0.id == auxID } }
+            .filter { _referenceOverlappingAuxes(for: $0.id).contains { $0.id == auxID } }
             .map(\.id)
     }
 

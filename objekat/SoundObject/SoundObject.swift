@@ -783,7 +783,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
     /// and an object whose only plugins sit on a send would otherwise never instantiate them.
     var needsChainCompile: Bool {
         plugins.contains(where: { !$0.isChainMarker })
-            || (!isAux && sends.contains { !$0.plugins.isEmpty })
+            || sends.contains { !$0.plugins.isEmpty }
     }
 
     // MARK: Kind
