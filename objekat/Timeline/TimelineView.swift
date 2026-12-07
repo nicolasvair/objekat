@@ -687,9 +687,10 @@ struct TimelineView: View {
                     .zIndex(2.665)
                 }
 
-                if !viewModel.comments.isEmpty {
+                let placedComments = viewModel.visibleComments
+                if !placedComments.isEmpty {
                     CommentsOverlay(
-                        comments: viewModel.visibleComments,
+                        comments: placedComments,
                         pixelsPerSecond: pixelsPerSecond,
                         rulerHeight: rulerHeight,
                         laneStep: laneStep,

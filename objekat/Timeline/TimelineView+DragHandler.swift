@@ -1639,15 +1639,15 @@ extension TimelineView {
     }
 
     /// The travel of the GROUP a comment was laid in, while that group is being carried. Same
-    /// defect and same cure as the marks above: a comment stores its start in its parent's frame,
-    /// so it only reached its new place at the release (@see CommentsOverlay.previewOffsets).
+    /// defect and same cure as the marks above: the group carries its comments, but the model only
+    /// moves them at the release (@see CommentsOverlay.previewOffsets).
     /// A comment laid on the timeline itself has no parent, hence no travel — an object's move
     /// does not take it, by design (@see TimelineComment).
     var commentPreviewOffsets: [UUID: CGSize] {
         guard moveDrag != nil else { return [:] }
         var out: [UUID: CGSize] = [:]
         for p in viewModel.visibleComments {
-            guard let pid = p.comment.parentID, let g = viewModel.find(id: pid),
+            guard let pid = p.parentID, let g = viewModel.find(id: pid),
                   let o = previewOffset(for: g) else { continue }
             out[p.id] = CGSize(width: o.dx, height: o.dy)
         }
@@ -2464,7 +2464,7 @@ extension TimelineView {
             commentDrag = CommentDragState(id: p.id, part: z.part, originStart: p.absStart,
                                            originDuration: p.comment.duration,
                                            originLane: p.comment.lane,
-                                           parent: p.comment.parentID)
+                                           parent: p.parentID)
         }
         guard var st = commentDrag else { return }
         defer {

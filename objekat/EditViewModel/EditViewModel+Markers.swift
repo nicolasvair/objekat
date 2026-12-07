@@ -12,8 +12,8 @@ import Foundation
 // — a gesture and a command of the API — and leaving the push to the caller is how one of the two
 // ends up without it.
 
-/// A comment resolved for the SCREEN: where it really starts and which row it is really drawn on,
-/// its frame (the timeline, or the group holding it) already counted. The counterpart of
+/// A comment resolved for the SCREEN: which row it is really drawn on, its frame (the timeline,
+/// or the group holding it) already counted. Its start is ABSOLUTE in both cases. The counterpart of
 /// `LaneEntry` for the annotation layer, and it exists for the same reason: the drawing, the
 /// hit-testing and the drag must not each do that arithmetic (@see EditViewModel.visibleComments).
 struct PlacedComment: Identifiable {
@@ -21,6 +21,8 @@ struct PlacedComment: Identifiable {
     var id: UUID { comment.id }
     let absStart: Double
     let displayLane: Int
+    /// The GROUP that carries it (`SoundObject.comments`), nil for a comment of the timeline.
+    let parentID: UUID?
 
     var absEnd: Double { absStart + comment.duration }
 }
@@ -308,11 +310,12 @@ extension EditViewModel {
 
     // MARK: Comments — the frame a comment lives in
     //
-    // A comment belongs to the TIMELINE (`parentID == nil`) or to a GROUP, recursively. The frame
-    // is not a detail of the drawing: inside a group its `startTime` is relative to the group's
-    // own start and its `lane` is a row of the group's band, exactly as a CHILD's lane is. That is
-    // what makes it follow a move, a copy or a fold of the group without a single gesture naming
-    // it — the same bargain an object's `markers` strike, one level up.
+    // A comment belongs to the TIMELINE (`EditViewModel.comments`) or to a GROUP
+    // (`SoundObject.comments`). In both lists its `startTime` is ABSOLUTE edit time, exactly as a
+    // child's is, and its `lane` is a BASE row of the frame that holds it — the timeline's, or the
+    // group's band (0 = the first row under the group). So a comment of a group is a sibling of the
+    // group's children: a move or a copy of the group carries it, a trim of its edge leaves it
+    // where it stands, a cut gives it to the side where it starts.
     //
     // The two conversions below are each other's inverse and they sit SIDE BY SIDE for the reason
     // written above `displayLane(forBase:)` (@see EditViewModel+Clipboard): two inverses that do
@@ -339,9 +342,21 @@ extension EditViewModel {
     /// A BASE row of `parent`'s frame turned into the row it is drawn on. nil = the frame is folded.
     func displayLane(forBase baseLane: Int, inParent parent: UUID?) -> Int? {
         guard let origin = commentFrameOrigin(parent: parent) else { return nil }
-        let siblings = commentFrameSiblings(parent: parent)
-        return origin + baseLane
-             + siblings.reduce(0) { $0 + ($1.lane < baseLane ? $1.expandedSpan : 0) }
+        return Self.displayLane(forBase: baseLane, origin: origin,
+                                siblings: commentFrameSiblings(parent: parent))
+    }
+
+    /// The same conversion for the frame of an OPEN group whose entry the caller already holds —
+    /// what `visibleComments` uses, so as not to look the group up once per comment. The formula is
+    /// the one above (a single definition: `displayLane(forBase:origin:siblings:)`).
+    func displayLane(forBase baseLane: Int, inGroup e: LaneEntry) -> Int {
+        var kids: [SoundObject] = []
+        if case .group(let children, _) = e.item.kind { kids = children }
+        return Self.displayLane(forBase: baseLane, origin: e.displayLane + 1, siblings: kids)
+    }
+
+    private static func displayLane(forBase baseLane: Int, origin: Int, siblings: [SoundObject]) -> Int {
+        origin + baseLane + siblings.reduce(0) { $0 + ($1.lane < baseLane ? $1.expandedSpan : 0) }
     }
 
     /// The inverse: a row on screen brought back into `parent`'s frame.
@@ -370,30 +385,119 @@ extension EditViewModel {
         return (nil, baseLaneForDisplay(displayLane))
     }
 
-    /// A comment's start in EDIT seconds, folded or not — the group's own start is already
-    /// absolute, children carrying absolute `startTime`s (@see EditViewModel+ListRows).
-    func commentAbsStart(_ c: TimelineComment) -> Double {
-        guard let p = c.parentID, let g = find(id: p) else { return c.startTime }
-        return g.startTime + c.startTime
+    /// A comment's start in EDIT seconds. Absolute in every frame (kept as a function so that the
+    /// readers keep naming what they mean).
+    func commentAbsStart(_ c: TimelineComment) -> Double { c.startTime }
+
+    /// The comments that are actually ON SCREEN, resolved once into the display row the drawing,
+    /// the hit-testing and the drag all read: the timeline's, then those of every OPEN group (a
+    /// folded one — or one hidden under its own folded parent — is not in `laneEntries`, so it shows
+    /// nothing). Resolved HERE and not at each of the three, which is exactly how the display row
+    /// got stored in the model in the first place.
+    var visibleComments: [PlacedComment] {
+        var out: [PlacedComment] = comments.compactMap { c in
+            guard let dl = displayLane(forBase: c.lane, inParent: nil) else { return nil }
+            return PlacedComment(comment: c, absStart: c.startTime, displayLane: dl, parentID: nil)
+        }
+        for e in laneEntries where !e.item.comments.isEmpty && e.item.showsChildrenInline {
+            for c in e.item.comments {
+                out.append(PlacedComment(comment: c, absStart: c.startTime,
+                                         displayLane: displayLane(forBase: c.lane, inGroup: e),
+                                         parentID: e.item.id))
+            }
+        }
+        #if DEBUG
+        // A selection and an edit name a comment by its id: two with one id are ambiguous, and a
+        // copy that forgot to issue fresh ones is where that comes from (@see withFreshIDs).
+        assert(Set(out.map(\.id)).count == out.count, "two comments share an id")
+        #endif
+        return out
     }
 
-    /// The comments that are actually ON SCREEN, resolved once into the absolute time and the
-    /// display row the drawing, the hit-testing and the drag all read. Resolved HERE and not at
-    /// each of the three, which is exactly how the display row got stored in the model in the
-    /// first place.
-    var visibleComments: [PlacedComment] {
-        comments.compactMap { c in
-            guard let dl = displayLane(forBase: c.lane, inParent: c.parentID) else { return nil }
-            return PlacedComment(comment: c, absStart: commentAbsStart(c), displayLane: dl)
+    // MARK: Comments — finding them and writing them back
+    //
+    // Every reader and every writer goes through these three: a comment lives in ONE list, and
+    // which one is the only thing that varies.
+
+    /// Where a comment lives and what it holds: the group that carries it (nil = the timeline), and
+    /// the comment itself. nil if it exists nowhere.
+    func commentLocation(id: UUID) -> (parent: UUID?, comment: TimelineComment)? {
+        if let c = comments.first(where: { $0.id == id }) { return (nil, c) }
+        func walk(_ list: [SoundObject]) -> (parent: UUID?, comment: TimelineComment)? {
+            for o in list {
+                if let c = o.comments.first(where: { $0.id == id }) { return (o.id, c) }
+                if case .group(let ch, _) = o.kind, let hit = walk(ch) { return hit }
+            }
+            return nil
+        }
+        return walk(items)
+    }
+
+    /// Every comment of the project, wherever it is held — the timeline's and every group's, the
+    /// folded ones included.
+    var allComments: [(parent: UUID?, comment: TimelineComment)] {
+        var out: [(parent: UUID?, comment: TimelineComment)] = comments.map { (nil, $0) }
+        func walk(_ list: [SoundObject]) {
+            for o in list {
+                for c in o.comments { out.append((o.id, c)) }
+                if case .group(let ch, _) = o.kind { walk(ch) }
+            }
+        }
+        walk(items)
+        return out
+    }
+
+    /// The ids of every comment held by a group — what a caller that handles many ids at once
+    /// asks ONCE, instead of one tree walk per id.
+    var groupCommentIDs: Set<UUID> {
+        var out = Set<UUID>()
+        func walk(_ list: [SoundObject]) {
+            for o in list {
+                for c in o.comments { out.insert(c.id) }
+                if case .group(let ch, _) = o.kind { walk(ch) }
+            }
+        }
+        walk(items)
+        return out
+    }
+
+    /// Rewrites one comment IN PLACE, in whichever list holds it. No undo, no dirty flag: those
+    /// belong to the gesture that calls.
+    @discardableResult
+    func mutateComment(id: UUID, _ body: (inout TimelineComment) -> Void) -> Bool {
+        if let i = comments.firstIndex(where: { $0.id == id }) { body(&comments[i]); return true }
+        guard let holder = commentLocation(id: id)?.parent else { return false }
+        return update(id: holder) { g in
+            if let i = g.comments.firstIndex(where: { $0.id == id }) { body(&g.comments[i]) }
+        }
+    }
+
+    /// Takes a comment out of the list that holds it and hands it back, with the group it left
+    /// (nil = the timeline). The first half of a change of frame; a deletion is the same thing.
+    private func detachComment(id: UUID) -> (parent: UUID?, comment: TimelineComment)? {
+        if let i = comments.firstIndex(where: { $0.id == id }) { return (nil, comments.remove(at: i)) }
+        guard let loc = commentLocation(id: id), let holder = loc.parent else { return nil }
+        update(id: holder) { $0.comments.removeAll { $0.id == id } }
+        return loc
+    }
+
+    /// Lays a comment into a frame as it is — nothing converted, the times being absolute in
+    /// both. A `parent` that is not a group falls back on the timeline.
+    private func attachComment(_ c: TimelineComment, to parent: UUID?) {
+        if let p = parent, find(id: p)?.isGroup == true {
+            update(id: p) { $0.comments.append(c) }
+        } else {
+            comments.append(c)
         }
     }
 
     // MARK: Comments — laying them down and editing them
 
     /// Lays a comment over a span of the timeline. `from` / `to` are ABSOLUTE edit seconds, always
-    /// — that is what a hand and a script both hold — and they are stored in `parentID`'s frame.
-    /// `lane` is a BASE row of that same frame, not the visual row index: a caller holding a
-    /// display row goes through `commentAnchor(forDisplayLane:)`, which answers both at once.
+    /// — that is what a hand and a script both hold — and so is what is stored.
+    /// `lane` is a BASE row of the frame it is laid in (the timeline's, or `parentID`'s band), not
+    /// the visual row index: a caller holding a display row goes through
+    /// `commentAnchor(forDisplayLane:)`, which answers both at once.
     @discardableResult
     func addComment(from: Double, to: Double, lane: Int, parentID: UUID? = nil,
                     text: String = "") -> UUID? {
@@ -403,24 +507,22 @@ extension EditViewModel {
         // in: it goes to the timeline rather than disappearing.
         var parent = parentID
         if let p = parent, find(id: p)?.isGroup != true { parent = nil }
-        let origin = parent.flatMap { find(id: $0)?.startTime } ?? 0
         pushUndo()
         // No hue drawn from the palette: a comment is born WHITE, so that it never reads as one
         // more object laid on the lane (@see TimelineComment.colorIndex). A colour is something one
         // then CHOOSES, to sort the notes among themselves.
         let start = max(0, lo)
-        let c = TimelineComment(startTime: start - origin, duration: hi - start,
-                                lane: max(0, lane), text: text, parentID: parent)
-        comments.append(c)
+        let c = TimelineComment(startTime: start, duration: hi - start, lane: max(0, lane), text: text)
+        attachComment(c, to: parent)
         isDirty = true
         return c.id
     }
 
     @discardableResult
     func removeComment(id: UUID, pushesUndo: Bool = true) -> Bool {
-        guard let idx = comments.firstIndex(where: { $0.id == id }) else { return false }
+        guard commentLocation(id: id) != nil else { return false }
         if pushesUndo { pushUndo() }
-        comments.remove(at: idx)
+        _ = detachComment(id: id)
         deselectAnnotation(.comment(id))
         isDirty = true
         return true
@@ -428,10 +530,10 @@ extension EditViewModel {
 
     @discardableResult
     func setCommentText(id: UUID, _ text: String, pushesUndo: Bool = true) -> Bool {
-        guard let idx = comments.firstIndex(where: { $0.id == id }) else { return false }
-        guard comments[idx].text != text else { return true }
+        guard let loc = commentLocation(id: id) else { return false }
+        guard loc.comment.text != text else { return true }
         if pushesUndo { pushUndo() }
-        comments[idx].text = text
+        mutateComment(id: id) { $0.text = text }
         isDirty = true
         return true
     }
@@ -439,86 +541,44 @@ extension EditViewModel {
     /// A comment's hue. nil = back to white, the colour that says 'this is not matter'.
     @discardableResult
     func setCommentColor(id: UUID, colorIndex: Int?, pushesUndo: Bool = true) -> Bool {
-        guard let idx = comments.firstIndex(where: { $0.id == id }) else { return false }
+        guard commentLocation(id: id) != nil else { return false }
         if pushesUndo { pushUndo() }
-        comments[idx].colorIndex = colorIndex
+        mutateComment(id: id) { $0.colorIndex = colorIndex }
         isDirty = true
         return true
     }
 
     /// Moves a comment, and resizes / re-rows / re-homes it if asked. `start` is an ABSOLUTE edit
-    /// time (the one the hand and the grid both speak) and is stored in the comment's own frame;
-    /// `lane` is a BASE row of that frame. `parent` is a DOUBLE optional on purpose: absent = leave
+    /// time (the one the hand and the grid both speak) and is stored as it is; `lane` is a BASE row
+    /// of the frame the comment ends up in. `parent` is a DOUBLE optional on purpose: absent = leave
     /// the frame alone, `.some(nil)` = back onto the timeline, `.some(id)` = into that group.
+    ///
+    /// A change of frame TAKES the comment out of one list and puts it into the other, under the
+    /// SAME id — the selection and the undo follow it.
+    ///
+    /// The floor at 0 is an object's (@see ZeroFloor.clampedStart): a comment that is already
+    /// before zero (left there by a crop) may be moved on from there, one that is not may not be
+    /// carried below.
     @discardableResult
     func moveComment(id: UUID, to start: Double, duration: Double? = nil, lane: Int? = nil,
                      parent: UUID?? = nil, pushesUndo: Bool = true) -> Bool {
-        guard let idx = comments.firstIndex(where: { $0.id == id }) else { return false }
+        guard let loc = commentLocation(id: id) else { return false }
         if pushesUndo { pushUndo() }
+        var c = loc.comment
+        var target = loc.parent
         if let newParent = parent {
-            comments[idx].parentID = (newParent.flatMap { find(id: $0)?.isGroup == true ? $0 : nil })
+            target = newParent.flatMap { find(id: $0)?.isGroup == true ? $0 : nil }
         }
-        // The frame is settled FIRST: the absolute start has to be folded into the frame the
-        // comment ends up in, not the one it is leaving.
-        let origin = comments[idx].parentID.flatMap { find(id: $0)?.startTime } ?? 0
-        comments[idx].startTime = max(0, start) - origin
-        if let d = duration { comments[idx].duration = max(1e-3, d) }
-        if let l = lane     { comments[idx].lane = max(0, l) }
+        c.startTime = ZeroFloor.clampedStart(from: c.startTime, to: start)
+        if let d = duration { c.duration = max(1e-3, d) }
+        if let l = lane     { c.lane = max(0, l) }
+        if target == loc.parent {
+            mutateComment(id: id) { $0 = c }
+        } else if detachComment(id: id) != nil {
+            attachComment(c, to: target)
+        }
         isDirty = true
         return true
-    }
-
-    /// The comments a deletion leaves with no frame: a group has gone and taken its band with it,
-    /// so the notes laid in it go too. Called at the doors matter really disappears by, never in
-    /// the middle of a reparenting — a comment whose group is momentarily out of the tree is not
-    /// an orphan.
-    func pruneOrphanComments() {
-        guard comments.contains(where: { $0.parentID != nil }) else { return }
-        var alive: Set<UUID> = []
-        func walk(_ objs: [SoundObject]) {
-            for o in objs {
-                alive.insert(o.id)
-                if case .group(let ch, _) = o.kind { walk(ch) }
-            }
-        }
-        walk(items)
-        let kept = comments.filter { $0.parentID == nil || alive.contains($0.parentID!) }
-        guard kept.count != comments.count else { return }
-        comments = kept
-        pruneAnnotationSelection()
-        isDirty = true
-    }
-
-    /// The comments of a copied sub-tree, copied onto the copies. `idMap` is the origin → copy
-    /// table `makeCopy` fills (@see EditViewModel+Clipboard): nothing to shift here, since a
-    /// comment's coordinates are already its group's own.
-    func copyComments(using idMap: [UUID: UUID], from source: [TimelineComment]? = nil) {
-        guard !idMap.isEmpty else { return }
-        let pool = source ?? comments
-        var made: [TimelineComment] = []
-        for c in pool {
-            guard let p = c.parentID, let np = idMap[p] else { continue }
-            var copy = c
-            copy.id = UUID()
-            copy.parentID = np
-            made.append(copy)
-        }
-        guard !made.isEmpty else { return }
-        comments += made
-        isDirty = true
-    }
-
-    /// The comments a group holds, its sub-groups' included — what a copy takes with it and what a
-    /// cut has to put aside before the group goes.
-    func commentsInSubtree(of rootID: UUID) -> [TimelineComment] {
-        guard let root = find(id: rootID) else { return [] }
-        var ids: Set<UUID> = [rootID]
-        func walk(_ o: SoundObject) {
-            guard case .group(let ch, _) = o.kind else { return }
-            for c in ch { ids.insert(c.id); walk(c) }
-        }
-        walk(root)
-        return comments.filter { $0.parentID.map(ids.contains) ?? false }
     }
 
     // MARK: What ⌫ and ⌘R are aimed at
@@ -540,7 +600,7 @@ extension EditViewModel {
     /// a cut that swallowed the marker, a deleted row — and every gesture reading it has to be able
     /// to ask.
     func annotationExists(_ sel: AnnotationSel) -> Bool {
-        if case .comment(let c) = sel { return comments.contains { $0.id == c } }
+        if case .comment(let c) = sel { return commentLocation(id: c) != nil }
         return marker(for: sel) != nil
     }
 
@@ -591,7 +651,7 @@ extension EditViewModel {
         for lane in markerLanes where lane.markers.contains(where: { $0.id == id }) {
             return .laneMarker(lane: lane.id, marker: id)
         }
-        if comments.contains(where: { $0.id == id }) { return .comment(id) }
+        if commentLocation(id: id) != nil { return .comment(id) }
         for e in laneEntries where e.item.markers.contains(where: { $0.id == id }) {
             return .objectMarker(object: e.item.id, marker: id)
         }
@@ -701,7 +761,7 @@ extension EditViewModel {
     /// one branch each.
     func annotationName(_ sel: AnnotationSel) -> String {
         switch sel {
-        case .comment(let c): return comments.first { $0.id == c }?.text ?? ""
+        case .comment(let c): return commentLocation(id: c)?.comment.text ?? ""
         default:              return marker(for: sel)?.name ?? ""
         }
     }
@@ -735,7 +795,7 @@ extension EditViewModel {
 
     /// The hue that selection currently carries, nil when it inherits one.
     func annotationColor(_ sel: AnnotationSel) -> Int? {
-        if case .comment(let c) = sel { return comments.first { $0.id == c }?.colorIndex }
+        if case .comment(let c) = sel { return commentLocation(id: c)?.comment.colorIndex }
         return marker(for: sel)?.colorIndex
     }
 

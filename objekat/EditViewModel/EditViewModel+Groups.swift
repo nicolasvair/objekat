@@ -543,16 +543,12 @@ extension EditViewModel {
             var c = $0; c.lane += group.lane; c.stemID = group.stemID; return c
         }
 
-        // The comments the group held come up in the SAME two moves as its children: the row made
-        // the enclosing frame's (+ group.lane), the time made that frame's too. Read BEFORE the
-        // tree is rewritten, while `parentGroup` can still answer. A note must not die of the
-        // frame that carried it being taken away — dissolving is opening, not deleting.
-        let outerParent = parentGroup(for: id)
-        let outerStart  = outerParent?.startTime ?? 0
-        for i in comments.indices where comments[i].parentID == id {
-            comments[i].startTime = max(0, group.startTime + comments[i].startTime - outerStart)
-            comments[i].lane     += group.lane
-            comments[i].parentID  = outerParent?.id
+        // The comments the group held come up like its children: the row made the enclosing
+        // frame's (+ group.lane), the time left as it is (absolute, as a child's) — and, like a child
+        // sent below zero by a crop, a note before zero KEEPS its negative time: dissolving is
+        // opening, not deleting, and nothing here floors anything. @see TimelineComment
+        let carried: [TimelineComment] = group.comments.map {
+            var q = $0; q.lane += group.lane; return q
         }
 
         // The group took up only ONE model lane; its content claims as many as its
@@ -571,9 +567,11 @@ extension EditViewModel {
                     var s = sib; s.lane += extraLanes; return s
                 }
                 obj.kind = .group(children: pushed + restored, isExpanded: isExpanded)
+                obj.comments += carried
             }
         } else {
             removeFromItems(id: id)
+            comments += carried
             if extraLanes > 0 {
                 for i in items.indices where items[i].lane > group.lane {
                     items[i].lane += extraLanes

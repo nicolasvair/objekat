@@ -24,9 +24,9 @@ extension EditViewModel {
             removeFromItems(id: id)
         }
         selectedIDs.remove(id)
-        // A group's comments go with the group: their frame has gone, and a note left behind would
-        // have no row to be drawn on (@see TimelineComment.parentID).
-        pruneOrphanComments()
+        // A group's comments need no pruning: they live in the group (`SoundObject.comments`) and
+        // go with it — only a selection naming one of them has to be let go.
+        pruneAnnotationSelection()
         pruneScriptOverlays()
         isDirty = true
     }
@@ -68,7 +68,7 @@ extension EditViewModel {
             removeFromItems(id: id)
         }
         selectedIDs = []
-        pruneOrphanComments()   // @see remove(id:) — a comment does not outlive its frame
+        pruneAnnotationSelection()   // @see remove(id:)
         pruneScriptOverlays()
         isDirty = true
     }

@@ -8,10 +8,8 @@ struct ClipboardContent {
     var originLane: Int    // the display lane of the first item
     var selectionDuration: Double?
     var lanes: Set<Int>?   // the display lanes of the time selection
-    /// The comments laid INSIDE the copied groups, kept as they stand — their coordinates are
-    /// already their group's own, so only the parent id has to be remapped at the paste
-    /// (@see EditViewModel.copyComments). Frozen HERE rather than read at the paste, so that a
-    /// CUT — which takes the groups and their comments with them — can still put them back.
+    /// The FREE comments copied (those of the timeline, or of a group that is not itself copied).
+    /// The comments of a copied group travel inside `clips[*].comments`, with the group.
     var comments: [TimelineComment] = []
 }
 
@@ -197,6 +195,9 @@ extension EditViewModel {
                 plugins: copiedPlugins(of: item),
                 instruments: copiedInstruments(of: item),   // a group's own instrument travels with it (E6)
                 sends: copiedSends(of: item),
+                // The notes of the group go with it, carried by the same `dt` as its children (they
+                // are absolute like them) and under fresh ids: a selection names a comment by id.
+                comments: item.copiedComments(shiftedBy: dt),
                 araSource: .some(copiedARASource(of: item)),
                 kind: .group(children: copiedChildren, isExpanded: isExpanded)
             )
@@ -284,8 +285,7 @@ extension EditViewModel {
             originTime: clips.map(\.startTime).min()!,
             originLane: clips.map(\.lane).min()!,
             selectionDuration: nil,
-            lanes: nil,
-            comments: entries.flatMap { commentsInSubtree(of: $0.item.id) }
+            lanes: nil
         )
         // Tabs INC2: lets `Workspace` hoist this clipboard, with its origin context, into its own
         // cross-project record — a no-op outside a multi-tab session (nil hook).
@@ -360,10 +360,6 @@ extension EditViewModel {
                 allPasted.append(placed)
             }
         }
-        // The comments the copied groups held, laid onto the copies. Same table as the sends, and
-        // nothing to shift: a comment's coordinates are its group's own (@see copyComments).
-        copyComments(using: idMap, from: cb.comments)
-
         // A sender added BEFORE the aux it aims at could not be wired along the way: the
         // final reconciliation catches the order up (it is idempotent).
         resyncAllSends()
@@ -1224,9 +1220,6 @@ extension EditViewModel {
                     added.append(placeClip(Self.remappingSends(copy, using: idMap),
                                            snapshot: snapshot))
                 }
-                // A duplicated group takes its notes with it, exactly as a paste does
-                // (@see copyComments). Read off the live `comments`, the originals still being there.
-                copyComments(using: idMap)
             }
             resyncAllSends()
 
