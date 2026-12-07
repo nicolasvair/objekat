@@ -103,6 +103,16 @@ enum RelinkMenuRulesTest {
     check("an absent clip's plan is not empty", !absent.isEmpty)
     check("an offline clip's plan is not empty", !offline.isEmpty)
 
+    // MARK: - "Replace File…" acts on ONE file (greyed otherwise — sounds and pictures alike)
+
+    check("one object: shares its own file", R.targetsShareOneFile(["/a/x.wav"]))
+    check("three placements of one file: shared", R.targetsShareOneFile(["/a/x.wav", "/a/x.wav", "/a/x.wav"]))
+    check("two different sounds: greyed", !R.targetsShareOneFile(["/a/x.wav", "/a/y.wav"]))
+    check("two pictures on two movies: greyed", !R.targetsShareOneFile(["/m/a.mov", "/m/b.mov"]))
+    check("a sound and a picture (never one file): greyed", !R.targetsShareOneFile(["/a/x.wav", "/m/a.mov"]))
+    check("nothing to act on: greyed", !R.targetsShareOneFile([]))
+    check("an object naming no file: greyed", !R.targetsShareOneFile([""]))
+
     // MARK: - Where the panel opens
 
     let near = URL(fileURLWithPath: "/Users/n/Sons", isDirectory: true)

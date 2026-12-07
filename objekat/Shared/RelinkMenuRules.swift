@@ -64,6 +64,14 @@ nonisolated enum RelinkMenuRules {
               canSweepFolder: anythingMissingInProject)
     }
 
+    /// "Replace File…" acts on ONE FILE: it is greyed when the objects it would act on do not all
+    /// read the same one — sounds and pictures alike (a file is never both, so a mixed selection is
+    /// greyed too). An empty list, or one naming no file, is nothing to replace.
+    static func targetsShareOneFile(_ paths: [String]) -> Bool {
+        guard let first = paths.first, !first.isEmpty else { return false }
+        return paths.allSatisfy { $0 == first }
+    }
+
     /// Where the search / replace panel opens. The nearest folder of the missing file that still
     /// exists is the natural place — except when the file is on an OFFLINE volume: the walk up would stop at
     /// `/Volumes` itself, which is a list of drives and not a place anything was ever put. Then the

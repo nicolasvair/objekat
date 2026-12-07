@@ -33,6 +33,12 @@ import Foundation
 //     learned to the other broken paths.
 //   - `relinkFromFolder(_:)` — here is a folder, find what you can in it.
 //
+// **Which of them has a MENU DOOR** (since 7 December 2026): `replaceSource` (sounds) and
+// `replacePictureSource` (pictures, which take a movie) are reached from the sound list's "Replace
+// File…", and `relinkFromFolder` from "Search in Folder…" on both surfaces. `repairPath` and the
+// propagation by prefix have NO menu any more — the command API alone (`project.relink_path`,
+// `project.relink_preview`) reaches them; a file renamed on the disk is mended by replacing it.
+//
 // **ONE undo point per gesture, whatever it touches**, which is what forces every public door here
 // to be `pushUndo()` + one private core that pushes nothing: two doors each pushing their own
 // would make ⌘Z give back half a repair, and a half-repaired session is worse than a broken one
@@ -104,7 +110,8 @@ extension EditViewModel {
     /// it reads the definition's current wave, and the next re-bake would silently put that wave
     /// back — a gesture undone by something the user did not do is worse than one refused. An id
     /// that cannot take the file is DROPPED rather than failing the batch: a selection holding one
-    /// instance among ten sounds must still replace the ten.
+    /// instance among ten sounds must still replace the ten. A PICTURE is dropped as well: it takes a
+    /// MOVIE, probed first (@see `replacePictureSource`).
     @discardableResult
     func replaceSource(of ids: [UUID], with url: URL) -> Bool {
         let path = url.path
@@ -136,6 +143,74 @@ extension EditViewModel {
         }
         // A replacement can mend a missing file as much as break one (pointing at a file that is
         // itself about to go): the scan is what keeps the red honest either way.
+        rescanMissingFiles()
+        isDirty = true
+        return true
+    }
+
+    // MARK: - Replacing the movie of N pictures
+
+    /// Points N PICTURE objects at another movie, in ONE undo point. `info` = the new file's probe
+    /// (`VideoProbe.probe`, asynchronous and so made by the CALLER: this door stays synchronous like
+    /// every mutation of the model, and a movie the probe refused never reaches it).
+    ///
+    /// **The picture only.** The sound a picture came with was EXTRACTED at the import into separate
+    /// clips of the same group (`samples/video/`), and those are NOT touched: replacing the movie
+    /// changes the image, the old sound stays where it is.
+    ///
+    /// A picture has no engine clip, so nothing is rebuilt down there (@see `relaunchClip`, whose
+    /// picture branch only re-aims the path). What changes with a NEW movie is what the old one
+    /// described: the file's length, the picture's size and clock — read from `info` — and the window,
+    /// fitted to the new length by the SAME rule as a sound (@see `fittedWindow`: it slides back first,
+    /// and the length is cut only when the movie is shorter than the window itself).
+    ///
+    /// Only the objects that can take it are acted on, the others dropped: a picture, not an instance
+    /// of a consolidated object, not already reading this file. False = nothing changed (and no undo
+    /// point is left behind).
+    @discardableResult
+    func replacePictureSource(of ids: [UUID], with info: VideoProbe.Info) -> Bool {
+        let path = info.url.path
+        var seen = Set<UUID>()
+        let targets = ids.filter { id in
+            guard seen.insert(id).inserted,
+                  let object = find(id: id), object.isPicture, object.consolidateID == nil,
+                  case .clip(let oldPath, _, _, _, _) = object.kind, oldPath != path else { return false }
+            return true
+        }
+        guard !targets.isEmpty else { return false }
+
+        pushUndo()
+        var done = 0
+        for id in targets {
+            guard let before = find(id: id),
+                  case .clip(_, let sourceOffset, _, let speed, let reversed) = before.kind else { continue }
+            let fitted = Self.fittedWindow(sourceOffset: sourceOffset, duration: before.duration,
+                                           speedRatio: speed, fileLength: info.movieDuration)
+            update(id: id) { obj in
+                obj.kind = .clip(filePath: path, sourceOffset: fitted.sourceOffset,
+                                 fileDuration: info.movieDuration, speedRatio: speed, isReversed: reversed)
+                obj.fileSize = info.fileSize
+                obj.video = VideoFacet(pixelSize: VideoSize(width: info.pixelWidth, height: info.pixelHeight),
+                                       nominalFPS: info.nominalFPS)
+                guard fitted.duration < obj.duration else { return }
+                // The END comes in: same treatment of the fades as a sound's (@see relaunchClip).
+                var fadeOut = EditViewModel.fadeOutAnchoredAtStart(oldDuration: obj.duration,
+                                                                  oldFadeOut: obj.fadeOut,
+                                                                  newDuration: fitted.duration)
+                var fadeIn = obj.fadeIn
+                if fitted.duration < fadeIn { fadeIn = fitted.duration; fadeOut = 0 }
+                else if fitted.duration < fadeIn + fadeOut { fadeOut = fitted.duration - fadeIn }
+                obj.duration = fitted.duration
+                obj.fadeIn   = fadeIn
+                obj.fadeOut  = fadeOut
+            }
+            done += 1
+        }
+        guard done > 0 else {
+            _ = undoStack.popLast()
+            return false
+        }
+        // `videoObjectIndexCache` is emptied by `items`' own `didSet`, which `update` goes through.
         rescanMissingFiles()
         isDirty = true
         return true

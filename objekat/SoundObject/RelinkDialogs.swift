@@ -74,7 +74,7 @@ enum RelinkUI {
             case .none:                 cause = nil
             }
             let items = RelinkMenuRules.items(cause: cause,
-                                              isClip: object.isSoundClip,   // a picture is not replaced by an audio file (yet)
+                                              isClip: object.isClip,   // a sound OR a picture (which takes a movie)
                                               isConsolidateInstance: object.consolidateID != nil,
                                               anythingMissingInProject: vm.missingFileCount > 0)
             canReplace = items.canReplace
@@ -86,75 +86,101 @@ enum RelinkUI {
 
     // MARK: - Replacing the source of one sound, or of several
 
-    /// "Replace File…": the sounds NAMED pointed at another file. The deliberate gesture, and its
+    /// "Replace File…": the objects NAMED pointed at another file — a sound at an audio file, a
+    /// PICTURE (the image of an imported video) at another MOVIE. The deliberate gesture, and its
     /// unit is the object — what is not named does not change (@see CONTRACTS, decision 1).
+    ///
+    /// **It acts on ONE FILE**: the objects named must all read the same one (the menu greys the item
+    /// otherwise, @see `RelinkMenuRules.targetsShareOneFile`, and this function refuses again, since
+    /// a menu is built, then shown). For a picture only the IMAGE changes: the sound extracted from
+    /// the old movie at the import stays where it is.
     ///
     /// **The one question it puts is about the OTHERS**, and it is the propagation's question worn
     /// by the other gesture: the same file is very often laid down in several places, and having
     /// re-edited it outside one almost always means all of them. So when objects the hand did NOT
     /// name read the same file, they are offered — counted, with the two answers spelled out —
-    /// and never mentioned when there are none (a question with only one answer is not put).
+    /// and never mentioned when there are none (a question with only one answer is not put). Sounds
+    /// are offered sounds, pictures pictures.
     ///
     /// It is asked BEFORE anything is written: the answer is folded into ONE call, hence ONE undo
-    /// point, where asking afterwards would give a ⌘Z that hands back half a gesture.
+    /// point, where asking afterwards would give a ⌘Z that hands back half a gesture. For a movie the
+    /// file is PROBED first (a refused movie — codec, unreadable picture — says so with the import's own
+    /// words and changes nothing), and the question comes after the probe.
     static func replaceSource(vm: EditViewModel, objectIDs: [UUID]) {
         guard vm.hasInterface else { return }
         // Read from the MODEL at the moment of the action and not from the objects the menu was
         // built with: a menu is built, then shown, and what it was built from can have moved.
-        let targets = objectIDs.filter { id in
+        let named = objectIDs.filter { id in
             guard let object = vm.find(id: id) else { return false }
             return object.isClip && object.consolidateID == nil && !object.filePath.isEmpty
         }
-        guard let first = targets.first, let firstObject = vm.find(id: first) else { return }
-        let oldPaths = Set(targets.compactMap { vm.find(id: $0)?.filePath }.filter { !$0.isEmpty })
+        guard let first = named.first, let firstObject = vm.find(id: first) else { return }
+        // A sound is replaced by a sound, a picture by a movie: the genre of the first one rules.
+        let isPicture = firstObject.isPicture
+        let targets = named.filter { vm.find(id: $0)?.isPicture == isPicture }
+        let paths = targets.compactMap { vm.find(id: $0)?.filePath }
+        guard RelinkMenuRules.targetsShareOneFile(paths) else { return }
         let oldPath = firstObject.filePath
 
-        // The loud line names the FILE when there is one, and counts the sounds when the selection
-        // spans several: a panel headed with one name while five objects are about to change would
-        // be saying the wrong thing.
-        // No singular form for the second: several PATHS means at least two objects.
-        let message = oldPaths.count == 1
-            ? L("relink.panel.replace.message", (oldPath as NSString).lastPathComponent)
-            : L("relink.panel.replace.message.many", targets.count)
         // On a file that is MISSING the panel opens near the lost file (the offline volume's own
         // fallbacks included); on a file that is there, in its folder, as it always did.
         let start = vm.missingReason(for: firstObject).flatMap {
             panelStartNearLost(vm: vm, path: oldPath, reason: $0)
         } ?? nearestExistingDirectory(of: oldPath)
+        // The loud line names the FILE: the objects named all read it.
+        let message = L(isPicture ? "relink.panel.replace.message.picture" : "relink.panel.replace.message",
+                        (oldPath as NSString).lastPathComponent)
         guard let url = chooseFile(vm: vm,
                                    title: L("relink.panel.replace.title"),
                                    message: message,
                                    prompt: L("relink.panel.replace.prompt"),
+                                   types: isPicture ? movieTypes : audioTypes,
                                    startingAt: start) else { return }
         // What the panel was pointed at teaches the next one (a relink of this session).
         lastRelinkFolder = url.deletingLastPathComponent()
         // The same file chosen again is not a failure and not a change: say nothing, do nothing.
-        // The paths that will really move are what the question is asked about, so an object
-        // already reading the chosen file is counted nowhere — neither among the targets, which
-        // `replaceSource` drops on its own, nor among the others, which would make the figure say
-        // one more than the "yes" will do.
-        let changing = oldPaths.subtracting([url.path])
-        guard !changing.isEmpty else { return }
+        guard url.path != oldPath else { return }
 
-        var ids = targets
-        let others = vm.objectsSharingSource(changing, excluding: Set(targets))
-        if !others.isEmpty {
-            // The count and nothing else: with a selection spanning several files, naming one of
-            // them in the question would describe only part of what the "yes" is about.
-            if vm.confirm(L("relink.replaceOthers.title"),
-                          Ln("relink.replaceOthers.info", others.count, others.count),
-                          yes: L("relink.replaceOthers.yes"),
-                          no: Ln("relink.replaceOthers.no", targets.count),
-                          style: .informational) {
-                ids += others
+        guard isPicture else {
+            let ids = targets + othersToReplace(vm: vm, targets: targets, path: oldPath, picture: false)
+            if !vm.replaceSource(of: ids, with: url) { reportFailure(vm: vm, chosen: url, picture: false) }
+            // Success says itself: the name, the waveform and the red all change on screen. An alert
+            // for what one is already looking at is one more click for no information.
+            return
+        }
+        Task { @MainActor in
+            switch await VideoProbe.probe(url) {
+            case .video(let info):
+                let ids = targets + othersToReplace(vm: vm, targets: targets, path: oldPath, picture: true)
+                if !vm.replacePictureSource(of: ids, with: info) {
+                    reportFailure(vm: vm, chosen: url, picture: true)
+                }
+            case .refused(let why):
+                let error = VideoImportError.refused(why, fileName: url.lastPathComponent)
+                vm.notify(error.title, error.message)
+            case .audioOnly:
+                let error = VideoImportError.audioOnly
+                vm.notify(error.title, error.message)
             }
         }
+    }
 
-        if !vm.replaceSource(of: ids, with: url) {
-            reportFailure(vm: vm, chosen: url)
-        }
-        // Success says itself: the name, the waveform and the red all change on screen. An alert
-        // for what one is already looking at is one more click for no information.
+    /// The question about the OTHERS, and its answer: the objects of the same genre that read `path`
+    /// and were not named, when the hand says "replace them too" — nothing when there are none (no
+    /// question is put) or when it says "this one only".
+    private static func othersToReplace(vm: EditViewModel, targets: [UUID], path: String,
+                                        picture: Bool) -> [UUID] {
+        let others = vm.objectsSharingSource([path], excluding: Set(targets))
+            .filter { vm.find(id: $0)?.isPicture == picture }
+        guard !others.isEmpty else { return [] }
+        // The count and nothing else.
+        let yes = vm.confirm(L(picture ? "relink.replaceOthers.title.picture" : "relink.replaceOthers.title"),
+                             Ln(picture ? "relink.replaceOthers.info.picture" : "relink.replaceOthers.info",
+                                others.count, others.count),
+                             yes: L("relink.replaceOthers.yes"),
+                             no: Ln("relink.replaceOthers.no", targets.count),
+                             style: .informational)
+        return yes ? others : []
     }
 
     // MARK: - Where a panel opens (what the last search taught)
@@ -241,14 +267,18 @@ enum RelinkUI {
         return types
     }()
 
+    /// What a picture may be pointed at: the two containers the video import takes (MP4, MOV).
+    private static let movieTypes: [UTType] =
+        VideoProbe.acceptedExtensions.sorted().compactMap { UTType(filenameExtension: $0) }
+
     private static func chooseFile(vm: EditViewModel, title: String, message: String,
-                                   prompt: String, startingAt: URL?) -> URL? {
+                                   prompt: String, types: [UTType], startingAt: URL?) -> URL? {
         guard vm.hasInterface else { return nil }
         let panel = NSOpenPanel()
         panel.title = title
         panel.message = message
         panel.prompt = prompt
-        panel.allowedContentTypes = audioTypes
+        panel.allowedContentTypes = types
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
@@ -280,10 +310,10 @@ enum RelinkUI {
     /// not linked. Why it failed (a format `AVAudioFile` will not open, an object that turned out
     /// to be an instance) is engine detail the log carries, and guessing at it in an alert would
     /// be telling the user something we do not know.
-    private static func reportFailure(vm: EditViewModel, chosen: URL) {
+    private static func reportFailure(vm: EditViewModel, chosen: URL, picture: Bool) {
         // The loud line names the file, the line under it says where it was taken from.
         vm.notify(L("relink.failed.title"),
-                  L("relink.failed.info", shortPath(chosen.path)) + "\n\n"
+                  L(picture ? "relink.failed.info.picture" : "relink.failed.info", shortPath(chosen.path)) + "\n\n"
                       + abridgedPath(chosen.path),
                   style: .warning)
     }
@@ -414,6 +444,9 @@ struct RelinkContextMenuItems: View {
     /// The objects "Replace File…" is about to act on: the selection when the row is in it, this
     /// row alone otherwise.
     ///
+    /// Sounds and pictures alike (a picture takes a movie); the item is greyed when they do not all
+    /// read the same file.
+    ///
     /// Walked through `allClips` and not through the selection set: a `Set` has no order, and the
     /// panel's own heading reads the FIRST of these (which file it names, which folder it opens
     /// in). The tree's order is the one the list shows.
@@ -421,7 +454,7 @@ struct RelinkContextMenuItems: View {
         let selected = viewModel.selectedIDs
         guard selected.count > 1, selected.contains(object.id) else { return [object.id] }
         return viewModel.allClips.compactMap { clip -> UUID? in
-            guard selected.contains(clip.id), clip.isSoundClip,
+            guard selected.contains(clip.id), clip.isClip,
                   clip.consolidateID == nil else { return nil }
             return clip.id
         }
@@ -434,10 +467,15 @@ struct RelinkContextMenuItems: View {
         if plan.canReplace {
             let targets = replaceTargets
             // No singular form: the many-worded item is only ever drawn for two or more.
-            Button(targets.count > 1 ? L("menu.context.replaceFile.many", targets.count)
-                                     : L("menu.context.replaceFile")) {
+            let manyKey = object.isPicture ? "menu.context.replaceFile.many.picture"
+                                           : "menu.context.replaceFile.many"
+            // Greyed unless the objects it acts on all read the SAME file (sounds and pictures alike).
+            let oneFile = RelinkMenuRules.targetsShareOneFile(
+                targets.compactMap { viewModel.find(id: $0)?.filePath })
+            Button(targets.count > 1 ? L(manyKey, targets.count) : L("menu.context.replaceFile")) {
                 RelinkUI.replaceSource(vm: viewModel, objectIDs: targets)
             }
+            .disabled(!oneFile)
         }
         if let volume = plan.offlineVolume {
             // Disabled: a statement of why the file is red; the search just below stays available.

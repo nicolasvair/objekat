@@ -15504,6 +15504,29 @@
         }
       }
     },
+    "menu.context.replaceFile.many.picture": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace the File of %d Pictures…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reemplazar el archivo de %d imágenes…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remplacer le fichier de %d images…"
+          }
+        }
+      }
+    },
     "menu.context.scripts": {
       "extractionState": "manual",
       "localizations": {
@@ -19644,6 +19667,29 @@
         }
       }
     },
+    "relink.failed.info.picture": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The picture could not be linked to “%@”."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se ha podido enlazar la imagen con «%@»."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'image n'a pas pu être reliée à « %@ »."
+          }
+        }
+      }
+    },
     "relink.failed.title": {
       "extractionState": "manual",
       "localizations": {
@@ -19805,25 +19851,25 @@
         }
       }
     },
-    "relink.panel.replace.message.many": {
+    "relink.panel.replace.message.picture": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose the sound that will replace the file of %d sounds."
+            "value": "Choose the video that will replace “%@”."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Elige el sonido que reemplazará el archivo de %d sonidos."
+            "value": "Elige el vídeo que reemplazará a «%@»."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choisir le son qui remplacera le fichier de %d sons."
+            "value": "Choisir la vidéo qui remplacera « %@ »."
           }
         }
       }
@@ -19920,6 +19966,52 @@
         }
       }
     },
+    "relink.replaceOthers.info.picture.one": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d other picture in the project uses the same file. Replace it too?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d imagen más del proyecto usa el mismo archivo. ¿Reemplazarla también?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d autre image du projet utilise le même fichier. La remplacer aussi ?"
+          }
+        }
+      }
+    },
+    "relink.replaceOthers.info.picture.other": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d other pictures in the project use the same file. Replace them too?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d imágenes más del proyecto usan el mismo archivo. ¿Reemplazarlas también?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d autres images du projet utilisent le même fichier. Les remplacer aussi ?"
+          }
+        }
+      }
+    },
     "relink.replaceOthers.no.one": {
       "extractionState": "manual",
       "localizations": {
@@ -19985,6 +20077,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Remplacer aussi les autres sons ?"
+          }
+        }
+      }
+    },
+    "relink.replaceOthers.title.picture": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace the other pictures too?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Reemplazar también las demás imágenes?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remplacer aussi les autres images ?"
           }
         }
       }
