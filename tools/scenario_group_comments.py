@@ -17,6 +17,9 @@ session format 41/42 and kept by a consolidated object.
     # 2. replay
     ./scenario_group_comments.py /tmp/oc.sock
 
+    (add `--diag-log` to the launch line for T37 to read the journal of the migration: it is written
+    to ~/Library/Logs/Objekat/sessions/*.log, or under `--diag-dir=<folder>` + OBJEKAT_DIAG_DIR)
+
 Written for the plan `docs/plan_retouches_2026-12-06_D_commentaires_groupe.md` (section 8.3,
 T1-T39). WRITTEN, NOT RUN: it was authored on a machine where the campaign was not to be run.
 Every test sits in its own function and an exception in one is reported as a failure of THAT test
@@ -656,10 +659,14 @@ with ObjekatClient(SOCK, timeout=180) as c:
         f = new_fixture()
         n = laid_note("across", 10.0, 6, 1.0)
         tab_a = cmd("app.info")["active_tab"]
-        select_comments([n])
-        cmd("clipboard.copy")
+        # Tab B is made BEFORE anything is copied (the order of scenario_cross_paste.py): a copy
+        # made in A and then a `tab.new` leaves the paste with "clipboard empty".
         opened = cmd("tab.new")
         tab_b = opened.get("id") or cmd("app.info")["active_tab"]
+        cmd("tab.select", id=tab_a)
+        select_comments([n])
+        cmd("clipboard.copy")
+        cmd("tab.select", id=tab_b)
         cmd("timesel.set", start=5.0, end=6.0, lane=0)
         cmd("clipboard.paste")
         free = lst()
@@ -747,19 +754,24 @@ with ObjekatClient(SOCK, timeout=180) as c:
         reopen(path)
         check("T37 the orphan is gone, the real comment is not", cget(orphan_id) is None
               and cget(f["c"]) is not None, str(lst()))
-        logs = sorted(glob.glob(os.path.expanduser("~/Library/Logs/Objekat/**/*.md"), recursive=True),
+        # The session journals are `<root>/sessions/*.log`. A headless instance writes one only
+        # when launched with `--diag-log` (add `--diag-dir=<folder>` and export OBJEKAT_DIAG_DIR=<folder>
+        # to read a throwaway root instead of ~/Library/Logs/Objekat).
+        root = os.environ.get("OBJEKAT_DIAG_DIR") or os.path.expanduser("~/Library/Logs/Objekat")
+        logs = sorted(glob.glob(os.path.join(root, "**", "*.log"), recursive=True),
                       key=os.path.getmtime)
         said = False
-        for log in logs[-3:]:
+        for log in logs[-5:]:
             try:
                 with open(log, errors="replace") as fh:
-                    said = said or (orphan_id in fh.read())
+                    said = said or ("commentaire orphelin supprim" in (text := fh.read())
+                                    and orphan_id in text)
             except OSError:
                 pass
         if logs:
-            check("T37 the diagnostic journal names it", said, "searched " + ", ".join(logs[-3:]))
+            check("T37 the diagnostic journal names it", said, "searched " + ", ".join(logs[-5:]))
         else:
-            print("skip  T37 journal: no diagnostic journal on this machine (switch it on to check)")
+            print("skip  T37 journal: none found (launch the instance with --diag-log)")
 
     def consolidated_group():
         f = new_fixture()

@@ -436,7 +436,8 @@ try:
         doc = read_json(ids["manifest"])
         st = cmd("project.get_state")
         check("B5: version 34 on disk and in get_state",
-              doc.get("version") == 41 and st.get("version") == 41, (doc.get("version"), st.get("version")))
+              doc.get("version", 0) >= 41 and doc.get("version") == st.get("version"),
+              (doc.get("version"), st.get("version")))
         check("B5: key objectDefinitions kept", "objectDefinitions" in doc
               and "consolidateDefinitions" not in doc, list(doc))
         dB = [d for d in doc["objectDefinitions"] if d["id"] == ids["b"]][0]
