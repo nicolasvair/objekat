@@ -13,11 +13,12 @@ What a person asks — "send this reverb into that delay" — and what can be as
   AA7  time: windows that overlap only in part, an infinite sender, the offer
   AA8  positions of the A -> B send (input / chain / pre / post) and a muted sender aux
   AA9  the send level AUTOMATED
-  AA10 solo: X soloed (the chain is heard), B soloed (wet only, the whole chain that ends in it), A soloed (B not heard)
+  AA10 solo: X soloed (the chain is heard), B soloed (wet only, the whole chain that ends in it), A soloed (A's return AND
+       what A feeds: B, C), C soloed
   AA11 undo / redo of every gesture, then save, KILL the app, reopen in a new process (--app), format 42
   AA12 cut / duplicate / delete of the sender aux and of the receiving aux
   AA13 the send marker of an aux (`debug.send_marker_audit`)
-  AA14 the Aux tool shows no send row on an aux block (no API reads them: listed as "to see", T-UI)
+  AA14 the offer of an aux (the Aux tool's buttons themselves, and the wire, are T-UI: no command reads them)
 
 The wet of a send is measured as E_on - E_off (the same export with that send disabled), never by panning
 (the method of scenario_bridge_sends.py, of which the helpers below are the few that are needed). Levels are
@@ -28,11 +29,13 @@ read against the SOURCE, corrected by the export's own offset (calibrated once o
 
 `--app` lets AA11 reopen the project in a REAL new process (its own socket, headless, killed at the end); without
 it AA11 reopens in the same process and says so. NOT `--no-audio` (the sends ride the audio bridge, which reads the
-device's clock): exits 2 if `app.info` says audio is not running. A DEBUG build. Exit: 0 if everything passes, 1
+device's clock; the app is launched with `--virtual-audio`, AA11's second process too): exits 2 if `app.info` says
+audio is not running. A DEBUG build. Exit: 0 if everything passes, 1
 otherwise. NEVER run it with a window: this scenario touches no `view.*` / `input.*`.
 
-NOT covered here, and to be SEEN (T-UI of the plan): the aux-to-aux WIRE on the timeline, the send cards of an aux
-in the signal view, the "Send to..." menu of an aux, and that no knob appears on an aux block under the Aux tool.
+NOT covered here, and to be SEEN (T-UI of the plan): under the Aux tool an aux block has NO send button until it holds a
+send, then the buttons appear and the aux-to-aux WIRE leaves the first one, and go again with the last send; the send
+cards of an aux in the signal view and its "Send to..." menu.
 """
 
 import json, math, os, subprocess, sys, time
@@ -331,7 +334,8 @@ def section_AA2(c):
     db, pw, pd = wet_db(wet), B.peak_index(wet), B.peak_index(dry)
     check("AA2a: the wet is -12 dB", db is not None and abs(db + 12.0) <= 0.05, db)
     check("AA2a: on the sample of the dry", pw == pd, "%s vs %s" % (pw, pd))
-    bd = build_of(bridge_report_wrap(c))
+    bridge_report(c)
+    bd = build_of(c)
     check("AA2a: the build converged in at most two passes", bd.get("converged") is True and (bd.get("passes") or 9) <= 2, bd)
     x, (a, b) = chain(c, "AA2b")
     host = send_host(c, a, b)
@@ -345,12 +349,9 @@ def section_AA2(c):
         db, pw, pd = wet_db(wet), B.peak_index(wet), B.peak_index(dry)
         check("AA2b: the wet is -12 dB", db is not None and abs(db + 12.0) <= 0.05, db)
         check("AA2b: on the sample of the dry", pw == pd, "%s vs %s" % (pw, pd))
-        bd = build_of(bridge_report_wrap(c))
+        bridge_report(c)
+        bd = build_of(c)
         check("AA2b: the build converged in at most two passes", bd.get("converged") is True and (bd.get("passes") or 9) <= 2, bd)
-
-
-def bridge_report_wrap(c):
-    return bridge_report(c)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -361,7 +362,10 @@ def section_AA3(c):
     print("\n--- AA3  X -> A -> B -> C: the gains add up, and the plan holds no rank for it")
     x, (a, b, cc) = chain(c, "AA3", n=3)
     lay_send(c, b, cc, -6.0)
-    check_wet(c, "AA3 wet via B", a, b, -12.0)
+    # Toggling A -> B takes away B's own wet (-12 dB) AND what B goes on to send to C (-12 + -6 = -18 dB):
+    # the two land on the same sample, so the difference is their sum, not -12.
+    both = 20.0 * math.log10(10.0 ** (-12.0 / 20.0) + 10.0 ** (-18.0 / 20.0))
+    check_wet(c, "AA3 wet via B (B + what B sends to C: %.3f dB)" % both, a, b, both)
     check_wet(c, "AA3 wet via C", b, cc, -18.0)
     rep = bridge_report(c)
     ranks = (rep.get("model") or {}).get("aux_ranks")
@@ -427,9 +431,16 @@ def section_AA5(c):
     e = send_entry(c, a, b)
     check("AA5b: A (in a group) -> B (top level) is active", e is not None and e["status"] == "active", e)
     check_wet(c, "AA5b wet via B", a, b, -12.0)
-    rep = bridge_report(c)
-    m = rep.get("model") or {}
-    check("AA5b: no aux rank, no rank on the group", not m.get("aux_ranks") and not (m.get("root_ranks") or {}).get(g), m)
+    # The ranks that exist come from X -> A (X sends INTO the group): what A -> B must add is NOTHING.
+    m1 = (bridge_report(c).get("model") or {})
+    enable(c, a, b, False)
+    settle(c)
+    m0 = (bridge_report(c).get("model") or {})
+    enable(c, a, b, True)
+    settle(c)
+    r1 = (m1.get("aux_ranks"), m1.get("root_ranks"), m1.get("inner_ranks"))
+    r0 = (m0.get("aux_ranks"), m0.get("root_ranks"), m0.get("inner_ranks"))
+    check("AA5b: A -> B (up and out of the group) adds no rank, no gate", r1 == r0, (r1, r0))
     # (c) A at the top level, B inside a group: DOWN
     fresh(c, "AA5c")
     x = obj(c, "imp.wav", 0)
@@ -460,7 +471,8 @@ def section_AA5(c):
     check_wet(c, "AA5d wet via B", a, b, -12.0)
     rep = bridge_report(c)
     rr = (rep.get("model") or {}).get("root_ranks") or {}
-    check("AA5d: the group of B holds rank 1 (it runs after the group of A)", rr.get(g2) == 1, rr)
+    check("AA5d: the group of B runs after the group of A (rank of G2 = rank of G1 + 1; the ranks come from X -> A and A -> B)",
+          g1 in rr and g2 in rr and rr[g2] == rr[g1] + 1, rr)
     # (e) the group of A muted: its sends towards an aux OUTSIDE it are cut
     fresh(c, "AA5e")
     x = obj(c, "imp.wav", 0)
@@ -679,49 +691,46 @@ def same(label, got, want_, tol=TOL):
 
 
 def section_AA10(c):
-    print("\n--- AA10 solo: X (the chain is heard), B (wet only, the whole chain that ends in it), A (B is not heard)")
+    print("\n--- AA10 solo: X (the chain is heard), B (wet only, the chain that ends in it), A (A and what A feeds), C")
     fresh(c, "AA10")
     x = obj(c, "imp.wav", 0)
     a, b, cc = aux(c, 5), aux(c, 6), aux(c, 7)
     lay_send(c, x, a, -6.0)
     lay_send(c, a, b, -6.0)
     lay_send(c, a, cc, -6.0)
+    # EVERY reference is taken with the solo CLEARED (a solo still held would filter the export)
     solo(c, [])
     full = render(c, "AA10_full.wav")
-    # E with a -> b off: what B adds is full - that
     enable(c, a, b, False)
     no_b = render(c, "AA10_no_b.wav")
     enable(c, a, b, True)
+    enable(c, a, cc, False)
+    no_c = render(c, "AA10_no_c.wav")
+    enable(c, a, cc, True)
+    enable(c, x, a, False)
+    x_off = render(c, "AA10_x_off.wav")                   # X's dry alone: A, B and C receive nothing
+    enable(c, x, a, True)
     wet_b = sub(full, no_b)
+    wet_c = sub(full, no_c)
+    wet_a_and_below = sub(full, x_off)                    # A's return + what A sends to B and to C
     check("AA10: the wet of B is there (peak %.4f)" % maxabs(wet_b), maxabs(wet_b) > 1e-3, maxabs(wet_b))
-    # (a) X soloed: the whole chain (A, B, C) is audible: the full mix
+    # (a) X soloed: the whole chain (A, B and C) is audible: the full mix
     solo(c, [x])
     same("AA10 a: solo(X) == the full mix (A, B and C are heard)", render(c, "AA10_solo_x.wav"), full)
     # (b) B soloed: X through A through B, and nothing else (no dry of X, no dry of A, no C)
     solo(c, [b])
-    got = render(c, "AA10_solo_b.wav")
-    same("AA10 b: solo(B) == the wet of B alone (X through A through B)", got, wet_b)
+    same("AA10 b: solo(B) == the wet of B alone (X through A through B)", render(c, "AA10_solo_b.wav"), wet_b)
     enable(c, a, b, False)
     silent("AA10 b: solo(B) with A -> B disabled", render(c, "AA10_solo_b_off.wav"))
     enable(c, a, b, True)
-    # (c) A soloed: its wet (X -> A) only, B and C are NOT heard
-    enable(c, a, b, False)
-    enable(c, a, cc, False)
-    a_only = render(c, "AA10_a_only.wav")
-    enable(c, a, b, True)
-    enable(c, a, cc, True)
-    enable(c, x, a, False)
-    x_off = render(c, "AA10_x_off.wav")
-    enable(c, x, a, True)
-    wet_a = sub(a_only, x_off)
+    # (c) A soloed: A's return AND what A feeds (B, C) — the dry of X is not heard
     solo(c, [a])
-    same("AA10 c: solo(A) == the wet of A alone (B and C are not heard)", render(c, "AA10_solo_a.wav"), wet_a)
-    # ... except that B is soloed too: then B is heard with what A sends to it (and C still is not)
-    enable(c, a, cc, False)
-    ab = render(c, "AA10_ab_ref.wav")
-    enable(c, a, cc, True)
+    same("AA10 c: solo(A) == A's return + B + C (what X sends through A), no dry", render(c, "AA10_solo_a.wav"), wet_a_and_below)
     solo(c, [a, b])
-    same("AA10 c: solo(A and B) == A's wet plus B's wet", render(c, "AA10_solo_ab.wav"), sub(ab, x_off))
+    same("AA10 c: solo(A and B) is the same", render(c, "AA10_solo_ab.wav"), wet_a_and_below)
+    # (d) C soloed: what reaches C, through A
+    solo(c, [cc])
+    same("AA10 d: solo(C) == the wet of C alone", render(c, "AA10_solo_c.wav"), wet_c)
     solo(c, [])
     same("AA10: solo.clear gives the full mix back", render(c, "AA10_clear.wav"), full)
 
@@ -739,8 +748,8 @@ def launch(app, sock, tag):
     if os.path.exists(sock):
         os.remove(sock)
     log = open(out("app_%s.log" % tag), "w")
-    proc = subprocess.Popen([os.path.join(app, "Contents", "MacOS", "objekat"), "--headless", "--api", "--no-recent",
-                             "--language=en", "--socket=" + sock], stdout=subprocess.DEVNULL, stderr=log)
+    proc = subprocess.Popen([os.path.join(app, "Contents", "MacOS", "objekat"), "--headless", "--virtual-audio", "--api",
+                             "--no-recent", "--language=en", "--socket=" + sock], stdout=subprocess.DEVNULL, stderr=log)
     for _ in range(160):
         if os.path.exists(sock):
             return proc
@@ -931,7 +940,7 @@ def section_AA13(c):
 # --------------------------------------------------------------------------------------------------
 
 def section_AA14(c):
-    print("\n--- AA14 the Aux tool: no send row on an aux block")
+    print("\n--- AA14 the offer of an aux (its buttons and wire are T-UI)")
     x, (a, b) = chain(c, "AA14")
     c.send("tool.set", {"tool": "aux"})
     c.send("tool.set", {"tool": "selection"})
@@ -953,6 +962,7 @@ SECTIONS = [("AA1", section_AA1), ("AA2", section_AA2), ("AA3", section_AA3), ("
 with ObjekatClient(SOCK) as c:
     B.require_audio(c)
     fixtures()
+    calibrate(c)           # BEFORE any section: it makes (and so wipes) a project of its own
     for name, fn in SECTIONS:
         if want(name):
             try:
