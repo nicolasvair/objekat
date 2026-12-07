@@ -678,9 +678,8 @@ extension EditViewModel {
                     // bounds and its content are laid on the repeat under way at the new edge, which
                     // leaves the loop in phase. The bounds become negative, like the right half of a
                     // cut (@see loopedGroupRightHalf).
-                    if let rebased, case .group(var children, let isExpanded) = obj.kind {
-                        EditViewModel.shiftStartTimes(&children, by: rebased.shift)
-                        obj.kind = .group(children: children, isExpanded: isExpanded)
+                    if let rebased, case .group = obj.kind {
+                        obj.shiftContent(by: rebased.shift)   // children and the group's comments
                         obj.loopRangeStart = rebased.loopStart
                         obj.loopRangeEnd   = rebased.loopEnd
                     }
@@ -1120,10 +1119,7 @@ extension EditViewModel {
                 let newStart = anchor.start + dt
                 let dStart   = newStart - obj.startTime
                 obj.startTime = newStart
-                if case .group(var ch, let e) = obj.kind, dStart != 0 {
-                    EditViewModel.shiftStartTimes(&ch, by: dStart)
-                    obj.kind = .group(children: ch, isExpanded: e)
-                }
+                if dStart != 0 { obj.shiftContent(by: dStart) }
                 obj.lane = max(0, anchor.lane + dl)
 
                 placed.append(placeClip(obj, snapshot: snapshot, excludingGroups: excluded))

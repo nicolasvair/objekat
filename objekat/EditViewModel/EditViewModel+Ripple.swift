@@ -178,6 +178,21 @@ extension EditViewModel {
 
         let carved = carveTimeRange(lo: lo, hi: hi, lanes: onLanes)
 
+        // The container's OWN comments (a group's band holds them, absolute like its children): the
+        // passage taken out of its time takes them along by the START rule — one after the hole slides
+        // back, one that starts inside goes, one before stays (@see splicedInTime). The container is
+        // not in the list of what slides below (it stays put, only its window shrinks), so this is
+        // the one place its notes are reached: no double shift.
+        var notesMoved = false
+        if let container, let owner = find(id: container) {
+            let spliced = owner.comments.splicedInTime(removing: lo, to: hi)
+            if spliced != owner.comments {
+                update(id: container) { $0.comments = spliced }
+                notesMoved = true
+                pruneAnnotationSelection()
+            }
+        }
+
         // AFTER the carve: it creates objects (the right half of a straddling object, laid down at
         // `hi`), and those are precisely the ones that have to slide.
         var toShift: [UUID] = []
@@ -194,19 +209,16 @@ extension EditViewModel {
         }
         collect(rippleDirectChildren(of: container), parent: container)
 
-        guard carved || !toShift.isEmpty else { return false }
+        guard carved || !toShift.isEmpty || notesMoved else { return false }
 
         batchItemsMutation {
             for id in toShift {
                 update(id: id) { o in
                     o.startTime -= hole
                     // An object's own curves are held in time RELATIVE to it: they travel with it,
-                    // there is nothing to rebase. Its children, on the other hand, carry ABSOLUTE
-                    // starts and have to follow their group by hand (@see shiftStartTimes).
-                    if case .group(var ch, let ex) = o.kind {
-                        EditViewModel.shiftStartTimes(&ch, by: -hole)
-                        o.kind = .group(children: ch, isExpanded: ex)
-                    }
+                    // there is nothing to rebase. Its children and its comments, on the other hand,
+                    // carry ABSOLUTE times and have to follow their group by hand (@see shiftContent).
+                    o.shiftContent(by: -hole)
                 }
             }
         }

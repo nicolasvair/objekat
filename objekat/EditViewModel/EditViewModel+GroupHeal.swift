@@ -411,6 +411,10 @@ extension EditViewModel {
                                                  pluginRemap: remap, auxMap: ctx.idMap, strict: false)
             ?? l.automation
         m.markers = Self.healJoinedMarkers(l.markers, r.markers, leftDuration: leftDuration)
+        // The notes of the two pieces, which are in ABSOLUTE time and were shared out by the START
+        // rule at the cut, are brought back together as they are — no shift, no merging of ids
+        // (the two lists never held the same note: a cut gives each one to a single side).
+        m.comments = l.comments + r.comments
         m.kind = .group(children: children, isExpanded: lexp || rexp)
         return m
     }
@@ -458,6 +462,7 @@ extension EditViewModel {
         n.fadeOutCurve = Self.freshCutCurve
         n.automation = o.automation.splitInTime(at: rel).left
         n.markers = o.markers.splitInTime(at: rel).left
+        n.comments = o.comments.partitioned(at: t).left   // a sub-group's notes: the start rule
         switch o.kind {
         case .clip:
             n.sourceOffset = splitSourceOffsets(of: o, at: t).left
@@ -485,6 +490,7 @@ extension EditViewModel {
         n.fadeOut = min(o.fadeOut, newDuration)
         n.automation = o.automation.splitInTime(at: rel).right
         n.markers = o.markers.splitInTime(at: rel).right
+        n.comments = o.comments.partitioned(at: t).right   // a sub-group's notes: the start rule
         switch o.kind {
         case .clip:
             n.sourceOffset = splitSourceOffsets(of: o, at: t).right

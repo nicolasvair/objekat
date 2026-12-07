@@ -711,10 +711,7 @@ extension EditViewModel {
                 child.startTime = newStart
                 child.lane = max(0, grabbedChildLane + (anchor.lane - grabbedBaseLane))
                 child.stemID = group.stemID
-                if case .group(var gch, let e) = child.kind, dStart != 0 {
-                    EditViewModel.shiftStartTimes(&gch, by: dStart)
-                    child.kind = .group(children: gch, isExpanded: e)
-                }
+                if dStart != 0 { child.shiftContent(by: dStart) }
                 moved.append(child)
             }
             guard !moved.isEmpty else { return }
@@ -758,10 +755,7 @@ extension EditViewModel {
                 let dStart   = newStart - child.startTime
                 top.startTime = newStart
                 top.lane = max(0, baseLane + (anchor.lane - grabbedBaseLane))
-                if case .group(var gch, let e) = top.kind, dStart != 0 {
-                    EditViewModel.shiftStartTimes(&gch, by: dStart)
-                    top.kind = .group(children: gch, isExpanded: e)
-                }
+                if dStart != 0 { top.shiftContent(by: dStart) }
                 ejected.append(top)
             }
 
@@ -820,10 +814,7 @@ extension EditViewModel {
                 c.startTime = newStart
                 c.lane = max(0, grabbedChildLane + (anchor.lane - grabbedBaseLane))
                 c.stemID = target.stemID
-                if case .group(var gch, let e) = c.kind, dStart != 0 {
-                    EditViewModel.shiftStartTimes(&gch, by: dStart)
-                    c.kind = .group(children: gch, isExpanded: e)
-                }
+                if dStart != 0 { c.shiftContent(by: dStart) }
                 moved.append(c)
             }
             guard !moved.isEmpty else { return }

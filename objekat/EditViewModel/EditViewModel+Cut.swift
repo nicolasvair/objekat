@@ -415,6 +415,8 @@ extension EditViewModel {
                 lg.fadeOutCurve = Self.freshCutCurve   // @see freshCutCurve
                 lg.automation = autoL
                 lg.markers    = markL
+                // The left half keeps every comment (it still sounds as before); the right one is a
+                // porthole onto the same pattern, so it gets a COPY of them, laid like its children.
                 var rg = child.derivedCopy(
                     startTime: splitTime, duration: childEnd - splitTime, lane: child.lane,
                     fadeIn: 0, fadeOut: min(child.fadeOut, childEnd - splitTime),
@@ -424,6 +426,7 @@ extension EditViewModel {
                     sends: copiedSends(of: child),
                     automation: autoR,
                     markers: markR,
+                    comments: looped.comments,
                     araSource: .some(copiedARASource(of: child)),
                     kind: .group(children: looped.children, isExpanded: isExpanded))
                 rg.loopRangeStart = looped.loopStart
@@ -449,6 +452,10 @@ extension EditViewModel {
             lg.automation = autoL
             lg.markers    = markL
             lg.kind     = .group(children: innerLeft, isExpanded: isExpanded)
+            // The group's own comments go WHOLE to the side where each one starts (a note that
+            // straddles the cut is neither shortened nor duplicated).
+            let (noteL, noteR) = child.comments.partitioned(at: splitTime)
+            lg.comments = noteL
             let rg = child.derivedCopy(
                 startTime: splitTime, duration: childEnd - splitTime, lane: child.lane,
                 fadeIn: 0, fadeOut: min(child.fadeOut, childEnd - splitTime),
@@ -458,6 +465,7 @@ extension EditViewModel {
                 sends: copiedSends(of: child),
                 automation: autoR,
                 markers: markR,
+                comments: noteR,
                 araSource: .some(copiedARASource(of: child)),
                 kind: .group(children: innerRight, isExpanded: isExpanded))
             rightIDMap[child.id] = rg.id
@@ -528,12 +536,14 @@ extension EditViewModel {
     func loopedGroupRightHalf(_ group: SoundObject, children: [SoundObject],
                               at splitTime: Double,
                               idMap: inout [UUID: UUID])
-        -> (children: [SoundObject], loopStart: Double, loopEnd: Double)? {
+        -> (children: [SoundObject], comments: [TimelineComment], loopStart: Double, loopEnd: Double)? {
 
         guard let rebased = portholeRebased(group, at: splitTime) else { return nil }
         let copies = children.map { makeCopy($0, startTime: $0.startTime + rebased.shift,
                                              lane: $0.lane, idMap: &idMap) }
-        return (copies, rebased.loopStart, rebased.loopEnd)
+        // The group's own comments sit on its content like the children do: the right half gets a
+        // COPY of them (fresh ids), shifted by the same amount, the originals staying on the left.
+        return (copies, group.copiedComments(shiftedBy: rebased.shift), rebased.loopStart, rebased.loopEnd)
     }
 
     /// What keeps the phase of a looping group whose left edge comes to lie at `time`: how far its
@@ -987,10 +997,18 @@ extension EditViewModel {
             // portholes onto the same pattern (@see loopedGroupRightHalf).
             let looped = loopedGroupRightHalf(original, children: splitChildren,
                                               at: splitTime, idMap: &rightIDMap)
+            // The group's own comments: whole to the side where each starts — except for a looping
+            // group (the right half gets a shifted COPY of all of them, the left keeps its own) and
+            // for the cut tool's window-only cut (the two halves share the same notes, so the start
+            // rule applies without any copy: a note stays where it was written).
+            var leftNotes  = original.comments
+            var rightNotes: [TimelineComment] = []
             if let looped {
                 leftChildren  = splitChildren
                 rightChildren = looped.children
+                rightNotes    = looped.comments
             } else if windowOnly {
+                (leftNotes, rightNotes) = original.comments.partitioned(at: splitTime)
                 // The cut tool: only the WINDOW is cut. The children stay whole on both sides —
                 // the originals on the left, independent copies (fresh ids, plugins cloned from
                 // the captured state, no link between the two) on the right. `Réunir` gives the
@@ -1000,6 +1018,7 @@ extension EditViewModel {
                     makeCopy($0, startTime: $0.startTime, lane: $0.lane, idMap: &rightIDMap)
                 }
             } else {
+                (leftNotes, rightNotes) = original.comments.partitioned(at: splitTime)
                 for child in splitChildren {
                     let (l, r) = splitSubtree(child, at: splitTime, rightIDMap: &rightIDMap)
                     if let l { leftChildren.append(l) }
@@ -1030,6 +1049,7 @@ extension EditViewModel {
                 sends: copiedSends(of: capturedOriginal),
                 automation: autoL,
                 markers: markL,
+                comments: leftNotes,
                 araSource: .some(copiedARASource(of: capturedOriginal)),
                 kind: .group(children: leftChildren, isExpanded: isExpanded)
             )
@@ -1043,6 +1063,7 @@ extension EditViewModel {
                 sends: copiedSends(of: capturedOriginal),
                 automation: autoR,
                 markers: markR,
+                comments: rightNotes,
                 araSource: .some(copiedARASource(of: capturedOriginal)),
                 kind: .group(children: rightChildren, isExpanded: isExpanded)
             )
