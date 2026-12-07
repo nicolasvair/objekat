@@ -591,7 +591,25 @@ Checked as still biting: `develop` still had the linear `std::find`.
   consumes reaches nothing else (no device instance, no recording, no `keyboardState`, no « All MIDI Ins » mirror). With no filter
   installed the path is the old one. `handleIncomingMidiMessageReportingConsumption` is the same door returning whether the message
   was consumed (for a caller that mirrors by hand). Branch `objekat-mapping-0052` (`abc8e6281fa`, NOT published on the fork),
-  commit on top of `objekat-record-playover-0051`. Files: `tracktion_MidiInputDevice.{h,cpp}`. The next number is `0053`.
+  commit on top of `objekat-record-playover-0051`. Files: `tracktion_MidiInputDevice.{h,cpp}`.
+- `0054` — **the host decides which files may be memory-mapped** (`tools/scenario_volume_eject.py`;
+  docs/plan_retouches_2026-12-06_E_ejection_disque.md). Tracktion's `AudioFileCache` MAPS every WAV / AIFF / float file it plays
+  (`CachedFile` → `AudioFileUtils::createMemoryMappedReader`) and `BufferedAudioFileManager` maps the whole COMPRESSED file
+  (FLAC, MP3…) that `WaveNodeRealTime` reads (`createMappedFileAndReaderFor`). A volume force-unmounted under such a file revokes
+  its vnode and the next touch of a mapped page is a `SIGBUS` (`KERN_MEMORY_ERROR`) — on the `CacheRefresher` thread (every 250 ms
+  stopped, 10 ms playing), on the audio thread, in an offline render; a mapped file also keeps the volume « busy », so the normal
+  eject is refused. New `EngineBehaviour::canMemoryMapAudioFile (const juce::File&)`, default `true` (the stock behaviour, byte for
+  byte). Asked at three doors: `AudioFileCache::getOrCreateCachedFile` (after the `activeFiles` lookup, BEFORE the memory-mapped
+  format manager — it must be there: a gate only in `createMemoryMappedReader` would leave a `CachedFile` whose every open fails and
+  a clip silent for ever; a null answer sends `createReader()` to its existing fallback, `createReaderFor` + `BufferingAudioReader`,
+  which holds a descriptor), and `AudioFileUtils::createMemoryMappedReader` / `createMappedFileAndReaderFor` (belt and braces; the
+  second cuts the compressed formats' mapped path: `BufferedAudioFileManager::get` answers null and `buildAudioReaderGraph` falls on
+  `cache.createReader()`). Objekat answers `true` only for files of the BOOT disk (`OBJEngineBehaviour`, `statfs` + `f_fsid`).
+  Branch `objekat-volume-eject-0054` (`4a13d329d85`, NOT published on the fork), commit on top of `objekat-mapping-0052`
+  (`abc8e6281fa`). Files: `tracktion_EngineBehaviour.h`, `tracktion_AudioFileCache.cpp`, `tracktion_AudioFileUtils.cpp`.
+  **`0053` is taken by lot C (`feat/aux-to-aux`, a separate branch that ALSO starts from `abc8e6281fa`): the next free number
+  is `0055`, and whichever of 0053 / 0054 is merged second into `main` must be rebased in the submodule on the other (the files
+  they touch should not overlap).**
 
 **Not carried over:** the 3.2 series' `0002-wavenode-dynamic-offset-time-for-varispeed` (the
 `.patch` file no longer exists anywhere; the commit it carried survives only on the local engine

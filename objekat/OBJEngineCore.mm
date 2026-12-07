@@ -9,6 +9,7 @@
 #include <chrono>
 #include <mutex>
 #include <thread>
+#include <sys/mount.h>   // statfs : which volume holds a source file (engine patch 0054)
 #include <mach/mach.h>   // task_info : le RSS journalisé autour d'une source ARA
 #include <tracktion_engine/tracktion_engine.h>
 #include <tracktion_graph/tracktion_graph.h>   // PlayHead complet : la boucle donnée à la tête (setLoopRangeRollingIn)
@@ -471,7 +472,34 @@ static const char* objThreadPoolStrategyName(int s) {
 // La valeur par défaut maxPluginsOnClip vaut 5 ; comme chaque clip embarque déjà
 // un ObjGainPlugin post-FX, l'utilisateur ne pouvait ajouter que 4 plugins avant
 // de heurter le jassertfalse dans PluginList::insertPlugin.
+// Engine patch 0054 — which files the engine may MEMORY-MAP. A file mapped from a volume that is then force-unmounted
+// (a pulled drive, `hdiutil detach -force`) raises SIGBUS on the next touch of any of its pages, and the cache's
+// refresher thread touches them every 250 ms even with the transport stopped. Only the files of the BOOT disk may be
+// mapped (the volume holding `/` and the APFS data volume beside it, which are one disk that cannot be ejected);
+// everything else — an external SSD, a disk image, a network volume, a second internal disk — is read through the
+// buffered reader (an ordinary descriptor: a read on a vanished volume fails, it does not kill the process).
+// The two reference fsids are read ONCE (thread-safe local static). Called under the cache's file-list lock from
+// engine threads: statfs only, no NSWorkspace / NSURL, no allocation beyond the path's C string.
+static bool objFileMayBeMemoryMapped(const juce::File& file) {
+    struct BootFsids { fsid_t root {}; fsid_t data {}; bool hasRoot = false, hasData = false; };
+    static const BootFsids boot = [] {
+        BootFsids b;
+        struct statfs sf {};
+        if (statfs("/", &sf) == 0)                        { b.root = sf.f_fsid; b.hasRoot = true; }
+        if (statfs("/System/Volumes/Data", &sf) == 0)     { b.data = sf.f_fsid; b.hasData = true; }
+        return b;
+    }();
+    struct statfs sf {};
+    const juce::String path = file.getFullPathName();   // a named String: toRawUTF8() on a temporary is the classic trap
+    if (statfs(path.toRawUTF8(), &sf) != 0) return false;
+    auto same = [&](const fsid_t& a) { return a.val[0] == sf.f_fsid.val[0] && a.val[1] == sf.f_fsid.val[1]; };
+    return (boot.hasRoot && same(boot.root)) || (boot.hasData && same(boot.data));
+}
+
 struct OBJEngineBehaviour : public te::EngineBehaviour {
+    // Engine patch 0054: see objFileMayBeMemoryMapped.
+    bool canMemoryMapAudioFile(const juce::File& f) override { return objFileMayBeMemoryMapped(f); }
+
     // Engine patch 0050 (docs/plan_enregistrement_audio.md, "rec en boucle"): a recording goes THROUGH the loop.
     // ON for every recording (the loop may be switched on after the press); the environment variable
     // OBJ_REC_STOCK=1 puts the stock behaviour back (test A/B only: tools/scenario_record_loop_proof.py).
