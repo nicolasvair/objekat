@@ -3683,6 +3683,47 @@ has to be repairable too. The menus say the same: "Repair Link…" is offered fo
 `tools/scenario_relink.py` asserts all of the above against a running instance, making and moving
 its own wav files on disk.
 
+### Ejecting a volume
+
+A file the engine plays is held open. Until engine patch `0054` it was also **memory-mapped**, and a
+volume forced out from under a mapped file killed the process (`SIGBUS` on the next touch of a mapped
+page, in the engine's `CacheRefresher` thread). Now only files on the **boot disk** are mapped
+(`OBJEngineBehaviour::canMemoryMapAudioFile`, the engine asking the host); everything else is read
+through ordinary descriptors, which a vanished volume turns into read errors. Nothing here is a command
+a script sends — it is what the app does when a volume moves, and what a script can observe:
+
+- **A volume that is ASKED to go** (Finder eject, `hdiutil detach`, `diskutil unmount`): a DiskArbitration
+  approval callback makes OBJEKAT release the volume's objects (they lose their engine clip and become
+  ghosts, red, `missing_reason: volumeOffline`, exactly like the objects of a project opened while the drive
+  was away), let the engine drop its descriptors, then approve the unmount. The model keeps everything
+  and the live state of plugins is written into it first; nothing enters the undo stack and the project
+  is not marked modified. During an **export, a consolidation, a load, a recording or a tab switch the
+  eject is refused** (busy), with the reason in the journal.
+- **A volume that goes WITHOUT being asked** (forced, pulled): the unmount notification releases whatever
+  was still alive. The process survives.
+- **A volume that COMES BACK**: the paths that were `volumeOffline` and no longer are get their objects
+  relaunched with the repair's own sequence — at once, or, while the transport runs or a load / export /
+  bake is under way, at the next good moment (the stop of the transport, or a 1 s retry). An object that
+  carries an ARA source and an instance of a consolidated object are NOT relaunched (not proven safe): they
+  stay silent until the project is reopened, and the journal says so (`volume … laissés muets`).
+- An eject another process refuses (a foreign descriptor) leaves the volume mounted: the objects are
+  relaunched about 5 s later.
+- Not covered: a video object, a third-party plugin that streams its own samples from the volume, a
+  project whose own folder is on the volume.
+
+The journal (`~/Library/Logs/Objekat/LATEST.md`, category `proj`) carries one line per event, all starting
+with `volume `: mounted, unmounted, eject asked (objects released, descriptors left), refused, relaunched.
+
+**`debug.volume_eject_state {volume}`** (DEBUG builds only, read-only) — what the bookkeeping holds for the
+volume (`volume` = its mount point, e.g. `/Volumes/NAME`): `released` (ids of the objects let go of, which a
+remount relaunches), `silenced` (let go of and not relaunchable), `pending_restore` (paths recovered by a
+mount and waiting for a good moment), `open_files` (descriptors the process holds under the volume right
+now) and `last_approval` (`volume`, `decision` = `nothing_to_do` | `refused` | `released`, `reason`, `ms`;
+null before the first one).
+
+`tools/scenario_volume_eject.py` asserts all of it against a running instance on a throw-away `hdiutil`
+image (attached without `-nobrowse`: a hidden volume sends no notification).
+
 ### The session file: `.objekat`, which is JSON
 
 A session is written as `<name>.objekat` since 25 September 2026 — **the content is the same JSON
