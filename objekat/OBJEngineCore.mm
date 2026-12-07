@@ -4028,17 +4028,30 @@ static void configureFreshClip(const te::WaveAudioClip::Ptr& clip, const te::Cli
 // WaveNodes own `AudioFileCache::Reader`s — and the engine's per-file handles. The graph is rebuilt
 // synchronously (the same pair `endPlaybackEdit` uses: `restartPlayback` arms the damper,
 // `dispatchPendingUpdatesSynchronously` fires it), and the old nodes are destroyed with the old graph.
-// Not a guarantee at this call's return (the audio thread may still hold the old graph for a block): the
-// caller polls the process's descriptors (`OpenFileProbe`) and gives up after a short while.
+// Not a guarantee at this call's return: the player's lock-free slot keeps the REPLACED graph alive until
+// the audio thread has swapped to the new one and somebody frees the slot — engine patch 0054's
+// `releaseStalePlaybackGraph`, which `-releaseStalePlaybackGraph` exposes and the caller repeats while it
+// polls the process's descriptors (`OpenFileProbe`), giving up after a short while. Without it the old
+// graph (and the readers its nodes own) lingered until the NEXT rebuild, whatever that was: a normal eject
+// was refused "Resource busy" exactly as before the fix.
 - (void)releaseAudioReadersForPaths:(NSArray<NSString*>*)paths {
     if (!_edit || !_engine) return;
     _edit->restartPlayback();
     _edit->dispatchPendingUpdatesSynchronously();
+    [self releaseStalePlaybackGraph];
     for (NSString* path in paths) {
         if (path.length == 0) continue;
         _engine->getAudioFileManager().releaseFile(te::AudioFile(*_engine, juce::File(juce::String::fromUTF8([path UTF8String]))));
     }
     NSLog(@"[OBJ] releaseAudioReaders: %lu file(s)", (unsigned long)paths.count);
+}
+
+// Frees the playback graph a rebuild replaced, once the audio thread is on the new one (nothing stale before
+// that: it does nothing). Cheap; main thread. @see -releaseAudioReadersForPaths:
+- (void)releaseStalePlaybackGraph {
+    if (!_edit) return;
+    if (auto* context = _edit->getCurrentPlaybackContext())
+        context->releaseStalePlaybackGraph();
 }
 
 // MARK: - MIDI (clip MIDI + instrument virtuel)

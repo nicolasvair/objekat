@@ -608,8 +608,20 @@ Checked as still biting: `develop` still had the linear `std::find`.
   Branch `objekat-volume-eject-0054` (`4a13d329d85`, NOT published on the fork), commit on top of `objekat-mapping-0052`
   (`abc8e6281fa`). Files: `tracktion_EngineBehaviour.h`, `tracktion_AudioFileCache.cpp`, `tracktion_AudioFileUtils.cpp`.
   **`0053` is taken by lot C (`feat/aux-to-aux`, a separate branch that ALSO starts from `abc8e6281fa`): the next free number
-  is `0055`, and whichever of 0053 / 0054 is merged second into `main` must be rebased in the submodule on the other (the files
-  they touch should not overlap).**
+  is `0056`, and whichever of 0053 / 0054 / 0055 is merged second into `main` must be rebased in the submodule on the other (the
+  files they touch should not overlap).**
+- `0055` — **a graph the audio thread swapped out can be freed on request** (lot E, found by the first test run: a normal eject was
+  still refused « Resource busy »). `LockFreeObject::retainRealTime()` swaps the pushed object with the one it replaces, so the
+  REPLACED playback graph stays alive in the pending slot until the NEXT `pushNonRealTime()` — and its nodes own the file readers
+  (a descriptor each). Removing a clip and rebuilding the graph therefore did not close its file, for as long as nothing else
+  rebuilt (an empty edit builds nothing: for ever). New `LockFreeObject::releaseStaleNonRealTime()` (under the push mutex, which
+  the real-time side only try-locks; clears the pending slot when no pushed object waits), exposed by
+  `LockFreeMultiThreadedNodePlayer::releaseStaleGraph()`, `TracktionNodePlayer::releaseStaleGraph()` and
+  `EditPlaybackContext::releaseStalePlaybackGraph()`. Nothing changes unless a host calls it. Called by
+  `-[OBJEngineCore releaseStalePlaybackGraph]` while the eject approval polls the process's descriptors. Branch
+  `objekat-volume-eject-0054` (`dfa519c176f`, NOT published on the fork), on top of 0054. Files: `tracktion_LockFreeObject.h`,
+  `tracktion_LockFreeMultiThreadedNodePlayer.h`, `tracktion_TracktionNodePlayer.h`, `tracktion_EditPlaybackContext.{h,cpp}`.
+  Same ticket as 0054: the two are meant to be published together.
 
 **Not carried over:** the 3.2 series' `0002-wavenode-dynamic-offset-time-for-varispeed` (the
 `.patch` file no longer exists anywhere; the commit it carried survives only on the local engine

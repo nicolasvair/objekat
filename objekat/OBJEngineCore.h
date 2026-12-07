@@ -1343,8 +1343,12 @@ FOUNDATION_EXPORT NSString* _Nonnull const OBJInputsSeparateDeviceReason;
 // playback graph NOW (the stock engine does it ~120 ms later, `Edit::restartPlayback`'s damper) so the
 // nodes that owned the readers die, then drops the engine's own handles on each file (the audio file
 // cache, the thumbnails). Nothing is deleted and nothing is re-read: the files are not changing, they are
-// leaving. Main thread. No engine patch involved. @see EditViewModel+VolumeEject
+// leaving. Main thread. Needs engine patch 0054. @see EditViewModel+VolumeEject
 - (void)releaseAudioReadersForPaths:(NSArray<NSString*>* _Nonnull)paths;
+// The playback graph a rebuild replaced stays alive (with the file readers its nodes own) until the audio
+// thread has swapped to the new one AND somebody frees the slot: this frees it. Does nothing while nothing
+// is stale, so it is called again and again while waiting for descriptors to close. Main thread.
+- (void)releaseStalePlaybackGraph;
 @end
 
 #endif /* OBJEngineCore_h */

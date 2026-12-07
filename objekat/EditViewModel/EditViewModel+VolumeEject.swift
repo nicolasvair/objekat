@@ -241,7 +241,13 @@ extension EditViewModel {
     /// DiskArbitration queue, not on this one). Calls `then` with what is still open.
     private func awaitDescriptorsClosed(under volume: String, deadline: Date,
                                         then: @escaping @MainActor (Int) -> Void) {
-        let open = openFileCount(under: volume)
+        var open = openFileCount(under: volume)
+        if open > 0 {
+            // The graph a rebuild replaced lingers in the player's lock-free slot until the audio thread has
+            // swapped to the new one and somebody frees it (engine patch 0054): try again at every tick.
+            engine?.releaseStalePlaybackGraph()
+            open = openFileCount(under: volume)
+        }
         if open == 0 || Date() >= deadline { then(open); return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.015) { [weak self] in
             MainActor.assumeIsolated {
