@@ -6235,29 +6235,6 @@
         }
       }
     },
-    "export.queue.note": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Each export keeps its settings and matches the project as it was when it was added."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cada exportación conserva sus ajustes y corresponde al proyecto tal como estaba al añadirla."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chaque export garde ses réglages et correspond au projet tel qu’il était à l’ajout."
-          }
-        }
-      }
-    },
     "export.queue.pause": {
       "extractionState": "manual",
       "localizations": {

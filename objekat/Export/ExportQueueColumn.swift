@@ -10,8 +10,7 @@ import Perception
 // project it was taken from, the running one's progress, a Finder button once it is done, a ✕ for the
 // ones that wait or have ended, a stop button for the one rendering — and, for the ones that wait, a
 // handle to reorder them. A batch of regions is ONE element: its regions are listed under it, each with
-// its own state. Under the list: Pause / Resume, Clear, and the sentence that says what an element IS
-// (its own settings, the project as it was when it was added).
+// its own state. Under the list: Pause / Resume and Clear.
 //
 // REORDERING is a `DragGesture` on the HANDLE alone — not `List.onMove`, which would need the whole row
 // to be a drag source and would fight the buttons — in the manner of the project tabs (@see
@@ -110,11 +109,6 @@ struct ExportQueueColumn: View {
                 }
                 .coordinateSpace(name: Self.listSpace)
             }
-
-            Text(L("export.queue.note"))
-                .font(.system(size: 10))
-                .foregroundStyle(.tertiary)
-                .fixedSize(horizontal: false, vertical: true)
 
             if !queue.items.isEmpty {
                 HStack(spacing: 8) {
