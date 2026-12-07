@@ -1225,14 +1225,17 @@ the one of 0039, node for node.
 is not the source of a key), but a send from an aux that would descend into a group needs a reason the user can read:
 `auxDescends` (fr / en / es texts, `send.reason.auxDescends`). The text of `send.reason.auxSource` went away.
 
-**Solo.** An audible sender opens the auxes it sends to, an aux included (a fixed point over the chain). The solo
-DIRECT of an aux hears the whole chain that ends in it, wet only: the auxes that feed it and their senders are heard
-through the send that leads to it, never dry; a directly soloed aux does not open the auxes it sends to unless
-something audible feeds it.
+**Solo.** An audible sender opens the auxes it sends to, an aux included, a directly soloed aux too (a fixed point
+over the chain): soloing A also lets B be heard, and what B feeds in turn (the user's decision of 7 December, replacing
+an earlier reading where A alone was heard). The solo DIRECT of an aux also hears the whole chain that ends in it, wet
+only: the auxes that feed it and their senders are heard through the send that leads to it, never dry.
 
-**The Aux tool is unchanged.** An aux block shows no send knobs (`sendToolAuxes` keeps its filter); the departures of
-an aux live in its signal view (cards, "Send to…", position, plugins on the send) and are offered by `sendOfferAuxes`.
-Session format **42**, no migration (a build before 42 keeps such sends written and silent).
+**The Aux tool and the aux.** By default an aux block has NO send button under the Aux tool (a rare use must not
+overload it). As soon as the aux holds a send entry — made from "Send to…" in its signal view, where its departures
+live (cards, position, plugins on the send, offered by `sendOfferAuxes`) — the buttons appear on it and the aux-to-aux
+wire leaves the first one, exactly as for any object; with the last send removed they disappear
+(`SoundObject.showsSendButtons`). Session format **42**, no migration (a build before 42 keeps such sends written and
+silent).
 
 ## The phases to come — decisions to take
 

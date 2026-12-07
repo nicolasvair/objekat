@@ -3406,22 +3406,25 @@ a second one elsewhere. The most exposed points:
   `tools/scenario_aux_to_aux.py` (written, NOT run).
   **What changed.** An aux sends like any object (cards in its signal view, "Send to…", position, plugins on the send,
   automation, copy / paste, cut — the right half of a cut aux carries copies of the sends). The `isAux` filters of the
-  model, the bridge topology, the hand and the API are lifted; the Aux TOOL keeps `sendToolAuxes` (an aux block shows
-  no send knobs, D3) while the "Send to…" menu, the card refusal text, `send.list`'s `available_auxes` and the pick read
-  `sendOfferAuxes`. The refusal `auxSource` is gone (key and text removed).
+  model, the bridge topology, the hand and the API are lifted. **Under the Aux tool an aux block has NO send button by
+  default** (a rare use must not clutter it): the buttons appear as soon as the aux holds a send entry (made from "Send
+  to…" in the signal view) and the aux-to-aux wire leaves the first of them, like any object's; the last send removed,
+  they go (`SoundObject.showsSendButtons`, read by `sendToolAuxes`, the three sites of the timeline and the hit-test).
+  The "Send to…" menu, the card refusal text, `send.list`'s `available_auxes` and the pick read `sendOfferAuxes`. The
+  refusal `auxSource` is gone for sends (key and text removed; it stays for a sidechain key).
   **The rule (`BridgeScope`)**: an aux reaches the auxes of its own stem or of the Main, and ONLY of a group of its own
   level or ABOVE it (`auxDescends` refuses the other way, so the order between two auxes is always a plain level
   order and never needs a rank); a loop is `cycle` as for any send. The aux-to-aux order of two siblings is an explicit
   engine edge of weight 0 (no rank, no gate) carried by `0053`: an `ObjAuxReturnNode` waits for the auxes of its level
   whose chain feeds it (Kahn order, ties by the model's order; a loop that the plan never lets through is ignored with a
   DBG, never a blocked graph). With no aux-to-aux send the graph is the one of `0039`, node for node.
-  **Solo**: an audible sender opens the auxes it sends to, an aux included (fixed point). The solo DIRECT of an aux
-  hears the whole chain that ENDS in it (wet only, upstream closure in `wetListening`) and does not open the auxes it
-  sends to unless something audible feeds it (reading of the plan's AA10 c).
-  **NOT DONE / TO DECIDE**: the aux-to-aux wire on the timeline. The red wires belong to the Aux tool and start at the
-  send knobs of a block; an aux block has none, so there is no source for the wire (needs a decision on where it
-  leaves the block). **NOT SEEN**: the signal view of an aux on screen; the engine's wet-only mechanism on an aux key
-  (`ObjWindowFadePlugin` dry gate) — heard only by `AA10` once the campaign runs.
+  **Solo**: an audible sender opens the auxes it sends to, an aux included, a directly soloed one too (fixed point):
+  soloing A also lets B be heard, and what B feeds. The solo of B hears the whole chain that ENDS in it (wet only,
+  upstream closure in `wetListening`), and what B feeds.
+  **Verified** (test campaign of 7 December): the null test (no aux-to-aux send) is byte-identical to `main`, and
+  0053 is proven NECESSARY (without it AA1 is silent, non-deterministically). **NOT SEEN**: the buttons and the wire
+  of an aux under the Aux tool, the signal view of an aux; an INFINITE aux (drawn by its band view) has no button
+  layer yet.
 
 ### A parked project
 
