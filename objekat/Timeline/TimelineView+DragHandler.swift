@@ -373,9 +373,10 @@ struct InfiniteBusDragState {
 /// A comment being dragged — moved, or taken by one of its edges.
 ///
 /// The same three parts as a clip and in the same places (@see ClipEditZone): the body moves, the
-/// two ends crop. A comment is not matter and inherits no gesture (@see TimelineComment), so the
+/// two ends crop. A comment is not matter and has no engine object (@see TimelineComment), so the
 /// gesture is written here — but it is written to FEEL like the clips', because the hand that
-/// reaches for it has just come off one.
+/// reaches for it has just come off one: ⌥ copies, the row decides the frame at the release, and a
+/// comment of a MIXED selection is carried by the objects' own gesture (@see MoveDragState).
 struct CommentDragState {
     enum Part { case move, resizeLeft, resizeRight }
     let id: UUID

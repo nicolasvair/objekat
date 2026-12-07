@@ -846,20 +846,23 @@ extension CommandRegistry {
         }
 
         register("object.duplicate",
-                 summary: "Duplicates the given objects (default: the current selection).",
+                 summary: "Duplicates the given objects (default: the current selection, which may "
+                        + "hold comments — alone, or together with objects, as ⌘D does). Answers "
+                        + "`comment_ids` beside the objects.",
                  params: [ParamSpec("ids", "array<uuid>", required: false, "Objects to duplicate.")],
                  undo: .bus) { p in
             let vm = try CommandContext.shared.requireViewModel()
             if p.raw["ids"] != nil {
                 vm.selectIDs(Set(try CommandAdapters.existingIDs(try p.uuids("ids"), in: vm)))
             }
-            guard !vm.selectedIDs.isEmpty else {
+            guard !vm.selectedIDs.isEmpty || !vm.selectedCommentIDs.isEmpty || vm.timeSelection != nil else {
                 throw CommandError(code: .invalid_state, message: "no object to duplicate")
             }
             vm.duplicateSelected()
             // `duplicateSelected` leaves the copies selected: that is the useful answer.
             return .object(["ids": .array(vm.selectedIDs.map { .string($0.uuidString) }),
-                            "count": .int(vm.selectedIDs.count)])
+                            "count": .int(vm.selectedIDs.count),
+                            "comment_ids": .array(vm.selectedCommentIDs.map { .string($0.uuidString) })])
         }
 
         register("object.split_at",
@@ -1148,6 +1151,33 @@ extension CommandRegistry {
                     .timeSelection: "time_selection"]
                 return .object(["branch": .string(camel[branch] ?? branch.rawValue)])
             }
+        }
+
+        // ⌫ on a selection of OBJECTS and/or COMMENTS, through the decision the key handler takes
+        // (@see EditViewModel.performDeleteKeyOnAnnotations): what the active tool makes of it (the
+        // Volume, Pan and Send tools RESET instead of deleting), ⌥ for the ripple, and a MIXED
+        // selection going in one undo step. Without it a script could not tell what ⌫ does to a
+        // selection holding both kinds.
+        register("selection.delete",
+                 summary: "⌫ (⌥⌫ with `option`) on the selection, as the keyboard does it: objects and "
+                        + "comments together in ONE undo step; under the Volume / Pan / Send tool the "
+                        + "tool's reset on the objects and nothing deleted; with `option` the objects "
+                        + "are rippled away and the selected comments go with them. Answers the "
+                        + "object and comment counts before and after.",
+                 params: [ParamSpec("option", "bool", required: false,
+                                    "⌥⌫: ripple the objects (default false).")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            guard !vm.selectedIDs.isEmpty || !vm.selectedAnnotations.isEmpty else {
+                throw CommandError(code: .invalid_state, message: "nothing selected")
+            }
+            let objectsBefore = vm.laneEntries.count
+            let commentsBefore = vm.allComments.count
+            vm.performDeleteKeyOnAnnotations(option: try p.bool("option", or: false))
+            return .object(["objects_before": .int(objectsBefore),
+                            "objects_after": .int(vm.laneEntries.count),
+                            "comments_before": .int(commentsBefore),
+                            "comments_after": .int(vm.allComments.count)])
         }
     }
 }

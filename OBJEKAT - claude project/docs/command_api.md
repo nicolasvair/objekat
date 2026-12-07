@@ -1875,8 +1875,9 @@ gone. A marker pushed BEHIND an edge is not lost: it keeps a negative time and c
 edge is reopened, which is what `audible: false` reports.
 
 A **comment** (`comment.*`) is a free text laid over a span. It is not a sound object: it has no
-engine object at all, and the price of that is that it inherits nothing — it does not move with a
-ripple, a cut or a dragged object. Its text is markdown, inline only (bold, italic, code, links).
+engine object at all. A comment of the TIMELINE stays where it was put until somebody moves it. A comment
+held by a GROUP (below) behaves like one of the group's children. Its text is markdown, inline only
+(bold, italic, code, links).
 
 Its `lane` is a **base row**, the same frame as `object.add`'s and not the visual row index, so
 that opening a group above it pushes the comment down with everything else instead of leaving the
@@ -1885,16 +1886,41 @@ note beside somebody else's lane. `comment.list` answers with both: `lane` as st
 children, an open piano roll, the automation bands — has taken its rows.
 
 **A comment can live INSIDE a group, recursively** (`parent`, on `comment.create` and
-`comment.move`; `parent: null` in an answer = the timeline). Inside a group it changes FRAME,
-exactly as the group's children do: its stored `start` / `end` become relative to the group's own
-start and its `lane` becomes a row of the group's band (0 = the first row under it). That is what
-makes it follow the group when it is moved or copied — and what makes it go with the group when
-that is deleted. `comment.list` answers with `abs_start` / `abs_end` beside the stored pair, and
-`display_lane` is **null** when the comment is not on screen at all (its group is folded, or is
+`comment.move`; `parent: null` in an answer = the timeline). Inside a group it changes FRAME for its
+`lane` only, exactly as the group's children do: its `lane` becomes a row of the group's band (0 =
+the first row under it), while its time stays ABSOLUTE, like a child's (session format 43; before,
+it was relative to the group). So it follows the group when it is **moved or copied** and goes with
+the group when that is deleted, but a **trim** of the group's edge leaves it where it stands, a
+**cut** gives it, whole, to the side where it STARTS (`start < t` left, otherwise right; a looping
+group's right half gets a shifted COPY), a **ripple** / `timesel.insert_time` inside the group slides
+it like the children, and a **dissolution** brings it up to the timeline (a negative time is kept).
+It is drawn even where the group's window no longer reaches it.
+
+`comment.list` answers: `start` / `end` ABSOLUTE; `abs_start` / `abs_end` (the same, kept for
+scripts); `start_in_group` (the offset from the carrying group, `null` for a timeline comment);
+`parent` (the carrying group, `null` = the timeline); `lane` (the base row in its frame); and
+`display_lane`, **null** when the comment is not on screen at all (its group is folded, or is
 showing its automation band, so there is no row for it). `comment.create`'s `from` / `to` and
-`comment.move`'s `at` are always ABSOLUTE — the frame is applied on the way in. On `comment.move`,
-`parent` absent leaves the frame alone and an explicit `null` brings the comment back onto the
-timeline.
+`comment.move`'s `at` are always ABSOLUTE. On `comment.move`, `parent` absent leaves the frame
+alone and an explicit `null` brings the comment back onto the timeline.
+
+**Comments in the clipboard and the selection** (Lot D). A comment is copied, cut, pasted and
+duplicated with the same keys as the objects. `clipboard.copy` / `clipboard.cut` / `edit.copy` /
+`edit.cut` work on a selection of comments alone and answer `comments` (how many) beside `copied`;
+`clipboard.paste` answers `comment_ids` beside the objects it laid. A comment copied alone is pasted at
+the cursor, on the row of the caret (the frame — timeline or an open group's band — is decided by
+that row). The comments of a copied group travel INSIDE it. Comments and objects can be selected
+**together** (`selection.set` for the objects, then `marker.select` with `mode: toggle` for the
+comments): a mixed selection is moved, copied, grouped (⌘G brings in the selected comments of the
+same frame) and deleted as one. `selection.delete {option}` is ⌫ (⌥⌫ with `option`) on such a
+selection, through the key handler's own decision: objects and comments go in ONE undo step; under
+the Volume, Pan or Send tool it is the tool's reset on the objects and the comments are left alone;
+with `option` the objects are rippled away and the selected comments go with them. It answers
+`objects_before` / `objects_after` / `comments_before` / `comments_after`. A time selection takes the
+comments of its zone (those that START in `[from, to)`, on a row of the zone or carried by a group
+the zone captures): `timesel.copy` / `timesel.cut` answer `comments`, `timesel.delete` answers
+`comments_before` / `comments_after`. `object.duplicate` without `ids` is ⌘D on that selection (comments alone, objects and comments, or a
+time selection) and answers `comment_ids`. A plain click on an object lets go of the comments.
 
 **Colour is INHERITED until it is asked for**, and `color_index: null` in an answer says so —
 null is not "no colour", it is "the one I take from what carries me": its ROW for a mark of the
@@ -1947,7 +1973,9 @@ an undo, a cut that moved a mark onto another half, a deleted row or group, a ne
 hand's drag of a group (in time only, one undo) and the right-click menu are not reachable from
 here.
 
-`tools/scenario_markers.py` asserts all of the above against a running instance.
+`tools/scenario_markers.py` asserts all of the above against a running instance;
+`tools/scenario_group_comments.py` asserts the comments held by a group, the mixed selection and
+the comments in the clipboard (written for Lot D, to be run on a Mac).
 
 ### An infinite bus changes row
 
@@ -2120,7 +2148,7 @@ leave straight); it is not reachable from the API.
 **The edit shortcuts.** `edit.copy` / `edit.cut` / `edit.paste` are ⌘C / ⌘X / ⌘V through the same door as the
 keyboard and the Edit menu (`performCopyShortcut` …): whichever surface holds the keyboard takes the key, and
 `branch` says which one did — `sends` | `plugins` | `automation` | `automation_caret` | `midi_notes` | `time_selection` |
-`objects` | `none`. `automation_caret` is ⌘V after a plain click in a band (a caret on the row, nothing traced) with a
+`objects` | `none` (the `objects` branch takes a selection of comments alone too). `automation_caret` is ⌘V after a plain click in a band (a caret on the row, nothing traced) with a
 passage of automation copied: it lays the passage at the cursor (snapped like a paste), on the row whose window
 holds the cursor, instead of pasting the OBJECT clipboard. A zone over a band's lane but outside its object's
 window still belongs to the band for ⌫ / ⌘C / ⌘X (it must not fall through to the objects), it just reaches no row.
@@ -3797,6 +3825,7 @@ definition's current wave); only the definition's current wave counts (fixed 20 
 | `tools/smoke.jsonl` | an `--exec` scenario (with no identifiers reused) |
 | `tools/scenario_families.py` | a non-regression scenario, 131 steps and assertions over the eight families |
 | `tools/scenario_markers.py` | markers / regions / comments: 78 assertions, including a cut, a reverse, an undo, a reload, the marks as snap targets, a region cropped and a mark that does not catch on itself |
+| `tools/scenario_group_comments.py` | comments held by a group (Lot D): trim, cut, ripple, disband, heal, clipboard, mixed selection, time selection, cross-tab paste, format 43 and its migration, consolidated objects; T1-T39 of the plan, written and NOT yet run |
 | `tools/scenario_import_folder.py` | `object.import_folder`: a folder → one folded group, hierarchy kept; 43 assertions (stacked / end to end, bounds heard through an export, one undo, save / reopen, into an open group and its stem, refusals, depth and size bounds) |
 | `tools/scenario_plugin_selection.py` | several plugin cards at once: 58 assertions (order, one undo per batch, stems, move/copy/link) |
 | `tools/scenario_plugin_state_undo.py` | undoing a plugin's state: 10 assertions, a built-in and (with `--external=IDENTIFIER`) an AU — the value comes back, the plugin answers straight away, and the undo stays under 150 ms, which no reload can |

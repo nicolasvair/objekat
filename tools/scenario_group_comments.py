@@ -1,0 +1,821 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Comments held by a group (Lot D) — a scenario that ASSERTS rather than replaying.
+
+A group carries its own comments (`SoundObject.comments`): their time is ABSOLUTE like a child's,
+their row is a row of the group's band. What this suite is out to prove, through the command API
+alone, is that they behave like the group's children where it matters (a move and a copy carry
+them, a trim leaves them, a cut gives them whole to the side where they start, a ripple slides
+them, a dissolution brings them up) and that comments can be copied, pasted, duplicated, selected
+together with objects, taken by a time selection, carried across tabs, saved, migrated from
+session format 41/42 and kept by a consolidated object.
+
+    # 1. launch the app with the API, on a SHORT socket (a system limit: 103 bytes) and a FRESH
+    #    instance per suite (a state leaks between scenarios chained on one process).
+    objekat.app/Contents/MacOS/objekat --headless --api --no-audio --no-recent --socket=/tmp/oc.sock
+
+    # 2. replay
+    ./scenario_group_comments.py /tmp/oc.sock
+
+Written for the plan `docs/plan_retouches_2026-12-06_D_commentaires_groupe.md` (section 8.3,
+T1-T39). WRITTEN, NOT RUN: it was authored on a machine where the campaign was not to be run.
+Every test sits in its own function and an exception in one is reported as a failure of THAT test
+instead of aborting the others. What a headless run cannot prove (the hand's gestures: dragging a
+comment to another frame, the Option copy, the mixed drag, the previews) is NOT here: see section
+8.4 of the plan.
+
+Fixture shared by most tests: two clips (lane 0 at 2.0 s, lane 1 at 4.0 s; the fixture is a 0.4 s
+beep), grouped and unfolded; the group runs [gs, gs + gd], and the comment C sits IN it, at
+gs + 1.0, one second long, on the first row of the group's band.
+
+Exit: 0 if every assertion passes, 1 otherwise.
+"""
+
+import glob
+import json
+import os
+import sys
+import tempfile
+import uuid
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from objekat_cli import ObjekatClient, ObjekatError
+
+if len(sys.argv) != 2:
+    print(__doc__)
+    sys.exit(2)
+
+SOCK = sys.argv[1]
+FIXTURE = os.path.join(HERE, "fixtures", "bip.wav")
+
+fails = []
+
+
+def check(label, ok, detail=""):
+    if ok:
+        print("ok    " + label)
+    else:
+        fails.append(label)
+        print("FAIL  %s  %s" % (label, detail))
+
+
+def approx(a, b, eps=1e-6):
+    return a is not None and b is not None and abs(a - b) < eps
+
+
+def test(title):
+    """Runs the decorated function at once; an exception is a failure of this test only."""
+    def deco(fn):
+        print("--- " + title)
+        try:
+            fn()
+        except Exception as e:  # noqa: BLE001 - a scenario reports, it does not abort
+            check(title + " (raised)", False, "%s: %s" % (type(e).__name__, e))
+        return fn
+    return deco
+
+
+with ObjekatClient(SOCK, timeout=180) as c:
+
+    def cmd(_cmd_name, **params):
+        return c.send(_cmd_name, params or None)
+
+    # ── readings ───────────────────────────────────────────────────────────────────────────
+    def lst():
+        return cmd("comment.list")["comments"]
+
+    def cget(cid):
+        found = [x for x in lst() if x["id"] == cid]
+        return found[0] if found else None
+
+    def timeline_comments():
+        return [x for x in lst() if x["parent"] is None]
+
+    def objs():
+        return cmd("object.list")["objects"]
+
+    def obj(oid):
+        return cmd("object.get", id=oid)
+
+    def start_of(oid):
+        return obj(oid)["start"]
+
+    def child_lanes(gid):
+        return sorted(o["display_lane"] for o in objs() if o["parent"] == gid)
+
+    def undo():
+        return cmd("edit.undo")
+
+    def redo():
+        return cmd("edit.redo")
+
+    def select_comments(ids, mode="replace"):
+        return cmd("marker.select", items=[{"comment": i} for i in ids], mode=mode)
+
+    def selected_comment_ids():
+        sel = cmd("marker.selection")
+        return [it.get("comment") or it.get("id") for it in sel["items"]
+                if it.get("kind") == "comment"]
+
+    def selected_object_ids():
+        return cmd("selection.get")["ids"]
+
+    # ── fixtures ───────────────────────────────────────────────────────────────────────────
+    def bare():
+        cmd("project.new")
+
+    def clip(lane, start):
+        oid = cmd("object.add", path=FIXTURE, lane=lane, start=start)["id"]
+        cmd("wait_idle", timeout_ms=5000)
+        return oid
+
+    def new_fixture(second_start=4.0, expanded=True):
+        cmd("project.new")
+        a = clip(0, 2.0)
+        b = clip(1, second_start)
+        g = cmd("group.create", ids=[a, b])["id"]
+        cmd("group.expand", id=g, expanded=expanded)
+        og = obj(g)
+        gs, gd = og["start"], og["duration"]
+        cid = cmd("comment.create", **{"from": gs + 1.0, "to": gs + 2.0, "lane": 0,
+                                       "parent": g, "text": "C"})["comment"]
+        return {"a": a, "b": b, "g": g, "gs": gs, "gd": gd, "c": cid}
+
+    def save_to(name):
+        folder = tempfile.mkdtemp(prefix="objekat-group-comments-")
+        path = os.path.join(folder, name + ".objekat.json")
+        cmd("project.save_as", path=path)
+        return path
+
+    def read_doc(path):
+        with open(path) as f:
+            return json.load(f)
+
+    def write_doc(path, doc):
+        with open(path, "w") as f:
+            json.dump(doc, f)
+
+    def reopen(path):
+        cmd("project.new")
+        cmd("project.open", path=path)
+        cmd("wait_idle", timeout_ms=10000)
+
+    def item_by_id(items, oid):
+        for it in items:
+            if it.get("id") == oid:
+                return it
+            kind = it.get("kind") or {}
+            inner = kind.get("group", {}).get("children") if isinstance(kind, dict) else None
+            if inner:
+                found = item_by_id(inner, oid)
+                if found:
+                    return found
+        return None
+
+    info = cmd("app.info")
+    check("--no-recent honoured", info.get("records_recent_projects") is False,
+          str(info.get("records_recent_projects")))
+
+    # ══════════════════════════════════════════════════════════════════════════════════════
+    # Retour 1 — trim and what resembles it: the comment is NOT carried by an edge
+    # ══════════════════════════════════════════════════════════════════════════════════════
+    @test("T1 trim the group's in by 0.5 s: the comment stays where it is")
+    def _():
+        f = new_fixture()
+        cmd("object.trim", id=f["g"], start=f["gs"] + 0.5, duration=f["gd"] - 0.5)
+        got = cget(f["c"])
+        check("T1 abs_start(C) unchanged", approx(got["abs_start"], f["gs"] + 1.0),
+              str(got["abs_start"]))
+        check("T1 control: the surviving child did not move", approx(start_of(f["b"]), 4.0),
+              str(start_of(f["b"])))
+
+    @test("T2 trim past the comment: it is still there, and still drawn")
+    def _():
+        f = new_fixture()
+        cmd("object.trim", id=f["g"], start=f["gs"] + 1.5, duration=f["gd"] - 1.5)
+        got = cget(f["c"])
+        check("T2 abs_start(C) unchanged", approx(got["abs_start"], f["gs"] + 1.0),
+              str(got and got["abs_start"]))
+        check("T2 C is listed and drawn (display_lane not null)",
+              got is not None and got["display_lane"] is not None, str(got))
+        cmd("object.trim", id=f["g"], start=f["gs"], duration=f["gd"])
+        again = cget(f["c"])
+        check("T2 opening the trim again: identical", again is not None
+              and approx(again["abs_start"], f["gs"] + 1.0)
+              and approx(again["duration"], 1.0), str(again))
+
+    @test("T3 undo / redo of a trim: the comment is stable at every step")
+    def _():
+        f = new_fixture()
+        cmd("object.trim", id=f["g"], start=f["gs"] + 0.5, duration=f["gd"] - 0.5)
+        check("T3 after the trim", approx(cget(f["c"])["abs_start"], f["gs"] + 1.0))
+        undo()
+        check("T3 after undo", approx(cget(f["c"])["abs_start"], f["gs"] + 1.0)
+              and approx(start_of(f["g"]), f["gs"]), str(cget(f["c"])))
+        redo()
+        check("T3 after redo", approx(cget(f["c"])["abs_start"], f["gs"] + 1.0))
+        # Not asserted here: that the journal says `patched` and not `rebuilt` for the group
+        # (read ~/Library/Logs/Objekat/LATEST.md by hand, line `[UNDO]`).
+
+    @test("T4 a LOOPING group: the comment follows the content by the children's shift")
+    def _():
+        f = new_fixture()
+        cmd("object.set_loop", id=f["g"], enabled=True)
+        before_child = start_of(f["b"])
+        before_c = cget(f["c"])["abs_start"]
+        cmd("object.trim", id=f["g"], start=f["gs"] + 0.5, duration=f["gd"] - 0.5)
+        shift_child = start_of(f["b"]) - before_child
+        shift_c = cget(f["c"])["abs_start"] - before_c
+        check("T4 C shifted exactly like the children", approx(shift_c, shift_child, 1e-6),
+              "comment %.6f / child %.6f" % (shift_c, shift_child))
+
+    @test("T5 a clip laid over the group's head at the parent level: C does not move")
+    def _():
+        f = new_fixture()
+        lane = obj(f["g"])["lane"]
+        cmd("object.add", path=FIXTURE, lane=lane, start=f["gs"] + 0.1)
+        cmd("wait_idle", timeout_ms=5000)
+        got = cget(f["c"])
+        check("T5 C still there, same absolute start",
+              got is not None and approx(got["abs_start"], f["gs"] + 1.0), str(got))
+
+    @test("T6 moving the group by +5 s: the comment follows")
+    def _():
+        f = new_fixture()
+        cmd("object.move", id=f["g"], start=f["gs"] + 5.0)
+        got = cget(f["c"])
+        check("T6 C moved by +5", approx(got["abs_start"], f["gs"] + 6.0), str(got["abs_start"]))
+        check("T6 start_in_group unchanged", approx(got["start_in_group"], 1.0),
+              str(got["start_in_group"]))
+
+    # ══════════════════════════════════════════════════════════════════════════════════════
+    # Cut, ripple, insert time, dissolution, heal
+    # ══════════════════════════════════════════════════════════════════════════════════════
+    def cut_group(f, offset, **options):
+        cmd("object.split_at", seconds=f["gs"] + offset, ids=[f["g"]], **options)
+        got = cget(f["c"])
+        return got
+
+    @test("T7 cut just BEFORE the comment: it goes to the RIGHT half")
+    def _():
+        f = new_fixture()
+        got = cut_group(f, 0.9)
+        check("T7 C is held by the right half (not the original id)",
+              got is not None and got["parent"] not in (None, f["g"]), str(got))
+        check("T7 same absolute start", got is not None and approx(got["abs_start"], f["gs"] + 1.0))
+
+    @test("T8 cut in the MIDDLE of the comment: it stays LEFT, whole")
+    def _():
+        f = new_fixture()
+        got = cut_group(f, 1.5)
+        check("T8 C stays on the left half", got is not None and got["parent"] == f["g"], str(got))
+        check("T8 still one second long", got is not None and approx(got["duration"], 1.0),
+              str(got and got["duration"]))
+        check("T8 no copy was made", len(lst()) == 1, str(len(lst())))
+
+    @test("T9 cut exactly AT the comment's start: it goes RIGHT")
+    def _():
+        f = new_fixture()
+        got = cut_group(f, 1.0)
+        check("T9 C is held by the right half",
+              got is not None and got["parent"] not in (None, f["g"]), str(got))
+
+    @test("T10 cut of a LOOPING group: the right half gets a shifted COPY (fresh id)")
+    def _():
+        f = new_fixture()
+        cmd("object.set_loop", id=f["g"], enabled=True)
+        cmd("object.split_at", seconds=f["gs"] + 1.3, ids=[f["g"]])
+        every = lst()
+        check("T10 two comments now (the original and the copy)", len(every) == 2, str(every))
+        check("T10 held by two different groups", len({x["parent"] for x in every}) == 2,
+              str([x["parent"] for x in every]))
+        check("T10 two different ids", len({x["id"] for x in every}) == 2)
+        check("T10 the original is still on the left half and was not moved",
+              cget(f["c"]) is not None and cget(f["c"])["parent"] == f["g"]
+              and approx(cget(f["c"])["abs_start"], f["gs"] + 1.0))
+
+    @test("T11 ripple delete inside the group: C slides back, a comment in the hole goes")
+    def _():
+        f = new_fixture()
+        hole = cmd("comment.create", **{"from": f["gs"] + 0.3, "to": f["gs"] + 0.5, "lane": 0,
+                                        "parent": f["g"], "text": "in the hole"})["comment"]
+        out = cmd("comment.create", **{"from": 20.0, "to": 21.0, "lane": 5, "text": "elsewhere"})["comment"]
+        cmd("timesel.set", start=f["gs"] + 0.2, end=f["gs"] + 0.6, lanes=child_lanes(f["g"]))
+        cmd("timesel.ripple_delete")
+        got = cget(f["c"])
+        check("T11 C slid back by 0.4 s", got is not None and approx(got["abs_start"], f["gs"] + 0.6),
+              str(got and got["abs_start"]))
+        check("T11 the comment that started in the hole is gone", cget(hole) is None)
+        check("T11 the timeline's own comment, out of scope, did not move",
+              cget(out) is not None and approx(cget(out)["abs_start"], 20.0))
+
+    @test("T12 insert time inside the group before C: C advances by the length inserted")
+    def _():
+        f = new_fixture()
+        cmd("timesel.set", start=f["gs"] + 0.5, end=f["gs"] + 0.9, lanes=child_lanes(f["g"]))
+        cmd("timesel.insert_time")
+        got = cget(f["c"])
+        check("T12 C advanced by 0.4 s", got is not None and approx(got["abs_start"], f["gs"] + 1.4),
+              str(got and got["abs_start"]))
+
+    @test("T13 disbanding the group: the comments come up to the timeline, negative time kept")
+    def _():
+        f = new_fixture()
+        later = cmd("comment.create", **{"from": f["gs"] + 1.5, "to": f["gs"] + 1.9, "lane": 0,
+                                         "parent": f["g"], "text": "above zero"})["comment"]
+        path = save_to("negative")
+        doc = read_doc(path)
+        g_item = item_by_id(doc["items"], f["g"])
+        for cm in g_item["comments"]:
+            if cm["id"] == f["c"]:
+                cm["startTime"] = -0.5          # Q-D1: a negative time is legal and is kept
+        write_doc(path, doc)
+        reopen(path)
+        before_lane = obj(f["a"])["lane"]
+        cmd("group.disband", id=f["g"])
+        got = cget(f["c"])
+        check("T13 the comment is on the timeline", got is not None and got["parent"] is None, str(got))
+        check("T13 its negative time is kept (Q-D1)", got is not None and approx(got["abs_start"], -0.5),
+              str(got and got["abs_start"]))
+        check("T13 it sits on the row its sibling clip took", got is not None
+              and got["lane"] == obj(f["a"])["lane"], "%s / %s" % (got and got["lane"], before_lane))
+        check("T13 a comment above zero keeps its absolute start",
+              cget(later) is not None and approx(cget(later)["abs_start"], f["gs"] + 1.5))
+
+    @test("T14 healing two groups that each carry a comment: both land in the merged group")
+    def _():
+        f = new_fixture()
+        r = cmd("object.split_at", seconds=f["gs"] + 1.2, ids=[f["g"]], window_only=True)
+        right = [p for p in r["ids"] if p != f["g"]][0]
+        d = cmd("comment.create", **{"from": f["gs"] + 1.6, "to": f["gs"] + 2.0, "lane": 0,
+                                     "parent": right, "text": "D"})["comment"]
+        cmd("group.heal", ids=[f["g"], right])
+        c_after, d_after = cget(f["c"]), cget(d)
+        check("T14 both comments are held by the surviving group",
+              c_after is not None and d_after is not None
+              and c_after["parent"] == f["g"] and d_after["parent"] == f["g"],
+              str((c_after, d_after)))
+        check("T14 at the same instants", approx(c_after["abs_start"], f["gs"] + 1.0)
+              and approx(d_after["abs_start"], f["gs"] + 1.6))
+
+    # ══════════════════════════════════════════════════════════════════════════════════════
+    # Copy / paste / duplicate
+    # ══════════════════════════════════════════════════════════════════════════════════════
+    def laid_note(text="note", start=10.0, lane=3, duration=1.0, color=None):
+        n = cmd("comment.create", **{"from": start, "to": start + duration, "lane": lane,
+                                     "text": text})["comment"]
+        if color is not None:
+            cmd("comment.set_color", comment=n, color_index=color)
+        return n
+
+    @test("T15 copy a timeline comment, paste it at the caret; one undo")
+    def _():
+        bare()
+        n = laid_note("hello", 10.0, 3, 1.5, color=4)
+        select_comments([n])
+        cmd("edit.copy")
+        cmd("selection.click", lane=5, time=20.0)
+        cmd("edit.paste")
+        notes = timeline_comments()
+        check("T15 two comments", len(notes) == 2, str(len(notes)))
+        new = [x for x in notes if x["id"] != n]
+        check("T15 same text, colour and duration", len(new) == 1 and new[0]["text"] == "hello"
+              and new[0]["color_index"] == 4 and approx(new[0]["duration"], 1.5), str(new))
+        check("T15 laid at the caret (20 s, row 5)", len(new) == 1 and approx(new[0]["abs_start"], 20.0)
+              and new[0]["display_lane"] == 5, str(new))
+        undo()
+        check("T15 one undo: back to one", len(timeline_comments()) == 1)
+
+    @test("T16 cut a comment, paste it back: one undo per gesture")
+    def _():
+        bare()
+        n = laid_note("cut me", 10.0, 3)
+        select_comments([n])
+        cmd("edit.cut")
+        check("T16 cut: none left", len(timeline_comments()) == 0)
+        cmd("selection.click", lane=2, time=14.0)
+        cmd("edit.paste")
+        check("T16 paste: one again", len(timeline_comments()) == 1)
+        undo()
+        check("T16 ONE undo undoes the paste", len(timeline_comments()) == 0)
+
+    @test("T17 paste with the caret in an open group's band: the comment is held by that group")
+    def _():
+        f = new_fixture()
+        n = laid_note("to the band", 30.0, 8)
+        select_comments([n])
+        cmd("edit.copy")
+        row = child_lanes(f["g"])[0]
+        cmd("selection.click", lane=row, time=f["gs"] + 1.0)
+        cmd("edit.paste")
+        held = [x for x in lst() if x["parent"] == f["g"] and x["id"] != f["c"]]
+        check("T17 a new comment is held by the group", len(held) == 1, str(lst()))
+
+    @test("T18 copy a group that carries a comment: the copy carries a copy")
+    def _():
+        f = new_fixture()
+        cmd("selection.set", ids=[f["g"]])
+        cmd("clipboard.copy")
+        cmd("timesel.set", start=20.0, end=21.0, lane=10)
+        cmd("clipboard.paste")
+        every = lst()
+        check("T18 two comments", len(every) == 2, str(every))
+        copy = [x for x in every if x["id"] != f["c"]]
+        check("T18 the copy is held by ANOTHER group, with another id",
+              len(copy) == 1 and copy[0]["parent"] not in (None, f["g"]), str(copy))
+        check("T18 same offset from its group", len(copy) == 1 and approx(copy[0]["start_in_group"], 1.0),
+              str(copy))
+        orig = cget(f["c"])
+        check("T18 the original is intact", orig is not None and orig["parent"] == f["g"]
+              and approx(orig["abs_start"], f["gs"] + 1.0))
+
+    def mixed_fixture():
+        """A clip X at lane 0 / 2.0 s, a timeline comment N at 2.0 s on row 1; both selected."""
+        bare()
+        x = clip(0, 2.0)
+        n = cmd("comment.create", **{"from": 2.0, "to": 3.0, "lane": 1, "text": "N"})["comment"]
+        cmd("selection.set", ids=[x])
+        select_comments([n], mode="toggle")
+        return x, n
+
+    @test("T19 a mixed selection: both are copied, pasted and selected together")
+    def _():
+        x, n = mixed_fixture()
+        check("T19 selection.get shows the object", x in selected_object_ids(), str(selected_object_ids()))
+        check("T19 marker.selection shows the comment", n in selected_comment_ids(),
+              str(selected_comment_ids()))
+        cmd("clipboard.copy")
+        cmd("timesel.set", start=10.0, end=11.0, lane=0)
+        pasted = cmd("clipboard.paste")
+        new_objs = [i for i in selected_object_ids() if i != x]
+        new_notes = [i for i in selected_comment_ids() if i != n]
+        check("T19 one object and one comment pasted", len(new_objs) == 1 and len(new_notes) == 1,
+              str(pasted))
+        if new_objs and new_notes:
+            note = cget(new_notes[0])
+            check("T19 same time offset and rows as the original pair",
+                  approx(note["abs_start"], start_of(new_objs[0])) and note["display_lane"] == 1,
+                  str((note, start_of(new_objs[0]))))
+        check("T19 the selection after the paste is mixed too",
+              bool(selected_object_ids()) and bool(selected_comment_ids()))
+
+    @test("T20 duplicate (cmd+D) a comment alone, then a mixed selection: copies go to the end")
+    def _():
+        bare()
+        n = laid_note("dup", 10.0, 2, 2.0)
+        select_comments([n])
+        r = cmd("object.duplicate")
+        copies = [x for x in timeline_comments() if x["id"] != n]
+        check("T20 one copy, placed at the end of the original", len(copies) == 1
+              and approx(copies[0]["abs_start"], 12.0), str(copies))
+        check("T20 the answer names it", len(r.get("comment_ids", [])) == 1, str(r))
+        x, m = mixed_fixture()
+        before = len(timeline_comments())
+        cmd("object.duplicate")
+        check("T20 mixed: one more comment and one more object",
+              len(timeline_comments()) == before + 1 and len([o for o in objs() if o["kind"] != "group"]) == 2)
+
+    @test("T21 clipboard.copy with only a comment selected no longer fails")
+    def _():
+        bare()
+        n = laid_note()
+        select_comments([n])
+        r = cmd("clipboard.copy")
+        check("T21 copied one comment, no object", r.get("comments") == 1 and r.get("copied") == 0, str(r))
+
+    # ══════════════════════════════════════════════════════════════════════════════════════
+    # Selection and safety
+    # ══════════════════════════════════════════════════════════════════════════════════════
+    @test("T22 a plain click on an object after a mixed selection: no comment selected")
+    def _():
+        x, n = mixed_fixture()
+        cmd("selection.click", id=x)
+        check("T22 no comment is selected any more", selected_comment_ids() == [],
+              str(selected_comment_ids()))
+
+    @test("T23 delete on a mixed selection: both go, ONE undo brings both back")
+    def _():
+        x, n = mixed_fixture()
+        objects_before = len([o for o in objs() if o["kind"] != "group"])
+        r = cmd("selection.delete")
+        check("T23 the object and the comment are gone",
+              r["objects_after"] == r["objects_before"] - 1
+              and r["comments_after"] == r["comments_before"] - 1, str(r))
+        undo()
+        check("T23 ONE undo restores both", cget(n) is not None
+              and len([o for o in objs() if o["kind"] != "group"]) == objects_before)
+
+    @test("T24 delete under the Volume tool on a mixed selection: reset, nothing deleted")
+    def _():
+        x, n = mixed_fixture()
+        cmd("object.set_gain", ids=[x], db=-6)
+        cmd("tool.set", tool="volume")
+        try:
+            r = cmd("selection.delete")
+        finally:
+            cmd("tool.set", tool="selection")
+        check("T24 no object and no comment deleted",
+              r["objects_after"] == r["objects_before"] and r["comments_after"] == r["comments_before"],
+              str(r))
+        check("T24 the volume was reset", approx(obj(x)["volume_db"], 0.0, 1e-3), str(obj(x)["volume_db"]))
+
+    @test("T25 mute, solo and gain on a mixed selection leave the comments alone")
+    def _():
+        x, n = mixed_fixture()
+        before = lst()
+        cmd("object.set_mute", muted=True)
+        cmd("solo.set", on=True)
+        cmd("object.set_gain", db=-3)
+        cmd("solo.clear")
+        check("T25 comment.list identical", lst() == before, str((before, lst())))
+        # No bake here: consolidate.make takes an explicit object, never the selection.
+
+    @test("T26 grouping a mixed selection (Q-D3): the selected comments of the frame come in")
+    def _():
+        bare()
+        a = clip(0, 2.0)
+        b = clip(1, 3.0)
+        n = cmd("comment.create", **{"from": 2.5, "to": 3.5, "lane": 2, "text": "adopted"})["comment"]
+        bystander = cmd("comment.create", **{"from": 6.0, "to": 7.0, "lane": 2, "text": "left out"})["comment"]
+        cmd("selection.set", ids=[a, b])
+        select_comments([n], mode="toggle")
+        g = cmd("group.create")["id"]
+        got = cget(n)
+        check("T26 the selected comment is now held by the new group", got is not None
+              and got["parent"] == g, str(got))
+        check("T26 at the same absolute time", got is not None and approx(got["abs_start"], 2.5))
+        check("T26 the unselected one stays on the timeline",
+              cget(bystander) is not None and cget(bystander)["parent"] is None)
+
+    # ══════════════════════════════════════════════════════════════════════════════════════
+    # Time selection
+    # ══════════════════════════════════════════════════════════════════════════════════════
+    @test("T27 a zone over the START of a comment copies it whole")
+    def _():
+        bare()
+        n = laid_note("zone", 10.0, 2, 1.0)
+        cmd("timesel.set", start=9.5, end=10.5, lanes=[2])
+        r = cmd("timesel.copy")
+        check("T27 the clipboard carries one comment", r.get("comments") == 1, str(r))
+        cmd("timesel.set", start=30.0, end=31.0, lanes=[2])
+        cmd("clipboard.paste")
+        new = [x for x in timeline_comments() if x["id"] != n]
+        check("T27 whole (1 s), same text, laid at the paste point",
+              len(new) == 1 and approx(new[0]["duration"], 1.0) and new[0]["text"] == "zone"
+              and 30.0 - 1e-6 <= new[0]["abs_start"] <= 30.5 + 1e-6, str(new))
+
+    @test("T28 a zone that covers only the END of a comment does not take it")
+    def _():
+        bare()
+        laid_note("end only", 10.0, 2, 1.0)
+        cmd("timesel.set", start=10.5, end=11.5, lanes=[2])
+        r = cmd("timesel.copy")
+        check("T28 nothing taken", r.get("comments") == 0, str(r))
+
+    @test("T29 timesel.delete takes the comments that START in the zone, in the timeline AND in a group")
+    def _():
+        f = new_fixture()
+        free = cmd("comment.create", **{"from": f["gs"] + 1.1, "to": f["gs"] + 1.6, "lane": 5,
+                                        "text": "free"})["comment"]
+        rows = child_lanes(f["g"]) + [cget(free)["display_lane"]]
+        cmd("timesel.set", start=f["gs"] + 0.9, end=f["gs"] + 1.5, lanes=rows)
+        r = cmd("timesel.delete")
+        check("T29 both comments are gone", cget(f["c"]) is None and cget(free) is None, str(r))
+        undo()
+        check("T29 undo gives them back", cget(f["c"]) is not None and cget(free) is not None)
+
+    @test("T30 timesel.cut then paste: the comments travel, one undo per gesture")
+    def _():
+        f = new_fixture()
+        free = cmd("comment.create", **{"from": f["gs"] + 1.1, "to": f["gs"] + 1.6, "lane": 5,
+                                        "text": "free"})["comment"]
+        rows = child_lanes(f["g"]) + [cget(free)["display_lane"]]
+        cmd("timesel.set", start=f["gs"] + 0.9, end=f["gs"] + 1.5, lanes=rows)
+        r = cmd("timesel.cut")
+        check("T30 cut answered with two comments", r.get("comments") == 2, str(r))
+        check("T30 cut: none left", len(lst()) == 0)
+        cmd("timesel.set", start=40.0, end=41.0, lanes=[rows[0]])
+        cmd("clipboard.paste")
+        check("T30 paste: two again", len(lst()) == 2, str(len(lst())))
+        undo()
+        check("T30 one undo for the paste", len(lst()) == 0)
+        undo()
+        check("T30 one undo for the cut", len(lst()) == 2)
+
+    @test("T31 duplicating a time selection copies the comments of the zone, +duration")
+    def _():
+        bare()
+        n = laid_note("dupzone", 10.5, 2, 0.5)
+        cmd("timesel.set", start=10.0, end=12.0, lanes=[2])
+        cmd("object.duplicate")
+        copies = [x for x in timeline_comments() if x["id"] != n]
+        check("T31 one copy, two seconds later", len(copies) == 1 and approx(copies[0]["abs_start"], 12.5),
+              str(copies))
+
+    @test("T32 a zone over a FOLDED group's title row: the fragment carries C, no free duplicate")
+    def _():
+        f = new_fixture(expanded=False)
+        row = obj(f["g"])["display_lane"]
+        cmd("timesel.set", start=f["gs"] - 0.1, end=f["gs"] + f["gd"] + 0.1, lanes=[row])
+        r = cmd("timesel.copy")
+        check("T32 the comment is not a free one (it rides inside the fragment)",
+              r.get("comments") == 0, str(r))
+        cmd("timesel.set", start=40.0, end=41.0, lane=row + 6)
+        cmd("clipboard.paste")
+        every = lst()
+        check("T32 the pasted group carries a copy of C", len(every) == 2
+              and any(x["parent"] not in (None, f["g"]) for x in every), str(every))
+        check("T32 no free duplicate on the timeline", len(timeline_comments()) == 0)
+
+    # ══════════════════════════════════════════════════════════════════════════════════════
+    # The API door for changing frame
+    # ══════════════════════════════════════════════════════════════════════════════════════
+    @test("T33 comment.move with a parent: the comment changes list, keeps its id and its time")
+    def _():
+        f = new_fixture()
+        a2 = clip(3, 20.0)
+        b2 = clip(4, 21.0)
+        g2 = cmd("group.create", ids=[a2, b2])["id"]
+        cmd("group.expand", id=g2, expanded=True)
+        at = cget(f["c"])["abs_start"]
+        cmd("comment.move", comment=f["c"], at=at, lane=0, parent=g2)
+        got = cget(f["c"])
+        check("T33 now held by the other group, same id and instant",
+              got is not None and got["parent"] == g2 and approx(got["abs_start"], at), str(got))
+        cmd("comment.move", comment=f["c"], at=at, parent=None)
+        got = cget(f["c"])
+        check("T33 back on the timeline", got is not None and got["parent"] is None
+              and approx(got["abs_start"], at), str(got))
+
+    # ══════════════════════════════════════════════════════════════════════════════════════
+    # Across tabs
+    # ══════════════════════════════════════════════════════════════════════════════════════
+    @test("T34 paste in another tab: fresh ids, same offsets, the source tab intact")
+    def _():
+        f = new_fixture()
+        n = laid_note("across", 10.0, 6, 1.0)
+        tab_a = cmd("app.info")["active_tab"]
+        select_comments([n])
+        cmd("clipboard.copy")
+        opened = cmd("tab.new")
+        tab_b = opened.get("id") or cmd("app.info")["active_tab"]
+        cmd("timesel.set", start=5.0, end=6.0, lane=0)
+        cmd("clipboard.paste")
+        free = lst()
+        check("T34 the free comment arrived with a new id, at the paste point",
+              len(free) == 1 and free[0]["id"] != n and approx(free[0]["abs_start"], 5.0), str(free))
+        cmd("tab.select", id=tab_a)
+        cmd("selection.set", ids=[f["g"]])
+        cmd("clipboard.copy")
+        cmd("tab.select", id=tab_b)
+        cmd("timesel.set", start=30.0, end=31.0, lane=4)
+        cmd("clipboard.paste")
+        carried = [x for x in lst() if x["parent"] is not None]
+        check("T34 the group's comment arrived with it, under a NEW id",
+              len(carried) == 1 and carried[0]["id"] != f["c"] and carried[0]["parent"] != f["g"],
+              str(carried))
+        check("T34 same offset from its group", len(carried) == 1
+              and approx(carried[0]["start_in_group"], 1.0), str(carried))
+        new_group = carried[0]["parent"] if carried else None
+        kids = [o for o in objs() if o["parent"] == new_group]
+        check("T34 the group's children kept their offsets from it",
+              len(kids) == 2 and sorted(round(o["start"] - start_of(new_group), 6) for o in kids)
+              == [0.0, 2.0], str([(o["start"], start_of(new_group)) for o in kids]))
+        cmd("tab.select", id=tab_a)
+        check("T34 the source tab is intact", cget(f["c"]) is not None and cget(n) is not None
+              and cget(f["c"])["parent"] == f["g"] and approx(cget(f["c"])["abs_start"], f["gs"] + 1.0))
+        cmd("tab.close", id=tab_b, discard=True)
+
+    # ══════════════════════════════════════════════════════════════════════════════════════
+    # Persistence, migration, consolidated objects
+    # ══════════════════════════════════════════════════════════════════════════════════════
+    @test("T35 save and reopen: the comments of a group are written INSIDE it, format 43")
+    def _():
+        f = new_fixture()
+        n = laid_note("timeline", 30.0, 9)
+        path = save_to("format43")
+        doc = read_doc(path)
+        g_item = item_by_id(doc["items"], f["g"])
+        check("T35 the group holds its comment", g_item is not None
+              and [x["id"] for x in g_item.get("comments", [])] == [f["c"]], str(g_item and g_item.get("comments")))
+        check("T35 the top-level list holds only the timeline's, with no parentID",
+              [x["id"] for x in doc.get("comments", [])] == [n]
+              and all("parentID" not in x for x in doc.get("comments", [])), str(doc.get("comments")))
+        check("T35 format 43", doc.get("version") == 43, str(doc.get("version")))
+        check("T35 the notice describes the comments a group holds",
+              any("items[].comments" in line for line in doc.get("_readme", [])))
+        reopen(path)
+        back = cget(f["c"])
+        check("T35 reopened: same parent, same instant", back is not None and back["parent"] == f["g"]
+              and approx(back["abs_start"], f["gs"] + 1.0), str(back))
+
+    def old_format_file(extra_orphan=False):
+        f = new_fixture()
+        path = save_to("format41")
+        doc = read_doc(path)
+        g_item = item_by_id(doc["items"], f["g"])
+        moved = [x for x in g_item["comments"] if x["id"] == f["c"]][0]
+        g_item["comments"] = [x for x in g_item["comments"] if x["id"] != f["c"]]
+        old = dict(moved)
+        old["parentID"] = f["g"]
+        old["startTime"] = moved["startTime"] - f["gs"]        # format 41: RELATIVE to the group
+        doc.setdefault("comments", []).append(old)
+        orphan_id = None
+        if extra_orphan:
+            orphan = dict(moved)
+            orphan_id = str(uuid.uuid4()).upper()
+            orphan["id"] = orphan_id
+            orphan["parentID"] = str(uuid.uuid4()).upper()     # a group that does not exist
+            doc["comments"].append(orphan)
+        doc["version"] = 41
+        write_doc(path, doc)
+        return f, path, orphan_id
+
+    @test("T36 a format-41 file opens: the comment keeps its absolute start")
+    def _():
+        f, path, _orphan = old_format_file()
+        reopen(path)
+        got = cget(f["c"])
+        check("T36 held by its group, same instant as before", got is not None
+              and got["parent"] == f["g"] and approx(got["abs_start"], f["gs"] + 1.0), str(got))
+        check("T36 the top-level list no longer carries it", len(timeline_comments()) == 0)
+
+    @test("T37 an orphan at migration (Q-D4) is dropped, and the journal says so")
+    def _():
+        f, path, orphan_id = old_format_file(extra_orphan=True)
+        reopen(path)
+        check("T37 the orphan is gone, the real comment is not", cget(orphan_id) is None
+              and cget(f["c"]) is not None, str(lst()))
+        logs = sorted(glob.glob(os.path.expanduser("~/Library/Logs/Objekat/**/*.md"), recursive=True),
+                      key=os.path.getmtime)
+        said = False
+        for log in logs[-3:]:
+            try:
+                with open(log, errors="replace") as fh:
+                    said = said or (orphan_id in fh.read())
+            except OSError:
+                pass
+        if logs:
+            check("T37 the diagnostic journal names it", said, "searched " + ", ".join(logs[-3:]))
+        else:
+            print("skip  T37 journal: no diagnostic journal on this machine (switch it on to check)")
+
+    def consolidated_group():
+        f = new_fixture()
+        save_to("consolidated")
+        job = cmd("consolidate.make", id=f["g"])["job_id"]
+        cmd("job.wait", id=job, timeout_ms=60000)
+        cmd("wait_idle", timeout_ms=60000)
+        placements = [o for o in objs() if o.get("definition")]
+        return f, placements[0]["id"], placements[0]["definition"]
+
+    def revision(definition):
+        return [d for d in cmd("consolidate.list")["definitions"] if d["id"] == definition][0]["revision"]
+
+    def content_comment():
+        found = [x for x in lst() if x["text"].startswith("C")]
+        return found[0] if found else None
+
+    @test("T38 editing a consolidated object shows its comment; closing unchanged re-bakes nothing")
+    def _():
+        f, placement, definition = consolidated_group()
+        rev = revision(definition)
+        cmd("consolidate.edit_begin", placement=placement)
+        got = content_comment()
+        check("T38 the comment is visible while editing", got is not None
+              and got["display_lane"] is not None, str(got))
+        j = cmd("consolidate.edit_commit")
+        cmd("job.wait", id=j["job_id"], timeout_ms=60000)
+        cmd("wait_idle", timeout_ms=60000)
+        check("T38 no re-bake: same revision, no render running", revision(definition) == rev
+              and cmd("consolidate.state")["renders"] == [], str(cmd("consolidate.state")))
+
+    @test("T39 editing only a comment inside a consolidated object: kept, never re-baked")
+    def _():
+        f, placement, definition = consolidated_group()
+        rev = revision(definition)
+        cmd("consolidate.edit_begin", placement=placement)
+        cmd("comment.set_text", comment=content_comment()["id"], text="C2")
+        j = cmd("consolidate.edit_commit")
+        cmd("job.wait", id=j["job_id"], timeout_ms=60000)
+        cmd("wait_idle", timeout_ms=60000)
+        check("T39 revision unchanged (nothing re-baked)", revision(definition) == rev)
+        cmd("consolidate.edit_begin", placement=placement)
+        kept = content_comment()
+        check("T39 the new text is there when reopened", kept is not None and kept["text"] == "C2", str(kept))
+        cmd("comment.set_text", comment=kept["id"], text="C3")
+        cmd("consolidate.edit_cancel")
+        cmd("consolidate.edit_begin", placement=placement)
+        after_cancel = content_comment()
+        check("T39 a cancelled edit gives the previous text back", after_cancel is not None
+              and after_cancel["text"] == "C2", str(after_cancel))
+        cmd("consolidate.edit_cancel")
+
+print()
+if fails:
+    print("%d assertion(s) FAILED:" % len(fails))
+    for label in fails:
+        print("  - " + label)
+    sys.exit(1)
+print("ALL PASS")
