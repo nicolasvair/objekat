@@ -10,8 +10,7 @@ import Perception
 // project it was taken from, the running one's progress, a Finder button once it is done, a ✕ for the
 // ones that wait or have ended, a stop button for the one rendering — and, for the ones that wait, a
 // handle to reorder them. A batch of regions is ONE element: its regions are listed under it, each with
-// its own state. Under the list: Pause / Resume, Clear, and the sentence that says what an element IS
-// (its own settings, the project as it was when it was added).
+// its own state. Under the list: Pause / Resume and Clear.
 //
 // REORDERING is a `DragGesture` on the HANDLE alone — not `List.onMove`, which would need the whole row
 // to be a drag source and would fight the buttons — in the manner of the project tabs (@see
@@ -111,11 +110,6 @@ struct ExportQueueColumn: View {
                 .coordinateSpace(name: Self.listSpace)
             }
 
-            Text(L("export.queue.note"))
-                .font(.system(size: 10))
-                .foregroundStyle(.tertiary)
-                .fixedSize(horizontal: false, vertical: true)
-
             if !queue.items.isEmpty {
                 HStack(spacing: 8) {
                     Button(L(queue.paused ? "export.queue.resume" : "export.queue.pause")) {
@@ -147,12 +141,17 @@ struct ExportQueueColumn: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .opacity(item.state == .pending || item.state == .running ? 1 : 0.7)
+                    // `item.label` is already abridged (three names, then « , … »): a batch shows them all.
+                    .help(item.plannedFiles.count > 1
+                          ? item.plannedFiles.map(\.lastPathComponent).joined(separator: "\n")
+                          : item.label)
                 if !item.projectName.isEmpty {
                     Text(verbatim: item.projectName)
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .help(item.projectName)
                 }
                 if item.state == .running, let progress = runningProgress(of: item) {
                     ProgressView(value: progress)
@@ -241,6 +240,7 @@ struct ExportQueueColumn: View {
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
+                                .help(line.name)
                         }
                     }
                     if lines.count > shown.count {

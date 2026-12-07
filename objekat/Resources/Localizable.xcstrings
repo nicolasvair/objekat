@@ -6235,29 +6235,6 @@
         }
       }
     },
-    "export.queue.note": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Each export keeps its settings and matches the project as it was when it was added."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cada exportación conserva sus ajustes y corresponde al proyecto tal como estaba al añadirla."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chaque export garde ses réglages et correspond au projet tel qu’il était à l’ajout."
-          }
-        }
-      }
-    },
     "export.queue.pause": {
       "extractionState": "manual",
       "localizations": {
@@ -15464,42 +15441,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Repair from a Folder…"
+            "value": "Search in Folder…"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reparar desde una carpeta…"
+            "value": "Buscar en la carpeta…"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Réparer depuis un dossier…"
-          }
-        }
-      }
-    },
-    "menu.context.repairLink": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Repair Link…"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reparar el enlace…"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Réparer le lien…"
+            "value": "Chercher dans le dossier…"
           }
         }
       }
@@ -15546,6 +15500,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Remplacer le fichier de %d sons…"
+          }
+        }
+      }
+    },
+    "menu.context.replaceFile.many.picture": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace the File of %d Pictures…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reemplazar el archivo de %d imágenes…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remplacer le fichier de %d images…"
           }
         }
       }
@@ -19690,6 +19667,29 @@
         }
       }
     },
+    "relink.failed.info.picture": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The picture could not be linked to “%@”."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se ha podido enlazar la imagen con «%@»."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'image n'a pas pu être reliée à « %@ »."
+          }
+        }
+      }
+    },
     "relink.failed.title": {
       "extractionState": "manual",
       "localizations": {
@@ -19811,88 +19811,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Repair from a Folder"
+            "value": "Search in Folder"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reparar desde una carpeta"
+            "value": "Buscar en la carpeta"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Réparer depuis un dossier"
-          }
-        }
-      }
-    },
-    "relink.panel.repair.message": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Where is “%@”?"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "¿Dónde está «%@»?"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Où se trouve « %@ » ?"
-          }
-        }
-      }
-    },
-    "relink.panel.repair.prompt": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Repair"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reparar"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Réparer"
-          }
-        }
-      }
-    },
-    "relink.panel.repair.title": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Repair Link"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reparar el enlace"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Réparer le lien"
+            "value": "Chercher dans le dossier"
           }
         }
       }
@@ -19920,25 +19851,25 @@
         }
       }
     },
-    "relink.panel.replace.message.many": {
+    "relink.panel.replace.message.picture": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose the sound that will replace the file of %d sounds."
+            "value": "Choose the video that will replace “%@”."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Elige el sonido que reemplazará el archivo de %d sonidos."
+            "value": "Elige el vídeo que reemplazará a «%@»."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choisir le son qui remplacera le fichier de %d sons."
+            "value": "Choisir la vidéo qui remplacera « %@ »."
           }
         }
       }
@@ -19989,121 +19920,6 @@
         }
       }
     },
-    "relink.propagate.info.one": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$d other missing file is in the same place. Repair it too?\n\n%2$@\n→ %3$@"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$d archivo más que falta está en el mismo sitio. ¿Repararlo también?\n\n%2$@\n→ %3$@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$d autre fichier manquant se trouve au même endroit. Le réparer aussi ?\n\n%2$@\n→ %3$@"
-          }
-        }
-      }
-    },
-    "relink.propagate.info.other": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$d other missing files are in the same place. Repair them too?\n\n%2$@\n→ %3$@"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$d archivos más que faltan están en el mismo sitio. ¿Repararlos también?\n\n%2$@\n→ %3$@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$d autres fichiers manquants se trouvent au même endroit. Les réparer aussi ?\n\n%2$@\n→ %3$@"
-          }
-        }
-      }
-    },
-    "relink.propagate.no": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This One Only"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Solo este"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Celui-ci seulement"
-          }
-        }
-      }
-    },
-    "relink.propagate.title": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Repair the other missing files too?"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "¿Reparar también los demás archivos que faltan?"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Réparer aussi les autres fichiers manquants ?"
-          }
-        }
-      }
-    },
-    "relink.propagate.yes": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Repair All"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reparar todo"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tout réparer"
-          }
-        }
-      }
-    },
     "relink.replaceOthers.info.one": {
       "extractionState": "manual",
       "localizations": {
@@ -20146,6 +19962,52 @@
           "stringUnit": {
             "state": "translated",
             "value": "%d autres sons du projet utilisent le même fichier. Les remplacer aussi ?"
+          }
+        }
+      }
+    },
+    "relink.replaceOthers.info.picture.one": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d other picture in the project uses the same file. Replace it too?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d imagen más del proyecto usa el mismo archivo. ¿Reemplazarla también?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d autre image du projet utilise le même fichier. La remplacer aussi ?"
+          }
+        }
+      }
+    },
+    "relink.replaceOthers.info.picture.other": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d other pictures in the project use the same file. Replace them too?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d imágenes más del proyecto usan el mismo archivo. ¿Reemplazarlas también?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d autres images du projet utilisent le même fichier. Les remplacer aussi ?"
           }
         }
       }
@@ -20215,6 +20077,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Remplacer aussi les autres sons ?"
+          }
+        }
+      }
+    },
+    "relink.replaceOthers.title.picture": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace the other pictures too?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Reemplazar también las demás imágenes?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remplacer aussi les autres images ?"
           }
         }
       }

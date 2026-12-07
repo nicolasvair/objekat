@@ -147,16 +147,25 @@ struct TestExportNameTemplate {
     eq("... and of a region's", res("{region}", ctx(region: "x/y:z", number: 1)), "xyz")
     eq("a project name of only forbidden characters is empty",
        res("{project}", ctx(project: " / : ")), "")
-    let longProject = String(repeating: "p", count: 80)
-    eq("the project is cut to 50 characters",
-       res("{project}", ctx(project: longProject)), String(repeating: "p", count: 50))
+    // The only bound on a name is 200 BYTES — no cut by a number of characters (not 50 for the project,
+    // not 100 for a region or for the whole name).
+    let longProject = String(repeating: "p", count: 120)
+    eq("a long project name is written whole (no cut at 50)",
+       res("{project}", ctx(project: longProject)), longProject)
     let longRegion = String(repeating: "r", count: 150)
-    check("a region keeps up to 100 characters",
-          res("{region}", ctx(region: longRegion, number: 1)).count == 100)
-    check("the whole name is cut to 100 characters",
-          res("{project}-{region}", ctx(region: longRegion, number: 1)).count <= 100,
-          "\(res("{project}-{region}", ctx(region: longRegion, number: 1)).count)")
-    check("... and to 200 bytes",
+    check("a region of 150 ASCII characters stays whole (no cut at 100)",
+          res("{region}", ctx(region: longRegion, number: 1)) == longRegion)
+    let p90 = String(repeating: "p", count: 90), r90 = String(repeating: "r", count: 90)
+    eq("90 + 90 characters with a separator (183) stay whole",
+       res("{project} - {region}", ctx(project: p90, region: r90, number: 1)), p90 + " - " + r90)
+    check("a region of 250 ASCII characters is cut at 200 bytes",
+          res("{region}", ctx(region: String(repeating: "r", count: 250), number: 1)).utf8.count == 200)
+    let wideProject = res("{project}", ctx(project: String(repeating: "é", count: 150)))   // 300 bytes
+    check("150 é (300 bytes) give at most 200 bytes, no character cut in two, not empty",
+          wideProject.utf8.count <= 200 && !wideProject.isEmpty
+            && wideProject.allSatisfy { $0 == "é" } && wideProject.utf8.count == 200,
+          "\(wideProject.count) chars / \(wideProject.utf8.count) bytes")
+    check("the whole name is cut to 200 bytes",
           res("{region}{region}", ctx(region: String(repeating: "é", count: 100), number: 1))
             .utf8.count <= 200)
 

@@ -649,6 +649,7 @@ struct ExportPanelView: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .padding(.leading, indent)
+                    .help(line)
             }
 
             if regionsMode {

@@ -546,7 +546,11 @@ extension CommandRegistry {
         // about what it does. @see EditViewModel+Relink, EditViewModel+MissingFiles.
 
         register("object.replace_source",
-                 summary: "Points one clip at another audio file. The DELIBERATE gesture — 'I "
+                 summary: "Points one clip at another file: a sound takes an audio file, a PICTURE (the "
+                        + "image of an imported video) takes a movie, MP4 or MOV, probed first — a movie "
+                        + "OBJEKAT refuses (codec, unreadable picture, not a movie) is invalid_state with "
+                        + "the import's own reason, and nothing changes; only the image is replaced, the "
+                        + "sound extracted at the import stays. The DELIBERATE gesture — 'I "
                         + "have re-edited that sound outside' — so it never propagates to "
                         + "anything else, and it works whether or not the current file is "
                         + "missing. The clip is rebuilt whole on the new file (an object whose "
@@ -555,9 +559,9 @@ extension CommandRegistry {
                         + "length is cut only if the file is shorter than the window itself. "
                         + "Refused on an instance of a consolidated object, which reads its "
                         + "definition's wave and would be put back at the next bake.",
-                 params: [ParamSpec("id", "uuid", "Target audio clip."),
-                          ParamSpec("path", "string", "Path to the file to read from now on.")],
-                 // `replaceSource` pushes its own undo, and takes it back if nothing moved.
+                 params: [ParamSpec("id", "uuid", "Target clip (a sound, or a picture)."),
+                          ParamSpec("path", "string", "Path to the file to read from now on (a movie for a picture).")],
+                 // `replaceSource` / `replacePictureSource` push their own undo, and take it back if nothing moved.
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let id = try p.uuid("id")
@@ -573,6 +577,41 @@ extension CommandRegistry {
             guard before.consolidateID == nil else {
                 throw CommandError(code: .invalid_state,
                                    message: "an instance of a consolidated object reads its definition's wave")
+            }
+            if before.isPicture {
+                // A picture takes a MOVIE: probed first (asynchronous), refused with the import's own
+                // reason when it is not one OBJEKAT takes — and then nothing has been touched.
+                let info: VideoProbe.Info
+                switch await VideoProbe.probe(URL(fileURLWithPath: path)) {
+                case .video(let i):
+                    info = i
+                case .audioOnly:
+                    let e = VideoImportError.audioOnly
+                    throw CommandError(code: .invalid_state, message: "a picture takes a movie: " + e.message,
+                                       details: .object(["reason": .string(e.code)]))
+                case .refused(let why):
+                    let e = VideoImportError.refused(why, fileName: (path as NSString).lastPathComponent)
+                    throw CommandError(code: .invalid_state, message: e.message,
+                                       details: .object(["reason": .string(e.code)]))
+                }
+                guard vm.replacePictureSource(of: [id], with: info) else {
+                    throw CommandError(code: .invalid_state,
+                                       message: "nothing to replace: the picture already reads \(path)")
+                }
+                guard let after = vm.find(id: id) else {
+                    throw CommandError(code: .not_found, message: "object lost")
+                }
+                return .object(["id": .string(id.uuidString),
+                                "picture": .bool(true),
+                                "file": .string(after.filePath),
+                                "file_duration": .number(after.fileDuration),
+                                "duration": .number(after.duration),
+                                "source_offset": .number(after.sourceOffset),
+                                "pixel_width": .int(info.pixelWidth),
+                                "pixel_height": .int(info.pixelHeight),
+                                "clamped": .bool(after.duration != before.duration
+                                                 || after.sourceOffset != before.sourceOffset),
+                                "missing": .bool(vm.isMissing(after))])
             }
             guard vm.replaceSource(of: id, with: URL(fileURLWithPath: path)) else {
                 throw CommandError(code: .invalid_state,

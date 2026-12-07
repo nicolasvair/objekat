@@ -3290,7 +3290,7 @@ added or removed while the window is open shows at once.
 
 **File names** (`objekat/Export/RegionExportNaming.swift`, asserted by `tools/test_region_export_naming.swift`).
 The region's name, with `/` `:` `\`, control characters and leading dots stripped, trimmed, and cut to
-100 characters and 200 bytes. An empty result falls back on `Region <n>` (localised; `n` is the region's
+200 bytes (a character is never cut in two). An empty result falls back on `Region <n>` (localised; `n` is the region's
 place among ALL the project's regions, so it does not change when another one is ticked). Names that still
 collide take ` (2)`, ` (3)`… in start-time order; the comparison ignores case and Unicode form, because
 APFS does. Collisions are resolved among the **ticked** regions only — a file that will not be written
@@ -3321,7 +3321,7 @@ without exporting. A template is a string with `{keys}` in it:
 
 | key | value |
 |---|---|
-| `{project}` | the project's name (cut to 50 characters; « Export » for an unsaved project) |
+| `{project}` | the project's name (whole; « Export » for an unsaved project) |
 | `{region}` | the region's name, or « Region n » when it has none — empty outside the regions scope |
 | `{n:02}` | the region's number among ALL the project's regions, two digits (3 → `03`, 105 stays `105`) — empty outside the regions scope |
 | `{date}` | `yyyy-MM-dd`, local time, at the launch |
@@ -3340,8 +3340,7 @@ A key with nothing to say disappears, and so do the separators it leaves behind:
 made only of spaces and `- _ – — . , ·`; two neighbouring ones become one (the left one is kept), one at the
 start or the end goes. So `{project} - {region}` gives `proj` outside the regions scope, and
 `{project}_{bits}_{rate}` gives `proj_44.1k` in MP3. A literal holding anything else, like `({region})`, is
-never touched. The result is sanitised for the file system (no `/ : \`, no leading dot, 100 characters /
-200 bytes), and if nothing is left the default name is taken (the project's default export name, or
+never touched. The result is sanitised for the file system (no `/ : \`, no leading dot, 200 bytes), and if nothing is left the default name is taken (the project's default export name, or
 « Region n »). Regions that still collide take ` (2)`, ` (3)`…, as ever.
 
 `name_template` and `path` both name the file: giving the two is `bad_params`. Without `name_template` the
@@ -3618,7 +3617,7 @@ Everything else — `project.missing_files`, the two fields above — reads what
 | `project.relink_preview` | `from` + `to`: what that pair would teach and what else it would mend. Changes nothing |
 | `project.relink_path` | `from` + `to` (+ `propagate`): repairs a missing path, and optionally the others it resolves |
 | `project.relink_folder` | `folder`: sweeps it and repairs every missing path whose FILE NAME is found there |
-| `object.replace_source` | `id` + `path`: points ONE clip at another file. The deliberate gesture |
+| `object.replace_source` | `id` + `path`: points ONE clip at another file — a sound at an audio file, a PICTURE (the image of an imported video) at a movie. The deliberate gesture |
 
 **The unit of a repair is the PATH, not the object**, which is why two of the four are named
 `project.*` although they mend clips: one file lost breaks the N objects that name it, and putting
@@ -3636,6 +3635,29 @@ nested in a folded group is scanned, counted and repaired exactly like a top-lev
 re-edited that sound outside": one object, deliberate, **never propagated, never a question**, and
 available whether or not the current file is missing. `project.relink_path` is "that file is gone":
 an accident — and accidents come by packets, so a repair can propagate what it learned.
+
+**The menus only carry the first, and the folder search** (7 December 2026). Right click on a block of
+the TIMELINE, when a file is missing in the project: « Search in Folder… » alone (plus a disabled line
+« Volume "X" not connected » when that is why the block is red) — never « Replace File… ». Right click
+on a row of the sound LIST: « Replace File… » (a sound or a picture; « … of N Sounds/Pictures… » on a
+selection) and, when anything is missing, « Search in Folder… ». « Repair Link… » is in no menu any more:
+a file renamed on the disk is mended by replacing it, one by one. `project.relink_path` and
+`project.relink_preview` (and the propagation by prefix they carry) stay as **commands of a script, with no
+equivalent in a menu**. Both panels (« Search in Folder… », and « Replace File… » on a missing file) open
+near the lost file; on an unmounted volume, in the last relink folder of the session, else the project's
+folder. « Replace File… » is **greyed unless the objects it acts on all read the same file** (sounds and
+pictures alike) and it asks « replace the others too? » about the objects of the same kind that read that
+file.
+
+**A picture takes a movie.** `object.replace_source` on a picture object (the image of an imported video)
+wants an MP4 or MOV, probed first like an import: a movie OBJEKAT refuses (an audio file, an MKV, an
+unreadable or undecodable picture) is `invalid_state`, with the import's own `details.reason`, and nothing
+changes. The answer then carries `"picture": true`, `pixel_width`, `pixel_height`, and `file_duration` =
+the new movie's length; the picture's size and clock are those of the new movie, and its window is fitted
+by the rule below. **Only the image is replaced**: the audio clips the import extracted into the same group
+(`samples/video/`) are not touched. One `edit.undo` gives the old movie back. `missing` goes back to false
+when the picture was broken and the new file is there. A consolidated object's instance is still refused
+(`invalid_state`).
 
 **Propagation is a prefix substitution.** Repairing `/Volumes/SSD/sessions/x/bell.wav` onto
 `/Users/n/Sons/x/bell.wav` teaches `/Volumes/SSD/sessions` → `/Users/n/Sons`: the two paths are
@@ -3672,7 +3694,7 @@ beginning of the file. `object.replace_source` answers `clamped: true` when eith
 consumes, `[source_offset, source_offset + duration × speed]`, so the speed counts and the playback
 direction does not. A length that cannot be read clamps nothing at all.
 
-Two refusals worth branching on: `object.replace_source` on an **instance of a consolidated
+Two refusals worth branching on (a picture also refuses a movie OBJEKAT does not take, @see above): `object.replace_source` on an **instance of a consolidated
 object** is `invalid_state` (it reads its definition's wave, and the next re-bake would silently
 put that wave back), and so is pointing a clip at the file it already reads. Everything else
 missing — the object, the file, the folder — is `not_found`.
@@ -3685,11 +3707,13 @@ boot volume never reads as offline.
 It does not make the path unrepairable, though: every door above (`project.relink_path`,
 `project.relink_preview` and its propagation, `project.relink_folder`, `object.replace_source`)
 accepts a `volumeOffline` path exactly like an `absent` one — a drive that is never coming back
-has to be repairable too. The menus say the same: "Repair Link…" is offered for both reasons, and
+has to be repairable too. The menus say the same: « Search in Folder… » is offered for both reasons, and
 `volumeOffline` only adds a disabled line naming the volume above it (`RelinkMenuRules`).
 
 `tools/scenario_relink.py` asserts all of the above against a running instance, making and moving
 its own wav files on disk.
+`tools/scenario_video_replace.py` asserts the picture's half (the movie, the window, the undo, a missing
+movie, the refusals, the untouched sound).
 
 ### The session file: `.objekat`, which is JSON
 

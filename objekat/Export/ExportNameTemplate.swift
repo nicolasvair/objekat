@@ -67,10 +67,6 @@ enum ExportNameTemplate {
     /// which is what it always wrote.)
     static let defaultRegions = "{project} - {region}"
 
-    /// Characters kept of the project's name when it is inserted — it comes on top of the other
-    /// values and of a region's own name, so it gets the smaller share.
-    static let maxProjectCharacters = 50
-
     /// What counts as a separator between two pieces of a name (@see the head of the file).
     static let separatorCharacters: Set<Character> = [" ", "-", "_", "–", "—", ".", ",", "·"]
 
@@ -216,8 +212,7 @@ enum ExportNameTemplate {
     private static func value(of key: Key, _ c: Context) -> String {
         switch key {
         case .project:
-            return String(RegionExportNaming.sanitise(c.project).prefix(maxProjectCharacters))
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return RegionExportNaming.sanitise(c.project)
         case .region:
             guard let r = c.region else { return "" }
             return RegionExportNaming.sanitise(r)

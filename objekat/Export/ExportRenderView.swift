@@ -43,6 +43,7 @@ struct ExportRenderView: View {
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
+                            .help(label)
                         ProgressView(value: batch.overallProgress(currentRegion: job.progress))
                             .progressViewStyle(.linear)
                             .controlSize(.small)
@@ -96,6 +97,7 @@ struct ExportRenderView: View {
                             .truncationMode(.middle)
                             .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
                             .layoutPriority(-1)
+                            .help(job.resultDetail)
                         if job.phase == .finished {
                             Button(L("export.reveal")) { viewModel.revealExportedFileInFinder() }
                                 .controlSize(.small)

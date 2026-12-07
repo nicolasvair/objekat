@@ -140,6 +140,7 @@ struct ExportRegionPicker: View {
                 .font(.system(size: 11, design: .monospaced))
                 .lineLimit(1)
                 .truncationMode(.middle)
+                .help(fileName ?? "")
 
             ForEach(warnings, id: \.rawValue) { w in WithPerceptionTracking {
                 Image(systemName: "exclamationmark.triangle.fill")
