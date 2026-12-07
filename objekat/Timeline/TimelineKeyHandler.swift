@@ -1361,18 +1361,12 @@ extension TimelineView {
             }
             if inHeader {
                 let menu: NSMenu = MainActor.assumeIsolated {
-                    // The row's COLOUR DOT, pinned at the left of the viewport: the palette that
-                    // sets what the WHOLE row is by default. Asked first — the dot lies over the
-                    // band, and the band's own menu would otherwise swallow the click.
-                    if let laneID = self.markerLaneDotHit(at: pos),
-                       let lane = vm.markerLane(id: laneID) {
-                        let m = NSMenu(title: "")
-                        let item = NSMenuItem()
-                        item.view = ColorSwatchGridView(currentColorIndex: lane.colorIndex) { picked in
-                            Task { @MainActor in vm.setMarkerLaneColor(id: laneID, colorIndex: picked) }
-                        }
-                        m.addItem(item)
-                        return m
+                    // A row's LABEL, pinned at the right of the viewport (the dot and the name): its
+                    // own menu — Rename…, then the palette that sets what the WHOLE row is by
+                    // default. Asked first — the label lies over the band, and the band's own menu
+                    // would otherwise swallow the click.
+                    if let laneID = self.markerLaneLabelHit(at: pos), vm.markerLane(id: laneID) != nil {
+                        return buildMarkerLaneMenu(vm: vm, proxies: &proxies, laneID: laneID)
                     }
                     let row = self.markerBandRow(at: pos)
                     let lanes = vm.visibleMarkerLanes

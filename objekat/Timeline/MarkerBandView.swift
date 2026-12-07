@@ -279,135 +279,125 @@ struct MarkerRenameField: View {
     }
 }
 
-// MARK: - The rows' names, pinned to the viewport
+// MARK: - The rows' labels, pinned to the viewport's right edge
 
-/// The names of the band's rows, and the button that governs them.
+/// The labels of the band's rows (« Name ● »), and the button that governs them.
 ///
 /// PINNED, not scrolled: a row's name is its identity, and an identity that goes off with the
 /// horizontal scroll stops naming anything. It therefore lives in the timeline's overlay layer —
 /// the same one the tool indicator uses — and not in the canvas.
+///
+/// Pinned to the RIGHT edge, just before the flag button: a region or a marker that starts at the
+/// very beginning of the project used to sit under the pill and could be neither taken, dragged
+/// nor cropped by its own edge. The label is drawn here and resolved by the CANVAS — it takes no
+/// click of its own (`allowsHitTesting(false)`, except while its rename field is up): the click
+/// that selects the row and the right click that opens its menu are read geometrically, off the
+/// SAME arithmetic (@see MarkerLaneHeaderGeometry, TimelineView.markerLaneLabelHit). An AppKit
+/// local monitor sees a right click before the view hierarchy does, so a view laid here could never
+/// be reached by it — and a label SwiftUI hit-tests on its own is a label whose drawn edge and
+/// whose answering edge are two things that can drift.
 struct MarkerLaneHeaderView: View {
     let lanes: [MarkerLane]
     let allLanes: [MarkerLane]
-    /// The band's scale and the scroll, which together say where a row's first mark stands under
-    /// these pinned names. @see `nameWidth`.
+    /// The band's scale and the scroll, which together say where a row's marks stand next to these
+    /// pinned labels. @see `drawnNameWidth`.
     var pixelsPerSecond: Double = 1
     /// The LIVE scroll, read here and nowhere else in a body: passed as the object, its `x` is
     /// touched inside this view, so a scrolling frame invalidates these few rows and not the
     /// timeline. Exactly what `StickyToViewportTop` does with the vertical. @see TimelineScrollAnchor
     var anchor: TimelineScrollAnchor? = nil
+    /// The viewport's width: the labels are measured from its right edge.
+    var viewportWidth: Double = 0
     var renamingID: UUID? = nil
+    /// The row selected (its label was clicked): drawn with an accent outline.
+    var selectedLaneID: UUID? = nil
     var onToggle: (UUID) -> Void = { _ in }
     var onCreate: () -> Void = {}
     var onDelete: (UUID) -> Void = { _ in }
-    var onBeginRename: (UUID) -> Void = { _ in }
     var onRename: (UUID, String?) -> Void = { _, _ in }
     var onRecolor: (UUID, Int) -> Void = { _, _ in }
 
     private var rowHeight: Double { MarkerBandGeometry.rowHeight }
 
-    static let dotSize: Double = 10
-    /// Where a row's colour dot sits, measured from the LEFT EDGE OF THE VIEWPORT — these headers
-    /// are PINNED there, not laid on the content. It is what the right-click monitor turns a click
-    /// into a row with (@see TimelineView.markerLaneDotHit); a couple of pixels of slack either
-    /// side, because one aims at a 10 px disc with a mouse.
-    ///
-    /// 3 (the row's leading padding) + 5 (the pill's own) = the dot's left edge at 8.
-    static let dotXRange: ClosedRange<Double> = 1...22
+    /// The natural width of a name, as drawn (9 pt medium).
+    static func measuredNameWidth(_ name: String) -> Double {
+        Double((name as NSString).size(withAttributes:
+            [.font: NSFont.systemFont(ofSize: 9, weight: .medium)]).width)
+    }
 
-    /// Where a row's NAME begins, from the viewport's left edge: the row's own leading padding (3),
-    /// the pill's (5), the dot (10) and the gap after it (4). The same arithmetic `dotXRange` is
-    /// built on, one step further along.
-    private static let nameX: Double = 3 + 5 + dotSize + 4
-    /// The widest a name is ever drawn, whatever room it has.
-    private static let nameMaxWidth: Double = 110
-    /// Under this there is not even room for an ellipsis: the name gives up its place entirely.
-    private static let nameMinWidth: Double = 12
-
-    /// The room a row's name has: from where it starts to the first mark of that row standing to
-    /// the right of it.
+    /// The width a row's name is really drawn at, for a given scale, scroll and viewport width —
+    /// THE shared function: the view frames its `Text` to exactly this, and the canvas's hit-test
+    /// reads it too, so what one sees is what answers.
     ///
-    /// A PINNED name and a SCROLLING band eventually collide, and zooming out is what brings it on
-    /// — every mark of a project piles up towards the left edge, under the names that say whose
-    /// rows they are. The name is what gives way. It is the one thing here that can still be read
-    /// from a fragment, where a mark cut in half is a mark one can no longer aim at; and it gives
-    /// way PROGRESSIVELY — the room there is, then an ellipsis, then nothing — rather than
-    /// vanishing at a threshold.
-    ///
-    /// The dot stays whatever happens: it carries the row's colour and it is the target of the
-    /// right click that changes it (@see `dotXRange`). A mark that ends up beneath it is the price,
-    /// and it is 10 px wide against a name three times that.
-    ///
-    /// Marks standing to the LEFT of the name pull nothing: they are behind the dot, or scrolled
-    /// past, and there is no width that would avoid them.
-    private func nameWidth(_ lane: MarkerLane) -> Double {
-        guard !lane.markers.isEmpty else { return Self.nameMaxWidth }
-        let scroll = Double(anchor?.x ?? 0)
-        var wall = Double.greatestFiniteMagnitude
-        for m in lane.markers {
-            let x = m.time * pixelsPerSecond - scroll
-            if x > Self.nameX, x < wall { wall = x }
-        }
-        guard wall < .greatestFiniteMagnitude else { return Self.nameMaxWidth }
-        // The pill's trailing padding, then the 3 px of air a mark's own name already keeps ahead
-        // of the next mark (@see `draw(marker:)`).
-        return min(Self.nameMaxWidth, max(0, wall - Self.nameX - 5 - 3))
+    /// The name gives way to the marks, progressively (the room there is, then an ellipsis, then
+    /// nothing). What pulls on it is a mark's RIGHT edge — a region's END, a marker's instant
+    /// (decision C): a region that starts at 0 and runs on under the label is no reason for the
+    /// name to leave. The dot stays whatever happens: it carries the row's colour.
+    static func drawnNameWidth(_ lane: MarkerLane, renaming: Bool,
+                               pps: Double, scrollX: Double, vw: Double) -> Double {
+        let edges = lane.markers.map { ($0.isRegion ? $0.endTime : $0.time) * pps - scrollX }
+        let room = MarkerLaneHeaderGeometry.nameRoom(edgesX: edges, vw: vw)
+        return MarkerLaneHeaderGeometry.drawnNameWidth(measured: measuredNameWidth(lane.name),
+                                                       room: room, renaming: renaming)
     }
 
     var body: some View { WithPerceptionTracking { perceivedBody } }
 
     @ViewBuilder private var perceivedBody: some View {
+        // The live scroll, touched here and nowhere else (@see `anchor`).
+        let scroll = Double(anchor?.x ?? 0)
         HStack(alignment: .top, spacing: 0) {
-            VStack(alignment: .leading, spacing: 0) {
+            Spacer(minLength: 0)
+            VStack(alignment: .trailing, spacing: 0) {
                 ForEach(lanes) { lane in
-                    row(lane, width: nameWidth(lane))
-                        .frame(height: rowHeight, alignment: .leading)
+                    row(lane, scroll: scroll)
+                        .frame(height: rowHeight, alignment: .trailing)
                 }
             }
-            Spacer(minLength: 0)
             clampButton
         }
         .padding(.top, MarkerBandGeometry.rulerCoreHeight)
-        .allowsHitTesting(true)
     }
 
     @ViewBuilder
-    private func row(_ lane: MarkerLane, width: Double) -> some View {
-        HStack(spacing: 4) {
-            // The dot IS the row's colour, so it is where one goes to change it: a RIGHT CLICK on
-            // it opens the palette, and what that sets is the row's DEFAULT — every mark on the row
-            // follows, except those given a hue of their own.
-            //
-            // The click itself is not taken here. It is resolved geometrically by the right-click
-            // monitor (@see TimelineView.markerLaneDotHit), like everything else in the timeline,
-            // and for a reason that is not style: an AppKit LOCAL monitor sees the event before the
-            // view hierarchy does, so an `NSView` overlay laid here would never be reached. Hence
-            // `dotXRange` below — the one thing the two places have to agree on.
-            Circle()
-                .fill(ObjectColorPalette.color(at: lane.colorIndex))
-                .frame(width: Self.dotSize, height: Self.dotSize)
-                .help(L("markers.lane.color.help"))
-            if renamingID == lane.id {
+    private func row(_ lane: MarkerLane, scroll: Double) -> some View {
+        let renaming = renamingID == lane.id
+        let selected = selectedLaneID == lane.id
+        let w = Self.drawnNameWidth(lane, renaming: renaming, pps: pixelsPerSecond,
+                                    scrollX: scroll, vw: viewportWidth)
+        HStack(spacing: MarkerLaneHeaderGeometry.gap) {
+            if renaming {
                 // A field keeps its full width whatever is under it: one is TYPING, and a box that
                 // shrank to nothing would leave the keyboard with nowhere to go. It is transient,
                 // and the mark it covers comes back the moment the name is committed.
                 MarkerRenameField(initial: lane.name) { onRename(lane.id, $0) }
-                    .frame(width: Self.nameMaxWidth)
-            } else if width >= Self.nameMinWidth {
+                    .frame(width: MarkerLaneHeaderGeometry.nameMaxWidth)
+            } else if w > 0 {
+                // Cut to EXACTLY the width the hit-test reads.
                 Text(lane.name)
                     .font(.system(size: 9, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(selected ? HierarchicalShapeStyle.primary
+                                              : HierarchicalShapeStyle.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .frame(maxWidth: width, alignment: .leading)
+                    .frame(width: w, alignment: .trailing)
             }
+            // The dot IS the row's colour, so it is where one goes to change it: a RIGHT CLICK on
+            // the label opens the row's menu (Rename…, then the palette), and what the palette sets
+            // is the row's DEFAULT — every mark on the row follows, except those given a hue of
+            // their own.
+            Circle()
+                .fill(ObjectColorPalette.color(at: lane.colorIndex))
+                .frame(width: MarkerLaneHeaderGeometry.dotSize, height: MarkerLaneHeaderGeometry.dotSize)
+                .help(L("markers.lane.color.help"))
         }
-        .padding(.horizontal, 5)
+        .padding(.horizontal, MarkerLaneHeaderGeometry.pillPad)
         .padding(.vertical, 1)
         .background(RoundedRectangle(cornerRadius: 3).fill(.regularMaterial).opacity(0.92))
-        .padding(.leading, 3)
-        // A double click renames, exactly as it does on an object and on a marker.
-        .onTapGesture(count: 2) { onBeginRename(lane.id) }
+        .padding(.trailing, MarkerLaneHeaderGeometry.rowTrailingPad)
+        // Not a hit target — the canvas answers for it — except while the rename field is up: that
+        // field has to take the keyboard and the mouse.
+        .allowsHitTesting(renaming)
     }
 
     private var clampButton: some View {

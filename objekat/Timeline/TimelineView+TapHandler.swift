@@ -543,6 +543,10 @@ extension TimelineView {
             && hypot(point.x - lastTapInfo.location.x, point.y - lastTapInfo.location.y) < 20
         lastTapInfo = (now, point)
 
+        // A row's LABEL takes the click. Selecting the row comes with the next commit; until then it
+        // is only kept from reaching the mark hidden under it.
+        if markerLaneLabelHit(at: point) != nil { return }
+
         let flags = NSEvent.modifierFlags
         let shift = flags.contains(.shift), cmd = flags.contains(.command)
         let hit = markerBandHit(at: point)
