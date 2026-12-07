@@ -3398,6 +3398,52 @@ a second one elsewhere. The most exposed points:
   (the cards scroll past `parentSize.height - 210`); the listening; the fallback strip; macOS 12 (no
   `ViewThatFits` / `Layout` / `scrollContentBackground` was used, but nothing ran there).
 
+- **Marker rows: the label at the right, a row one can select, rename by right click and ⌘R** (6 December
+  2026, ON THE BRANCH `feat/marker-lane-label-right`, NOT on `main`) — two requests read off the hand: the row's
+  name stood at the LEFT, over a region that begins at 0 s (which could then be neither taken, dragged nor cropped
+  by its own edge), and a row could be renamed only by a double click.
+  **The label « Name ● » is pinned to the viewport's RIGHT edge**, just before the flag button, the dot glued to
+  the button at a FIXED distance and the name to its left. The arithmetic is one pure unit,
+  `Shared/MarkerLaneHeaderGeometry` (Foundation only, asserted in `tools/test_marker_band_gesture.swift`), read by
+  BOTH the view that draws the label and the canvas that answers the hand. The name still gives way to the marks
+  (the room there is, an ellipsis, nothing), but it is now pulled by a mark's RIGHT edge — a region's END, a
+  marker's instant — and not by its start: a region that begins at 0 and runs on under the label is no reason for
+  the name to go. `MarkerLaneHeaderView.drawnNameWidth` is the one function that measures it, and the `Text` is
+  framed to exactly that width, so the hit-test is exact by construction.
+  **The label takes no click of its own any more** (`allowsHitTesting(false)`, except while the rename field is
+  up): the canvas resolves it (`TimelineView.markerLaneLabelHit`), for the reason `markerLaneDotHit` already gave
+  — an AppKit local monitor sees a right click before the view hierarchy does. The inert zone of the band is the
+  label's REAL width plus the flag button, not a fixed 137 px column: `MarkerBandGesture.inPinnedControls` takes the
+  label's range, and **`route` now tests `inHeader` BEFORE `zoneHit`** — the label takes the press, and a drag that
+  starts on it must not carry off the mark hidden under it. It was the other way round only because the SwiftUI pill
+  used to swallow that drag itself; with an exact zone, it can come first without masking anything else.
+  **A row can be SELECTED** (`EditViewModel.selectedMarkerLaneID`, rules P-SEL1…P-SEL7 of the plan, validated by the
+  user): a plain left click on the label (dot or name; ⇧ / ⌘ change nothing, a second click keeps it selected, the
+  cursor does not move), a right click on it too (the menu speaks about what is lit). Drawn with an accent outline
+  of 1.5 pt round the pill and the name in `.primary`. EXCLUSIVE with every other selection — objects, crossfade,
+  time range, marks, notes, automation points — and TRANSIENT (not in the undo snapshot, not in the file): the
+  other slots let it go through the `didSet`s they already had (`selectedIDs`, `selectedAnnotations`,
+  `timeSelection`) or got (`selectedMidiNoteIDs`, `selectedAutomationPoints`), and `markerLanes`' own `didSet`
+  lets go of a row that is deleted, hidden, or gone with an undo, a new project or a load. Any left click that is
+  not on a label deselects it (`handleCanvasTap`'s door, beside the rename), and so does Esc. ⌫ / ⌘C / ⌘V / ⌘D do
+  nothing with a selected row (a row is deleted from the flag button's menu).
+  **⌘R renames the selected row**, after an object or a mark (`RenameShortcutRoute` gains `markerLane`, last in
+  line); the right click on a label opens « Rename… » (`menu.context.rename`, no key equivalent shown), a
+  separator and the colour grid that sets the row's default. **The double click on the label no longer renames.**
+  `renameMarkerLane` pushes no undo when the name does not change.
+  Verified with no screen: a Debug build after each of the four commits, with no new warning;
+  `tools/test_marker_band_gesture.swift` and `tools/test_rename_shortcut_route.swift` (the rename route, 40
+  assertions). **Written and NOT RUN**: the « marker row selection » block of `tools/scenario_markers.py`
+  (`marker_lane.select`, `selected` in `marker_lane.list`, target `marker_lane` of `debug.rename_shortcut`, the
+  exclusivity both ways, the release on hide / remove / undo, the undo of a rename) — the campaign belongs to the
+  test agent. New command: `marker_lane.select`.
+  **Not seen on screen, nor felt**: where the label sits and its outline (the headless run has no view); a region at
+  0 s taken, dragged and cropped by hand; the click on a label that selects and the click elsewhere that lets go;
+  Esc; ⌘R at the keyboard; the right-click menu and its grid; the double click doing nothing; how the name's
+  retreat feels on the right. Known costs, unfixed: a mark under the label, at the right edge of the viewport, is no
+  longer grabbable there (one scrolls); the hover over a label still shows the grab cursor of a mark hidden under it;
+  the tooltip of the dot (`markers.lane.color.help`) is inert now that the label takes no hit.
+
 ### A parked project
 
 `claude/tracktion-au-seamless-swap-j2t708` — "switching an FX with no seam". One unmerged

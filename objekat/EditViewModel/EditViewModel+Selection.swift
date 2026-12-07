@@ -185,6 +185,19 @@ extension EditViewModel {
         if selectedAnnotations != merged { selectedAnnotations = merged }
     }
 
+    /// Selects a marker ROW (its label was clicked, or its menu opened), or lets go of it (`nil`).
+    /// Exclusive with everything else the timeline can hold selected — objects, crossfade, time
+    /// range, marks, notes, automation points — so that ⌘R has exactly one thing in front of it; and
+    /// the reverse is held by the `didSet`s of each of those slots (@see selectedMarkerLaneID).
+    /// Hidden or unknown rows cannot be selected: the caller checks.
+    func selectMarkerLane(_ id: UUID?) {
+        if id != nil {
+            clearSelection()               // objects, crossfade, range, marks, automation points
+            selectedMidiNoteIDs = []       // `clearSelection` leaves the notes alone
+        }
+        if selectedMarkerLaneID != id { selectedMarkerLaneID = id }
+    }
+
     /// Selects a crossfade — the zone, not its two objects. Exclusive with the object selection,
     /// so ⌫ can mean "this crossfade" without ever meaning "these two objects" as well.
     func selectCrossfade(left: UUID, right: UUID) {
@@ -193,6 +206,7 @@ extension EditViewModel {
         selectedMidiNoteIDs = []
         selectedAnnotations = []
         clearAutomationPointSelection()
+        selectedMarkerLaneID = nil
         selectedCrossfade = (left, right)
     }
 
@@ -205,6 +219,7 @@ extension EditViewModel {
         timeSelection = nil
         selectedAnnotations = []
         clearAutomationPointSelection()
+        selectedMarkerLaneID = nil
     }
 
     // MARK: - The inspector's target

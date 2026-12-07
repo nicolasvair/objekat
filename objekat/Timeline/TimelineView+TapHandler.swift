@@ -22,6 +22,12 @@ extension TimelineView {
         viewModel.renamingID = nil
         viewModel.renamingInput = nil
 
+        // ... and it lets go of a SELECTED marker row, which is the same reasoning: any left click
+        // that is not on a row's label deselects it, and the click on a label takes it back a few
+        // lines down (@see handleMarkerBandTap). Held here, at the door, for the same reason as the
+        // rename above — one branch forgetting it would leave a row lit under a click elsewhere.
+        viewModel.selectedMarkerLaneID = nil
+
         // "Choose object" armed (a plugin editor's Sidechain strip): a click on an object sets the
         // key, a click anywhere else leaves the mode. It takes priority over every other reading.
         if viewModel.routePick != nil {
@@ -542,6 +548,14 @@ extension TimelineView {
         let isDoubleTap = now.timeIntervalSince(lastTapInfo.time) < 0.35
             && hypot(point.x - lastTapInfo.location.x, point.y - lastTapInfo.location.y) < 20
         lastTapInfo = (now, point)
+
+        // A row's LABEL takes the click, and it SELECTS the row — the one thing a click there does:
+        // it moves no cursor, marks nothing, and ⇧ / ⌘ change nothing (one row at a time; a click on
+        // the row already selected leaves it selected). It is what ⌘R then renames.
+        if let laneID = markerLaneLabelHit(at: point) {
+            viewModel.selectMarkerLane(laneID)
+            return
+        }
 
         let flags = NSEvent.modifierFlags
         let shift = flags.contains(.shift), cmd = flags.contains(.command)

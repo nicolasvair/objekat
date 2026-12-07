@@ -2673,30 +2673,47 @@ struct TimelineView: View {
 
     func markerBandContains(_ point: CGPoint) -> Bool { markerBandRow(at: point) != nil }
 
-    /// True where a point of the band lands on a PINNED control — a row's name (dot, field), or the
-    /// button that governs the rows. They sit in the overlay layer and answer for themselves (the
-    /// double click that renames, the menu), so the band's empty-space gestures leave them alone
-    /// (@see MarkerBandGesture). Read relative to the viewport's left edge: they do not scroll.
+    /// True where a point of the band lands on a PINNED control — a row's LABEL (its real width,
+    /// dot and name), or the button that governs the rows. The label is resolved HERE, by the
+    /// canvas (a click selects the row, @see `markerLaneLabelHit`), and the button answers for
+    /// itself (the menu), so the band's empty-space gestures leave both alone (@see
+    /// MarkerBandGesture). Read relative to the viewport's left edge: they do not scroll.
     func markerLaneHeaderContains(_ point: CGPoint) -> Bool {
-        guard markerBandContains(point) else { return false }
+        guard let row = markerBandRow(at: point) else { return false }
         return MarkerBandGesture.inPinnedControls(xInViewport: Double(point.x - scrollOffsetX),
-                                                  viewportWidth: Double(viewportWidth))
+                                                  viewportWidth: Double(viewportWidth),
+                                                  labelRange: markerLaneLabelRange(row: row))
     }
 
-    /// The row whose COLOUR DOT a point lands on, or nil. The headers are pinned to the viewport,
-    /// so the point is read relative to its left edge — `point.x - scrollOffsetX` — and never to the
-    /// content, which slides under them.
+    /// The label of the visible row `row`, as it is DRAWN: from the pill's left edge to the flag
+    /// button, in viewport x (@see MarkerLaneHeaderGeometry). nil while the viewport is unmeasured.
     ///
-    /// It exists because an AppKit local monitor sees a right click before the view hierarchy does:
-    /// the dot cannot take its own click, so the monitor resolves it here, the way the canvas
-    /// resolves every other click in this project (@see MarkerLaneHeaderView.dotXRange).
-    func markerLaneDotHit(at point: CGPoint) -> UUID? {
-        guard let row = markerBandRow(at: point) else { return nil }
+    /// The view reads the LIVE scroll off the anchor and this reads `scrollOffsetX`, as
+    /// the old dot hit-test did before it: at the moment of a click no scroll is in flight, so the
+    /// two are the same number.
+    func markerLaneLabelRange(row: Int) -> Range<Double>? {
         let lanes = viewModel.visibleMarkerLanes
-        guard row < lanes.count else { return nil }
-        let x = Double(point.x - scrollOffsetX)
-        guard MarkerLaneHeaderView.dotXRange.contains(x) else { return nil }
-        return lanes[row].id
+        guard row >= 0, row < lanes.count else { return nil }
+        let lane = lanes[row]
+        let vw = Double(viewportWidth)
+        let w = MarkerLaneHeaderView.drawnNameWidth(lane, renaming: viewModel.renamingID == lane.id,
+                                                    pps: pixelsPerSecond, scrollX: Double(scrollOffsetX),
+                                                    vw: vw)
+        return MarkerLaneHeaderGeometry.labelRange(vw: vw, drawnNameWidth: w)
+    }
+
+    /// The row whose LABEL a point lands on — the dot or the name — or nil. The labels are pinned
+    /// to the viewport, so the point is read relative to its left edge — `point.x - scrollOffsetX` —
+    /// and never to the content, which slides under them.
+    ///
+    /// It exists because an AppKit local monitor sees a right click before the view hierarchy does,
+    /// and because the label takes no click of its own: the canvas resolves it, the way it resolves
+    /// every other click in this project (@see MarkerLaneHeaderView).
+    func markerLaneLabelHit(at point: CGPoint) -> UUID? {
+        guard let row = markerBandRow(at: point),
+              let range = markerLaneLabelRange(row: row) else { return nil }
+        guard range.contains(Double(point.x - scrollOffsetX)) else { return nil }
+        return viewModel.visibleMarkerLanes[row].id
     }
 
     /// The marker or region a point in the band lands on, and WHAT PART of it. A REGION is taken
@@ -4375,14 +4392,15 @@ struct TimelineView: View {
             // frame invalidates those few rows and not the timeline. @see TimelineScrollAnchor
             pixelsPerSecond: pixelsPerSecond,
             anchor: scrollAnchor,
+            viewportWidth: Double(viewportWidth),
             renamingID: viewModel.renamingID,
+            selectedLaneID: viewModel.selectedMarkerLaneID,
             onToggle: { id in
                 guard let lane = viewModel.markerLane(id: id) else { return }
                 viewModel.setMarkerLaneVisible(id: id, !lane.isVisible)
             },
             onCreate: { viewModel.addMarkerLane() },
             onDelete: { viewModel.removeMarkerLane(id: $0) },
-            onBeginRename: { viewModel.renamingID = $0 },
             onRename: { id, name in
                 viewModel.renamingID = nil
                 if let name, !name.isEmpty { viewModel.renameMarkerLane(id: id, to: name) }

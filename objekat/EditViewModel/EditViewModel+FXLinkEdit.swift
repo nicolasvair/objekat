@@ -949,6 +949,7 @@ extension EditViewModel {
         case input(InputRef)    // the Inputs list holds the keyboard on ONE selected row
         case object(UUID)       // the timeline's one selected object
         case annotation(UUID)   // the one selected marker / region / comment
+        case markerLane(UUID)   // the selected marker row: its label becomes a field
         case none
     }
 
@@ -999,7 +1000,9 @@ extension EditViewModel {
             // The same shortcut for a marker's name, a region's and a comment's text: one gesture to name
             // a thing, whatever kind of thing it is. `selectedAnnotation` is nil for SEVERAL marks: there
             // is no one name to type over all of them, so ⌘R then does nothing.
-            annotation: selectedAnnotation?.markerID)
+            annotation: selectedAnnotation?.markerID,
+            // A row selected by a click on its label (@see selectedMarkerLaneID).
+            markerLane: selectedMarkerLaneID)
         switch RenameShortcutRoute.route(situation) {
         case .fxLink(let link):
             beginRenamingFXLink(link)
@@ -1016,6 +1019,9 @@ extension EditViewModel {
         case .annotation(let id):
             renamingID = id
             return .annotation(id)
+        case .markerLane(let id):
+            renamingID = id
+            return .markerLane(id)
         case .none:
             return .none
         }

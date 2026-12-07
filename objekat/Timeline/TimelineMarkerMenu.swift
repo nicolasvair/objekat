@@ -59,6 +59,30 @@ func buildMarkerBandMenu(vm: EditViewModel,
     return menu
 }
 
+/// The menu of a marker ROW's label (the dot or the name, pinned at the viewport's right edge):
+/// « Rename… », a separator, then the grid of colours that sets the row's DEFAULT hue — every mark
+/// on the row follows, except those given one of their own.
+///
+/// « Rename… » is the same words as a stem's (`menu.context.rename`), with no key equivalent shown:
+/// ⌘R renames the row once it is selected, and the menu does not advertise it.
+@MainActor
+func buildMarkerLaneMenu(vm: EditViewModel, proxies: inout [MenuActionProxy], laneID: UUID) -> NSMenu {
+    let menu = NSMenu(title: "")
+    // The menu speaks about what is lit: a right click on a label selects its row first, as the
+    // Finder does.
+    vm.selectMarkerLane(laneID)
+    addItem(menu, &proxies, L("menu.context.rename")) {
+        vm.renamingID = laneID
+    }
+    menu.addItem(.separator())
+    let item = NSMenuItem()
+    item.view = ColorSwatchGridView(currentColorIndex: vm.markerLane(id: laneID)?.colorIndex) { picked in
+        Task { @MainActor in vm.setMarkerLaneColor(id: laneID, colorIndex: picked) }
+    }
+    menu.addItem(item)
+    return menu
+}
+
 // MARK: - What every annotation shares
 
 /// Rename, delete, recolour — the three items a marker, a region and a comment all have, built

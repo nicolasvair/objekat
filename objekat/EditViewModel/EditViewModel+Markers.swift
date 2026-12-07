@@ -75,6 +75,9 @@ extension EditViewModel {
     @discardableResult
     func renameMarkerLane(id: UUID, to name: String) -> Bool {
         guard let idx = markerLanes.firstIndex(where: { $0.id == id }) else { return false }
+        // A rename that changes nothing is not an edit: no undo point (the convention is to push
+        // before the first modification, and not at all when nothing moves — @see renameStem).
+        guard markerLanes[idx].name != name else { return true }
         pushUndo()
         markerLanes[idx].name = name
         isDirty = true
