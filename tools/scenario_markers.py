@@ -777,5 +777,104 @@ with ObjekatClient(SOCK) as c:
     check("floor: object.move_marker under 1 s keeps it at 1 s",
           m is not None and approx(m.get("duration", 0.0), 1.0), str(m))
 
+    # ── marker ROW selection (lot B, 2026-12-06) ───────────────────────────
+    # A row is selected by a click on its label; here the same door is `marker_lane.select`.
+    # Exclusive with every other selection, transient (not in the undo, not in the file).
+    def lane_sel():
+        return cmd("marker_lane.list").get("selected")
+
+    def lane_row(lid):
+        return [l for l in cmd("marker_lane.list")["lanes"] if l["id"] == lid][0]
+
+    def undo_depth():
+        return cmd("perf.census")["undo_depth"]
+
+    cmd("project.new")
+    la = cmd("marker_lane.create", name="A")["lane"]
+    got = cmd("marker_lane.select", lane=la)
+    check("row selection: select answers the row", got.get("selected") == la, json.dumps(got))
+    check("row selection: marker_lane.list reports it (root and row)",
+          lane_sel() == la and lane_row(la)["selected"] is True, str(lane_sel()))
+
+    r = cmd("debug.rename_shortcut")
+    check("row selection: ⌘R renames the selected row",
+          r["target"] == "marker_lane" and r["id"] == la and r["renaming_id"] == la, json.dumps(r))
+    cmd("project.new")
+    la = cmd("marker_lane.create", name="A")["lane"]
+
+    # exclusivity, both directions
+    ob = cmd("object.add", path=FIXTURE, lane=0, start=0.0)["id"]
+    cmd("wait_idle", timeout_ms=5000)
+    cmd("marker_lane.select", lane=la)
+    cmd("selection.set", ids=[ob])
+    check("row selection: an object selected lets go of the row", lane_sel() is None, str(lane_sel()))
+    r = cmd("debug.rename_shortcut")
+    check("row selection: ⌘R then renames the OBJECT", r["target"] == "object" and r["id"] == ob, json.dumps(r))
+    cmd("marker_lane.select", lane=la)
+    check("row selection: selecting the row lets go of the objects",
+          not cmd("selection.get").get("ids"), json.dumps(cmd("selection.get")))
+    mk = cmd("marker.add", lane=la, at=1.0, name="x")["marker"]
+    cmd("marker.select", items=[{"lane": la, "marker": mk}])
+    check("row selection: a mark selected lets go of the row", lane_sel() is None, str(lane_sel()))
+    r = cmd("debug.rename_shortcut")
+    check("row selection: ⌘R then renames the MARK", r["target"] == "annotation" and r["id"] == mk, json.dumps(r))
+    cmd("marker_lane.select", lane=la)
+    check("row selection: selecting the row lets go of the marks",
+          cmd("marker.selection")["items"] == [], json.dumps(cmd("marker.selection")))
+
+    # selection.clear, and select with no lane
+    cmd("marker_lane.select", lane=la)
+    cmd("selection.clear")
+    check("row selection: selection.clear lets go of the row", lane_sel() is None, str(lane_sel()))
+    cmd("marker_lane.select", lane=la)
+    got = cmd("marker_lane.select")
+    check("row selection: select with no lane deselects", got.get("selected") is None and lane_sel() is None,
+          json.dumps(got))
+
+    # a hidden row cannot be selected, and hiding releases it
+    cmd("marker_lane.select", lane=la)
+    cmd("marker_lane.set_visible", lane=la, visible=False)
+    check("row selection: hiding the row lets go of it", lane_sel() is None, str(lane_sel()))
+    try:
+        cmd("marker_lane.select", lane=la)
+        check("row selection: a hidden row cannot be selected", False, "it went through")
+    except ObjekatError as e:
+        check("row selection: a hidden row cannot be selected", e.code == "invalid_state", e.code)
+    cmd("marker_lane.set_visible", lane=la, visible=True)
+    try:
+        cmd("marker_lane.select", lane="00000000-0000-0000-0000-000000000000")
+        check("row selection: an unknown row is refused", False, "it went through")
+    except ObjekatError as e:
+        check("row selection: an unknown row is refused", e.code == "not_found", e.code)
+
+    # removing the row releases it; undo does not bring the selection back (outside the history)
+    cmd("marker_lane.select", lane=la)
+    cmd("marker_lane.remove", lane=la)
+    check("row selection: removing the row lets go of it", lane_sel() is None, str(lane_sel()))
+    cmd("edit.undo")
+    check("row selection: undoing the removal does not re-select (transient, P-SEL6)",
+          lane_sel() is None and any(l["id"] == la for l in cmd("marker_lane.list")["lanes"]),
+          str(lane_sel()))
+
+    # undoing the CREATION of the selected row releases it
+    lb = cmd("marker_lane.create", name="B")["lane"]
+    cmd("marker_lane.select", lane=lb)
+    cmd("edit.undo")
+    check("row selection: undoing the creation of the selected row lets go of it",
+          lane_sel() is None, str(lane_sel()))
+
+    # renaming: one undo step, ⌘Z gives the old name back; a rename that changes nothing pushes none
+    cmd("wait_idle", timeout_ms=5000)
+    old = lane_row(la)["name"]
+    d0 = undo_depth()
+    cmd("marker_lane.rename", lane=la, name="Nouveau")
+    check("row rename: pushes one undo step", undo_depth() == d0 + 1, "%s -> %s" % (d0, undo_depth()))
+    cmd("edit.undo")
+    check("row rename: ⌘Z gives the old name back", lane_row(la)["name"] == old, lane_row(la)["name"])
+    d1 = undo_depth()
+    cmd("marker_lane.rename", lane=la, name=old)
+    check("row rename: the same name pushes no undo step", undo_depth() == d1, "%s -> %s" % (d1, undo_depth()))
+
+
 print("\nALL PASS" if not fails else "\n%d FAILURE(S): %s" % (len(fails), ", ".join(fails)))
 sys.exit(0 if not fails else 1)
