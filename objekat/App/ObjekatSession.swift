@@ -92,6 +92,10 @@ final class ObjekatSession {
     /// the view's `.onAppear` as from a windowless launch.
     func start() {
         viewModel.engine = engine
+        // The volume watch belongs to the APP, not to a loaded document: a session that starts on an empty
+        // project (`project.new`, the first launch) must see a volume go before it has opened anything.
+        // Idempotent — `performFinalize` arms it again at every load. @see EditViewModel+MissingFiles
+        viewModel.armMissingFileWatch()
         viewModel.installARAHooks()
         viewModel.installMidiHooks()
         installControlHooks()

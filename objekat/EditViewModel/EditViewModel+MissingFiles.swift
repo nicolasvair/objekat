@@ -183,9 +183,15 @@ extension EditViewModel {
         missingFileWatchTokens[key] = names.map { name in
             // `queue: .main` → the block runs on the main thread, which is what lets it touch the
             // view-model at all. Weak: the watch must not be what keeps a document alive.
-            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                // Read BEFORE crossing into the main-actor closure: a Notification is not Sendable.
+                let mounted = note.name == NSWorkspace.didMountNotification
+                let volume = (note.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL)?.path ?? "?"
                 MainActor.assumeIsolated {
                     guard let self else { return }
+                    // The diagnostic journal says what the volumes did, so that a crash report or a
+                    // silent object can be read against it. Every volume line starts with `volume `.
+                    Diag.log(.proj, "volume \(mounted ? "monté" : "démonté") : \(volume)")
                     self.rescanMissingFiles()
                 }
             }
