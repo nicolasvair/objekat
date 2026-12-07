@@ -52,8 +52,9 @@ extension SoundObject {
     ///     comes (`.lr`);
     ///   • no send, no automation, no loop;
     ///   • no recording input (audio or MIDI);
-    ///   • no MARKER of its own (a marker is something the user laid on it; a timeline COMMENT is not
-    ///     carried by the object, so it never counts);
+    ///   • no MARKER of its own (a marker is something the user laid on it). The COMMENTS it carries
+    ///     do NOT count: a note is not part of what is heard, and `withNeutralContentRootFlattened`
+    ///     hands them on to the group that replaces it;
     ///   • a window that IS the span its children occupy (the envelope of their `bakeSpan`s): nothing of the children hangs
     ///     out of it, and it is not wider than them either.
     ///
@@ -85,6 +86,9 @@ extension SoundObject {
               case .group(let grandKids, _) = kids[0].kind else { return self }
         var out = self
         out.kind = .group(children: grandKids, isExpanded: expanded)
+        // The root's notes are not lost with the frame: same absolute times, and the root sat on lane
+        // 0, so its rows are already the stage's.
+        out.comments += kids[0].comments
         return out
     }
 

@@ -18,7 +18,7 @@ enum SessionSchema {
 
     /// Version of the session format. THIS is where it gets bumped, along with the text that
     /// describes it.
-    static let formatVersion = 41
+    static let formatVersion = 43
 
     /// One entry per line: JSON has no multi-line string, and an array stays readable in the raw
     /// file where one long string full of `\n` does not.
@@ -272,18 +272,21 @@ enum SessionSchema {
         "  colorIndex on a mark is an EXCEPTION, and it is written only when there is one: with no",
         "  key, a mark takes the colour of what carries it — its row here, white inside an object.",
         "comments — free texts laid over a span of the timeline: { startTime, duration, lane, text,",
-        "  parentID }. The text is markdown (inline: bold, italic, code, links). They live BESIDE",
-        "  items and not inside: a comment carries no sound. No colorIndex = WHITE, which is not a",
-        "  hue of the object palette: a note must never read as one more object laid on the lane.",
-        "  lane is a BASE row, like items[].lane and not the visual row index: what is unfolded",
-        "  above it (an open group, a piano roll, an automation band) pushes it down on screen.",
-        "  parentID — the GROUP the comment lives in, recursively; absent = the timeline itself",
-        "  (which is every comment of a session written before format 15). WITH a parent, the two",
-        "  coordinates change frame, exactly as a group's children do: startTime becomes RELATIVE",
-        "  to that group's start, and lane a row of the group's own band (0 = the first row under",
-        "  it). That is what makes the note follow its group when it is moved or copied, and why it",
-        "  is not drawn at all while the group is folded. It is this section's second trap, the",
-        "  first being the two frames of a marker just above.",
+        "  colorIndex? }. The text is markdown (inline: bold, italic, code, links). A comment",
+        "  carries no sound. No colorIndex = WHITE, which is not a hue of the object palette: a note",
+        "  must never read as one more object laid on the lane. startTime is in SECONDS and",
+        "  ABSOLUTE, always. lane is a BASE row, like items[].lane and not the visual row index:",
+        "  what is unfolded above it (an open group, a piano roll, an automation band) pushes it",
+        "  down on screen. This top-level `comments` holds the comments of the TIMELINE ONLY.",
+        "  The comments laid in a GROUP's band are in that group's own items[].comments (same",
+        "  shape; absent = none): startTime ABSOLUTE like its children's, lane a row of the",
+        "  group's own band (0 = the first row under it). They ride with the group — a move or a",
+        "  copy carries them, a trim of its edge leaves them where they are, a cut gives each one,",
+        "  whole, to the side where it STARTS — and they are not drawn while the group is folded.",
+        "  A session written before format 43 kept them in this top-level list, with a `parentID`",
+        "  and a startTime RELATIVE to the group; the app moves them into their group when it",
+        "  opens such a file (a comment whose group is gone is dropped). `parentID` is no longer",
+        "  written.",
         "  Markers, regions and comments are purely visual — nothing here changes what is heard.",
         "",
         "recordInputs — the sound card's RECORDING INPUTS as this project names them: { deviceName?,",
@@ -381,7 +384,7 @@ enum SessionSchema {
         "IDS — every `id` in this file is UNIQUE in the whole project, whatever it names: items (at every",
         "  depth of the tree), plugins (plain ones, racks, `fxBlock` entries AND the instances they hold,",
         "  instruments, the plugins of stems), fxLinks and their definition plugins, stems,",
-        "  objectDefinitions, marker rows, markers, comments, MIDI notes, control mappings.",
+        "  objectDefinitions, marker rows, markers, comments (the timeline's and those of the groups), MIDI notes, control mappings.",
         "  A plugin's id is the key of ONE live instance in the audio engine. Two entries carrying the same",
         "  id fight over that one instance: only one of them gets the plugin, the other plays DRY, and",
         "  nothing on screen says why (the app detects it when it opens the file and offers a repair).",
@@ -391,7 +394,7 @@ enum SessionSchema {
         "  Only the fields that POINT at an id repeat it, and they are meant to: stemID, sends[].auxID,",
         "  definitionID (and objectDefinitions[].dependsOn[].definitionID), fxBlock.linkID, linkGroupID",
         "  and detachedLinkGroupID (shared by every member of a link on purpose), automation[].param",
-        "  .pluginKey / .auxID, automationTouch[], comments[].parentID, controlMappings[].target (objectID, stemID,",
+        "  .pluginKey / .auxID, automationTouch[], controlMappings[].target (objectID, stemID,",
         "  pluginKey, param.pluginKey / .auxID), exportPrefs.deselectedRegions[] (marker ids). Never give a fresh id to one of those.",
         "",
         "TO ACT ON THIS PROJECT — prefer the app's command API (UNIX socket, JSON-lines, `help`",

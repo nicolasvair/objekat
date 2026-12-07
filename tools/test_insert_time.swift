@@ -125,20 +125,21 @@ enum InsertTimeTest {
     let c1 = TimelineComment(startTime: 1, duration: 4, lane: 0, text: "before, straddles")
     let c2 = TimelineComment(startTime: 2, duration: 1, lane: 0, text: "at")
     let c3 = TimelineComment(startTime: 6, duration: 1, lane: 0, text: "after")
-    var c4 = TimelineComment(startTime: 6, duration: 1, lane: 0, text: "in a group")
-    c4.parentID = UUID()
+    // A group's own `comments` list goes through the very same functions (absolute times, no filter).
+    let c4 = TimelineComment(startTime: 6, duration: 1, lane: 0, text: "in a group's list")
     let cs = [c1, c2, c3, c4].insertingTime(at: 2, length: 10)
     check("comment before stays (and is not lengthened)",
           near(cs[0].startTime, 1) && near(cs[0].duration, 4))
     check("comment at lo slides", near(cs[1].startTime, 12))
     check("comment after slides", near(cs[2].startTime, 16))
-    check("comment in a group is left alone", near(cs[3].startTime, 6))
+    check("a comment of a group's list slides like any other", near(cs[3].startTime, 16))
     // The ripple's own splice (the fix of ⌥⌫): after slides back, inside goes, before stays.
     let sp = [c1, c2, c3, c4].splicedInTime(removing: 1.5, to: 3)
     check("splice: before stays", sp.contains { $0.text == "before, straddles" && near($0.startTime, 1) })
     check("splice: inside goes", !sp.contains { $0.text == "at" })
     check("splice: after slides back", sp.contains { $0.text == "after" && near($0.startTime, 4.5) })
-    check("splice: group comment untouched", sp.contains { $0.text == "in a group" && near($0.startTime, 6) })
+    check("splice: a group's list slides back like any other",
+          sp.contains { $0.text == "in a group's list" && near($0.startTime, 4.5) })
     let rtc = [c1, c3].insertingTime(at: 2, length: 10).splicedInTime(removing: 2, to: 12)
     check("comment round trip", rtc == [c1, c3])
 

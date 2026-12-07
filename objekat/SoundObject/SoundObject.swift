@@ -561,6 +561,12 @@ struct SoundObject: Identifiable, Codable, Equatable {
     /// (a left trim, the right half of a cut, a reverse, a varispeed, a ripple), rebase them
     /// through the same five transformations as the curves (@see Array where Element == Marker).
     var markers: [Marker] = []
+    /// The comments laid in THIS group's band (@see TimelineComment) — meaningful for a group only,
+    /// empty everywhere else. Like the children they ride with the group: `startTime` ABSOLUTE edit
+    /// time, `lane` a base row of the group's own frame (0 = the first row under it). A trim of the
+    /// group's edge leaves them where they stand; a move or a copy of the group carries them; a cut
+    /// gives each one, whole, to the side where it starts. The engine knows nothing of them.
+    var comments: [TimelineComment] = []
     var kind: Kind
     /// The SIZE in bytes of the source file, as it was when the clip was laid down. Only a `.clip`
     /// has one; nil everywhere else, and nil for every session written before format 14.
@@ -1281,6 +1287,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
          loopRangeStart: Double? = nil,
          loopRangeEnd: Double? = nil,
          markers: [Marker] = [],
+         comments: [TimelineComment] = [],
          channelMode: ChannelMode = .lr,
          kind: Kind) {
         self.id         = id
@@ -1311,6 +1318,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
         self.loopRangeStart = loopRangeStart
         self.loopRangeEnd   = loopRangeEnd
         self.markers    = markers
+        self.comments   = comments
         self.channelMode = channelMode
         self.kind       = kind
     }
@@ -1354,6 +1362,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
                      sends: [AuxSend]? = nil,
                      automation: [AutomationLane]? = nil,
                      markers: [Marker]? = nil,
+                     comments: [TimelineComment] = [],
                      araSource: ARASource?? = nil,
                      kind: Kind) -> SoundObject {
         var remap = Self.pluginIDRemap(from: self.plugins,     to: plugins)
@@ -1397,6 +1406,9 @@ struct SoundObject: Identifiable, Codable, Equatable {
                     loopRangeStart: loopRangeStart,
                     loopRangeEnd: loopRangeEnd,
                     markers: inheritedMarkers,
+                    // NOT inherited: the notes of a group belong to a place in time, so a copy, a
+                    // right half or a fragment gets exactly the ones its caller names (default none).
+                    comments: comments,
                     channelMode: channelMode,
                     kind: kind)
         derived.araSource = inheritedARA
@@ -1447,7 +1459,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
         case isMuted, stemID, plugins, instruments, label, colorIndex, colorHex, sends, baseBPM, kind
         case chainInGainDb, chainOutGainDb, pianoRollOpen
         case isInfinite, automation, automationOpen, automationTouch, loopEnabled
-        case loopRangeStart, loopRangeEnd, markers, fileSize, channelMode, araSource, recordInput, recordTakeMode, recordMidiInput, zoneInstruments, midiSequence, video
+        case loopRangeStart, loopRangeEnd, markers, comments, fileSize, channelMode, araSource, recordInput, recordTakeMode, recordMidiInput, zoneInstruments, midiSequence, video
         // The Swift identifier is "consolidated" (@see plan_consolidate.md); the JSON key stays
         // "definitionID" — a data contract, not a name a reader sees, and every session on disk
         // already carries it under that key (cas E7: rename the code, never the key).
@@ -1496,6 +1508,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
         try c.encodeIfPresent(loopRangeStart, forKey: .loopRangeStart)
         try c.encodeIfPresent(loopRangeEnd,   forKey: .loopRangeEnd)
         if !markers.isEmpty { try c.encode(markers, forKey: .markers) }
+        if !comments.isEmpty { try c.encode(comments, forKey: .comments) }
         try c.encodeIfPresent(fileSize, forKey: .fileSize)
         // Written only when it says something: LR is the overwhelming case (a key absent = LR).
         if channelMode.isActive { try c.encode(channelMode, forKey: .channelMode) }
@@ -1552,6 +1565,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
         loopRangeStart = try c.decodeIfPresent(Double.self, forKey: .loopRangeStart)
         loopRangeEnd   = try c.decodeIfPresent(Double.self, forKey: .loopRangeEnd)
         markers        = try c.decodeIfPresent([Marker].self, forKey: .markers) ?? []
+        comments       = try c.decodeIfPresent([TimelineComment].self, forKey: .comments) ?? []
         fileSize       = try c.decodeIfPresent(Int64.self, forKey: .fileSize)
         // A value this build does not know (written by a later one) reads as LR rather than
         // failing the whole project: the choice is playback-only, the sound is still there.

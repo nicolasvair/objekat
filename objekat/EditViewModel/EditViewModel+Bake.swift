@@ -152,6 +152,9 @@ extension EditViewModel {
         func rebuild(_ o: SoundObject) -> SoundObject {
             var n = o
             n.id = idMap[o.id] ?? UUID()
+            // A group's notes get fresh identities too: two sub-trees taken from one sidecar (an
+            // opening and its live mirrors) must not carry two comments with the same id.
+            n.comments = o.comments.withFreshIDs
             n.plugins = freshPlugins(o.plugins)
             n.instruments = freshPlugins(o.instruments)   // fresh instrument ids (MIDI clips)
             n.sends = o.sends.map { s in

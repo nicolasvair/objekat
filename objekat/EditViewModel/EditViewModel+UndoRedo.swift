@@ -377,6 +377,10 @@ extension EditViewModel {
         // parameter touched between two ⌘Z was rebuilding its object, for the memory of having
         // touched it.
         probe.automationTouchOrder = new.automationTouchOrder
+        // A group's COMMENTS are of the same class: a note laid in its band that the engine knows
+        // nothing about. Left out of here, every undo of a gesture on a comment — or of anything that
+        // carries one (a move, a cut) — would rebuild the group in the engine, plugins included.
+        probe.comments = new.comments
         // The recording input of a zone is a fact of the model that the engine knows nothing about
         // (the transport's record button reads it): undoing an assignment rebuilds nothing.
         probe.recordInput = new.recordInput

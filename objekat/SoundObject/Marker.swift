@@ -138,31 +138,32 @@ struct MarkerLane: Codable, Equatable, Identifiable {
 /// in the model is the `aux` — an object that holds no file — and it reaches 22 files and 62 sites,
 /// while still creating an object on the engine's side. A comment would be the first item with NO
 /// engine object at all: a new special case in the one place of the project it is least safe to add
-/// one (the engine sync). Living beside `items` instead, it touches neither the engine, nor the
-/// bake, nor the export, nor the stems.
+/// one (the engine sync). Living beside `items` — or inside a group's own `comments` list — it
+/// touches neither the engine, nor the bake, nor the export, nor the stems.
 ///
-/// The accepted cost: it inherits nothing for free. A cut or a dragged object does not move it;
-/// only the gestures that take time out or open it (the ripple delete from the ruler, "insert
-/// time") name it explicitly — @see the comments' extension below. For the rest a comment stays
-/// where it was put.
+/// WHERE IT LIVES. Either in `EditViewModel.comments` (the timeline's own) or in the
+/// `SoundObject.comments` of a GROUP (a note laid in that group's band). In both cases `startTime`
+/// is ABSOLUTE edit time, exactly as a child's `startTime` is, and `lane` is a BASE row of the
+/// frame that holds it (the timeline's, or the group's band: 0 = the first row under the group).
+/// So a comment behaves like a child of its group: a move or a copy of the group carries it
+/// (@see SoundObject.shiftStartTimes), while a TRIM of the group's edge leaves it where it stands —
+/// an absolute time does not follow an edge. It is drawn even where the group's window no longer
+/// reaches (a note left before the in after a crop), and a cut gives it, whole, to the side where
+/// it STARTS. A comment inherits nothing else for free: the gestures that take time out or open it
+/// (ripple, "insert time") name it explicitly — @see the extension below.
 struct TimelineComment: Codable, Equatable, Identifiable {
     var id: UUID = UUID()
-    /// Its start. In EDIT seconds when `parentID` is nil; RELATIVE to the group's own start when
-    /// it has one — exactly the choice an object's `markers` make, and for the same reason: a note
-    /// laid inside a group has to follow it when it is moved or copied, and a frame that moves
-    /// with what it describes is what makes that free rather than one more gesture to teach.
+    /// Its start, in EDIT seconds — ALWAYS absolute, whichever list holds it.
     var startTime: Double
     var duration: Double
-    /// The group this comment lives IN, or nil for the timeline itself. Recursive: the group may
-    /// itself be a child of another.
-    ///
-    /// What it changes: `startTime` becomes relative to that group's start and `lane` a row of that
-    /// group's own band (0 = the first row under it), exactly as a CHILD's `lane` is. Which is why
-    /// the comment follows a move or a copy of the group without one line of gesture naming it, and
-    /// why it is simply not drawn while the group is folded — there is no row for it on screen.
+    /// LEGACY, read for the migration only. Before session format 43 a comment laid in a group sat
+    /// in the timeline's list with this id and a `startTime` RELATIVE to the group; it now lives in
+    /// the group's own `comments` (@see SoundObject.migratingGroupComments). Never written, and nil
+    /// for every comment in memory once a project is loaded.
     var parentID: UUID? = nil
     /// The row it is laid on, in the BASE frame — `SoundObject.lane`'s own, not the visual row
-    /// index. The timeline's frame when `parentID` is nil, the parent group's band otherwise.
+    /// index. The timeline's frame when it lives in `EditViewModel.comments`, the holding group's
+    /// band otherwise.
     ///
     /// BASE and not DISPLAY, and this is the whole point: opening a group inserts its children's
     /// rows into the display and pushes everything below DOWN. A display row stored here would stay
@@ -206,8 +207,19 @@ struct TimelineComment: Codable, Equatable, Identifiable {
         lane       = try c.decodeIfPresent(Int.self, forKey: .lane) ?? 0
         text       = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
         colorIndex = try c.decodeIfPresent(Int.self, forKey: .colorIndex)
-        // Absent = a comment of the TIMELINE, which is every comment written before format 15.
+        // Present only in a session written before format 43 (@see parentID).
         parentID   = try c.decodeIfPresent(UUID.self, forKey: .parentID)
+    }
+
+    /// `parentID` is never written: the holder is the list the comment sits in.
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(startTime, forKey: .startTime)
+        try c.encode(duration, forKey: .duration)
+        try c.encode(lane, forKey: .lane)
+        try c.encode(text, forKey: .text)
+        try c.encodeIfPresent(colorIndex, forKey: .colorIndex)
     }
 }
 
@@ -343,14 +355,14 @@ extension Array where Element == Marker {
     }
 }
 
-// MARK: - The same two gestures on the timeline's COMMENTS
+// MARK: - The same gestures on COMMENTS (the timeline's, or a group's)
 //
 // A comment is a text laid on the timeline (@see TimelineComment) and it has to follow time when
-// time is taken out or opened (the ripple delete from the ruler and "insert time"). The rule is the POINT rule of the marks above,
-// read on the comment's START — the user's ruling: one that starts at or after the edit slides, one
-// that starts in a removed span goes, one that starts before keeps its start AND its length (it is
-// not lengthened nor trimmed). Only the comments of the TIMELINE are concerned (`parentID == nil`):
-// a comment laid inside a group is in the group's own frame and follows the group.
+// time is taken out or opened (the ripple delete, "insert time"). The rule is the POINT rule of the
+// marks above, read on the comment's START — the user's ruling: one that starts at or after the edit
+// slides, one that starts in a removed span goes, one that starts before keeps its start AND its
+// length (it is not lengthened nor trimmed). The same functions serve the timeline's list and a
+// group's own `comments`: both hold ABSOLUTE times, so there is no frame to convert.
 extension Array where Element == TimelineComment {
 
     /// Takes the span [from, to] out and closes the gap: a comment starting after it slides back by
@@ -361,7 +373,6 @@ extension Array where Element == TimelineComment {
         guard hole > 1e-9 else { return self }
         var out: [TimelineComment] = []
         for c in self {
-            guard c.parentID == nil else { out.append(c); continue }
             if c.startTime < from { out.append(c) }
             else if c.startTime >= to { var q = c; q.startTime -= hole; out.append(q) }
             // else: inside the hole, it goes.
@@ -373,9 +384,35 @@ extension Array where Element == TimelineComment {
     func insertingTime(at: Double, length: Double) -> [TimelineComment] {
         guard length > 1e-9 else { return self }
         return map { c in
-            guard c.parentID == nil, c.startTime >= at else { return c }
+            guard c.startTime >= at else { return c }
             var q = c; q.startTime += length; return q
         }
+    }
+
+    /// Every comment moved by `dt` seconds (a group carried in time carries its notes).
+    func shiftedInTime(by dt: Double) -> [TimelineComment] {
+        guard dt != 0 else { return self }
+        return map { var c = $0; c.startTime += dt; return c }
+    }
+
+    /// Divides at the absolute time `t` by the START rule: a comment starting before `t` goes left,
+    /// one starting at or after goes right. Each is kept WHOLE — a note that straddles the cut is
+    /// never shortened nor duplicated (the user's decision: it stays on the side where it begins).
+    func partitioned(at t: Double) -> (left: [TimelineComment], right: [TimelineComment]) {
+        var l: [TimelineComment] = [], r: [TimelineComment] = []
+        for c in self { if c.startTime < t { l.append(c) } else { r.append(c) } }
+        return (l, r)
+    }
+
+    /// The comments that START in [lo, hi) — whole, never cropped.
+    func inSpan(_ lo: Double, _ hi: Double) -> [TimelineComment] {
+        filter { $0.startTime >= lo && $0.startTime < hi }
+    }
+
+    /// The same notes under new identities: every copy needs them, a selection or an edit naming a
+    /// comment by id would otherwise be ambiguous.
+    var withFreshIDs: [TimelineComment] {
+        map { var c = $0; c.id = UUID(); return c }
     }
 }
 

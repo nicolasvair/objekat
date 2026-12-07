@@ -1,0 +1,245 @@
+// The comments a GROUP carries (lot D, session format 43), asserted with no screen: the part of the
+// design that has no view-model behind it — carrying a sub-tree in time, the migration of the
+// sessions written before format 43, the shape of what is written, and the START rule of a cut.
+//
+// It has real model types behind it (`SoundObject`), so the compile line pulls in its dependency chain (the list
+// of `test_cross_project_import.swift`, less what only the view-model types need, plus
+// `GroupComments.swift`):
+//
+//     swiftc -parse-as-library \
+//         ../objekat/SoundObject/SoundObject.swift \
+//         ../objekat/Video/VideoFacet.swift \
+//         ../objekat/Inspector/Synoptic/SynopticGraph.swift \
+//         ../objekat/Inspector/Synoptic/SynopticWidthFlow.swift \
+//         ../objekat/SoundObject/ChannelPick.swift \
+//         ../objekat/Shared/SendChain.swift \
+//         ../objekat/SoundObject/Automation.swift \
+//         ../objekat/SoundObject/AutomationCurveMath.swift \
+//         ../objekat/SoundObject/AutomationCurveShape.swift \
+//         ../objekat/SoundObject/Marker.swift \
+//         ../objekat/SoundObject/GroupComments.swift \
+//         ../objekat/SoundObject/MidiSequenceWindow.swift \
+//         ../objekat/Shared/LoopRetrim.swift \
+//         ../objekat/App/LaunchArguments.swift \
+//         ../objekat/SoundObject/ChannelMode.swift \
+//         ../objekat/Shared/LaneEntryIndex.swift \
+//         ../objekat/SoundObject/ConsolidateDefinition.swift \
+//         ../objekat/SoundObject/FadeCurve.swift \
+//         ../objekat/SoundObject/ComposedName.swift \
+//         ../objekat/SoundObject/FXLink.swift \
+//         ../objekat/SoundObject/SendPosition.swift \
+//         ../objekat/SoundObject/SendMarkerAudit.swift \
+//         ../objekat/Shared/ObjekatPalette.swift \
+//         ../objekat/Shared/ObjectColorChoice.swift \
+//         ../objekat/Shared/Localization.swift \
+//         ../objekat/SoundObject/GainStage.swift \
+//         ../objekat/ControlMapping/ControlMapping.swift \
+//         ../objekat/ControlMapping/MappableAction.swift \
+//         ../objekat/ControlMapping/ControlTargetLaw.swift \
+//         ../objekat/SoundObject/RecordInputs.swift \
+//         ../objekat/SoundObject/PluginIDUniqueness.swift \
+//         ../objekat/SoundObject/PluginIDReport.swift \
+//         ../objekat/Shared/BridgeScope.swift \
+//         ../objekat/Shared/ScriptCanvasMemory.swift \
+//         test_group_comments.swift \
+//         -o /tmp/grpcom && /tmp/grpcom
+//
+// Exit: 0 if every assertion passes, 1 otherwise.
+
+import Foundation
+
+var fails: [String] = []
+var total = 0
+
+func check(_ label: String, _ ok: Bool, _ detail: String = "") {
+    total += 1
+    if ok { print("ok    " + label) }
+    else { fails.append(label); print("FAIL  \(label)  \(detail)") }
+}
+
+func near(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 1e-9 }
+
+@main
+enum GroupCommentsTest {
+    static func main() {
+
+        func clip(id: UUID = UUID(), startTime: Double, lane: Int = 0) -> SoundObject {
+            SoundObject(id: id, startTime: startTime, duration: 4, lane: lane,
+                        kind: .clip(filePath: "a.wav", sourceOffset: 0, fileDuration: 4,
+                                    speedRatio: 1, isReversed: false))
+        }
+
+        func group(id: UUID = UUID(), startTime: Double, lane: Int = 0,
+                   children: [SoundObject], comments: [TimelineComment] = []) -> SoundObject {
+            var g = SoundObject(id: id, startTime: startTime, duration: 8, lane: lane,
+                                kind: .group(children: children, isExpanded: true))
+            g.comments = comments
+            return g
+        }
+
+        func note(_ text: String, at t: Double, lane: Int = 0, parent: UUID? = nil) -> TimelineComment {
+            TimelineComment(startTime: t, duration: 1, lane: lane, text: text, parentID: parent)
+        }
+
+        func children(_ o: SoundObject) -> [SoundObject] {
+            if case .group(let c, _) = o.kind { return c }
+            return []
+        }
+
+        // MARK: U1 — carrying a sub-tree in time
+
+        do {
+            let inner = group(startTime: 12, children: [clip(startTime: 12)],
+                              comments: [note("inner", at: 13)])
+            let outerKids = [clip(startTime: 10), inner]
+            var list = outerKids
+            SoundObject.shiftingStartTimes(&list, by: 5)
+            check("U1 a child clip is shifted", near(list[0].startTime, 15))
+            check("U1 a sub-group is shifted", near(list[1].startTime, 17))
+            check("U1 the sub-group's grandchild is shifted", near(children(list[1])[0].startTime, 17))
+            check("U1 the sub-group's own comment is shifted", near(list[1].comments[0].startTime, 18))
+            check("U1 a comment keeps its row and length",
+                  list[1].comments[0].lane == 0 && near(list[1].comments[0].duration, 1))
+            var same = outerKids
+            SoundObject.shiftingStartTimes(&same, by: 0)
+            check("U1 a zero shift is the identity", same == outerKids)
+        }
+
+        // MARK: U2 — shiftContent leaves the object's own start alone
+
+        do {
+            var g = group(startTime: 20, children: [clip(startTime: 20),
+                                                    group(startTime: 22, children: [],
+                                                          comments: [note("deep", at: 23)])],
+                          comments: [note("mine", at: 21)])
+            g.shiftContent(by: -3)
+            check("U2 the group's own start is NOT moved", near(g.startTime, 20))
+            check("U2 its comment is", near(g.comments[0].startTime, 18))
+            check("U2 its child is", near(children(g)[0].startTime, 17))
+            check("U2 its sub-group's comment is", near(children(g)[1].comments[0].startTime, 20))
+            var c = clip(startTime: 3)
+            c.shiftContent(by: 5)
+            check("U2 a clip has no content to carry", near(c.startTime, 3) && c.comments.isEmpty)
+        }
+
+        // MARK: U3 — migration (format < 43)
+
+        do {
+            let gID = UUID(), subID = UUID()
+            let sub = group(id: subID, startTime: 14, children: [clip(startTime: 14)])
+            let g = group(id: gID, startTime: 10, children: [clip(startTime: 10), sub])
+            let timelineNote = note("free", at: 2, lane: 3)
+            let inG = note("in g", at: 1.5, lane: 1, parent: gID)         // relative to g (10)
+            let inSub = note("in sub", at: -0.5, lane: 0, parent: subID)  // relative to sub (14), below the group's in
+            let orphan = note("orphan", at: 1, parent: UUID())
+            let r = SoundObject.migratingGroupComments(items: [g], comments: [timelineNote, inG, inSub, orphan])
+            check("U3 the timeline keeps only its own comment",
+                  r.comments.count == 1 && r.comments[0].text == "free")
+            check("U3 a timeline comment is untouched", r.comments[0] == timelineNote)
+            let mg = r.items[0]
+            check("U3 the group received its comment", mg.comments.count == 1 && mg.comments[0].text == "in g")
+            check("U3 its start is now ABSOLUTE (relative + group start)", near(mg.comments[0].startTime, 11.5))
+            check("U3 its row is unchanged", mg.comments[0].lane == 1)
+            check("U3 its parentID is cleared", mg.comments[0].parentID == nil)
+            check("U3 its id is kept", mg.comments[0].id == inG.id)
+            let msub = children(mg)[1]
+            check("U3 a sub-group receives its own", msub.comments.count == 1 && msub.comments[0].text == "in sub")
+            check("U3 a negative relative time stays negative relative to the group (absolute 13.5)",
+                  near(msub.comments[0].startTime, 13.5))
+            check("U3 the orphan is reported", r.orphans.count == 1 && r.orphans[0].text == "orphan")
+            check("U3 the orphan lands nowhere",
+                  !mg.commentsInSubtree.contains { $0.text == "orphan" })
+            // Idempotent: a migrated model migrates to itself.
+            let again = SoundObject.migratingGroupComments(items: r.items, comments: r.comments)
+            check("U3 idempotent", again.items == r.items && again.comments == r.comments && again.orphans.isEmpty)
+            // A group that sits below zero (a negative start) keeps the arithmetic.
+            let neg = group(startTime: -2, children: [])
+            let rn = SoundObject.migratingGroupComments(items: [neg], comments: [note("n", at: 1, parent: neg.id)])
+            check("U3 a group before zero: absolute = relative + start", near(rn.items[0].comments[0].startTime, -1))
+        }
+
+        // MARK: U4 — what is written
+
+        do {
+            let c = note("hello", at: 2, lane: 1, parent: UUID())
+            let data = try! JSONEncoder().encode(c)
+            let json = String(data: data, encoding: .utf8) ?? ""
+            check("U4 parentID is never written", !json.contains("parentID"), json)
+            let back = try! JSONDecoder().decode(TimelineComment.self, from: data)
+            check("U4 a comment round-trips (minus the legacy parent)",
+                  back.id == c.id && near(back.startTime, 2) && back.lane == 1 && back.text == "hello"
+                  && back.parentID == nil)
+            let legacy = "{\"startTime\":1,\"duration\":0,\"lane\":0,\"text\":\"x\",\"parentID\":\"\(UUID().uuidString)\"}"
+            let old = try! JSONDecoder().decode(TimelineComment.self, from: Data(legacy.utf8))
+            check("U4 a legacy comment still reads its parentID", old.parentID != nil)
+
+            let plain = group(startTime: 0, children: [])
+            let plainJSON = String(data: try! JSONEncoder().encode(plain), encoding: .utf8) ?? ""
+            check("U4 a group with no comment writes no `comments` key", !plainJSON.contains("\"comments\""), plainJSON)
+            let holder = group(startTime: 0, children: [], comments: [note("kept", at: 3)])
+            let hd = try! JSONEncoder().encode(holder)
+            let hb = try! JSONDecoder().decode(SoundObject.self, from: hd)
+            check("U4 a group's comments round-trip", hb.comments.count == 1 && hb.comments[0].text == "kept")
+            let bare = "{\"id\":\"\(UUID().uuidString)\",\"startTime\":0,\"duration\":1,\"lane\":0}"
+            let nothing = try? JSONDecoder().decode(SoundObject.self, from: Data(bare.utf8))
+            check("U4 an object written before the field decodes with none", nothing == nil || nothing!.comments.isEmpty)
+        }
+
+        // MARK: U5 — signature helpers and sidecar rewrite
+
+        do {
+            let a = group(startTime: 0, children: [clip(startTime: 0),
+                                                   group(startTime: 1, children: [], comments: [note("deep", at: 1)])],
+                          comments: [note("top", at: 0)])
+            let s = a.strippingComments
+            check("U5 strippingComments empties every depth",
+                  s.commentsInSubtree.isEmpty && !a.commentsInSubtree.isEmpty)
+            check("U5 commentsInSubtree counts every depth", a.commentsInSubtree.count == 2)
+            var b = a.strippingComments
+            b.comments = [note("new top", at: 5)]
+            let laid = a.strippingComments.replacingComments(from: a)
+            check("U5 replacingComments lays the notes back, position by position", laid == a)
+            let other = a.strippingComments.replacingComments(from: b)
+            check("U5 …and takes the other tree's", other.comments.count == 1 && other.comments[0].text == "new top")
+            let odd = group(startTime: 0, children: [clip(startTime: 0)])
+            check("U5 a shape that does not match leaves the tree as it was",
+                  odd.replacingComments(from: a).commentsInSubtree.count == 1)
+        }
+
+        // MARK: U6 — the START rule of a cut, copies, the span, time taken out and opened
+
+        do {
+            let l = note("left", at: 1), straddles = note("straddles", at: 3), r = note("right", at: 5), on = note("on", at: 4)
+            let p = [l, straddles, r, on].partitioned(at: 4)
+            check("U6 start < t goes left", p.left.map(\.text) == ["left", "straddles"])
+            check("U6 start >= t goes right (a comment exactly on the cut)", p.right.map(\.text) == ["right", "on"])
+            check("U6 a straddling note is kept whole",
+                  p.left[1].duration == straddles.duration && near(p.left[1].startTime, 3))
+            check("U6 the two halves are a partition", p.left.count + p.right.count == 4)
+
+            let g = group(startTime: 10, children: [], comments: [note("a", at: 11), note("b", at: 12)])
+            let cp = g.copiedComments(shiftedBy: 20)
+            check("U6 a copy is shifted", near(cp[0].startTime, 31) && near(cp[1].startTime, 32))
+            check("U6 a copy has fresh ids", cp[0].id != g.comments[0].id && cp[1].id != g.comments[1].id
+                  && cp[0].id != cp[1].id)
+            check("U6 the original is untouched", near(g.comments[0].startTime, 11))
+            check("U6 text and row travel", cp[0].text == "a" && cp[0].lane == 0)
+
+            let span = [note("x", at: 1), note("y", at: 2), note("z", at: 3)].inSpan(2, 3)
+            check("U6 inSpan is [lo, hi)", span.map(\.text) == ["y"])
+
+            // Time taken out / opened now reaches every comment of the list it is handed: a group's
+            // list is its own, the `parentID` filter is gone.
+            var tagged = note("tagged", at: 6); tagged.parentID = UUID()
+            let spl = [note("before", at: 1), note("inside", at: 3), tagged].splicedInTime(removing: 2, to: 4)
+            check("U6 splice: before stays, inside goes, after slides back",
+                  spl.map(\.text) == ["before", "tagged"] && near(spl[1].startTime, 4))
+            let ins = [note("before", at: 1), note("after", at: 5)].insertingTime(at: 2, length: 10)
+            check("U6 insert: before stays, after slides", near(ins[0].startTime, 1) && near(ins[1].startTime, 15))
+            check("U6 fresh ids", [l, r].withFreshIDs.allSatisfy { c in c.id != l.id && c.id != r.id })
+        }
+
+        print("\(total - fails.count)/\(total) passed")
+        exit(fails.isEmpty ? 0 : 1)
+    }
+}
