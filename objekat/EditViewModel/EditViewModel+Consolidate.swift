@@ -1019,7 +1019,9 @@ extension EditViewModel {
     private func subtreeSignature(_ o: SoundObject) -> Data? {
         let enc = JSONEncoder()
         enc.outputFormatting = [.sortedKeys]
-        var root = o.asContentRootDefinition
+        // The comments are left out, at every depth: a note is not heard, and editing one must not
+        // cost a re-bake (@see closeConsolidate, which keeps them through the no-re-bake path).
+        var root = o.asContentRootDefinition.strippingComments
         root.automationOpen = false
         if case .group(let ch, _) = root.kind { root.kind = .group(children: ch, isExpanded: true) }
         guard let data = try? enc.encode(root), let text = String(data: data, encoding: .utf8) else { return nil }
@@ -1087,6 +1089,12 @@ extension EditViewModel {
            let sigNow = subtreeSignature(withCapturedPluginStates(content)),
            sigOpen == sigNow {
             NSLog("[OBJECT] closed with no modification (def \(defID)) — re-bake avoided")
+            // The notes are not part of the signature (a note is not heard), but they are part of the
+            // content: an edit that touched only them is kept by rewriting the sidecar in place — same
+            // wave, same revision, nothing rendered.
+            if opened.commentsInSubtree != content.commentsInSubtree {
+                persistContentComments(of: content, definition: def)
+            }
             cancelConsolidateEdit(keepingInstanceLevel: true)
             return
         }
@@ -1144,6 +1152,23 @@ extension EditViewModel {
                                         start: renderStart, end: renderEnd,
                                         faders: contentRenderFaders(of: content),
                                         completion: completion)
+    }
+
+    /// Rewrites a definition's sidecar with the comments of the live content, keeping everything
+    /// else the sidecar holds. The sidecar is read and written WHERE THE WAVE WAS FOUND (cas E4), so
+    /// the wave and its sidecar stay together. A failure is journalled and costs the notes edited in
+    /// this session only — never the content.
+    private func persistContentComments(of content: SoundObject, definition def: ConsolidateDefinition) {
+        guard let folder = consolidateReadFolder(forWave: def.wave, definition: def.id) else { return }
+        let sidecar = consolidateSidecarURL(forWave: def.wave, in: folder)
+        do {
+            let stored = try decodedConsolidateSidecar(try Data(contentsOf: sidecar), projectFolder: projectFolder)
+            let updated = stored.replacingComments(from: content)
+            try encodedConsolidateSidecar(updated, rootIsContent: def.rootIsContent, projectFolder: projectFolder)
+                .write(to: sidecar, options: .atomic)
+        } catch {
+            NSLog("[OBJECT] comments of def \(def.id) not saved to the sidecar: \(error.localizedDescription)")
+        }
     }
 
     /// The faders a content render forces on its clone: the root's AND every descendant's, with the

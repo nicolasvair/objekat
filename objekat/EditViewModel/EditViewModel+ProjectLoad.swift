@@ -230,7 +230,9 @@ extension EditViewModel {
         fxLinks = doc.fxLinks ?? []
         clearPendingFXSources()
         markerLanes = doc.markerLanes ?? []
-        comments = doc.comments ?? []
+        // The timeline's comments are set below, once `items` is in place: a file written before format
+        // 43 holds the comments of a GROUP in this list too (a `parentID` and a start relative to the
+        // group), and moving them into their group needs the groups.
         canvasSettings = doc.canvasSettings ?? [:]
         setRecordInputs(doc.recordInputs ?? RecordInputsConfig())
         setInputChains(doc.inputChains ?? InputChains())
@@ -291,7 +293,19 @@ extension EditViewModel {
         if unstaged.repaired > 0 {
             NSLog("[LOAD] %d open consolidated stage(s) in the file folded back to closed instances", unstaged.repaired)
         }
-        items = unstaged.items
+        // Format < 43: the comments laid in a group leave the timeline's list for the group's own
+        // (@see SoundObject.migratingGroupComments). Absolute times, same rows. A comment whose
+        // group is gone had no band to be drawn in already: it is dropped, and said.
+        let migratedComments = SoundObject.migratingGroupComments(items: unstaged.items,
+                                                                  comments: doc.comments ?? [])
+        for orphan in migratedComments.orphans {
+            NSLog("[LOAD] comment %@ dropped: its group %@ no longer exists", orphan.id.uuidString,
+                  orphan.parentID?.uuidString ?? "?")
+            Diag.log(.proj, "commentaire orphelin supprimé à la migration : \(orphan.id.uuidString) "
+                          + "(groupe \(orphan.parentID?.uuidString ?? "?") absent)")
+        }
+        items = migratedComments.items
+        comments = migratedComments.comments
         return (duplicates, fixed.repairs.count)
     }
 

@@ -264,10 +264,19 @@ enum CrossProjectImport {
             }
         }
 
+        // Where the batch lands: every start in it moves by `dt`, the rows of the TOP-LEVEL entries
+        // by `laneDelta`. (Declared before `cloneObject`, which carries `dt` down the tree.)
+        let dt = target.pasteTime - clipboard.originTime
+        let laneDelta = target.pasteLane - clipboard.originLane
+
         func cloneObject(_ o: SoundObject) -> SoundObject {
             var no = o
             no.id = objectIDMap[o.id] ?? UUID()
             no.stemID = nil
+
+            // A group's own comments are in ABSOLUTE time like its children: they travel by the
+            // same `dt`, under fresh ids (a selection names a comment by id).
+            no.comments = o.copiedComments(shiftedBy: dt)
 
             let (newPlugins, trunkIDMap) = clonePlugins(o.plugins)
             var pluginIDMap = trunkIDMap
@@ -328,7 +337,15 @@ enum CrossProjectImport {
 
             switch o.kind {
             case .group(let children, let isExpanded):
-                no.kind = .group(children: children.map(cloneObject), isExpanded: isExpanded)
+                // A child's start is ABSOLUTE (the group's frame is the timeline's: `makeCopy`
+                // moves every child by the group's own `dt`), so it travels by `dt` like its group
+                // — each level shifts the descendants it holds, the caller shifts the top level.
+                // Rows are the group's own base rows: they stay.
+                no.kind = .group(children: children.map { child in
+                    var c = cloneObject(child)
+                    c.startTime += dt
+                    return c
+                }, isExpanded: isExpanded)
             case .midiClip(let notes, let lengthBeats):
                 no.kind = .midiClip(notes: cloneNotes(notes), lengthBeats: lengthBeats)
             default:
@@ -339,12 +356,9 @@ enum CrossProjectImport {
             return no.sanitisingChannelPicks()
         }
 
-        let dt = target.pasteTime - clipboard.originTime
-        let laneDelta = target.pasteLane - clipboard.originLane
-
-        // Positioning applies to the TOP-LEVEL entries only, exactly as `copySelected()` stored
-        // only the top-level clips' absolute start/lane — a nested child's start/lane is already
-        // relative to its parent group and must not be shifted a second time.
+        // The top-level entries are the only ones whose ROW moves (`copySelected()` stored their
+        // display row; a nested child keeps its base row inside its group), and the only ones
+        // shifted here — their descendants' starts were shifted by `cloneObject` above, once each.
         let placedClips: [SoundObject] = clipboard.clips.map { src in
             var clone = cloneObject(src)
             clone.startTime += dt
@@ -352,11 +366,17 @@ enum CrossProjectImport {
             return clone
         }
 
-        let placedComments: [TimelineComment] = clipboard.comments.compactMap { c in
-            guard let p = c.parentID, let newParent = objectIDMap[p] else { return nil }
+        // The FREE comments of the clipboard (the timeline's own, and those of a group that was not
+        // copied itself) carry an absolute start and a DISPLAY row, like `clips`: they move by the
+        // same `dt` and `laneDelta` and are re-identified. The caller routes each into the frame it
+        // lands in (`pastePlacement`), exactly as for an object. (The comments of a copied group are
+        // in the group: @see cloneObject.)
+        let placedComments: [TimelineComment] = clipboard.comments.map { c in
             var copy = c
             copy.id = UUID()
-            copy.parentID = newParent
+            copy.parentID = nil
+            copy.startTime += dt
+            copy.lane = max(0, copy.lane + laneDelta)
             return copy
         }
 

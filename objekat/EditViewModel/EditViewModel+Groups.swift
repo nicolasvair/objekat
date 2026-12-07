@@ -453,10 +453,20 @@ extension EditViewModel {
         }
         guard !members.isEmpty else { return }
         let parentIDs = Set(members.map { parentGroup(for: $0)?.id })
+        // A MIXED selection (objects + comments): the comments laid in the frame the new group is
+        // born into come with it (Q-D3). Read BEFORE the grouping, which resets the selection.
+        let frame: UUID? = (parentIDs.count == 1 ? parentIDs.first : nil) ?? nil
+        let notes = selectedCommentIDs(inFrame: frame)
+        let memberLanes = Set(members.compactMap { find(id: $0)?.lane })
         if parentIDs.count == 1, let common = parentIDs.first, let commonParent = common {
             createGroup(from: members, in: commonParent)   // all children of ONE SAME group
         } else {
             createGroup(from: members)                     // top-level or a mixture → unchanged
+        }
+        // The grouping leaves the new group alone selected; anything else means it was refused.
+        if !notes.isEmpty, selectedIDs.count == 1, let newID = selectedIDs.first,
+           !members.contains(newID), find(id: newID)?.isGroup == true {
+            adoptComments(notes, intoGroup: newID, memberLanes: memberLanes)
         }
     }
 
@@ -543,16 +553,12 @@ extension EditViewModel {
             var c = $0; c.lane += group.lane; c.stemID = group.stemID; return c
         }
 
-        // The comments the group held come up in the SAME two moves as its children: the row made
-        // the enclosing frame's (+ group.lane), the time made that frame's too. Read BEFORE the
-        // tree is rewritten, while `parentGroup` can still answer. A note must not die of the
-        // frame that carried it being taken away — dissolving is opening, not deleting.
-        let outerParent = parentGroup(for: id)
-        let outerStart  = outerParent?.startTime ?? 0
-        for i in comments.indices where comments[i].parentID == id {
-            comments[i].startTime = max(0, group.startTime + comments[i].startTime - outerStart)
-            comments[i].lane     += group.lane
-            comments[i].parentID  = outerParent?.id
+        // The comments the group held come up like its children: the row made the enclosing
+        // frame's (+ group.lane), the time left as it is (absolute, as a child's) — and, like a child
+        // sent below zero by a crop, a note before zero KEEPS its negative time: dissolving is
+        // opening, not deleting, and nothing here floors anything. @see TimelineComment
+        let carried: [TimelineComment] = group.comments.map {
+            var q = $0; q.lane += group.lane; return q
         }
 
         // The group took up only ONE model lane; its content claims as many as its
@@ -571,9 +577,11 @@ extension EditViewModel {
                     var s = sib; s.lane += extraLanes; return s
                 }
                 obj.kind = .group(children: pushed + restored, isExpanded: isExpanded)
+                obj.comments += carried
             }
         } else {
             removeFromItems(id: id)
+            comments += carried
             if extraLanes > 0 {
                 for i in items.indices where items[i].lane > group.lane {
                     items[i].lane += extraLanes
@@ -713,10 +721,7 @@ extension EditViewModel {
                 child.startTime = newStart
                 child.lane = max(0, grabbedChildLane + (anchor.lane - grabbedBaseLane))
                 child.stemID = group.stemID
-                if case .group(var gch, let e) = child.kind, dStart != 0 {
-                    EditViewModel.shiftStartTimes(&gch, by: dStart)
-                    child.kind = .group(children: gch, isExpanded: e)
-                }
+                if dStart != 0 { child.shiftContent(by: dStart) }
                 moved.append(child)
             }
             guard !moved.isEmpty else { return }
@@ -760,10 +765,7 @@ extension EditViewModel {
                 let dStart   = newStart - child.startTime
                 top.startTime = newStart
                 top.lane = max(0, baseLane + (anchor.lane - grabbedBaseLane))
-                if case .group(var gch, let e) = top.kind, dStart != 0 {
-                    EditViewModel.shiftStartTimes(&gch, by: dStart)
-                    top.kind = .group(children: gch, isExpanded: e)
-                }
+                if dStart != 0 { top.shiftContent(by: dStart) }
                 ejected.append(top)
             }
 
@@ -822,10 +824,7 @@ extension EditViewModel {
                 c.startTime = newStart
                 c.lane = max(0, grabbedChildLane + (anchor.lane - grabbedBaseLane))
                 c.stemID = target.stemID
-                if case .group(var gch, let e) = c.kind, dStart != 0 {
-                    EditViewModel.shiftStartTimes(&gch, by: dStart)
-                    c.kind = .group(children: gch, isExpanded: e)
-                }
+                if dStart != 0 { c.shiftContent(by: dStart) }
                 moved.append(c)
             }
             guard !moved.isEmpty else { return }

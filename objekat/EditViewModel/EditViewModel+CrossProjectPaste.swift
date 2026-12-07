@@ -35,7 +35,7 @@ extension EditViewModel {
 
         let target = CrossProjectImport.PasteTarget(pasteTime: pasteTime, pasteLane: pasteLane)
         let result = CrossProjectImport.plan(clipboard, target: target)
-        guard !result.clips.isEmpty else { return }
+        guard !result.clips.isEmpty || !result.comments.isEmpty else { return }
 
         typealias Placement = (copy: SoundObject, groupID: UUID?, lane: Int)
         var targets: [Placement] = []
@@ -51,6 +51,13 @@ extension EditViewModel {
         // An instrument group takes no audio, no aux, no second instrument (E5): the whole paste is refused, whole,
         // before anything is registered on this side.
         if refusesAdding(targets: targets.map { ($0.copy, $0.groupID) }) { return }
+
+        // The free comments land like the objects do (`pastePlacement`: the open group under the
+        // anchor row takes them, else the timeline) — their place is read on the display as it is
+        // NOW, before the objects below move the rows. (`plan` already shifted start and row.)
+        let notePlan = planCommentPaste(result.comments, dt: 0, laneShift: 0,
+                                        anchorDL: pasteLane, snapshot: snapshot)
+        for c in result.comments { maxAbsEnd = max(maxAbsEnd, c.startTime + c.duration) }
 
         // New consolidated definitions and where their wave actually lives (the source project's
         // OWN folder — media is never copied, @see `consolidateFallbackDirs`) are registered
@@ -75,9 +82,7 @@ extension EditViewModel {
             }
         }
 
-        if !result.comments.isEmpty {
-            comments += result.comments
-        }
+        let pastedNotes = layCommentPlan(notePlan)
 
         // A sender added before the aux it aims at could not be wired along the way — the same
         // idempotent catch-up `paste()` relies on; every send here is ALREADY remapped or dropped
@@ -86,7 +91,7 @@ extension EditViewModel {
         sanitizeInfiniteConflicts(newlyPlaced: allPasted.map(\.id))
         for obj in allPasted { resolveOverlaps(for: obj.id) }
 
-        selectedIDs = Set(allPasted.map(\.id))
+        selectLaid(objects: Set(allPasted.map(\.id)), comments: pastedNotes)
         seekRequest = maxAbsEnd
         timeSelection = nil
         isDirty = true

@@ -20,9 +20,11 @@
 //         ../objekat/SoundObject/AutomationCurveMath.swift \
 //         ../objekat/SoundObject/AutomationCurveShape.swift \
 //         ../objekat/SoundObject/Marker.swift \
+//         ../objekat/SoundObject/GroupComments.swift \
+//         ../objekat/SoundObject/MidiSequenceWindow.swift \
+//         ../objekat/Shared/LoopRetrim.swift \
 //         ../objekat/SoundObject/ChannelMode.swift \
 //         ../objekat/Shared/LaneEntryIndex.swift \
-//         ../objekat/Timeline/ClipEditZonesOverlay.swift \
 //         ../objekat/SoundObject/ConsolidateDefinition.swift \
 //         ../objekat/SoundObject/FadeCurve.swift \
 //         ../objekat/SoundObject/ComposedName.swift \
@@ -41,6 +43,15 @@
 //         ../objekat/EditViewModel/SessionSchema.swift \
 //         ../objekat/App/LaunchArguments.swift \
 //         ../objekat/SoundObject/CrossProjectImport.swift \
+//         ../objekat/SoundObject/InputChains.swift \
+//         ../objekat/Export/ExportProjectPrefs.swift \
+//         ../objekat/Shared/LeftPanelLayout.swift \
+//         ../objekat/Shared/ClipEditZone.swift \
+//         ../objekat/Export/ExportNameTemplate.swift \
+//         ../objekat/EditViewModel/ProjectPaths.swift \
+//         ../objekat/Export/RegionExportNaming.swift \
+//         ../objekat/SoundObject/ConsolidateFolders.swift \
+//         ../objekat/ControlMapping/MappingCutPlanner.swift \
 //         ../objekat/SoundObject/RecordInputs.swift \
 //         ../objekat/SoundObject/PluginIDUniqueness.swift \
 //         ../objekat/SoundObject/PluginIDReport.swift \
@@ -48,6 +59,11 @@
 //         ../objekat/Shared/ScriptCanvasMemory.swift \
 //         test_cross_project_import.swift \
 //         -o /tmp/cpi && /tmp/cpi
+//
+// (List refreshed for Lot D: `EditViewModel+Types.swift` now drags in the types of the session
+// document — InputChains, ExportProjectPrefs and its naming/paths units, LeftPanelState,
+// ClipEditZone, the mapping-cut planner, ConsolidateFolders — and the comments of a group live
+// in `GroupComments.swift`. `ClipEditZonesOverlay.swift` is no longer needed.)
 //
 // Exit: 0 if every assertion passes, 1 otherwise.
 
@@ -290,28 +306,44 @@ enum CrossProjectImportTest {
                   plan.consolidateOriginFolders[newID!] == originFolder)
         }
 
-        // MARK: - Comments remapped via the object-id map, dropped if the parent is not found
+        // MARK: - Comments: free ones shifted + re-identified, a group's own carried by dt
 
         do {
-            let src = group(startTime: 0, lane: 0, children: [])
-            let comment = TimelineComment(startTime: 1, duration: 0, lane: 0, text: "note", parentID: src.id)
-            let orphan = TimelineComment(startTime: 1, duration: 0, lane: 0, text: "orphan", parentID: UUID())
-            let cb = CrossProjectImport.Clipboard(clips: [src], comments: [comment, orphan],
+            var inner = group(startTime: 11, lane: 0, children: [])
+            inner.comments = [TimelineComment(startTime: 12, duration: 1, lane: 3, text: "inner")]
+            var src = group(startTime: 10, lane: 2, children: [inner])
+            src.comments = [TimelineComment(startTime: 10.5, duration: 0, lane: 4, text: "own")]
+            let free = TimelineComment(startTime: 11, duration: 2, lane: 6, text: "free", parentID: UUID())
+            let cb = CrossProjectImport.Clipboard(clips: [src], comments: [free],
                                                   consolidateDefinitions: [:],
                                                   originFolder: originFolder,
-                                                  originTime: 0, originLane: 0)
-            let plan = CrossProjectImport.plan(cb, target: .init(pasteTime: 0, pasteLane: 0))
-            check("a comment whose parent is in the batch is kept, remapped", plan.comments.count == 1)
-            check("its parentID points at the NEW object id",
-                  plan.comments.first?.parentID == plan.clips[0].id)
-            check("a comment whose parent is NOT in the batch is dropped", true) // implied by count == 1
+                                                  originTime: 10, originLane: 2)
+            let plan = CrossProjectImport.plan(cb, target: .init(pasteTime: 25, pasteLane: 5))
+            check("a free comment is kept (no parent to find any more)", plan.comments.count == 1)
+            check("a free comment moves by dt (11 -> 26)", plan.comments.first?.startTime == 26)
+            check("a free comment moves by laneDelta (6 -> 9), duration and text kept",
+                  plan.comments.first?.lane == 9 && plan.comments.first?.duration == 2
+                  && plan.comments.first?.text == "free")
+            check("a free comment gets a fresh id and no parent",
+                  plan.comments.first?.id != free.id && plan.comments.first?.parentID == nil)
+            check("a copied group's own comment moves by dt (10.5 -> 25.5) and keeps its base row",
+                  plan.clips[0].comments.first?.startTime == 25.5 && plan.clips[0].comments.first?.lane == 4)
+            check("a copied group's comment has a fresh id", plan.clips[0].comments.first?.id != src.comments[0].id)
+            if case .group(let kids, _) = plan.clips[0].kind {
+                check("a sub-group's own comment moves by dt once (12 -> 27)",
+                      kids.first?.comments.first?.startTime == 27 && kids.first?.comments.first?.lane == 3)
+            } else {
+                check("pasted object is still a group", false)
+            }
         }
 
-        // MARK: - Positioning: dt/laneDelta applied to top-level entries only
+        // MARK: - Positioning: dt on every start (children are ABSOLUTE), laneDelta on the top level only
 
         do {
-            let child = clip(startTime: 1, lane: 0) // relative to the group
-            let src = group(startTime: 10, lane: 2, children: [child])
+            let grandchild = clip(startTime: 12, lane: 1)               // absolute, inside the sub-group
+            let inner = group(startTime: 11, lane: 0, children: [grandchild])
+            let child = clip(startTime: 11, lane: 0)                    // absolute, inside the group
+            let src = group(startTime: 10, lane: 2, children: [child, inner])
             let cb = CrossProjectImport.Clipboard(clips: [src], comments: [],
                                                   consolidateDefinitions: [:],
                                                   originFolder: originFolder,
@@ -322,8 +354,16 @@ enum CrossProjectImportTest {
             guard case .group(let newChildren, _) = plan.clips[0].kind else {
                 check("pasted object is still a group", false); return
             }
-            check("a nested child's RELATIVE start is untouched (not shifted a second time)",
-                  newChildren[0].startTime == 1)
+            check("a nested child's ABSOLUTE start follows its group by dt (10 -> 25: 11 -> 26)",
+                  newChildren[0].startTime == 26)
+            check("a nested child keeps its own base row (laneDelta is for the top level)",
+                  newChildren[0].lane == 0 && newChildren[1].lane == 0)
+            check("a nested sub-group follows by dt too", newChildren[1].startTime == 26)
+            guard case .group(let newGrand, _) = newChildren[1].kind else {
+                check("the sub-group is still a group", false); return
+            }
+            check("a grandchild follows by dt once, not twice (12 -> 27)", newGrand[0].startTime == 27)
+            check("a grandchild keeps its base row", newGrand[0].lane == 1)
         }
 
         // MARK: - FX links: a pasted block gets a NEW bin

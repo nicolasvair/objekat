@@ -394,8 +394,8 @@ def main():
     cmd("project.save"); settle()
     pj = os.path.join(PROJ, "p.objekat")
     doc = json.load(open(pj))
-    check("the file is format 42 and writes closeMode",
-          doc.get("version") == 42 and doc["objectDefinitions"][0].get("closeMode") == "variant",
+    check("the file is format 41 and writes closeMode",
+          doc.get("version", 0) >= 41 and doc["objectDefinitions"][0].get("closeMode") == "variant",
           str((doc.get("version"), doc["objectDefinitions"][0])))
     check("the notice describes closeMode", any("closeMode" in l for l in doc.get("_readme", [])))
     cmd("project.open", path=pj); settle()

@@ -2,13 +2,25 @@ import SwiftUI
 
 // MARK: - The comments laid on the timeline
 
+/// A copy a ⌥ gesture is about to lay down: where it would land, as a box with no text.
+struct CommentGhost: Identifiable {
+    let comment: TimelineComment
+    var id: UUID { comment.id }
+    /// Where the ORIGINAL sits (absolute start, display row); `dx` / `dy` are the gesture's travel.
+    let absStart: Double
+    let displayLane: Int
+    let dx: Double
+    let dy: Double
+}
+
 /// The comments, drawn as ONE layer over the lanes.
 ///
 /// A comment is NOT a sound object: it has no engine object behind it, it carries no matter, and
 /// nothing plays it. It is a note left on the surface, over a passage, for whoever opens the
-/// project next. The accepted cost of that choice is written above `TimelineComment`: a comment
-/// inherits nothing from the gestures — a ripple does not slide it, a cut does not split it. It
-/// stays where it was put until somebody moves it.
+/// project next. What it does under the gestures is written above `TimelineComment`: a timeline
+/// comment stays where it was put until somebody moves it, while a comment held by a GROUP behaves
+/// like one of the group's children (a move or a copy carries it, a trim leaves it, a cut gives it
+/// whole to the side where it starts).
 ///
 /// Real views rather than a `Canvas`, unlike the markers, and for one reason: the text is
 /// MARKDOWN, and it is edited in place. `AttributedString(markdown:)` gives the bold, the italic
@@ -34,6 +46,9 @@ struct CommentsOverlay: View {
     /// @see `TimelineView.commentPreviewOffsets`, `ObjectMarkersOverlay.Preview` (same defect,
     /// same cure, and the one place that holds the preview is the block's own).
     var previewOffsets: [UUID: CGSize] = [:]
+    /// The copies a ⌥ gesture would lay down, drawn as hollow boxes at their landing place — the
+    /// originals stay where they are. Empty outside such a gesture.
+    var ghosts: [CommentGhost] = []
     /// nil = cancelled (Esc). Otherwise the new text.
     let onCommit: (UUID, String?) -> Void
 
@@ -66,6 +81,17 @@ struct CommentsOverlay: View {
                 .offset(x: placed.absStart * pixelsPerSecond + (previewOffsets[c.id]?.width ?? 0),
                         y: rulerHeight + Double(placed.displayLane) * laneStep
                            + (previewOffsets[c.id]?.height ?? 0))
+            }
+            ForEach(ghosts) { g in
+                let tint = g.comment.colorIndex.map(ObjectColorPalette.color(at:)) ?? Color.white
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(tint.opacity(0.10))
+                    .overlay(RoundedRectangle(cornerRadius: 4)
+                        .stroke(tint.opacity(0.8), style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
+                    .frame(width: max(24, g.comment.duration * pixelsPerSecond), height: blockHeight)
+                    .allowsHitTesting(false)
+                    .offset(x: g.absStart * pixelsPerSecond + g.dx,
+                            y: rulerHeight + Double(g.displayLane) * laneStep + g.dy)
             }
         }
     }

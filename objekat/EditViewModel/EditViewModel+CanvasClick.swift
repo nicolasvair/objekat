@@ -121,9 +121,10 @@ extension EditViewModel {
         if item.isGroup, isDoubleTap {
             doubleClickGroup(id: item.id)
         } else if cmd {
-            toggleSelection(of: entry, isPlaying: isPlaying, onMoveCursor: onMoveCursor)
+            // ⇧ and ⌘ ADD: the comments already selected stay (a mixed selection, @see withMixedSelection).
+            withMixedSelection { toggleSelection(of: entry, isPlaying: isPlaying, onMoveCursor: onMoveCursor) }
         } else if shift {
-            extendSelectionTo(item.id, isPlaying: isPlaying, onMoveCursor: onMoveCursor)
+            withMixedSelection { extendSelectionTo(item.id, isPlaying: isPlaying, onMoveCursor: onMoveCursor) }
         } else {
             selectOnBodyClick(item.id, cursorAt: entry.absStart,
                               isPlaying: isPlaying, onMoveCursor: onMoveCursor)

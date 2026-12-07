@@ -184,7 +184,7 @@ func addCommentItem(menu: NSMenu, proxies: inout [MenuActionProxy],
     let lo = selection.timeRange.lowerBound
     let hi = selection.timeRange.upperBound
     // A time selection speaks in DISPLAY rows; a comment stores a BASE one, IN THE FRAME IT FALLS
-    // IN (@see TimelineComment.parentID). A range traced over the open band of a group therefore
+    // IN (@see SoundObject.comments). A range traced over the open band of a group therefore
     // lays the comment INSIDE that group — where the eye put it — and `commentAnchor` answers the
     // frame and the row at once, on the same rule a paste and a drop already follow.
     let anchor = vm.commentAnchor(forDisplayLane: selection.lanes.min() ?? 0)

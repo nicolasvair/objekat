@@ -1000,7 +1000,9 @@ extension EditViewModel {
             // The same shortcut for a marker's name, a region's and a comment's text: one gesture to name
             // a thing, whatever kind of thing it is. `selectedAnnotation` is nil for SEVERAL marks: there
             // is no one name to type over all of them, so ⌘R then does nothing.
-            annotation: selectedAnnotation?.markerID,
+            // A mixed selection (objects + comments) is the objects' business: ⌘R never reaches past
+            // them to a comment.
+            annotation: selectedIDs.isEmpty ? selectedAnnotation?.markerID : nil,
             // A row selected by a click on its label (@see selectedMarkerLaneID).
             markerLane: selectedMarkerLaneID)
         switch RenameShortcutRoute.route(situation) {

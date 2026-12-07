@@ -159,10 +159,7 @@ extension EditViewModel {
                         update(id: id) { item in
                             let d = newStart - item.startTime
                             item.startTime = newStart
-                            if case .group(var children, let isExpanded) = item.kind, d != 0 {
-                                EditViewModel.shiftStartTimes(&children, by: d)
-                                item.kind = .group(children: children, isExpanded: isExpanded)
-                            }
+                            if d != 0 { item.shiftContent(by: d) }   // children + the group's comments
                         }
                         updateLane(id: id, lane: max(0, anchor.lane + dLane))
                         if let obj = find(id: id) { syncPosition(obj) }

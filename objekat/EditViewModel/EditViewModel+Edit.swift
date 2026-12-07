@@ -24,9 +24,9 @@ extension EditViewModel {
             removeFromItems(id: id)
         }
         selectedIDs.remove(id)
-        // A group's comments go with the group: their frame has gone, and a note left behind would
-        // have no row to be drawn on (@see TimelineComment.parentID).
-        pruneOrphanComments()
+        // A group's comments need no pruning: they live in the group (`SoundObject.comments`) and
+        // go with it — only a selection naming one of them has to be let go.
+        pruneAnnotationSelection()
         pruneScriptOverlays()
         isDirty = true
     }
@@ -68,7 +68,7 @@ extension EditViewModel {
             removeFromItems(id: id)
         }
         selectedIDs = []
-        pruneOrphanComments()   // @see remove(id:) — a comment does not outlive its frame
+        pruneAnnotationSelection()   // @see remove(id:)
         pruneScriptOverlays()
         isDirty = true
     }
@@ -92,15 +92,15 @@ extension EditViewModel {
 
     // MARK: - Position / Geometry
 
-    /// Recursively shifts the startTime of a list of objects (sub-groups included).
+    /// Recursively shifts the startTime of a list of objects (sub-groups included) — and the
+    /// comments each sub-group carries, which are absolute like a child's and ride with it.
+    ///
+    /// What it does NOT touch is the comments of the group that OWNS the list: a caller shifting
+    /// the children of a group G holds G apart, so G's own comments are shifted by
+    /// `SoundObject.shiftContent(by:)` (the carried group) — or by hand when G stays still while
+    /// its content slides (ripple, insert time). @see SoundObject.shiftingStartTimes
     static func shiftStartTimes(_ items: inout [SoundObject], by delta: Double) {
-        for i in items.indices {
-            items[i].startTime += delta
-            if case .group(var ch, let e) = items[i].kind {
-                shiftStartTimes(&ch, by: delta)
-                items[i].kind = .group(children: ch, isExpanded: e)
-            }
-        }
+        SoundObject.shiftingStartTimes(&items, by: delta)
     }
 
     /// - `snap`: true = the start is put on the timeline's snap (the API's `object.move`, ONE
@@ -121,10 +121,8 @@ extension EditViewModel {
         let delta = snapped - obj.startTime
         update(id: id) { item in
             item.startTime = snapped
-            if case .group(var children, let isExpanded) = item.kind, delta != 0 {
-                EditViewModel.shiftStartTimes(&children, by: delta)
-                item.kind = .group(children: children, isExpanded: isExpanded)
-            }
+            // The children AND the group's own comments follow it (absolute times, like a child's).
+            if delta != 0 { item.shiftContent(by: delta) }
         }
         if let updated = find(id: id) { syncPosition(updated) }
     }
@@ -259,11 +257,11 @@ extension EditViewModel {
         // curve followed the edge instead of staying in front of the matter it modulates.
         obj.automation = obj.automation.shiftedInTime(by: -delta)
         obj.markers    = obj.markers.shiftedInTime(by: -delta)
-        if let porthole, case .group(var children, let isExpanded) = obj.kind {
-            if porthole.shift != 0 {
-                EditViewModel.shiftStartTimes(&children, by: porthole.shift)
-                obj.kind = .group(children: children, isExpanded: isExpanded)
-            }
+        // A trim leaves the group's comments where they are — an absolute time does not follow an
+        // edge — EXCEPT here: the looped group's content is laid again on the repeat under way at
+        // the new edge, and its notes sit on that content like the children do.
+        if let porthole, case .group = obj.kind {
+            if porthole.shift != 0 { obj.shiftContent(by: porthole.shift) }
             obj.loopRangeStart = porthole.loopStart
             obj.loopRangeEnd   = porthole.loopEnd
         }

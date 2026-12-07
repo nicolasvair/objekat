@@ -223,7 +223,7 @@ with ObjekatClient(SOCK) as c:
     cmd("project.save_as", path=path)
     with open(path) as f:
         doc = json.load(f)
-    check("session format bumped", doc.get("version") == 42, str(doc.get("version")))
+    check("session format bumped", doc.get("version") == 43, str(doc.get("version")))
     check("the rows are written", len(doc.get("markerLanes", [])) == 1)
     check("the comments are written", len(doc.get("comments", [])) == 1)
     check("the object's markers are written",
@@ -287,11 +287,13 @@ with ObjekatClient(SOCK) as c:
     cmd("comment.remove", comment=note)
 
     # ── a comment INSIDE a group, and recursively ─────────────────────────
-    # A note about a group's content belongs in the group, not beside it: it changes FRAME on the
-    # way in — its time becomes the group's own and its row a row of the group's band — which is
-    # what makes it follow the group when it moves, disappear while the group is folded, be copied
-    # with it and go with it when it is deleted. Exactly the bargain a marker carried by an object
-    # strikes, one level up.
+    # A note about a group's content belongs in the group, not beside it: it is HELD by the group
+    # (`SoundObject.comments`) — its time stays ABSOLUTE, like a child's, and its row becomes a row
+    # of the group's band — which is what makes it follow the group when it moves, disappear while
+    # the group is folded, be copied with it and go with it when it is deleted.
+    # (Lot D, session format 43: `comment.list`'s `start` is absolute in both frames, and
+    # `start_in_group` is the offset from the carrying group. Before, `start` was relative to the
+    # group; the assertions below were adapted in the same commit as that API change.)
     cmd("project.new")
     b1 = cmd("object.add", path=FIXTURE, lane=0, start=2.0)["id"]
     b2 = cmd("object.add", path=FIXTURE, lane=1, start=3.0)["id"]
@@ -303,7 +305,10 @@ with ObjekatClient(SOCK) as c:
                                      "lane": 0, "parent": g, "text": "dans le groupe"})["comment"]
     got = [x for x in cmd("comment.list")["comments"] if x["id"] == inner][0]
     check("a comment can be laid IN a group", got["parent"] == g)
-    check("its stored time is the GROUP's frame", approx(got["start"], 1.0), str(got["start"]))
+    check("its stored time is ABSOLUTE, a group's comment like a child", approx(got["start"], gstart + 1.0),
+          str(got["start"]))
+    check("and `start_in_group` is the offset from the group", approx(got["start_in_group"], 1.0),
+          str(got["start_in_group"]))
     check("and its absolute time is where it was asked for",
           approx(got["abs_start"], gstart + 1.0), str(got["abs_start"]))
     check("it is drawn INSIDE the group's band", got["display_lane"] is not None
@@ -313,8 +318,9 @@ with ObjekatClient(SOCK) as c:
     cmd("object.move", id=g, start=gstart + 5.0)
     got = [x for x in cmd("comment.list")["comments"] if x["id"] == inner][0]
     check("the comment FOLLOWS its group when it moves",
-          approx(got["abs_start"], gstart + 6.0) and approx(got["start"], 1.0),
-          "%s / %s" % (got["abs_start"], got["start"]))
+          approx(got["abs_start"], gstart + 6.0) and approx(got["start"], gstart + 6.0)
+          and approx(got["start_in_group"], 1.0),
+          "%s / %s / %s" % (got["abs_start"], got["start"], got["start_in_group"]))
     cmd("object.move", id=g, start=gstart)
 
     # Folded, it has no row at all — and that is a null, not a wrong row.
@@ -333,16 +339,22 @@ with ObjekatClient(SOCK) as c:
     cmd("project.save_as", path=path2)
     with open(path2) as f:
         doc2 = json.load(f)
-    check("the parent is written into the session",
-          doc2.get("comments", [{}])[0].get("parentID") == g, str(doc2.get("comments")))
-    check("the notice describes the frame a parent puts the comment in",
-          any("parentID" in l for l in doc2.get("_readme", [])))
+    held = [it for it in doc2["items"] if it["id"] == g]
+    check("the comment is written INSIDE its group, with an absolute time",
+          len(held) == 1 and len(held[0].get("comments", [])) == 1
+          and approx(held[0]["comments"][0]["startTime"], gstart + 1.0), str(held))
+    check("the timeline's own list no longer carries it, nor any parentID",
+          not doc2.get("comments") and "parentID" not in json.dumps(doc2.get("items")),
+          str(doc2.get("comments")))
+    check("the notice describes the comments a group holds",
+          any("items[].comments" in l
+              for l in doc2.get("_readme", [])))
     cmd("project.new")
     cmd("project.open", path=path2)
     cmd("wait_idle", timeout_ms=5000)
     back = cmd("comment.list")["comments"]
     check("a nested comment comes back with its group",
-          len(back) == 1 and back[0]["parent"] == g and approx(back[0]["start"], 1.0),
+          len(back) == 1 and back[0]["parent"] == g and approx(back[0]["start_in_group"], 1.0),
           str(back))
 
     # A copy takes it along, a deletion takes it away.

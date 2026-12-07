@@ -36,7 +36,9 @@ extension EditViewModel {
         var shifted = 0
         /// Infinite buses (or an infinite container) whose automation received the blank.
         var blanked = 0
-        var changed: Bool { cut > 0 || shifted > 0 || blanked > 0 }
+        /// Comments of the container that slid.
+        var noted = 0
+        var changed: Bool { cut > 0 || shifted > 0 || blanked > 0 || noted > 0 }
     }
 
     // MARK: - The primitive
@@ -94,11 +96,8 @@ extension EditViewModel {
                 update(id: id) { o in
                     o.startTime += length
                     // An object's own curves and marks are held in time RELATIVE to it: they travel
-                    // with it. Its children carry ABSOLUTE starts and follow by hand.
-                    if case .group(var ch, let ex) = o.kind {
-                        EditViewModel.shiftStartTimes(&ch, by: length)
-                        o.kind = .group(children: ch, isExpanded: ex)
-                    }
+                    // with it. Its children and its comments carry ABSOLUTE times and follow by hand.
+                    o.shiftContent(by: length)
                 }
             }
         }
@@ -106,6 +105,18 @@ extension EditViewModel {
             if let o = find(id: id) { syncPosition(o) }
         }
         outcome.shifted = movers.count
+
+        // The container's OWN comments (a group's band holds them, absolute like its children): the
+        // blank takes them by the START rule — one at or after `lo` slides. The container stays put
+        // (or rides forward whole, in `growContainer`, which touches only its window), so it is not
+        // among the movers above and nothing is shifted twice.
+        if let container, let owner = find(id: container) {
+            let opened = owner.comments.insertingTime(at: lo, length: length)
+            if opened != owner.comments {
+                update(id: container) { $0.comments = opened }
+                outcome.noted = owner.comments.filter { $0.startTime >= lo }.count
+            }
+        }
 
         // 3. The infinite buses on a selected row: no edge to move, but the curves are time.
         for id in after.blankedBuses where insertBlank(inAutomationOf: id, at: lo, length: length) {

@@ -42,19 +42,23 @@ extension CommandRegistry {
                      "markers": .array(l.sortedMarkers.map(markerPayload))])
         }
 
-        func commentPayload(_ c: TimelineComment, _ vm: EditViewModel) -> JSONValue {
-            let dl = vm.displayLane(forBase: c.lane, inParent: c.parentID)
+        func commentPayload(_ parent: UUID?, _ c: TimelineComment, _ vm: EditViewModel) -> JSONValue {
+            let dl = vm.displayLane(forBase: c.lane, inParent: parent)
             return .object(["id": .string(c.id.uuidString),
-                     // `start` / `end` are the STORED values, in the comment's own frame: absolute
-                     // for a comment of the timeline, relative to its group when it has one.
-                     // `abs_start` / `abs_end` are always in edit seconds.
+                     // `start` / `end` are in ABSOLUTE edit seconds whichever list holds the
+                     // comment (the timeline's or a group's): that is what is stored. `abs_start` /
+                     // `abs_end` are the same numbers, kept for the scripts that read them.
+                     // `start_in_group` is the offset from the carrying group's own start, null for
+                     // a comment of the timeline.
                      "start": .number(c.startTime),
                      "duration": .number(c.duration),
                      "end": .number(c.endTime),
-                     "abs_start": .number(vm.commentAbsStart(c)),
-                     "abs_end": .number(vm.commentAbsStart(c) + c.duration),
-                     // The group it lives in, null for the timeline (@see TimelineComment.parentID).
-                     "parent": c.parentID.map { JSONValue.string($0.uuidString) } ?? .null,
+                     "abs_start": .number(c.startTime),
+                     "abs_end": .number(c.endTime),
+                     "start_in_group": parent.flatMap { vm.find(id: $0) }
+                         .map { JSONValue.number(c.startTime - $0.startTime) } ?? .null,
+                     // The group that carries it, null for the timeline (@see SoundObject.comments).
+                     "parent": parent.map { JSONValue.string($0.uuidString) } ?? .null,
                      "lane": .int(c.lane),
                      // The BASE row is what is stored; `display_lane` is where it is actually drawn
                      // once the open groups and piano rolls above it have taken their rows. The two
@@ -603,9 +607,10 @@ extension CommandRegistry {
         register("comment.create",
                  summary: "Lays a free text over a span of the timeline. The text is markdown, "
                         + "inline (bold, italic, code, links). A comment is not a sound object: it "
-                        + "has no engine object; a cut does not move it, while a ripple delete or an "
-                        + "insert of time traced in the ruler slides it (`timesel.ripple_delete`, "
-                        + "`timesel.insert_time`).",
+                        + "has no engine object. One laid on the timeline is not moved by a cut, "
+                        + "while a ripple delete or an insert of time slides it "
+                        + "(`timesel.ripple_delete`, `timesel.insert_time`); one laid IN a group is "
+                        + "carried by the group like a child.",
                  params: [ParamSpec("from", "number", "Start, in ABSOLUTE seconds."),
                           ParamSpec("to", "number", "End, in ABSOLUTE seconds."),
                           ParamSpec("lane", "int", required: false,
@@ -616,10 +621,11 @@ extension CommandRegistry {
                                   + "that group's band (0 = the first row under it)."),
                           ParamSpec("parent", "uuid", required: false,
                                     "The GROUP to lay it IN, recursively. Absent = the timeline. "
-                                  + "Inside a group the comment's time and row become the group's "
-                                  + "own, so it follows it when it is moved or copied, and it is "
-                                  + "not drawn while the group is folded. A parent that is not a "
-                                  + "group is ignored."),
+                                  + "The comment is then held by that group: its time stays "
+                                  + "ABSOLUTE and its row becomes the group's own, so it follows "
+                                  + "the group when it is moved or copied, and it is not drawn "
+                                  + "while the group is folded. A parent that is not a group is "
+                                  + "ignored."),
                           ParamSpec("text", "string", required: false, "Its content.")],
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
@@ -635,10 +641,14 @@ extension CommandRegistry {
         }
 
         register("comment.list",
-                 summary: "Every comment laid on the timeline.") { _ in
+                 summary: "Every comment of the project: the timeline's and those carried by the "
+                        + "groups (`parent` names the group, null for the timeline). `start` is "
+                        + "ABSOLUTE in both (`abs_start` is the same number); `start_in_group` is "
+                        + "the offset from the carrying group's own start, null on the timeline.") { _ in
             let vm = try CommandContext.shared.requireViewModel()
-            return .object(["count": .int(vm.comments.count),
-                            "comments": .array(vm.comments.map { commentPayload($0, vm) })])
+            let all = vm.allComments
+            return .object(["count": .int(all.count),
+                            "comments": .array(all.map { commentPayload($0.parent, $0.comment, vm) })])
         }
 
         register("comment.set_text",
@@ -664,7 +674,8 @@ extension CommandRegistry {
                           ParamSpec("parent", "uuid", required: false,
                                     "The GROUP to move it into. Give it EXPLICITLY NULL to bring "
                                   + "it back onto the timeline; absent leaves the frame alone. "
-                                  + "`at` and `lane` are then read in the frame it ends up in.")],
+                                  + "`at` stays absolute; `lane` is read in the frame it ends up "
+                                  + "in. It keeps its id.")],
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let id = try p.uuid("comment")

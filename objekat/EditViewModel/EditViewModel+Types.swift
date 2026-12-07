@@ -374,6 +374,11 @@ enum TimeLadder {
 /// — selecting one clears the others (@see selectAnnotation) — which is what lets ⌫ and ⌘R gain
 /// exactly ONE branch each instead of three.
 ///
+/// ONE EXCEPTION (Lot D): COMMENTS can be held together with objects — a ⇧ / ⌘ click, a paste that
+/// selects what it laid down — so that a group, a copy, a move or a delete can take both at once
+/// (@see EditViewModel.withMixedSelection, EditViewModel+MixedSelection). Markers and regions stay
+/// exclusive, and any plain `selectedIDs = …` still means "replace everything".
+///
 /// `Hashable` because the selection is a SET of them now (@see EditViewModel.selectedAnnotations):
 /// marks of the band, marks carried by objects and comments can be picked together, and ⌫ takes
 /// the lot in one undo.

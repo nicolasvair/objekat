@@ -54,14 +54,15 @@ extension EditViewModel {
                                      isAltCopy: Bool)
         -> (openGroups: [LaneInsertion.Frame], root: LaneInsertion.Frame, source: LaneInsertion.Frame?) {
 
-        func siblings(of children: [SoundObject], parentID: UUID?) -> [LaneInsertion.Sibling] {
+        func siblings(of children: [SoundObject], comments held: [TimelineComment])
+            -> [LaneInsertion.Sibling] {
             var out = children.map {
                 LaneInsertion.Sibling(id: $0.id, lane: $0.lane, span: $0.expandedSpan,
                                       isMoved: !isAltCopy && ids.contains($0.id))
             }
             // A comment is a sibling of its frame that never moves and unfolds nothing: it is
             // pushed like an object, and a lane that carries one is never closed.
-            for c in comments where c.parentID == parentID {
+            for c in held {
                 out.append(LaneInsertion.Sibling(id: c.id, lane: c.lane, span: 0, isMoved: false))
             }
             return out
@@ -78,15 +79,15 @@ extension EditViewModel {
             openGroups.append(LaneInsertion.Frame(
                 parentID: e.item.id, origin: e.displayLane + 1, rowCount: span,
                 isMoved: ids.contains { isSelfOrDescendant(e.item.id, of: $0) },
-                siblings: siblings(of: kids, parentID: e.item.id)))
+                siblings: siblings(of: kids, comments: e.item.comments)))
         }
         let root = LaneInsertion.Frame(parentID: nil, origin: 0, rowCount: Int.max,
-                                       siblings: siblings(of: items, parentID: nil))
+                                       siblings: siblings(of: items, comments: comments))
         var source: LaneInsertion.Frame? = root
         if let sg = sourceGroupID {
             if let g = find(id: sg), case .group(let children, _) = g.kind {
                 source = LaneInsertion.Frame(parentID: sg, origin: 0, rowCount: Int.max,
-                                             siblings: siblings(of: children, parentID: sg))
+                                             siblings: siblings(of: children, comments: g.comments))
             } else {
                 source = nil
             }
@@ -99,10 +100,13 @@ extension EditViewModel {
     /// Does not read `laneEntries` inside the batch.
     func applyLaneChanges(_ changes: [UUID: Int]) {
         guard !changes.isEmpty else { return }
+        // The comments among the ids — the timeline's and the groups' — named ONCE: one tree walk
+        // per id would make a lane insertion over a big project quadratic.
+        let commentIDs = Set(comments.map(\.id)).union(groupCommentIDs)
         batchItemsMutation {
             for (id, lane) in changes {
-                if let i = comments.firstIndex(where: { $0.id == id }) {
-                    comments[i].lane = max(0, lane)
+                if commentIDs.contains(id) {
+                    mutateComment(id: id) { $0.lane = max(0, lane) }
                 } else {
                     updateLane(id: id, lane: lane)
                 }
