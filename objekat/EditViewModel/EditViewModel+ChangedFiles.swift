@@ -182,6 +182,7 @@ extension EditViewModel {
 
     /// Called when the transport stops (and pauses): redoes what was put off during playback.
     func flushPendingFileChanges() {
+        applyPendingVolumeRestore()   // objects of a volume that came back while the transport ran
         guard fileChanges.rescanWanted else { return }
         rescanChangedFiles(reason: .deferred)
     }

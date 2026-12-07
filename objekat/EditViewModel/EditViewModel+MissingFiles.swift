@@ -197,8 +197,13 @@ extension EditViewModel {
                     Diag.log(.proj, "volume \(mounted ? "monté" : "démonté") : \(volume)")
                     // A volume that went without OBJEKAT having let go of it first: its objects are released
                     // BEFORE the scan that paints the red (@see EditViewModel+VolumeEject).
-                    if !mounted { self.volumeDidUnmount(volume) }
-                    self.rescanMissingFiles()
+                    // A volume that CAME BACK relaunches the objects it brings back (it does its own scan).
+                    if mounted {
+                        self.volumeDidMount(volume)
+                    } else {
+                        self.volumeDidUnmount(volume)
+                        self.rescanMissingFiles()
+                    }
                 }
             }
         }

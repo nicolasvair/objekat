@@ -94,6 +94,9 @@ extension EditViewModel {
 
     /// How long the engine is given to let go of a volume's descriptors before the unmount goes ahead anyway.
     private static let volumeReleaseCeiling: TimeInterval = 1.5
+    /// How long after an approval the volume is looked at again, to tell an eject that happened from one that did not.
+    private static let volumeEjectCheckDelay: TimeInterval = 5
+    private static let volumeRestoreRetryDelay: TimeInterval = 1
 
     private var ejectBook: VolumeEjectBook {
         let key = ObjectIdentifier(self)
@@ -160,6 +163,18 @@ extension EditViewModel {
         return count
     }
 
+    /// The volume is mounted AT this path right now (its mount point, not a directory left behind).
+    private nonisolated static func isMountPoint(_ volume: String) -> Bool {
+        var info = statfs()
+        guard statfs(volume, &info) == 0 else { return false }
+        let mountedOn = withUnsafePointer(to: &info.f_mntonname) {
+            $0.withMemoryRebound(to: CChar.self, capacity: Int(MAXPATHLEN)) { String(cString: $0) }
+        }
+        let a = URL(fileURLWithPath: mountedOn).resolvingSymlinksInPath().path
+        let b = URL(fileURLWithPath: volume).resolvingSymlinksInPath().path
+        return a == b
+    }
+
     /// For the test command (Debug).
     func volumeEjectSnapshot(for volume: String) -> VolumeEjectSnapshot {
         let book = ejectBook
@@ -217,6 +232,7 @@ extension EditViewModel {
             Diag.log(.proj, "volume \(volume) : éjection demandée — \(letGo) objets lâchés, "
                      + "\(stillOpen) fichiers encore ouverts, \(ms) ms")
             self.ejectBook.last = VolumeApprovalRecord(volume: volume, decision: "released", reason: nil, milliseconds: ms)
+            self.armEjectCancelledCheck(volume: volume, epoch: self.fileChanges.epoch)
             completion(.released(objects: letGo, openFiles: stillOpen, milliseconds: ms))
         }
     }
@@ -275,6 +291,25 @@ extension EditViewModel {
         object.araSource == nil && object.consolidateID == nil
     }
 
+    /// 5 s after an approval: is the volume still there? Another process may have refused the unmount
+    /// after OBJEKAT had let go — then the objects are brought back.
+    private func armEjectCancelledCheck(volume: String, epoch: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.volumeEjectCheckDelay) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.fileChanges.epoch == epoch, Self.isMountPoint(volume) else { return }
+                let book = self.ejectBook
+                let ids = Set(book.released[volume] ?? [])
+                guard !ids.isEmpty else { return }
+                let paths = self.allClips.compactMap { clip -> String? in
+                    guard ids.contains(clip.id), case .clip(let p, _, _, _, _) = clip.kind else { return nil }
+                    return p
+                }
+                Diag.log(.proj, "volume \(volume) : éjection n'a pas eu lieu — \(ids.count) objets à relancer")
+                self.requestVolumeRestore(Set(paths), volume: volume)
+            }
+        }
+    }
+
     // MARK: - 2. A volume went without being asked
 
     /// `didUnmount` : whatever of the volume's objects is still alive is released now. Nothing can crash any
@@ -292,4 +327,99 @@ extension EditViewModel {
         Diag.log(.proj, "volume \(volume) : démonté sans préavis — \(letGo) objets lâchés")
     }
 
+    // MARK: - 3. A volume came back
+
+    /// `didMount`: the paths that were offline under this volume and no longer are get their objects relaunched.
+    /// Covers both kinds of ghost — those released here, and those born when a project was opened while
+    /// the volume was absent (they never had an engine clip). The rescan is done here.
+    func volumeDidMount(_ volume: String) {
+        let wasOffline = missingPaths.compactMap { entry -> String? in
+            entry.value == .volumeOffline && Self.path(entry.key, isUnder: volume) ? entry.key : nil
+        }
+        rescanMissingFiles()
+        let recovered = Set(wasOffline.filter { missingPaths[$0] == nil })
+        if !recovered.isEmpty { requestVolumeRestore(recovered, volume: volume) }
+    }
+
+    /// Asks for `paths` to be relaunched at the next good moment (now if it is one).
+    private func requestVolumeRestore(_ paths: Set<String>, volume: String) {
+        let book = ejectBook
+        for path in paths { book.pendingRestore[path] = volume }
+        applyPendingVolumeRestore()
+    }
+
+    /// Relaunches what waits, unless it is not the moment (playing, loading, exporting, baking, a tab in
+    /// transit: `fileChangeBlocker`). Called at the stop of the transport (`flushPendingFileChanges`) and by a
+    /// 1 s retry armed only while something waits for another reason than the transport.
+    func applyPendingVolumeRestore() {
+        let book = ejectBook
+        guard !book.pendingRestore.isEmpty else { return }
+        if let why = fileChangeBlocker {
+            if !book.deferralLogged {
+                book.deferralLogged = true
+                Diag.log(.proj, "volume : relance reportée (\(why)) — \(book.pendingRestore.count) fichiers en attente")
+            }
+            if why != "transport" { armVolumeRestoreRetry() }   // the transport has its own flush at the stop
+            return
+        }
+        book.deferralLogged = false
+        let waiting = book.pendingRestore
+        book.pendingRestore = [:]
+
+        var relaunched: [String: Int] = [:]       // by volume
+        var silent: [String: Int] = [:]
+        var relaunchedIDs = Set<UUID>()
+        let fm = FileManager.default
+        for path in waiting.keys.sorted() {
+            guard let volume = waiting[path] else { continue }
+            // The volume may have left again in the meantime: the file is then still a ghost, and the NEXT
+            // mount recovers it (its path is offline again).
+            guard fm.fileExists(atPath: path) else { continue }
+            let clips = allClips.filter { clip in
+                guard case .clip(let p, _, _, _, _) = clip.kind, p == path else { return false }
+                return !clip.isPicture
+            }
+            guard !clips.isEmpty else { continue }
+            // Read ONCE per path however many objects share it (the repair's own rule).
+            let length = audioFileDuration(URL(fileURLWithPath: path))
+            let size = Self.fileSize(atPath: path)
+            for clip in clips {
+                if Self.canRelaunchAfterRemount(clip) {
+                    if relaunchClip(id: clip.id, onFile: path, fileLength: length, size: size,
+                                    capturingLiveState: false) {
+                        relaunched[volume, default: 0] += 1
+                        relaunchedIDs.insert(clip.id)
+                    }
+                } else {
+                    silent[volume, default: 0] += 1
+                    if !(book.silenced[volume] ?? []).contains(clip.id) {
+                        book.silenced[volume, default: []].append(clip.id)
+                    }
+                }
+            }
+        }
+        if !relaunchedIDs.isEmpty {
+            for key in Array(book.released.keys) { book.released[key]?.removeAll { relaunchedIDs.contains($0) } }
+        }
+        for volume in Set(relaunched.keys).union(silent.keys).sorted() {
+            let muted = silent[volume] ?? 0
+            Diag.log(.proj, "volume \(volume) : remonté — \(relaunched[volume] ?? 0) objets relancés, "
+                     + "\(muted) laissés muets" + (muted > 0 ? " (ARA ou instance consolidée : à rouvrir le projet)" : ""))
+        }
+    }
+
+    private func armVolumeRestoreRetry() {
+        let book = ejectBook
+        guard !book.restoreRetryArmed else { return }
+        book.restoreRetryArmed = true
+        let epoch = fileChanges.epoch
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.volumeRestoreRetryDelay) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.ejectBook.restoreRetryArmed = false
+                guard self.fileChanges.epoch == epoch else { return }
+                self.applyPendingVolumeRestore()
+            }
+        }
+    }
 }
