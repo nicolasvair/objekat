@@ -1,0 +1,144 @@
+From dfa519c176fba9e913f8a6faffd17423398589ba Mon Sep 17 00:00:00 2001
+From: vair <79313360+nicolasvair@users.noreply.github.com>
+Date: Mon, 7 Dec 2026 18:34:49 +0100
+Subject: [PATCH] fix(playback): a graph the audio thread swapped out can be
+ freed on request (objekat 0055)
+
+A rebuilt playback graph is handed to the audio thread through LockFreeObject. retainRealTime() swaps the pushed
+object with the one it replaces, so the replaced graph stays alive in the pending slot until the NEXT pushNonRealTime()
+(or clear()) assigns over it. The nodes of that stale graph own the audio file readers (AudioFileCache::Reader, a
+descriptor each), so the files of a clip that was just removed stayed open for as long as nothing else rebuilt the
+graph - possibly for ever (an empty edit builds no new graph at all). A host that must let go of a file (a volume about
+to be unmounted: a normal eject is refused "Resource busy" while a descriptor is open) could not.
+
+New LockFreeObject::releaseStaleNonRealTime(): under the push mutex (the real-time side only try-locks it), if no pushed
+object is waiting, clears the pending slot - i.e. the object already swapped out. Exposed through
+LockFreeMultiThreadedNodePlayer::releaseStaleGraph(), TracktionNodePlayer::releaseStaleGraph() and
+EditPlaybackContext::releaseStalePlaybackGraph() (message thread). Nothing changes unless a host calls it: the stock
+behaviour is byte for byte the same.
+
+Measured on a disk image: 2 clips removed + Edit::restartPlayback() + dispatchPendingUpdatesSynchronously(): the two
+descriptors stayed open for ever; with this call after the swap they close within one audio block.
+---
+ .../graph/tracktion_TracktionNodePlayer.h       |  6 ++++++
+ .../playback/tracktion_EditPlaybackContext.cpp  | 11 +++++++++++
+ .../playback/tracktion_EditPlaybackContext.h    |  6 ++++++
+ .../tracktion_LockFreeMultiThreadedNodePlayer.h | 10 ++++++++++
+ .../utilities/tracktion_LockFreeObject.h        | 17 +++++++++++++++++
+ 5 files changed, 50 insertions(+)
+
+diff --git a/modules/tracktion_engine/playback/graph/tracktion_TracktionNodePlayer.h b/modules/tracktion_engine/playback/graph/tracktion_TracktionNodePlayer.h
+index e49b60d8069..fb9e5c332e2 100644
+--- a/modules/tracktion_engine/playback/graph/tracktion_TracktionNodePlayer.h
++++ b/modules/tracktion_engine/playback/graph/tracktion_TracktionNodePlayer.h
+@@ -109,6 +109,12 @@ public:
+         nodePlayer.clearNode();
+     }
+ 
++    /** Frees the previous graph once the real-time thread has moved on to the current one. @see LockFreeMultiThreadedNodePlayer::releaseStaleGraph */
++    void releaseStaleGraph()
++    {
++        nodePlayer.releaseStaleGraph();
++    }
++
+     /** Returns the current sample rate. */
+     double getSampleRate() const
+     {
+diff --git a/modules/tracktion_engine/playback/tracktion_EditPlaybackContext.cpp b/modules/tracktion_engine/playback/tracktion_EditPlaybackContext.cpp
+index 4de7d5299aa..13af8de00d1 100644
+--- a/modules/tracktion_engine/playback/tracktion_EditPlaybackContext.cpp
++++ b/modules/tracktion_engine/playback/tracktion_EditPlaybackContext.cpp
+@@ -214,6 +214,11 @@ struct EditPlaybackContext::NodePlaybackContext
+         player.clearNode();
+     }
+ 
++    void releaseStaleGraph()
++    {
++        player.releaseStaleGraph();
++    }
++
+     int getLatencySamples() const
+     {
+         return latencySamples;
+@@ -833,6 +838,12 @@ void EditPlaybackContext::clearNodes()
+     }
+ }
+ 
++void EditPlaybackContext::releaseStalePlaybackGraph()
++{
++    if (nodePlaybackContext)
++        nodePlaybackContext->releaseStaleGraph();
++}
++
+ void EditPlaybackContext::createNode()
+ {
+     CRASH_TRACER
+diff --git a/modules/tracktion_engine/playback/tracktion_EditPlaybackContext.h b/modules/tracktion_engine/playback/tracktion_EditPlaybackContext.h
+index 867552c850d..73b4d260024 100644
+--- a/modules/tracktion_engine/playback/tracktion_EditPlaybackContext.h
++++ b/modules/tracktion_engine/playback/tracktion_EditPlaybackContext.h
+@@ -27,6 +27,12 @@ public:
+     void addMidiInputDeviceInstance (InputDevice&);
+ 
+     void clearNodes();
++
++    /** Frees the playback graph that a rebuild replaced, once the audio thread is using the new one.
++        The graph's nodes own the audio file readers (descriptors), so a host that must let go of a file
++        (a volume about to be unmounted) calls this after rebuilding the graph. Message thread. (objekat 0054) */
++    void releaseStalePlaybackGraph();
++
+     void createPlayAudioNodes (TimePosition startTime);
+     void createPlayAudioNodesIfNeeded (TimePosition startTime);
+     void reallocate();
+diff --git a/modules/tracktion_graph/tracktion_graph/tracktion_LockFreeMultiThreadedNodePlayer.h b/modules/tracktion_graph/tracktion_graph/tracktion_LockFreeMultiThreadedNodePlayer.h
+index bcb26c756f2..87aad4355c9 100644
+--- a/modules/tracktion_graph/tracktion_graph/tracktion_LockFreeMultiThreadedNodePlayer.h
++++ b/modules/tracktion_graph/tracktion_graph/tracktion_LockFreeMultiThreadedNodePlayer.h
+@@ -234,6 +234,16 @@ public:
+     */
+     void clearNode();
+ 
++    /** Frees the graph the real-time thread has swapped out for the current one (objekat 0054).
++        Without this the previous graph - and the audio file readers its nodes own - stays alive
++        until the next setNode(). Non-real-time thread only. Cheap; does nothing when there is
++        nothing stale.
++    */
++    void releaseStaleGraph()
++    {
++        preparedNodeObject.releaseStaleNonRealTime();
++    }
++
+     /** Returns the current sample rate. */
+     double getSampleRate() const
+     {
+diff --git a/modules/tracktion_graph/utilities/tracktion_LockFreeObject.h b/modules/tracktion_graph/utilities/tracktion_LockFreeObject.h
+index 908d8ebddfc..29f8fbb3cb9 100644
+--- a/modules/tracktion_graph/utilities/tracktion_LockFreeObject.h
++++ b/modules/tracktion_graph/utilities/tracktion_LockFreeObject.h
+@@ -68,6 +68,23 @@ public:
+         pendingObject = &pendingObjectStorage;
+     }
+ 
++    /** Frees the object that the real-time thread swapped OUT of use, if there is one (objekat 0054).
++
++        retainRealTime() swaps the pushed object with the one it replaces, so the replaced object
++        stays alive in the pending slot until the NEXT pushNonRealTime() (or clear()) assigns over
++        it. For a playback graph that means the previous graph - its nodes, and every file reader
++        they own - lingers, possibly for ever when nothing else is ever pushed. Call this from a
++        non-real-time thread once the new object is known to be in use. Does nothing while a pushed
++        object is still waiting to be picked up (it is not stale, it is the next one).
++    */
++    void releaseStaleNonRealTime()
++    {
++        std::scoped_lock sl (pushingObjectMutex);
++
++        if (pendingObject.load() == nullptr)
++            pendingObjectStorage = {};
++    }
++
+     /** Retains the object for use in a real time thread.
+         If a previous push call has finished, this will update and use the newly pushed object.
+         If a clear call is in progress this will return nullptr.
+-- 
+2.50.1 (Apple Git-155)
+

@@ -1,0 +1,111 @@
+From 4a13d329d856bc53b2e9a90474947825101a63e8 Mon Sep 17 00:00:00 2001
+From: vair <79313360+nicolasvair@users.noreply.github.com>
+Date: Mon, 7 Dec 2026 18:04:17 +0100
+Subject: [PATCH] fix(audio-files): the host decides which files may be
+ memory-mapped (objekat 0054)
+
+The audio file cache memory-maps every WAV / AIFF / float file it plays (AudioFileCache::CachedFile, via
+AudioFileUtils::createMemoryMappedReader), and BufferedAudioFileManager maps the whole compressed file (FLAC, MP3...)
+that WaveNodeRealTime reads through AudioFileUtils::createMappedFileAndReaderFor. When the volume holding such a file is
+force-unmounted (an external drive pulled, a forced eject), the vnode is revoked and the next touch of a mapped page is a
+SIGBUS (KERN_MEMORY_ERROR) - on whichever thread touches it: the CacheRefresher (every 250 ms stopped, 10 ms playing), the
+audio thread, an offline render. A read() on a descriptor only fails. Mapped files also keep the volume "busy", so a
+normal eject is refused.
+
+New EngineBehaviour::canMemoryMapAudioFile (const juce::File&), default true (stock behaviour, byte for byte). Three doors
+ask it:
+- AudioFileCache::getOrCreateCachedFile, after the lookup in activeFiles and before the memory-mapped format manager: a
+  null answer sends createReader() to its existing fallback (AudioFileUtils::createReaderFor + BufferingAudioReader, a
+  descriptor). It must be decided there: gating only createMemoryMappedReader would leave a CachedFile whose every open
+  fails, and the clip would be silent for ever.
+- AudioFileUtils::createMemoryMappedReader and createMappedFileAndReaderFor: belt and braces for any other caller; the
+  second one cuts the mapped path of the compressed formats. BufferedAudioFileManager::get then answers null (it caches
+  the null item and retries on the next call) and WaveNodeRealTime::buildAudioReaderGraph falls on
+  AudioFileCache::createReader() for the same file.
+
+Audit of every reader of a source file (grep MemoryMapped|createMemoryMappedReader|createMappedFileAndReaderFor|
+memoryMappedFormatManager in tracktion_engine, tracktion_graph, tracktion_core, tests excluded): AudioFileCache.cpp
+(CachedFile::createNewReader, the mapper and refresher threads; memoryMappedFormatManager at getOrCreateCachedFile),
+AudioFileUtils.cpp (the two doors above), BufferedAudioReader.cpp (BufferedAudioFileManager::createReader, through the
+second door), FloatAudioFileFormat.cpp (the format's own createMemoryMappedReader, only reached through the first door),
+MemoryMappedFileReader.h (the wrapper), WaveNode.cpp (buildAudioReaderGraph, falls back as above). No other path maps a
+source file.
+
+Used by objekat (OBJEngineBehaviour): only files of the boot disk are mapped; everything else (an external SSD, a disk
+image, a network volume) is read through a descriptor.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../audio_files/tracktion_AudioFileCache.cpp           |  7 +++++++
+ .../audio_files/tracktion_AudioFileUtils.cpp           | 10 ++++++++++
+ .../utilities/tracktion_EngineBehaviour.h              |  8 ++++++++
+ 3 files changed, 25 insertions(+)
+
+diff --git a/modules/tracktion_engine/audio_files/tracktion_AudioFileCache.cpp b/modules/tracktion_engine/audio_files/tracktion_AudioFileCache.cpp
+index 13f50a9e148..82422d91de6 100644
+--- a/modules/tracktion_engine/audio_files/tracktion_AudioFileCache.cpp
++++ b/modules/tracktion_engine/audio_files/tracktion_AudioFileCache.cpp
+@@ -655,6 +655,13 @@ AudioFileCache::CachedFile* AudioFileCache::getOrCreateCachedFile (const AudioFi
+         if (s->info.hashCode == f.getHash())
+             return s;
+ 
++    // objekat 0054: the host may forbid mapping this file. It MUST be decided here, before a CachedFile
++    // exists: a CachedFile whose every open fails (@see createMemoryMappedReader) would stay in
++    // activeFiles and the clip would never play. Returning null sends createReader() to its own
++    // fallback (AudioFileUtils::createReaderFor + BufferingAudioReader), which holds a descriptor.
++    if (! engine.getEngineBehaviour().canMemoryMapAudioFile (f.getFile()))
++        return {};
++
+     auto& manager = engine.getAudioFileFormatManager().memoryMappedFormatManager;
+ 
+     for (auto af : manager)
+diff --git a/modules/tracktion_engine/audio_files/tracktion_AudioFileUtils.cpp b/modules/tracktion_engine/audio_files/tracktion_AudioFileUtils.cpp
+index c22d26ed431..7033e9d8385 100644
+--- a/modules/tracktion_engine/audio_files/tracktion_AudioFileUtils.cpp
++++ b/modules/tracktion_engine/audio_files/tracktion_AudioFileUtils.cpp
+@@ -39,6 +39,10 @@ juce::AudioFormatReader* AudioFileUtils::createReaderFindingFormat (Engine& engi
+ 
+ juce::MemoryMappedAudioFormatReader* AudioFileUtils::createMemoryMappedReader (Engine& engine, const juce::File& file, juce::AudioFormat*& format)
+ {
++    // objekat 0054: belt and braces for any caller other than AudioFileCache::getOrCreateCachedFile.
++    if (! engine.getEngineBehaviour().canMemoryMapAudioFile (file))
++        return {};
++
+     auto& manager = engine.getAudioFileFormatManager().readFormatManager;
+ 
+     for (auto af : manager)
+@@ -58,6 +62,12 @@ juce::MemoryMappedAudioFormatReader* AudioFileUtils::createMemoryMappedReader (E
+ 
+ std::unique_ptr<AudioFileUtils::MappedFileAndReader> AudioFileUtils::createMappedFileAndReaderFor (Engine& engine, const juce::File& file)
+ {
++    // objekat 0054: this is the door the compressed formats (FLAC, MP3...) take into WaveNodeRealTime, through
++    // BufferedAudioFileManager. A null here makes get() answer null, and buildAudioReaderGraph() then falls
++    // back on AudioFileCache::createReader() - which, for the same file, takes the buffered (descriptor) path.
++    if (! engine.getEngineBehaviour().canMemoryMapAudioFile (file))
++        return {};
++
+     if (auto mf = std::make_unique<juce::MemoryMappedFile> (file, juce::MemoryMappedFile::readOnly))
+     {
+         auto& fileFormatManager = engine.getAudioFileFormatManager();
+diff --git a/modules/tracktion_engine/utilities/tracktion_EngineBehaviour.h b/modules/tracktion_engine/utilities/tracktion_EngineBehaviour.h
+index 0eedbd8089b..9e301e9fa25 100644
+--- a/modules/tracktion_engine/utilities/tracktion_EngineBehaviour.h
++++ b/modules/tracktion_engine/utilities/tracktion_EngineBehaviour.h
+@@ -148,6 +148,14 @@ public:
+     /// continuous file whatever the loop does, and a loop can be started, moved or stopped while it records.
+     virtual bool recordsThroughLoop()                                               { return false; }
+ 
++    /// objekat 0054. Return false to forbid memory-mapping this audio file: the cache then reads it
++    /// through the ordinary buffered reader (a file descriptor). A mapped file whose volume is
++    /// force-unmounted raises SIGBUS (KERN_MEMORY_ERROR) on the next touch of its pages - whichever
++    /// thread touches them, the cache's refresher included - where a read() on a descriptor only
++    /// fails. Called from whichever thread creates a reader (never the audio thread), under the
++    /// cache's file-list lock: keep it cheap and never block. Default true = the stock behaviour.
++    virtual bool canMemoryMapAudioFile (const juce::File&)                          { return true; }
++
+     /// 0 = normal, 1 = high, 2 = realtime
+     virtual void setProcessPriority (int /*level*/)                                 {}
+ 
+-- 
+2.50.1 (Apple Git-155)
+

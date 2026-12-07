@@ -3631,6 +3631,15 @@ too recent and unguarded; it does NOT see the four traps below, which are silent
   only `xcodebuild` is the authority.
 - Timeline blocks = pure presentation; tap/drag/click resolved geometrically by the parent canvas
   (`TimelineView+TapHandler`).
+- **A file memory-mapped on a volume that is forcibly unmounted = `SIGBUS`** (Tracktion's
+  `AudioFileCache` / `BufferedAudioFileManager` map WAV, FLAC, MP3…). Engine patch `0054` +
+  `OBJEngineBehaviour::canMemoryMapAudioFile` (`OBJEngineCore.mm`) keep the mapping to the boot disk only:
+  never bring a map back outside it. The rest — releasing the objects of an ejected volume and relaunching
+  them at the remount — is `EditViewModel+VolumeEject` (invariant: an object whose volume is offline has
+  NO engine clip). A DiskArbitration approval callback runs on its own queue and must answer within ~2 s.
+  Removing a clip does NOT close its file by itself: the REPLACED playback graph (whose nodes own the readers)
+  stays alive in `LockFreeObject`'s pending slot until the next graph push — engine patch `0055`
+  (`releaseStalePlaybackGraph`) frees it, and the eject approval calls it while it polls the descriptors.
 
 ---
 

@@ -1335,4 +1335,20 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 /// The reason `-openAudioInputs` answers when the inputs are a separate device (compare, do not parse).
 FOUNDATION_EXPORT NSString* _Nonnull const OBJInputsSeparateDeviceReason;
 
+// Declared down here with its annotations for the same reason as the constant above: a plain pointer
+// declaration earlier in the file would add a -Wnullability-completeness warning.
+@interface OBJEngineCore (VolumeEject)
+// A volume is about to go (an eject OBJEKAT approved, a drive pulled): the clips on it have just been
+// removed, and this makes the engine LET GO of the descriptors their readers held — it rebuilds the
+// playback graph NOW (the stock engine does it ~120 ms later, `Edit::restartPlayback`'s damper) so the
+// nodes that owned the readers die, then drops the engine's own handles on each file (the audio file
+// cache, the thumbnails). Nothing is deleted and nothing is re-read: the files are not changing, they are
+// leaving. Main thread. Needs engine patch 0054. @see EditViewModel+VolumeEject
+- (void)releaseAudioReadersForPaths:(NSArray<NSString*>* _Nonnull)paths;
+// The playback graph a rebuild replaced stays alive (with the file readers its nodes own) until the audio
+// thread has swapped to the new one AND somebody frees the slot: this frees it. Does nothing while nothing
+// is stale, so it is called again and again while waiting for descriptors to close. Main thread.
+- (void)releaseStalePlaybackGraph;
+@end
+
 #endif /* OBJEngineCore_h */

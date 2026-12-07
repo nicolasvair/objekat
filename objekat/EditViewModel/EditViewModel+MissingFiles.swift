@@ -177,16 +177,33 @@ extension EditViewModel {
         // NSWorkspace's OWN notification centre, not `NotificationCenter.default`: the mount
         // notifications are posted there and nowhere else, and an observer registered on the
         // default centre would simply never fire.
+        // The unmount APPROVAL (DiskArbitration) lives and dies with the watch: an eject asked while the
+        // watch is armed gets the chance to let its files go first. @see VolumeUnmountGuard
+        armVolumeUnmountGuard()
         let center = NSWorkspace.shared.notificationCenter
         let names: [Notification.Name] = [NSWorkspace.didMountNotification,
                                           NSWorkspace.didUnmountNotification]
         missingFileWatchTokens[key] = names.map { name in
             // `queue: .main` → the block runs on the main thread, which is what lets it touch the
             // view-model at all. Weak: the watch must not be what keeps a document alive.
-            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                // Read BEFORE crossing into the main-actor closure: a Notification is not Sendable.
+                let mounted = note.name == NSWorkspace.didMountNotification
+                let volume = (note.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL)?.path ?? "?"
                 MainActor.assumeIsolated {
                     guard let self else { return }
-                    self.rescanMissingFiles()
+                    // The diagnostic journal says what the volumes did, so that a crash report or a
+                    // silent object can be read against it. Every volume line starts with `volume `.
+                    Diag.log(.proj, "volume \(mounted ? "monté" : "démonté") : \(volume)")
+                    // A volume that went without OBJEKAT having let go of it first: its objects are released
+                    // BEFORE the scan that paints the red (@see EditViewModel+VolumeEject).
+                    // A volume that CAME BACK relaunches the objects it brings back (it does its own scan).
+                    if mounted {
+                        self.volumeDidMount(volume)
+                    } else {
+                        self.volumeDidUnmount(volume)
+                        self.rescanMissingFiles()
+                    }
                 }
             }
         }
@@ -196,6 +213,7 @@ extension EditViewModel {
     func disarmMissingFileWatch() {
         let key = ObjectIdentifier(self)
         guard let tokens = missingFileWatchTokens.removeValue(forKey: key) else { return }
+        disarmVolumeUnmountGuard()
         let center = NSWorkspace.shared.notificationCenter
         for token in tokens { center.removeObserver(token) }
     }
