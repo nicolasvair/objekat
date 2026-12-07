@@ -195,15 +195,16 @@ extension EditViewModel {
     }
 
     /// The auxes overlapping the object, ordered by vertical position (display lane) top → bottom.
-    /// That is the order of the Send tool's knob rows.
+    /// That is the order of the Send tool's knob rows. An aux has them only once it SENDS
+    /// (`SoundObject.showsSendButtons`): see the head of `sendToolAuxes(forObjects:)`.
     func sendToolAuxes(for objectID: UUID) -> [SoundObject] {
         guard let obj = find(id: objectID) else { return [] }
         return sendToolAuxes(forObjects: [obj])[objectID] ?? []
     }
 
     /// The same offer for ANY sender, an aux included — what the "Send to…" menu lists (an aux sends
-    /// since format 42). The Aux tool keeps `sendToolAuxes`, which leaves the aux blocks out (D3: no
-    /// send buttons on an aux block).
+    /// since format 42). The Aux tool reads `sendToolAuxes`, which leaves out an aux that sends nothing
+    /// yet (no send button on an aux block until a send exists, D3).
     func sendOfferAuxes(for objectID: UUID) -> [SoundObject] {
         guard let obj = find(id: objectID) else { return [] }
         return sendOfferAuxes(forObjects: [obj])[objectID] ?? []
@@ -219,8 +220,12 @@ extension EditViewModel {
     /// by scanning. Here the auxes are collected and sorted ONCE, the lanes come from one
     /// dictionary, the parents from one `parentIDMap()`, the main stem is read once, and a pair
     /// costs a couple of comparisons. Senders with nothing to send to have no entry in the answer.
+    ///
+    /// An AUX has send buttons only once it SENDS: with no send an aux block stays bare under the Aux tool
+    /// (a rare use must not clutter it); the first send, made from "Send to…" in the signal view, brings
+    /// its buttons (and its wire), and removing the last one takes them away (lot C, decision of 7 December).
     func sendToolAuxes(forObjects senders: [SoundObject]) -> [UUID: [SoundObject]] {
-        sendOfferAuxes(forObjects: senders.filter { !$0.isAux })
+        sendOfferAuxes(forObjects: senders.filter(\.showsSendButtons))
     }
 
     /// `sendToolAuxes(forObjects:)` without the aux filter: the Send tool's order for any sender (a
@@ -373,7 +378,7 @@ extension EditViewModel {
     func resetSelectedObjectsSends() -> Int {
         var jobs: [(sender: UUID, aux: UUID)] = []
         for id in selectedIDs {
-            guard let o = find(id: id), !o.isAux, !o.isPicture else { continue }
+            guard let o = find(id: id), !o.isPicture else { continue }
             for s in o.sends where (s.levelDb > sendResetDb || s.enabled)
                 && !isAutomated(.send(auxID: s.auxID), on: o) {
                 jobs.append((id, s.auxID))

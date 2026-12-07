@@ -2867,7 +2867,7 @@ struct TimelineView: View {
             previewLoopPinned: previewLoopPinned(for: object),
             isToolHovered:    toolHoveredID == object.id,
             stemAssignTarget: stemAssignTarget,
-            sendRows:         (viewModel.activeTool == .toolAux && !object.isAux)
+            sendRows:         (viewModel.activeTool == .toolAux && object.showsSendButtons)
                                 ? sendRowsFor(object.id, memo: memo) : [],
             isRenaming:       viewModel.renamingID == object.id,
             isBaking:         viewModel.isBaking(object.id),
@@ -3050,7 +3050,7 @@ struct TimelineView: View {
             let (y0, y1) = t.rows
             let senders = entries.compactMap { e -> SoundObject? in
                 let y = rulerHeight + Double(e.displayLane) * laneStep
-                return !e.item.isAux && y + blockHeight >= y0 && y <= y1 ? e.item : nil
+                return e.item.showsSendButtons && y + blockHeight >= y0 && y <= y1 ? e.item : nil
             }
             t.sendRows = viewModel.sendRows(forObjects: senders)
         }

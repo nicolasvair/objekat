@@ -2124,7 +2124,7 @@ extension TimelineView {
         // expanded groups (clips AND subgroups): the order the callers were always handed.
         var top: [(id: UUID, bx: Double, by: Double, bw: Double)] = []
         var nested: [(id: UUID, bx: Double, by: Double, bw: Double)] = []
-        for e in viewModel.laneEntries where !e.item.isAux {
+        for e in viewModel.laneEntries where e.item.showsSendButtons {
             let bx = e.absStart * pixelsPerSecond
             let bw = max(e.item.duration * pixelsPerSecond, 2)
             let by = rulerHeight + Double(e.displayLane) * laneStep
