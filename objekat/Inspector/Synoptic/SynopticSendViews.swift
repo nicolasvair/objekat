@@ -74,16 +74,16 @@ struct SynopticSendRow: View {
                          range: Double(sendMinDb)...Double(sendMaxDb),
                          pointsPerStep: 6, snap: true, width: 52, keyStep: 1, fineKeyStep: FineAdjust.dbFineStep, coarseKeyStep: FineAdjust.dbBigStep,
                          help: L("help.drag.sendLevel"),
-                         onTouch: { actions.onTouchParam?(.send(auxID: send.id)) },
+                         onTouch: { actions.onTouchReceivedSend?(send.id) },
                          onBegin: { actions.onBeginSendEdit?() },
-                         onChange: { actions.onSetSendLevel?(send.id, Float($0)) },
+                         onChange: { actions.onSetReceivedSendLevel?(send.id, Float($0)) },
                          onReset: {
                              actions.onBeginSendEdit?()
-                             actions.onSetSendLevel?(send.id, sendResetDb)
+                             actions.onSetReceivedSendLevel?(send.id, sendResetDb)
                          })
                 .opacity(send.enabled ? 1 : 0.5)
                 .automationLocked(send.isAutomated)
-            Button { actions.onToggleSend?(send.id) } label: {
+            Button { actions.onToggleReceivedSend?(send.id) } label: {
                 Image(systemName: "power")
                     .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(send.enabled ? Color.accentColor : Color.secondary)

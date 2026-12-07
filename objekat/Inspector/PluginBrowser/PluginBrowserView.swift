@@ -129,7 +129,7 @@ struct PluginBrowserView: View {
             hasInsertion: insertion != nil,
             insertionInsideBin: insertion?.isInsideBin ?? false,
             hostIsSendChain: viewModel.isSendChainHost(objectID),
-            hostCanSend: viewModel.find(id: objectID).map { !$0.isAux } ?? false)
+            hostCanSend: viewModel.find(id: objectID) != nil)
     }
 
     /// The "+" page exists for every EFFECT picker (a "+" of an FX chain, of a send's chain, a branch): the
