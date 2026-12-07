@@ -8,10 +8,10 @@
 //         ../objekat/Shared/RelinkMenuRules.swift test_relink_menu_rules.swift \
 //         -o /tmp/relinkmenu && /tmp/relinkmenu
 //
-// The rule being pinned (11 October 2026): an offline volume no longer takes "Repair Link…" away.
-// A file that is missing is repairable whatever the reason; the offline reason only adds a
-// disabled line naming the volume, drawn above the repair. "Replace File…" has its own rule (any
-// clip but an instance of a consolidated object) and does not depend on the file being missing.
+// The rule being pinned (7 December 2026): "Repair Link…" is out of every menu. The TIMELINE draws
+// the search by folder ("Search in Folder…", answering to the PROJECT) and the disabled line naming an
+// unmounted volume; the LIST adds "Replace File…", for any clip (a sound OR a picture) that is not an
+// instance of a consolidated object, missing or not.
 //
 // Exit: 0 if every assertion passes, 1 otherwise.
 
@@ -40,55 +40,70 @@ enum RelinkMenuRulesTest {
     // MARK: - The three states of a clip's file
 
     let absent = items(.absent)
-    check("absent: repair offered", absent.canRepair)
     check("absent: no volume line", !absent.showsOfflineVolumeLine)
-    check("absent: the sweep is offered (something is missing)", absent.canSweepFolder)
+    check("absent: the search is offered (something is missing)", absent.canSweepFolder)
     check("absent: replace stays offered", absent.canReplace)
+    check("absent: the timeline block draws (the search)", absent.drawsTimelineBlock)
 
     let offline = items(.volumeOffline)
-    check("volumeOffline: repair offered too (it used to be withheld)", offline.canRepair)
     check("volumeOffline: the disabled volume line is kept", offline.showsOfflineVolumeLine)
-    check("volumeOffline: the sweep is offered", offline.canSweepFolder)
+    check("volumeOffline: the search is offered", offline.canSweepFolder)
     check("volumeOffline: replace stays offered", offline.canReplace)
+    check("volumeOffline: the timeline block draws (line + search)", offline.drawsTimelineBlock)
 
     let present = items(nil, anythingMissing: false)
-    check("not missing: no repair", !present.canRepair)
     check("not missing: no volume line", !present.showsOfflineVolumeLine)
-    check("not missing, nothing missing anywhere: no sweep", !present.canSweepFolder)
+    check("not missing, nothing missing anywhere: no search", !present.canSweepFolder)
     check("not missing: replace is still the deliberate gesture", present.canReplace)
-    check("not missing: the timeline's repair block draws nothing", !present.drawsRepairBlock)
+    check("not missing: the timeline draws nothing", !present.drawsTimelineBlock)
+    check("not missing: the list's menu is not empty (Replace)", !present.isEmpty)
 
-    // MARK: - The project-wide sweep answers to the PROJECT, not to the object aimed at
+    // MARK: - The project-wide search answers to the PROJECT, not to the object aimed at
 
     let healthyAmongBroken = items(nil, anythingMissing: true)
-    check("a healthy clip in a project with something missing still gets the sweep",
-          healthyAmongBroken.canSweepFolder && !healthyAmongBroken.canRepair)
-    check("…and the timeline block draws for it", healthyAmongBroken.drawsRepairBlock)
+    check("a healthy clip in a project with something missing still gets the search",
+          healthyAmongBroken.canSweepFolder && !healthyAmongBroken.showsOfflineVolumeLine)
+    check("...and the timeline block draws for it", healthyAmongBroken.drawsTimelineBlock)
 
     // MARK: - Replace
 
+    // `clip: true` is what a PICTURE passes as well since 7 December 2026 (`object.isClip`).
+    let picturePresent = items(nil, clip: true, anythingMissing: false)
+    check("a picture whose file is there: Replace, and nothing for the timeline",
+          picturePresent.canReplace && !picturePresent.drawsTimelineBlock)
+
+    let missingSound = items(.absent, anythingMissing: true)
+    check("a missing sound: Replace + search + timeline block",
+          missingSound.canReplace && missingSound.canSweepFolder && missingSound.drawsTimelineBlock)
+
+    let presentBesideMissing = items(nil, anythingMissing: true)
+    check("a present sound while another one is missing: the timeline draws, thanks to the search",
+          presentBesideMissing.drawsTimelineBlock && presentBesideMissing.canSweepFolder)
+
     let instanceOfConsolidated = items(.absent, instance: true)
     check("an instance of a consolidated object: no Replace", !instanceOfConsolidated.canReplace)
-    check("…but it can be repaired like any missing clip", instanceOfConsolidated.canRepair)
+    check("...but the search and the timeline block stay",
+          instanceOfConsolidated.canSweepFolder && instanceOfConsolidated.drawsTimelineBlock)
     let instanceOffline = items(.volumeOffline, instance: true)
-    check("an instance on an offline volume: no Replace, repair + volume line",
-          !instanceOffline.canReplace && instanceOffline.canRepair
+    check("an instance on an offline volume: no Replace, search + volume line",
+          !instanceOffline.canReplace && instanceOffline.canSweepFolder
             && instanceOffline.showsOfflineVolumeLine)
+    let instancePresent = items(nil, instance: true, anythingMissing: false)
+    check("a consolidated instance with nothing missing: nothing at all", instancePresent.isEmpty)
 
     let group = items(nil, clip: false, anythingMissing: false)
-    check("a group owns no file: no Replace, no repair, nothing to draw", group.isEmpty)
+    check("a group owns no file: no Replace, no search, nothing to draw", group.isEmpty)
     let groupInBrokenProject = items(nil, clip: false, anythingMissing: true)
-    check("a group in a project with something missing: only the sweep",
+    check("a group in a project with something missing: only the search",
           groupInBrokenProject.canSweepFolder && !groupInBrokenProject.canReplace
-            && !groupInBrokenProject.canRepair)
+            && !groupInBrokenProject.showsOfflineVolumeLine)
 
-    // MARK: - isEmpty / drawsRepairBlock
+    // MARK: - isEmpty / drawsTimelineBlock
 
     check("an absent clip's plan is not empty", !absent.isEmpty)
     check("an offline clip's plan is not empty", !offline.isEmpty)
-    check("the offline clip's timeline block draws (volume line + repair)", offline.drawsRepairBlock)
 
-    // MARK: - Where the repair panel opens
+    // MARK: - Where the panel opens
 
     let near = URL(fileURLWithPath: "/Users/n/Sons", isDirectory: true)
     let last = URL(fileURLWithPath: "/Users/n/Relinked", isDirectory: true)

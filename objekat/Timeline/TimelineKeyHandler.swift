@@ -1538,10 +1538,10 @@ extension TimelineView {
                     addCommentItem(menu: menu, proxies: &proxies, vm: vm, selection: sel)
                 }
 
-                // The relink block: repair a link that is broken, or sweep a folder for everything
-                // the project has lost. The same items the sound list's rows carry, built from ONE
-                // plan (@see RelinkDialogs.MenuPlan). Withheld in `.zone` scope: a path is
-                // repaired for the object, not for a passage of it.
+                // The relink block: search a folder for everything the project has lost (and the
+                // line naming an unmounted volume). The same plan the sound list's rows read
+                // (@see RelinkDialogs.MenuPlan), minus "Replace File…", which is the list's alone.
+                // Withheld in `.zone` scope: a path is mended for the object, not for a passage of it.
                 if case .objects = scope, let target = clickedEntry?.item {
                     addRelinkItems(menu: menu, proxies: &proxies, vm: vm, object: target)
                 }

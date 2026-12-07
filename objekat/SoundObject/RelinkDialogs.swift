@@ -6,25 +6,25 @@ import Perception
 // MARK: - The relink, as a hand performs it
 //
 // `EditViewModel+Relink` knows HOW to mend a sound; this file is the only place that ASKS. It
-// carries the three gestures' panels, the two questions and what is said afterwards — once, for
-// the two surfaces that offer them: a row of the sound list and a block of the timeline. Two
-// menus, one set of actions: an entry worded one way in the panel and another in the canvas would
-// be two features as far as anyone using them is concerned. The ONE item that is not on both is
-// "Replace File…", which belongs to the list alone (@see addRelinkItems for why).
+// carries the two gestures' panels, the question and what is said afterwards. Two gestures: "Replace
+// File…" (a sound or a picture pointed at another file — it lives in the sound list alone, @see
+// addRelinkItems for why) and "Search in Folder…" (here is a folder, find what you can in it — on
+// both surfaces, a row of the sound list and a block of the timeline). "Repair Link…" is gone from
+// the menus: a file renamed on the disk is mended by replacing it, one by one. `repairPath` and the
+// propagation by prefix stay in the model, reached by the command API alone.
 //
 // **THE HEADLESS RULE, and it is the reason every door here is guarded.** An `NSOpenPanel` or an
 // `NSAlert.runModal()` reached from a script would put a window on the screen of whoever is
 // working, and then wait for a click nobody is there to make — the exact bug `plugin.add` produced
 // once by opening an editor as the SIDE EFFECT of something else. The guard is `hasInterface`, and
 // following the repo's rule it sits on the FUNCTIONS THAT OPEN (`chooseFile`, `chooseFolder`) as
-// well as at the three entry points, not on their callers: a guard at each caller is a guard the
+// well as at the entry points, not on their callers: a guard at each caller is a guard the
 // next caller forgets. Nothing in this file mutates the model before that guard has been passed.
 //
-// **AND ONE UNDO POINT PER GESTURE.** The propagation is the trap: the repair has already happened
-// by the time one could ask about it, so asking afterwards would mean a second call and a ⌘Z that
-// gives back half a gesture. It is asked BEFORE, through `resolvableByPropagation`, which reads
-// the disk and changes NOTHING — then `repairPath(…, propagate:)` is called ONCE, with the answer.
-// `relinkPath` followed by `applyPropagation` is the shape this file exists to avoid.
+// **AND ONE UNDO POINT PER GESTURE.** The question ("replace the others too?") is asked BEFORE
+// anything is written, through `objectsSharingSource`, which reads the model and changes NOTHING —
+// then `replaceSource` is called ONCE, with the answer. Asking afterwards would mean a second call,
+// hence a second undo point, hence a ⌘Z that gives back half a gesture.
 //
 // **WHAT A PATH LOOKS LIKE TO A HUMAN.** A full path in an alert is a wall of slashes that is read
 // by nobody past about sixty characters, and the two ends are what carry the meaning: the head
@@ -43,32 +43,27 @@ enum RelinkUI {
     /// themselves are a pure unit, `RelinkMenuRules`, asserted alone; this struct only feeds it
     /// from the model. They are:
     ///
-    /// - **Replace is always available on a sound**, missing or not: "I have re-edited that file
-    ///   outside" is an edit, not an accident (@see CONTRACTS, decision 1). It is withheld from an
-    ///   INSTANCE of a consolidated object, whose content is not its own — `replaceSource` refuses one,
-    ///   and an item that can only fail is worse than no item. It is also the one flag only ONE of
-    ///   the two menus reads: the item lives in the sound list (@see `addRelinkItems`).
-    /// - **Repair whenever the file is gone, for ANY reason.** There is nothing to repair
-    ///   otherwise.
+    /// - **Replace is always available on a sound or a picture**, missing or not: "I have re-edited
+    ///   that file outside" is an edit, not an accident (@see CONTRACTS, decision 1). It is withheld
+    ///   from an INSTANCE of a consolidated object, whose content is not its own — `replaceSource`
+    ///   refuses one, and an item that can only fail is worse than no item. It is also the one flag
+    ///   only ONE of the two menus reads: the item lives in the sound list (@see `addRelinkItems`).
     /// - **An offline volume is information, not a veto.** The drive may be in a drawer and come
     ///   back on its own at the next mount (@see `armMissingFileWatch`) — so the menu still names
     ///   it, in a disabled line that answers "why is this red?" — but it may just as well be a
-    ///   drive that is never coming back, and then withholding the repair left no way to say "this
-    ///   file is HERE now". `offlineVolume` therefore stays a piece of information and no longer
-    ///   excludes `canRepair`; the line is drawn above the repair item.
-    /// - **The folder sweep answers to the PROJECT** and not to the object aimed at: it mends
+    ///   drive that is never coming back, which is why the search stays offered below it.
+    /// - **The folder search answers to the PROJECT** and not to the object aimed at: it mends
     ///   whatever it finds, so it shows as soon as anything at all is missing. That is also what
-    ///   makes it reachable from a group's menu, where the three object items say nothing.
+    ///   makes it reachable from a group's menu, where the object items say nothing.
     struct MenuPlan {
         let objectID: UUID
         let canReplace: Bool
-        let canRepair: Bool
         /// The name of the `/Volumes/<name>` that is not mounted, when that is why the file is
-        /// missing. Information only: it coexists with `canRepair`.
+        /// missing. Information only: it coexists with `canSweepFolder`.
         let offlineVolume: String?
         let canSweepFolder: Bool
 
-        var isEmpty: Bool { !canReplace && !canRepair && offlineVolume == nil && !canSweepFolder }
+        var isEmpty: Bool { !canReplace && offlineVolume == nil && !canSweepFolder }
 
         init(vm: EditViewModel, object: SoundObject) {
             objectID = object.id
@@ -79,11 +74,10 @@ enum RelinkUI {
             case .none:                 cause = nil
             }
             let items = RelinkMenuRules.items(cause: cause,
-                                              isClip: object.isSoundClip,   // a picture is not replaced by an audio file
+                                              isClip: object.isSoundClip,   // a picture is not replaced by an audio file (yet)
                                               isConsolidateInstance: object.consolidateID != nil,
                                               anythingMissingInProject: vm.missingFileCount > 0)
             canReplace = items.canReplace
-            canRepair = items.canRepair
             offlineVolume = items.showsOfflineVolumeLine
                 ? RelinkUI.volumeName(of: object.filePath) : nil
             canSweepFolder = items.canSweepFolder
@@ -101,9 +95,8 @@ enum RelinkUI {
     /// name read the same file, they are offered — counted, with the two answers spelled out —
     /// and never mentioned when there are none (a question with only one answer is not put).
     ///
-    /// It is asked BEFORE anything is written, for the reason `repairLink` is built around: the
-    /// answer is folded into ONE call, hence ONE undo point, where asking afterwards would give a
-    /// ⌘Z that hands back half a gesture.
+    /// It is asked BEFORE anything is written: the answer is folded into ONE call, hence ONE undo
+    /// point, where asking afterwards would give a ⌘Z that hands back half a gesture.
     static func replaceSource(vm: EditViewModel, objectIDs: [UUID]) {
         guard vm.hasInterface else { return }
         // Read from the MODEL at the moment of the action and not from the objects the menu was
@@ -157,7 +150,7 @@ enum RelinkUI {
         // for what one is already looking at is one more click for no information.
     }
 
-    // MARK: - Repairing a missing link (and what it teaches)
+    // MARK: - Where a panel opens (what the last search taught)
 
     /// The folder the last relink of this SESSION was pointed at (the file's folder for a repair,
     /// the folder itself for a sweep). Memory of the process only, never persisted: files that went
@@ -173,72 +166,9 @@ enum RelinkUI {
             && isDirectory.boolValue ? url : nil
     }
 
-    /// "Repair Link…": the file is gone, here is where it went. The unit of the repair is the
-    /// PATH, so every object naming it is mended at once — and the pair may teach where the OTHER
-    /// missing files went, which is what the propagation asks about.
-    static func repairLink(vm: EditViewModel, objectID: UUID) {
-        guard vm.hasInterface else { return }
-        guard let object = vm.find(id: objectID), object.isClip else { return }
-        let oldPath = object.filePath
-        guard !oldPath.isEmpty, let reason = vm.missingReason(for: object) else { return }
-
-        // Where the panel opens. On an OFFLINE volume the walk up from the lost file would end at
-        // `/Volumes`, a list of drives and not a place anything was put: the last folder a relink
-        // of this session went to, then the project's own folder, are better guesses.
-        let cause: RelinkMenuRules.Cause = reason == .volumeOffline ? .volumeOffline : .absent
-        let start = RelinkMenuRules.panelStart(
-            cause: cause,
-            nearestExisting: cause == .volumeOffline ? nil : nearestExistingDirectory(of: oldPath),
-            lastRelinkFolder: lastRelinkFolder.flatMap(existingDirectory),
-            projectFolder: vm.projectURL.map { $0.deletingLastPathComponent() }.flatMap(existingDirectory))
-
-        guard let url = chooseFile(vm: vm,
-                                   title: L("relink.panel.repair.title"),
-                                   message: L("relink.panel.repair.message",
-                                              (oldPath as NSString).lastPathComponent),
-                                   prompt: L("relink.panel.repair.prompt"),
-                                   startingAt: start) else { return }
-        lastRelinkFolder = url.deletingLastPathComponent()
-        guard url.path != oldPath else { return }
-
-        // **The question comes FIRST**, and this is the whole reason: `resolvableByPropagation`
-        // reads the disk and writes nothing, so the answer can be had while the repair is still
-        // ahead of us — and the repair then happens ONCE, with the answer folded into it. Asking
-        // afterwards would need a second call, hence a second undo point, hence a ⌘Z that gives
-        // back half a gesture with nothing to say which half.
-        var propagate = false
-        if let learned = vm.resolvableByPropagation(from: oldPath, to: url.path).first {
-            // N == 0 never reaches here: `resolvableByPropagation` answers empty rather than zero,
-            // precisely so that a question with only one answer is never put (@see CONTRACTS, 3).
-            let sub = learned.key
-            let count = learned.value
-            propagate = vm.confirm(L("relink.propagate.title"),
-                                   Ln("relink.propagate.info", count, count,
-                                      abridgedPath(sub.from), abridgedPath(sub.to)),
-                                   yes: L("relink.propagate.yes"),
-                                   no: L("relink.propagate.no"),
-                                   style: .informational)
-        }
-
-        let report = vm.repairPath(oldPath, to: url, propagate: propagate)
-        guard report.objects > 0 else {
-            reportFailure(vm: vm, chosen: url)
-            return
-        }
-        // Only a propagation is worth reporting. A repair confined to the sound one right-clicked
-        // turns red into black under the pointer, which is the message; but a propagation mends
-        // objects ELSEWHERE in the project, most of them off screen, so the count is the only
-        // trace it leaves.
-        if report.paths > 1 {
-            vm.notify(L("relink.done.title"),
-                      Ln("relink.done.info", report.objects, report.objects),
-                      style: .informational)
-        }
-    }
-
     // MARK: - Sweeping a folder
 
-    /// "Repair from a Folder…": here is a folder, find what you can in it. Bounded in depth and in
+    /// "Search in Folder…": here is a folder, find what you can in it. Bounded in depth and in
     /// directories opened by `relinkFromFolder` itself — it runs on the main thread, like every
     /// mutation of the model.
     static func repairFromFolder(vm: EditViewModel) {
@@ -266,7 +196,7 @@ enum RelinkUI {
 
     // MARK: - The panels (the functions that OPEN — hence the guard)
 
-    /// The audio types a repair may be pointed at. `.audio` covers what the system knows; the
+    /// The audio types a replacement may be pointed at. `.audio` covers what the system knows; the
     /// repo's OWN list of extensions is added to it because that is the list the sound library and
     /// the drop path already honour, and a format OBJEKAT accepts by drag must not be greyed out
     /// in the panel that repairs it.
@@ -312,13 +242,12 @@ enum RelinkUI {
 
     // MARK: - Saying it went wrong
 
-    /// One message for the two failures, because there is one fact to state: the sound is still
+    /// One message for the failure, because there is one fact to state: the sound is still
     /// not linked. Why it failed (a format `AVAudioFile` will not open, an object that turned out
     /// to be an instance) is engine detail the log carries, and guessing at it in an alert would
     /// be telling the user something we do not know.
     private static func reportFailure(vm: EditViewModel, chosen: URL) {
-        // The loud line names the file, the line under it says where it was taken from: the same
-        // division of labour as the propagation's question, so the two alerts read alike.
+        // The loud line names the file, the line under it says where it was taken from.
         vm.notify(L("relink.failed.title"),
                   L("relink.failed.info", shortPath(chosen.path)) + "\n\n"
                       + abridgedPath(chosen.path),
@@ -388,11 +317,11 @@ enum RelinkUI {
 /// the caller keeps alive — an item's target is held weakly, so a proxy that went out of scope
 /// would give a menu whose entries do nothing.
 ///
-/// **"Replace File…" is deliberately NOT here**, and it is the one item the two menus differ by.
-/// Repairing answers an ACCIDENT and belongs wherever the red is seen, the timeline included;
-/// replacing is a deliberate act on a named object, it can now be aimed at several at once, and
-/// the place where several objects are named is the left panel's list. So it lives there and only
-/// there, and `plan.canReplace` is read here for the separator alone.
+/// **The timeline offers ONE action: "Search in Folder…"**, plus the disabled line naming an
+/// unmounted volume when that is why the block is red. **"Replace File…" is deliberately NOT
+/// here**, and it is the one item the two menus differ by: replacing is a deliberate act on a named
+/// object, it can be aimed at several at once, and the place where several objects are named is the
+/// left panel's list. So it lives there and only there, and `plan.canReplace` is not read here.
 @MainActor
 func addRelinkItems(menu: NSMenu, proxies: inout [MenuActionProxy],
                     vm: EditViewModel, object: SoundObject) {
@@ -400,28 +329,20 @@ func addRelinkItems(menu: NSMenu, proxies: inout [MenuActionProxy],
     // `isEmpty` counts the replace item this menu does not offer, so the emptiness is recomputed
     // from what is really about to be drawn: without it a sound with nothing missing would open a
     // menu holding one separator and no entry at all.
-    guard plan.canRepair || plan.canSweepFolder else { return }
+    guard plan.offlineVolume != nil || plan.canSweepFolder else { return }
     if !menu.items.isEmpty { menu.addItem(.separator()) }
 
     if let volume = plan.offlineVolume {
         // Disabled on purpose: it is a STATEMENT, not an action. The menu answers "why is this
-        // red?" — and the repair, just below, stays available for the drive that is not coming back.
+        // red?" — and the search, just below, stays available for the drive that is not coming back.
         let item = NSMenuItem(title: L("menu.context.volumeOffline", volume),
                               action: nil, keyEquivalent: "")
         item.isEnabled = false
         menu.addItem(item)
     }
-    if plan.canRepair {
-        addRelinkItem(menu, &proxies, L("menu.context.repairLink")) {
-            RelinkUI.repairLink(vm: vm, objectID: plan.objectID)
-        }
-    }
     if plan.canSweepFolder {
-        // The sweep is aimed at the PROJECT where the two above are aimed at one sound, so it
-        // stands apart — the same separator the SwiftUI side draws, for the same reason.
-        if plan.canRepair {
-            menu.addItem(.separator())
-        }
+        // The search is aimed at the PROJECT and not at one sound, which is why it shows for any
+        // block as soon as something is missing.
         addRelinkItem(menu, &proxies, L("menu.context.repairFromFolder")) {
             RelinkUI.repairFromFolder(vm: vm)
         }
@@ -444,16 +365,14 @@ private func addRelinkItem(_ menu: NSMenu, _ proxies: inout [MenuActionProxy],
 /// `addRelinkItems`). Both are built from ONE `MenuPlan`, so no OTHER entry can be offered on one
 /// side of the window and withheld on the other.
 ///
-/// The repairs name their object EXPLICITLY and read nothing from the selection: a right click in
-/// a list does not select, so acting on the selection would mend whichever row happened to be blue
-/// rather than the one under the pointer — and a repair works on the PATH anyway, which mends
-/// every object naming it whatever is selected.
+/// The search names no object and reads nothing from the selection: a right click in a list does
+/// not select, and the search answers to the project anyway.
 ///
-/// **Replacing is the exception, and it follows the app's batch rule** (the plugin cards': a card
-/// IN the selection speaks for the whole selection, one outside it speaks for itself). A right
-/// click on a row that is part of a multiple selection replaces the file of the WHOLE selection —
-/// that is what makes the selection worth making — and a right click anywhere else replaces that
-/// row alone. The item says which of the two it is about to do.
+/// **Replacing follows the app's batch rule** (the plugin cards': a card IN the selection speaks
+/// for the whole selection, one outside it speaks for itself). A right click on a row that is part
+/// of a multiple selection replaces the file of the WHOLE selection — that is what makes the
+/// selection worth making — and a right click anywhere else replaces that row alone. The item says
+/// which of the two it is about to do.
 struct RelinkContextMenuItems: View {
     var viewModel: EditViewModel
     let object: SoundObject
@@ -487,18 +406,13 @@ struct RelinkContextMenuItems: View {
             }
         }
         if let volume = plan.offlineVolume {
-            // Disabled: a statement of why the file is red; the repair just below stays available.
+            // Disabled: a statement of why the file is red; the search just below stays available.
             // @see addRelinkItems.
             Button(L("menu.context.volumeOffline", volume)) { }
                 .disabled(true)
         }
-        if plan.canRepair {
-            Button(L("menu.context.repairLink")) {
-                RelinkUI.repairLink(vm: viewModel, objectID: plan.objectID)
-            }
-        }
         if plan.canSweepFolder {
-            if plan.canReplace || plan.canRepair { Divider() }
+            if plan.canReplace { Divider() }
             Button(L("menu.context.repairFromFolder")) {
                 RelinkUI.repairFromFolder(vm: viewModel)
             }
