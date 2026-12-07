@@ -810,6 +810,10 @@ extension EditViewModel {
             // → the right half is linked to the left. To be called BEFORE re-reading `left`,
             // otherwise that backfill would be crushed.
             let rightPlugins = copiedPlugins(of: original)
+            // An aux SENDS since format 42: the right half feeds the same auxes as the left, with its own
+            // copies of the plugins its sends carry (fresh ids, live states). Same order as `copiedPlugins`:
+            // it writes the captured states back onto the original, so `left` is re-read after.
+            let rightSends = copiedSends(of: original)
             let (autoL, autoR) = original.automation.splitInTime(at: splitRel)
             let (markL, markR) = original.markers.splitInTime(at: splitRel)
             guard var left = find(id: id) else { return nil }   // the FRESHLY linked original
@@ -826,6 +830,7 @@ extension EditViewModel {
                 fadeIn: 0, fadeOut: original.fadeOut,
                 fadeInCurve: Self.freshCutCurve,
                 plugins: rightPlugins,
+                sends: rightSends,
                 automation: autoR,
                 markers: markR,
                 araSource: .some(copiedARASource(of: original)),
@@ -854,6 +859,14 @@ extension EditViewModel {
             engineAddAux(right)
             pushFadeCurveTree(right)
             if let parent { engine?.assignObject(rightID.uuidString, toGroupFolder: parent.id.uuidString) }
+            // The right half's own sends (their send plugins are laid by the coalesced bridge sync, a
+            // mini-chain by the compile `engineAddAux` schedules). A chain that holds only a send's marker
+            // is not a chain to compile for `needsChainCompile`, but the engine needs it to place the send.
+            syncSends(right)
+            if !right.needsChainCompile, ObjectPlugin.chainEntryCount(right.plugins) > 0,
+               right.plugins.contains(where: { $0.isSendMarker }) {
+                recompileForSendMarker(rightID)
+            }
 
             // The sends targeting the original aux target the right half too.
             duplicateSendsTarget(from: id, to: rightID)
