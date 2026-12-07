@@ -10,9 +10,11 @@ import Foundation
 //   - the SCOPE rule (D2): any source is allowed except the host itself, its ancestors (its groups,
 //     its stem) and the Main / an aux (D4);
 //   - the SEND scope rule (docs/plan_sends_rework.md §A.3): an object reaches any aux of its own stem
-//     or of the Main, at any group depth (`outOfStem` otherwise); the Main, a stem, an aux and a
-//     group's own descendants never send. Sends are routes of consumer `.auxInput`, in the SAME plan
-//     as the sidechain keys — which is how a send can be refused `cycle` because of a key;
+//     or of the Main, at any group depth (`outOfStem` otherwise); the Main, a stem and a group's own
+//     descendants never send. An AUX sends like an object (same scope), except into a group of its own
+//     level — that group runs before it, so the send would always loop (`auxDescends`). Sends are
+//     routes of consumer `.auxInput`, in the SAME plan as the sidechain keys — which is how a send can
+//     be refused `cycle` because of a key;
 //   - the CYCLE rule (D3): decided per SCOPE UNIT, the granularity the scheduler really has — the
 //     routes are accepted greedily in input order, and one that would close a loop in its scope's
 //     dependency graph is refused `cycle`;
@@ -32,7 +34,7 @@ import Foundation
 // the dependency graph is PER SCOPE (the root, and each container), and acyclicity per scope is
 // enough. Two kinds of dependency: DATA edges (a stem's bus runs after its members, an aux after
 // the objects it sums — weight 0) and KEY edges (a reader's unit runs after the unit that writes
-// its key — weight 1). A unit's rank is the longest weighted path below it; a unit of rank r is
+// its key — weight 1). A send from one aux to another is a key edge of weight 0 (@see `accepted`). A unit's rank is the longest weighted path below it; a unit of rank r is
 // made to wait for every unit of a lower rank.
 
 enum BridgeScope {
@@ -63,8 +65,10 @@ enum BridgeScope {
     enum Refusal: String, Codable {
         case unknownSource, unknownHost, selfSource, ancestorSource, auxSource, mainSource, cycle
         // `auxInput` routes only (a send): the host is not an aux; the sender is a stem (it can key a
-        // sidechain, it cannot send); the aux lives in another stem than the sender (and is not a Main aux).
-        case hostNotAux, stemSource, outOfStem
+        // sidechain, it cannot send); the aux lives in another stem than the sender (and is not a Main aux);
+        // the sender is an AUX and the target aux sits in a group of the sender's own level (or deeper):
+        // that group runs before the sender, so the send could only be a loop (`cycle`, said sooner).
+        case hostNotAux, stemSource, outOfStem, auxDescends
         // The ENGINE's verdict, never the pure plan's: the sender's plugin list is full (the engine
         // caps a list at 20 entries, the chain's fixed ones included) so the send's plugin could not
         // be inserted. The sync writes it into `sendRouteStatus` after the engine answered -1.
@@ -127,7 +131,8 @@ enum BridgeScope {
         for i in acceptedRoutes {
             let route = routes[i]
             // A send needs no gate (an aux return runs after everything it sums, by the data graph or by
-            // the key edge laid in `accepted`) and writes no per-source tap: only its index is kept.
+            // the key edge laid in `accepted`; between two aux returns of one level, the engine's own
+            // explicit edge, patch 0053) and writes no per-source tap: only its index is kept.
             if case .auxInput = route.consumer { plan.sendRoutes.append(i); continue }
             guard let host = world.node(route.host), let source = world.node(route.source) else { continue }
             if source.kind == .stem { plan.stemRanks[source.id] = rank(source.id, in: World.rootScope) }
@@ -271,7 +276,10 @@ enum BridgeScope {
                 refused[i] = .cycle
                 continue
             }
-            g.add(unit: edge.unit, after: edge.after, weight: 1)
+            // The order between two AUX returns of one level is an explicit edge of the engine graph
+            // (patch 0053), not a gate: it adds no rank. It still counts for the loop detection.
+            let bothAux = world.index[edge.unit]?.kind == .aux && world.index[edge.after]?.kind == .aux
+            g.add(unit: edge.unit, after: edge.after, weight: bothAux ? 0 : 1)
             graphs[edge.scope] = g
             accepted.append(i)
         }
@@ -378,14 +386,25 @@ enum BridgeScope {
             if a.kind != .aux { return .hostNotAux }
             if s.id == a.id { return .selfSource }
             switch s.kind {
-            case .aux:  return .auxSource
             case .main: return .mainSource
             case .stem: return .stemSource
-            case .object, .group: break
+            case .object, .group, .aux: break
             }
             if path(to: a.id).dropLast().contains(s.id) { return .ancestorSource }
             if let auxStem = effectiveStem(a.id), auxStem != effectiveStem(s.id) { return .outOfStem }
+            if s.kind == .aux && auxDescends(s, a) { return .auxDescends }
             return nil
+        }
+
+        /// An aux sender whose target aux sits in a group of its OWN level, or deeper: in its scope an aux
+        /// runs after every non-aux unit, that group included, so a send to what is inside it would always
+        /// close a loop. A sender at the top level (`parent == nil`) is looked at within its own stem —
+        /// an aux of a stem reaches the aux of a group of the Main (it runs before the Main's units).
+        /// A sender inside a group `p` descends into anything below `p` but its direct children.
+        func auxDescends(_ s: Node, _ a: Node) -> Bool {
+            let pathA = path(to: a.id)
+            if let p = s.parent { return a.parent != p && pathA.dropLast().contains(p) }
+            return pathA.count > 1 && effectiveStem(a.id) == effectiveStem(s.id)
         }
 
         func staticRefusal(_ r: Route) -> Refusal? {

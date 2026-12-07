@@ -1990,7 +1990,7 @@
    }
   },
   {
-   "name": "send: the refusals, in the order of the rule",
+   "name": "send: the refusals, in the order of the rule (an aux to an aux is a send like another)",
    "nodes": [
     {
      "id": "X",
@@ -2121,7 +2121,6 @@
     "refused": {
      "0": "ancestorSource",
      "1": "ancestorSource",
-     "2": "auxSource",
      "3": "hostNotAux",
      "4": "selfSource",
      "5": "stemSource",
@@ -2136,6 +2135,7 @@
     "readerRanks": {},
     "taps": {},
     "sendRoutes": [
+     2,
      9
     ]
    }
@@ -2588,6 +2588,927 @@
      }
     }
    ]
+  },
+  {
+   "name": "aux to aux: two auxes of the Main (an order edge of weight 0: no rank)",
+   "nodes": [
+    {
+     "id": "A",
+     "kind": "aux",
+     "parent": null,
+     "stem": null
+    },
+    {
+     "id": "B",
+     "kind": "aux",
+     "parent": null,
+     "stem": null
+    }
+   ],
+   "routes": [
+    {
+     "source": "A",
+     "host": "B",
+     "consumer": {
+      "kind": "auxInput",
+      "id": "A"
+     }
+    }
+   ],
+   "expect": {
+    "refused": {},
+    "rootRanks": {},
+    "auxRanks": {},
+    "innerRanks": {},
+    "stemRanks": {},
+    "readerRanks": {},
+    "taps": {},
+    "sendRoutes": [
+     0
+    ]
+   },
+   "sendCandidates": [
+    {
+     "sender": "A",
+     "expect": {
+      "A": "selfSource",
+      "B": null
+     }
+    },
+    {
+     "sender": "B",
+     "expect": {
+      "A": "cycle",
+      "B": "selfSource"
+     }
+    }
+   ]
+  },
+  {
+   "name": "aux to aux: two auxes of one stem",
+   "nodes": [
+    {
+     "id": "S1",
+     "kind": "stem",
+     "parent": null,
+     "stem": null
+    },
+    {
+     "id": "A",
+     "kind": "aux",
+     "parent": null,
+     "stem": "S1"
+    },
+    {
+     "id": "B",
+     "kind": "aux",
+     "parent": null,
+     "stem": "S1"
+    }
+   ],
+   "routes": [
+    {
+     "source": "A",
+     "host": "B",
+     "consumer": {
+      "kind": "auxInput",
+      "id": "A"
+     }
+    }
+   ],
+   "expect": {
+    "refused": {},
+    "rootRanks": {},
+    "auxRanks": {},
+    "innerRanks": {},
+    "stemRanks": {},
+    "readerRanks": {},
+    "taps": {},
+    "sendRoutes": [
+     0
+    ]
+   }
+  },
+  {
+   "name": "aux to aux: an aux of a stem to an aux of the Main (implied by the data, no rank)",
+   "nodes": [
+    {
+     "id": "S1",
+     "kind": "stem",
+     "parent": null,
+     "stem": null
+    },
+    {
+     "id": "A",
+     "kind": "aux",
+     "parent": null,
+     "stem": "S1"
+    },
+    {
+     "id": "B",
+     "kind": "aux",
+     "parent": null,
+     "stem": null
+    }
+   ],
+   "routes": [
+    {
+     "source": "A",
+     "host": "B",
+     "consumer": {
+      "kind": "auxInput",
+      "id": "A"
+     }
+    }
+   ],
+   "expect": {
+    "refused": {},
+    "rootRanks": {},
+    "auxRanks": {},
+    "innerRanks": {},
+    "stemRanks": {},
+    "readerRanks": {},
+    "taps": {},
+    "sendRoutes": [
+     0
+    ]
+   }
+  },
+  {
+   "name": "aux to aux: an aux of the Main to an aux of a stem is outOfStem",
+   "nodes": [
+    {
+     "id": "S1",
+     "kind": "stem",
+     "parent": null,
+     "stem": null
+    },
+    {
+     "id": "A",
+     "kind": "aux",
+     "parent": null,
+     "stem": null
+    },
+    {
+     "id": "B",
+     "kind": "aux",
+     "parent": null,
+     "stem": "S1"
+    }
+   ],
+   "routes": [
+    {
+     "source": "A",
+     "host": "B",
+     "consumer": {
+      "kind": "auxInput",
+      "id": "A"
+     }
+    }
+   ],
+   "expect": {
+    "refused": {
+     "0": "outOfStem"
+    },
+    "rootRanks": {},
+    "auxRanks": {},
+    "innerRanks": {},
+    "stemRanks": {},
+    "readerRanks": {},
+    "taps": {},
+    "sendRoutes": []
+   },
+   "sendCandidates": [
+    {
+     "sender": "A",
+     "expect": {
+      "A": "selfSource",
+      "B": "outOfStem"
+     }
+    }
+   ]
+  },
+  {
+   "name": "aux to aux: the reverse send is a loop (the second one, and only it)",
+   "nodes": [
+    {
+     "id": "A",
+     "kind": "aux",
+     "parent": null,
+     "stem": null
+    },
+    {
+     "id": "B",
+     "kind": "aux",
+     "parent": null,
+     "stem": null
+    }
+   ],
+   "routes": [
+    {
+     "source": "A",
+     "host": "B",
+     "consumer": {
+      "kind": "auxInput",
+      "id": "A"
+     }
+    },
+    {
+     "source": "B",
+     "host": "A",
+     "consumer": {
+      "kind": "auxInput",
+      "id": "B"
+     }
+    }
+   ],
+   "expect": {
+    "refused": {
+     "1": "cycle"
+    },
+    "rootRanks": {},
+    "auxRanks": {},
+    "innerRanks": {},
+    "stemRanks": {},
+    "readerRanks": {},
+    "taps": {},
+    "sendRoutes": [
+     0
+    ]
+   },
+   "sendCandidates": [
+    {
+     "sender": "A",
+     "expect": {
+      "A": "selfSource",
+      "B": null
+     }
+    },
+    {
+     "sender": "B",
+     "expect": {
+      "A": "cycle",
+      "B": "selfSource"
+     }
+    }
+   ]
+  },
+  {
+   "name": "aux to aux: a chain of three needs no rank (weight 0)",
+   "nodes": [
+    {
+     "id": "A",
+     "kind": "aux",
+     "parent": null,
+     "stem": null
+    },
+    {
+     "id": "B",
+     "kind": "aux",
+     "parent": null,
+     "stem": null
+    },
+    {
+     "id": "C",
+     "kind": "aux",
+     "parent": null,
+     "stem": null
+    }
+   ],
+   "routes": [
+    {
+     "source": "A",
+     "host": "B",
+     "consumer": {
+      "kind": "auxInput",
+      "id": "A"
+     }
+    },
+    {
+     "source": "B",
+     "host": "C",
+     "consumer": {
+      "kind": "auxInput",
+      "id": "B"
+     }
+    }
+   ],
+   "expect": {
+    "refused": {},
+    "rootRanks": {},
+    "auxRanks": {},
+    "innerRanks": {},
+    "stemRanks": {},
+    "readerRanks": {},
+    "taps": {},
+    "sendRoutes": [
+     0,
+     1
+    ]
+   },
+   "sendCandidates": [
+    {
+     "sender": "C",
+     "expect": {
+      "A": "cycle",
+      "B": "cycle",
+      "C": "selfSource"
+     }
+    },
+    {
+     "sender": "A",
+     "expect": {
+      "A": "selfSource",
+      "B": null,
+      "C": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "aux to aux: a loop of three closes on the last send",
+   "nodes": [
+    {
+     "id": "A",
+     "kind": "aux",
+     "parent": null,
+     "stem": null
+    },
+    {
+     "id": "B",
+     "kind": "aux",
+     "parent": null,
+     "stem": null
+    },
+    {
+     "id": "C",
+     "kind": "aux",
+     "parent": null,
+     "stem": null
+    }
+   ],
+   "routes": [
+    {
+     "source": "A",
+     "host": "B",
+     "consumer": {
+      "kind": "auxInput",
+      "id": "A"
+     }
+    },
+    {
+     "source": "B",
+     "host": "C",
+     "consumer": {
+      "kind": "auxInput",
+      "id": "B"
+     }
+    },
+    {
+     "source": "C",
+     "host": "A",
+     "consumer": {
+      "kind": "auxInput",
+      "id": "C"
+     }
+    }
+   ],
+   "expect": {
+    "refused": {
+     "2": "cycle"
+    },
+    "rootRanks": {},
+    "auxRanks": {},
+    "innerRanks": {},
+    "stemRanks": {},
+    "readerRanks": {},
+    "taps": {},
+    "sendRoutes": [
+     0,
+     1
+    ]
+   }
+  },
+  {
+   "name": "aux to aux: an aux to itself",
+   "nodes": [
+    {
+     "id": "A",
+     "kind": "aux",
+     "parent": null,
+     "stem": null
+    }
+   ],
+   "routes": [
+    {
+     "source": "A",
+     "host": "A",
+     "consumer": {
+      "kind": "auxInput",
+      "id": "A"
+     }
+    }
+   ],
+   "expect": {
+    "refused": {
+     "0": "selfSource"
+    },
+    "rootRanks": {},
+    "auxRanks": {},
+    "innerRanks": {},
+    "stemRanks": {},
+    "readerRanks": {},
+    "taps": {},
+    "sendRoutes": []
+   }
+  },
+  {
+   "name": "aux to aux: two auxes children of one group (the edge is in the group, weight 0)",
+   "nodes": [
+    {
+     "id": "G",
+     "kind": "group",
+     "parent": null,
+     "stem": null
+    },
+    {
+     "id": "A",
+     "kind": "aux",
+     "parent": "G",
+     "stem": null
+    },
+    {
+     "id": "B",
+     "kind": "aux",
+     "parent": "G",
+     "stem": null
+    },
+    {
+     "id": "O",
+     "kind": "object",
+     "parent": "G",
+     "stem": null
+    }
+   ],
+   "routes": [
+    {
+     "source": "A",
+     "host": "B",
+     "consumer": {
+      "kind": "auxInput",
+      "id": "A"
+     }
+    }
+   ],
+   "expect": {
+    "refused": {},
+    "rootRanks": {},
+    "auxRanks": {},
+    "innerRanks": {},
+    "stemRanks": {},
+    "readerRanks": {},
+    "taps": {},
+    "sendRoutes": [
+     0
+    ]
+   }
+  },
+  {
+   "name": "aux to aux: an aux of a group to an aux of the level above (implied, no rank)",
+   "nodes": [
+    {
+     "id": "G",
+     "kind": "group",
+     "parent": null,
+     "stem": null
+    },
+    {
+     "id": "A",
+     "kind": "aux",
+     "parent": "G",
+     "stem": null
+    },
+    {
+     "id": "B",
+     "kind": "aux",
+     "parent": null,
+     "stem": null
+    }
+   ],
+   "routes": [
+    {
+     "source": "A",
+     "host": "B",
+     "consumer": {
+      "kind": "auxInput",
+      "id": "A"
+     }
+    }
+   ],
+   "expect": {
+    "refused": {},
+    "rootRanks": {},
+    "auxRanks": {},
+    "innerRanks": {},
+    "stemRanks": {},
+    "readerRanks": {},
+    "taps": {},
+    "sendRoutes": [
+     0
+    ]
+   }
+  },
+  {
+   "name": "aux to aux: a top-level aux to an aux inside a group of its level is auxDescends",
+   "nodes": [
+    {
+     "id": "G",
+     "kind": "group",
+     "parent": null,
+     "stem": null
+    },
+    {
+     "id": "A",
+     "kind": "aux",
+     "parent": null,
+     "stem": null
+    },
+    {
+     "id": "B",
+     "kind": "aux",
+     "parent": "G",
+     "stem": null
+    }
+   ],
+   "routes": [
+    {
+     "source": "A",
+     "host": "B",
+     "consumer": {
+      "kind": "auxInput",
+      "id": "A"
+     }
+    }
+   ],
+   "expect": {
+    "refused": {
+     "0": "auxDescends"
+    },
+    "rootRanks": {},
+    "auxRanks": {},
+    "innerRanks": {},
+    "stemRanks": {},
+    "readerRanks": {},
+    "taps": {},
+    "sendRoutes": []
+   },
+   "sendCandidates": [
+    {
+     "sender": "A",
+     "expect": {
+      "A": "selfSource",
+      "B": "auxDescends"
+     }
+    }
+   ]
+  },
+  {
+   "name": "aux to aux: auxDescends in a stem too, but not from a stem to a group of the Main",
+   "nodes": [
+    {
+     "id": "S1",
+     "kind": "stem",
+     "parent": null,
+     "stem": null
+    },
+    {
+     "id": "G",
+     "kind": "group",
+     "parent": null,
+     "stem": "S1"
+    },
+    {
+     "id": "A",
+     "kind": "aux",
+     "parent": null,
+     "stem": "S1"
+    },
+    {
+     "id": "B",
+     "kind": "aux",
+     "parent": "G",
+     "stem": null
+    },
+    {
+     "id": "G2",
+     "kind": "group",
+     "parent": null,
+     "stem": null
+    },
+    {
+     "id": "B2",
+     "kind": "aux",
+     "parent": "G2",
+     "stem": null
+    }
+   ],
+   "routes": [
+    {
+     "source": "A",
+     "host": "B",
+     "consumer": {
+      "kind": "auxInput",
+      "id": "A"
+     }
+    },
+    {
+     "source": "A",
+     "host": "B2",
+     "consumer": {
+      "kind": "auxInput",
+      "id": "A"
+     }
+    }
+   ],
+   "expect": {
+    "refused": {
+     "0": "auxDescends"
+    },
+    "rootRanks": {
+     "G2": 1
+    },
+    "auxRanks": {},
+    "innerRanks": {},
+    "stemRanks": {},
+    "readerRanks": {},
+    "taps": {},
+    "sendRoutes": [
+     1
+    ]
+   }
+  },
+  {
+   "name": "aux to aux: an aux of G0 to an aux of a group inside G0 is auxDescends",
+   "nodes": [
+    {
+     "id": "G0",
+     "kind": "group",
+     "parent": null,
+     "stem": null
+    },
+    {
+     "id": "A",
+     "kind": "aux",
+     "parent": "G0",
+     "stem": null
+    },
+    {
+     "id": "G1",
+     "kind": "group",
+     "parent": "G0",
+     "stem": null
+    },
+    {
+     "id": "B",
+     "kind": "aux",
+     "parent": "G1",
+     "stem": null
+    }
+   ],
+   "routes": [
+    {
+     "source": "A",
+     "host": "B",
+     "consumer": {
+      "kind": "auxInput",
+      "id": "A"
+     }
+    }
+   ],
+   "expect": {
+    "refused": {
+     "0": "auxDescends"
+    },
+    "rootRanks": {},
+    "auxRanks": {},
+    "innerRanks": {},
+    "stemRanks": {},
+    "readerRanks": {},
+    "taps": {},
+    "sendRoutes": []
+   },
+   "sendCandidates": [
+    {
+     "sender": "A",
+     "expect": {
+      "A": "selfSource",
+      "B": "auxDescends"
+     }
+    }
+   ]
+  },
+  {
+   "name": "aux to aux: an aux of G1 to an aux of its sibling group G2 (G2 runs one rank later)",
+   "nodes": [
+    {
+     "id": "G1",
+     "kind": "group",
+     "parent": null,
+     "stem": null
+    },
+    {
+     "id": "G2",
+     "kind": "group",
+     "parent": null,
+     "stem": null
+    },
+    {
+     "id": "A",
+     "kind": "aux",
+     "parent": "G1",
+     "stem": null
+    },
+    {
+     "id": "B",
+     "kind": "aux",
+     "parent": "G2",
+     "stem": null
+    }
+   ],
+   "routes": [
+    {
+     "source": "A",
+     "host": "B",
+     "consumer": {
+      "kind": "auxInput",
+      "id": "A"
+     }
+    }
+   ],
+   "expect": {
+    "refused": {},
+    "rootRanks": {
+     "G2": 1
+    },
+    "auxRanks": {},
+    "innerRanks": {},
+    "stemRanks": {},
+    "readerRanks": {},
+    "taps": {},
+    "sendRoutes": [
+     0
+    ]
+   }
+  },
+  {
+   "name": "aux to aux: a key and a send share one plan (the key first, the aux send is the loop)",
+   "nodes": [
+    {
+     "id": "G",
+     "kind": "group",
+     "parent": null,
+     "stem": null
+    },
+    {
+     "id": "A",
+     "kind": "aux",
+     "parent": "G",
+     "stem": null
+    },
+    {
+     "id": "C",
+     "kind": "object",
+     "parent": "G",
+     "stem": null
+    },
+    {
+     "id": "G2",
+     "kind": "group",
+     "parent": null,
+     "stem": null
+    },
+    {
+     "id": "B",
+     "kind": "aux",
+     "parent": "G2",
+     "stem": null
+    },
+    {
+     "id": "D",
+     "kind": "object",
+     "parent": "G2",
+     "stem": null
+    }
+   ],
+   "routes": [
+    {
+     "source": "D",
+     "host": "C",
+     "consumer": {
+      "kind": "sidechain",
+      "id": "p"
+     }
+    },
+    {
+     "source": "A",
+     "host": "B",
+     "consumer": {
+      "kind": "auxInput",
+      "id": "A"
+     }
+    }
+   ],
+   "expect": {
+    "refused": {
+     "1": "cycle"
+    },
+    "rootRanks": {
+     "G": 1
+    },
+    "auxRanks": {},
+    "innerRanks": {},
+    "stemRanks": {},
+    "readerRanks": {},
+    "taps": {
+     "D": -1
+    },
+    "sendRoutes": []
+   }
+  },
+  {
+   "name": "aux to aux: a key and a send share one plan (the aux send first, the key is the loop)",
+   "nodes": [
+    {
+     "id": "G",
+     "kind": "group",
+     "parent": null,
+     "stem": null
+    },
+    {
+     "id": "A",
+     "kind": "aux",
+     "parent": "G",
+     "stem": null
+    },
+    {
+     "id": "C",
+     "kind": "object",
+     "parent": "G",
+     "stem": null
+    },
+    {
+     "id": "G2",
+     "kind": "group",
+     "parent": null,
+     "stem": null
+    },
+    {
+     "id": "B",
+     "kind": "aux",
+     "parent": "G2",
+     "stem": null
+    },
+    {
+     "id": "D",
+     "kind": "object",
+     "parent": "G2",
+     "stem": null
+    }
+   ],
+   "routes": [
+    {
+     "source": "A",
+     "host": "B",
+     "consumer": {
+      "kind": "auxInput",
+      "id": "A"
+     }
+    },
+    {
+     "source": "D",
+     "host": "C",
+     "consumer": {
+      "kind": "sidechain",
+      "id": "p"
+     }
+    }
+   ],
+   "expect": {
+    "refused": {
+     "1": "cycle"
+    },
+    "rootRanks": {
+     "G2": 1
+    },
+    "auxRanks": {},
+    "innerRanks": {},
+    "stemRanks": {},
+    "readerRanks": {},
+    "taps": {},
+    "sendRoutes": [
+     0
+    ]
+   }
   },
   {
    "name": "send: isNear is today's rule (same parent; top level: same stem or the Main)",

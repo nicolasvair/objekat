@@ -48,8 +48,6 @@ class World:
             return "hostNotAux"
         if s["id"] == a["id"]:
             return "selfSource"
-        if s["kind"] == "aux":
-            return "auxSource"
         if s["kind"] == "main":
             return "mainSource"
         if s["kind"] == "stem":
@@ -59,7 +57,18 @@ class World:
         a_stem = self.effective_stem(a["id"])
         if a_stem is not None and a_stem != self.effective_stem(s["id"]):
             return "outOfStem"
+        if s["kind"] == "aux" and self.aux_descends(s, a):
+            return "auxDescends"
         return None
+
+    def aux_descends(self, s, a):
+        """An aux sender whose target aux sits in a group of its OWN level (or deeper): that group runs
+        before the sender (an aux runs after the non-aux units of its scope), so the send is always a loop."""
+        path_a = self.path(a["id"])
+        p = s.get("parent")
+        if p is not None:
+            return a.get("parent") != p and p in path_a[:-1]
+        return len(path_a) > 1 and self.effective_stem(a["id"]) == self.effective_stem(s["id"])
 
     def is_near(self, sender, aux):
         s, a = self.index.get(sender), self.index.get(aux)
@@ -232,7 +241,10 @@ def plan(nodes, routes):
         if g.reaches(after, unit):
             out["refused"][str(i)] = "cycle"
             continue
-        g.add(unit, after, 1)
+        # The order between two AUX returns of one level is an explicit edge of the engine graph (patch 0053),
+        # not a gate: it adds no rank.
+        both_aux = world.index[unit]["kind"] == "aux" and world.index[after]["kind"] == "aux"
+        g.add(unit, after, 0 if both_aux else 1)
         accepted.append(i)
     ranks = {scope: g.ranks() for scope, g in graphs.items()}
 

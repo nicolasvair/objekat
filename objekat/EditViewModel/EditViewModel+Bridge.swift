@@ -464,7 +464,7 @@ extension EditViewModel {
         case .mainSource:                  return L("plugin.sidechain.reason.mainSource")
         case .cycle:                       return L("plugin.sidechain.reason.cycle")
         // Send-only refusals: a key never meets them (`staticRefusal` branches on the consumer).
-        case .hostNotAux, .stemSource, .outOfStem, .chainFull: return Self.sendReasonText(why)
+        case .hostNotAux, .stemSource, .outOfStem, .auxDescends, .chainFull: return Self.sendReasonText(why)
         }
     }
 
@@ -474,7 +474,10 @@ extension EditViewModel {
         case .unknownSource, .unknownHost: return L("send.reason.unknown")
         case .hostNotAux:                  return L("send.reason.hostNotAux")
         case .selfSource:                  return L("send.reason.selfSource")
-        case .auxSource:                   return L("send.reason.auxSource")
+        // A send is never refused `auxSource` since an aux may send (format 42): the case only keeps the switch
+        // exhaustive (the key it used to read is gone).
+        case .auxSource:                   return L("plugin.sidechain.reason.auxSource")
+        case .auxDescends:                 return L("send.reason.auxDescends")
         case .mainSource, .stemSource:     return L("send.reason.stemSource")
         case .ancestorSource:              return L("send.reason.ancestorSource")
         case .outOfStem:                   return L("send.reason.outOfStem")
