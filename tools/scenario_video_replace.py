@@ -172,6 +172,7 @@ with ObjekatClient(SOCK) as c:
     moved = os.path.join(WORK, "a_moved.mp4")
     os.rename(A, moved)
     S("project.rescan_missing")
+    S("group.expand", {"id": r["id"], "expanded": True})   # the picture is the child of a collapsed video group
     check("the picture is missing once its movie is moved", S("object.get", {"id": pic}).get("missing") is True)
     ans = S("object.replace_source", {"id": pic, "path": moved})
     S("wait_idle", {"timeout_ms": 5000})

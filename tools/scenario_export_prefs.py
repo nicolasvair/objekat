@@ -432,8 +432,13 @@ with ObjekatClient(SOCK) as c:
     check("K: name_preview: {project} - {region} outside the regions scope is the project, whole",
           pv["name"] == LONGNAME, pv)
     pv = cmd("export.name_preview", template="{project}{project}", format="wav")
+    # The cut falls at byte 200; a separator left at the very end is then trimmed (wanted), so the name may
+    # be a few bytes short. It must be EXACTLY the first 200 characters of the doubled name, minus that tail:
+    # that proves nothing was cut before byte 200.
+    cut200 = (LONGNAME * 2)[:200]
     check("K: the whole name is cut at 200 bytes and not before (240 characters asked)",
-          len(pv["name"].encode("utf-8")) == 200, len(pv["name"].encode("utf-8")))
+          pv["name"] == cut200.rstrip("-_. ") and 190 <= len(pv["name"].encode("utf-8")) <= 200
+          and cut200.startswith(pv["name"]), pv["name"])
     OUTK = os.path.join(WORK, "long-regions")
     os.makedirs(OUTK)
     rk = cmd("export.regions", format="wav", folder=OUTK, name_template="{project} - {region}")
