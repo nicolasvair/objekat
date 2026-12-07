@@ -742,6 +742,7 @@ extension TimelineView {
                     vm.selectIDs([])
                     vm.selectedMidiNoteIDs.removeAll()
                     vm.clearAutomationPointSelection()
+                    vm.selectedMarkerLaneID = nil
                     vm.activeTool = .toolSelection
                     vm.isToolPermanent = true
                     vm.heldToolKeyCode = nil

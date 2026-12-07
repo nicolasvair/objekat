@@ -31,11 +31,13 @@ extension CommandRegistry {
                      "color_index": m.colorIndex.map(JSONValue.int) ?? .null])
         }
 
-        func lanePayload(_ l: MarkerLane) -> JSONValue {
+        func lanePayload(_ l: MarkerLane, _ vm: EditViewModel) -> JSONValue {
             .object(["id": .string(l.id.uuidString),
                      "name": .string(l.name),
                      "color_index": .int(l.colorIndex),
                      "visible": .bool(l.isVisible),
+                     // The row selected by a click on its label (@see EditViewModel.selectedMarkerLaneID).
+                     "selected": .bool(vm.selectedMarkerLaneID == l.id),
                      "count": .int(l.markers.count),
                      "markers": .array(l.sortedMarkers.map(markerPayload))])
         }
@@ -98,7 +100,34 @@ extension CommandRegistry {
                         + "together, in reading order. Times are ABSOLUTE here.") { _ in
             let vm = try CommandContext.shared.requireViewModel()
             return .object(["count": .int(vm.markerLanes.count),
-                            "lanes": .array(vm.markerLanes.map(lanePayload))])
+                            "selected": vm.selectedMarkerLaneID.map { JSONValue.string($0.uuidString) } ?? .null,
+                            "lanes": .array(vm.markerLanes.map { lanePayload($0, vm) })])
+        }
+
+        register("marker_lane.select",
+                 summary: "Selects a row of the band, as a click on its label does — or lets go of it "
+                        + "when `lane` is absent or null. EXCLUSIVE with every other selection of the "
+                        + "timeline (objects, marks, range, notes, points: they are let go of), and "
+                        + "transient (not in the undo, not in the file). ⌘R (`debug.rename_shortcut`) "
+                        + "then renames it. A hidden row cannot be selected (`invalid_state`). "
+                        + "Answers `{selected: id | null}`.",
+                 params: [ParamSpec("lane", "uuid", required: false,
+                                    "The row. Absent or null = let go of the selection.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            if p.raw["lane"] == nil || p.raw["lane"] == .null {
+                vm.selectMarkerLane(nil)
+                return .object(["selected": .null])
+            }
+            let id = try p.uuid("lane")
+            guard let lane = vm.markerLane(id: id) else {
+                throw CommandError(code: .not_found, message: "unknown marker lane: \(id.uuidString)")
+            }
+            guard lane.isVisible else {
+                throw CommandError(code: .invalid_state, message: "hidden row: \(id.uuidString)")
+            }
+            vm.selectMarkerLane(id)
+            return .object(["selected": .string(id.uuidString)])
         }
 
         register("marker_lane.rename",

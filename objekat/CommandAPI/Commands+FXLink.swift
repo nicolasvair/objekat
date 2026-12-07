@@ -205,7 +205,7 @@ extension CommandRegistry {
                         + "focus, so the situation is given: `claim: \"inputs\"` makes the Inputs list hold the "
                         + "keyboard, `stem_popover` opens that stem's popover (the model's state; absent = no "
                         + "claim, no popover). Answers what it did: `target` = fxlink · stem · input · object · "
-                        + "annotation · none, with the `id` (input: `first`, `count`), and `renaming_fxlink` / "
+                        + "annotation · marker_lane · none, with the `id` (input: `first`, `count`), and `renaming_fxlink` / "
                         + "`renaming_stem` / `renaming_input` / `renaming_id` after the press.",
                  params: [ParamSpec("claim", "string", required: false,
                                     "\"inputs\" = the Inputs list holds the keyboard. Absent = nobody does."),
@@ -240,6 +240,7 @@ extension CommandRegistry {
                                       o["first"] = .int(ref.first);        o["count"] = .int(ref.count)
             case .object(let id):     o["target"] = .string("object");     o["id"] = .string(id.uuidString)
             case .annotation(let id): o["target"] = .string("annotation"); o["id"] = .string(id.uuidString)
+            case .markerLane(let id): o["target"] = .string("marker_lane"); o["id"] = .string(id.uuidString)
             case .none:               o["target"] = .string("none");       o["id"] = .null
             }
             o["renaming_fxlink"] = SynopticUIState.shared.renamingFXLinkID.map { .string($0.uuidString) } ?? .null

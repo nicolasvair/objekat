@@ -394,6 +394,12 @@ struct MarkerLaneHeaderView: View {
         .padding(.horizontal, MarkerLaneHeaderGeometry.pillPad)
         .padding(.vertical, 1)
         .background(RoundedRectangle(cornerRadius: 3).fill(.regularMaterial).opacity(0.92))
+        // The selected row: an accent outline round the pill (the band itself does not change).
+        .overlay {
+            if selected {
+                RoundedRectangle(cornerRadius: 3).stroke(Color.accentColor, lineWidth: 1.5)
+            }
+        }
         .padding(.trailing, MarkerLaneHeaderGeometry.rowTrailingPad)
         // Not a hit target — the canvas answers for it — except while the rename field is up: that
         // field has to take the keyboard and the mouse.

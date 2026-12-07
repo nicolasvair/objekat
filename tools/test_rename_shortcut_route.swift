@@ -25,7 +25,7 @@ typealias T = RenameShortcutRoute.Target<Int>
 @main
 enum RenameShortcutRouteTest {
   static func main() {
-    let bin = UUID(), host = UUID(), stem = UUID(), main = UUID(), obj = UUID(), mark = UUID()
+    let bin = UUID(), host = UUID(), stem = UUID(), main = UUID(), obj = UUID(), mark = UUID(), lane = UUID()
 
     func go(_ s: S) -> T { Route.route(s) }
 
@@ -96,6 +96,22 @@ enum RenameShortcutRouteTest {
     // Sanity: a bin without a host does not make the Main's popover rename it
     check("popover open, bin with no known host: the stem",
           go(S(fxLink: bin, fxLinkHost: nil, openStem: stem, mainStem: main)) == .stem(stem))
+
+    // 7: a selected marker row (lot B, 2026-12-06)
+    check("a marker row alone: markerLane", go(S(markerLane: lane)) == .markerLane(lane))
+    check("object + row: object", go(S(selectedObject: obj, markerLane: lane)) == .object(obj))
+    check("annotation + row: annotation", go(S(annotation: mark, markerLane: lane)) == .annotation(mark))
+    check("popover of a stem + row: stem", go(S(openStem: stem, mainStem: main, markerLane: lane)) == .stem(stem))
+    check("popover of the Main + row: none (the row is left alone)",
+          go(S(openStem: main, mainStem: main, markerLane: lane)) == .none)
+    check("Inputs hold the keyboard, no row selected + marker row: none",
+          go(S(inputsHoldKeyboard: true, selectedInputs: [], markerLane: lane)) == .none)
+    check("MIDI input popup open + marker row: none",
+          go(S(inputPopupOpen: true, openInput: nil, markerLane: lane)) == .none)
+    check("audio input popup open + marker row: the input",
+          go(S(inputPopupOpen: true, openInput: 7, markerLane: lane)) == .input(7))
+    check("a bin designated + marker row: the bin",
+          go(S(fxLink: bin, fxLinkHost: host, markerLane: lane)) == .fxLink(bin))
 
     print("\n\(total - fails.count)/\(total) passed")
     exit(fails.isEmpty ? 0 : 1)

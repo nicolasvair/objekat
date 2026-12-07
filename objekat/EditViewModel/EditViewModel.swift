@@ -122,6 +122,7 @@ final class EditViewModel {
             // on its own (@see inspectedID) steps aside.
             if !selectedIDs.isEmpty && inspectedID != nil { inspectedID = nil }
             if !selectedIDs.isEmpty && !selectedAnnotations.isEmpty { selectedAnnotations = [] }
+            if !selectedIDs.isEmpty && selectedMarkerLaneID != nil { selectedMarkerLaneID = nil }
             if !araSynced.isEmpty { notifyARASelectionIfNeeded() }
         }
     }
@@ -134,7 +135,24 @@ final class EditViewModel {
     /// The rows of the marker band: named points and regions, on showable/hideable layers. Purely
     /// visual — nothing here reaches the engine, and no gesture on them touches what is heard.
     /// See EditViewModel+Markers and `MarkerLane`.
-    var markerLanes: [MarkerLane] = []
+    ///
+    /// The `didSet` lets go of the selected ROW (@see `selectedMarkerLaneID`) when it is no longer
+    /// there to be selected — deleted, hidden, or gone with an undo, a new project, a load. One hook
+    /// rather than each of those doors; it costs one scan of a handful of rows, guarded by the
+    /// `if let` so that nothing is read while no row is selected.
+    var markerLanes: [MarkerLane] = [] {
+        didSet {
+            if let s = selectedMarkerLaneID,
+               !markerLanes.contains(where: { $0.id == s && $0.isVisible }) {
+                selectedMarkerLaneID = nil
+            }
+        }
+    }
+    /// The marker ROW selected (its label was clicked). Exclusive with every other selection of the
+    /// timeline — objects, crossfade, time range, notes, automation points, marks — and TRANSIENT, like
+    /// `selectedAnnotations`: not in the undo snapshot, not in the file. ⌘R renames it, after an
+    /// object or a mark. ⌫ / ⌘C / ⌘V / ⌘D do nothing with it. @see selectMarkerLane
+    var selectedMarkerLaneID: UUID? = nil
     /// The free texts laid over the timeline. Beside `items`, not inside it: a comment carries no
     /// sound and has no engine object (@see TimelineComment).
     var comments: [TimelineComment] = []
@@ -160,6 +178,7 @@ final class EditViewModel {
     /// cancelling: what was typed is committed on the way out (@see MarkerRenameField).
     var selectedAnnotations: [AnnotationSel] = [] {
         didSet {
+            if !selectedAnnotations.isEmpty && selectedMarkerLaneID != nil { selectedMarkerLaneID = nil }
             guard !oldValue.isEmpty, oldValue != selectedAnnotations else { return }
             if let r = renamingID,
                oldValue.contains(where: { $0.markerID == r }),
@@ -187,7 +206,9 @@ final class EditViewModel {
     }
     /// The MIDI notes selected in the open piano rolls (ids of `MidiNote`, unique across every
     /// clip). Independent of `selectedIDs` (which carries the clips/groups).
-    var selectedMidiNoteIDs: Set<UUID> = []
+    var selectedMidiNoteIDs: Set<UUID> = [] {
+        didSet { if !selectedMidiNoteIDs.isEmpty && selectedMarkerLaneID != nil { selectedMarkerLaneID = nil } }
+    }
     /// The automation points selected in the open bands. EXCLUSIVE with `selectedMidiNoteIDs`: ⌫
     /// must have exactly one thing in front of it (@see setAutomationPointSelection).
     ///
@@ -199,7 +220,9 @@ final class EditViewModel {
     /// (@see TimelineKeyHandler) — which is exactly why `selectedMidiNoteIDs` is here too. What
     /// stays in the view is the TRANSIENT state of the gesture: the rectangle being drawn, the
     /// original points, the frozen box.
-    var selectedAutomationPoints: Set<AutomationPointRef> = []
+    var selectedAutomationPoints: Set<AutomationPointRef> = [] {
+        didSet { if !selectedAutomationPoints.isEmpty && selectedMarkerLaneID != nil { selectedMarkerLaneID = nil } }
+    }
     /// The copied passage of automation (@see EditViewModel+AutomationClipboard). Its own
     /// clipboard rather than a case of `ClipboardContent`, like the MIDI notes': what it holds is
     /// meaningless outside an automation band, and pouring it into the general one would make ⌘V
@@ -923,6 +946,7 @@ final class EditViewModel {
             // load, a tab switch, Esc and the API all pass through here.
             if !rulerWriteInProgress { timeSelectionFromRuler = false }
             if timeSelection != nil { syncAutomationSelectionToTimeSelection() }
+            if timeSelection != nil && selectedMarkerLaneID != nil { selectedMarkerLaneID = nil }
         }
     }
 

@@ -19,7 +19,8 @@ import Foundation
 //  4. the Inputs list, when it holds the keyboard (@see KeyboardClaim, `.inputs`): exactly ONE selected row is
 //     renamed; none or several: nothing, WITHOUT falling back on the timeline's object;
 //  5. the one selected object of the timeline;
-//  6. the one selected marker / region / comment.
+//  6. the one selected marker / region / comment;
+//  7. the selected marker row (a row's label was clicked).
 
 enum RenameShortcutRoute {
 
@@ -31,6 +32,7 @@ enum RenameShortcutRoute {
         case input(Input)
         case object(UUID)
         case annotation(UUID)
+        case markerLane(UUID)
         case none
     }
 
@@ -58,6 +60,9 @@ enum RenameShortcutRoute {
         var selectedObject: UUID? = nil
         /// The one selected marker / region / comment.
         var annotation: UUID? = nil
+        /// The marker row selected. Last in line: an object or a mark selected comes first (and in
+        /// practice the selections are exclusive, so the order only documents the intent).
+        var markerLane: UUID? = nil
     }
 
     static func route<Input: Hashable>(_ s: Situation<Input>) -> Target<Input> {
@@ -82,6 +87,7 @@ enum RenameShortcutRoute {
         }
         if let object = s.selectedObject { return .object(object) }
         if let mark = s.annotation { return .annotation(mark) }
+        if let lane = s.markerLane { return .markerLane(lane) }
         return .none
     }
 }

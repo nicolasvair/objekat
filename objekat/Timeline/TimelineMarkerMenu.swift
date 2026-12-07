@@ -68,6 +68,9 @@ func buildMarkerBandMenu(vm: EditViewModel,
 @MainActor
 func buildMarkerLaneMenu(vm: EditViewModel, proxies: inout [MenuActionProxy], laneID: UUID) -> NSMenu {
     let menu = NSMenu(title: "")
+    // The menu speaks about what is lit: a right click on a label selects its row first, as the
+    // Finder does.
+    vm.selectMarkerLane(laneID)
     addItem(menu, &proxies, L("menu.context.rename")) {
         vm.renamingID = laneID
     }

@@ -4392,6 +4392,7 @@ struct TimelineView: View {
             anchor: scrollAnchor,
             viewportWidth: Double(viewportWidth),
             renamingID: viewModel.renamingID,
+            selectedLaneID: viewModel.selectedMarkerLaneID,
             onToggle: { id in
                 guard let lane = viewModel.markerLane(id: id) else { return }
                 viewModel.setMarkerLaneVisible(id: id, !lane.isVisible)

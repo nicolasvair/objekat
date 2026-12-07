@@ -884,7 +884,7 @@ That is end-of-process noise, with no effect on the result.
 | `consolidate.*` | consolidated objects: creation, editing, deconsolidating (the old `definition.*` names still answer, as hidden aliases — see below) |
 | `export.*` | render the mix into a file (or one file per region), follow the progress and the waveform as it grows, cancel |
 | `crossfade.*` | open the seam between two neighbours into a crossfade, resize it, shut it, list them |
-| `marker_lane.*` / `marker.*` | the rows of the marker band, and the markers and regions on them — including picking several (`marker.select`, `marker.selection`, `marker.remove_selected`) |
+| `marker_lane.*` / `marker.*` | the rows of the marker band (including `marker_lane.select`, the click on a row's label), and the markers and regions on them — including picking several (`marker.select`, `marker.selection`, `marker.remove_selected`) |
 | `object.add_marker` … | the markers an OBJECT carries, in its own frame of reference |
 | `comment.*` | free texts laid over a span of the timeline |
 | `timesel.*` / `clipboard.*` | time selection, copy, cut, delete, **ripple delete**, group, paste |
@@ -1278,10 +1278,10 @@ knowing before driving one:
   subtree.
   DEBUG builds add `debug.rename_shortcut {}`: presses ⌘R as the timeline would. While the signal view
   holds the keyboard and its plugin selection designates ONE bin (its header clicked, or every selected
-  card inside one bin), the bin's inline rename opens; otherwise the one selected object / marker is put
-  in rename. Optional `claim: "inputs"` (the Inputs list holds the keyboard: exactly one selected input is
+  card inside one bin), the bin's inline rename opens; otherwise the one selected object / marker / marker
+  row is put in rename (a row selected by `marker_lane.select`, after an object or a mark). Optional `claim: "inputs"` (the Inputs list holds the keyboard: exactly one selected input is
   renamed, otherwise nothing) and `stem_popover: <uuid>` (that stem's FX popover is open: the stem is renamed,
-  the Main never). Answers `{target: "fxlink"|"stem"|"input"|"object"|"annotation"|"none", id, first?, count?,
+  the Main never). Answers `{target: "fxlink"|"stem"|"input"|"object"|"annotation"|"marker_lane"|"none", id, first?, count?,
   renaming_fxlink, renaming_stem, renaming_input, renaming_id}`.
 - **Automatic creation.** A cut / split, a duplicate, ⌥-copy, a paste or an overlap's fragment of an
   object whose plugins are plain no longer writes a `link_group` on them: the copy joins a NEW bin and
@@ -1859,6 +1859,14 @@ They live on **rows** (`marker_lane.*`) one can show or hide, because a project 
 several hands and each pass wants to leave its own marks without erasing the previous ones.
 `marker_lane.set_visible` gives a row's pixels back while keeping everything on it — it is
 `marker_lane.remove` that deletes.
+
+A row can be **selected** (a click on its label, at the band's right edge, just before the flag
+button): `marker_lane.select {lane?}` does the same for a script, and no `lane` lets go. Exclusive with
+every other selection of the timeline (objects, marks, range, notes, automation points are let go of, and
+the reverse), transient (not in the undo, not in the file), and released when the row is hidden, deleted
+or gone with an undo. `marker_lane.list` answers `selected` (the row's id or null) at the root and `selected`
+(bool) on each row. A hidden row refuses with `invalid_state`. ⌘R (`debug.rename_shortcut`, target
+`marker_lane`) then puts its name in rename; ⌫ / ⌘C / ⌘V / ⌘D do nothing with a selected row.
 
 **Two frames of reference, and this is the trap.** A marker on a ROW carries an ABSOLUTE time. A
 marker carried by an OBJECT (`object.add_marker`) carries a time RELATIVE to that object's start,
