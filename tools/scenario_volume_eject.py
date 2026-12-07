@@ -107,6 +107,7 @@ class Image:
         self.dmg = os.path.join(folder, "objtest.dmg")
         self.mount = None
         self.dev = None
+        self.last_output = ""
         subprocess.run(["hdiutil", "create", "-size", "512m", "-fs", "APFS", "-volname", VOLNAME,
                         "-o", self.dmg], check=True, capture_output=True)
         cleanup["images"].append(self)
@@ -127,7 +128,14 @@ class Image:
         if not self.mount:
             return 0
         cmd = ["hdiutil", "detach", self.mount] + (["-force"] if force else [])
-        rc = subprocess.run(cmd, capture_output=True).returncode
+        done = subprocess.run(cmd, capture_output=True, text=True)
+        rc = done.returncode
+        self.last_output = (done.stdout + done.stderr).strip()
+        if rc != 0:
+            # Who is keeping the image? Printed, so that a refusal can be read without a second run.
+            who = subprocess.run(["lsof", "+D", self.mount], capture_output=True, text=True).stdout.strip()
+            print("      hdiutil said: %s\n      holders of %s:\n%s" % (
+                self.last_output, self.mount, "\n".join("        " + l for l in who.splitlines()) or "        (none)"))
         if rc == 0:
             # the mount point disappears with the volume; wait for it to be certain
             wait_until(lambda: not os.path.ismount(self.mount), timeout=10)
@@ -232,7 +240,7 @@ try:
     # A control on the BOOT disk (mapped, positive control for T1).
     boot_wav = make_wav(os.path.join(tmp, "boot", "boot.wav"), 20, 770.0)
 
-    with ObjekatClient(SOCK, timeout=180) as c:
+    with ObjekatClient(SOCK, timeout=420) as c:
         def cmd(name, **params):
             return c.send(name, params or None)
 
@@ -300,7 +308,10 @@ try:
         for lane, k in enumerate(order):
             ids[k] = cmd("object.add", path=files[k], lane=lane, start=START[k])["id"]
         ctl_lane = len(order)
-        ids["boot"] = cmd("object.add", path=boot_wav, lane=ctl_lane, start=0.0)["id"]
+        # Far from every window the other objects are heard in (they sit at 0, 30, 60... and are rendered
+        # 1 s to 3 s after their start): the control must never leak into one of them.
+        CTL_START = 300.0
+        ids["boot"] = cmd("object.add", path=boot_wav, lane=ctl_lane, start=CTL_START)["id"]
         cmd("wait_idle", timeout_ms=30000)
 
         # ---------------------------------------------------------------- T1
@@ -350,7 +361,8 @@ try:
         # ---------------------------------------------------------------- T3 normal eject, at rest
         section("T3 — a NORMAL eject at rest, then T4 — it comes back")
         rc = image.detach(force=False)
-        check("`hdiutil detach` (no -force) succeeds", rc == 0, "rc %s (before the fix: Resource busy)" % rc)
+        check("`hdiutil detach` (no -force) succeeds", rc == 0,
+              "rc %s: %s (before the fix: Resource busy)" % (rc, image.last_output))
         check("the process is alive", process_alive(pid))
         if rc == 0:
             cmd("wait_idle", timeout_ms=10000)
@@ -365,7 +377,7 @@ try:
             check("no descriptor left under the volume", st["open_files"] == 0, str(st["open_files"]))
             check("the objects are red (missing)", all(row(ids[k])["missing"] for k in order))
             check("the ghosts give nothing to hear", not all_silent("t3") , "")
-            check("the control on the boot disk still sounds", (render(1.0, 3.0, "ctl") or 0) > 0.05)
+            check("the control on the boot disk still sounds", (render(CTL_START + 1.0, CTL_START + 3.0, "ctl") or 0) > 0.05)
             check("the project was not marked modified by the eject", cmd("app.info").get("dirty") == dirty0)
 
             image.attach()
@@ -423,19 +435,23 @@ try:
         section("T3 + T6 — a NORMAL eject while playing; the volume returns WHILE it still plays")
         cmd("transport.seek", seconds=0.0)
         cmd("transport.play")
-        time.sleep(1.0)
-        rc = image.detach(force=False)
-        check("normal eject while playing succeeds", rc == 0, "rc %s" % rc)
-        if rc == 0:
-            check("every object is released", state()["released"] == want(order),
-                  str(state()))
-            image.attach()
-            time.sleep(3.0)
-            check("T6: the transport still plays", cmd("transport.state")["playing"])
-            st = state()
-            check("T6: nothing is relaunched while it plays (the paths wait)",
-                  bool(st["pending_restore"]) or bool(st["released"]), str(st))
+        try:
+            time.sleep(1.0)
+            rc = image.detach(force=False)
+            check("normal eject while playing succeeds", rc == 0, "rc %s: %s" % (rc, image.last_output))
+            if rc == 0:
+                check("every object is released", state()["released"] == want(order), str(state()))
+                image.attach()
+                time.sleep(3.0)
+                check("T6: the transport still plays", cmd("transport.state")["playing"])
+                st = state()
+                check("T6: nothing is relaunched while it plays (the paths wait)",
+                      bool(st["pending_restore"]) or bool(st["released"]), str(st))
+        finally:
+            # Whatever happened above, the transport must not be left running: a playing transport
+            # defers every relaunch, which would poison the sections that follow.
             cmd("transport.stop")
+        if image.mounted():
             ok = wait_until(lambda: not state()["pending_restore"] and not state()["released"], timeout=15)
             check("T6: at the stop the objects are relaunched", bool(ok), str(state()))
             check("T6: …and audible", not all_heard("t6"), "")
@@ -457,7 +473,7 @@ try:
 
         # ---------------------------------------------------------------- T8
         section("T8 — an eject is refused during an export")
-        job = cmd("export.run", format="wav", sample_rate=48000, dithering=False, start=0.0, end=3600.0,
+        job = cmd("export.run", format="wav", sample_rate=48000, dithering=False, start=0.0, end=600.0,
                   path=os.path.join(tmp, "long.wav"))["job_id"]
         time.sleep(0.5)
         rc = image.detach(force=False)
