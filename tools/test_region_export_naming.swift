@@ -49,11 +49,15 @@ struct TestRegionExportNaming {
     check("accents and symbols survive", RegionExportNaming.sanitise("Été – 2ᵉ couplet") == "Été – 2ᵉ couplet")
     check("an inner dot survives", RegionExportNaming.sanitise("take 1.5") == "take 1.5")
 
-    let long = String(repeating: "a", count: 300)
-    check("a long name is cut to the character limit",
-          RegionExportNaming.sanitise(long).count == RegionExportNaming.maxCharacters,
+    // The ONLY bound is 200 bytes: no cut by a number of characters.
+    let mid = String(repeating: "a", count: 150)
+    check("a region of 150 ASCII characters stays whole (no cut at 100)",
+          RegionExportNaming.sanitise(mid) == mid, "\(RegionExportNaming.sanitise(mid).count)")
+    let long = String(repeating: "a", count: 250)
+    check("a name of 250 ASCII characters is cut at 200 bytes",
+          RegionExportNaming.sanitise(long).count == 200 && RegionExportNaming.sanitise(long).utf8.count == 200,
           "\(RegionExportNaming.sanitise(long).count)")
-    let wide = String(repeating: "é", count: 150)   // 2 bytes each: 100 characters would be 200 bytes
+    let wide = String(repeating: "é", count: 150)   // 2 bytes each: 300 bytes, 100 characters make 200
     check("the byte limit holds", RegionExportNaming.sanitise(wide).utf8.count <= RegionExportNaming.maxBytes)
     let emoji = String(repeating: "🎵", count: 100) // 4 bytes each
     let cutEmoji = RegionExportNaming.sanitise(emoji)

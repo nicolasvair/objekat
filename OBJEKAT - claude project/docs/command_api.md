@@ -3282,7 +3282,7 @@ added or removed while the window is open shows at once.
 
 **File names** (`objekat/Export/RegionExportNaming.swift`, asserted by `tools/test_region_export_naming.swift`).
 The region's name, with `/` `:` `\`, control characters and leading dots stripped, trimmed, and cut to
-100 characters and 200 bytes. An empty result falls back on `Region <n>` (localised; `n` is the region's
+200 bytes (a character is never cut in two). An empty result falls back on `Region <n>` (localised; `n` is the region's
 place among ALL the project's regions, so it does not change when another one is ticked). Names that still
 collide take ` (2)`, ` (3)`… in start-time order; the comparison ignores case and Unicode form, because
 APFS does. Collisions are resolved among the **ticked** regions only — a file that will not be written
@@ -3313,7 +3313,7 @@ without exporting. A template is a string with `{keys}` in it:
 
 | key | value |
 |---|---|
-| `{project}` | the project's name (cut to 50 characters; « Export » for an unsaved project) |
+| `{project}` | the project's name (whole; « Export » for an unsaved project) |
 | `{region}` | the region's name, or « Region n » when it has none — empty outside the regions scope |
 | `{n:02}` | the region's number among ALL the project's regions, two digits (3 → `03`, 105 stays `105`) — empty outside the regions scope |
 | `{date}` | `yyyy-MM-dd`, local time, at the launch |
@@ -3332,8 +3332,7 @@ A key with nothing to say disappears, and so do the separators it leaves behind:
 made only of spaces and `- _ – — . , ·`; two neighbouring ones become one (the left one is kept), one at the
 start or the end goes. So `{project} - {region}` gives `proj` outside the regions scope, and
 `{project}_{bits}_{rate}` gives `proj_44.1k` in MP3. A literal holding anything else, like `({region})`, is
-never touched. The result is sanitised for the file system (no `/ : \`, no leading dot, 100 characters /
-200 bytes), and if nothing is left the default name is taken (the project's default export name, or
+never touched. The result is sanitised for the file system (no `/ : \`, no leading dot, 200 bytes), and if nothing is left the default name is taken (the project's default export name, or
 « Region n »). Regions that still collide take ` (2)`, ` (3)`…, as ever.
 
 `name_template` and `path` both name the file: giving the two is `bad_params`. Without `name_template` the

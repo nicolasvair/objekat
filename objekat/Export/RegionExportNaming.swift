@@ -9,7 +9,7 @@ import Foundation
 // Three rules, and the order they are applied in is part of the contract:
 //   1. a region's name is SANITISED for the file system (no `/` `:` `\`, no control character, no
 //      leading dot — a dotted name would hide the file, and `.objekat-export-…` is the export's own
-//      working-file prefix — trimmed, and bounded in characters AND in bytes);
+//      working-file prefix — trimmed, and bounded in bytes);
 //   2. what is left EMPTY takes a fallback name (the caller's `Region <n>`, localised);
 //      (with a name TEMPLATE, @see ExportNameTemplate, rule 1 applies to the region's own name, which
 //      is then laid into the template, and rule 2 also covers a template that resolves to nothing);
@@ -20,11 +20,9 @@ import Foundation
 
 enum RegionExportNaming {
 
-    /// Characters kept from a name. A file name is cut well before the file system's own limit: a
-    /// region named with a whole sentence should still give a file one can read in a Finder column.
-    static let maxCharacters = 100
-    /// The bytes kept (UTF-8). The file systems allow 255 per component; ` (99)` and the extension
-    /// are left room for.
+    /// The bytes kept (UTF-8) — the ONLY bound on a name: no cut by a number of characters, a long
+    /// project's name is written whole. The file systems allow 255 per component; ` (99)` and the
+    /// extension are left room for. The name is cut one character at a time, never in the middle of one.
     static let maxBytes = 200
 
     /// A region's name made safe to be a file's name. May return "" (a name that was only made of
@@ -40,7 +38,6 @@ enum RegionExportNaming {
         var s = String(kept).trimmingCharacters(in: .whitespacesAndNewlines)
         while s.hasPrefix(".") { s.removeFirst() }
         s = s.trimmingCharacters(in: .whitespacesAndNewlines)
-        if s.count > maxCharacters { s = String(s.prefix(maxCharacters)) }
         while s.utf8.count > maxBytes { s.removeLast() }
         return s.trimmingCharacters(in: .whitespacesAndNewlines)
     }
