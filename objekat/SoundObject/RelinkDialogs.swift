@@ -116,11 +116,18 @@ enum RelinkUI {
         let message = oldPaths.count == 1
             ? L("relink.panel.replace.message", (oldPath as NSString).lastPathComponent)
             : L("relink.panel.replace.message.many", targets.count)
+        // On a file that is MISSING the panel opens near the lost file (the offline volume's own
+        // fallbacks included); on a file that is there, in its folder, as it always did.
+        let start = vm.missingReason(for: firstObject).flatMap {
+            panelStartNearLost(vm: vm, path: oldPath, reason: $0)
+        } ?? nearestExistingDirectory(of: oldPath)
         guard let url = chooseFile(vm: vm,
                                    title: L("relink.panel.replace.title"),
                                    message: message,
                                    prompt: L("relink.panel.replace.prompt"),
-                                   startingAt: nearestExistingDirectory(of: oldPath)) else { return }
+                                   startingAt: start) else { return }
+        // What the panel was pointed at teaches the next one (a relink of this session).
+        lastRelinkFolder = url.deletingLastPathComponent()
         // The same file chosen again is not a failure and not a change: say nothing, do nothing.
         // The paths that will really move are what the question is asked about, so an object
         // already reading the chosen file is counted nowhere — neither among the targets, which
@@ -166,17 +173,43 @@ enum RelinkUI {
             && isDirectory.boolValue ? url : nil
     }
 
+    /// Where a panel opens when it is about a file that is LOST (absent, or on a volume that is not
+    /// mounted): the nearest folder of that file that still exists — or, on an offline volume where
+    /// the walk up would stop at `/Volumes`, the last relink folder of the session, then the
+    /// project's folder (@see `RelinkMenuRules.panelStart`, which ranks; this only resolves the
+    /// three candidates against the disk, which is why it lives at a gesture's door).
+    private static func panelStartNearLost(vm: EditViewModel, path: String,
+                                           reason: EditViewModel.MissingReason) -> URL? {
+        let cause: RelinkMenuRules.Cause = reason == .volumeOffline ? .volumeOffline : .absent
+        return RelinkMenuRules.panelStart(
+            cause: cause,
+            nearestExisting: cause == .volumeOffline ? nil : nearestExistingDirectory(of: path),
+            lastRelinkFolder: lastRelinkFolder.flatMap(existingDirectory),
+            projectFolder: vm.projectURL.map { $0.deletingLastPathComponent() }.flatMap(existingDirectory))
+    }
+
     // MARK: - Sweeping a folder
 
     /// "Search in Folder…": here is a folder, find what you can in it. Bounded in depth and in
     /// directories opened by `relinkFromFolder` itself — it runs on the main thread, like every
     /// mutation of the model.
-    static func repairFromFolder(vm: EditViewModel) {
+    ///
+    /// The panel opens near the file that is LOST: the one of `objectID` when it is missing, else the
+    /// first missing path of the project (a group, or a healthy sound, has none of its own).
+    static func repairFromFolder(vm: EditViewModel, objectID: UUID?) {
         guard vm.hasInterface, vm.missingFileCount > 0 else { return }
+        var reference: (path: String, reason: EditViewModel.MissingReason)?
+        if let object = objectID.flatMap({ vm.find(id: $0) }), let reason = vm.missingReason(for: object) {
+            reference = (object.filePath, reason)
+        } else if let first = vm.missingPathsSorted.first {
+            reference = (first.path, first.reason)
+        }
+        let start = reference.flatMap { panelStartNearLost(vm: vm, path: $0.path, reason: $0.reason) }
         guard let folder = chooseFolder(vm: vm,
                                         title: L("relink.panel.folder.title"),
                                         message: L("relink.panel.folder.message"),
-                                        prompt: L("relink.panel.folder.prompt")) else { return }
+                                        prompt: L("relink.panel.folder.prompt"),
+                                        startingAt: start) else { return }
         lastRelinkFolder = folder
 
         let mended = vm.relinkFromFolder(folder)
@@ -227,7 +260,7 @@ enum RelinkUI {
     }
 
     private static func chooseFolder(vm: EditViewModel, title: String, message: String,
-                                     prompt: String) -> URL? {
+                                     prompt: String, startingAt: URL?) -> URL? {
         guard vm.hasInterface else { return nil }
         let panel = NSOpenPanel()
         panel.title = title
@@ -236,6 +269,7 @@ enum RelinkUI {
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
+        if let startingAt { panel.directoryURL = startingAt }
         guard panel.runModal() == .OK else { return nil }
         return panel.url
     }
@@ -344,7 +378,7 @@ func addRelinkItems(menu: NSMenu, proxies: inout [MenuActionProxy],
         // The search is aimed at the PROJECT and not at one sound, which is why it shows for any
         // block as soon as something is missing.
         addRelinkItem(menu, &proxies, L("menu.context.repairFromFolder")) {
-            RelinkUI.repairFromFolder(vm: vm)
+            RelinkUI.repairFromFolder(vm: vm, objectID: plan.objectID)
         }
     }
 }
@@ -414,7 +448,7 @@ struct RelinkContextMenuItems: View {
         if plan.canSweepFolder {
             if plan.canReplace { Divider() }
             Button(L("menu.context.repairFromFolder")) {
-                RelinkUI.repairFromFolder(vm: viewModel)
+                RelinkUI.repairFromFolder(vm: viewModel, objectID: plan.objectID)
             }
         }
     }

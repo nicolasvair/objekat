@@ -15441,19 +15441,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Repair from a Folder…"
+            "value": "Search in Folder…"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reparar desde una carpeta…"
+            "value": "Buscar en la carpeta…"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Réparer depuis un dossier…"
+            "value": "Chercher dans le dossier…"
           }
         }
       }
@@ -19765,19 +19765,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Repair from a Folder"
+            "value": "Search in Folder"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reparar desde una carpeta"
+            "value": "Buscar en la carpeta"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Réparer depuis un dossier"
+            "value": "Chercher dans le dossier"
           }
         }
       }
