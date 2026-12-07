@@ -10,6 +10,11 @@ struct MoveDragState {
     var isAltCopy: Bool = false
     var altFragmentObjects: [SoundObject]? = nil
     var timeSelectionAnchor: TimeSelection? = nil
+    /// The FREE comments the gesture carries with the objects (the zone's, for a time selection
+    /// that is carried): an ABSOLUTE start and a DISPLAY row, the clipboard's convention. They
+    /// move — or, under ⌥, are copied — by the same (dt, dl) as the objects, and may change frame
+    /// (@see EditViewModel.commentCarryPlan).
+    var carriedComments: [TimelineComment] = []
     var sourceGroupID: UUID? = nil
     /// The DISPLAY row the grabbed block was drawn on when the hand took it: the release lands on
     /// `grabbedDisplayLane + dl`, exactly where `previewOffset` drew the block (@see
@@ -771,9 +776,14 @@ extension TimelineView {
                         if alt {
                             // A copy: recursive fragments (clips, groups, children),
                             // an absolute startTime plus lane = the display lane (the clipboard convention).
-                            let fragments = viewModel.makeTimeSelectionFragments(
+                            let (fragments, captured) = viewModel.makeTimeSelectionFragmentsCapturing(
                                 lo: t1, hi: t2, lanes: sel.lanes)
                             guard !fragments.isEmpty else { return }
+                            // The zone's free comments are copied with it (the ones a taken group
+                            // carries are in its fragment).
+                            let zoneNotes = EditViewModel.clipboardComments(
+                                viewModel.timeSelectionComments(lo: t1, hi: t2, lanes: sel.lanes,
+                                                                capturedGroupIDs: captured))
                             viewModel.pushUndo()
 
                             let grabbed = fragments.first { frag in
@@ -792,7 +802,8 @@ extension TimelineView {
                                 dt: 0, dl: 0,
                                 isAltCopy: true,
                                 altFragmentObjects: fragments,
-                                timeSelectionAnchor: sel
+                                timeSelectionAnchor: sel,
+                                carriedComments: zoneNotes
                             )
                         } else {
                             // A move: nothing to do if the range covers nothing.
@@ -810,6 +821,12 @@ extension TimelineView {
                                 return
                             }
                             viewModel.selectedIDs = Set(inside.map(\.item.id))
+                            // The zone's free comments travel with it, read once the splits at the
+                            // two bounds are done: the groups carried whole carry their own.
+                            let zoneNotes = EditViewModel.clipboardComments(
+                                viewModel.timeSelectionComments(
+                                    lo: t1, hi: t2, lanes: sel.lanes,
+                                    capturedGroupIDs: Set(inside.filter { $0.item.isGroup }.map(\.item.id))))
 
                             let grabbed = inside.first { e in
                                 e.displayLane == hitDL
@@ -827,7 +844,8 @@ extension TimelineView {
                                 anchors: anchors,
                                 grabbedID: grabbed.item.id,
                                 dt: 0, dl: 0,
-                                timeSelectionAnchor: sel
+                                timeSelectionAnchor: sel,
+                                carriedComments: zoneNotes
                             )
                         }
                         return
@@ -1432,9 +1450,11 @@ extension TimelineView {
                 if state.isAltCopy, let frags = state.altFragmentObjects {
                     // Translate-alt fragments: an absolute startTime, lane = the display lane
                     // → placement through placeClip (top-level OR the target expanded group).
-                    viewModel.selectedIDs = viewModel.placeTranslatedFragments(frags, dt: dt, dl: dl)
+                    viewModel.selectedIDs = viewModel.placeTranslatedFragments(
+                        frags, dt: dt, dl: dl, comments: state.carriedComments)
                 } else if !state.isAltCopy {
-                    viewModel.moveTranslatedItems(state.anchors, dt: dt, dl: dl)
+                    viewModel.moveTranslatedItems(state.anchors, dt: dt, dl: dl,
+                                                  comments: state.carriedComments)
                 }
             } else {
                 // Clips and groups: WHERE they land (target group, lane of ITS frame, eject,
@@ -1644,14 +1664,32 @@ extension TimelineView {
     /// A comment laid on the timeline itself has no parent, hence no travel — an object's move
     /// does not take it, by design (@see TimelineComment).
     var commentPreviewOffsets: [UUID: CGSize] {
-        guard moveDrag != nil else { return [:] }
+        guard let md = moveDrag else { return [:] }
         var out: [UUID: CGSize] = [:]
         for p in viewModel.visibleComments {
             guard let pid = p.parentID, let g = viewModel.find(id: pid),
                   let o = previewOffset(for: g) else { continue }
             out[p.id] = CGSize(width: o.dx, height: o.dy)
         }
+        // The free comments the hand carries along (a time selection's zone): they travel by the
+        // gesture's own (dt, rows), like the objects — except under ⌥, where the originals stay and
+        // a ghost travels instead (@see commentGhosts).
+        if !md.isAltCopy {
+            let size = CGSize(width: md.dt * pixelsPerSecond, height: moveDragDY(md))
+            for n in md.carriedComments { out[n.id] = size }
+        }
         return out
+    }
+
+    /// The copies a ⌥ gesture is about to lay down, drawn where they would land (the originals stay
+    /// where they are). Empty outside such a gesture.
+    var commentGhosts: [CommentGhost] {
+        guard let md = moveDrag, md.isAltCopy, !md.carriedComments.isEmpty else { return [] }
+        let dx = md.dt * pixelsPerSecond
+        let dy = moveDragDY(md)
+        return md.carriedComments.map {
+            CommentGhost(comment: $0, absStart: $0.startTime, displayLane: $0.lane, dx: dx, dy: dy)
+        }
     }
 
     var altDragGhosts: [(object: SoundObject, dx: Double, dy: Double)] {

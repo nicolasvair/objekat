@@ -698,6 +698,7 @@ struct TimelineView: View {
                         selected: viewModel.selectedAnnotationSet,
                         editingID: viewModel.renamingID,
                         previewOffsets: commentPreviewOffsets,
+                        ghosts: commentGhosts,
                         onCommit: { id, text in
                             viewModel.renamingID = nil
                             guard let text else { return }

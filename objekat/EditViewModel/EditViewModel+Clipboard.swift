@@ -410,6 +410,14 @@ extension EditViewModel {
     /// either (@see freshCutCurve). A bound falling exactly on the object's own edge takes that
     /// edge as it stands, fade and curve — which is what the two ternaries say, on each field.
     func makeTimeSelectionFragments(lo: Double, hi: Double, lanes: Set<Int>) -> [SoundObject] {
+        makeTimeSelectionFragmentsCapturing(lo: lo, hi: hi, lanes: lanes).fragments
+    }
+
+    /// The same fragments, and the groups they took WHOLE: what such a group carries (its comments
+    /// included) is in its fragment, so the zone's FREE comments are the ones no taken group holds
+    /// (@see timeSelectionComments).
+    func makeTimeSelectionFragmentsCapturing(lo: Double, hi: Double, lanes: Set<Int>)
+        -> (fragments: [SoundObject], captured: Set<UUID>) {
         var capturedGroupIDs: Set<UUID> = []
         var fragments: [SoundObject] = []
 
@@ -554,6 +562,10 @@ extension EditViewModel {
                     sends: copiedSends(of: entry.item),
                     automation: fragAutomation,
                     markers: fragMarkers,
+                    // The comments that START in the zone, whole and under fresh ids (a pasted
+                    // copy moves them by `makeCopy`'s own shift). A LOOPING group's fragment is
+                    // another porthole onto the same pattern: it gets a shifted copy of them all.
+                    comments: looped?.comments ?? entry.item.comments.inSpan(lo, hi).withFreshIDs,
                     araSource: .some(copiedARASource(of: entry.item)),
                     kind: .group(children: fragChildren, isExpanded: isExpanded)
                 )
@@ -564,7 +576,7 @@ extension EditViewModel {
                 fragments.append(frag)
             }
         }
-        return fragments
+        return (fragments, capturedGroupIDs)
     }
 
     /// Copies the fragments in the time selection (display lanes).
@@ -573,14 +585,19 @@ extension EditViewModel {
         sendClipboardIsLive = false     // a newer copy: ⌘V no longer means the sends
         let lo = sel.timeRange.lowerBound
         let hi = sel.timeRange.upperBound
-        let fragments = makeTimeSelectionFragments(lo: lo, hi: hi, lanes: sel.lanes)
-        guard !fragments.isEmpty else { return }
+        let (fragments, captured) = makeTimeSelectionFragmentsCapturing(lo: lo, hi: hi, lanes: sel.lanes)
+        // The zone's FREE comments travel in the clipboard beside the fragments (the ones a taken
+        // group carries are in its fragment): a zone over notes alone is a copy like any other.
+        let notes = Self.clipboardComments(
+            timeSelectionComments(lo: lo, hi: hi, lanes: sel.lanes, capturedGroupIDs: captured))
+        guard !fragments.isEmpty || !notes.isEmpty else { return }
         clipboard = ClipboardContent(
             clips: fragments,
             originTime: lo,
             originLane: sel.lanes.min()!,
             selectionDuration: hi - lo,
-            lanes: sel.lanes
+            lanes: sel.lanes,
+            comments: notes
         )
     }
 
@@ -603,13 +620,21 @@ extension EditViewModel {
         mappingCutGesture(bothSurvive: carveSplitCandidates(lo: sel.timeRange.lowerBound, hi: sel.timeRange.upperBound,
                                                             lanes: sel.lanes),
                           override: mappingOnCut) {
+            let lo = sel.timeRange.lowerBound, hi = sel.timeRange.upperBound
+            // The notes the zone hollows out go with the matter: the FREE ones here (read before
+            // anything moves), those a carved group carries inside `carveTimeRange`. The ripple
+            // calls `carveTimeRange` alone and has its own rule for the free ones (@see
+            // EditViewModel+Ripple), so this half stays out of it.
+            let carvedGroups = Set(carveAffectedEntries(lo: lo, hi: hi, lanes: sel.lanes)
+                .filter { $0.item.isGroup }.map(\.item.id))
+            let doomed = timeSelectionComments(lo: lo, hi: hi, lanes: sel.lanes,
+                                               capturedGroupIDs: carvedGroups)
             pushUndo()
-            guard carveTimeRange(lo: sel.timeRange.lowerBound,
-                                 hi: sel.timeRange.upperBound,
-                                 lanes: sel.lanes) else {
+            guard carveTimeRange(lo: lo, hi: hi, lanes: sel.lanes) || !doomed.isEmpty else {
                 _ = undoStack.popLast()
                 return
             }
+            for d in doomed { _ = removeComment(id: d.id, pushesUndo: false) }
             selectedIDs   = []
             timeSelection = nil
             isDirty       = true
@@ -751,6 +776,13 @@ extension EditViewModel {
                     }
                 }
             }
+        }
+
+        // The notes written on the matter that has just gone: a group's own comments that START in
+        // the hollowed span go with it (whatever the row they sit on), at every depth the span
+        // reaches. A looping group keeps them — its content is a pattern, nothing was removed.
+        for entry in affected where entry.item.isGroup && !isLoopedGroupPorthole(entry.item) {
+            dropComments(startingIn: lo, hi, underGroup: entry.item.id)
         }
 
         return true
@@ -1085,10 +1117,11 @@ extension EditViewModel {
     /// put back at (start + dt, displayLane + dl) through placeClip — so it can change
     /// lane, enter a group or leave one freely.
     func moveTranslatedItems(_ anchors: [UUID: (start: Double, lane: Int)],
-                             dt rawDt: Double, dl: Int) {
+                             dt rawDt: Double, dl: Int, comments notes: [TimelineComment] = []) {
         // The one floor of every move (@see ZeroFloor): the carried objects stop at 0 (the drag
         // has floored `dt` already; this holds it for any other caller), their descendants follow.
-        let dt = ZeroFloor.clampedDelta(startsAt: anchors.values.map(\.start), proposedDelta: rawDt)
+        let dt = ZeroFloor.clampedDelta(startsAt: anchors.values.map(\.start) + notes.map(\.startTime),
+                                        proposedDelta: rawDt)
         let snapshot = laneEntries
 
         // Anti-cycle: a moved item (or a descendant of a moved group) cannot
@@ -1105,6 +1138,10 @@ extension EditViewModel {
                 collectDescendants(ch)
             }
         }
+
+        // The zone's free comments travel with it: their target frame is read NOW, on the display
+        // the hand was looking at, and applied once the objects are down.
+        let noteCarry = commentCarryPlan(notes, dl: dl)
 
         // An instrument group takes no audio, no aux, no second instrument (E5): asked BEFORE anything is lifted out.
         let carried: [SoundObject] = anchors.compactMap { id, anchor in
@@ -1145,6 +1182,7 @@ extension EditViewModel {
             }
 
             for obj in placed { resolveOverlaps(for: obj.id) }
+            applyCommentCarry(noteCarry, dt: dt, copying: false)
             selectedIDs = Set(placed.map(\.id))
             isDirty = true
         }
@@ -1152,9 +1190,11 @@ extension EditViewModel {
 
     /// Places the fragments of an alt-translate of a time selection (a copy):
     /// a shift of (dt, dl display lanes) then routing through placeClip (top-level or a group).
-    func placeTranslatedFragments(_ frags: [SoundObject], dt rawDt: Double, dl: Int) -> Set<UUID> {
+    func placeTranslatedFragments(_ frags: [SoundObject], dt rawDt: Double, dl: Int,
+                                  comments notes: [TimelineComment] = []) -> Set<UUID> {
         // The one floor of every move (@see ZeroFloor); the drag has applied it already.
-        let dt = ZeroFloor.clampedDelta(startsAt: frags.map(\.startTime), proposedDelta: rawDt)
+        let dt = ZeroFloor.clampedDelta(startsAt: frags.map(\.startTime) + notes.map(\.startTime),
+                                        proposedDelta: rawDt)
         let snapshot = laneEntries
         let copies = frags.map { makeCopy($0, startTime: $0.startTime + dt, lane: max(0, $0.lane + dl)) }
         // An instrument group takes no audio, no aux, no second instrument (E5): the whole translate is refused.
@@ -1164,6 +1204,9 @@ extension EditViewModel {
             placed.append(placeClip(f, snapshot: snapshot))
         }
         for obj in placed { resolveOverlaps(for: obj.id) }
+        // The zone's comments are copied too (the originals stay: it is a copy), into the frame
+        // each target row belongs to.
+        carryComments(notes, dt: dt, dl: dl, copying: true)
         return Set(placed.map(\.id))
     }
 
@@ -1174,10 +1217,16 @@ extension EditViewModel {
             let hi  = sel.timeRange.upperBound
             let dur = hi - lo
 
-            let fragments = makeTimeSelectionFragments(lo: lo, hi: hi, lanes: sel.lanes)
-            guard !fragments.isEmpty else { return }
+            let (fragments, captured) = makeTimeSelectionFragmentsCapturing(lo: lo, hi: hi, lanes: sel.lanes)
+            // The zone's free comments are copied with it, `dur` further: the same rule as the
+            // fragments (their rows kept, laid where the eye would put them).
+            let notes = Self.clipboardComments(
+                timeSelectionComments(lo: lo, hi: hi, lanes: sel.lanes, capturedGroupIDs: captured))
+            guard !fragments.isEmpty || !notes.isEmpty else { return }
 
             let snapshot = laneEntries
+            let notePlan = planCommentPaste(notes, dt: dur, laneShift: 0,
+                                            anchorDL: sel.lanes.min() ?? 0, snapshot: snapshot)
             var placed: [SoundObject] = []
 
             batchItemsMutation {
@@ -1201,6 +1250,7 @@ extension EditViewModel {
 
             sanitizeInfiniteConflicts(newlyPlaced: placed.map(\.id))
             for obj in placed { resolveOverlaps(for: obj.id) }
+            layCommentPlan(notePlan)
             selectedIDs = Set(placed.map(\.id))
             seekRequest = hi + dur
             timeSelection = TimeSelection(timeRange: hi...(hi + dur), lanes: sel.lanes)

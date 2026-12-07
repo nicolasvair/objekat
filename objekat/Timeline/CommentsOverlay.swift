@@ -2,6 +2,17 @@ import SwiftUI
 
 // MARK: - The comments laid on the timeline
 
+/// A copy a ⌥ gesture is about to lay down: where it would land, as a box with no text.
+struct CommentGhost: Identifiable {
+    let comment: TimelineComment
+    var id: UUID { comment.id }
+    /// Where the ORIGINAL sits (absolute start, display row); `dx` / `dy` are the gesture's travel.
+    let absStart: Double
+    let displayLane: Int
+    let dx: Double
+    let dy: Double
+}
+
 /// The comments, drawn as ONE layer over the lanes.
 ///
 /// A comment is NOT a sound object: it has no engine object behind it, it carries no matter, and
@@ -34,6 +45,9 @@ struct CommentsOverlay: View {
     /// @see `TimelineView.commentPreviewOffsets`, `ObjectMarkersOverlay.Preview` (same defect,
     /// same cure, and the one place that holds the preview is the block's own).
     var previewOffsets: [UUID: CGSize] = [:]
+    /// The copies a ⌥ gesture would lay down, drawn as hollow boxes at their landing place — the
+    /// originals stay where they are. Empty outside such a gesture.
+    var ghosts: [CommentGhost] = []
     /// nil = cancelled (Esc). Otherwise the new text.
     let onCommit: (UUID, String?) -> Void
 
@@ -66,6 +80,17 @@ struct CommentsOverlay: View {
                 .offset(x: placed.absStart * pixelsPerSecond + (previewOffsets[c.id]?.width ?? 0),
                         y: rulerHeight + Double(placed.displayLane) * laneStep
                            + (previewOffsets[c.id]?.height ?? 0))
+            }
+            ForEach(ghosts) { g in
+                let tint = g.comment.colorIndex.map(ObjectColorPalette.color(at:)) ?? Color.white
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(tint.opacity(0.10))
+                    .overlay(RoundedRectangle(cornerRadius: 4)
+                        .stroke(tint.opacity(0.8), style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
+                    .frame(width: max(24, g.comment.duration * pixelsPerSecond), height: blockHeight)
+                    .allowsHitTesting(false)
+                    .offset(x: g.absStart * pixelsPerSecond + g.dx,
+                            y: rulerHeight + Double(g.displayLane) * laneStep + g.dy)
             }
         }
     }

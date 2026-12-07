@@ -497,13 +497,15 @@ extension CommandRegistry {
         }
 
         register("timesel.copy",
-                 summary: "Copies the content of the time selection to the clipboard.") { _ in
+                 summary: "Copies the content of the time selection to the clipboard: the objects "
+                        + "(`copied`) and the free comments that start in the zone (`comments`).") { _ in
             let vm = try CommandContext.shared.requireViewModel()
             guard vm.timeSelection != nil else {
                 throw CommandError(code: .invalid_state, message: "no time selection")
             }
             vm.copyTimeSelection()
-            return .object(["copied": .int(vm.clipboard?.clips.count ?? 0)])
+            return .object(["copied": .int(vm.clipboard?.clips.count ?? 0),
+                            "comments": .int(vm.clipboard?.comments.count ?? 0)])
         }
 
         register("timesel.cut",
@@ -517,7 +519,8 @@ extension CommandRegistry {
             }
             let onCut = try CommandRegistry.mappingOnCut(from: p)
             vm.cutTimeSelection(mappingOnCut: onCut)
-            var answer: [String: JSONValue] = ["copied": .int(vm.clipboard?.clips.count ?? 0)]
+            var answer: [String: JSONValue] = ["copied": .int(vm.clipboard?.clips.count ?? 0),
+                                               "comments": .int(vm.clipboard?.comments.count ?? 0)]
             answer.merge(CommandRegistry.mappingCutJSON(vm)) { a, _ in a }
             return .object(answer)
         }
@@ -531,10 +534,13 @@ extension CommandRegistry {
                 throw CommandError(code: .invalid_state, message: "no time selection")
             }
             let before = vm.laneEntries.count
+            let commentsBefore = vm.allComments.count
             let onCut = try CommandRegistry.mappingOnCut(from: p)
             vm.deleteTimeSelection(mappingOnCut: onCut)
             var answer: [String: JSONValue] = ["objects_before": .int(before),
-                                               "objects_after": .int(vm.laneEntries.count)]
+                                               "objects_after": .int(vm.laneEntries.count),
+                                               "comments_before": .int(commentsBefore),
+                                               "comments_after": .int(vm.allComments.count)]
             answer.merge(CommandRegistry.mappingCutJSON(vm)) { a, _ in a }
             return .object(answer)
         }
