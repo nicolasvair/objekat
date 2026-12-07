@@ -314,11 +314,11 @@ extension EditViewModel {
     /// nothing more to do — the other senders are at -96 dB and their tap is taken after
     /// their fader. That is what makes the send relevant at the clip level, and not at the bus level.
     ///
-    /// An aux sends too (format 42), so the propagation is a FIXED POINT: an aux that is heard through
-    /// what feeds it opens the aux it sends to, and so on down the chain. The one aux that does NOT open
-    /// anything is one soloed DIRECTLY and fed by nobody audible: soloing an aux is hearing what passes
-    /// through it, and not what it goes on to feed (the chain ending in it is heard, @see
-    /// `wetListening`; the auxes it sends to are heard only if something else makes them so). An
+    /// An aux sends too (format 42), so the propagation is a FIXED POINT: an aux that is audible — fed by
+    /// an audible sender, or soloed DIRECTLY — opens the aux it sends to, and so on down the chain.
+    /// Soloing A therefore also lets B be heard when A sends to B, and what B feeds in turn (decision of
+    /// 7 December: a direct solo of an aux hears what that aux goes on to feed). The solo of B itself
+    /// still hears the whole chain that ENDS in it (@see `wetListening`, the upstream closure). An
     /// audible but MUTED sender opens its aux all the same: it sends nothing there, the
     /// bus turns over empty — inaudible, and no point duplicating here the silence rule, which
     /// is precisely composed only afterwards (@see refreshSolo).
@@ -340,18 +340,13 @@ extension EditViewModel {
         for leaf in allClips where isLeafAudible(leaf, parents: parents) { audible.insert(leaf.id) }
         closeOverAncestors()   // groups first: an audible group can itself send
 
-        // The auxes soloed directly start by opening nothing; fed by an audible sender they open like any.
         let flat = allObjectsFlat
-        let roots = soloRootIDs
-        let directAuxes = Set(flat.lazy.filter { $0.isAux && roots.contains($0.id) }.map(\.id))
-        var fed: Set<UUID> = []
         var settled = false
         while !settled {
             settled = true
-            for o in flat where audible.contains(o.id) && (!directAuxes.contains(o.id) || fed.contains(o.id)) {
+            for o in flat where audible.contains(o.id) {
                 for s in o.sends where s.isRouted && sendIsAcceptedByPlan(from: o.id, to: s.auxID) {
                     if audible.insert(s.auxID).inserted { settled = false }
-                    if fed.insert(s.auxID).inserted { settled = false }
                 }
             }
             let before = audible.count
