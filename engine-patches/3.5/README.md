@@ -591,7 +591,17 @@ Checked as still biting: `develop` still had the linear `std::find`.
   consumes reaches nothing else (no device instance, no recording, no `keyboardState`, no « All MIDI Ins » mirror). With no filter
   installed the path is the old one. `handleIncomingMidiMessageReportingConsumption` is the same door returning whether the message
   was consumed (for a caller that mirrors by hand). Branch `objekat-mapping-0052` (`abc8e6281fa`, NOT published on the fork),
-  commit on top of `objekat-record-playover-0051`. Files: `tracktion_MidiInputDevice.{h,cpp}`. The next number is `0053`.
+  commit on top of `objekat-record-playover-0051`. Files: `tracktion_MidiInputDevice.{h,cpp}`. 
+- `0053` — **an aux return waits for the auxes of its level that send to it** (`tools/scenario_aux_to_aux.py`,
+  docs/plan_retouches_2026-12-06_C_aux_vers_aux.md). `createAuxReturns` mounted every aux of a level as SIBLING branches of one
+  SummingNode, with no order between them: an aux whose chain holds an `ObjBridgeSendPlugin` aimed at another aux of the same level
+  could be read by its target before it had written the block (silence, `blocks_uncovered`). `ObjAuxReturnNode` takes an optional list
+  of ORDERING inputs (last constructor parameter, empty by default; direct inputs whose audio is not consumed, awaited by
+  `isReadyToProcess`); `createAuxReturns` builds the returns in a stable topological order (Kahn, ties by the order of `auxClips`)
+  from the enabled `BridgeTapSource`s that aim at an aux reader, and enters a sending aux in the sum through a `ConnectedNode`. A loop
+  (which the application's plan never lets through) is ignored, logged in a debug build. With no aux-to-aux send the graph is that of
+  `0039`, node for node. Branch `objekat-aux-to-aux-0053` (`69a59c51200`, NOT published on the fork), commit on top of
+  `objekat-mapping-0052`. Files: `tracktion_ContainerClipNode.{h,cpp}`, `tracktion_EditNodeBuilder.cpp`. The next number is `0054`.
 
 **Not carried over:** the 3.2 series' `0002-wavenode-dynamic-offset-time-for-varispeed` (the
 `.patch` file no longer exists anywhere; the commit it carried survives only on the local engine
