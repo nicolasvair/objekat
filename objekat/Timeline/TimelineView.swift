@@ -2676,8 +2676,10 @@ struct TimelineView: View {
     /// (@see MarkerBandGesture). Read relative to the viewport's left edge: they do not scroll.
     func markerLaneHeaderContains(_ point: CGPoint) -> Bool {
         guard markerBandContains(point) else { return false }
+        // The label's range is wired in the next commit (the pill is still at the left here).
         return MarkerBandGesture.inPinnedControls(xInViewport: Double(point.x - scrollOffsetX),
-                                                  viewportWidth: Double(viewportWidth))
+                                                  viewportWidth: Double(viewportWidth),
+                                                  labelRange: nil)
     }
 
     /// The row whose COLOUR DOT a point lands on, or nil. The headers are pinned to the viewport,

@@ -10,9 +10,11 @@ import Foundation
 /// to extend, the range, the selection of the objects and the cursor at the release all come from
 /// there). Nothing changes on a mark: drag, crop, ⇧ / ⌘, renaming, right click.
 ///
-/// Two things stay out of it, because the views laid over the band answer them themselves: the
-/// rows' pinned names (the dot's right click, the double click that renames, the field) and the
-/// button that governs the rows, at the far right.
+/// Two things stay out of it. The button that governs the rows, at the far right, is a SwiftUI
+/// menu and answers for itself. The rows' LABELS (« Name ● », pinned just before that button) are
+/// resolved by the canvas like everything else — a click SELECTS the row, a right click opens its
+/// menu (rename, colour) — and a press that starts on one never reaches a mark, nor the ruler:
+/// the label's real width (@see MarkerLaneHeaderGeometry.labelRange) is the inert zone.
 enum MarkerBandGesture {
 
     enum Route: Equatable {
@@ -27,27 +29,32 @@ enum MarkerBandGesture {
     /// What a drag already under way is: it goes on being that, whatever is under the hand now.
     enum InFlight: Equatable { case ruler, mark }
 
-    /// The pinned names' column, from the viewport's left edge: the row's leading padding (3), the
-    /// pill's own (5), the dot (10), the gap (4), the widest name (110) and the pill's trailing
-    /// padding (5) — `MarkerLaneHeaderView`'s arithmetic, taken at its widest.
-    static let headerExtentX: Double = 3 + 5 + 10 + 4 + 110 + 5
     /// The row-governing button at the far right: its width (26) and its trailing padding (6).
-    static let clampExtentX: Double = 26 + 6
+    static let clampExtentX: Double = MarkerLaneHeaderGeometry.clampExtentX
 
     /// True where a press lands on a pinned control (`xInViewport` is measured from the viewport's
-    /// left edge: these views do not scroll with the content).
-    static func inPinnedControls(xInViewport x: Double, viewportWidth: Double) -> Bool {
-        x <= headerExtentX || (viewportWidth > 0 && x >= viewportWidth - clampExtentX)
+    /// left edge: these views do not scroll with the content). `labelRange` is the label of the row
+    /// UNDER THE POINT, in the same coordinates (nil = no row, or the viewport is not measured yet):
+    /// the label's real width, not a fixed column — a short name leaves the rest of the band free.
+    static func inPinnedControls(xInViewport x: Double, viewportWidth: Double,
+                                 labelRange: Range<Double>?) -> Bool {
+        if let r = labelRange, r.contains(x) { return true }
+        return viewportWidth > 0 && x >= viewportWidth - clampExtentX
     }
 
     /// The route of a drag in the band.
     /// - `zoneHit`: the press lands on a mark / region (@see TimelineView.markerBandZone).
     /// - `inHeader`: the press lands on a pinned control.
     /// - `inFlight`: a band drag already running — nothing is re-decided mid-gesture.
+    ///
+    /// `inHeader` is tested BEFORE `zoneHit`: the label now takes the click (it selects the row), and
+    /// a drag that starts on it must not carry off the mark hidden under it. It used to be the other
+    /// way round because the SwiftUI pill swallowed the drag itself; the zone being exact now, it can
+    /// come first without masking anything else.
     static func route(zoneHit: Bool, inHeader: Bool, inFlight: InFlight?) -> Route {
         if let f = inFlight { return f == .ruler ? .ruler : .mark }
-        if zoneHit { return .mark }
         if inHeader { return .none }
+        if zoneHit { return .mark }
         return .ruler
     }
 
