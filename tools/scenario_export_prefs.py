@@ -26,6 +26,8 @@ What this asserts, with no screen:
      leaves the project clean and the file on disk byte for byte as it was; saving then writes it. An
      export without `remember` writes no preference.
   J  PRIORITY, field by field: project > the app's last export > the defaults.
+  K  A LONG PROJECT NAME (120 characters) is written whole — preview, regions, `export.run`, the
+     queue — the only bound on a file name being 200 BYTES.
   +  a script opens no window: `CGWindowListCopyWindowInfo` on the pid is empty.
 
 ORDER MATTERS in one instance: the app's own preferences live in memory (`--headless`), and `remember`
@@ -413,6 +415,51 @@ with ObjekatClient(SOCK) as c:
     check("J: a bad value is refused", refused("bad_params", "export.prefs.set", format="ogg")[0]
           and refused("bad_params", "export.prefs.set", scope="sideways")[0]
           and refused("bad_params", "export.prefs.set", bit_depth=20)[0])
+
+    # ═════════════════════════════ K — a LONG project name is written whole ═════════════════════════════
+    # (7 December 2026) `{project}` used to be cut to 50 characters, and a name to 100: the only bound left
+    # on a file name is 200 BYTES. A project saved under a name of 120 characters keeps it in the preview,
+    # in the queue and on the disk.
+    LONGNAME = ("projet-tres-long-" * 8)[:120]
+    check("K: the long name is 120 characters and does not end on a separator",
+          len(LONGNAME) == 120 and LONGNAME[-1] == "p", LONGNAME)
+    PK, (LANEK, _regsK) = build_project(os.path.join(WORK, "long"), LONGNAME)
+    PNK = cmd("app.info")["project_name"]
+    check("K: the project is named by the 120 characters", PNK == LONGNAME, PNK)
+    pv = cmd("export.name_preview", template="{project}", format="wav")
+    check("K: name_preview: {project} is whole", pv["name"] == LONGNAME and pv["file_name"] == LONGNAME + ".wav", pv)
+    pv = cmd("export.name_preview", template="{project} - {region}", format="wav")
+    check("K: name_preview: {project} - {region} outside the regions scope is the project, whole",
+          pv["name"] == LONGNAME, pv)
+    pv = cmd("export.name_preview", template="{project}{project}", format="wav")
+    check("K: the whole name is cut at 200 bytes and not before (240 characters asked)",
+          len(pv["name"].encode("utf-8")) == 200, len(pv["name"].encode("utf-8")))
+    OUTK = os.path.join(WORK, "long-regions")
+    os.makedirs(OUTK)
+    rk = cmd("export.regions", format="wav", folder=OUTK, name_template="{project} - {region}")
+    check("K: export.regions: each region file carries the whole project name",
+          [r["file_name"] for r in rk["regions"]] ==
+          [LONGNAME + " - Verse.wav", LONGNAME + " - Verse (2).wav", LONGNAME + " - Region 3.wav"],
+          [r["file_name"] for r in rk["regions"]])
+    run = cmd("export.run", format="wav", sample_rate=44100, bit_depth=24, name_template="{project}")
+    expectK = os.path.join(os.path.dirname(PK), LONGNAME + ".wav")
+    check("K: export.run announces the whole name", real(run["destination"]) == real(expectK), run["destination"])
+    wait_job(run)
+    check("K: ... and the file on the disk bears it", os.path.isfile(expectK) and os.path.getsize(expectK) > 1000)
+    added = cmd("export.queue.add", format="wav", sample_rate=44100, bit_depth=24, name_template="{project}-q")
+    check("K: export.queue.add: the file it will write carries the whole name",
+          [os.path.basename(f) for f in added["files"]] == [LONGNAME + "-q.wav"], added["files"])
+    listed = cmd("export.queue.list")
+    item = [i for i in listed["items"] if i["id"] == added["item_id"]]
+    check("K: export.queue.list: the element's file path is whole",
+          item and os.path.basename(item[0]["files"][0]["path"]) == LONGNAME + "-q.wav", item)
+    cmd("export.queue.wait", id=added["item_id"], timeout_ms=120000)
+    check("K: ... and the queued file is on the disk",
+          os.path.isfile(os.path.join(os.path.dirname(PK), LONGNAME + "-q.wav")))
+    cmd("export.queue.clear")
+    # What this block wrote is cleaned: the files are in WORK (emptied at the next run), and gone now.
+    shutil.rmtree(os.path.join(WORK, "long"), ignore_errors=True)
+    shutil.rmtree(OUTK, ignore_errors=True)
 
     # ═════════════════════════════ no window ═════════════════════════════
     pid = pid_for_socket(SOCK)
