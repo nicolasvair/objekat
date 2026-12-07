@@ -267,6 +267,7 @@ final class CommandRegistry {
         registerTabCommands()
         registerAudioCommands()
         registerDiagCommands()
+        registerVolumeEjectCommands()
         registerRecordCommands()
         registerScriptCommands()
         registerOverlayCommands()

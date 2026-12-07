@@ -414,6 +414,7 @@ extension EditViewModel {
     private func performFinalize() {
         projectLoadToken &+= 1
         syncInputChains()      // what is heard keeps playing through THIS project's chains (E9)
+        resetVolumeEject()     // what was let go of belonged to the document that left
         rescanMissingFiles()
         armMissingFileWatch()
         // The source files' identities start over with the document (or come back with the tab

@@ -426,6 +426,7 @@ extension EditViewModel {
         fileChanges.rescanWanted = false
         fileChanges.carried = nil
         fileChanges.known = [:]
+        resetVolumeEject()          // @see EditViewModel+VolumeEject
         engine?.stop()
         for stem in stems where stem.id != mainStemID {
             let memberIDs = allClips.filter { $0.stemID == stem.id }.map { $0.id.uuidString }

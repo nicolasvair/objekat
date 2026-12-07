@@ -4023,6 +4023,24 @@ static void configureFreshClip(const te::WaveAudioClip::Ptr& clip, const te::Cli
     NSLog(@"[OBJ] refreshSourceFile: %@ (%d render(s) dropped)", path, purged);
 }
 
+// A volume is about to go. The caller has just removed the clips that read it (@see
+// EditViewModel+VolumeEject); what still holds a descriptor on those files is the PLAYBACK GRAPH — its
+// WaveNodes own `AudioFileCache::Reader`s — and the engine's per-file handles. The graph is rebuilt
+// synchronously (the same pair `endPlaybackEdit` uses: `restartPlayback` arms the damper,
+// `dispatchPendingUpdatesSynchronously` fires it), and the old nodes are destroyed with the old graph.
+// Not a guarantee at this call's return (the audio thread may still hold the old graph for a block): the
+// caller polls the process's descriptors (`OpenFileProbe`) and gives up after a short while.
+- (void)releaseAudioReadersForPaths:(NSArray<NSString*>*)paths {
+    if (!_edit || !_engine) return;
+    _edit->restartPlayback();
+    _edit->dispatchPendingUpdatesSynchronously();
+    for (NSString* path in paths) {
+        if (path.length == 0) continue;
+        _engine->getAudioFileManager().releaseFile(te::AudioFile(*_engine, juce::File(juce::String::fromUTF8([path UTF8String]))));
+    }
+    NSLog(@"[OBJ] releaseAudioReaders: %lu file(s)", (unsigned long)paths.count);
+}
+
 // MARK: - MIDI (clip MIDI + instrument virtuel)
 //
 // Un objet MIDI = UN ContainerClip dont l'unique enfant est un te::MidiClip, l'instrument

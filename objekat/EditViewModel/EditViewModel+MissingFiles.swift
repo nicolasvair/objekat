@@ -177,6 +177,9 @@ extension EditViewModel {
         // NSWorkspace's OWN notification centre, not `NotificationCenter.default`: the mount
         // notifications are posted there and nowhere else, and an observer registered on the
         // default centre would simply never fire.
+        // The unmount APPROVAL (DiskArbitration) lives and dies with the watch: an eject asked while the
+        // watch is armed gets the chance to let its files go first. @see VolumeUnmountGuard
+        armVolumeUnmountGuard()
         let center = NSWorkspace.shared.notificationCenter
         let names: [Notification.Name] = [NSWorkspace.didMountNotification,
                                           NSWorkspace.didUnmountNotification]
@@ -192,6 +195,9 @@ extension EditViewModel {
                     // The diagnostic journal says what the volumes did, so that a crash report or a
                     // silent object can be read against it. Every volume line starts with `volume `.
                     Diag.log(.proj, "volume \(mounted ? "monté" : "démonté") : \(volume)")
+                    // A volume that went without OBJEKAT having let go of it first: its objects are released
+                    // BEFORE the scan that paints the red (@see EditViewModel+VolumeEject).
+                    if !mounted { self.volumeDidUnmount(volume) }
                     self.rescanMissingFiles()
                 }
             }
@@ -202,6 +208,7 @@ extension EditViewModel {
     func disarmMissingFileWatch() {
         let key = ObjectIdentifier(self)
         guard let tokens = missingFileWatchTokens.removeValue(forKey: key) else { return }
+        disarmVolumeUnmountGuard()
         let center = NSWorkspace.shared.notificationCenter
         for token in tokens { center.removeObserver(token) }
     }
