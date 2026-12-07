@@ -675,8 +675,12 @@ extension TimelineView {
                     // Markers, regions, comments: ⌫ takes the ANNOTATIONS and nothing else — all of
                     // them, in ONE undo. It can afford to come first because the selection is
                     // exclusive — selecting one clears the objects, and selecting an object clears
-                    // them (@see selectedIDs).
-                    DispatchQueue.main.async { vm.deleteSelectedAnnotation() }  // internal undo push
+                    // them (@see selectedIDs) — with ONE exception: comments and objects can be
+                    // held together (a ⇧ / ⌘ click adds them, @see withMixedSelection).
+                    // What it does with each kind of selection is ONE function, which the command
+                    // API runs too (@see performDeleteKeyOnAnnotations).
+                    let option = flags.contains(.option)
+                    DispatchQueue.main.async { vm.performDeleteKeyOnAnnotations(option: option) }  // internal undo push
                 } else if let xf = vm.selectedCrossfade {
                     // A selected CROSSFADE: ⌫ takes the zone, not the two objects. The pair comes
                     // back onto the middle of the zone and each loses its fade — the two are cut

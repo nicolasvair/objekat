@@ -121,10 +121,35 @@ final class EditViewModel {
             // The inspector follows the selection as soon as there is one: the object it was showing
             // on its own (@see inspectedID) steps aside.
             if !selectedIDs.isEmpty && inspectedID != nil { inspectedID = nil }
-            if !selectedIDs.isEmpty && !selectedAnnotations.isEmpty { selectedAnnotations = [] }
+            if !selectedIDs.isEmpty && !selectedAnnotations.isEmpty {
+                // Exclusive, EXCEPT for the comments of a gesture that asked for the mix (@see
+                // withMixedSelection): objects and comments can be held together, nothing else can.
+                if keepsCommentSelection {
+                    let comments = selectedAnnotations.filter { if case .comment = $0 { return true }; return false }
+                    if comments.count != selectedAnnotations.count { selectedAnnotations = comments }
+                } else {
+                    selectedAnnotations = []
+                }
+            }
             if !araSynced.isEmpty { notifyARASelectionIfNeeded() }
         }
     }
+    /// True while a gesture that ADDS to the selection (⇧ / ⌘ click, a rubber band, a paste that
+    /// selects what it laid down) is writing `selectedIDs`: the comments already selected then stay.
+    /// Transient by design and false by default — the mix is born only inside
+    /// `withMixedSelection { … }`, never from one of the twenty plain `selectedIDs = …` writes
+    /// (which keep meaning "replace everything").
+    @PerceptionIgnored var keepsCommentSelection = false
+
+    /// Runs `body` with the object selection allowed to coexist with selected COMMENTS.
+    @discardableResult
+    func withMixedSelection<T>(_ body: () -> T) -> T {
+        let previous = keepsCommentSelection
+        keepsCommentSelection = true
+        defer { keepsCommentSelection = previous }
+        return body()
+    }
+
     /// The crossfade selected, if any: the pair whose shared zone the click landed in. Its own
     /// slot rather than a place in `selectedIDs`, because a crossfade is not an object — it is
     /// the zone two objects have in common, and putting either of them in the selection would

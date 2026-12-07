@@ -175,7 +175,13 @@ extension EditViewModel {
     /// instead of replacing them (the objects and the rest were cleared by the first of them).
     /// @see AnnotationSel, which says why this is a slot of its own.
     func selectAnnotations(_ sels: [AnnotationSel], additive: Bool = false) {
-        selectedIDs = []
+        // The one exception to the exclusivity: COMMENTS added to a selection that holds objects
+        // (⇧ / ⌘ click on a comment) join it, the objects staying. Markers and regions never mix.
+        let addsOnlyComments = additive && !sels.isEmpty && sels.allSatisfy {
+            if case .comment = $0 { return true }
+            return false
+        }
+        if !addsOnlyComments { selectedIDs = [] }
         selectedCrossfade = nil
         timeSelection = nil
         selectedMidiNoteIDs = []

@@ -453,10 +453,20 @@ extension EditViewModel {
         }
         guard !members.isEmpty else { return }
         let parentIDs = Set(members.map { parentGroup(for: $0)?.id })
+        // A MIXED selection (objects + comments): the comments laid in the frame the new group is
+        // born into come with it (Q-D3). Read BEFORE the grouping, which resets the selection.
+        let frame: UUID? = (parentIDs.count == 1 ? parentIDs.first : nil) ?? nil
+        let notes = selectedCommentIDs(inFrame: frame)
+        let memberLanes = Set(members.compactMap { find(id: $0)?.lane })
         if parentIDs.count == 1, let common = parentIDs.first, let commonParent = common {
             createGroup(from: members, in: commonParent)   // all children of ONE SAME group
         } else {
             createGroup(from: members)                     // top-level or a mixture → unchanged
+        }
+        // The grouping leaves the new group alone selected; anything else means it was refused.
+        if !notes.isEmpty, selectedIDs.count == 1, let newID = selectedIDs.first,
+           !members.contains(newID), find(id: newID)?.isGroup == true {
+            adoptComments(notes, intoGroup: newID, memberLanes: memberLanes)
         }
     }
 

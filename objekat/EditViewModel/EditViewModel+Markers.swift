@@ -474,7 +474,7 @@ extension EditViewModel {
 
     /// Takes a comment out of the list that holds it and hands it back, with the group it left
     /// (nil = the timeline). The first half of a change of frame; a deletion is the same thing.
-    private func detachComment(id: UUID) -> (parent: UUID?, comment: TimelineComment)? {
+    func detachComment(id: UUID) -> (parent: UUID?, comment: TimelineComment)? {
         if let i = comments.firstIndex(where: { $0.id == id }) { return (nil, comments.remove(at: i)) }
         guard let loc = commentLocation(id: id), let holder = loc.parent else { return nil }
         update(id: holder) { $0.comments.removeAll { $0.id == id } }
@@ -483,7 +483,7 @@ extension EditViewModel {
 
     /// Lays a comment into a frame as it is — nothing converted, the times being absolute in
     /// both. A `parent` that is not a group falls back on the timeline.
-    private func attachComment(_ c: TimelineComment, to parent: UUID?) {
+    func attachComment(_ c: TimelineComment, to parent: UUID?) {
         if let p = parent, find(id: p)?.isGroup == true {
             update(id: p) { $0.comments.append(c) }
         } else {
