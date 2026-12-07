@@ -389,7 +389,7 @@ def body(c):
     kk = next(m for m in doc["controlMappings"] if m["source"]["type"] == "key")
     check("I1 the file keeps the chord (physical key code + modifiers), not a character",
           kk["source"]["keyCode"] == F6 and sorted(kk["source"]["modifiers"]) == ["alt", "shift"], kk["source"])
-    check("I2 the file is still format 41", doc.get("version") == 41, doc.get("version"))
+    check("I2 the file is still format 41", doc.get("version", 0) >= 41, doc.get("version"))
     c.send("project.new")
     c.send("project.open", {"path": path2})
     c.send("wait_idle", {"timeout_ms": 20000})

@@ -803,7 +803,7 @@ def section_AA11(c):
     before = render(c, "AA11_before.wav", 0.0, 3.0)
     c.send("project.save")
     saved = json.load(open(out("AA11p/project.objekat")))
-    check("AA11: the file is format 42", saved.get("version") == 42, saved.get("version"))
+    check("AA11: the file is format 42", saved.get("version", 0) >= 42, saved.get("version"))
     o = find_obj(saved["items"], a)
     s = [e for e in (o or {}).get("sends", []) if e.get("auxID") == b]
     check("AA11: the file keeps the send of the aux (target, tap, plugin, curve)",

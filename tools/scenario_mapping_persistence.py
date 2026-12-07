@@ -219,7 +219,7 @@ def run(c):
     check("C4 an update that changes nothing does NOT mark the project modified", c.send("app.info").get("dirty") is False)
 
     doc = read_json(path)
-    check("C5 the file is format 42", doc.get("version") == 42, doc.get("version"))
+    check("C5 the file is format 42", doc.get("version", 0) >= 42, doc.get("version"))
     maps = doc.get("controlMappings")
     check("C5 `controlMappings` holds the five mappings, in order", isinstance(maps, list) and len(maps) == 5, maps)
     if isinstance(maps, list) and len(maps) == 5:

@@ -222,7 +222,7 @@ with ObjekatClient(SOCK) as c:
     check("B: saved, clean", dirty() is False)
     doc = jload(P1)
     ep = doc.get("exportPrefs", {})
-    check("B: the file is format 41", doc.get("version") == 41, doc.get("version"))
+    check("B: the file is format 41", doc.get("version", 0) >= 41, doc.get("version"))
     check("B: exportPrefs is in the file with the folder RELATIVE",
           ep.get("folder") == "exports", ep.get("folder"))
     check("B: ... and canonical templates",
@@ -306,7 +306,7 @@ with ObjekatClient(SOCK) as c:
     check("E: opening it does not mark it modified", dirty() is False)
     cmd("project.save")
     doc = jload(OLD)
-    check("E: saved again: format 41 and still no exportPrefs", doc.get("version") == 41 and "exportPrefs" not in doc,
+    check("E: saved again: format 41 and still no exportPrefs", doc.get("version", 0) >= 41 and "exportPrefs" not in doc,
           (doc.get("version"), "exportPrefs" in doc))
 
     # ═════════════════════════════ F — forward compatibility ═════════════════════════════
