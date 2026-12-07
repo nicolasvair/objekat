@@ -274,6 +274,10 @@ enum CrossProjectImport {
             no.id = objectIDMap[o.id] ?? UUID()
             no.stemID = nil
 
+            // A group's own comments are in ABSOLUTE time like its children: they travel by the
+            // same `dt`, under fresh ids (a selection names a comment by id).
+            no.comments = o.copiedComments(shiftedBy: dt)
+
             let (newPlugins, trunkIDMap) = clonePlugins(o.plugins)
             var pluginIDMap = trunkIDMap
             no.plugins = newPlugins
@@ -362,11 +366,17 @@ enum CrossProjectImport {
             return clone
         }
 
-        let placedComments: [TimelineComment] = clipboard.comments.compactMap { c in
-            guard let p = c.parentID, let newParent = objectIDMap[p] else { return nil }
+        // The FREE comments of the clipboard (the timeline's own, and those of a group that was not
+        // copied itself) carry an absolute start and a DISPLAY row, like `clips`: they move by the
+        // same `dt` and `laneDelta` and are re-identified. The caller routes each into the frame it
+        // lands in (`pastePlacement`), exactly as for an object. (The comments of a copied group are
+        // in the group: @see cloneObject.)
+        let placedComments: [TimelineComment] = clipboard.comments.map { c in
             var copy = c
             copy.id = UUID()
-            copy.parentID = newParent
+            copy.parentID = nil
+            copy.startTime += dt
+            copy.lane = max(0, copy.lane + laneDelta)
             return copy
         }
 

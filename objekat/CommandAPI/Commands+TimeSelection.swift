@@ -628,24 +628,26 @@ extension CommandRegistry {
         // MARK: clipboard
 
         register("clipboard.copy",
-                 summary: "Copies the object selection to the clipboard.") { _ in
+                 summary: "Copies the selection (objects and comments) to the clipboard.") { _ in
             let vm = try CommandContext.shared.requireViewModel()
-            guard !vm.selectedIDs.isEmpty else {
-                throw CommandError(code: .invalid_state, message: "no object selected")
+            guard !vm.selectedIDs.isEmpty || !vm.selectedCommentIDs.isEmpty else {
+                throw CommandError(code: .invalid_state, message: "nothing selected")
             }
             vm.copySelected()
-            return .object(["copied": .int(vm.clipboard?.clips.count ?? 0)])
+            return .object(["copied": .int(vm.clipboard?.clips.count ?? 0),
+                            "comments": .int(vm.clipboard?.comments.count ?? 0)])
         }
 
         register("clipboard.cut",
-                 summary: "Cuts the object selection to the clipboard.",
+                 summary: "Cuts the selection (objects and comments) to the clipboard.",
                  undo: .bus) { _ in
             let vm = try CommandContext.shared.requireViewModel()
-            guard !vm.selectedIDs.isEmpty else {
-                throw CommandError(code: .invalid_state, message: "no object selected")
+            guard !vm.selectedIDs.isEmpty || !vm.selectedCommentIDs.isEmpty else {
+                throw CommandError(code: .invalid_state, message: "nothing selected")
             }
             vm.cutSelected()
-            return .object(["cut": .int(vm.clipboard?.clips.count ?? 0)])
+            return .object(["cut": .int(vm.clipboard?.clips.count ?? 0),
+                            "comments": .int(vm.clipboard?.comments.count ?? 0)])
         }
 
         register("clipboard.paste",
@@ -657,7 +659,8 @@ extension CommandRegistry {
             }
             vm.paste()
             return .object(["ids": .array(vm.selectedIDs.map { .string($0.uuidString) }),
-                            "count": .int(vm.selectedIDs.count)])
+                            "count": .int(vm.selectedIDs.count),
+                            "comment_ids": .array(vm.selectedCommentIDs.map { .string($0.uuidString) })])
         }
     }
 }

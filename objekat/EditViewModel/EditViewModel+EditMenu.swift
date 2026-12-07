@@ -91,7 +91,7 @@ extension EditViewModel {
                 }
             }
             return .timeSelection
-        } else if !selectedIDs.isEmpty {
+        } else if !selectedIDs.isEmpty || !selectedCommentIDs.isEmpty {
             edit { cutSelected() }
             return .objects
         }
@@ -119,7 +119,7 @@ extension EditViewModel {
         } else if timeSelection != nil {
             copyTimeSelection()
             return .timeSelection
-        } else if !selectedIDs.isEmpty {
+        } else if !selectedIDs.isEmpty || !selectedCommentIDs.isEmpty {
             copySelected()
             return .objects
         }

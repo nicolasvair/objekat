@@ -261,14 +261,17 @@ extension EditViewModel {
     /// Copies the selected items into the clipboard.
     /// Always stores (absStart, displayLane) — a uniform space, with no knowledge of the group.
     func copySelected() {
-        guard !selectedIDs.isEmpty else { return }
+        guard !selectedIDs.isEmpty || !selectedCommentIDs.isEmpty else { return }
         sendClipboardIsLive = false     // a newer copy: ⌘V no longer means the sends
 
         // The content root of an open consolidated object is not copied alone (E7); the stage is,
         // as the CLOSED instance it stands for (@see itemsFoldingOpenSessions).
         let entries = laneEntries.filter { effectiveSelectedIDs.contains($0.item.id)
                                            && !sessionContentRootIDs.contains($0.item.id) }
-        guard !entries.isEmpty else { return }
+        // The comments selected beside the objects (a mixed selection) or alone: the free ones are
+        // copied here, those of a copied group travel inside it.
+        let notes = selectedFreeCommentsForCopy(copiedObjectIDs: Set(entries.map(\.item.id)))
+        guard !entries.isEmpty || !notes.isEmpty else { return }
 
         // The plugin state (stateXML) is frozen NOW: for a cut→paste, the original
         // engine instances will be destroyed before the paste, so copiedPlugins' live
@@ -282,10 +285,11 @@ extension EditViewModel {
 
         clipboard = ClipboardContent(
             clips: clips,
-            originTime: clips.map(\.startTime).min()!,
-            originLane: clips.map(\.lane).min()!,
+            originTime: (clips.map(\.startTime) + notes.map(\.startTime)).min()!,
+            originLane: (clips.map(\.lane) + notes.map(\.lane)).min()!,
             selectionDuration: nil,
-            lanes: nil
+            lanes: nil,
+            comments: notes
         )
         // Tabs INC2: lets `Workspace` hoist this clipboard, with its origin context, into its own
         // cross-project record — a no-op outside a multi-tab session (nil hook).
@@ -293,9 +297,13 @@ extension EditViewModel {
     }
 
     func cutSelected() {
-        guard !selectedIDs.isEmpty else { return }
+        guard !selectedIDs.isEmpty || !selectedCommentIDs.isEmpty else { return }
         copySelected()
-        removeSelected()
+        // The comments selected go too, in the same step (the caller's `edit` holds the one undo).
+        // Read BEFORE the objects go: removing them prunes the selection.
+        let notes = selectedCommentIDs
+        if !selectedIDs.isEmpty { removeSelected() }
+        for id in notes { _ = removeComment(id: id, pushesUndo: false) }
     }
 
     /// Pastes the clipboard.
@@ -308,7 +316,7 @@ extension EditViewModel {
         // case, hence the hook. Intra-project paste (the ordinary case, no hook or the hook
         // declining) is UNCHANGED below.
         if crossProjectPasteHook?() == true { return }
-        guard let cb = clipboard else { return }
+        guard let cb = clipboard, !cb.clips.isEmpty || !cb.comments.isEmpty else { return }
         restoreTrashedFiles(forItems: cb.clips)   // @see EditViewModel+DiskCleanup
         let snapshot = laneEntries
 
@@ -331,7 +339,8 @@ extension EditViewModel {
         // original started at (@see ZeroFloor, R1); its descendants follow it. The paste point is
         // never before 0, so this only holds the rule.
         let pasteDt = ZeroFloor.clampedDelta(
-            starts: cb.clips.map { (absStart: $0.startTime, startedNegative: false, crossedZero: false) },
+            starts: (cb.clips.map(\.startTime) + cb.comments.map(\.startTime))
+                .map { (absStart: $0, startedNegative: false, crossedZero: false) },
             proposedDelta: pasteTime - cb.originTime)
         // The origin → copy table of the WHOLE batch: an aux pasted at the same time as its senders
         // must receive from them, not stay plugged into the original aux (@see remappingSends).
@@ -349,7 +358,13 @@ extension EditViewModel {
         }
 
         // An instrument group takes no audio, no aux, no second instrument (E5): the whole paste is refused, whole.
+        // (A comment is no sound: it is not asked about.)
         if refusesAdding(targets: targets.map { ($0.copy, $0.groupID) }) { return }
+
+        // The comments' places, read on the display as it is NOW — before the objects below move the rows.
+        let notePlan = planCommentPaste(cb.comments, dt: pasteDt, laneShift: laneShift,
+                                        anchorDL: cb.originLane + laneShift, snapshot: snapshot)
+        for c in cb.comments { maxAbsEnd = max(maxAbsEnd, c.startTime + pasteDt + c.duration) }
 
         var allPasted: [SoundObject] = []
         batchItemsMutation {
@@ -369,7 +384,11 @@ extension EditViewModel {
         sanitizeInfiniteConflicts(newlyPlaced: allPasted.map(\.id))
 
         for obj in allPasted { resolveOverlaps(for: obj.id) }
-        selectedIDs = Set(allPasted.map(\.id))
+        let pastedNotes = layCommentPlan(notePlan)
+        // What was pasted is what is selected: the objects and, beside them, the comments — except
+        // under a time selection, which owns ⌫ and the copies of its zone (comments included).
+        selectLaid(objects: Set(allPasted.map(\.id)),
+                   comments: cb.selectionDuration == nil ? pastedNotes : [])
 
         if let dur = cb.selectionDuration {
             let end = pasteTime + dur
@@ -1188,15 +1207,22 @@ extension EditViewModel {
 
         } else {
             // ── The item-selection branch ─────────────────────────────────────────
-            guard !selectedIDs.isEmpty else { return }
+            guard !selectedIDs.isEmpty || !selectedCommentIDs.isEmpty else { return }
 
             let entries = laneEntries.filter { effectiveSelectedIDs.contains($0.item.id)
                                                && !sessionContentRootIDs.contains($0.item.id) }
-            guard !entries.isEmpty else { return }
+            // The free comments selected (alone or beside objects) are duplicated like the objects:
+            // the copy lands right after the whole selection, objects AND comments.
+            let notes = selectedFreeCommentsForCopy(copiedObjectIDs: Set(entries.map(\.item.id)))
+            guard !entries.isEmpty || !notes.isEmpty else { return }
 
-            let originTime = entries.map(\.absStart).min()!
-            let endTime    = entries.map { $0.absStart + $0.item.duration }.max()!
+            let originTime = (entries.map(\.absStart) + notes.map(\.startTime)).min()!
+            let endTime    = (entries.map { $0.absStart + $0.item.duration }
+                              + notes.map { $0.startTime + $0.duration }).max()!
             let snapshot   = laneEntries
+            let anchorDL   = (entries.map(\.displayLane) + notes.map(\.lane)).min()!
+            let notePlan   = planCommentPaste(notes, dt: endTime - originTime, laneShift: 0,
+                                              anchorDL: anchorDL, snapshot: snapshot)
             var added:      [SoundObject] = []
             var maxAbsEnd:  Double        = endTime
 
@@ -1222,7 +1248,9 @@ extension EditViewModel {
             sanitizeInfiniteConflicts(newlyPlaced: added.map(\.id))
             // Every kind, as with paste (resolveOverlaps handles clips, MIDI, auxes and groups).
             for dup in added { resolveOverlaps(for: dup.id) }
-            selectedIDs = Set(added.map(\.id))
+            let dupNotes = layCommentPlan(notePlan)
+            for p in notePlan { maxAbsEnd = max(maxAbsEnd, p.comment.startTime + p.comment.duration) }
+            selectLaid(objects: Set(added.map(\.id)), comments: dupNotes)
             seekRequest = maxAbsEnd
         }
     }
