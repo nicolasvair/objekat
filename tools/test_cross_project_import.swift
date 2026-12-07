@@ -307,11 +307,13 @@ enum CrossProjectImportTest {
             check("a comment whose parent is NOT in the batch is dropped", true) // implied by count == 1
         }
 
-        // MARK: - Positioning: dt/laneDelta applied to top-level entries only
+        // MARK: - Positioning: dt on every start (children are ABSOLUTE), laneDelta on the top level only
 
         do {
-            let child = clip(startTime: 1, lane: 0) // relative to the group
-            let src = group(startTime: 10, lane: 2, children: [child])
+            let grandchild = clip(startTime: 12, lane: 1)               // absolute, inside the sub-group
+            let inner = group(startTime: 11, lane: 0, children: [grandchild])
+            let child = clip(startTime: 11, lane: 0)                    // absolute, inside the group
+            let src = group(startTime: 10, lane: 2, children: [child, inner])
             let cb = CrossProjectImport.Clipboard(clips: [src], comments: [],
                                                   consolidateDefinitions: [:],
                                                   originFolder: originFolder,
@@ -322,8 +324,16 @@ enum CrossProjectImportTest {
             guard case .group(let newChildren, _) = plan.clips[0].kind else {
                 check("pasted object is still a group", false); return
             }
-            check("a nested child's RELATIVE start is untouched (not shifted a second time)",
-                  newChildren[0].startTime == 1)
+            check("a nested child's ABSOLUTE start follows its group by dt (10 -> 25: 11 -> 26)",
+                  newChildren[0].startTime == 26)
+            check("a nested child keeps its own base row (laneDelta is for the top level)",
+                  newChildren[0].lane == 0 && newChildren[1].lane == 0)
+            check("a nested sub-group follows by dt too", newChildren[1].startTime == 26)
+            guard case .group(let newGrand, _) = newChildren[1].kind else {
+                check("the sub-group is still a group", false); return
+            }
+            check("a grandchild follows by dt once, not twice (12 -> 27)", newGrand[0].startTime == 27)
+            check("a grandchild keeps its base row", newGrand[0].lane == 1)
         }
 
         // MARK: - FX links: a pasted block gets a NEW bin
