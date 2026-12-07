@@ -141,12 +141,17 @@ struct ExportQueueColumn: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .opacity(item.state == .pending || item.state == .running ? 1 : 0.7)
+                    // `item.label` is already abridged (three names, then « , … »): a batch shows them all.
+                    .help(item.plannedFiles.count > 1
+                          ? item.plannedFiles.map(\.lastPathComponent).joined(separator: "\n")
+                          : item.label)
                 if !item.projectName.isEmpty {
                     Text(verbatim: item.projectName)
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .help(item.projectName)
                 }
                 if item.state == .running, let progress = runningProgress(of: item) {
                     ProgressView(value: progress)
@@ -235,6 +240,7 @@ struct ExportQueueColumn: View {
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
+                                .help(line.name)
                         }
                     }
                     if lines.count > shown.count {

@@ -37,11 +37,13 @@ struct ExportProgressBar: View {
                     // being made — and a session is exported several times over an afternoon.
                     // The project the render was LAUNCHED from, not the one in front now: a render on a
                     // copy goes on while the hand works in another tab.
-                    Text(L("export.strip.title", job.projectName))
+                    let stripTitle = L("export.strip.title", job.projectName)
+                    Text(stripTitle)
                         .font(.system(size: 11, weight: .semibold))
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .layoutPriority(1)
+                        .help(stripTitle)
 
                     Text(job.statusLabel)
                         .font(.system(size: 11))
@@ -90,6 +92,7 @@ struct ExportProgressBar: View {
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .help(job.resultDetail)
                     }
 
                     // Back to the panel, whatever the state of the job: a background render closed it
