@@ -208,6 +208,7 @@ extension EditViewModel {
         guard !selected.isEmpty else { return 0 }
         sendClipboardIsLive = false     // a newer copy: ⌘V no longer means the sends
         pluginClipboard = selected.map { independentCopy(of: $0) }
+        clipboardDidChangeHook?(.plugins)
         return pluginClipboard.count
     }
 

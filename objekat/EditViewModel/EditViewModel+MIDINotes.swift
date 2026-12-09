@@ -73,6 +73,7 @@ extension EditViewModel {
             },
             sourceClipID: src
         )
+        clipboardDidChangeHook?(.midiNotes)
     }
 
     /// The MIDI clip whose piano roll holds the keyboard: the last one a click or a drag landed in

@@ -159,6 +159,7 @@ extension EditViewModel {
         guard !entries.isEmpty else { return 0 }
         sendClipboard = SendClipboard(sourceObjectID: sender, entries: entries)
         sendClipboardIsLive = true
+        clipboardDidChangeHook?(.sends)
         return entries.count
     }
 

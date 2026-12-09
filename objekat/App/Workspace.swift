@@ -63,11 +63,20 @@ final class Workspace {
     /// longer resolve against `session.viewModel.consolidateDefinitions`, which has since become
     /// the TARGET project's own dictionary.
     private struct CrossProjectClipboardRecord {
-        let originTabID: UUID
+        var originTabID: UUID
         let originTempo: Double
         let clipboard: CrossProjectImport.Clipboard
     }
     private var crossProjectClipboard: CrossProjectClipboardRecord?
+    /// Lot G: the tab each of the five clipboards was last filled in (@see `ClipboardKind`). The
+    /// objects' one is also in `crossProjectClipboard.originTabID`; the others carry no hoisted
+    /// copy — their content stays on `EditViewModel` — only this origin, which is what lets a paste
+    /// know the references inside (sidechain keys, the clip a note copy came from) name ANOTHER
+    /// document's objects.
+    private var clipboardOrigins: [ClipboardKind: UUID] = [:]
+    /// Stands for "a tab that is no longer this document": a tab whose document was REPLACED in
+    /// place (Open…, Recent, a reload) keeps its id, but its copies came from the document it held.
+    private static let replacedDocumentOrigin = UUID()
 
     init() {
         session = ObjekatSession()
@@ -80,8 +89,11 @@ final class Workspace {
         session.viewModel.saveAsURLConflictCheck = { [weak self] url in
             self?.isURLOpenElsewhere(url) ?? false
         }
-        session.viewModel.clipboardDidChangeHook = { [weak self] in
-            self?.captureCrossProjectClipboard()
+        session.viewModel.clipboardDidChangeHook = { [weak self] kind in
+            self?.clipboardDidChange(kind)
+        }
+        session.viewModel.clipboardIsForeignHook = { [weak self] kind in
+            self?.isClipboardForeign(kind) ?? false
         }
         session.viewModel.crossProjectPasteHook = { [weak self] in
             self?.attemptCrossProjectPaste() ?? false
@@ -117,6 +129,31 @@ final class Workspace {
                                         }))
         }
         return roots
+    }
+
+    /// `EditViewModel.clipboardDidChangeHook`: notes where the clipboard `kind` was filled; the
+    /// objects' one is also frozen (@see `captureCrossProjectClipboard`).
+    private func clipboardDidChange(_ kind: ClipboardKind) {
+        clipboardOrigins[kind] = activeTabID
+        if kind == .objects { captureCrossProjectClipboard() }
+    }
+
+    /// `EditViewModel.clipboardIsForeignHook`: true when the clipboard `kind` was filled in another
+    /// tab, or in a document of this tab since replaced. Never-copied (no origin) is not foreign.
+    private func isClipboardForeign(_ kind: ClipboardKind) -> Bool {
+        guard let origin = clipboardOrigins[kind] else { return false }
+        return origin != activeTabID
+    }
+
+    /// The active tab's document is being replaced IN PLACE (Open…, a recent project, a reload from
+    /// disk): the same tab no longer means the same project, so what it copied becomes foreign.
+    private func invalidateClipboardOrigins(ofTab id: UUID) {
+        for (kind, origin) in clipboardOrigins where origin == id {
+            clipboardOrigins[kind] = Self.replacedDocumentOrigin
+        }
+        if crossProjectClipboard?.originTabID == id {
+            crossProjectClipboard?.originTabID = Self.replacedDocumentOrigin
+        }
     }
 
     /// `EditViewModel.clipboardDidChangeHook`: freezes the clipboard `copySelected()` just set,
@@ -429,6 +466,7 @@ final class Workspace {
             let ok = await vm.applyProjectDocumentAsync(doc, displayName: displayName,
                                                         repairPluginIDs: repair)
             guard ok else { return .failure(.loadFailed) }
+            invalidateClipboardOrigins(ofTab: activeTabID)   // the tab now holds another project
             vm.lastProjectLoad?.path = url.path
             vm.projectURL = url
             vm.projectName = displayName
@@ -460,7 +498,9 @@ final class Workspace {
                                                                   : "tabs.switch.refused.export"))
         }
         guard vm.confirmDiscardIfDirty() else { return .failure(.cancelled) }
+        let replacedTab = activeTabID
         let ok = await vm.loadProjectAsync(from: url)
+        if ok { invalidateClipboardOrigins(ofTab: replacedTab) }   // the tab now holds another project
         return ok ? .success(()) : .failure(.loadFailed)
     }
 
@@ -547,6 +587,7 @@ final class Workspace {
         isSwitching = false
         vm.lastProjectLoad?.path = url.path
         guard ok else { return .failure(.loadFailed) }
+        invalidateClipboardOrigins(ofTab: activeTabID)   // the document is the last save's, not the one copied from
         vm.projectURL = url
         vm.projectName = displayName
         vm.clearObjectBoundTransientState()
