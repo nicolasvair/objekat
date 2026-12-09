@@ -459,8 +459,10 @@ with ObjekatClient(SOCK, timeout=900) as c:
     b = clip(0, 4)
     r = cmd("send.paste", ids=[b])
     check("S1 no aux in the target: laid 0", r["laid"] == 0, str(r))
+    # The only undo point the new tab holds is the object's own creation: one undo takes IT, never a send.
     err = refused("edit.undo")
-    check("S1 ...and no undo point", err is not None and "nothing to undo" in err, str(err))
+    check("S1 ...and no undo point of its own (the one undo takes the object's creation)",
+          err is None and len(top()) == 0, "%s %s" % (err, top()))
 
     # S2 — a Save As pair: the aux of the same id is there
     new_tab()
