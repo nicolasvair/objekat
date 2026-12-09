@@ -2252,8 +2252,19 @@ extension TimelineView {
         var top: [(id: UUID, bx: Double, by: Double, bw: Double)] = []
         var nested: [(id: UUID, bx: Double, by: Double, bw: Double)] = []
         for e in viewModel.laneEntries where e.item.showsSendButtons {
-            let bx = e.absStart * pixelsPerSecond
-            let bw = max(e.item.duration * pixelsPerSecond, 2)
+            // An INFINITE bus has no window of its own any more: what it shows is a band set on the
+            // visible window, and that band is what the knobs are laid out on (@see
+            // InfiniteBusBandGeometry — the display and the links read it too). Its stored
+            // start / duration would put phantom knobs on a span nothing is drawn at.
+            let bx: Double, bw: Double
+            if e.item.isInfiniteBus {
+                let band = InfiniteBusBandGeometry.span(scrollX: Double(scrollOffsetX),
+                                                        viewportWidth: Double(viewportWidth))
+                (bx, bw) = (band.x, band.width)
+            } else {
+                bx = e.absStart * pixelsPerSecond
+                bw = max(e.item.duration * pixelsPerSecond, 2)
+            }
             let by = rulerHeight + Double(e.displayLane) * laneStep
             guard p.x >= bx && p.x <= bx + bw && p.y >= by && p.y <= by + blockHeight,
                   e.isUnmasked(atX: p.x, pixelsPerSecond: pixelsPerSecond) else { continue }
