@@ -54,11 +54,12 @@ extension EditViewModel {
         }
     }
 
-    /// ⌥⌫ on a mixed selection (Q-D5): the objects are rippled away, and the selected comments are
-    /// deleted with them — one undo. A comment is not a passage of time, so it closes no gap of its
-    /// own; the ripple the OBJECTS make moves the rest of the container's comments as it moves its
-    /// children (@see rippleRemoveTimeRange). Nothing happens, and no undo point is left, if the
-    /// hand cancelled a question put to a mapping.
+    /// ⌥⌫ on a mixed selection: rippled "like an object" (the user's decision of 9 December 2026,
+    /// which replaces Q-D5). The objects AND the selected comments are passages: each one's span goes
+    /// and the scope closes behind it, last to first, in one scope (@see rippleDeleteSelectedObjects).
+    /// A comment a selected group carries goes with the group. Whatever selected comment is still
+    /// there afterwards is deleted, all in ONE undo. Nothing happens, and no undo point is left, if
+    /// the hand cancelled a question put to a mapping.
     @discardableResult
     func rippleDeleteMixedSelection(mappingOnCut: MappingCutChoice? = nil) -> Bool {
         let notes = selectedAnnotations
@@ -85,7 +86,7 @@ extension EditViewModel {
     ///  - annotations ALONE: they go, in one undo (`deleteSelectedAnnotation`) — except ⌥ on COMMENTS
     ///    alone (no object, no marker): their span is rippled out, the comments after slide back
     ///    (`rippleDeleteSelectedComments`, Q-I2);
-    ///  - a MIXED selection, ⌥: the objects are rippled away and the comments go with them;
+    ///  - a MIXED selection, ⌥: objects AND comments are rippled away, like objects;
     ///  - a mixed selection under the Volume, Pan or Send tool: the tool's RESET, on the objects —
     ///    nothing is deleted and the comments are left alone;
     ///  - otherwise: objects and comments go together, in one undo.
