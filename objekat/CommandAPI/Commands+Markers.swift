@@ -701,6 +701,32 @@ extension CommandRegistry {
             return .object(["comment": .string(id.uuidString)])
         }
 
+        register("comment.crop",
+                 summary: "Crops SEVERAL comments by the same edge: every one takes the same delta, held "
+                        + "back by the tightest (a comment keeps at least 0.05 s; a start edge does not "
+                        + "go below 0). ONE undo point. Answers `dt`, the delta really applied (0 and "
+                        + "no undo point if nothing moved).",
+                 params: [ParamSpec("ids", "array<uuid>", "The comments."),
+                          ParamSpec("edge", "string", "`start` (the left edge moves, the end stays) or "
+                                  + "`end` (the right edge moves, the start stays)."),
+                          ParamSpec("dt", "number", "The edge's travel in seconds (negative = leftwards).")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let edge: CommentCrop.Edge
+            switch try p.string("edge") {
+            case "start": edge = .start
+            case "end":   edge = .end
+            default: throw CommandError(code: .bad_params, message: "'edge': 'start' or 'end' was expected")
+            }
+            let ids = try p.uuids("ids")
+            let anchors = vm.commentCropAnchors(ids)
+            guard anchors.count == ids.count else {
+                throw CommandError(code: .not_found, message: "unknown comment among the ids")
+            }
+            let applied = vm.cropComments(anchors, edge: edge, dt: try p.double("dt")) ?? 0
+            return .object(["dt": .number(applied), "ids": .array(ids.map { .string($0.uuidString) })])
+        }
+
         register("comment.set_color",
                  summary: "A comment's hue. WITHOUT `color_index` it goes back to WHITE, which is "
                         + "what a comment is born: white is not in the object palette, so a note "

@@ -1243,6 +1243,70 @@ with ObjekatClient(SOCK, timeout=180) as c:
         cmd("object.split_at", seconds=f2["gs"] + 0.5, ids=[f2["g"]])
         check("T54b a deep cut gives it to ONE side (no copy)", len(lst()) == 1, str(lst()))
 
+    # ══════════════════════════════════════════════════════════════════════════════════════
+    # Lot I, I6 — the crop of several comments; an object's trim crops the selected comments (Q-I4)
+    # ══════════════════════════════════════════════════════════════════════════════════════
+    @test("T55 comment.crop on several comments: same delta for all, the tightest holds, one undo")
+    def _():
+        bare()
+        clip(0, 6.0)
+        d = note(2.0, 3.0, 1, text="D")           # 1 s
+        e = note(4.0, 4.4, 2, text="E")           # 0.4 s
+        r = cmd("comment.crop", ids=[d, e], edge="end", dt=0.5)
+        check("T55 end +0.5: both lengthen by 0.5",
+              approx(cget(d)["duration"], 1.5) and approx(cget(e)["duration"], 0.9)
+              and approx(r["dt"], 0.5), str((cget(d), cget(e), r)))
+        undo()
+        check("T55 ONE undo gives both back", approx(cget(d)["duration"], 1.0) and approx(cget(e)["duration"], 0.4))
+        r = cmd("comment.crop", ids=[d, e], edge="end", dt=-0.6)
+        check("T55 end -0.6: E's floor (0.05 s) holds BOTH (dt = -0.35)",
+              approx(r["dt"], -0.35) and approx(cget(e)["duration"], 0.05) and approx(cget(d)["duration"], 0.65),
+              str((cget(d), cget(e), r)))
+        undo()
+        r = cmd("comment.crop", ids=[d, e], edge="start", dt=0.2)
+        check("T55 start +0.2: the starts advance, the ends stay",
+              approx(cget(d)["abs_start"], 2.2) and approx(cget(d)["abs_start"] + cget(d)["duration"], 3.0)
+              and approx(cget(e)["abs_start"], 4.2) and approx(cget(e)["abs_start"] + cget(e)["duration"], 4.4),
+              str((cget(d), cget(e))))
+        undo()
+        r = cmd("comment.crop", ids=[d, e], edge="start", dt=-5.0)
+        check("T55 start -5: the floor at 0 holds (D has 2 s of room)",
+              approx(r["dt"], -2.0) and approx(cget(d)["abs_start"], 0.0) and approx(cget(e)["abs_start"], 2.0),
+              str((cget(d), cget(e), r)))
+
+    @test("T55b an object's trim in a mixed selection crops the selected comments by the same delta (Q-I4)")
+    def _():
+        bare()
+        a = clip(0, 2.0)
+        cmd("object.trim", id=a, start=2.0, duration=2.0)
+        d = note(5.0, 6.0, 1, text="D")
+        other = note(8.0, 9.0, 1, text="not selected")
+        cmd("selection.set", ids=[a])
+        select_comments([d], mode="toggle")
+        # (a right edge cannot go past the end of the 0.4 s fixture file: the crop is a SHORTENING here)
+        r = cmd("debug.trim_drop", id=a, edge="end", dt=-0.5)
+        check("T55b the object shortens and the SELECTED comment with it",
+              approx(obj(a)["duration"], 1.5) and approx(cget(d)["duration"], 0.5), str((obj(a), cget(d))))
+        check("T55b the comment not selected is left alone", approx(cget(other)["duration"], 1.0))
+        undo()
+        check("T55b ONE undo gives both back", approx(obj(a)["duration"], 2.0) and approx(cget(d)["duration"], 1.0))
+        cmd("debug.trim_drop", id=a, edge="start", dt=0.25)
+        check("T55b a left trim: the object's start and the comment's start advance by the same delta",
+              approx(obj(a)["start"], 2.25) and approx(cget(d)["abs_start"], 5.25)
+              and approx(cget(d)["abs_start"] + cget(d)["duration"], 6.0), str((obj(a), cget(d))))
+        undo()
+        # The comment's floor holds the whole gesture: it may not be shorter than 0.05 s.
+        cmd("selection.set", ids=[a])
+        select_comments([d], mode="toggle")
+        r = cmd("debug.trim_drop", id=a, edge="start", dt=1.5)
+        check("T55b the comment's floor (1 s - 0.05) holds the object too",
+              approx(r["dt"], 0.95) and approx(obj(a)["start"], 2.95), str((r, obj(a))))
+        undo()
+        cmd("selection.set", ids=[a])
+        r = cmd("debug.trim_drop", id=a, edge="end", dt=-0.5)
+        check("T55b with no comment selected, the comments stay put",
+              approx(cget(d)["duration"], 1.0), str(cget(d)))
+
 print()
 if fails:
     print("%d assertion(s) FAILED:" % len(fails))

@@ -362,6 +362,60 @@ extension CommandRegistry {
             vm.snapGuide = nil
             return .object(out)
         }
+
+        register("debug.trim_drop",
+                 summary: """
+                 DEBUG. The release of an object's EDGE handle with no mouse: the selection the handler \
+                 would take (the object, made the selection if it was not one; the selected comments come \
+                 with it — Q-I4), the same limits (content room, floor at 0, minimum lengths, the comments' \
+                 own floor: the tightest holds the whole gesture), the same commit (`commitEdgeTrim`: ONE \
+                 undo point, the objects AND the selected comments cropped by the same delta). `edge` \
+                 `start` (left trim, `dt` = the edge's travel) or `end` (right resize, `dt` = the change of \
+                 length). No snap. Answers `dt` (the delta applied), `ids`, `comment_ids`. Not present in \
+                 Release builds.
+                 """,
+                 params: [ParamSpec("id", "uuid", "The object whose handle is held."),
+                          ParamSpec("edge", "string", "`start` or `end`."),
+                          ParamSpec("dt", "double", "The edge's travel in seconds.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id")
+            guard vm.find(id: id) != nil else {
+                throw CommandError(code: .not_found, message: "unknown object: \(id.uuidString)")
+            }
+            let left: Bool
+            switch try p.string("edge") {
+            case "start": left = true
+            case "end":   left = false
+            default: throw CommandError(code: .bad_params, message: "'edge': 'start' or 'end' was expected")
+            }
+            if !vm.selectedIDs.contains(id) { vm.select(id, additive: false) }
+            let ids = vm.effectiveSelectedIDs.union([id])
+            let objs = ids.compactMap { vm.find(id: $0) }
+            let comments = vm.commentCropAnchors(vm.selectedCommentIDs)
+            let edge: CommentCrop.Edge = left ? .start : .end
+            let cl = CommentCrop.limits(comments.map(\.box), edge: edge)
+            var d = try p.double("dt")
+            if left {
+                let lo = max(objs.map { ZeroFloor.trimLimit(start: $0.startTime, room: $0.contentRoomBefore) }.max()
+                             ?? -.infinity, cl.lo)
+                let hi = min(objs.map { $0.duration - 0.01 }.min() ?? .infinity, cl.hi)
+                d = max(lo, min(hi, d))
+            } else {
+                let lo = max(objs.map { 0.01 - $0.duration }.max() ?? -.infinity, cl.lo)
+                let hi = objs.map(\.contentRoomAfter).min() ?? .infinity
+                d = max(lo, min(hi, d))
+            }
+            if left && abs(d) < ZeroFloor.epsilon {
+                return .object(["dt": .number(0), "ids": .array(ids.map { .string($0.uuidString) }),
+                                "comment_ids": .array(comments.map { .string($0.id.uuidString) })])
+            }
+            vm.commitEdgeTrim(left: left,
+                              objects: Dictionary(uniqueKeysWithValues: objs.map { ($0.id, ($0.startTime, $0.duration)) }),
+                              comments: comments, d: d)
+            return .object(["dt": .number(d), "ids": .array(ids.map { .string($0.uuidString) }),
+                            "comment_ids": .array(comments.map { .string($0.id.uuidString) })])
+        }
         #endif
     }
 }
