@@ -2808,7 +2808,8 @@ struct TimelineView: View {
             let x0 = p.absStart * pixelsPerSecond
             let x1 = p.absEnd * pixelsPerSecond
             let y0 = rulerHeight + Double(p.displayLane) * laneStep
-            if point.x >= x0 && point.x <= x1 && point.y >= y0 && point.y <= y0 + blockHeight {
+            if point.x >= x0 && point.x <= x1 && point.y >= y0 && point.y <= y0 + blockHeight
+                && p.isUnmasked(atX: point.x, pixelsPerSecond: pixelsPerSecond) {
                 return .comment(p.id)
             }
         }

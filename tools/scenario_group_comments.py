@@ -1194,6 +1194,55 @@ with ObjekatClient(SOCK, timeout=180) as c:
         undo()
         check("T49b ONE undo gives D and E back", where(d) == (2.0, None, 1) and where(e) == (3.5, None, 1))
 
+    # ══════════════════════════════════════════════════════════════════════════════════════
+    # Lot I, I5 — a window-only cut copies the comments (Q-I1); the veil
+    # ══════════════════════════════════════════════════════════════════════════════════════
+    @test("T54 window-only cut: both halves hold the comment (right = fresh id); heal gives the original back")
+    def _():
+        f = new_fixture()
+        r = cmd("object.split_at", seconds=f["gs"] + 0.5, ids=[f["g"]], window_only=True)
+        right = [p for p in r["ids"] if p != f["g"]][0]
+        every = lst()
+        check("T54 two comments now", len(every) == 2, str(every))
+        left_c = cget(f["c"])
+        check("T54 the original stays on the left half, same place",
+              left_c is not None and left_c["parent"] == f["g"] and approx(left_c["abs_start"], f["gs"] + 1.0),
+              str(left_c))
+        twins = [x for x in every if x["id"] != f["c"]]
+        check("T54 the copy is held by the right half, fresh id, same absolute place and length",
+              len(twins) == 1 and twins[0]["parent"] == right
+              and approx(twins[0]["abs_start"], f["gs"] + 1.0) and approx(twins[0]["duration"], 1.0),
+              str(twins))
+        check("T54 the left half's window ends before it: veiled there", left_c is not None
+              and left_c.get("masked") is True, str(left_c))
+        check("T54 the right half's window shows it: not veiled", twins and twins[0].get("masked") is False,
+              str(twins))
+        check("T54 a comment of the timeline is never veiled",
+              all(x.get("masked") is False for x in timeline_comments()))
+        # Heal: the pair is ONE note again, under the original id.
+        cmd("group.heal", ids=[f["g"], right])
+        after = lst()
+        check("T54 heal: one comment, the ORIGINAL id, held by the surviving group",
+              len(after) == 1 and after[0]["id"] == f["c"] and after[0]["parent"] == f["g"], str(after))
+        check("T54 heal: same place", approx(after[0]["abs_start"], f["gs"] + 1.0))
+        undo()   # the heal
+        check("T54 undo of the heal gives the two halves' notes back", len(lst()) == 2, str(lst()))
+        undo()   # the cut
+        check("T54 undo of the cut: one comment, the original", len(lst()) == 1 and lst()[0]["id"] == f["c"],
+              str(lst()))
+
+    @test("T54b window-only cut through the comment: both halves show it; a plain cut still shares by the start rule")
+    def _():
+        f = new_fixture()
+        cmd("object.split_at", seconds=f["gs"] + 1.5, ids=[f["g"]], window_only=True)
+        every = lst()
+        check("T54b both halves hold it (two comments)", len(every) == 2, str(every))
+        check("T54b veiled only for the part outside each window: none is fully masked",
+              all(x.get("masked") is False for x in every), str(every))
+        f2 = new_fixture()
+        cmd("object.split_at", seconds=f2["gs"] + 0.5, ids=[f2["g"]])
+        check("T54b a deep cut gives it to ONE side (no copy)", len(lst()) == 1, str(lst()))
+
 print()
 if fails:
     print("%d assertion(s) FAILED:" % len(fails))

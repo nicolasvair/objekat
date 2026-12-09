@@ -66,6 +66,13 @@ extension CommandRegistry {
                      // follow would be a note left beside the wrong lane. NULL when the comment is
                      // not on screen at all: its group is folded, so it has no row.
                      "display_lane": dl.map(JSONValue.int) ?? .null,
+                     // True when NO part of it lies inside its group's window (a window-only cut of
+                     // the group left it on the other half): veiled, like a child outside the window.
+                     // Always false for a comment of the timeline.
+                     "masked": .bool(parent.flatMap { vm.find(id: $0) }.map { g in
+                         !g.isInfiniteBus && (c.endTime <= g.startTime + 1e-9
+                                              || c.startTime >= g.startTime + g.duration - 1e-9)
+                     } ?? false),
                      "text": .string(c.text),
                      "color_index": c.colorIndex.map(JSONValue.int) ?? .null])
         }

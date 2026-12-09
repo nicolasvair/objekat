@@ -1571,11 +1571,13 @@ final class EditViewModel {
                     displayLaneOffset: dl + 1,
                     // The out-of-range veil is only a DIM: the part of a child sticking out of its
                     // group's window stays grabbable (hover, click, drag, trims, fades). The window is
-                    // therefore NOT narrowed any more — `clip` stays open all the way down. To make the
-                    // veiled part inert again, pass `LaneClip.narrowed(clip, groupStart: item.startTime,
-                    // groupDuration: item.duration, infinite: item.isInfiniteBus)` here (the pure
-                    // `LaneClip` and every `isUnmasked` site are kept for it).
-                    clip: clip
+                    // therefore NOT narrowed while `LaneClip.veilIsInert` is false — `clip` stays open
+                    // all the way down. The same switch governs the comments of a group (@see
+                    // PlacedComment.window).
+                    clip: LaneClip.veilIsInert
+                        ? LaneClip.narrowed(clip, groupStart: item.startTime,
+                                            groupDuration: item.duration, infinite: item.isInfiniteBus)
+                        : clip
                 )
             }
         }

@@ -121,3 +121,31 @@ extension SoundObject {
         return (migrated, free, orphans)
     }
 }
+
+
+extension TimelineComment {
+    /// The notes of two pieces joined at `junction`. The left list leads and keeps its identities; a
+    /// note of the right list that is the TWIN of one of the left's (same row, same start, same
+    /// length — the copy a window-only cut gave the right half) is not added again: the pair stays one
+    /// note, with the left's id, carrying the text and colour of the version the window of its
+    /// half shows (it starts before the junction → the left's, otherwise the right's). Notes with no
+    /// twin — everything a deep cut shared out, or a note moved since — are all kept, none lost.
+    static func joined(_ l: [TimelineComment], _ r: [TimelineComment],
+                        junction: Double) -> [TimelineComment] {
+        var out: [TimelineComment] = []
+        var taken = Set<UUID>()
+        for lc in l {
+            let twin = r.first { rc in
+                !taken.contains(rc.id) && rc.lane == lc.lane
+                    && abs(rc.startTime - lc.startTime) < 1e-6 && abs(rc.duration - lc.duration) < 1e-6
+            }
+            guard let rc = twin else { out.append(lc); continue }
+            taken.insert(rc.id)
+            var kept = lc.startTime < junction ? lc : rc
+            kept.id = lc.id
+            out.append(kept)
+        }
+        out.append(contentsOf: r.filter { !taken.contains($0.id) })
+        return out
+    }
+}

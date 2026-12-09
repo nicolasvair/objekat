@@ -77,6 +77,9 @@ struct CommentsOverlay: View {
                 // A comment must not stand in front of the object it talks about: it only takes the
                 // mouse while it is being EDITED. Selecting it is the canvas's job, geometrically
                 // (@see TimelineView.commentHit), like everything else here.
+                // The part outside its group's window is veiled like a child's (@see
+                // TimelineView.rangeMasksCanvas): the same dim, over the same side.
+                .overlay(alignment: .topLeading) { veil(for: placed, width: w) }
                 .allowsHitTesting(editingID == c.id)
                 .offset(x: placed.absStart * pixelsPerSecond + (previewOffsets[c.id]?.width ?? 0),
                         y: rulerHeight + Double(placed.displayLane) * laneStep
@@ -93,6 +96,29 @@ struct CommentsOverlay: View {
                     .offset(x: g.absStart * pixelsPerSecond + g.dx,
                             y: rulerHeight + Double(g.displayLane) * laneStep + g.dy)
             }
+        }
+    }
+
+    /// The dim of what lies outside the carrying group's window: before its start and after its end.
+    @ViewBuilder
+    private func veil(for placed: PlacedComment, width w: Double) -> some View {
+        if let win = placed.window {
+            let x0 = placed.absStart * pixelsPerSecond
+            let before = max(0, min(w, win.lo * pixelsPerSecond - x0))
+            let after  = max(0, min(w, x0 + w - win.hi * pixelsPerSecond))
+            ZStack(alignment: .topLeading) {
+                if before > 0 {
+                    RoundedRectangle(cornerRadius: 4).fill(Color.black.opacity(0.28))
+                        .frame(width: before, height: blockHeight)
+                }
+                if after > 0 {
+                    RoundedRectangle(cornerRadius: 4).fill(Color.black.opacity(0.28))
+                        .frame(width: after, height: blockHeight)
+                        .offset(x: w - after)
+                }
+            }
+            .frame(width: w, height: blockHeight, alignment: .topLeading)
+            .allowsHitTesting(false)
         }
     }
 

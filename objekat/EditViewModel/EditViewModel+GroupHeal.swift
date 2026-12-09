@@ -411,12 +411,20 @@ extension EditViewModel {
                                                  pluginRemap: remap, auxMap: ctx.idMap, strict: false)
             ?? l.automation
         m.markers = Self.healJoinedMarkers(l.markers, r.markers, leftDuration: leftDuration)
-        // The notes of the two pieces, which are in ABSOLUTE time and were shared out by the START
-        // rule at the cut, are brought back together as they are — no shift, no merging of ids
-        // (the two lists never held the same note: a cut gives each one to a single side).
-        m.comments = l.comments + r.comments
+        // The notes of the two pieces, in ABSOLUTE time: a deep cut shared them out by the START
+        // rule (the two lists never hold the same note), a window-only cut gave each half ALL of
+        // them (the right half with fresh ids). Both come back together here: a note both halves
+        // hold — same row, same place, same length — is ONE, the one the half whose window shows
+        // it keeps (the start rule at the junction), under its ORIGINAL id (@see healJoinedComments).
+        m.comments = Self.healJoinedComments(l.comments, r.comments, junction: junction)
         m.kind = .group(children: children, isExpanded: lexp || rexp)
         return m
+    }
+
+    /// @see `TimelineComment.joined` (pure, tested alone).
+    static func healJoinedComments(_ l: [TimelineComment], _ r: [TimelineComment],
+                                   junction: Double) -> [TimelineComment] {
+        TimelineComment.joined(l, r, junction: junction)
     }
 
     // MARK: - Cropping a child to its piece
