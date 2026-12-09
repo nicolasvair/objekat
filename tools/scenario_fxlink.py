@@ -471,7 +471,7 @@ try:
         # ── CROSS-PROJECT paste: the bin is recreated as a NEW one ────────
         audit_clean("after the automatic bin's save and reopen")
         cmd("project.new")
-        cmd("tab.new"); idle()               # a tab switch keeps the clipboard, a new document does not
+        cmd("tab.new"); idle()               # a second tab, then back to the first (index 1)
         cmd("tab.select", index=1); idle()
         S1 = cmd("object.add", path=BIP, lane=0, start=0)["id"]
         S2 = cmd("object.add", path=BIP, lane=1, start=0)["id"]

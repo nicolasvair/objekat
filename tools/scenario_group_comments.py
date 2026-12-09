@@ -659,8 +659,8 @@ with ObjekatClient(SOCK, timeout=180) as c:
         f = new_fixture()
         n = laid_note("across", 10.0, 6, 1.0)
         tab_a = cmd("app.info")["active_tab"]
-        # Tab B is made BEFORE anything is copied (the order of scenario_cross_paste.py): a copy
-        # made in A and then a `tab.new` leaves the paste with "clipboard empty".
+        # Tab B is made before anything is copied (the order of scenario_cross_paste.py); a copy
+        # made in A and then a `tab.new` pastes as well (@see scenario_paste_new_tab.py).
         opened = cmd("tab.new")
         tab_b = opened.get("id") or cmd("app.info")["active_tab"]
         cmd("tab.select", id=tab_a)

@@ -1893,8 +1893,8 @@ def section_W2(c):
         w2_check_one(c, tag + " ungrouped", x, a, pname, params, expect, others=[i for i in (left, *(pasted or [])) if i != x])
 
     # --- cross-project paste: the aux in the lot, then without it.
-    # The target tab is made FIRST (a `tab.new` after the copy drops the clipboard: the new project
-    # starts with an empty one — see the report), then the copy is made in the source tab.
+    # The target tab is made first, then the copy is made in the source tab (a copy followed by a
+    # `tab.new` pastes into the new tab as well, @see scenario_paste_new_tab.py).
     def new_target(tag2):
         src = c.send("app.info")["active_tab"]
         c.send("tab.new", {})
