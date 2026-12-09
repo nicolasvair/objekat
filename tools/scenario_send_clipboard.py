@@ -156,10 +156,16 @@ with ObjekatClient(SOCK) as c:
           and sb[X1]["plugins"][0]["id"] != pb, str((r, sb)))
 
     # ── refused / unknown targets ────────────────────────────────────────────
-    r = cmd("send.paste", ids=[X2])
-    check("an aux is not a target", r["laid"] == 0, str(r))
+    # Since format 42 (lot C) an aux sends like any object: X2 receives the copied send to X1.
+    r = cmd("send.paste", ids=[X2]); idle()
+    check("an aux is a target since format 42 (aux to aux)", r["laid"] == 1 and X1 in sends(X2), str(r))
+    cmd("edit.undo"); idle()
+    check("...and ONE undo takes it back", X1 not in sends(X2))
+    # An aux cannot send to itself: pasting X1's send onto X1 lays nothing.
+    r = cmd("send.paste", ids=[X1])
+    check("an aux is not a target of its own send", r["laid"] == 0, str(r))
     check("an empty paste leaves no undo point behind",
-          cmd("send.paste", ids=[X2])["laid"] == 0)
+          cmd("send.paste", ids=[X1])["laid"] == 0)
     before = len(sends(B))
     cmd("object.remove", ids=[X1]); idle()
     r = cmd("send.paste", ids=[C])
