@@ -112,6 +112,9 @@ with ObjekatClient(SOCK, timeout=180) as c:
     def child_lanes(gid):
         return sorted(o["display_lane"] for o in objs() if o["parent"] == gid)
 
+    def obj_exists(oid):
+        return any(o["id"] == oid for o in objs())
+
     def undo():
         return cmd("edit.undo")
 
@@ -1306,6 +1309,29 @@ with ObjekatClient(SOCK, timeout=180) as c:
         r = cmd("debug.trim_drop", id=a, edge="end", dt=-0.5)
         check("T55b with no comment selected, the comments stay put",
               approx(cget(d)["duration"], 1.0), str(cget(d)))
+
+    # ══════════════════════════════════════════════════════════════════════════════════════
+    # Lot I, decision of 9 December: ⌥⌫ on a MIXED selection is rippled "like an object"
+    # ══════════════════════════════════════════════════════════════════════════════════════
+    @test("T58 ⌥⌫ on a mixed selection: the object AND the comment are rippled out; one undo")
+    def _():
+        bare()
+        o = clip(0, 0.0)
+        cmd("object.trim", id=o, start=0.0, duration=1.0)      # O: 0-1 s
+        c_ = note(2.0, 4.0, 1, text="C")                        # C: 2-4 s, on row 1
+        x = clip(0, 6.0)                                        # X at 6 s, on O's row
+        later = note(8.0, 9.0, 1, text="after")                 # an unselected comment after
+        cmd("selection.set", ids=[o])
+        select_comments([c_], mode="toggle")
+        r = cmd("selection.delete", option=True)
+        check("T58 O and C are gone", obj_exists(o) is False and cget(c_) is None, str(r))
+        check("T58 X arrives at 3 s (6 - 1 - 2), not 5", approx(start_of(x), 3.0), str(start_of(x)))
+        check("T58 the comment after slides back by the same 3 s", approx(cget(later)["abs_start"], 5.0),
+              str(cget(later)))
+        undo()
+        check("T58 ONE undo gives everything back",
+              obj_exists(o) and cget(c_) is not None and approx(start_of(x), 6.0)
+              and approx(cget(later)["abs_start"], 8.0), str((start_of(x), cget(later))))
 
 print()
 if fails:

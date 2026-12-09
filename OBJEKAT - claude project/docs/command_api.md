@@ -1923,7 +1923,7 @@ comments): a mixed selection is moved, copied, grouped (⌘G brings in the selec
 same frame) and deleted as one. `selection.delete {option}` is ⌫ (⌥⌫ with `option`) on such a
 selection, through the key handler's own decision: objects and comments go in ONE undo step; under
 the Volume, Pan or Send tool it is the tool's reset on the objects and the comments are left alone;
-with `option` the objects are rippled away and the selected comments go with them. It answers
+with `option` the objects AND the selected comments are rippled away (each span closes, like an object). It answers
 `objects_before` / `objects_after` / `comments_before` / `comments_after`. A time selection takes the
 comments of its zone (those that START in `[from, to)`, on a row of the zone or carried by a group
 the zone captures): `timesel.copy` / `timesel.cut` answer `comments`, `timesel.delete` answers
@@ -1951,7 +1951,7 @@ comment is the object's gesture:
   {option}` slide the comments of the SELECTED rows only (a comments-only row counts as a row; a comment held
   by a group slides with that group's frame). From the ruler, every comment of the timeline moves once, with
   the markers. `selection.delete {option}` on comments ALONE ripples their span (the comments after slide
-  back); a MIXED selection keeps ⌥⌫ = objects rippled, comments deleted. An UNSELECTED comments-only row does
+  back); a MIXED selection is rippled like an object too: the selected comments' spans are removed with the objects' (last to first, one scope), so O 0–1 s + C 2–4 s selected, X at 6 s → X at 3 s; one undo. An UNSELECTED comments-only row does
   not stop a group's window from changing at a ripple (`CommentRules.commentRowsBlockWindowChange`).
 - **Not done to a comment**: the cutter does not cut it; the overlap resolution (`resolveOverlaps`) never trims
   the matter below it.

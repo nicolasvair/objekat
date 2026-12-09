@@ -491,6 +491,13 @@ extension EditViewModel {
     /// The objects are taken from the LAST to the FIRST: closing a gap only ever moves what comes
     /// AFTER it, so those still to be done keep the positions just read. The other way round we
     /// would be guessing where they had slid to.
+    ///
+    /// A MIXED selection is rippled "like an object" (the user's decision of 9 December 2026, which
+    /// replaces Q-D5): the selected FREE comments — those not carried by a selected group, which takes
+    /// them along — are passages like the objects. Their span goes too, in the same last-to-first
+    /// order and the same scope (the shallowest entry touched, objects and comments together), the
+    /// rows being those of the objects AND of the comments. Example: O 0–1 s, C 2–4 s, X at 6 s on
+    /// O's row, O and C selected → O and C go, X arrives at 3 s.
     @discardableResult
     func rippleDeleteSelectedObjects(mappingOnCut: MappingCutChoice? = nil) -> Bool {
         // `effectiveSelectedIDs`, not `selectedIDs`: a child whose ancestor is selected too is
@@ -498,33 +505,53 @@ extension EditViewModel {
         // scope would close the same gap twice.
         let remaining = rippleVisibleIDs(effectiveSelectedIDs).filter { !isSessionScaffold($0) }
         guard !remaining.isEmpty else { return false }
-        let container = rippleContainerID(forObjects: remaining)
-        // The rows the SELECTED objects sit on, read once: the objects go one by one and the rows
-        // are what stays (@see RippleRow).
-        let rows = rippleRows(forLanes: Set(laneEntries.filter { remaining.contains($0.item.id) }.map(\.displayLane)))
+        // The selected comments a selected group does not already carry (`lane` = their DISPLAY row).
+        let free = selectedCommentIDs.isEmpty ? [] : selectedFreeCommentsForCopy(copiedObjectIDs: effectiveSelectedIDs)
+        let freeIDs = Set(free.map(\.id))
+        let container = rippleScope(touching: { remaining.contains($0.item.id) },
+                                    touchingComments: { freeIDs.contains($0.id) })
+        // The rows the SELECTED objects and comments sit on, read once: they go one by one and the
+        // rows are what stays (@see RippleRow).
+        let rows = rippleRows(forLanes: Set(laneEntries.filter { remaining.contains($0.item.id) }.map(\.displayLane))
+                                .union(free.map(\.lane)))
         // An object of another row straddling one of the spans is cut in two by the ripple, and a mapping aimed at it asks
         // which piece it goes with — once for the whole gesture, read on the geometry as it is NOW (the spans are
         // taken one by one afterwards, but only what comes AFTER a gap ever moves).
-        let straddled = remaining.compactMap { find(id: $0) }.reduce(into: Set<UUID>()) { acc, o in
+        var straddled = remaining.compactMap { find(id: $0) }.reduce(into: Set<UUID>()) { acc, o in
             acc.formUnion(rippleSplitCandidates(lo: o.startTime, hi: o.startTime + o.duration,
                                                 container: container, rows: rows))
         }
+        for c in free {
+            straddled.formUnion(rippleSplitCandidates(lo: c.startTime, hi: c.endTime, container: container, rows: rows))
+        }
         return mappingCutGesture(bothSurvive: straddled, override: mappingOnCut) {
-            rippleDeleteSelectedObjectsAsked(remaining, container: container, rows: rows)
+            rippleDeleteSelectedObjectsAsked(remaining, comments: freeIDs, container: container, rows: rows)
         } ?? false
     }
 
-    private func rippleDeleteSelectedObjectsAsked(_ ids: Set<UUID>, container: UUID?, rows: Set<RippleRow>) -> Bool {
+    private func rippleDeleteSelectedObjectsAsked(_ ids: Set<UUID>, comments commentIDs: Set<UUID>,
+                                                  container: UUID?, rows: Set<RippleRow>) -> Bool {
         var remaining = ids
+        var remainingNotes = commentIDs
         pushUndo()
         var closed = false
         // Re-read at every step rather than take a snapshot: a removal can have trimmed or
         // destroyed an object still on the list (two selected objects overlapping in time, on two
         // lanes of the same scope). An id that no longer resolves is simply dropped.
-        while let obj = remaining.compactMap({ find(id: $0) }).max(by: { $0.startTime < $1.startTime }) {
-            remaining.remove(obj.id)
-            if rippleRemoveTimeRange(lo: obj.startTime, hi: obj.startTime + obj.duration,
-                                     container: container, rows: rows) { closed = true }
+        while true {
+            let obj = remaining.compactMap { find(id: $0) }.max(by: { $0.startTime < $1.startTime })
+            let note = remainingNotes.compactMap { commentLocation(id: $0)?.comment }
+                .max(by: { $0.startTime < $1.startTime })
+            // The LAST one first, whichever kind (an object wins a tie: a comment is laid over matter).
+            let span: (lo: Double, hi: Double)
+            if let obj, note == nil || obj.startTime >= note!.startTime {
+                remaining.remove(obj.id)
+                span = (obj.startTime, obj.startTime + obj.duration)
+            } else if let note {
+                remainingNotes.remove(note.id)
+                span = (note.startTime, note.endTime)
+            } else { break }
+            if rippleRemoveTimeRange(lo: span.lo, hi: span.hi, container: container, rows: rows) { closed = true }
         }
         guard closed else { _ = undoStack.popLast(); return false }
         selectedIDs = []

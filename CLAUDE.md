@@ -3685,7 +3685,7 @@ too recent and unguarded; it does NOT see the four traps below, which are silent
   (`RippleRow(parent, lane)`): the comments of the SELECTED rows slide, an unselected comments-only row does not block
   a group's window change (Q-I8); from the ruler a comment moves ONCE (`skipTimelineComments`, the timeline's comments
   are already moved wholesale with the markers); ⌥⌫ on comments ALONE ripples their span (`rippleDeleteSelectedComments`,
-  Q-I2), a mixed ⌥⌫ keeps "objects rippled, comments deleted" (Q-D5). **I5** a window-only cut COPIES the comments into
+  Q-I2), a MIXED ⌥⌫ is rippled "like an object" too (user decision of 9 December, replaces Q-D5: O 0–1 s, C 2–4 s, X at 6 s, O and C selected → X arrives at 3 s; `rippleDeleteSelectedObjects` takes the selected FREE comments as spans, same last-to-first order and scope; a comment a selected group carries goes with the group). **I5** a window-only cut COPIES the comments into
   both halves (right half: fresh ids) and `group.heal` gives the original back (`TimelineComment.joined`, pure: a
   twin = same row, start and length; the half whose window shows the note supplies the text); the part of a comment
   outside its group's window is veiled like a child's (`PlacedComment.window`, `comment.list` `masked`) — and, like the

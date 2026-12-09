@@ -443,3 +443,14 @@ ressenti du magnétisme sur un commentaire.
   en mixte, les commentaires suivent la rangée insérée.
 - **Q-I8 — Fenêtre du conteneur au ripple** : une rangée qui ne porte que des commentaires,
   non sélectionnée, empêche-t-elle le conteneur de rétrécir ? Défaut : non.
+
+---
+
+## Addendum — ⌥⌫ sur une sélection mixte (décision de l'utilisateur, 9 décembre 2026)
+
+« Comme un objet » : en sélection mixte (objets + commentaires), ⌥⌫ retire en ripple les objets ET
+les commentaires sélectionnés — la durée de chaque commentaire est retirée aussi (même ordre du dernier
+au premier, même portée : l'entrée la moins profonde touchée, objets et commentaires ensemble). Exemple
+validé : O 0–1 s, C 2–4 s, X à 6 s ; O et C sélectionnés → X arrive à 3 s. Remplace Q-D5 pour ce cas
+(les commentaires portés par un groupe sélectionné partent avec lui). Code : `rippleDeleteSelectedObjects`
+(commentaires libres sélectionnés = portions de plus) ; test T58.
