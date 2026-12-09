@@ -16,7 +16,7 @@ import AVFoundation
 /// A cancellation flag shared between the main actor (which arms it) and the background queue
 /// that encodes (which reads it on every packet). A plain Bool would not do: the two sides touch
 /// it from different threads.
-final class ExportCancelFlag: @unchecked Sendable {
+nonisolated final class ExportCancelFlag: @unchecked Sendable {
     private let lock = NSLock()
     private var cancelled = false
 

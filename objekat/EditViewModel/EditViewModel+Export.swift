@@ -162,9 +162,11 @@ extension EditViewModel {
         let stored = exportProjectPrefs
         let d = ExportPreferenceStore.self
 
-        let format = stored?.format.flatMap(ExportSettings.FileFormat.init(rawValue:))
+        var format = stored?.format.flatMap(ExportSettings.FileFormat.init(rawValue:))
             ?? (d.object(forKey: Self.exportFormatKey) as? String).flatMap(ExportSettings.FileFormat.init(rawValue:))
             ?? .mp3
+        // A video remembered from another project: this one has no picture to show.
+        if format.isVideo && !canExportVideo { format = .mp3 }
         let rate = positive(stored?.sampleRate) ?? positive(d.double(forKey: Self.exportSampleRateKey)) ?? 44100
         let depth = stored?.bitDepth.flatMap { $0 > 0 ? $0 : nil }
             ?? d.integer(forKey: Self.exportBitDepthKey).flatMap { $0 > 0 ? $0 : nil } ?? 24
@@ -421,6 +423,18 @@ extension EditViewModel {
             return
         }
 
+        // A video export reads the PICTURE of the live project, frozen here with the range: a copy frozen
+        // earlier by the queue has no picture index of its own, and a project with no picture has nothing
+        // to show.
+        var videoFrame: VideoExportFrame? = nil
+        if settings.format.isVideo {
+            guard !fromSnapshot, let frame = videoExportFrame else {
+                refuse(L("export.error.noPicture.title"), L("export.error.noPicture.info"))
+                return
+            }
+            videoFrame = frame
+        }
+
         let fm = FileManager.default
         var isDir: ObjCBool = false
         guard fm.fileExists(atPath: settings.folder.path, isDirectory: &isDir), isDir.boolValue,
@@ -505,7 +519,7 @@ extension EditViewModel {
         DispatchQueue.main.asyncAfter(deadline: .now() + launchDelay) { [weak self] in
             self?.beginExportRender(source: source, range: range, settings: settings,
                                     renderTarget: renderTarget, destination: destination,
-                                    renderBitDepth: renderBitDepth)
+                                    renderBitDepth: renderBitDepth, video: videoFrame)
         }
     }
 
@@ -513,7 +527,7 @@ extension EditViewModel {
     /// phase was drawn. Its own method, because a render of the queue may have to wait a little more.
     private func beginExportRender(source: ExportRenderSource, range: ClosedRange<Double>,
                                    settings: ExportSettings, renderTarget: URL, destination: URL,
-                                   renderBitDepth: Int) {
+                                   renderBitDepth: Int, video: VideoExportFrame? = nil) {
         guard let engine = self.engine, self.exportJob?.phase == .preparing else { return }
         // A cancel asked while the job was still `.preparing` (these ~80 ms, or the 0.4 s of a
         // closing sheet) reached nobody: the engine has no job to stop yet, and the flag is only
@@ -530,7 +544,7 @@ extension EditViewModel {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
                 self?.beginExportRender(source: source, range: range, settings: settings,
                                         renderTarget: renderTarget, destination: destination,
-                                        renderBitDepth: renderBitDepth)
+                                        renderBitDepth: renderBitDepth, video: video)
             }
             return
         }
@@ -557,6 +571,14 @@ extension EditViewModel {
                 self.encodeExportToMp3(renderedWave: renderTarget,
                                        destination: destination,
                                        settings: settings)
+            case .mp4:
+                guard let video else {
+                    try? FileManager.default.removeItem(at: renderTarget)
+                    self.finishExportWithFailure(L("export.error.noPicture.info"))
+                    return
+                }
+                self.encodeExportToVideo(renderedWave: renderTarget, destination: destination,
+                                         frame: video, range: range)
             }
         }
         if case .snapshot(let id, _, let rangeIndex) = source {
@@ -677,6 +699,59 @@ extension EditViewModel {
         }
     }
 
+    // MARK: - The video phase
+
+    /// The rendered mix + the composed picture → MP4 (@see VideoExportRenderer). The picture index was
+    /// frozen at the launch: what is composed is the project as it was when the export started.
+    private func encodeExportToVideo(renderedWave: URL, destination: URL, frame: VideoExportFrame,
+                                     range: ClosedRange<Double>) {
+        exportJob?.phase = .video
+        exportJob?.progress = Self.renderShareOfVideoExport
+        let target = renderedWave.deletingPathExtension().appendingPathExtension("mp4")
+        let flag = exportCancelFlag ?? ExportCancelFlag()
+        let job = VideoExportRenderer.Job(index: frame.index, range: range, width: frame.width,
+                                          height: frame.height, fps: frame.fps,
+                                          audio: renderedWave, destination: target)
+        let share = Self.renderShareOfVideoExport
+        let sink: @MainActor @Sendable (Double) -> Void = { [weak self] p in
+            guard let self, self.exportJob?.phase == .video else { return }
+            self.exportJob?.progress = share + p * (1 - share)
+        }
+        Task { @MainActor [weak self] in
+            let failure: String? = await Task.detached(priority: .userInitiated) {
+                do {
+                    try await VideoExportRenderer.render(job, progress: { p in Task { @MainActor in sink(p) } },
+                                                         isCancelled: { flag.isCancelled })
+                    return nil
+                } catch {
+                    return (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                }
+            }.value
+            let fm = FileManager.default
+            try? fm.removeItem(at: renderedWave)   // the intermediate never survives the encoding
+            guard let self else { return }
+            if let failure {
+                try? fm.removeItem(at: target)
+                self.finishExportWithFailure(failure)
+            } else {
+                self.placeExportResult(from: target, to: destination)
+            }
+        }
+    }
+
+    /// The share of the progress bar taken by the audio render when the picture follows: composing and
+    /// encoding the frames is the long part.
+    private static let renderShareOfVideoExport = 0.3
+
+    /// The share of the progress bar taken by the audio render, by format.
+    static func renderShare(of format: ExportSettings.FileFormat) -> Double {
+        switch format {
+        case .wav: return 1
+        case .mp4: return renderShareOfVideoExport
+        case .mp3, .flac: return renderShareOfEncodedExport
+        }
+    }
+
     /// The share of the progress bar taken by the render when an MP3 or FLAC conversion follows.
     private static let renderShareOfEncodedExport = 0.8
     private static let renderShareOfMp3Export = renderShareOfEncodedExport
@@ -790,7 +865,7 @@ extension EditViewModel {
             DispatchQueue.main.async {
                 guard let self, let engine = self.engine, self.exportJob?.phase == .rendering else { return }
                 let p = Double(engine.exportProgress())
-                let share = (self.exportJob?.settings.format ?? .wav) != .wav ? Self.renderShareOfEncodedExport : 1
+                let share = Self.renderShare(of: self.exportJob?.settings.format ?? .wav)
                 self.exportJob?.progress = min(1, max(0, p)) * share
                 self.readExportPeaks()
                 self.readExportLoudness()

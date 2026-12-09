@@ -187,7 +187,7 @@ struct ExportProgressBar: View {
     @ViewBuilder
     private func icon(for job: ExportJob) -> some View {
         switch job.phase {
-        case .preparing, .rendering, .encoding:
+        case .preparing, .rendering, .encoding, .video:
             // `waveform` and not the Share glyph that was here: `square.and.arrow.up` is macOS's
             // word for 'hand this over to another app', which is not what a render is. The three
             // bars say the one thing that is true — sound is being made — and they are the same

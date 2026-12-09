@@ -520,6 +520,7 @@ extension CommandAdapters {
         case .preparing: phase = "preparing"
         case .rendering: phase = "rendering"
         case .encoding:  phase = "encoding"
+        case .video:     phase = "video"
         case .finished:  phase = "finished"
         case .failed(let message): phase = "failed"; failure = message
         }

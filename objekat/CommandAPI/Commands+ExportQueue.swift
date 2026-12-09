@@ -238,6 +238,10 @@ extension CommandAdapters {
                                 message: "not added: the overwrite was declined — see `app.dialogs`")
         case .freezeFailed:
             return CommandError(code: .engine_error, message: "the engine could not freeze the project (see the log)")
+        case .video:
+            return CommandError(code: .bad_params,
+                                message: "an mp4 export cannot be queued: it composes the live project's picture "
+                                       + "(run it with export.run)")
         }
     }
 
