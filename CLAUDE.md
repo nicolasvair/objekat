@@ -3723,6 +3723,38 @@ too recent and unguarded; it does NOT see the four traps below, which are silent
   stays alive in `LockFreeObject`'s pending slot until the next graph push — the second part of engine patch `0054`
   (`releaseStalePlaybackGraph`) frees it, and the eject approval calls it while it polls the descriptors.
 
+- **Comments behave like objects** (9 December 2026, lot I, branch `feat/group-comments-as-objects`, plan
+  `docs/plan_retouches_2026-12-09_I_commentaires_objets.md`, option A, session format 43 UNCHANGED). A comment is a
+  BOX of the same rank as an object for everything that is about space and time, and stays out of everything that is
+  about matter (it never enters `selectedIDs`: the selection keeps `selectedAnnotations` for it). **I1** one
+  rectangular rule for both: `TimelineFootprint` / `FootprintRules` (pure, `Shared/`) + `EditViewModel+Footprints`
+  — rubber band, ⇧-click extension, ↑/↓ and ⌘A take the comments the rectangle ENCLOSES; constants in `CommentRules`
+  (`commentsAreSnapTargets`, `selectAllTakesComments`, `commentRowsBlockWindowChange` = false). **I2** ONE move gesture:
+  the body of a comment starts `beginMoveFromComment` → `MoveDragState.heldComment` (ids may be empty), shared commit
+  `commitSelectionMove` (drag release AND `debug.move_drop`): snap on the two edges of the held box (`snapMove`),
+  comment edges are snap targets for everything, ⌥ copy, floor at 0 over objects AND comments, frame decided at the
+  release, insertion between two rows for comments alone (Q-I7, `laneInsertionPlan(... carried:)`). `CommentDragState`
+  only crops now. **I3** a ZONE is carried like any other, comments included (`EditViewModel+TimeSelectionTranslate`:
+  `beginTimeSelectionTranslate` / `commitTimeSelectionTranslate`, DEBUG `debug.timesel_translate`; a comment grabbed
+  inside a zone that starts in it starts the zone's translate). **I4** ripple and insert time work by ROWS
+  (`RippleRow(parent, lane)`): the comments of the SELECTED rows slide, an unselected comments-only row does not block
+  a group's window change (Q-I8); from the ruler a comment moves ONCE (`skipTimelineComments`, the timeline's comments
+  are already moved wholesale with the markers); ⌥⌫ on comments ALONE ripples their span (`rippleDeleteSelectedComments`,
+  Q-I2), a mixed ⌥⌫ keeps "objects rippled, comments deleted" (Q-D5). **I5** a window-only cut COPIES the comments into
+  both halves (right half: fresh ids) and `group.heal` gives the original back (`TimelineComment.joined`, pure: a
+  twin = same row, start and length; the half whose window shows the note supplies the text); the part of a comment
+  outside its group's window is veiled like a child's (`PlacedComment.window`, `comment.list` `masked`) — and, like the
+  children since 19 October 2026, the veil is only a DIM, still grabbable: ONE switch, `LaneClip.veilIsInert` (false),
+  turns both inert (**this replaces D2 of lot D "a comment is always drawn" only for the dim**). **I6**
+  `CommentCrop` (pure): several comments cropped by one edge, same delta for all, the tightest holds
+  (`cropComments`, `comment.crop {ids, edge, dt}`); an object's trim/resize in a mixed selection crops the selected
+  comments by the same delta, one undo (`commitEdgeTrim`, DEBUG `debug.trim_drop`; the comments change at the release,
+  no live preview). Not done to a comment: the cutter (Q-I3), the overlap resolution. Tests:
+  `tools/scenario_group_comments.py` (T40–T57), `tools/test_group_comments.swift` (U7–U9). **Left to see on screen**: the
+  hand gestures (comment body drag, ⌥ copy, ghosts, insertion line, the zone grabbed from a comment, edge crop of several),
+  the veil on a comment across a group's window, the snap feel, the object trim cropping the selected comments (no
+  preview).
+
 ---
 
 ## History — where the current model comes from

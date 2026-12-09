@@ -18,18 +18,55 @@ extension EditViewModel {
                            ids: Set<UUID>,
                            anchors: [UUID: (start: Double, lane: Int)],
                            sourceGroupID: UUID?,
-                           isAltCopy: Bool) -> LaneInsertion.Plan? {
-        guard row >= 0, !ids.isEmpty else { return nil }
-        let frames = laneInsertionFrames(row: row, ids: ids, sourceGroupID: sourceGroupID,
-                                         isAltCopy: isAltCopy)
-        var movedLanes: [UUID: Int] = [:]
-        for id in ids { if let a = anchors[id] { movedLanes[id] = a.lane } }
+                           isAltCopy: Bool,
+                           carried: [TimelineComment] = []) -> LaneInsertion.Plan? {
+        guard row >= 0, !(ids.isEmpty && carried.isEmpty) else { return nil }
+        let movedComments = Set(carried.map(\.id))
+        let frames = laneInsertionFrames(row: row, ids: ids, movedComments: movedComments,
+                                         sourceGroupID: sourceGroupID, isAltCopy: isAltCopy)
+        let movedLanes = insertionMovedLanes(ids: ids, anchors: anchors, carried: carried,
+                                             sourceGroupID: sourceGroupID)
 
         return LaneInsertion.plan(
             boundaryRow: row, openGroups: frames.openGroups, root: frames.root, source: frames.source,
             movedLanes: movedLanes, isCopy: isAltCopy,
             // An ⌥ copy from the ROOT lands on the root only (as `commitMoveDrop` always said).
             allowsGroupTarget: !isAltCopy || sourceGroupID != nil)
+    }
+
+    /// The lanes the moved things stand on, for the plan and for the ranks the release lays them
+    /// on: the objects' MODEL lanes in their own frame, and the carried comments' — a comment of the
+    /// source frame by its base row there (the same unit as the objects', so that a row the objects
+    /// and a comment share counts once), a comment of another frame by the display row it is drawn
+    /// on, the best order the hand can read it by.
+    func insertionMovedLanes(ids: Set<UUID>,
+                             anchors: [UUID: (start: Double, lane: Int)],
+                             carried: [TimelineComment],
+                             sourceGroupID: UUID?) -> [UUID: Int] {
+        var out: [UUID: Int] = [:]
+        for id in ids { if let a = anchors[id] { out[id] = a.lane } }
+        for n in carried {
+            if let loc = commentLocation(id: n.id), loc.parent == sourceGroupID {
+                out[n.id] = loc.comment.lane
+            } else {
+                out[n.id] = n.lane
+            }
+        }
+        return out
+    }
+
+    /// Where the carried comments land when the release INSERTS (`plan` non-nil): the frame that
+    /// receives the block, on the rows it opened — each by the rank of the lane it came from
+    /// (@see LaneInsertion.movedRanks), like the objects it travels with. Read BEFORE the objects
+    /// are laid (so before the rows are renumbered) and applied after.
+    func commentInsertionPlan(_ carried: [TimelineComment], plan: LaneInsertion.Plan,
+                              ids: Set<UUID>, anchors: [UUID: (start: Double, lane: Int)],
+                              sourceGroupID: UUID?)
+        -> [(note: TimelineComment, parent: UUID?, lane: Int)] {
+        let ranks = LaneInsertion.movedRanks(
+            insertionMovedLanes(ids: ids, anchors: anchors, carried: carried,
+                                sourceGroupID: sourceGroupID))
+        return carried.map { ($0, plan.parentID, plan.lane + (ranks[$0.id] ?? 0)) }
     }
 
     /// What inserting `laneCount` NEW lanes before display row `row` would do for FILES let go there
@@ -50,6 +87,7 @@ extension EditViewModel {
     /// from. `ids` are the moved objects (none for a file drop).
     private func laneInsertionFrames(row: Int,
                                      ids: Set<UUID>,
+                                     movedComments: Set<UUID> = [],
                                      sourceGroupID: UUID?,
                                      isAltCopy: Bool)
         -> (openGroups: [LaneInsertion.Frame], root: LaneInsertion.Frame, source: LaneInsertion.Frame?) {
@@ -60,10 +98,12 @@ extension EditViewModel {
                 LaneInsertion.Sibling(id: $0.id, lane: $0.lane, span: $0.expandedSpan,
                                       isMoved: !isAltCopy && ids.contains($0.id))
             }
-            // A comment is a sibling of its frame that never moves and unfolds nothing: it is
-            // pushed like an object, and a lane that carries one is never closed.
+            // A comment is a sibling of its frame that unfolds nothing: it is pushed like an
+            // object, and a lane that carries one is never closed — unless the hand is carrying
+            // it away (then it is a moved sibling, like an object's).
             for c in held {
-                out.append(LaneInsertion.Sibling(id: c.id, lane: c.lane, span: 0, isMoved: false))
+                out.append(LaneInsertion.Sibling(id: c.id, lane: c.lane, span: 0,
+                                                 isMoved: !isAltCopy && movedComments.contains(c.id)))
             }
             return out
         }

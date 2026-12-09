@@ -37,6 +37,7 @@ Exit: 0 if every assertion passes, 1 otherwise.
 import glob
 import json
 import os
+import re
 import sys
 import tempfile
 import uuid
@@ -68,8 +69,12 @@ def approx(a, b, eps=1e-6):
 
 
 def test(title):
-    """Runs the decorated function at once; an exception is a failure of this test only."""
+    """Runs the decorated function at once; an exception is a failure of this test only.
+    `FROM=40` in the environment skips the tests numbered below 40 (the lot I block, alone)."""
     def deco(fn):
+        m = re.match(r"T(\d+)", title)
+        if m and int(m.group(1)) < int(os.environ.get("FROM", "0")):
+            return fn
         print("--- " + title)
         try:
             fn()
@@ -823,6 +828,484 @@ with ObjekatClient(SOCK, timeout=180) as c:
         check("T39 a cancelled edit gives the previous text back", after_cancel is not None
               and after_cancel["text"] == "C2", str(after_cancel))
         cmd("consolidate.edit_cancel")
+
+    # ══════════════════════════════════════════════════════════════════════════════════════
+    # Lot I — a comment behaves like an object (docs/plan_retouches_2026-12-09_I_*.md)
+    # ══════════════════════════════════════════════════════════════════════════════════════
+    def note(frm, to, lane, parent=None, text="n"):
+        params = {"from": frm, "to": to, "lane": lane, "text": text}
+        if parent:
+            params["parent"] = parent
+        return cmd("comment.create", **params)["comment"]
+
+    def sel_get():
+        return cmd("selection.get")
+
+    def comment_ids():
+        return sorted(sel_get()["comment_ids"])
+
+    @test("T40 the rubber band takes the objects AND the comments it encloses")
+    def _():
+        bare()
+        a = clip(0, 2.0)                                   # 2.0 → 2.4, lane 0
+        d = note(2.0, 3.0, 1, text="D")                    # enclosed
+        straddle = note(2.5, 3.4, 1, text="S")             # sticks out of the zone: not taken
+        other_row = note(2.0, 3.0, 2, text="R")            # a row the zone does not cover
+        late = note(3.5, 4.5, 1, text="E")                 # after the zone
+        r = cmd("timesel.set", start=1.8, end=3.2, lanes=[0, 1], select_objects=True)
+        check("T40 the object is selected", r["ids"] == [a], str(r["ids"]))
+        check("T40 only the enclosed comment is selected", comment_ids() == [d],
+              "%s (D=%s)" % (comment_ids(), d))
+        check("T40 the time selection is still traced", sel_get().get("time_selection") is not None)
+        # A comment of a FOLDED group is not on screen, hence not taken.
+        f = new_fixture()
+        gs = f["gs"]
+        cmd("group.expand", id=f["g"], expanded=False)
+        cmd("timesel.set", start=gs - 1, end=gs + f["gd"] + 1, lanes=[0, 1, 2, 3], select_objects=True)
+        check("T40 a comment held by a folded group is not taken", f["c"] not in comment_ids(),
+              str(comment_ids()))
+
+    @test("T41 ⌫ after a rubber band is the ZONE's: it carves, and takes the comments starting in it")
+    def _():
+        bare()
+        a = clip(0, 2.0)                                   # 2.0 → 2.4
+        b = clip(0, 3.0)                                   # 3.0 → 3.4, cut by the zone's end
+        d = note(2.0, 3.0, 1, text="D")
+        g = note(2.5, 3.4, 1, text="G")                    # starts in the zone, not enclosed
+        e = note(3.5, 4.5, 1, text="E")
+        n_objs, n_notes = len(objs()), len(lst())
+        cmd("timesel.set", start=1.8, end=3.2, lanes=[0, 1], select_objects=True)
+        check("T41 setup: the band took a and D", sel_get()["ids"] == [a] and comment_ids() == [d])
+        cmd("selection.delete")
+        ids_left = [o["id"] for o in objs()]
+        check("T41 the enclosed object is gone, the partly covered one is trimmed, not deleted",
+              a not in ids_left and b in ids_left and approx(start_of(b), 3.2, 1e-3)
+              and obj(b)["duration"] < 0.4 - 0.15, str([(start_of(b), obj(b)["duration"])]))
+        left = [x["id"] for x in lst()]
+        check("T41 the comments that START in the zone went (selected or not)",
+              d not in left and g not in left and e in left, str(left))
+        undo()
+        check("T41 ONE undo brings everything back",
+              len(objs()) == n_objs and len(lst()) == n_notes and approx(start_of(b), 3.0),
+              "%d/%d objects, %d/%d notes" % (len(objs()), n_objs, len(lst()), n_notes))
+
+    @test("T42 ⇧-click on an object extends over the rectangle: comments in it are taken")
+    def _():
+        bare()
+        a = clip(0, 2.0)                                   # 2.0 → 2.4
+        b = clip(2, 3.0)                                   # 3.0 → 3.4, two rows lower
+        d = note(2.0, 3.0, 1, text="D")                    # inside the rectangle
+        e = note(3.5, 4.5, 1, text="E")                    # past its right edge
+        cmd("selection.set", ids=[a])
+        cmd("selection.click", id=b, shift=True)
+        got = sel_get()
+        check("T42 both objects selected", sorted(got["ids"]) == sorted([a, b]), str(got["ids"]))
+        check("T42 the comment in the rectangle is taken, the one beyond is not",
+              comment_ids() == [d], str(comment_ids()))
+        undo_count = 0
+        # A comment shift-clicked while objects are selected is the target of the same extension.
+        cmd("selection.set", ids=[a])
+        cmd("marker.select", items=[{"comment": e}], mode="extend")
+        got = sel_get()
+        check("T42 ⇧ on a comment: the rectangle runs to it, objects stay, comments join",
+              a in got["ids"] and e in comment_ids() and d in comment_ids(),
+              "%s / %s" % (got["ids"], comment_ids()))
+
+    @test("T43 ↑/↓ adopt the frame the selected comments fill; nothing moves")
+    def _():
+        bare()
+        a = clip(0, 2.0)
+        low = clip(3, 8.0)                                 # a row to walk down to (the last row drawn is under it)
+        d = note(2.0, 3.0, 1, text="D")
+        e = note(3.5, 4.5, 1, text="E")
+        select_comments([d, e])
+        before = {x["id"]: (x["abs_start"], x["lane"]) for x in lst()}
+        r = cmd("timesel.step_lane", by=1)
+        ts = r.get("time_selection")
+        check("T43 the frame is the comments' — their span, one row down",
+              ts is not None and approx(ts["start"], 2.0) and approx(ts["end"], 4.5)
+              and ts["lanes"] == [2], str(ts))
+        check("T43 the comments are let go of", comment_ids() == [] and r["ids"] == [])
+        after = {x["id"]: (x["abs_start"], x["lane"]) for x in lst()}
+        check("T43 no comment moved", before == after)
+
+    @test("T56 ⌘A takes the comments of the frame as well")
+    def _():
+        bare()
+        a = clip(0, 2.0)
+        d = note(2.0, 3.0, 1, text="D")
+        e = note(3.5, 4.5, 2, text="E")
+        r = cmd("selection.all")
+        check("T56 the timeline's comments are selected beside the objects",
+              a in r["ids"] and comment_ids() == sorted([d, e]), "%s / %s" % (r["ids"], comment_ids()))
+        f = new_fixture()
+        cmd("selection.set", ids=[f["a"]])
+        r = cmd("selection.all")
+        check("T56 inside a group: the group's own comment", f["c"] in comment_ids(), str(comment_ids()))
+
+    def where(cid):
+        x = cget(cid)
+        return None if x is None else (round(x["abs_start"], 6), x["parent"], x["lane"])
+
+    @test("T44 comments move ALONE by the object's own gesture: one undo, ⌥ copies")
+    def _():
+        bare()
+        a = clip(0, 2.0)
+        d = note(2.0, 3.0, 1, text="D")
+        e = note(3.5, 4.5, 1, text="E")
+        n_notes = len(lst())
+        r = cmd("debug.move_drop", comment=d, comments=[d, e], dt=1.0, dl=1)
+        check("T44 no object to drop: the decision is none", r["decision"] == "none", str(r))
+        check("T44 both advance by 1 s and go down one row",
+              where(d) == (3.0, None, 2) and where(e) == (4.5, None, 2), "%s %s" % (where(d), where(e)))
+        check("T44 the answer names the comments", sorted(r["comment_ids"]) == sorted([d, e]), str(r))
+        check("T44 the object is untouched", approx(start_of(a), 2.0))
+        undo()
+        check("T44 ONE undo gives both back", where(d) == (2.0, None, 1) and where(e) == (3.5, None, 1),
+              "%s %s" % (where(d), where(e)))
+        # ⌥: copies with fresh ids, originals intact, copies selected.
+        r = cmd("debug.move_drop", comment=d, comments=[d, e], dt=1.0, dl=1, alt=True)
+        copies = r["comment_ids"]
+        check("T44 ⌥: two copies with fresh ids", len(copies) == 2 and not set(copies) & {d, e}, str(r))
+        check("T44 ⌥: the originals stay", where(d) == (2.0, None, 1) and where(e) == (3.5, None, 1))
+        check("T44 ⌥: the copies are where the hand put them",
+              sorted(where(c) for c in copies) == [(3.0, None, 2), (4.5, None, 2)],
+              str([where(c) for c in copies]))
+        check("T44 ⌥: the copies are the selection", comment_ids() == sorted(copies), str(comment_ids()))
+        undo()
+        check("T44 ⌥: ONE undo removes the copies", len(lst()) == n_notes, str(len(lst())))
+        # No travel at all: nothing happens, no undo point.
+        depth = cmd("edit.undo_depth") if False else None
+        r = cmd("debug.move_drop", comment=d, comments=[d], dt=0.0, dl=0)
+        check("T44 a release that goes nowhere moves nothing", where(d) == (2.0, None, 1))
+
+    @test("T44 insertion: comments alone dropped BETWEEN two rows open a row (Q-I7); mixed travels together")
+    def _():
+        bare()
+        a = clip(0, 2.0)
+        b = clip(1, 2.0)
+        c = clip(2, 2.0)
+        d = note(5.0, 6.0, 3, text="D")                    # alone on its row, under the three objects
+        r = cmd("debug.move_drop", comment=d, comments=[d], insert_row=1)
+        ins = r.get("insert")
+        check("T44 the insertion applies", ins is not None and ins["count"] == 1, str(r))
+        lanes = {o: obj(o)["lane"] for o in (a, b, c)}
+        check("T44 the comment sits on the opened row; the rows below went down",
+              where(d)[2] == 1 and lanes == {a: 0, b: 2, c: 3}, "%s %s" % (where(d), lanes))
+        undo()
+        lanes = {o: obj(o)["lane"] for o in (a, b, c)}
+        check("T44 ONE undo restores rows and comment", where(d)[2] == 3 and lanes == {a: 0, b: 1, c: 2},
+              "%s %s" % (where(d), lanes))
+        # A mixed selection: the object and the comment go by the same (dt, dl).
+        r = cmd("debug.move_drop", id=a, comments=[d], dt=1.0, dl=0)
+        check("T44 mixed: the object and the comment both advanced by 1 s",
+              approx(start_of(a), 3.0) and approx(where(d)[0], 6.0), "%s %s" % (start_of(a), where(d)))
+        undo()
+        check("T44 mixed: ONE undo gives both back", approx(start_of(a), 2.0) and approx(where(d)[0], 5.0))
+
+    @test("T45 a comment let go on the band of an open group enters it; its start stays absolute")
+    def _():
+        f = new_fixture()
+        # D on the timeline's own row 1: drawn UNDER the group's expanded band.
+        d = note(0.5, 1.5, 1, text="D")
+        dd = cget(d)["display_lane"]
+        gband = obj(f["a"])["display_lane"]               # a row of the group's band
+        r = cmd("debug.move_drop", comment=d, comments=[d], dt=0.25, dl=gband - dd)
+        got = cget(d)
+        check("T45 the comment changed frame: the group carries it", got["parent"] == f["g"], str(got))
+        check("T45 its absolute start only moved by dt", approx(got["abs_start"], 0.75), str(got["abs_start"]))
+        check("T45 it is drawn on the row it was let go on", got["display_lane"] == gband, str(got))
+        undo()
+        check("T45 one undo gives it back to the timeline", cget(d)["parent"] is None
+              and approx(cget(d)["abs_start"], 0.5), str(cget(d)))
+
+    @test("T46 dl == 0 leaves a comment of a group's band in its frame and on its row")
+    def _():
+        f = new_fixture()
+        before = where(f["c"])
+        cmd("debug.move_drop", comment=f["c"], comments=[f["c"]], dt=0.3, dl=0)
+        got = where(f["c"])
+        check("T46 it kept its group and its row, and moved in time",
+              got[1] == f["g"] and got[2] == before[2] and approx(got[0], before[0] + 0.3), "%s -> %s" % (before, got))
+        r = cmd("debug.move_drop", comment=f["c"], comments=[f["c"]], dt=0.2, dl=0, alt=True)
+        cp = r["comment_ids"][0]
+        check("T46 ⌥ with dl == 0: the copy is in the same frame, on the same row",
+              where(cp)[1] == f["g"] and where(cp)[2] == before[2], str(where(cp)))
+
+    @test("T47 the floor at 0 holds the earliest comment and keeps the gap between them")
+    def _():
+        bare()
+        a = clip(0, 6.0)
+        d = note(2.0, 3.0, 1, text="D")
+        e = note(3.5, 4.5, 1, text="E")
+        cmd("debug.move_drop", comment=d, comments=[d, e], dt=-5.0, dl=0)
+        check("T47 the earliest stops at 0, the other keeps its distance",
+              where(d)[0] == 0.0 and approx(where(e)[0], 1.5), "%s %s" % (where(d), where(e)))
+
+    @test("T57 a comment held by its edges snaps like an object, and the other comments are targets")
+    def _():
+        bare()
+        x = clip(0, 6.0)                                   # edges 6.0 and ~6.4
+        d = note(2.0, 3.0, 1, text="D")
+        e = note(3.5, 4.5, 1, text="E")
+        r = cmd("debug.move_snap", comment=d, raw_dt=2.97)
+        check("T57 D's END lands on the object's start (6.0)",
+              r["use_end"] and approx(r["start"] + 1.0, 6.0, 1e-6), str(r))
+        r = cmd("debug.move_snap", comment=d, raw_dt=0.47)
+        check("T57 D's END lands on E's START (3.5): a comment is a target",
+              r["use_end"] and approx(r["start"] + 1.0, 3.5, 1e-6), str(r))
+        r = cmd("debug.move_snap", comment=d, comments=[e], raw_dt=0.47)
+        check("T57 carried together, E is no target of D",
+              not (r["use_end"] and approx(r["start"] + 1.0, 3.5, 1e-6)), str(r))
+
+    @test("T48 a ZONE that holds comments only is carried like any other; nothing in it = refused")
+    def _():
+        bare()
+        a = clip(0, 6.0)
+        d = note(2.0, 3.0, 1, text="D")
+        e = note(3.5, 4.5, 1, text="E")
+        cmd("timesel.set", start=1.5, end=5.0, lanes=[1])
+        r = cmd("debug.timesel_translate", dt=2.0, dl=0)
+        check("T48 no object carried", r["ids"] == [], str(r))
+        check("T48 both comments went 2 s later",
+              where(d) == (4.0, None, 1) and where(e) == (5.5, None, 1), "%s %s" % (where(d), where(e)))
+        undo()
+        check("T48 ONE undo gives them back", where(d) == (2.0, None, 1) and where(e) == (3.5, None, 1))
+        cmd("timesel.set", start=1.5, end=5.0, lanes=[1])
+        r = cmd("debug.timesel_translate", dt=2.0, dl=1, alt=True)
+        copies = r["comment_ids"]
+        check("T48 ⌥: copies with fresh ids, originals stay",
+              len(copies) == 2 and not set(copies) & {d, e}
+              and where(d) == (2.0, None, 1) and where(e) == (3.5, None, 1), str(r))
+        check("T48 ⌥: the copies are one row down and 2 s later",
+              sorted(where(c) for c in copies) == [(4.0, None, 2), (5.5, None, 2)],
+              str([where(c) for c in copies]))
+        undo()
+        n = len(lst())
+        cmd("timesel.set", start=10.0, end=11.0, lanes=[1])
+        refused = False
+        try:
+            cmd("debug.timesel_translate", dt=1.0)
+        except ObjekatError as err:
+            refused = err.code == "invalid_state"
+        check("T48 a zone that takes nothing is refused (invalid_state)", refused)
+        check("T48 ...and leaves nothing behind", len(lst()) == n and where(d) == (2.0, None, 1))
+
+    def ripple_fixture():
+        bare()
+        a = clip(0, 2.0)                                   # 2.0 → 2.4, row 0
+        d = note(4.0, 4.5, 0, text="D")                    # row 0, after the hole
+        e = note(4.0, 4.5, 3, text="E")                    # row 3, empty of objects, after the hole
+        f = note(2.5, 2.8, 0, text="F")                    # row 0, INSIDE the hole
+        return a, d, e, f
+
+    @test("T49 ripple delete moves the comments of the SELECTED rows only (timeline)")
+    def _():
+        a, d, e, f = ripple_fixture()
+        cmd("timesel.set", start=2.0, end=3.0, lanes=[0])
+        cmd("timesel.ripple_delete")
+        check("T49 D (row 0, after the hole) slid back by 1 s", where(d) == (3.0, None, 0), str(where(d)))
+        check("T49 E (row 3, not selected) did not move", where(e) == (4.0, None, 3), str(where(e)))
+        check("T49 F (row 0, starting inside the hole) went", where(f) is None, str(where(f)))
+        undo()
+        check("T49 ONE undo gives everything back",
+              where(d) == (4.0, None, 0) and where(e) == (4.0, None, 3) and where(f) is not None)
+
+    def band_fixture():
+        f = new_fixture()
+        c2 = note(f["gs"] + 1.0, f["gs"] + 2.0, 1, parent=f["g"], text="C2")
+        f["c2"] = c2
+        return f
+
+    @test("T50 ripple inside a group: only the selected ROW's comments slide; the whole band moves both")
+    def _():
+        f = band_fixture()
+        gs = f["gs"]
+        c0, c1 = where(f["c"]), where(f["c2"])
+        cmd("timesel.set", start=gs + 0.5, end=gs + 0.8, lanes=[1])      # row 0 of the band only
+        cmd("timesel.ripple_delete")
+        w0, w1 = where(f["c"]), where(f["c2"])
+        check("T50 C (selected row) slid back by 0.3 s", approx(w0[0], c0[0] - 0.3) and w0[1] == f["g"], "%s -> %s" % (c0, w0))
+        check("T50 C2 (other row) stayed", w1 == c1, "%s -> %s" % (c1, w1))
+        undo()
+        cmd("timesel.set", start=gs + 0.5, end=gs + 0.8, lanes=[1, 2])   # the whole band
+        cmd("timesel.ripple_delete")
+        w0, w1 = where(f["c"]), where(f["c2"])
+        check("T50 whole band: both slid back by 0.3 s",
+              approx(w0[0], c0[0] - 0.3) and approx(w1[0], c1[0] - 0.3), "%s %s" % (w0, w1))
+
+    @test("T51 insert time: the comments of the SELECTED rows slide forward")
+    def _():
+        a, d, e, f = ripple_fixture()
+        cmd("timesel.set", start=2.0, end=3.0, lanes=[0])
+        cmd("timesel.insert_time")
+        check("T51 D (row 0) slid forward by 1 s", where(d) == (5.0, None, 0), str(where(d)))
+        check("T51 E (row 3, not selected) stayed", where(e) == (4.0, None, 3), str(where(e)))
+        check("T51 F (row 0, at 2.5, after the start of the blank) slid too", where(f)[0] == 3.5, str(where(f)))
+        undo()
+        g = band_fixture()
+        gs = g["gs"]
+        c0, c1 = where(g["c"]), where(g["c2"])
+        cmd("timesel.set", start=gs + 0.5, end=gs + 0.8, lanes=[1])
+        cmd("timesel.insert_time")
+        w0, w1 = where(g["c"]), where(g["c2"])
+        check("T51 in a group: C slid forward by 0.3 s, C2 stayed",
+              approx(w0[0], c0[0] + 0.3) and w1 == c1, "%s -> %s, %s -> %s" % (c0, w0, c1, w1))
+
+    @test("T52 from the ruler: every comment moves ONCE, even on a row under the objects")
+    def _():
+        a, d, e, f = ripple_fixture()
+        cmd("timesel.set", start=2.0, end=3.0, **{"from_ruler": True})
+        cmd("timesel.ripple_delete")
+        check("T52 ripple: D and E both slid back by exactly 1 s",
+              where(d) == (3.0, None, 0) and where(e) == (3.0, None, 3), "%s %s" % (where(d), where(e)))
+        undo()
+        cmd("timesel.set", start=2.0, end=3.0, **{"from_ruler": True})
+        cmd("timesel.insert_time")
+        check("T52 insert: D and E both slid forward by exactly 1 s",
+              where(d) == (5.0, None, 0) and where(e) == (5.0, None, 3), "%s %s" % (where(d), where(e)))
+
+    @test("T53 a zone on a row of comments only: what starts in it goes, what follows slides back")
+    def _():
+        bare()
+        a = clip(0, 6.0)
+        d = note(2.0, 3.0, 1, text="D")
+        e = note(3.5, 4.5, 1, text="E")
+        g = note(5.0, 5.5, 1, text="G")
+        cmd("timesel.set", start=1.9, end=2.5, lanes=[1])
+        cmd("timesel.ripple_delete")
+        check("T53 D (started in the zone) is gone", where(d) is None, str(where(d)))
+        check("T53 E and G slid back by 0.6 s",
+              approx(where(e)[0], 2.9) and approx(where(g)[0], 4.4), "%s %s" % (where(e), where(g)))
+        check("T53 the object on another row did not move", approx(start_of(a), 6.0))
+        undo()
+        check("T53 ONE undo restores", where(d) == (2.0, None, 1) and where(e) == (3.5, None, 1))
+
+    @test("T49b ⌥⌫ on comments alone ripples their span (Q-I2)")
+    def _():
+        bare()
+        a = clip(0, 6.0)
+        d = note(2.0, 3.0, 1, text="D")
+        e = note(3.5, 4.5, 1, text="E")
+        select_comments([d])
+        cmd("selection.delete", option=True)
+        check("T49b D is gone and E slid back by D's whole length (1 s)",
+              where(d) is None and approx(where(e)[0], 2.5), str(where(e)))
+        undo()
+        check("T49b ONE undo gives D and E back", where(d) == (2.0, None, 1) and where(e) == (3.5, None, 1))
+
+    # ══════════════════════════════════════════════════════════════════════════════════════
+    # Lot I, I5 — a window-only cut copies the comments (Q-I1); the veil
+    # ══════════════════════════════════════════════════════════════════════════════════════
+    @test("T54 window-only cut: both halves hold the comment (right = fresh id); heal gives the original back")
+    def _():
+        f = new_fixture()
+        r = cmd("object.split_at", seconds=f["gs"] + 0.5, ids=[f["g"]], window_only=True)
+        right = [p for p in r["ids"] if p != f["g"]][0]
+        every = lst()
+        check("T54 two comments now", len(every) == 2, str(every))
+        left_c = cget(f["c"])
+        check("T54 the original stays on the left half, same place",
+              left_c is not None and left_c["parent"] == f["g"] and approx(left_c["abs_start"], f["gs"] + 1.0),
+              str(left_c))
+        twins = [x for x in every if x["id"] != f["c"]]
+        check("T54 the copy is held by the right half, fresh id, same absolute place and length",
+              len(twins) == 1 and twins[0]["parent"] == right
+              and approx(twins[0]["abs_start"], f["gs"] + 1.0) and approx(twins[0]["duration"], 1.0),
+              str(twins))
+        check("T54 the left half's window ends before it: veiled there", left_c is not None
+              and left_c.get("masked") is True, str(left_c))
+        check("T54 the right half's window shows it: not veiled", twins and twins[0].get("masked") is False,
+              str(twins))
+        check("T54 a comment of the timeline is never veiled",
+              all(x.get("masked") is False for x in timeline_comments()))
+        # Heal: the pair is ONE note again, under the original id.
+        cmd("group.heal", ids=[f["g"], right])
+        after = lst()
+        check("T54 heal: one comment, the ORIGINAL id, held by the surviving group",
+              len(after) == 1 and after[0]["id"] == f["c"] and after[0]["parent"] == f["g"], str(after))
+        check("T54 heal: same place", approx(after[0]["abs_start"], f["gs"] + 1.0))
+        undo()   # the heal
+        check("T54 undo of the heal gives the two halves' notes back", len(lst()) == 2, str(lst()))
+        undo()   # the cut
+        check("T54 undo of the cut: one comment, the original", len(lst()) == 1 and lst()[0]["id"] == f["c"],
+              str(lst()))
+
+    @test("T54b window-only cut through the comment: both halves show it; a plain cut still shares by the start rule")
+    def _():
+        f = new_fixture()
+        cmd("object.split_at", seconds=f["gs"] + 1.5, ids=[f["g"]], window_only=True)
+        every = lst()
+        check("T54b both halves hold it (two comments)", len(every) == 2, str(every))
+        check("T54b veiled only for the part outside each window: none is fully masked",
+              all(x.get("masked") is False for x in every), str(every))
+        f2 = new_fixture()
+        cmd("object.split_at", seconds=f2["gs"] + 0.5, ids=[f2["g"]])
+        check("T54b a deep cut gives it to ONE side (no copy)", len(lst()) == 1, str(lst()))
+
+    # ══════════════════════════════════════════════════════════════════════════════════════
+    # Lot I, I6 — the crop of several comments; an object's trim crops the selected comments (Q-I4)
+    # ══════════════════════════════════════════════════════════════════════════════════════
+    @test("T55 comment.crop on several comments: same delta for all, the tightest holds, one undo")
+    def _():
+        bare()
+        clip(0, 6.0)
+        d = note(2.0, 3.0, 1, text="D")           # 1 s
+        e = note(4.0, 4.4, 2, text="E")           # 0.4 s
+        r = cmd("comment.crop", ids=[d, e], edge="end", dt=0.5)
+        check("T55 end +0.5: both lengthen by 0.5",
+              approx(cget(d)["duration"], 1.5) and approx(cget(e)["duration"], 0.9)
+              and approx(r["dt"], 0.5), str((cget(d), cget(e), r)))
+        undo()
+        check("T55 ONE undo gives both back", approx(cget(d)["duration"], 1.0) and approx(cget(e)["duration"], 0.4))
+        r = cmd("comment.crop", ids=[d, e], edge="end", dt=-0.6)
+        check("T55 end -0.6: E's floor (0.05 s) holds BOTH (dt = -0.35)",
+              approx(r["dt"], -0.35) and approx(cget(e)["duration"], 0.05) and approx(cget(d)["duration"], 0.65),
+              str((cget(d), cget(e), r)))
+        undo()
+        r = cmd("comment.crop", ids=[d, e], edge="start", dt=0.2)
+        check("T55 start +0.2: the starts advance, the ends stay",
+              approx(cget(d)["abs_start"], 2.2) and approx(cget(d)["abs_start"] + cget(d)["duration"], 3.0)
+              and approx(cget(e)["abs_start"], 4.2) and approx(cget(e)["abs_start"] + cget(e)["duration"], 4.4),
+              str((cget(d), cget(e))))
+        undo()
+        r = cmd("comment.crop", ids=[d, e], edge="start", dt=-5.0)
+        check("T55 start -5: the floor at 0 holds (D has 2 s of room)",
+              approx(r["dt"], -2.0) and approx(cget(d)["abs_start"], 0.0) and approx(cget(e)["abs_start"], 2.0),
+              str((cget(d), cget(e), r)))
+
+    @test("T55b an object's trim in a mixed selection crops the selected comments by the same delta (Q-I4)")
+    def _():
+        bare()
+        a = clip(0, 2.0)
+        cmd("object.trim", id=a, start=2.0, duration=2.0)
+        d = note(5.0, 6.0, 1, text="D")
+        other = note(8.0, 9.0, 1, text="not selected")
+        cmd("selection.set", ids=[a])
+        select_comments([d], mode="toggle")
+        # (a right edge cannot go past the end of the 0.4 s fixture file: the crop is a SHORTENING here)
+        r = cmd("debug.trim_drop", id=a, edge="end", dt=-0.5)
+        check("T55b the object shortens and the SELECTED comment with it",
+              approx(obj(a)["duration"], 1.5) and approx(cget(d)["duration"], 0.5), str((obj(a), cget(d))))
+        check("T55b the comment not selected is left alone", approx(cget(other)["duration"], 1.0))
+        undo()
+        check("T55b ONE undo gives both back", approx(obj(a)["duration"], 2.0) and approx(cget(d)["duration"], 1.0))
+        cmd("debug.trim_drop", id=a, edge="start", dt=0.25)
+        check("T55b a left trim: the object's start and the comment's start advance by the same delta",
+              approx(obj(a)["start"], 2.25) and approx(cget(d)["abs_start"], 5.25)
+              and approx(cget(d)["abs_start"] + cget(d)["duration"], 6.0), str((obj(a), cget(d))))
+        undo()
+        # The comment's floor holds the whole gesture: it may not be shorter than 0.05 s.
+        cmd("selection.set", ids=[a])
+        select_comments([d], mode="toggle")
+        r = cmd("debug.trim_drop", id=a, edge="start", dt=1.5)
+        check("T55b the comment's floor (1 s - 0.05) holds the object too",
+              approx(r["dt"], 0.95) and approx(obj(a)["start"], 2.95), str((r, obj(a))))
+        undo()
+        cmd("selection.set", ids=[a])
+        r = cmd("debug.trim_drop", id=a, edge="end", dt=-0.5)
+        check("T55b with no comment selected, the comments stay put",
+              approx(cget(d)["duration"], 1.0), str(cget(d)))
 
 print()
 if fails:

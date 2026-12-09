@@ -1190,6 +1190,9 @@ enum CommandAdapters {
     static func selectionPayload(_ vm: EditViewModel) -> JSONValue {
         var payload: [String: JSONValue] = [
             "ids": .array(vm.selectedIDs.map { .string($0.uuidString) }),
+            // The COMMENTS selected beside the objects (a rubber band, ⌘A and a ⇧-click take both; a
+            // comment never enters `ids`): they live in the annotation slot (@see `marker.selection`).
+            "comment_ids": .array(vm.selectedCommentIDs.map { .string($0.uuidString) }),
             // `effectiveSelectedIDs` leaves out objects one of whose ancestors is already selected:
             // that set is what multi-object operations really work on.
             "effective_ids": .array(vm.effectiveSelectedIDs.map { .string($0.uuidString) }),

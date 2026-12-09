@@ -162,33 +162,44 @@ extension EditViewModel {
     /// display lanes × absolute time (`laneEntries`) — it works for clips, groups and nested
     /// children alike. Nothing selected yet: it is a plain selection of that object.
     func extendSelectionTo(_ id: UUID, isPlaying: Bool, onMoveCursor: (Double) -> Void) {
-        let entries = laneEntries
-        guard let target = entries.first(where: { $0.item.id == id }) else { return }
+        guard let target = objectFootprints.first(where: { $0.id == id }) else { return }
+        extendSelection(to: target, isPlaying: isPlaying, onMoveCursor: onMoveCursor)
+    }
 
-        let selectedEntries = entries.filter { selectedIDs.contains($0.item.id) }
-        guard !selectedEntries.isEmpty else {
-            select(id, additive: false)
+    /// The same extension aimed at a COMMENT (⇧-click on one while objects are selected): the
+    /// comment's box is the target, exactly as an object's is.
+    @discardableResult
+    func extendSelectionTo(comment id: UUID, isPlaying: Bool = false,
+                           onMoveCursor: (Double) -> Void = { _ in }) -> Bool {
+        guard let target = commentFootprints.first(where: { $0.id == id }) else { return false }
+        extendSelection(to: target, isPlaying: isPlaying, onMoveCursor: onMoveCursor)
+        return true
+    }
+
+    /// The rule, written once over boxes (@see FootprintRules.intersecting): the selection — its
+    /// objects AND its comments — and the target span a rectangle, and everything it touches is
+    /// selected. The result is written through `applySelection`, so the comments among it keep
+    /// their own slot and never enter `selectedIDs`.
+    private func extendSelection(to target: TimelineFootprint, isPlaying: Bool,
+                                 onMoveCursor: (Double) -> Void) {
+        let selected = selectedFootprints
+        guard !selected.isEmpty else {
+            if target.isComment { applySelection(ids: [], comments: [target.id]) }
+            else { select(target.id, additive: false) }
             let t = max(0, target.absStart)
             if !isPlaying { seekEngineUnlessRecording(to: t) }
             onMoveCursor(t)
             return
         }
 
-        let prevMin = selectedEntries.map(\.absStart).min()!
+        let prevMin = selected.map(\.absStart).min()!
         let timeMin = min(prevMin, target.absStart)
-        let timeMax = max(selectedEntries.map { $0.absStart + $0.item.duration }.max()!,
-                          target.absStart + target.item.duration)
-        let laneMin = min(selectedEntries.map(\.displayLane).min()!, target.displayLane)
-        let laneMax = max(selectedEntries.map(\.displayLane).max()!, target.displayLane)
+        let timeMax = max(selected.map(\.absEnd).max()!, target.absEnd)
+        let laneMin = min(selected.map(\.displayLane).min()!, target.displayLane)
+        let laneMax = max(selected.map(\.displayLane).max()!, target.displayLane)
 
-        selectedIDs = Set(
-            entries.filter { e in
-                e.absStart < timeMax
-                && e.absStart + e.item.duration > timeMin
-                && e.displayLane >= laneMin
-                && e.displayLane <= laneMax
-            }.map(\.item.id)
-        )
+        applySelection(FootprintRules.intersecting(selectableFootprints, timeMin: timeMin,
+                                                   timeMax: timeMax, laneMin: laneMin, laneMax: laneMax))
         if target.absStart < prevMin {
             let t = max(0, target.absStart)
             if !isPlaying { seekEngineUnlessRecording(to: t) }

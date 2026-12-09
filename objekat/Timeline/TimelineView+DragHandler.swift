@@ -15,6 +15,11 @@ struct MoveDragState {
     /// move — or, under ⌥, are copied — by the same (dt, dl) as the objects, and may change frame
     /// (@see EditViewModel.commentCarryPlan).
     var carriedComments: [TimelineComment] = []
+    /// The COMMENT the hand holds, when it took hold of one (lot I): its two edges are then the
+    /// references of the snap, as an object's are, and its row is the one the gap under the block is
+    /// read from. `ids` may be empty — comments alone are moved by this very gesture — and then
+    /// `grabbedID` is the comment's id.
+    var heldComment: (start: Double, duration: Double, displayLane: Int)? = nil
     var sourceGroupID: UUID? = nil
     /// The DISPLAY row the grabbed block was drawn on when the hand took it: the release lands on
     /// `grabbedDisplayLane + dl`, exactly where `previewOffset` drew the block (@see
@@ -45,6 +50,8 @@ struct ResizeDragState {
     var anchors: [UUID: (start: Double, duration: Double, room: Double, looping: Bool)]
     var grabbedID: UUID
     var dDur: Double = 0
+    /// The selected comments the same edge crops with the objects (Q-I4, lot I) — empty without a mixed selection.
+    var comments: [EditViewModel.CommentCropAnchor] = []
 }
 
 struct TrimDragState {
@@ -53,6 +60,8 @@ struct TrimDragState {
     var anchors: [UUID: (start: Double, duration: Double, room: Double)]
     var grabbedID: UUID
     var dStart: Double = 0
+    /// The selected comments the same edge crops with the objects (Q-I4, lot I) — empty without a mixed selection.
+    var comments: [EditViewModel.CommentCropAnchor] = []
 }
 
 struct TimeSelectionDragState {
@@ -370,13 +379,13 @@ struct InfiniteBusDragState {
     var travelled: Bool { targetDisplayLane != originDisplayLane }
 }
 
-/// A comment being dragged — moved, or taken by one of its edges.
+/// A comment taken by one of its EDGES — the crop.
 ///
-/// The same three parts as a clip and in the same places (@see ClipEditZone): the body moves, the
-/// two ends crop. A comment is not matter and has no engine object (@see TimelineComment), so the
-/// gesture is written here — but it is written to FEEL like the clips', because the hand that
-/// reaches for it has just come off one: ⌥ copies, the row decides the frame at the release, and a
-/// comment of a MIXED selection is carried by the objects' own gesture (@see MoveDragState).
+/// The body of a comment no longer has a gesture of its own (lot I): it starts the object's move
+/// (@see MoveDragState.heldComment, TimelineView.beginMoveFromComment), whose snap, ⌥ copy, frame
+/// resolution at the release, floor at 0 and insertion between two rows it shares. What stays here
+/// is what an object's two handles also do: crop. A comment is not matter and has no engine object
+/// (@see TimelineComment), so the model is written on every frame, one undo for the gesture.
 struct CommentDragState {
     enum Part { case move, resizeLeft, resizeRight }
     let id: UUID
@@ -387,24 +396,17 @@ struct CommentDragState {
     let originDuration: Double
     /// The stored row, in the comment's OWN frame — the group's band when it has a parent.
     let originLane: Int
+    /// EVERY comment this edge crops: the held one, and the other selected comments when it is one of
+    /// them — the same delta of edge for all (@see CommentCrop, EditViewModel.cropComments).
+    var group: [EditViewModel.CommentCropAnchor] = []
     /// The group the comment lives in, nil for the timeline. It is where the comment STARTS: the
     /// hand may take it anywhere, and the frame is decided once, at the release, by the row it
     /// lands on (@see EditViewModel.commentAnchor) — never while it travels.
     let parent: UUID?
-    /// The row the comment is DRAWN on, when the hand took it and now. The vertical half of the
-    /// gesture is a preview (the model is written at the release only, a change of row being a
-    /// change of frame); the horizontal half is written live, as it has always been.
-    var originDisplayLane: Int = 0
-    var targetDisplayLane: Int = 0
-    /// Where the body stands in time now (absolute, snapped) — what a ⌥ copy will be laid at.
-    var currentStart: Double = 0
-    /// ⌥ is read on EVERY frame, as for the objects: held, the original stays and a ghost travels.
-    var isCopy = false
     var didPushUndo = false
 
-    /// Below this a comment could no longer be grabbed at all — its two edge handles would cover
-    /// the whole of it. A floor, not a snap: nothing rounds to it.
-    static let minDuration: Double = 0.05
+    /// @see CommentCrop.minDuration
+    static let minDuration: Double = CommentCrop.minDuration
 }
 
 /// A marker carried by an OBJECT being moved.
@@ -775,92 +777,14 @@ extension TimelineView {
                 if clickInRect {
                     if zone == .move {
                         if hypot(value.translation.width, value.translation.height) < 5 { return }
-
-                        let alt = NSEvent.modifierFlags.contains(.option)
-                        let t1  = sel.timeRange.lowerBound
-                        let t2  = sel.timeRange.upperBound
-
-                        // A range that is set decides EVERYTHING one grabs inside it:
-                        // without ⌥ it moves (cut plus lay down), with ⌥ it is COPIED — the original
-                        // material stays in place, which is what tells a copy from a move. So ⌥ no
-                        // longer copies the WHOLE object when the click falls inside the range: outside
-                        // it (the common case), it still does.
-                        // The slip keeps a grip of its own: the UPPER band (@see slipGrab).
-                        if alt {
-                            // A copy: recursive fragments (clips, groups, children),
-                            // an absolute startTime plus lane = the display lane (the clipboard convention).
-                            let (fragments, captured) = viewModel.makeTimeSelectionFragmentsCapturing(
-                                lo: t1, hi: t2, lanes: sel.lanes)
-                            guard !fragments.isEmpty else { return }
-                            // The zone's free comments are copied with it (the ones a taken group
-                            // carries are in its fragment).
-                            let zoneNotes = EditViewModel.clipboardComments(
-                                viewModel.timeSelectionComments(lo: t1, hi: t2, lanes: sel.lanes,
-                                                                capturedGroupIDs: captured))
-                            viewModel.pushUndo()
-
-                            let grabbed = fragments.first { frag in
-                                frag.lane == hitDL
-                                && frag.startTime <= clickTime
-                                && clickTime <= frag.startTime + frag.duration
-                            } ?? fragments[0]
-
-                            let anchors = Dictionary(uniqueKeysWithValues:
-                                fragments.map { ($0.id, (start: $0.startTime, lane: $0.lane)) }
-                            )
-                            moveDrag = MoveDragState(
-                                ids: Set(fragments.map(\.id)),
-                                anchors: anchors,
-                                grabbedID: grabbed.id,
-                                dt: 0, dl: 0,
-                                isAltCopy: true,
-                                altFragmentObjects: fragments,
-                                timeSelectionAnchor: sel,
-                                carriedComments: zoneNotes
-                            )
-                        } else {
-                            // A move: nothing to do if the range covers nothing.
-                            let hasOverlap = viewModel.laneEntries.contains { e in
-                                sel.lanes.contains(e.displayLane)
-                                    && e.absStart < t2
-                                    && e.absStart + e.item.duration > t1
-                            }
-                            guard hasOverlap else { return }
-
-                            viewModel.pushUndo()
-                            let inside = viewModel.prepareTimeSelectionTranslate(sel)
-                            guard !inside.isEmpty else {
-                                _ = viewModel.undoStack.popLast()
-                                return
-                            }
-                            viewModel.selectedIDs = Set(inside.map(\.item.id))
-                            // The zone's free comments travel with it, read once the splits at the
-                            // two bounds are done: the groups carried whole carry their own.
-                            let zoneNotes = EditViewModel.clipboardComments(
-                                viewModel.timeSelectionComments(
-                                    lo: t1, hi: t2, lanes: sel.lanes,
-                                    capturedGroupIDs: Set(inside.filter { $0.item.isGroup }.map(\.item.id))))
-
-                            let grabbed = inside.first { e in
-                                e.displayLane == hitDL
-                                && e.absStart <= clickTime
-                                && clickTime <= e.absStart + e.item.duration
-                            } ?? inside[0]
-
-                            // lane = the original DISPLAY lane: the final placement is done
-                            // cut/paste style through placeClip (moveTranslatedItems).
-                            let anchors = Dictionary(uniqueKeysWithValues:
-                                inside.map { ($0.item.id, (start: $0.absStart, lane: $0.displayLane)) }
-                            )
-                            moveDrag = MoveDragState(
-                                ids: Set(inside.map(\.item.id)),
-                                anchors: anchors,
-                                grabbedID: grabbed.item.id,
-                                dt: 0, dl: 0,
-                                timeSelectionAnchor: sel,
-                                carriedComments: zoneNotes
-                            )
-                        }
+                        // A range that is set decides EVERYTHING one grabs inside it: without ⌥ it
+                        // moves (cut plus lay down), with ⌥ it is COPIED — the original material
+                        // stays in place, which is what tells a copy from a move. So ⌥ no longer
+                        // copies the WHOLE object when the click falls inside the range: outside
+                        // it (the common case), it still does. The slip keeps a grip of its own:
+                        // the UPPER band (@see slipGrab).
+                        beginZoneTranslate(sel, alt: NSEvent.modifierFlags.contains(.option),
+                                           grabDisplayLane: hitDL, grabTime: clickTime)
                         return
                     } else {
                         selectInDisplayLanes(sel)
@@ -968,7 +892,9 @@ extension TimelineView {
                                   room: obj.contentRoomBefore))
                     }
                 )
-                trimDrag = TrimDragState(ids: ids, anchors: anchors, grabbedID: item.id)
+                // In a mixed selection the selected comments take the same delta of edge (Q-I4).
+                trimDrag = TrimDragState(ids: ids, anchors: anchors, grabbedID: item.id,
+                                         comments: viewModel.commentCropAnchors(viewModel.selectedCommentIDs))
 
             case .resizeRight:
                 if !viewModel.selectedIDs.contains(item.id) {
@@ -984,7 +910,8 @@ extension TimelineView {
                                   room: obj.contentRoomAfter, looping: obj.loopEnabled))
                     }
                 )
-                resizeDrag = ResizeDragState(ids: ids, anchors: anchors, grabbedID: item.id)
+                resizeDrag = ResizeDragState(ids: ids, anchors: anchors, grabbedID: item.id,
+                                             comments: viewModel.commentCropAnchors(viewModel.selectedCommentIDs))
 
             case .timeSelect:
                 return   // already handled above (startsTimeSelection)
@@ -1281,11 +1208,13 @@ extension TimelineView {
             let grabbed = state.anchors[state.grabbedID]!
             let rawDt   = Double(value.translation.width) / pixelsPerSecond
             let snappedEnd = viewModel.snapTime(grabbed.start + grabbed.duration + rawDt,
-                                                excluding: Set(state.anchors.keys),
+                                                excluding: Set(state.anchors.keys).union(state.comments.map(\.id)),
                                                 includeCaret: true)
             var dDur = snappedEnd - grabbed.start - grabbed.duration
 
-            let minDDur = state.anchors.values.map { 0.01 - $0.duration }.max() ?? -.infinity
+            // The comments cropped with them hold the gesture back by their own floor (the same delta for all).
+            let minDDur = max(state.anchors.values.map { 0.01 - $0.duration }.max() ?? -.infinity,
+                              CommentCrop.limits(state.comments.map(\.box), edge: .end).lo)
             // The source content available beyond the right edge, as a timeline length.
             let maxDDur = state.anchors.values.map(\.room).min() ?? .infinity
             dDur = max(minDDur, min(maxDDur, dDur))
@@ -1303,14 +1232,11 @@ extension TimelineView {
 
             if phase == .ended {
                 viewModel.snapGuide = nil
-                viewModel.pushUndo()
-                // A crop moves an edge, and the zone is made of edges (@see refitCrossfade).
-                viewModel.withCrossfadeRefit(around: state.ids) {
-                    for (id, anchor) in state.anchors {
-                        viewModel.updateDuration(id: id, duration: anchor.duration + dDur)
-                    }
-                }
-                for id in state.anchors.keys { viewModel.resolveOverlaps(for: id) }
+                // A crop moves an edge, and the zone is made of edges (@see refitCrossfade) — the selected
+                // comments are cropped by the same delta, in the same undo (Q-I4).
+                viewModel.commitEdgeTrim(left: false,
+                                         objects: state.anchors.mapValues { ($0.start, $0.duration) },
+                                         comments: state.comments, d: dDur)
                 resizeDrag = nil
             } else {
                 resizeDrag = state
@@ -1323,17 +1249,19 @@ extension TimelineView {
             let grabbed = state.anchors[state.grabbedID]!
             let rawDt   = Double(value.translation.width) / pixelsPerSecond
             let snappedStart = viewModel.snapTime(grabbed.start + rawDt,
-                                                  excluding: Set(state.anchors.keys),
+                                                  excluding: Set(state.anchors.keys).union(state.comments.map(\.id)),
                                                   includeCaret: true)
             var dStart = snappedStart - grabbed.start
 
             // The left limit: timeline 0 for every object at any depth, and the end of the source
             // content available before the edge. An edge already before 0 is not extended at all
             // (@see ZeroFloor.trimLimit, R7).
-            let minDStart: Double = state.anchors.values.map {
+            let commentLimits = CommentCrop.limits(state.comments.map(\.box), edge: .start)
+            let minDStart: Double = max(state.anchors.values.map {
                 ZeroFloor.trimLimit(start: $0.start, room: $0.room)
-            }.max() ?? -.infinity
-            let maxDStart = state.anchors.values.map { $0.duration - 0.01 }.min() ?? .infinity
+            }.max() ?? -.infinity, commentLimits.lo)
+            let maxDStart = min(state.anchors.values.map { $0.duration - 0.01 }.min() ?? .infinity,
+                                commentLimits.hi)
             dStart = max(minDStart, min(maxDStart, dStart))
             state.dStart = dStart
             // Idem: at t = 0, at the head of the file or at the minimum length, the line stays on
@@ -1346,15 +1274,9 @@ extension TimelineView {
                 // An edge held where it was (by the floor at 0, the head of the file or the
                 // minimum length) changed nothing: no empty undo point.
                 guard abs(dStart) >= ZeroFloor.epsilon else { trimDrag = nil; return }
-                viewModel.pushUndo()
-                viewModel.withCrossfadeRefit(around: state.ids) {
-                    for (id, anchor) in state.anchors {
-                        viewModel.updateTrim(id: id,
-                                            newStart: anchor.start + dStart,
-                                            newDuration: anchor.duration - dStart)
-                    }
-                }
-                for id in state.anchors.keys { viewModel.resolveOverlaps(for: id) }
+                viewModel.commitEdgeTrim(left: true,
+                                         objects: state.anchors.mapValues { ($0.start, $0.duration) },
+                                         comments: state.comments, d: dStart)
                 trimDrag = nil
             } else {
                 trimDrag = state
@@ -1363,8 +1285,15 @@ extension TimelineView {
         }
 
         // ── Move ──────────────────────────────────────────────────────────────────
-        guard var state = moveDrag, let grabbedAnchor = state.anchors[state.grabbedID]
-        else { return }
+        guard var state = moveDrag else { return }
+        // What the hand holds: an object's edges, or a comment's (lot I).
+        let heldStart: Double
+        let grabbedDur: Double
+        if let h = state.heldComment {
+            heldStart = h.start; grabbedDur = h.duration
+        } else if let a = state.anchors[state.grabbedID] {
+            heldStart = a.start; grabbedDur = viewModel.find(id: state.grabbedID)?.duration ?? 0
+        } else { return }
 
         // ⌥ reread on EVERY frame (not only at the start): it allows flipping move/copy during the
         // gesture. Drags that come from a TimeSelection prepare their state (fragments, slip)
@@ -1376,8 +1305,7 @@ extension TimelineView {
         let rawDt = Double(value.translation.width) / pixelsPerSecond
         let rawDl = Int((Double(value.translation.height) / laneStep).rounded())
 
-        let grabbedDur = viewModel.find(id: state.grabbedID)?.duration ?? 0
-        let excl       = Set(state.anchors.keys)
+        let excl       = Set(state.anchors.keys).union(state.carriedComments.map(\.id))
 
         var dt: Double
         if let anchor = state.timeSelectionAnchor {
@@ -1400,8 +1328,8 @@ extension TimelineView {
             // children of a carried open group included (@see moveSnapExcluded). The caret is a
             // magnet here (@see CaretSnap) — for the plain move only, not for the carried time
             // selection above, which snaps by its own rules.
-            let snap = viewModel.snapObjectMove(grabbedID: state.grabbedID,
-                                                anchors: state.anchors, rawDt: rawDt)
+            let snap = viewModel.snapMove(grabbedStart: heldStart, grabbedDuration: grabbedDur,
+                                          moved: excl, rawDt: rawDt)
             let useEnd = snap.useEnd
             dt = snap.dt
             // The floor at t = 0, for every moved object at any depth (@see ZeroFloor): the most
@@ -1411,16 +1339,16 @@ extension TimelineView {
             dt = state.zeroFloor.clamp(starts: carriedStarts(state), proposedDelta: dt)
             // The guide is drawn on the grabbed object's edge, whichever of the two won the snap,
             // so it is that edge it must be pinned to (@see pinSnapGuide).
-            viewModel.pinSnapGuide(to: grabbedAnchor.start + dt + (useEnd ? grabbedDur : 0))
+            viewModel.pinSnapGuide(to: heldStart + dt + (useEnd ? grabbedDur : 0))
         }
         var dl = rawDl
         // dl is a DISPLAY lane delta: clamped in display space (not in base lanes, otherwise it
         // would be impossible to climb above the children of an expanded group).
         if state.timeSelectionAnchor != nil {
             // Translate: the anchors already store DISPLAY lanes.
-            let minDisplayLane = state.anchors.values.map(\.lane).min() ?? 0
-            dl = max(dl, -minDisplayLane)
-        } else if state.sourceGroupID == nil {
+            // (A zone that holds comments only has no object row: the comments' own stop below.)
+            if let top = state.anchors.values.map(\.lane).min() { dl = max(dl, -top) }
+        } else if state.sourceGroupID == nil, !state.anchors.isEmpty {
             let minDisplayLane = state.anchors
                 .filter { viewModel.parentGroup(for: $0.key) == nil }
                 .map { displayLane(for: $0.value.lane) }
@@ -1439,14 +1367,15 @@ extension TimelineView {
         // Out of scope for a carried time selection (fragments, slip) — unchanged there.
         if state.timeSelectionAnchor == nil {
             let gap = LaneInsertion.boundaryRow(
-                grabbedDisplayLane: state.grabbedDisplayLane,
+                grabbedDisplayLane: state.heldComment?.displayLane ?? state.grabbedDisplayLane,
                 rawRows: Double(value.translation.height) / laneStep,
                 halfBand: LaneInsertion.halfBand(laneStep: laneStep))
             if let gap {
                 if state.insertionProbe?.row != gap || state.insertionProbe?.alt != state.isAltCopy {
                     state.insertion = viewModel.laneInsertionPlan(
                         row: gap, ids: state.ids, anchors: state.anchors,
-                        sourceGroupID: state.sourceGroupID, isAltCopy: state.isAltCopy)
+                        sourceGroupID: state.sourceGroupID, isAltCopy: state.isAltCopy,
+                        carried: state.carriedComments)
                     state.insertionProbe = (gap, state.isAltCopy)
                 }
             } else {
@@ -1479,34 +1408,17 @@ extension TimelineView {
                                                   comments: state.carriedComments)
                 }
             } else {
-                // Clips and groups: WHERE they land (target group, lane of ITS frame, eject,
-                // cancel on the own subtree) is one pure rule, shared with the headless door
-                // `debug.move_drop` (@see EditViewModel.commitMoveDrop, MoveDropResolution).
-                //
-                // The comments the hand carries along land in the frame their target row belongs
-                // to, read on the display as the hand saw it (BEFORE the objects move) and laid
-                // once the objects are down — in the SAME undo point as the objects'.
-                let notePlan = state.carriedComments.isEmpty ? []
-                    : viewModel.commentCarryPlan(state.carriedComments, dl: dl)
-                let undoDepth = viewModel.undoStack.count
-                let decision = viewModel.commitMoveDrop(
+                // Clips, groups AND the comments carried with them (or comments alone): WHERE they
+                // land is one pure rule, shared with the headless door `debug.move_drop`
+                // (@see EditViewModel.commitSelectionMove, MoveDropResolution). One undo point.
+                viewModel.commitSelectionMove(
                     ids: state.ids, anchors: state.anchors,
                     grabbedID: state.grabbedID,
                     grabbedDisplayLane: state.grabbedDisplayLane,
                     sourceGroupID: state.sourceGroupID,
+                    carried: state.carriedComments,
                     isAltCopy: state.isAltCopy, dt: dt, dl: dl,
                     insertionRow: state.insertion?.boundaryRow)
-                var refused = false
-                if case .cancel = decision { refused = true }
-                if !refused, !notePlan.isEmpty, abs(dt) > ZeroFloor.epsilon || dl != 0 {
-                    // A release that left the objects where they were pushed no undo point: the
-                    // comments, which did move, need theirs.
-                    if viewModel.undoStack.count == undoDepth { viewModel.pushUndo() }
-                    let laid = viewModel.applyCommentCarry(notePlan, dt: dt, copying: state.isAltCopy)
-                    if state.isAltCopy {
-                        viewModel.selectLaid(objects: viewModel.selectedIDs, comments: laid)
-                    }
-                }
             }
             moveDrag = nil
         } else {
@@ -1706,13 +1618,6 @@ extension TimelineView {
     /// does not take it, by design (@see TimelineComment).
     var commentPreviewOffsets: [UUID: CGSize] {
         var out: [UUID: CGSize] = [:]
-        // A comment taken by hand: only its ROW is previewed (the horizontal half is written to the
-        // model as it goes), the frame being decided at the release. Under ⌥ the original stays
-        // and a ghost travels instead (@see commentGhosts).
-        if let cd = commentDrag, cd.part == .move, !cd.isCopy {
-            out[cd.id] = CGSize(width: 0,
-                                height: Double(cd.targetDisplayLane - cd.originDisplayLane) * laneStep)
-        }
         guard let md = moveDrag else { return out }
         for p in viewModel.visibleComments {
             guard let pid = p.parentID, let g = viewModel.find(id: pid),
@@ -1731,13 +1636,6 @@ extension TimelineView {
     /// The copies a ⌥ gesture is about to lay down, drawn where they would land (the originals stay
     /// where they are). Empty outside such a gesture.
     var commentGhosts: [CommentGhost] {
-        if let cd = commentDrag, cd.part == .move, cd.isCopy,
-           let p = viewModel.visibleComments.first(where: { $0.id == cd.id }) {
-            return [CommentGhost(comment: p.comment, absStart: cd.originStart,
-                                 displayLane: cd.originDisplayLane,
-                                 dx: (cd.currentStart - cd.originStart) * pixelsPerSecond,
-                                 dy: Double(cd.targetDisplayLane - cd.originDisplayLane) * laneStep)]
-        }
         guard let md = moveDrag, md.isAltCopy, !md.carriedComments.isEmpty else { return [] }
         let dx = md.dt * pixelsPerSecond
         let dy = Double(md.dl) * laneStep
@@ -1752,32 +1650,63 @@ extension TimelineView {
             .merging(state.carriedComments.map { ($0.id, $0.startTime) }) { a, _ in a }
     }
 
-    /// A comment taken inside a MIXED selection (objects and comments both selected) does not
-    /// travel alone: the whole selection goes, as it would if an object of it were taken. The
-    /// snap and the drop read an OBJECT (the one that starts first stands for the gesture), and the
-    /// comments follow by the same (dt, rows). false = not a mixed selection, nothing started.
-    func beginMixedMoveFromComment(_ commentID: UUID) -> Bool {
+    /// Takes the zone by the hand: the plan comes from the model (@see
+    /// EditViewModel.beginTimeSelectionTranslate), the gesture is the move's with a carried range.
+    @discardableResult
+    func beginZoneTranslate(_ sel: TimeSelection, alt: Bool, grabDisplayLane: Int, grabTime: Double) -> Bool {
+        guard let plan = viewModel.beginTimeSelectionTranslate(
+            sel, alt: alt, grabDisplayLane: grabDisplayLane, grabTime: grabTime) else { return false }
+        var state = MoveDragState(ids: plan.ids, anchors: plan.anchors, grabbedID: plan.grabbedID,
+                                  dt: 0, dl: 0, isAltCopy: plan.isAltCopy,
+                                  altFragmentObjects: plan.fragments,
+                                  timeSelectionAnchor: sel, carriedComments: plan.carried)
+        state.heldComment = plan.heldComment
+        moveDrag = state
+        return true
+    }
+
+    /// A comment taken by its body starts the SAME gesture an object does (lot I): a `MoveDragState`.
+    /// A comment that is not selected becomes the selection (as an object does); the free comments
+    /// selected travel with it, and so do the objects of a mixed selection — those by the object
+    /// that starts first, as they always did, while what the hand HOLDS (its two edges for the snap,
+    /// its row for the gap between two rows) is the comment it took.
+    func beginMoveFromComment(_ commentID: UUID) -> Bool {
         let vm = viewModel
-        guard vm.selectedCommentIDs.contains(commentID), !vm.selectedIDs.isEmpty,
-              let first = vm.laneEntries
+        guard let p = vm.visibleComments.first(where: { $0.id == commentID }) else { return false }
+        if !vm.selectedCommentIDs.contains(commentID) { vm.selectAnnotation(.comment(commentID)) }
+        let alt = NSEvent.modifierFlags.contains(.option)
+
+        var ids: Set<UUID> = []
+        var sgID: UUID? = p.parentID
+        var grabbedID = commentID
+        var grabbedRow = p.displayLane
+        if !vm.selectedIDs.isEmpty,
+           let first = vm.laneEntries
                 .filter({ vm.effectiveSelectedIDs.contains($0.item.id) })
-                .min(by: { $0.absStart < $1.absStart })
-        else { return false }
-        // The same set of objects an ordinary grab on `first` would carry.
-        let sgID = vm.parentGroup(for: first.item.id)?.id
-        let ids: Set<UUID> = sgID.map { sg in
-            vm.selectedIDs.filter { vm.parentGroup(for: $0)?.id == sg }.union([first.item.id])
-        } ?? vm.effectiveSelectedIDs.union([first.item.id])
+                .min(by: { $0.absStart < $1.absStart }) {
+            // The same set of objects an ordinary grab on `first` would carry.
+            sgID = vm.parentGroup(for: first.item.id)?.id
+            ids = sgID.map { sg in
+                vm.selectedIDs.filter { vm.parentGroup(for: $0)?.id == sg }.union([first.item.id])
+            } ?? vm.effectiveSelectedIDs.union([first.item.id])
+            grabbedID = first.item.id
+            grabbedRow = first.displayLane
+        }
         let anchors = Dictionary(uniqueKeysWithValues:
             ids.compactMap { vm.find(id: $0) }.map { ($0.id, (start: $0.startTime, lane: $0.lane)) })
-        let carried = vm.selectedFreeCommentsForCopy(
-            copiedObjectIDs: vm.effectiveSelectedIDs.union(ids))
-        moveDrag = MoveDragState(ids: ids, anchors: anchors, grabbedID: first.item.id,
-                                 dt: 0, dl: 0,
-                                 isAltCopy: NSEvent.modifierFlags.contains(.option),
-                                 carriedComments: carried,
-                                 sourceGroupID: sgID,
-                                 grabbedDisplayLane: first.displayLane)
+        var carried = vm.selectedFreeCommentsForCopy(copiedObjectIDs: vm.effectiveSelectedIDs.union(ids))
+        // The comment in hand is always carried, selected or not.
+        if !carried.contains(where: { $0.id == commentID }) {
+            var held = p.comment; held.lane = p.displayLane
+            carried.append(held)
+        }
+        viewModel.snapGuide = nil       // the last gesture's line is not this one's
+        var state = MoveDragState(ids: ids, anchors: anchors, grabbedID: grabbedID, dt: 0, dl: 0,
+                                  isAltCopy: alt, carriedComments: carried,
+                                  sourceGroupID: sgID, grabbedDisplayLane: grabbedRow)
+        state.heldComment = (start: p.absStart, duration: p.comment.duration,
+                             displayLane: p.displayLane)
+        moveDrag = state
         return true
     }
 
@@ -2544,7 +2473,8 @@ extension TimelineView {
             let x1 = p.absEnd * pixelsPerSecond
             // Resolved, never raw: a comment's frame may be a group's band (@see commentHit).
             let y0 = rulerHeight + Double(p.displayLane) * laneStep
-            guard point.x >= x0, point.x <= x1, point.y >= y0, point.y <= y0 + blockHeight
+            guard point.x >= x0, point.x <= x1, point.y >= y0, point.y <= y0 + blockHeight,
+                  p.isUnmasked(atX: point.x, pixelsPerSecond: pixelsPerSecond)
             else { continue }
             let handle = min(10, (x1 - x0) / 4)
             if point.x <= x0 + handle { return (p.id, .resizeLeft) }
@@ -2589,39 +2519,46 @@ extension TimelineView {
         }
     }
 
-    /// Moving a comment, or cropping it by one of its ends. One undo for the gesture — the same
-    /// shape as the band's drag above.
-    ///
-    /// The body travels in time LIVE (the model is written on every frame) but in ROWS only as a
-    /// preview: a row is a frame, and the frame a comment belongs to is decided ONCE, at the
-    /// release, by the row it lands on — the innermost open group whose band holds it, or the
-    /// timeline (@see EditViewModel.commentAnchor). Writing it on every frame would have the note
-    /// hopping in and out of groups under the hand. ⌥ makes it a COPY: the original stays, a ghost
-    /// travels, and the release lays a new comment there.
+    /// A comment taken by hand: its BODY starts the object's own move gesture (`beginMoveFromComment`
+    /// — one gesture for everything that travels, lot I), its two ENDS crop it. The crop writes the
+    /// model on every frame, one undo for the gesture — the same shape as the band's drag.
     func handleCommentDrag(_ value: CanvasDrag, phase: DragPhase) {
         if commentDrag == nil {
             guard phase == .changed, pixelsPerSecond > 0,
                   let z = commentZone(at: value.startLocation),
                   let p = viewModel.visibleComments.first(where: { $0.id == z.id })
             else { return }
-            // A comment of a MIXED selection is one of the things the hand carries: the whole
-            // selection travels, through the objects' own gesture.
-            if z.part == .move, beginMixedMoveFromComment(p.id) {
-                handleCanvasDrag(value, phase: phase)
+            if z.part == .move {
+                // A comment grabbed inside a zone that STARTS in it is part of what the zone
+                // carries: the zone is taken, as an object's body inside it would take it (the
+                // comment's body is an object's body — lot I). The ends stay crop handles.
+                let clickTime = max(0, value.startLocation.x / pixelsPerSecond)
+                if let sel = viewModel.timeSelection, sel.lanes.contains(p.displayLane),
+                   clickTime >= sel.timeRange.lowerBound, clickTime <= sel.timeRange.upperBound,
+                   p.absStart >= sel.timeRange.lowerBound, p.absStart < sel.timeRange.upperBound {
+                    if hypot(value.translation.width, value.translation.height) < 5 { return }
+                    if beginZoneTranslate(sel, alt: NSEvent.modifierFlags.contains(.option),
+                                          grabDisplayLane: p.displayLane, grabTime: clickTime) {
+                        handleCanvasDrag(value, phase: phase)
+                    }
+                    return
+                }
+                if beginMoveFromComment(p.id) { handleCanvasDrag(value, phase: phase) }
                 return
             }
-            viewModel.selectAnnotation(.comment(p.id))
+            // An edge held on one of SEVERAL selected comments crops them all; held on another one, it
+            // takes the selection (as an object's handle does).
+            if !(viewModel.selectedCommentIDs.contains(p.id) && viewModel.selectedCommentIDs.count > 1) {
+                viewModel.selectAnnotation(.comment(p.id))
+            }
             viewModel.snapGuide = nil       // the last gesture's line is not this one's
-            var fresh = CommentDragState(id: p.id, part: z.part, originStart: p.absStart,
-                                         originDuration: p.comment.duration,
-                                         originLane: p.comment.lane,
-                                         parent: p.parentID)
-            fresh.originDisplayLane = p.displayLane
-            fresh.targetDisplayLane = p.displayLane
-            fresh.currentStart = p.absStart
-            commentDrag = fresh
+            commentDrag = CommentDragState(id: p.id, part: z.part, originStart: p.absStart,
+                                           originDuration: p.comment.duration,
+                                           originLane: p.comment.lane,
+                                           group: viewModel.commentCropAnchors(viewModel.selectedCommentIDs),
+                                           parent: p.parentID)
         }
-        guard var st = commentDrag else { return }
+        guard var st = commentDrag, st.part != .move else { commentDrag = nil; return }
         defer {
             commentDrag = phase == .ended ? nil : st
             if phase == .ended { viewModel.snapGuide = nil }
@@ -2630,80 +2567,33 @@ extension TimelineView {
         let dt = Double(value.translation.width) / pixelsPerSecond
         let originEnd = st.originStart + st.originDuration
         let minD = CommentDragState.minDuration
+        // The comments are not targets of their own crop: the model holds them where the hand last put them.
+        let me = Set(st.group.map(\.id)).union([st.id])
+        // The comments cropped together: the held one alone, or every selected one (same delta for all).
+        let anchors = st.group.contains { $0.id == st.id } ? st.group
+            : [EditViewModel.CommentCropAnchor(id: st.id, start: st.originStart, duration: st.originDuration)]
 
-        var start = st.originStart
-        var duration: Double? = nil
-
+        let edge: CommentCrop.Edge
+        var wanted: Double
         switch st.part {
         case .move:
-            st.isCopy = NSEvent.modifierFlags.contains(.option)
-            start = viewModel.snapTime(max(0, st.originStart + dt))
-            st.currentStart = start
-            // The row. The hand travels in DISPLAY rows — that is what one sees — and the frame
-            // is read from the row it lands on, at the release.
-            let travelled = Int((Double(value.translation.height) / laneStep).rounded())
-            st.targetDisplayLane = max(0, st.originDisplayLane + travelled)
+            return
         case .resizeLeft:
             // The right edge is the anchor: cropping from the left moves the start AND shortens by
             // as much, exactly like a clip's left handle.
-            start = min(viewModel.snapTime(max(0, st.originStart + dt)), originEnd - minD)
-            duration = originEnd - start
-            viewModel.pinSnapGuide(to: start)   // the minimum width is a wall (@see pinSnapGuide)
+            edge = .start
+            wanted = min(viewModel.snapTime(max(0, st.originStart + dt), excluding: me), originEnd - minD)
+                - st.originStart
         case .resizeRight:
-            duration = max(minD, viewModel.snapTime(max(0, originEnd + dt)) - st.originStart)
-            viewModel.pinSnapGuide(to: st.originStart + (duration ?? 0))
+            edge = .end
+            wanted = viewModel.snapTime(max(0, originEnd + dt), excluding: me) - originEnd
         }
+        // The same delta for all, held back by the tightest: the held edge's real place pins the guide
+        // (the minimum width is a wall — @see pinSnapGuide).
+        let applied = CommentCrop.clamped(wanted, anchors.map(\.box), edge: edge)
+        viewModel.pinSnapGuide(to: edge == .start ? st.originStart + applied : originEnd + applied)
 
-        guard st.part == .move else {
-            if !st.didPushUndo { viewModel.pushUndo(); st.didPushUndo = true }
-            viewModel.moveComment(id: st.id, to: start, duration: duration, pushesUndo: false)
-            return
-        }
-
-        // The body. Under ⌥ the original must stay where it was (a ⌥ pressed after the hand has
-        // set off gives back what the live writes had moved); otherwise the time is written live.
-        let travelled = abs(start - st.originStart) > ZeroFloor.epsilon
-            || st.targetDisplayLane != st.originDisplayLane
-        if phase != .ended {
-            if st.isCopy {
-                if st.didPushUndo {
-                    viewModel.moveComment(id: st.id, to: st.originStart, pushesUndo: false)
-                }
-            } else if abs(start - st.originStart) > ZeroFloor.epsilon || st.didPushUndo {
-                if !st.didPushUndo { viewModel.pushUndo(); st.didPushUndo = true }
-                viewModel.moveComment(id: st.id, to: start, pushesUndo: false)
-            }
-            return
-        }
-
-        // The release. A hand that came back to where it started changes nothing.
-        guard travelled else {
-            if st.didPushUndo {
-                viewModel.moveComment(id: st.id, to: st.originStart, pushesUndo: false)
-            }
-            return
-        }
-        // The frame is decided HERE. A row left unchanged keeps its frame as it is (re-reading it
-        // from the display could re-home a note that was only slid sideways).
-        let sameRow = st.targetDisplayLane == st.originDisplayLane
-        let anchor: (parent: UUID?, lane: Int) = sameRow
-            ? (st.parent, st.originLane)
-            : viewModel.commentAnchor(forDisplayLane: st.targetDisplayLane)
-        if st.isCopy {
-            guard let original = viewModel.commentLocation(id: st.id)?.comment else { return }
-            if !st.didPushUndo { viewModel.pushUndo(); st.didPushUndo = true }
-            var copy = original
-            copy.id = UUID()
-            copy.startTime = ZeroFloor.clampedStart(from: st.originStart, to: start)
-            copy.lane = anchor.lane
-            copy.parentID = nil
-            viewModel.attachComment(copy, to: anchor.parent)
-            viewModel.isDirty = true
-            viewModel.selectAnnotation(.comment(copy.id))
-        } else {
-            if !st.didPushUndo { viewModel.pushUndo(); st.didPushUndo = true }
-            viewModel.moveComment(id: st.id, to: start, lane: anchor.lane,
-                                  parent: .some(anchor.parent), pushesUndo: false)
-        }
+        if !st.didPushUndo { viewModel.pushUndo(); st.didPushUndo = true }
+        viewModel.cropComments(anchors, edge: edge, dt: applied, pushesUndo: false)
     }
 }

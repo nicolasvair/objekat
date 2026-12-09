@@ -1012,8 +1012,11 @@ extension EditViewModel {
                                               at: splitTime, idMap: &rightIDMap)
             // The group's own comments: whole to the side where each starts — except for a looping
             // group (the right half gets a shifted COPY of all of them, the left keeps its own) and
-            // for the cut tool's window-only cut (the two halves share the same notes, so the start
-            // rule applies without any copy: a note stays where it was written).
+            // for the cut tool's window-only cut: the children stay WHOLE on both sides (the right
+            // half gets copies), so do the notes — each half carries all of them, the right half
+            // ids fresh (Q-I1, lot I), and what lies outside a half's window is veiled there
+            // (@see PlacedComment.window). `Réunir` gives the original back, ids included (@see
+            // healJoinedComments).
             var leftNotes  = original.comments
             var rightNotes: [TimelineComment] = []
             if let looped {
@@ -1021,7 +1024,7 @@ extension EditViewModel {
                 rightChildren = looped.children
                 rightNotes    = looped.comments
             } else if windowOnly {
-                (leftNotes, rightNotes) = original.comments.partitioned(at: splitTime)
+                rightNotes = original.copiedComments(shiftedBy: 0)
                 // The cut tool: only the WINDOW is cut. The children stay whole on both sides —
                 // the originals on the left, independent copies (fresh ids, plugins cloned from
                 // the captured state, no link between the two) on the right. `Réunir` gives the

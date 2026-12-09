@@ -248,6 +248,12 @@ nonisolated enum LaneClip {
     /// No ancestor: nothing is masked.
     static let open: Window = (-.infinity, .infinity)
 
+    /// THE switch of the veil (one for the children AND the comments of a group, lot I): false = the
+    /// part of a child — or of a comment — outside its group's window is only DIMMED and stays
+    /// grabbable (hover, click, drag, handles), as it has been since 19 October 2026; true = it is
+    /// inert again (`narrowed` windows down the tree, comments refused outside theirs).
+    static let veilIsInert = false
+
     /// The window of the CHILDREN of a group, given the window the group itself is seen through.
     /// `infinite` (a bus) adds no veil.
     static func narrowed(_ inherited: Window, groupStart: Double, groupDuration: Double,

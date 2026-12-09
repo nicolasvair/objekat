@@ -66,6 +66,13 @@ extension CommandRegistry {
                      // follow would be a note left beside the wrong lane. NULL when the comment is
                      // not on screen at all: its group is folded, so it has no row.
                      "display_lane": dl.map(JSONValue.int) ?? .null,
+                     // True when NO part of it lies inside its group's window (a window-only cut of
+                     // the group left it on the other half): veiled, like a child outside the window.
+                     // Always false for a comment of the timeline.
+                     "masked": .bool(parent.flatMap { vm.find(id: $0) }.map { g in
+                         !g.isInfiniteBus && (c.endTime <= g.startTime + 1e-9
+                                              || c.startTime >= g.startTime + g.duration - 1e-9)
+                     } ?? false),
                      "text": .string(c.text),
                      "color_index": c.colorIndex.map(JSONValue.int) ?? .null])
         }
@@ -692,6 +699,32 @@ extension CommandRegistry {
                 throw CommandError(code: .not_found, message: "unknown comment: \(id.uuidString)")
             }
             return .object(["comment": .string(id.uuidString)])
+        }
+
+        register("comment.crop",
+                 summary: "Crops SEVERAL comments by the same edge: every one takes the same delta, held "
+                        + "back by the tightest (a comment keeps at least 0.05 s; a start edge does not "
+                        + "go below 0). ONE undo point. Answers `dt`, the delta really applied (0 and "
+                        + "no undo point if nothing moved).",
+                 params: [ParamSpec("ids", "array<uuid>", "The comments."),
+                          ParamSpec("edge", "string", "`start` (the left edge moves, the end stays) or "
+                                  + "`end` (the right edge moves, the start stays)."),
+                          ParamSpec("dt", "number", "The edge's travel in seconds (negative = leftwards).")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let edge: CommentCrop.Edge
+            switch try p.string("edge") {
+            case "start": edge = .start
+            case "end":   edge = .end
+            default: throw CommandError(code: .bad_params, message: "'edge': 'start' or 'end' was expected")
+            }
+            let ids = try p.uuids("ids")
+            let anchors = vm.commentCropAnchors(ids)
+            guard anchors.count == ids.count else {
+                throw CommandError(code: .not_found, message: "unknown comment among the ids")
+            }
+            let applied = vm.cropComments(anchors, edge: edge, dt: try p.double("dt")) ?? 0
+            return .object(["dt": .number(applied), "ids": .array(ids.map { .string($0.uuidString) })])
         }
 
         register("comment.set_color",

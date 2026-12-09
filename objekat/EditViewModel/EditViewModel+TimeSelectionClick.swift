@@ -109,14 +109,15 @@ extension EditViewModel {
         selectObjectsInDisplayLanes(sel)
     }
 
+    /// What the rectangle ENCLOSES is selected — the OBJECTS and the COMMENTS in it, by the one rule
+    /// (@see FootprintRules.enclosed): a comment is an element of the same rank as an object, and
+    /// goes into the annotation slot while the objects go into `selectedIDs`. ⌫ then reads the ZONE
+    /// first (@see `zoneOwnsDeleteKey`), so the comments taken here are deleted by the range's own
+    /// delete — the ones that START in it — and not by a second reading of "what is in the box".
     func selectObjectsInDisplayLanes(_ sel: TimeSelection) {
-        let t1 = sel.timeRange.lowerBound
-        let t2 = sel.timeRange.upperBound
-        selectedIDs = Set(
-            laneEntries
-                .filter { sel.lanes.contains($0.displayLane) }
-                .filter { $0.absStart >= t1 && $0.absStart + $0.item.duration <= t2 }
-                .map    { $0.item.id }
-        )
+        applySelection(FootprintRules.enclosed(selectableFootprints,
+                                               lo: sel.timeRange.lowerBound,
+                                               hi: sel.timeRange.upperBound,
+                                               lanes: sel.lanes))
     }
 }

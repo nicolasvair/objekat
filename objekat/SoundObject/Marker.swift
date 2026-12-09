@@ -148,9 +148,19 @@ struct MarkerLane: Codable, Equatable, Identifiable {
 /// So a comment behaves like a child of its group: a move or a copy of the group carries it
 /// (@see SoundObject.shiftStartTimes), while a TRIM of the group's edge leaves it where it stands —
 /// an absolute time does not follow an edge. It is drawn even where the group's window no longer
-/// reaches (a note left before the in after a crop), and a cut gives it, whole, to the side where
-/// it STARTS. A comment inherits nothing else for free: the gestures that take time out or open it
-/// (ripple, "insert time") name it explicitly — @see the extension below.
+/// reaches (a note left before the in after a crop), and a deep cut gives it, whole, to the side where
+/// it STARTS (a window-only cut COPIES it into both halves — the right one under a fresh id, and a part
+/// outside its group's window is veiled like a child's: lot I, @see PlacedComment.window). A comment
+/// inherits nothing else for free: the gestures that take time out or open it (ripple, "insert time")
+/// name it explicitly — @see the extension below.
+///
+/// WHAT THE HAND DOES WITH IT (lot I, docs/plan_retouches_2026-12-09_I_commentaires_objets.md): it is a
+/// BOX of the same rank as an object for every gesture that is about space and time — the rubber band,
+/// ⇧-click, ↑/↓ and ⌘A take it (`FootprintRules`), its body starts the object's move (snap on its edges,
+/// ⌥ copy, floor at 0, insertion between two rows: `MoveDragState.heldComment`), a zone that holds it
+/// is carried like any other, its edges crop it (several at once: `CommentCrop`), a ripple or an insertion
+/// of time slides the comments of the SELECTED rows. It stays out of everything that is about matter: it
+/// never enters `selectedIDs`, the cutter does not cut it, it is not trimmed by the overlap resolution.
 struct TimelineComment: Codable, Equatable, Identifiable {
     var id: UUID = UUID()
     /// Its start, in EDIT seconds — ALWAYS absolute, whichever list holds it.

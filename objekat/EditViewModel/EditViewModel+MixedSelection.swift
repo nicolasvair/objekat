@@ -6,10 +6,10 @@ import Foundation
 // exclusivity with `selectedIDs` is lifted for COMMENTS only, and only for the gestures that ADD
 // (@see `withMixedSelection`, `selectAnnotations`). What follows is what the keyboard and the menus
 // do with such a selection: the deletions (one undo for the lot) and the group that takes the
-// comments along. The rubber band does NOT pick comments up into the selection: it is a time
-// selection, and every operation on a time selection takes the comments that start in it anyway
-// (copy, cut, delete, duplicate, translate) — a second, competing reading of "what is in the
-// rectangle" would have taken ⌫ away from the range's own delete.
+// comments along. The rubber band DOES pick comments up (lot I, @see selectObjectsInDisplayLanes):
+// a comment is a box of the same rank as an object. What would have taken ⌫ away from the range's
+// own delete is settled by `zoneOwnsDeleteKey` — with a range traced AND only comments selected,
+// the ZONE answers ⌫, and takes the comments that start in it.
 //
 // The rule that keeps it safe is that every command of the OBJECTS reads `selectedIDs` /
 // `effectiveSelectedIDs`, which never hold a comment: mute, solo, bake, plugins, sends, fades, gain
@@ -32,6 +32,16 @@ extension EditViewModel {
     var hasMixedSelection: Bool { !selectedIDs.isEmpty && !selectedCommentIDs.isEmpty }
 
     // MARK: Deleting
+
+    /// True when ⌫ belongs to the TIME SELECTION and not to the annotations: a range is traced and
+    /// everything selected among the annotations is a comment (what the rubber band lays down
+    /// beside the objects it encloses). A selected marker or region is never the range's business
+    /// — it keeps the key, as it always did — and a comment picked by a click leaves no range
+    /// behind (`selectAnnotations` drops it).
+    var zoneOwnsDeleteKey: Bool {
+        timeSelection != nil && !selectedAnnotations.isEmpty
+            && selectedAnnotations.allSatisfy { if case .comment = $0 { return true } else { return false } }
+    }
 
     /// ⌫ on a mixed selection: the objects AND the comments go, in ONE undo step. The objects first
     /// — a comment carried by a group that goes with it is no longer there to delete, and
@@ -72,13 +82,24 @@ extension EditViewModel {
 
     /// What ⌫ (⌥⌫ with `option`) does when the selection holds annotations — the one decision the
     /// key handler and the command API share:
-    ///  - annotations ALONE: they go, in one undo (`deleteSelectedAnnotation`);
+    ///  - annotations ALONE: they go, in one undo (`deleteSelectedAnnotation`) — except ⌥ on COMMENTS
+    ///    alone (no object, no marker): their span is rippled out, the comments after slide back
+    ///    (`rippleDeleteSelectedComments`, Q-I2);
     ///  - a MIXED selection, ⌥: the objects are rippled away and the comments go with them;
     ///  - a mixed selection under the Volume, Pan or Send tool: the tool's RESET, on the objects —
     ///    nothing is deleted and the comments are left alone;
     ///  - otherwise: objects and comments go together, in one undo.
     func performDeleteKeyOnAnnotations(option: Bool) {
-        if selectedIDs.isEmpty {
+        if zoneOwnsDeleteKey {
+            // A range traced over objects and comments (the rubber band takes both): ⌫ is the
+            // RANGE's, which also takes the comments that start in it (@see deleteTimeSelection).
+            if option { rippleDeleteTimeSelection() } else { deleteTimeSelection() }   // internal undo push
+        } else if selectedIDs.isEmpty {
+            // ⌥⌫ on comments alone (Q-I2): their span is a passage, like an object's — it goes and
+            // the scope closes behind it. Markers and regions have no such span: the plain delete.
+            let commentsOnly = selectedAnnotations.allSatisfy { if case .comment = $0 { return true } else { return false } }
+            if option, commentsOnly, rippleDeleteSelectedComments() { return }    // internal undo push
+            if option, commentsOnly { return }                                    // nothing closed: nothing changes
             deleteSelectedAnnotation()                      // internal undo push
         } else if option {
             rippleDeleteMixedSelection()                    // internal undo push

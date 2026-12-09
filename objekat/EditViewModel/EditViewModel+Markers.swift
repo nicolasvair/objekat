@@ -24,7 +24,25 @@ struct PlacedComment: Identifiable {
     /// The GROUP that carries it (`SoundObject.comments`), nil for a comment of the timeline.
     let parentID: UUID?
 
+    /// The window of the group that carries it, `nil` for a comment of the timeline (and for the
+    /// band of an infinite bus, which has none). Like a child's, a comment may stick out of it:
+    /// the part outside is veiled (dimmed — and inert if `LaneClip.veilIsInert`).
+    var window: LaneClip.Window? = nil
+
     var absEnd: Double { absStart + comment.duration }
+
+    /// True when NO part of it is inside its window: a comment that a window-only cut of its group
+    /// left on the other half (lot I, Q-I1).
+    var isMasked: Bool {
+        guard let w = window else { return false }
+        return absEnd <= w.lo + 1e-9 || absStart >= w.hi - 1e-9
+    }
+
+    /// The hit-test's view of the veil: false only when the veil is inert and `x` (canvas px) is under it.
+    func isUnmasked(atX x: Double, pixelsPerSecond pps: Double) -> Bool {
+        guard LaneClip.veilIsInert, let w = window else { return true }
+        return LaneClip.unmasked(x: x, clipLo: w.lo, clipHi: w.hi, pixelsPerSecond: pps)
+    }
 }
 
 extension EditViewModel {
@@ -406,7 +424,9 @@ extension EditViewModel {
             for c in e.item.comments {
                 out.append(PlacedComment(comment: c, absStart: c.startTime,
                                          displayLane: displayLane(forBase: c.lane, inGroup: e),
-                                         parentID: e.item.id))
+                                         parentID: e.item.id,
+                                         window: e.item.isInfiniteBus ? nil
+                                             : (e.item.startTime, e.item.startTime + max(e.item.duration, 0))))
             }
         }
         #if DEBUG
@@ -713,6 +733,14 @@ extension EditViewModel {
             return
         }
         if shift {
+            // A comment shift-clicked while OBJECTS are selected is the target of the objects' own
+            // extension: the rectangle from the selection to the comment's box, objects and comments
+            // alike (@see extendSelectionTo(comment:)).
+            if case .comment(let cid) = hit, !selectedIDs.isEmpty,
+               withMixedSelection({ extendSelectionTo(comment: cid, onMoveCursor: { [self] in cursorPosition = max(0, $0) }) }) {
+                annotationAnchor = hit
+                return
+            }
             if !extendAnnotationSelection(to: hit) {
                 selectAnnotations([hit], additive: true)
                 if annotationAnchor == nil { annotationAnchor = hit }

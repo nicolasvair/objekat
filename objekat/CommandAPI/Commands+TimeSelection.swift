@@ -32,8 +32,10 @@ extension CommandRegistry {
                                   + "and the selected marks (markers, regions, comments) are let go "
                                   + "of. Implies 'all_lanes'."),
                           ParamSpec("select_objects", "bool", required: false,
-                                    "With 'from_ruler': also what the hand's RELEASE does — the "
-                                  + "objects the range encloses are selected. ('from_ruler' alone "
+                                    "Also what the hand's RELEASE does — the objects AND the comments "
+                                  + "the range encloses are selected (`selection.get` → `ids`, "
+                                  + "`comment_ids`); with 'from_ruler' it is the ruler's release, "
+                                  + "without it the canvas's rubber band. ('from_ruler' alone "
                                   + "already lets go of the selected marks, as the hand does.)")]) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let start = max(0, try p.double("start"))
@@ -66,7 +68,10 @@ extension CommandRegistry {
             } else if fromRuler {
                 vm.setTimeSelectionFromRuler(TimeSelection(timeRange: start...end, lanes: lanes))
             } else {
-                vm.timeSelection = TimeSelection(timeRange: start...end, lanes: lanes)
+                let sel = TimeSelection(timeRange: start...end, lanes: lanes)
+                vm.timeSelection = sel
+                // The rubber band's release (@see TimelineView+DragHandler): the same rule.
+                if try p.bool("select_objects", or: false) { vm.selectObjectsInDisplayLanes(sel) }
             }
             return CommandAdapters.selectionPayload(vm)
         }
@@ -630,6 +635,50 @@ extension CommandRegistry {
             }
             return try CommandRegistry.healResult(vm.healGroups(inZone: sel))
         }
+
+        #if DEBUG
+        register("debug.timesel_translate",
+                 summary: """
+                 DEBUG. The take and the release of a ZONE carried by the hand, with no mouse: the very \
+                 functions the drag handler calls (`beginTimeSelectionTranslate` then \
+                 `commitTimeSelectionTranslate`). The zone takes its objects (cut at the bounds, or copied \
+                 under `alt`) and the free comments that START in it — a zone that holds comments only \
+                 is carried like any other; a zone that takes nothing is refused with `invalid_state` \
+                 and leaves no undo point. `dt` seconds and `dl` display rows (no snap; the floor at 0 \
+                 holds). The zone's range follows. Answers `ids` (the objects now selected) and \
+                 `comment_ids` (the comments at the target, the copies' under `alt`). One undo point. \
+                 Not present in Release builds.
+                 """,
+                 params: [ParamSpec("dt", "double", required: false, "Time travel in seconds (default 0)."),
+                          ParamSpec("dl", "int", required: false, "Vertical travel in DISPLAY rows (default 0)."),
+                          ParamSpec("alt", "bool", required: false, "⌥ copy instead of a move."),
+                          ParamSpec("grab_lane", "int", required: false, "Row the hand holds (default: the zone's first)."),
+                          ParamSpec("grab_time", "double", required: false, "Instant the hand holds (default: the zone's start).")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            guard let sel = vm.timeSelection else {
+                throw CommandError(code: .invalid_state, message: "no time selection")
+            }
+            let alt = try p.bool("alt", or: false)
+            guard let plan = vm.beginTimeSelectionTranslate(
+                sel, alt: alt,
+                grabDisplayLane: try p.int("grab_lane", or: sel.lanes.min() ?? 0),
+                grabTime: try p.double("grab_time", or: sel.timeRange.lowerBound)) else {
+                throw CommandError(code: .invalid_state, message: "the zone takes nothing")
+            }
+            var dl = try p.int("dl", or: 0)
+            if let top = (plan.anchors.values.map(\.lane) + plan.carried.map(\.lane)).min() { dl = max(dl, -top) }
+            let dt = ZeroFloor.clampedDelta(
+                startsAt: plan.anchors.values.map(\.start) + plan.carried.map(\.startTime),
+                proposedDelta: try p.double("dt", or: 0))
+            let laid = vm.commitTimeSelectionTranslate(plan, dt: dt, dl: dl)
+            vm.timeSelection = TimeSelection(
+                timeRange: (sel.timeRange.lowerBound + dt)...(sel.timeRange.upperBound + dt),
+                lanes: Set(sel.lanes.map { $0 + dl }))
+            return .object(["ids": .array(vm.selectedIDs.map { .string($0.uuidString) }),
+                            "comment_ids": .array(laid.map { .string($0.uuidString) })])
+        }
+        #endif
 
         // MARK: clipboard
 

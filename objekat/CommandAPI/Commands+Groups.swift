@@ -187,6 +187,12 @@ extension CommandRegistry {
                  own subtree: nothing touched, no undo), `reparent` (+ `group`, `lane` of ITS frame), \
                  `move_in_source` (+ `lane`), `eject` (+ `lane` of the root), `root` (+ `lane`), and \
                  the `row` the release read. ONE undo point per call (none on `cancel`). \
+                 COMMENTS travel by the same gesture: `comment` = the grabbed one (instead of `id`, \
+                 for comments alone) and `comments` = every comment carried (`comment` is carried \
+                 too); they move by the same `dt` / `dl`, each into the frame its target row belongs \
+                 to (`dl == 0` leaves them in their frame), or, with `insert_row`, onto the rows the \
+                 block opens. The answer then carries `comment_ids` (the copies' ids under `alt`) and \
+                 `decision` is `none` for comments alone. \
                  `insert_row` = release in the GAP before that display row (the insertion between two \
                  lanes: the lanes below go down, the lanes the selection empties close up, nothing is \
                  overwritten); `dl` is then ignored. The answer carries `insert`: \
@@ -194,7 +200,12 @@ extension CommandRegistry {
                  not apply (nobody below, inside a piano roll, the moved group's own band…) and the \
                  normal drop was done instead. Not present in Release builds.
                  """,
-                 params: [ParamSpec("id", "uuid", "The grabbed object."),
+                 params: [ParamSpec("id", "uuid", required: false,
+                                    "The grabbed object (required unless `comment` is given)."),
+                          ParamSpec("comment", "uuid", required: false,
+                                    "The grabbed comment, for a move of comments alone."),
+                          ParamSpec("comments", "array<uuid>", required: false,
+                                    "The comments carried (with the objects, or alone)."),
                           ParamSpec("dl", "int", required: false, "Vertical travel, in DISPLAY rows (not needed with `insert_row`)."),
                           ParamSpec("dt", "double", required: false, "Time travel in seconds (default 0)."),
                           ParamSpec("ids", "array<uuid>", required: false,
@@ -205,33 +216,64 @@ extension CommandRegistry {
                                   + "instead of dropping on a lane; `dl` is then ignored.")],
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
-            let grabbed = try p.uuid("id")
-            guard let entry = vm.laneEntries.first(where: { $0.item.id == grabbed }) else {
-                throw CommandError(code: .not_found,
-                                   message: "not on screen (folded ancestor?): \(grabbed.uuidString)")
+            // The comments the hand carries: absolute start and DISPLAY row, the clipboard's
+            // convention — read off what is on screen.
+            var carried: [TimelineComment] = []
+            var commentIDs: [UUID] = []
+            if p.raw["comment"] != nil { commentIDs.append(try p.uuid("comment")) }
+            if p.raw["comments"] != nil { commentIDs.append(contentsOf: try p.uuids("comments")) }
+            let placed = vm.visibleComments
+            for cid in commentIDs where !carried.contains(where: { $0.id == cid }) {
+                guard let pc = placed.first(where: { $0.id == cid }) else {
+                    throw CommandError(code: .not_found,
+                                       message: "unknown comment (or not on screen): \(cid.uuidString)")
+                }
+                var c = pc.comment; c.lane = pc.displayLane
+                carried.append(c)
+            }
+            guard p.raw["id"] != nil || !carried.isEmpty else {
+                throw CommandError(code: .bad_params, message: "give `id` (an object) or `comment`/`comments`")
             }
             let dl = try p.int("dl", or: 0)
             let dt = try p.double("dt", or: 0)
-            let sourceID = vm.parentGroup(for: grabbed)?.id
-            var ids: Set<UUID> = [grabbed]
-            if p.raw["ids"] != nil {
-                for other in try CommandAdapters.existingIDs(try p.uuids("ids"), in: vm)
-                where vm.parentGroup(for: other)?.id == sourceID { ids.insert(other) }
-            }
             let isAlt = try p.bool("alt", or: false)
-            let anchors = CommandAdapters.currentAnchors(ids, in: vm)
             var insertRow: Int? = nil
             if p.raw["insert_row"] != nil, p.raw["insert_row"] != .null { insertRow = try p.int("insert_row") }
+
+            var grabbed = UUID()
+            var ids: Set<UUID> = []
+            var rowOfGrabbed = 0
+            var sourceID: UUID? = nil
+            if p.raw["id"] != nil {
+                grabbed = try p.uuid("id")
+                guard let entry = vm.laneEntries.first(where: { $0.item.id == grabbed }) else {
+                    throw CommandError(code: .not_found,
+                                       message: "not on screen (folded ancestor?): \(grabbed.uuidString)")
+                }
+                rowOfGrabbed = entry.displayLane
+                sourceID = vm.parentGroup(for: grabbed)?.id
+                ids = [grabbed]
+                if p.raw["ids"] != nil {
+                    for other in try CommandAdapters.existingIDs(try p.uuids("ids"), in: vm)
+                    where vm.parentGroup(for: other)?.id == sourceID { ids.insert(other) }
+                }
+            } else if let first = carried.first, let pc = placed.first(where: { $0.id == first.id }) {
+                // Comments alone: the frame the grabbed one lives in is the SOURCE of the move.
+                grabbed = first.id
+                rowOfGrabbed = pc.displayLane
+                sourceID = pc.parentID
+            }
+            let anchors = CommandAdapters.currentAnchors(ids, in: vm)
             // The plan is asked BEFORE the commit, for the answer: it is what the commit re-derives.
             let plan = insertRow.flatMap {
                 vm.laneInsertionPlan(row: $0, ids: ids, anchors: anchors,
-                                     sourceGroupID: sourceID, isAltCopy: isAlt)
+                                     sourceGroupID: sourceID, isAltCopy: isAlt, carried: carried)
             }
-            let decision = vm.commitMoveDrop(
+            let outcome = vm.commitSelectionMove(
                 ids: ids, anchors: anchors, grabbedID: grabbed,
-                grabbedDisplayLane: entry.displayLane, sourceGroupID: sourceID,
+                grabbedDisplayLane: rowOfGrabbed, sourceGroupID: sourceID, carried: carried,
                 isAltCopy: isAlt, dt: dt, dl: dl, insertionRow: insertRow)
-            var out: [String: JSONValue] = ["row": .int(plan != nil ? (insertRow ?? 0) : entry.displayLane + dl)]
+            var out: [String: JSONValue] = ["row": .int(plan != nil ? (insertRow ?? 0) : rowOfGrabbed + dl)]
             if insertRow != nil {
                 if let pl = plan {
                     out["insert"] = .object(["group": pl.parentID.map { .string($0.uuidString) } ?? .null,
@@ -240,6 +282,13 @@ extension CommandRegistry {
                 } else {
                     out["insert"] = .null
                 }
+            }
+            if !carried.isEmpty {
+                out["comment_ids"] = .array(outcome.laidComments.map { .string($0.uuidString) })
+            }
+            guard let decision = outcome.decision else {
+                out["decision"] = .string("none")
+                return .object(out)
             }
             switch decision {
             case .cancel:                       out["decision"] = .string("cancel")
@@ -261,11 +310,37 @@ extension CommandRegistry {
                  start would land, `use_end` (its END won), `guide` = `{time, on_target}` or null. \
                  Nothing is moved, no undo. Not present in Release builds.
                  """,
-                 params: [ParamSpec("id", "uuid", "The grabbed object."),
+                 params: [ParamSpec("id", "uuid", required: false, "The grabbed object."),
+                          ParamSpec("comment", "uuid", required: false,
+                                    "The grabbed COMMENT instead (its two edges are the references)."),
                           ParamSpec("raw_dt", "double", "Raw time travel in seconds."),
-                          ParamSpec("ids", "array<uuid>", required: false, "Other moved objects.")],
+                          ParamSpec("ids", "array<uuid>", required: false, "Other moved objects."),
+                          ParamSpec("comments", "array<uuid>", required: false,
+                                    "Other moved comments (they follow and are not targets).")],
                  undo: .none) { p in
             let vm = try CommandContext.shared.requireViewModel()
+            if p.raw["comment"] != nil {
+                let cid = try p.uuid("comment")
+                guard let pc = vm.visibleComments.first(where: { $0.id == cid }) else {
+                    throw CommandError(code: .not_found,
+                                       message: "unknown comment (or not on screen): \(cid.uuidString)")
+                }
+                var moved: Set<UUID> = [cid]
+                if p.raw["ids"] != nil { moved.formUnion(try CommandAdapters.existingIDs(try p.uuids("ids"), in: vm)) }
+                if p.raw["comments"] != nil { moved.formUnion(try p.uuids("comments")) }
+                let r = vm.snapMove(grabbedStart: pc.absStart, grabbedDuration: pc.comment.duration,
+                                    moved: moved, rawDt: try p.double("raw_dt"))
+                var out: [String: JSONValue] = ["dt": .number(r.dt),
+                                                "start": .number(pc.absStart + r.dt),
+                                                "use_end": .bool(r.useEnd)]
+                if let g = vm.snapGuide {
+                    out["guide"] = .object(["time": .number(g.time), "on_target": .bool(g.onTarget)])
+                } else {
+                    out["guide"] = .null
+                }
+                vm.snapGuide = nil
+                return .object(out)
+            }
             let grabbed = try p.uuid("id")
             guard let object = vm.find(id: grabbed) else {
                 throw CommandError(code: .not_found, message: "unknown object: \(grabbed.uuidString)")
@@ -286,6 +361,60 @@ extension CommandRegistry {
             }
             vm.snapGuide = nil
             return .object(out)
+        }
+
+        register("debug.trim_drop",
+                 summary: """
+                 DEBUG. The release of an object's EDGE handle with no mouse: the selection the handler \
+                 would take (the object, made the selection if it was not one; the selected comments come \
+                 with it — Q-I4), the same limits (content room, floor at 0, minimum lengths, the comments' \
+                 own floor: the tightest holds the whole gesture), the same commit (`commitEdgeTrim`: ONE \
+                 undo point, the objects AND the selected comments cropped by the same delta). `edge` \
+                 `start` (left trim, `dt` = the edge's travel) or `end` (right resize, `dt` = the change of \
+                 length). No snap. Answers `dt` (the delta applied), `ids`, `comment_ids`. Not present in \
+                 Release builds.
+                 """,
+                 params: [ParamSpec("id", "uuid", "The object whose handle is held."),
+                          ParamSpec("edge", "string", "`start` or `end`."),
+                          ParamSpec("dt", "double", "The edge's travel in seconds.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id")
+            guard vm.find(id: id) != nil else {
+                throw CommandError(code: .not_found, message: "unknown object: \(id.uuidString)")
+            }
+            let left: Bool
+            switch try p.string("edge") {
+            case "start": left = true
+            case "end":   left = false
+            default: throw CommandError(code: .bad_params, message: "'edge': 'start' or 'end' was expected")
+            }
+            if !vm.selectedIDs.contains(id) { vm.select(id, additive: false) }
+            let ids = vm.effectiveSelectedIDs.union([id])
+            let objs = ids.compactMap { vm.find(id: $0) }
+            let comments = vm.commentCropAnchors(vm.selectedCommentIDs)
+            let edge: CommentCrop.Edge = left ? .start : .end
+            let cl = CommentCrop.limits(comments.map(\.box), edge: edge)
+            var d = try p.double("dt")
+            if left {
+                let lo = max(objs.map { ZeroFloor.trimLimit(start: $0.startTime, room: $0.contentRoomBefore) }.max()
+                             ?? -.infinity, cl.lo)
+                let hi = min(objs.map { $0.duration - 0.01 }.min() ?? .infinity, cl.hi)
+                d = max(lo, min(hi, d))
+            } else {
+                let lo = max(objs.map { 0.01 - $0.duration }.max() ?? -.infinity, cl.lo)
+                let hi = objs.map(\.contentRoomAfter).min() ?? .infinity
+                d = max(lo, min(hi, d))
+            }
+            if left && abs(d) < ZeroFloor.epsilon {
+                return .object(["dt": .number(0), "ids": .array(ids.map { .string($0.uuidString) }),
+                                "comment_ids": .array(comments.map { .string($0.id.uuidString) })])
+            }
+            vm.commitEdgeTrim(left: left,
+                              objects: Dictionary(uniqueKeysWithValues: objs.map { ($0.id, ($0.startTime, $0.duration)) }),
+                              comments: comments, d: d)
+            return .object(["dt": .number(d), "ids": .array(ids.map { .string($0.uuidString) }),
+                            "comment_ids": .array(comments.map { .string($0.id.uuidString) })])
         }
         #endif
     }
