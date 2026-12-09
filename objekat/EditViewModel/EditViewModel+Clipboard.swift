@@ -599,6 +599,11 @@ extension EditViewModel {
             lanes: sel.lanes,
             comments: notes
         )
+        // Tabs INC2: a zone is hoisted exactly as an object copy is — without this, a zone copied
+        // here left the cross-tab record stale (or empty): a brand-new tab pasted nothing, or the
+        // OLD objects of an earlier copy. The fragments are already cold (`copiedPlugins` captured
+        // their state, the bins of a run are in `fxLinks`).
+        clipboardDidChangeHook?()
     }
 
     /// ⌘X over a time selection. The question to the mappings (@see EditViewModel+MappingCut) comes BEFORE the copy: a

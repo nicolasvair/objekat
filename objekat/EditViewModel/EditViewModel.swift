@@ -2013,8 +2013,9 @@ final class EditViewModel {
     /// owns the actual cross-project clipboard (hoisted out of this tab's local one, with its
     /// origin tab/project/tempo attached) — `EditViewModel` knows nothing about tabs, hence hooks
     /// rather than an import, exactly like `saveAsURLConflictCheck` above.
-    /// Called at the END of `copySelected()`, once `clipboard` has just been set: lets `Workspace`
-    /// snapshot it, with origin context, into its own cross-project record.
+    /// Called at the END of `copySelected()` AND `copyTimeSelection()` (⌘C / ⌘X on a zone), once
+    /// `clipboard` has just been set: lets `Workspace` snapshot it, with origin context, into its own
+    /// cross-project record.
     var clipboardDidChangeHook: (() -> Void)? = nil
     /// Called at the TOP of `paste()`, before it ever looks at the LOCAL `clipboard` — returns
     /// `true` when it fully handled the paste itself (the active tab differs from the clipboard's

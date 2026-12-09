@@ -55,6 +55,11 @@ enum CrossProjectImport {
         /// Where the copy was taken from, in the source's own timeline frame.
         var originTime: Double
         var originLane: Int
+        /// Set when the clipboard is a ZONE's fragments (a time-selection copy): the zone's length
+        /// and its lanes in the source's own frame. The paste then re-creates the selection, as the
+        /// same-tab `paste()` does. nil = an ordinary object copy (no selection afterwards).
+        var selectionDuration: Double? = nil
+        var lanes: Set<Int>? = nil
     }
 
     /// What the destination side of the paste decided, in ITS OWN timeline frame — mirrors the

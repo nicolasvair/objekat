@@ -91,9 +91,23 @@ extension EditViewModel {
         sanitizeInfiniteConflicts(newlyPlaced: allPasted.map(\.id))
         for obj in allPasted { resolveOverlaps(for: obj.id) }
 
-        selectLaid(objects: Set(allPasted.map(\.id)), comments: pastedNotes)
-        seekRequest = maxAbsEnd
-        timeSelection = nil
+        // The same final state as `paste()`: a ZONE copy comes back as a zone (Q1) — the selection
+        // is re-created over the pasted span, on the lanes shifted by the same amount the objects
+        // were — and then owns ⌫ and the copies of its zone, comments included.
+        if let dur = clipboard.selectionDuration {
+            selectLaid(objects: Set(allPasted.map(\.id)), comments: [])
+            let end = pasteTime + dur
+            let laneShift = pasteLane - clipboard.originLane
+            seekRequest = end
+            timeSelection = TimeSelection(
+                timeRange: pasteTime...end,
+                lanes: clipboard.lanes.map { Set($0.map { $0 + laneShift }) }
+                    ?? [clipboard.originLane + laneShift])
+        } else {
+            selectLaid(objects: Set(allPasted.map(\.id)), comments: pastedNotes)
+            seekRequest = maxAbsEnd
+            timeSelection = nil
+        }
         isDirty = true
     }
 }

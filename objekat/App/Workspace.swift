@@ -136,7 +136,9 @@ final class Workspace {
                 vm.fxLinksForPersistence(items: cb.clips, stems: []).map { ($0.id, $0) }),
             originFolder: folder,
             originTime: cb.originTime,
-            originLane: cb.originLane)
+            originLane: cb.originLane,
+            selectionDuration: cb.selectionDuration,
+            lanes: cb.lanes)
         crossProjectClipboard = CrossProjectClipboardRecord(originTabID: activeTabID,
                                                             originTempo: vm.tempo,
                                                             clipboard: clipboard)
