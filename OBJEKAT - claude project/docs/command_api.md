@@ -1930,6 +1930,36 @@ the zone captures): `timesel.copy` / `timesel.cut` answer `comments`, `timesel.d
 `comments_before` / `comments_after`. `object.duplicate` without `ids` is ⌘D on that selection (comments alone, objects and comments, or a
 time selection) and answers `comment_ids`. A plain click on an object lets go of the comments.
 
+**Comments behave like objects** (Lot I; a comment is never in `selectedIDs`, it is a `comment_ids` list
+beside `ids` in the selection payloads — `selection.get`, `selection.all`, `timesel.set {select_objects}`,
+`selection.click`). One rectangular rule serves both (`FootprintRules`): the rubber band, ⇧-click extension,
+↑/↓ and ⌘A take the comments the rectangle ENCLOSES, with the objects. What the hand does with the body of a
+comment is the object's gesture:
+
+- **Move** — alone, mixed with objects, ⌥ copy, snap on its two edges (comment edges are also snap targets for
+  everything else), floor at 0 (the earliest of the selection holds), frame decided at the release by the row
+  (`commentAnchor`); alone, dropped BETWEEN two rows it opens a row like an object. DEBUG doors:
+  `debug.move_drop {comment | comments, dt, dl, alt, …}` (answers `decision: "none"` for comments alone, plus
+  `comment_ids`), `debug.move_snap {comment | comments, raw_dt}` (the pure snap), and
+  `debug.timesel_translate {dt, dl, alt, grab_lane, grab_time}` (a ZONE carried by the hand: a zone that holds
+  comments only is carried like any other, one that takes nothing is `invalid_state`).
+- **Crop** — `comment.crop {ids, edge: "start"|"end", dt}`: every comment takes the same delta of the edge, the
+  tightest (0.05 s minimum length, floor at 0 for a start) holds all; one undo; answers `dt` applied. In a mixed
+  selection an object's trim/resize crops the SELECTED comments by the same delta (one undo, DEBUG door
+  `debug.trim_drop {id, edge, dt}` = the release of the handle).
+- **Ripple / insert time by ROWS** — `timesel.ripple_delete` / `timesel.insert_time` / `selection.delete
+  {option}` slide the comments of the SELECTED rows only (a comments-only row counts as a row; a comment held
+  by a group slides with that group's frame). From the ruler, every comment of the timeline moves once, with
+  the markers. `selection.delete {option}` on comments ALONE ripples their span (the comments after slide
+  back); a MIXED selection keeps ⌥⌫ = objects rippled, comments deleted. An UNSELECTED comments-only row does
+  not stop a group's window from changing at a ripple (`CommentRules.commentRowsBlockWindowChange`).
+- **Not done to a comment**: the cutter does not cut it; the overlap resolution (`resolveOverlaps`) never trims
+  the matter below it.
+- **Window-only cut** (`object.split_at {window_only}`) COPIES the comments: both halves hold all of them, the
+  right half under fresh ids; `group.heal` brings the original back (same id, text of the half that shows it).
+  `comment.list` answers `masked: true` for a comment with no part inside its group's window — it is dimmed
+  (veil) like a child outside the window; both stay grabbable while `LaneClip.veilIsInert` is false.
+
 **Colour is INHERITED until it is asked for**, and `color_index: null` in an answer says so —
 null is not "no colour", it is "the one I take from what carries me": its ROW for a mark of the
 band (`marker_lane.set_color` therefore recolours a whole layer at once), and WHITE for a comment

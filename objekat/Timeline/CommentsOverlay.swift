@@ -19,8 +19,8 @@ struct CommentGhost: Identifiable {
 /// nothing plays it. It is a note left on the surface, over a passage, for whoever opens the
 /// project next. What it does under the gestures is written above `TimelineComment`: a timeline
 /// comment stays where it was put until somebody moves it, while a comment held by a GROUP behaves
-/// like one of the group's children (a move or a copy carries it, a trim leaves it, a cut gives it
-/// whole to the side where it starts).
+/// like one of the group's children (a move or a copy carries it, a trim leaves it, a deep cut gives it
+/// whole to the side where it starts). Under the hand it is a box like an object's (lot I).
 ///
 /// Real views rather than a `Canvas`, unlike the markers, and for one reason: the text is
 /// MARKDOWN, and it is edited in place. `AttributedString(markdown:)` gives the bold, the italic
