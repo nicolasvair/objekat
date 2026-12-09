@@ -35,6 +35,21 @@
 //         ../objekat/SoundObject/PluginIDUniqueness.swift \
 //         ../objekat/SoundObject/PluginIDReport.swift \
 //         ../objekat/Shared/ARAUndoPolicy.swift \
+//         ../objekat/Shared/LoopRetrim.swift \
+//         ../objekat/SoundObject/MidiSequenceWindow.swift \
+//         ../objekat/Inspector/Synoptic/SynopticWidthFlow.swift \
+//         ../objekat/Shared/ClipEditZone.swift \
+//         ../objekat/Shared/Compat/CompatPolicy.swift \
+//         ../objekat/Export/ExportProjectPrefs.swift \
+//         ../objekat/SoundObject/InputChains.swift \
+//         ../objekat/Shared/LeftPanelLayout.swift \
+//         ../objekat/Shared/BridgeScope.swift \
+//         ../objekat/ControlMapping/MappingCutPlanner.swift \
+//         ../objekat/Inspector/Synoptic/SynopticGraph.swift \
+//         ../objekat/Export/ExportNameTemplate.swift \
+//         ../objekat/EditViewModel/ProjectPaths.swift \
+//         ../objekat/Export/RegionExportNaming.swift \
+//         ../objekat/SoundObject/ConsolidateFolders.swift \
 //         test_ara_model.swift -o /tmp/am && /tmp/am
 //
 // Exit: 0 if every assertion passes, 1 otherwise.

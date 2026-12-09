@@ -39,6 +39,17 @@
 //         ../objekat/Shared/ScriptCanvasMemory.swift \
 //         ../objekat/Shared/FeatureIcons.swift \
 //         ../objekat/Shared/ObjectFeatureBadges.swift \
+//         ../objekat/Shared/LoopRetrim.swift \
+//         ../objekat/SoundObject/MidiSequenceWindow.swift \
+//         ../objekat/Shared/ClipEditZone.swift \
+//         ../objekat/Shared/Compat/CompatPolicy.swift \
+//         ../objekat/Export/ExportProjectPrefs.swift \
+//         ../objekat/Shared/LeftPanelLayout.swift \
+//         ../objekat/ControlMapping/MappingCutPlanner.swift \
+//         ../objekat/Export/ExportNameTemplate.swift \
+//         ../objekat/EditViewModel/ProjectPaths.swift \
+//         ../objekat/Export/RegionExportNaming.swift \
+//         ../objekat/SoundObject/ConsolidateFolders.swift \
 //         test_object_feature_badges.swift \
 //         -o /tmp/ofb && /tmp/ofb
 //

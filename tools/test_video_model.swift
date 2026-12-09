@@ -55,6 +55,8 @@
 //         ../objekat/Shared/WaveformShaping.swift \
 //         ../objekat/Shared/AudibilitySnapshot.swift \
 //         ../objekat/Video/VideoObjectIndex+Items.swift \
+//         ../objekat/Shared/LeftPanelLayout.swift \
+//         ../objekat/ControlMapping/MappingCutPlanner.swift \
 //         test_video_model.swift -o /tmp/vmodel && /tmp/vmodel
 //
 // Exit: 0 if every assertion passes, 1 otherwise.

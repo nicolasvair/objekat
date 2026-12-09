@@ -37,6 +37,18 @@
 //         ../objekat/Shared/ScriptCanvasMemory.swift \
 //         ../objekat/SoundObject/PluginIDUniqueness.swift \
 //         ../objekat/SoundObject/PluginIDReport.swift \
+//         ../objekat/Shared/LoopRetrim.swift \
+//         ../objekat/SoundObject/MidiSequenceWindow.swift \
+//         ../objekat/Shared/ClipEditZone.swift \
+//         ../objekat/Shared/Compat/CompatPolicy.swift \
+//         ../objekat/Export/ExportProjectPrefs.swift \
+//         ../objekat/SoundObject/InputChains.swift \
+//         ../objekat/Shared/LeftPanelLayout.swift \
+//         ../objekat/ControlMapping/MappingCutPlanner.swift \
+//         ../objekat/Export/ExportNameTemplate.swift \
+//         ../objekat/EditViewModel/ProjectPaths.swift \
+//         ../objekat/Export/RegionExportNaming.swift \
+//         ../objekat/SoundObject/ConsolidateFolders.swift \
 //         test_plugin_id_uniqueness.swift \
 //         -o /tmp/pidu && /tmp/pidu
 //

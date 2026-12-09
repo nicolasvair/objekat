@@ -9,7 +9,7 @@
 // never the app's domain — and the ephemeral store (`--no-recent` / `--headless`) is checked to write
 // nothing at all.
 //
-//     swiftc -parse-as-library \
+//     cd tools && swiftc -parse-as-library $(./perception_flags.sh) \
 //         ../objekat/Shared/FinderSlotStore.swift \
 //         ../objekat/Shared/PluginBrowserModel.swift \
 //         ../objekat/Shared/PluginCategoryStore.swift \

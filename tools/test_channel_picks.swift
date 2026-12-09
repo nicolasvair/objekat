@@ -42,6 +42,15 @@
 //         ../objekat/App/LaunchArguments.swift \
 //         ../objekat/Shared/BridgeScope.swift \
 //         ../objekat/Shared/ScriptCanvasMemory.swift \
+//         ../objekat/Shared/LoopRetrim.swift \
+//         ../objekat/Shared/Compat/CompatPolicy.swift \
+//         ../objekat/Export/ExportProjectPrefs.swift \
+//         ../objekat/Shared/LeftPanelLayout.swift \
+//         ../objekat/ControlMapping/MappingCutPlanner.swift \
+//         ../objekat/Export/ExportNameTemplate.swift \
+//         ../objekat/EditViewModel/ProjectPaths.swift \
+//         ../objekat/Export/RegionExportNaming.swift \
+//         ../objekat/SoundObject/ConsolidateFolders.swift \
 //         test_channel_picks.swift \
 //         -o /tmp/test_channel_picks && /tmp/test_channel_picks
 //

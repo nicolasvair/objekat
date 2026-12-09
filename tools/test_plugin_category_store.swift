@@ -3,7 +3,7 @@ import Foundation
 // Standalone test of the plugin browser's category store (`Shared/PluginCategoryStore.swift`).
 // From `tools/`:
 //
-//     swiftc -parse-as-library -o /tmp/t_pcs ../objekat/App/LaunchArguments.swift \
+//     cd tools && swiftc -parse-as-library $(./perception_flags.sh) -o /tmp/t_pcs ../objekat/App/LaunchArguments.swift \
 //         ../objekat/Shared/PluginCategoryStore.swift test_plugin_category_store.swift && /tmp/t_pcs
 
 var failures = 0, total = 0

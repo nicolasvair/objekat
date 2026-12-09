@@ -38,6 +38,18 @@
 //         ../objekat/Shared/ScriptCanvasMemory.swift \
 //         ../objekat/Shared/FeatureIcons.swift \
 //         ../objekat/SoundObject/LegacyManualLinkMigration.swift \
+//         ../objekat/Shared/LoopRetrim.swift \
+//         ../objekat/SoundObject/MidiSequenceWindow.swift \
+//         ../objekat/Shared/ClipEditZone.swift \
+//         ../objekat/Shared/Compat/CompatPolicy.swift \
+//         ../objekat/Export/ExportProjectPrefs.swift \
+//         ../objekat/SoundObject/InputChains.swift \
+//         ../objekat/Shared/LeftPanelLayout.swift \
+//         ../objekat/ControlMapping/MappingCutPlanner.swift \
+//         ../objekat/Export/ExportNameTemplate.swift \
+//         ../objekat/EditViewModel/ProjectPaths.swift \
+//         ../objekat/Export/RegionExportNaming.swift \
+//         ../objekat/SoundObject/ConsolidateFolders.swift \
 //         test_manual_link_migration.swift \
 //         -o /tmp/mlm && /tmp/mlm
 //

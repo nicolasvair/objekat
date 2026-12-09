@@ -63,6 +63,9 @@
 //         ../objekat/Shared/Compat/CompatPolicy.swift \
 //         ../objekat/SoundObject/InputChains.swift \
 //         ../objekat/Shared/ClipEditZone.swift \
+//         ../objekat/Shared/LeftPanelLayout.swift \
+//         ../objekat/ControlMapping/MappingCutPlanner.swift \
+//         ../objekat/SoundObject/GroupComments.swift \
 //         test_consolidate_realign.swift \
 //         -o /tmp/ccra && /tmp/ccra
 //

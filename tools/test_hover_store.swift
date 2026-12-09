@@ -7,8 +7,49 @@
 // invalidation is modelled the way SwiftUI does it, with `withObservationTracking` re-armed after
 // every change: the number of re-arms IS the number of evaluations.
 //
-//     swiftc -parse-as-library \
+//     cd tools && swiftc -parse-as-library $(./perception_flags.sh) \
 //         ../objekat/Timeline/TimelineHoverStore.swift ../objekat/Timeline/ClipEditZonesOverlay.swift \
+//         ../objekat/Shared/ClipEditZone.swift \
+//         ../objekat/Shared/Compat/CompatPolicy.swift \
+//         ../objekat/EditViewModel/EditViewModel+Types.swift \
+//         ../objekat/SoundObject/SoundObject.swift \
+//         ../objekat/SoundObject/Automation.swift \
+//         ../objekat/SoundObject/ChannelMode.swift \
+//         ../objekat/SoundObject/ChannelPick.swift \
+//         ../objekat/SoundObject/FXLink.swift \
+//         ../objekat/SoundObject/FadeCurve.swift \
+//         ../objekat/Inspector/Synoptic/SynopticWidthFlow.swift \
+//         ../objekat/SoundObject/RecordInputs.swift \
+//         ../objekat/SoundObject/MidiSequenceWindow.swift \
+//         ../objekat/SoundObject/Marker.swift \
+//         ../objekat/Video/VideoFacet.swift \
+//         ../objekat/Shared/BridgeScope.swift \
+//         ../objekat/Shared/ScriptCanvasMemory.swift \
+//         ../objekat/SoundObject/ConsolidateDefinition.swift \
+//         ../objekat/ControlMapping/ControlMapping.swift \
+//         ../objekat/Export/ExportProjectPrefs.swift \
+//         ../objekat/SoundObject/InputChains.swift \
+//         ../objekat/Shared/LaneEntryIndex.swift \
+//         ../objekat/Shared/LeftPanelLayout.swift \
+//         ../objekat/SoundObject/LegacyGainMigration.swift \
+//         ../objekat/ControlMapping/MappableAction.swift \
+//         ../objekat/ControlMapping/MappingCutPlanner.swift \
+//         ../objekat/EditViewModel/SessionSchema.swift \
+//         ../objekat/SoundObject/ComposedName.swift \
+//         ../objekat/Shared/Localization.swift \
+//         ../objekat/Shared/LoopRetrim.swift \
+//         ../objekat/Shared/ObjectColorChoice.swift \
+//         ../objekat/Shared/ObjekatPalette.swift \
+//         ../objekat/Shared/SendChain.swift \
+//         ../objekat/SoundObject/AutomationCurveMath.swift \
+//         ../objekat/SoundObject/AutomationCurveShape.swift \
+//         ../objekat/Inspector/Synoptic/SynopticGraph.swift \
+//         ../objekat/Export/ExportNameTemplate.swift \
+//         ../objekat/EditViewModel/ProjectPaths.swift \
+//         ../objekat/SoundObject/GainStage.swift \
+//         ../objekat/App/LaunchArguments.swift \
+//         ../objekat/Export/RegionExportNaming.swift \
+//         ../objekat/SoundObject/ConsolidateFolders.swift \
 //         test_hover_store.swift -o /tmp/hoverstore && /tmp/hoverstore
 //
 // Exit: 0 if every assertion passes, 1 otherwise.

@@ -6,7 +6,13 @@
 // (copies, runs, removal…) are in the sections added by step 2.2 of the plan.
 //
 //     cd tools && swiftc -parse-as-library \
+//         ../objekat/SoundObject/InputChains.swift \
+//         ../objekat/Shared/ClipEditZone.swift \
+//         ../objekat/Shared/LeftPanelLayout.swift \
+//         ../objekat/Shared/LoopRetrim.swift \
+//         ../objekat/SoundObject/MidiSequenceWindow.swift \
 //         ../objekat/SoundObject/SoundObject.swift \
+//         ../objekat/SoundObject/GroupComments.swift \
 //         ../objekat/Video/VideoFacet.swift \
 //         ../objekat/SoundObject/RecordInputs.swift \
 //         ../objekat/Inspector/Synoptic/SynopticGraph.swift \
@@ -20,7 +26,9 @@
 //         ../objekat/SoundObject/ChannelMode.swift \
 //         ../objekat/Shared/LaneEntryIndex.swift \
 //         ../objekat/Timeline/ClipEditZonesOverlay.swift \
+//         ../objekat/Shared/Compat/CompatPolicy.swift \
 //         ../objekat/SoundObject/ConsolidateDefinition.swift \
+//         ../objekat/SoundObject/ConsolidateContentRoot.swift \
 //         ../objekat/SoundObject/FadeCurve.swift \
 //         ../objekat/SoundObject/ComposedName.swift \
 //         ../objekat/SoundObject/FXLink.swift \
@@ -34,9 +42,18 @@
 //         ../objekat/ControlMapping/ControlMapping.swift \
 //         ../objekat/ControlMapping/MappableAction.swift \
 //         ../objekat/ControlMapping/ControlTargetLaw.swift \
+//         ../objekat/ControlMapping/MappingCutPlanner.swift \
 //         ../objekat/EditViewModel/EditViewModel+Types.swift \
+//         ../objekat/Export/ExportProjectPrefs.swift \
+//         ../objekat/Export/ExportNameTemplate.swift \
+//         ../objekat/Export/RegionExportNaming.swift \
+//         ../objekat/EditViewModel/ProjectPaths.swift \
+//         ../objekat/SoundObject/ConsolidateFolders.swift \
 //         ../objekat/EditViewModel/SessionSchema.swift \
 //         ../objekat/App/LaunchArguments.swift \
+//         ../objekat/SoundObject/CrossProjectImport.swift \
+//         ../objekat/SoundObject/PluginIDUniqueness.swift \
+//         ../objekat/SoundObject/PluginIDReport.swift \
 //         ../objekat/Shared/BridgeScope.swift \
 //         ../objekat/Shared/ScriptCanvasMemory.swift \
 //         test_send_position.swift \

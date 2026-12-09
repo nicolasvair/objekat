@@ -54,6 +54,9 @@
 //         ../objekat/SoundObject/PluginIDReport.swift \
 //         ../objekat/Shared/BridgeScope.swift \
 //         ../objekat/Shared/ScriptCanvasMemory.swift \
+//         ../objekat/Shared/LeftPanelLayout.swift \
+//         ../objekat/ControlMapping/MappingCutPlanner.swift \
+//         ../objekat/SoundObject/GroupComments.swift \
 //         test_consolidate_neutral_root.swift \
 //         -o /tmp/cnr && /tmp/cnr
 //

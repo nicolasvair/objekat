@@ -3,7 +3,7 @@ import Foundation
 // Standalone test of the plugin browser's pure model (`Shared/PluginBrowserModel.swift`).
 // From `tools/`:
 //
-//     swiftc -parse-as-library -o /tmp/t_pbm ../objekat/App/LaunchArguments.swift \
+//     cd tools && swiftc -parse-as-library $(./perception_flags.sh) -o /tmp/t_pbm ../objekat/App/LaunchArguments.swift \
 //         ../objekat/Shared/PluginCategoryStore.swift ../objekat/Shared/PluginBrowserModel.swift \
 //         test_plugin_browser_model.swift && /tmp/t_pbm
 
