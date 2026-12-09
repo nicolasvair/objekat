@@ -7,7 +7,8 @@
 // objects at once.
 //
 //     swiftc -parse-as-library \
-//         ../objekat/Timeline/SendColumns.swift test_send_columns.swift \
+//         ../objekat/Timeline/SendColumns.swift \
+//         ../objekat/Timeline/InfiniteBusBandGeometry.swift test_send_columns.swift \
 //         -o /tmp/sendcols && /tmp/sendcols
 //
 // Exit: 0 if every assertion passes, 1 otherwise.
@@ -203,6 +204,64 @@ enum SendColumnsTest {
         check("layout: origin is the visible edge", l.origin == 400 && l.width == 600)
         let w = sendColumnsLayout(blockWidth: 300, leadingInset: 80, count: 3)
         check("layout: no window = the inset alone", w.origin == 80 && w.width == 220)
+    }
+
+    // MARK: - The band of an infinite bus: display ≡ hit-test ≡ links
+    //
+    // The band is set on the visible window (@see InfiniteBusBandGeometry): `x = scroll + 3`,
+    // `width = max(80, viewport − 6)`. The display lays its columns out in LOCAL coordinates with
+    // the whole band visible (`visibleX: 0, visibleWidth: bw`); the hit-test and the links read the
+    // same span from the exact scroll. 2 sends → 60 px a column, 120 px of knobs on the left.
+    do {
+        let b = InfiniteBusBandGeometry.span(scrollX: 0, viewportWidth: 1000)
+        check("band: at scroll 0 it starts at the inset", b.x == 3 && b.width == 994)
+        let s = InfiniteBusBandGeometry.span(scrollX: 2500, viewportWidth: 1000)
+        check("band: it follows the scroll to the pixel", s.x == 2503 && s.width == 994)
+        let narrow = InfiniteBusBandGeometry.span(scrollX: 100, viewportWidth: 50)
+        check("band: a tiny viewport keeps the 80 px floor", narrow.x == 103 && narrow.width == 80)
+        check("band: the floor starts where viewport − 6 = 80",
+              InfiniteBusBandGeometry.span(scrollX: 0, viewportWidth: 86).width == 80
+              && InfiniteBusBandGeometry.span(scrollX: 0, viewportWidth: 87).width == 81)
+
+        for scroll in [0.0, 137.0, 4200.0] {
+            let band = InfiniteBusBandGeometry.span(scrollX: scroll, viewportWidth: 1000)
+            // The gesture's reading: a point in content coordinates, the band's edge as `bx`.
+            func hit(_ dx: Double, count: Int = 2) -> Int? {
+                let px = band.x + dx
+                return sendColumnIndex(localX: px - band.x, blockWidth: band.width,
+                                       leadingInset: 0, count: count,
+                                       visibleX: 0, visibleWidth: band.width)
+            }
+            check("band@\(scroll): 10 px along is column 0", hit(10) == 0)
+            check("band@\(scroll): 70 px along is column 1", hit(70) == 1)
+            check("band@\(scroll): 130 px along carries nothing", hit(130) == nil)
+            check("band@\(scroll): left of the band carries nothing", hit(-1) == nil)
+            // Display ≡ hit-test: the display's layout (a window = the whole band) is the layout
+            // the same band gives with no window at all.
+            let shown = sendColumnsLayout(blockWidth: band.width, leadingInset: 0, count: 2,
+                                          visibleX: 0, visibleWidth: band.width)
+            let bare = sendColumnsLayout(blockWidth: band.width, leadingInset: 0, count: 2)
+            check("band@\(scroll): the displayed layout is the bare one",
+                  shown.origin == bare.origin && shown.width == bare.width)
+            // The link's start: centre of column 1's button = band edge + origin + 1.5 × colW.
+            let colW = sendColWidth(blockWidth: shown.width, count: 2)
+            check("band@\(scroll): column 1's centre lies 90 px past the band's edge",
+                  band.x + shown.origin + 1.5 * colW == band.x + 90)
+        }
+        // The stored window of an infinite bus (an old fixed duration) must not matter any more:
+        // two bands at different scrolls answer the same column for the same offset from the band.
+        let a = InfiniteBusBandGeometry.span(scrollX: 0, viewportWidth: 1000)
+        let c = InfiniteBusBandGeometry.span(scrollX: 9000, viewportWidth: 1000)
+        check("band: the columns depend on the offset from the band, not on the scroll",
+              sendColumnIndex(localX: 70, blockWidth: a.width, leadingInset: 0, count: 2,
+                              visibleX: 0, visibleWidth: a.width)
+              == sendColumnIndex(localX: 70, blockWidth: c.width, leadingInset: 0, count: 2,
+                                 visibleX: 0, visibleWidth: c.width))
+        // A thin band (80 px floor) with 3 sends shares its width: 26.6 px a column.
+        let thin = InfiniteBusBandGeometry.span(scrollX: 0, viewportWidth: 50)
+        check("band: a floor-width band shares its 80 px between 3 columns",
+              sendColumnIndex(localX: 79, blockWidth: thin.width, leadingInset: 0, count: 3,
+                              visibleX: 0, visibleWidth: thin.width) == 2)
     }
 
     // MARK: -
