@@ -3756,7 +3756,7 @@ a script sends — it is what the app does when a volume moves, and what a scrip
   approval callback makes OBJEKAT release the volume's objects (they lose their engine clip and become
   ghosts, red, `missing_reason: volumeOffline`, exactly like the objects of a project opened while the drive
   was away), let the engine drop its descriptors (it rebuilds the playback graph and frees the replaced one, whose
-  nodes own the readers: engine patch `0055`), then approve the unmount. The model keeps everything
+  nodes own the readers: engine patch `0054`, its second part), then approve the unmount. The model keeps everything
   and the live state of plugins is written into it first; nothing enters the undo stack and the project
   is not marked modified. During an **export, a consolidation, a load, a recording or a tab switch the
   eject is refused** (busy), with the reason in the journal.

@@ -3447,7 +3447,7 @@ a second one elsewhere. The most exposed points:
   pushed; session format **42** (no migration: nothing is rewritten, a build before 42 keeps such sends written and
   silent); engine patch **`0053`**, committed ONLY on a LOCAL branch of the fork (`objekat-aux-to-aux-0053`, in the
   submodule clone) and NOT published (the user is asked again); `engine-patches/3.5/0053-*.patch` is its backup; **the
-  next free number was `0054`; after the merge of the retouches of 6 December the next one is `0056`**. Plan and journal: `docs/plan_retouches_2026-12-06_C_aux_vers_aux.md`; the test:
+  next free number was `0054`; after the merge of the retouches of 6 December (0053 + 0054, 0055 folded into 0054) the next one is `0055`**. Plan and journal: `docs/plan_retouches_2026-12-06_C_aux_vers_aux.md`; the test:
   `tools/scenario_aux_to_aux.py` (written, NOT run).
   **What changed.** An aux sends like any object (cards in its signal view, "Send to…", position, plugins on the send,
   automation, copy / paste, cut — the right half of a cut aux carries copies of the sends). The `isAux` filters of the
@@ -3665,7 +3665,7 @@ too recent and unguarded; it does NOT see the four traps below, which are silent
   them at the remount — is `EditViewModel+VolumeEject` (invariant: an object whose volume is offline has
   NO engine clip). A DiskArbitration approval callback runs on its own queue and must answer within ~2 s.
   Removing a clip does NOT close its file by itself: the REPLACED playback graph (whose nodes own the readers)
-  stays alive in `LockFreeObject`'s pending slot until the next graph push — engine patch `0055`
+  stays alive in `LockFreeObject`'s pending slot until the next graph push — the second part of engine patch `0054`
   (`releaseStalePlaybackGraph`) frees it, and the eject approval calls it while it polls the descriptors.
 
 ---
