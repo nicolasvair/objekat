@@ -713,6 +713,14 @@ extension EditViewModel {
             return
         }
         if shift {
+            // A comment shift-clicked while OBJECTS are selected is the target of the objects' own
+            // extension: the rectangle from the selection to the comment's box, objects and comments
+            // alike (@see extendSelectionTo(comment:)).
+            if case .comment(let cid) = hit, !selectedIDs.isEmpty,
+               withMixedSelection({ extendSelectionTo(comment: cid, onMoveCursor: { [self] in cursorPosition = max(0, $0) }) }) {
+                annotationAnchor = hit
+                return
+            }
             if !extendAnnotationSelection(to: hit) {
                 selectAnnotations([hit], additive: true)
                 if annotationAnchor == nil { annotationAnchor = hit }

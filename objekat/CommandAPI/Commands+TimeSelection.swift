@@ -32,8 +32,10 @@ extension CommandRegistry {
                                   + "and the selected marks (markers, regions, comments) are let go "
                                   + "of. Implies 'all_lanes'."),
                           ParamSpec("select_objects", "bool", required: false,
-                                    "With 'from_ruler': also what the hand's RELEASE does — the "
-                                  + "objects the range encloses are selected. ('from_ruler' alone "
+                                    "Also what the hand's RELEASE does — the objects AND the comments "
+                                  + "the range encloses are selected (`selection.get` → `ids`, "
+                                  + "`comment_ids`); with 'from_ruler' it is the ruler's release, "
+                                  + "without it the canvas's rubber band. ('from_ruler' alone "
                                   + "already lets go of the selected marks, as the hand does.)")]) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let start = max(0, try p.double("start"))
@@ -66,7 +68,10 @@ extension CommandRegistry {
             } else if fromRuler {
                 vm.setTimeSelectionFromRuler(TimeSelection(timeRange: start...end, lanes: lanes))
             } else {
-                vm.timeSelection = TimeSelection(timeRange: start...end, lanes: lanes)
+                let sel = TimeSelection(timeRange: start...end, lanes: lanes)
+                vm.timeSelection = sel
+                // The rubber band's release (@see TimelineView+DragHandler): the same rule.
+                if try p.bool("select_objects", or: false) { vm.selectObjectsInDisplayLanes(sel) }
             }
             return CommandAdapters.selectionPayload(vm)
         }

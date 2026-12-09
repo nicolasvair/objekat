@@ -41,6 +41,7 @@
 //         ../objekat/SoundObject/PluginIDReport.swift \
 //         ../objekat/Shared/BridgeScope.swift \
 //         ../objekat/Shared/ScriptCanvasMemory.swift \
+//         ../objekat/Shared/FootprintRules.swift \
 //         test_group_comments.swift \
 //         -o /tmp/grpcom && /tmp/grpcom
 //
@@ -237,6 +238,48 @@ enum GroupCommentsTest {
             let ins = [note("before", at: 1), note("after", at: 5)].insertingTime(at: 2, length: 10)
             check("U6 insert: before stays, after slides", near(ins[0].startTime, 1) && near(ins[1].startTime, 15))
             check("U6 fresh ids", [l, r].withFreshIDs.allSatisfy { c in c.id != l.id && c.id != r.id })
+        }
+
+        // MARK: U7 — the rectangular rules over footprints (lot I)
+
+        do {
+            func fp(_ start: Double, _ end: Double, lane: Int, comment: Bool = false,
+                    bus: Bool = false) -> TimelineFootprint {
+                TimelineFootprint(id: UUID(), isComment: comment, absStart: start, absEnd: end,
+                                  displayLane: lane, parentID: nil, isInfiniteBus: bus)
+            }
+            let obj = fp(2, 4, lane: 0)
+            let inNote = fp(3, 5, lane: 1, comment: true)
+            let touching = fp(4, 6, lane: 0, comment: true)            // ends exactly on the right bound
+            let overshoot = fp(4, 6.000000001, lane: 0, comment: true) // overshoots by a hair
+            let wrongRow = fp(3, 5, lane: 5, comment: true)
+            let all = [obj, inNote, touching, overshoot, wrongRow]
+            let band = FootprintRules.enclosed(all, lo: 2, hi: 6, lanes: [0, 1])
+            check("U7 enclosed: an object and comments in the rows", band.map(\.id) == [obj.id, inNote.id, touching.id])
+            check("U7 enclosed: a comment touching the right bound is in, one overshooting by 1e-9 is not",
+                  band.contains { $0.id == touching.id } && !band.contains { $0.id == overshoot.id })
+            check("U7 enclosed: a row outside the zone is not", !band.contains { $0.id == wrongRow.id })
+            check("U7 enclosed: the left bound is included",
+                  FootprintRules.enclosed([fp(2, 3, lane: 0)], lo: 2, hi: 6, lanes: [0]).count == 1
+                  && FootprintRules.enclosed([fp(1.999999999, 3, lane: 0)], lo: 2, hi: 6, lanes: [0]).isEmpty)
+
+            let hit = FootprintRules.intersecting(all, timeMin: 4, timeMax: 5, laneMin: 0, laneMax: 1)
+            check("U7 intersecting: open at both ends (a box ending on timeMin / starting on timeMax is out)",
+                  hit.map(\.id) == [inNote.id, touching.id, overshoot.id].filter { id in hit.contains { $0.id == id } }
+                  && !hit.contains { $0.id == obj.id } && hit.contains { $0.id == inNote.id })
+            check("U7 intersecting: a row range excludes the others", !hit.contains { $0.id == wrongRow.id })
+
+            let env = FootprintRules.envelope(of: [obj, inNote, wrongRow])
+            check("U7 envelope: first start, last end, rows of objects AND comments",
+                  env != nil && near(env!.start, 2) && near(env!.end, 5) && env!.laneLo == 0 && env!.laneHi == 5)
+            let bus = fp(0, 1e9, lane: 9, bus: true)
+            let env2 = FootprintRules.envelope(of: [obj, bus])
+            check("U7 envelope: an infinite bus is left out", env2 != nil && near(env2!.end, 4) && env2!.laneHi == 0)
+            check("U7 envelope: nothing but a bus -> nil", FootprintRules.envelope(of: [bus]) == nil)
+            check("U7 envelope: nothing -> nil", FootprintRules.envelope(of: []) == nil)
+
+            let sp = FootprintRules.split([obj, inNote, touching])
+            check("U7 split tells objects from comments", sp.ids == [obj.id] && sp.comments == [inNote.id, touching.id])
         }
 
         print("\(total - fails.count)/\(total) passed")

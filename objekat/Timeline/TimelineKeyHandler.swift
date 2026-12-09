@@ -671,7 +671,7 @@ extension TimelineView {
                 // That is the 'we are in the piano roll' signal on the keyboard's side.
                 else if !vm.selectedMidiNoteIDs.isEmpty {
                     DispatchQueue.main.async { vm.deleteSelectedMidiNotes() }  // internal undo push
-                } else if !vm.selectedAnnotations.isEmpty {
+                } else if !vm.selectedAnnotations.isEmpty && !vm.zoneOwnsDeleteKey {
                     // Markers, regions, comments: ⌫ takes the ANNOTATIONS and nothing else — all of
                     // them, in ONE undo. It can afford to come first because the selection is
                     // exclusive — selecting one clears the objects, and selecting an object clears

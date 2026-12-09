@@ -6,13 +6,24 @@ extension EditViewModel {
 
     func selectAll() {
         // A contextual Cmd+A: if we are "inside" a group (a child selected, or the
-        // caret laid within the group's lane range) → selects its direct children.
+        // caret laid within the group's lane range) → selects its direct children — and, like an
+        // object, its comments (@see CommentRules.selectAllTakesComments): the comments of the
+        // same frame, the group's own list inside a group, the timeline's at the root.
         if let group = contextGroup(), case .group(let children, _) = group.kind {
             selectedIDs = Set(children.map(\.id))
             timeSelection = nil
+            takeFrameComments(group.comments)
             return
         }
         selectedIDs = Set(items.map(\.id))
+        takeFrameComments(comments)
+    }
+
+    /// ⌘A's comments: the frame's own list, in the annotation slot (replacing it).
+    private func takeFrameComments(_ list: [TimelineComment]) {
+        guard CommentRules.selectAllTakesComments else { return }
+        let notes = list.map { AnnotationSel.comment($0.id) }
+        if selectedAnnotations != notes { selectedAnnotations = notes }
     }
 
     /// The "current" group for a contextual Cmd+A, or nil if we are at the root level.
@@ -103,8 +114,12 @@ extension EditViewModel {
         let step = delta < 0 ? max(delta, -lo) : min(delta, max(0, lastRow - hi))
         guard step != 0 else { return false }
 
-        // Adopted from an object selection: the objects are let go of as the frame leaves them.
-        if adopting { selectedIDs = [] }
+        // Adopted from an object selection: the objects — and the comments — are let go of as the
+        // frame leaves them.
+        if adopting {
+            selectedIDs = []
+            if !selectedAnnotations.isEmpty { selectedAnnotations = [] }
+        }
         timeSelection = TimeSelection(timeRange: sel.timeRange,
                                       lanes: Set(sel.lanes.map { $0 + step }))
         caretLane = lo + step
@@ -146,20 +161,17 @@ extension EditViewModel {
         return true
     }
 
-    /// The frame a set of selected OBJECTS fills: from the first one's start to the last one's end,
-    /// over the DISPLAY rows they sit on — the rows, because that is the space the range travels
-    /// in, and a child of an open group has no row of its own in the model's lanes.
+    /// The frame a set of selected OBJECTS AND COMMENTS fills: from the first one's start to the
+    /// last one's end, over the DISPLAY rows they sit on — the rows, because that is the space the
+    /// range travels in, and a child of an open group has no row of its own in the model's lanes.
+    /// A comment is a box of the same rank as an object (@see FootprintRules.envelope).
     ///
     /// An INFINITE BUS is left out of it: its band has neither start nor end, and the window it
     /// still stores is not a passage anybody traced. A selection holding nothing else answers nil,
     /// and the arrows then do nothing rather than moving a frame nobody could see the sense of.
     func selectedObjectsFrame() -> TimeSelection? {
-        let rows = laneEntries.filter { selectedIDs.contains($0.item.id) && !$0.item.isInfiniteBus }
-        guard let t0 = rows.map(\.absStart).min(),
-              let t1 = rows.map({ $0.absStart + $0.item.duration }).max(),
-              let lo = rows.map(\.displayLane).min(),
-              let hi = rows.map(\.displayLane).max() else { return nil }
-        return TimeSelection(timeRange: t0...t1, lanes: Set(lo...hi))
+        guard let box = FootprintRules.envelope(of: selectedFootprints) else { return nil }
+        return TimeSelection(timeRange: box.start...box.end, lanes: Set(box.laneLo...box.laneHi))
     }
 
     /// Selects ONE marker, region or comment — replacing whatever was selected. The single-mark
