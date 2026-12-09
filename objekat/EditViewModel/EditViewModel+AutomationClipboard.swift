@@ -94,6 +94,7 @@ extension EditViewModel {
         }
         guard !rows.isEmpty else { return false }
         automationClipboard = AutomationClipboard(rows: rows, duration: t.duration)
+        clipboardDidChangeHook?(.automation)
         return true
     }
 

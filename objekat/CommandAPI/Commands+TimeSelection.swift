@@ -660,7 +660,7 @@ extension CommandRegistry {
                  summary: "Pastes the clipboard: at the time selection if there is one, at the playhead otherwise.",
                  undo: .bus) { _ in
             let vm = try CommandContext.shared.requireViewModel()
-            guard vm.clipboard != nil else {
+            guard vm.clipboard != nil || vm.crossProjectPastePendingHook?() == true else {
                 throw CommandError(code: .invalid_state, message: "clipboard empty")
             }
             vm.paste()

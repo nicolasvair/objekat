@@ -2013,14 +2013,26 @@ final class EditViewModel {
     /// owns the actual cross-project clipboard (hoisted out of this tab's local one, with its
     /// origin tab/project/tempo attached) — `EditViewModel` knows nothing about tabs, hence hooks
     /// rather than an import, exactly like `saveAsURLConflictCheck` above.
-    /// Called at the END of `copySelected()`, once `clipboard` has just been set: lets `Workspace`
-    /// snapshot it, with origin context, into its own cross-project record.
-    var clipboardDidChangeHook: (() -> Void)? = nil
+    /// Called at the END of every copy, once its clipboard has just been set — `.objects` by
+    /// `copySelected()` AND `copyTimeSelection()` (⌘C / ⌘X on a zone), the four others by their own
+    /// copy: lets `Workspace` note which tab the clipboard came from, and, for the objects, snapshot
+    /// it with its origin context into its own cross-project record.
+    var clipboardDidChangeHook: ((ClipboardKind) -> Void)? = nil
+    /// Asked at PASTE time by the clipboards that carry references into the document they were
+    /// copied from (a plugin card's sidechain key, a send's mini-chain keys, the clip a note copy
+    /// came from): true when the clipboard `kind` was filled in ANOTHER tab (or in a document since
+    /// replaced). nil / false = the ordinary case, the copy is this document's own.
+    var clipboardIsForeignHook: ((ClipboardKind) -> Bool)? = nil
     /// Called at the TOP of `paste()`, before it ever looks at the LOCAL `clipboard` — returns
     /// `true` when it fully handled the paste itself (the active tab differs from the clipboard's
     /// origin tab), in which case `paste()` does nothing more; `false`/`nil` lets `paste()` go on
     /// exactly as it always has (the ordinary, same-tab case, UNCHANGED).
     var crossProjectPasteHook: (() -> Bool)? = nil
+    /// Read-only twin of `crossProjectPasteHook`: true when a paste WOULD be taken by it (a hoisted
+    /// record exists and its origin is another tab) — what the API's `clipboard.paste` asks before
+    /// refusing a nil local `clipboard` (the copy may have been dropped here by a document
+    /// replacement while the hoisted record still stands).
+    var crossProjectPastePendingHook: (() -> Bool)? = nil
     /// Disk-usage gauge (@see `EditViewModel+DiskUsage.swift`). The latest scan of the project
     /// folder (nil = none yet, or the project was never saved, so there is no folder to speak of).
     var diskUsage: DiskUsageResult? = nil

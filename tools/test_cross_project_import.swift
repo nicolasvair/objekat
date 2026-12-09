@@ -686,6 +686,26 @@ enum CrossProjectImportTest {
             } else { check("send plugins: a group child's mini-chain is cloned too", false) }
         }
 
+        // Zone copy (lot G): the zone's length and lanes ride along, and change nothing of the plan.
+        do {
+            let c = clip(startTime: 3, lane: 2)
+            let plain = CrossProjectImport.Clipboard(clips: [c], comments: [], consolidateDefinitions: [:],
+                                                     originFolder: originFolder, originTime: 3, originLane: 2)
+            var zone = plain
+            zone.selectionDuration = 0.5
+            zone.lanes = [2, 3]
+            check("zone: selectionDuration / lanes default to nil and are kept as given",
+                  plain.selectionDuration == nil && plain.lanes == nil
+                  && zone.selectionDuration == 0.5 && zone.lanes == [2, 3])
+            let t = CrossProjectImport.PasteTarget(pasteTime: 7, pasteLane: 4)
+            let p1 = CrossProjectImport.plan(plain, target: t)
+            let p2 = CrossProjectImport.plan(zone, target: t)
+            check("zone: the plan is the same with or without the zone fields",
+                  p1.clips.count == 1 && p2.clips.count == 1
+                  && p1.clips[0].startTime == p2.clips[0].startTime
+                  && p1.clips[0].lane == p2.clips[0].lane && p2.clips[0].startTime == 7 && p2.clips[0].lane == 4)
+        }
+
         print("\n\(total - fails.count)/\(total) passed")
         if !fails.isEmpty {
             print("FAILURES:")

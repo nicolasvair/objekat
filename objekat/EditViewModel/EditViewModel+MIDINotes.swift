@@ -73,6 +73,7 @@ extension EditViewModel {
             },
             sourceClipID: src
         )
+        clipboardDidChangeHook?(.midiNotes)
     }
 
     /// The MIDI clip whose piano roll holds the keyboard: the last one a click or a drag landed in
@@ -89,10 +90,13 @@ extension EditViewModel {
 
     /// The paste's target clip: the one whose piano roll was clicked (`focusedPianoRollClipID`),
     /// otherwise the clipboard's source clip if it still exists and is still MIDI, otherwise a MIDI
-    /// clip taken from the current clip selection.
+    /// clip taken from the current clip selection. A copy taken in ANOTHER tab (@see
+    /// `clipboardIsForeignHook`) skips the source-clip step: its id names a clip of that document,
+    /// and a sibling version (Save As) may hold a clip of the same id that nothing here designates.
     private func midiPasteTargetClipID(_ cb: MidiNotesClipboard) -> UUID? {
         if let focused = focusedPianoRollClipID { return focused }
-        if let src = find(id: cb.sourceClipID), src.isMIDI { return cb.sourceClipID }
+        if clipboardIsForeignHook?(.midiNotes) != true,
+           let src = find(id: cb.sourceClipID), src.isMIDI { return cb.sourceClipID }
         var fallback: UUID? = nil
         forEachMidiClip { o in if fallback == nil, selectedIDs.contains(o.id) { fallback = o.id } }
         return fallback

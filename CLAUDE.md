@@ -3479,6 +3479,53 @@ a second one elsewhere. The most exposed points:
   `tools/test_send_columns.swift` (band geometry) and AA14b of `tools/scenario_aux_to_aux.py`. NOT SEEN: the column,
   its wire and its gestures on an infinite band.
 
+- **Tabs, INC2 — paste into a brand-new tab, and the other clipboards (lot G, 9 December 2026)** — branch
+  `fix/paste-new-tab` (off `main` f8f725d2), NOT merged, nothing pushed; no session format change, no engine patch.
+  Plan: `docs/plan_retouches_2026-12-09_G_collage_onglet_neuf.md`; the test: `tools/scenario_paste_new_tab.py`.
+  **Three causes, all in the same corner.** (1) `copyTimeSelection()` never called `clipboardDidChangeHook`
+  (only `copySelected()` did), so ⌘C / ⌘X over a ZONE hoisted nothing: a new tab pasted nothing, or the OLD
+  objects of an earlier copy, and an existing tab went down the ordinary `paste()` with the source's raw ids.
+  (2) ⌘T (`newProjectDiscardingChanges`) emptied the local clipboards, where a tab SWITCH keeps them
+  (`preservingClipboard`): `Workspace.newTab` now passes `true` (safe: in a new tab the hoisted record always has
+  another origin, so `paste()` goes through `CrossProjectImport` and never reads a raw id); `project.new` and the
+  New menu still empty them. And the API's `clipboard.paste` refused on `vm.clipboard == nil` BEFORE the hook:
+  it also accepts `crossProjectPastePendingHook` now (a record hoisted from another tab). (3) A plugin-card /
+  send selection (`selectedPluginHostID`, `selectedSendSenderID`) survived ⌘T and swallowed ⌘C / ⌘V in the new
+  tab (branch `plugins`, nothing pasted): `newProjectDiscardingChanges` calls `clearObjectBoundTransientState()`
+  — for ⌘T AND for `project.new` in the same tab (Q8).
+  **A zone pasted across tabs comes back as a zone (Q1).** `CrossProjectImport.Clipboard` gained
+  `selectionDuration` / `lanes` (optional, defaulted); `pasteCrossProjectPlan` ends in `paste()`'s own state
+  (selection recreated over the pasted span, on the lanes shifted by the caret's).
+  **Where a clipboard comes from.** `ClipboardKind` (objects, midiNotes, automation, plugins, sends);
+  `clipboardDidChangeHook(kind)` is called by the six copies, `clipboardIsForeignHook(kind)` asks at paste time
+  whether it was filled in another tab. `Workspace.clipboardOrigins` keeps the tab; when a tab's document is
+  REPLACED in place (`replaceActive`, `open(inNewTab: false)`, `reopen`) its origins become a sentinel
+  (`replacedDocumentOrigin`): the same tab no longer means the same project. NOT covered: `project.open` over the
+  API (it goes through `vm.loadProjectAsync` directly, a gap that only matters for the sidechain keys).
+  **What a foreign clipboard changes.** Notes (`midiPasteTargetClipID`): no repli on `sourceClipID` (a Save As
+  sibling holds a clip of the same id) — the target stays the focused piano roll, else the selected MIDI clip,
+  else nothing. Plugin cards (`pastePlugins`): a COLD clone (`coldCopy`, the state frozen at the copy, nothing read
+  off the engine) and the sidechain key dropped (Q4), as `CrossProjectImport.remapSidechain` does. Sends
+  (`sendPasteJobs`): the mini-chain's sidechain keys dropped; an aux the target lacks is still ignored
+  (`laid: 0`, a beep, no undo point of its own, no aux created — Q5). ⌘V with only cards copied and no host
+  chosen stays on the objects (Q6). The automation clipboard needed nothing.
+  Verified with no screen, Debug build of the worktree, a fresh headless instance per suite:
+  `tools/scenario_paste_new_tab.py` (new) 46 assertions ALL PASS (N1–N12 zone and objects into a new tab,
+  M1–M3 notes, A1–A2 automation, P1–P3 cards, S1–S2 sends, Q8); `tools/test_cross_project_import.swift` 110/110
+  (two new assertions on the zone fields); non-regression, each on its own fresh instance: `scenario_cross_paste.py`
+  40, `scenario_tabs.py` 106, `scenario_fxlink.py`, `scenario_plugin_selection.py` 127, `scenario_midi_clipboard.py`,
+  `scenario_automation_clipboard.py`, `scenario_consolidate_variant.py`, `scenario_families.py` 313 OK,
+  `scenario_bridge_sends.py` 1775 OK: all pass. `scenario_group_comments.py`: all pass but T37, which needs the
+  instance launched with `--diag-log` (not a regression). `scenario_send_clipboard.py`: 2 failures
+  ("an aux is not a target", "an empty paste leaves no undo point") that predate this lot — the aux-to-aux sends
+  of lot C made an aux a valid send target and the scenario still assumes it is not; to be fixed in that scenario.
+  **A trap for the next test on a Debug build**: the FIRST `tab.new` of a process takes minutes (every
+  `@Perceptible` read symbolicates a call stack in `PerceptionRegistrar.isInSwiftUIBody`; the first lookups in
+  `objekat.debug.dylib` are very slow, the following `tab.new` are instant), so a client timeout under ~10 minutes
+  fails on a healthy app. A Release build has no such check.
+  **Not seen on screen**: ⌘C / ⌘V by hand across two tabs (a zone with the caret in another lane, a card with a
+  sidechain, a note in a piano roll), the zone re-drawn after the paste, and the beep of an ignored send.
+
 ### A parked project
 
 `claude/tracktion-au-seamless-swap-j2t708` — "switching an FX with no seam". One unmerged

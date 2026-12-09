@@ -2,6 +2,12 @@ import Foundation
 
 // MARK: - Clipboard
 
+/// The five clipboards of the editor — each keeps its own shape; `Workspace` only follows WHICH TAB
+/// each was last filled in (@see `EditViewModel.clipboardDidChangeHook`).
+enum ClipboardKind: Hashable {
+    case objects, midiNotes, automation, plugins, sends
+}
+
 struct ClipboardContent {
     var clips: [SoundObject]
     var originTime: Double
@@ -293,7 +299,7 @@ extension EditViewModel {
         )
         // Tabs INC2: lets `Workspace` hoist this clipboard, with its origin context, into its own
         // cross-project record — a no-op outside a multi-tab session (nil hook).
-        clipboardDidChangeHook?()
+        clipboardDidChangeHook?(.objects)
     }
 
     func cutSelected() {
@@ -599,6 +605,11 @@ extension EditViewModel {
             lanes: sel.lanes,
             comments: notes
         )
+        // Tabs INC2: a zone is hoisted exactly as an object copy is — without this, a zone copied
+        // here left the cross-tab record stale (or empty): a brand-new tab pasted nothing, or the
+        // OLD objects of an earlier copy. The fragments are already cold (`copiedPlugins` captured
+        // their state, the bins of a run are in `fxLinks`).
+        clipboardDidChangeHook?(.objects)
     }
 
     /// ⌘X over a time selection. The question to the mappings (@see EditViewModel+MappingCut) comes BEFORE the copy: a

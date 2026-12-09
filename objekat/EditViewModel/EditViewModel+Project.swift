@@ -411,7 +411,12 @@ extension EditViewModel {
     /// `loadProject()` / `loadProject(from:)`. This is what the `project.new` command calls:
     /// a script cannot answer a modal, and the caller has `app.info` to know whether the
     /// project is modified before deciding.
-    func newProjectDiscardingChanges() {
+    /// - Parameter preservingClipboard: true for a NEW TAB (`Workspace.newTab`): ⌘T leaves the
+    ///   document behind exactly as a tab switch does, so it follows the switch's doctrine — what
+    ///   was copied survives, and the paste into the blank tab goes through `CrossProjectImport`
+    ///   (the hoisted record always has another origin tab there, so the raw ids are never read).
+    ///   `project.new` / the New menu replace the document of the SAME tab and keep clearing it.
+    func newProjectDiscardingChanges(preservingClipboard: Bool = false) {
         // A direct render reads the live Edit, which this is about to empty. The API's `project.new`
         // answers `invalid_state` BEFORE getting here; this is the net for every other caller.
         guard !exportPinsActiveDocument else { return }
@@ -452,7 +457,11 @@ extension EditViewModel {
         setInputChains(InputChains())           // ... and their FX and instruments forgotten
         setControlMappings([])                  // ... and no controller drives anything (format 40)
         consolidateEditStack.removeAll()
-        resetTransientSessionState()
+        resetTransientSessionState(preservingClipboard: preservingClipboard)
+        // The selections of the objects just emptied (plugin cards, send, crossfade…) name nothing
+        // in the blank document: left standing, they took ⌘C / ⌘V into a `plugins` branch aimed at
+        // a host that no longer exists (a new tab, or `project.new` in the same one).
+        clearObjectBoundTransientState()
         timeSelection = nil
         loopModeEnabled = false
         loopRegion = nil

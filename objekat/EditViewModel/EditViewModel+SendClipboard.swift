@@ -159,6 +159,7 @@ extension EditViewModel {
         guard !entries.isEmpty else { return 0 }
         sendClipboard = SendClipboard(sourceObjectID: sender, entries: entries)
         sendClipboardIsLive = true
+        clipboardDidChangeHook?(.sends)
         return entries.count
     }
 
@@ -169,10 +170,16 @@ extension EditViewModel {
     /// tab), so are a picture, a send the plan would refuse and a mini-chain too big.
     func sendPasteJobs(onto targets: [UUID]) -> [(target: UUID, entry: SendClipboardEntry)] {
         guard let clip = sendClipboard else { return [] }
+        // A mini-chain plugin's sidechain key names an object of the document copied from: dropped
+        // when that was another tab (a mini-chain is flat — plain plugins only — so one level is all).
+        let foreign = clipboardIsForeignHook?(.sends) == true
         var jobs: [(target: UUID, entry: SendClipboardEntry)] = []
         for id in targets {
             guard let o = find(id: id), !o.isPicture else { continue }
-            for entry in clip.entries {
+            for var entry in clip.entries {
+                if foreign {
+                    entry.send.plugins = entry.send.plugins.map { p in var q = p; q.sidechain = nil; return q }
+                }
                 let aux = entry.send.auxID
                 guard find(id: aux)?.isAux == true else { continue }
                 guard sendCreationRefusal(from: id, to: aux) == nil else { continue }
