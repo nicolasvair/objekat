@@ -1810,6 +1810,15 @@ final class EditViewModel {
                 if m.isRegion { out.append(e.absStart + m.endTime) }
             }
         }
+        // The edges of the comments ON SCREEN (Q-I5): a comment is a box of the timeline like an
+        // object, and what one lays against it is aligned by eye on its edges. The ones a gesture
+        // carries are `excluding` (its own ids): the model still holds them where they were.
+        if CommentRules.commentsAreSnapTargets {
+            for p in visibleComments where !excluding.contains(p.id) {
+                out.append(p.absStart)
+                out.append(p.absEnd)
+            }
+        }
         if includeCaret,
            let c = CaretSnap.target(cursor: cursorPosition, caretLane: caretLane,
                                     hasTimeSelection: timeSelection != nil) {

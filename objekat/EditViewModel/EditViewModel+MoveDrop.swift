@@ -32,7 +32,8 @@ extension EditViewModel {
                         sourceGroupID: UUID?,
                         isAltCopy: Bool,
                         dt rawDt: Double, dl: Int,
-                        insertionRow: Int? = nil) -> MoveDropResolution.Decision {
+                        insertionRow: Int? = nil,
+                        carried: [TimelineComment] = []) -> MoveDropResolution.Decision {
         guard rawAnchors[grabbedID] != nil else { return .cancel }
         // The floor at t = 0, for every moved object at any depth (@see ZeroFloor). The drag has
         // already applied it — with its own memory of what reached 0 on the way — and this
@@ -49,9 +50,14 @@ extension EditViewModel {
         let rawDecision: MoveDropResolution.Decision
         if let ir = insertionRow,
            let p = laneInsertionPlan(row: ir, ids: ids, anchors: rawAnchors,
-                                     sourceGroupID: sourceGroupID, isAltCopy: isAltCopy) {
+                                     sourceGroupID: sourceGroupID, isAltCopy: isAltCopy,
+                                     carried: carried) {
             plan = p
-            let ranks = LaneInsertion.movedRanks(rawAnchors.mapValues { $0.lane })
+            // The comments the hand carries along count in the ranks: they take rows of the block
+            // too, and an object must not be laid on the row one of them is about to take.
+            let ranks = LaneInsertion.movedRanks(
+                insertionMovedLanes(ids: ids, anchors: rawAnchors, carried: carried,
+                                    sourceGroupID: sourceGroupID))
             anchors = rawAnchors.reduce(into: [:]) { out, kv in
                 out[kv.key] = (start: kv.value.start, lane: ranks[kv.key] ?? 0)
             }
@@ -201,6 +207,77 @@ extension EditViewModel {
             }
         }
         return decision
+    }
+
+    /// What `commitSelectionMove` did.
+    struct SelectionMoveOutcome {
+        /// The objects' decision; nil when there was no object to drop (comments alone).
+        var decision: MoveDropResolution.Decision?
+        /// The ids the comments now have (the copies' when ⌥), in carry order.
+        var laidComments: [UUID] = []
+    }
+
+    /// The RELEASE of a move of a selection — objects AND the free comments the hand carries
+    /// along, or comments alone (lot I): one door for the gesture and for `debug.move_drop`.
+    ///
+    /// The objects go through `commitMoveDrop` as they always did. The comments follow by the same
+    /// `(dt, dl)` — each into the frame its target row belongs to, read on the display AS THE HAND
+    /// SAW IT (before anything moves), and laid once the objects are down — or, when the release
+    /// INSERTS between two rows (`insertionRow`), onto the rows the block opened, by rank. All in
+    /// ONE undo point, pushed before the first change. A release that moves nothing pushes none.
+    @discardableResult
+    func commitSelectionMove(ids: Set<UUID>,
+                             anchors: [UUID: (start: Double, lane: Int)],
+                             grabbedID: UUID,
+                             grabbedDisplayLane: Int,
+                             sourceGroupID: UUID?,
+                             carried: [TimelineComment],
+                             isAltCopy: Bool,
+                             dt rawDt: Double, dl: Int,
+                             insertionRow: Int? = nil) -> SelectionMoveOutcome {
+        // The floor at 0 over everything that travels, objects and comments alike (@see ZeroFloor).
+        let dt = ZeroFloor.clampedDelta(
+            startsAt: anchors.values.map(\.start) + carried.map(\.startTime), proposedDelta: rawDt)
+
+        // The comments' placement is read BEFORE the objects move (the rows shift under them).
+        let insertPlan = insertionRow.flatMap {
+            laneInsertionPlan(row: $0, ids: ids, anchors: anchors, sourceGroupID: sourceGroupID,
+                              isAltCopy: isAltCopy, carried: carried)
+        }
+        let notePlan: [(note: TimelineComment, parent: UUID?, lane: Int)]
+        if carried.isEmpty {
+            notePlan = []
+        } else if let p = insertPlan {
+            notePlan = commentInsertionPlan(carried, plan: p, ids: ids, anchors: anchors,
+                                            sourceGroupID: sourceGroupID)
+        } else {
+            notePlan = commentCarryPlan(carried, dl: dl)
+        }
+        let travelled = abs(dt) > ZeroFloor.epsilon || dl != 0 || insertPlan != nil
+
+        var out = SelectionMoveOutcome()
+        let undoDepth = undoStack.count
+        if !ids.isEmpty {
+            let decision = commitMoveDrop(
+                ids: ids, anchors: anchors, grabbedID: grabbedID,
+                grabbedDisplayLane: grabbedDisplayLane, sourceGroupID: sourceGroupID,
+                isAltCopy: isAltCopy, dt: dt, dl: dl, insertionRow: insertionRow, carried: carried)
+            out.decision = decision
+            if case .cancel = decision { return out }
+            guard !notePlan.isEmpty, travelled else { return out }
+            // A release that left the objects where they were pushed no undo point: the comments,
+            // which did move, need theirs.
+            if undoStack.count == undoDepth { pushUndo() }
+        } else {
+            guard !notePlan.isEmpty, travelled else { return out }
+            pushUndo()
+            if let p = insertPlan { applyLaneChanges(p.laneChanges) }
+        }
+        out.laidComments = applyCommentCarry(notePlan, dt: dt, copying: isAltCopy)
+        if isAltCopy, !out.laidComments.isEmpty {
+            selectLaid(objects: ids.isEmpty ? [] : selectedIDs, comments: out.laidComments)
+        }
+        return out
     }
 
     /// The normal drop's decision: WHERE the release lands, from the row under the hand

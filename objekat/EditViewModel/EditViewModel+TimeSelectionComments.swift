@@ -64,6 +64,12 @@ extension EditViewModel {
     func commentCarryPlan(_ notes: [TimelineComment], dl: Int)
         -> [(note: TimelineComment, parent: UUID?, lane: Int)] {
         notes.map { n in
+            // A hand that did not change row leaves the comment in the frame and on the row it
+            // has: reading them back off the display could re-home a note that was only slid
+            // sideways (lot I — the rule a lone comment's drag always had, now common).
+            if dl == 0, let loc = commentLocation(id: n.id) {
+                return (n, loc.parent, loc.comment.lane)
+            }
             let a = commentAnchor(forDisplayLane: max(0, n.lane + dl))
             return (n, a.parent, a.lane)
         }

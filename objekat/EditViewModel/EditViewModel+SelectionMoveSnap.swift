@@ -84,17 +84,27 @@ extension EditViewModel {
     /// guide (`pinSnapGuide`). `useEnd`: the end won, not the start. The very block of the drag
     /// handler, taken out so that a script can drive it (`debug.move_snap`).
     func snapObjectMove(grabbedID: UUID, anchors: [UUID: (start: Double, lane: Int)],
-                        rawDt: Double) -> (dt: Double, useEnd: Bool) {
+                        rawDt: Double, carried: Set<UUID> = []) -> (dt: Double, useEnd: Bool) {
         guard let grabbedAnchor = anchors[grabbedID] else { return (rawDt, false) }
         let grabbedDur = find(id: grabbedID)?.duration ?? 0
-        let frame = snapFrame(excluding: moveSnapExcluded(moved: Set(anchors.keys)), includeCaret: true)
+        return snapMove(grabbedStart: grabbedAnchor.start, grabbedDuration: grabbedDur,
+                        moved: Set(anchors.keys).union(carried), rawDt: rawDt)
+    }
+
+    /// The snap of a move whose grabbed ELEMENT is described by its two edges — an object's or a
+    /// comment's, the rule is the same (lot I): `grabbedStart` / `grabbedDuration` are the edges
+    /// the hand holds, `moved` every id the gesture carries (objects AND comments), none of which
+    /// is a target. The very body `snapObjectMove` always had.
+    func snapMove(grabbedStart: Double, grabbedDuration: Double, moved: Set<UUID>,
+                  rawDt: Double) -> (dt: Double, useEnd: Bool) {
+        let frame = snapFrame(excluding: moveSnapExcluded(moved: moved), includeCaret: true)
         let r = ObjectMoveSnap.resolve(
-            rawStart: grabbedAnchor.start + rawDt, duration: grabbedDur,
+            rawStart: grabbedStart + rawDt, duration: grabbedDuration,
             targets: frame.targets, gridInterval: frame.grid,
             tolerance: frame.threshold, onTargetEpsilon: frame.eps,
             snapEnabled: frame.enabled)
         let guide = SnapGuide(time: r.guideTime, onTarget: r.onTarget)
         if snapGuide != guide { snapGuide = guide }
-        return (r.start - grabbedAnchor.start, r.edge == .end)
+        return (r.start - grabbedStart, r.edge == .end)
     }
 }
