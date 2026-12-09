@@ -18,7 +18,8 @@ What a person asks — "send this reverb into that delay" — and what can be as
   AA11 undo / redo of every gesture, then save, KILL the app, reopen in a new process (--app), format 42
   AA12 cut / duplicate / delete of the sender aux and of the receiving aux
   AA13 the send marker of an aux (`debug.send_marker_audit`)
-  AA14 the offer of an aux (the Aux tool's buttons themselves, and the wire, are T-UI: no command reads them)
+  AA14 the offer of an aux (the Aux tool's buttons themselves, and the wire, are T-UI: no command reads them);
+       AA14b an INFINITE aux that sends (lot H: the model side of the button column its band now carries)
 
 The wet of a send is measured as E_on - E_off (the same export with that send disabled), never by panning
 (the method of scenario_bridge_sends.py, of which the helpers below are the few that are needed). Levels are
@@ -950,6 +951,21 @@ def section_AA14(c):
     avail = c.send("send.list", {"id": a})["available_auxes"]
     check("AA14: the offer of A (the menu `Send to...`) lists B", b in avail, avail)
     print("       (SEE: no knob on an aux block under the Aux tool - T-UI)")
+
+    # AA14b - lot H: an INFINITE aux that sends. Its band carries the knob column of the Aux tool only
+    # while it holds a send (`showsSendButtons`); the button itself is T-UI, the condition is the model's.
+    c.send("object.set_infinite", {"id": a, "on": True})
+    settle(c)
+    sends = c.send("send.list", {"id": a})
+    check("AA14b: an infinite A keeps its send to B", send_entry(c, a, b) is not None, sends)
+    check("AA14b: the offer of an infinite A still lists B", b in sends["available_auxes"], sends["available_auxes"])
+    c.send("send.remove", {"id": a, "aux": b})
+    after = c.send("send.list", {"id": a})
+    check("AA14b: the last send removed, an infinite A holds none (no column left)",
+          not after["sends"] and b in after["available_auxes"], after)
+    c.send("send.create", {"id": a, "aux": b})
+    check("AA14b: created again, the send is back (the column returns)", send_entry(c, a, b) is not None)
+    print("       (SEE: the knob column at the left of the infinite band, its wire, its gestures - T-UI)")
 
 
 # --------------------------------------------------------------------------------------------------

@@ -3468,8 +3468,16 @@ a second one elsewhere. The most exposed points:
   upstream closure in `wetListening`), and what B feeds.
   **Verified** (test campaign of 7 December): the null test (no aux-to-aux send) is byte-identical to `main`, and
   0053 is proven NECESSARY (without it AA1 is silent, non-deterministically). **NOT SEEN**: the buttons and the wire
-  of an aux under the Aux tool, the signal view of an aux; an INFINITE aux (drawn by its band view) has no button
-  layer yet.
+  of an aux under the Aux tool, the signal view of an aux.
+  **Infinite aux / group, lot H (9 December 2026, branch `fix/infinite-aux-send-button`, NOT merged)**: the band of an
+  INFINITE bus (`InfiniteBusBandView`) now carries the Send tool's knob column — the same `ToolSendLayer`, laid at the
+  LEFT edge of the band (`sendColumnsLayout` convention, 60 px a column), following the scroll since the band is set on
+  the visible window. Before, an infinite aux that sent (and every infinite GROUP) showed no button and no wire, but
+  kept PHANTOM wheels on its old stored window (`sendClipHits` read `startTime`/`duration`). ONE definition of the band's
+  span, `Timeline/InfiniteBusBandGeometry.span(scrollX:viewportWidth:)` = `(scrollX + 3, max(80, viewport − 6))`, read by
+  the view, by `sendClipHits` (hit-test) and by `drawSendLinks` (the wire's start); `clipRect` is NOT changed. Test:
+  `tools/test_send_columns.swift` (band geometry) and AA14b of `tools/scenario_aux_to_aux.py`. NOT SEEN: the column,
+  its wire and its gestures on an infinite band.
 
 ### A parked project
 
