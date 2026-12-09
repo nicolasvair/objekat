@@ -1933,6 +1933,16 @@ struct TimelineView: View {
         if let f = focus, !clipIDs.contains(f.objectID) { clipIDs.append(f.objectID) }
         for clipID in clipIDs {
             guard let cr = clipRect(for: clipID) else { continue }
+            // An INFINITE bus's knobs lie on its BAND, set on the visible window, not on its
+            // `clipRect` (its whole lane, 0 → content width): the same span as the display and the
+            // hit-test (@see InfiniteBusBandGeometry), from the exact scroll. `clipRect` itself is
+            // left alone: the halos, the selection and the wires' targets read it.
+            var bandX = cr.minX, bandW = cr.width
+            if viewModel.find(id: clipID)?.isInfiniteBus == true {
+                let band = InfiniteBusBandGeometry.span(scrollX: Double(scrollAnchor.x),
+                                                        viewportWidth: Double(viewportWidth))
+                (bandX, bandW) = (band.x, band.width)
+            }
             let auxes = viewModel.sendToolAuxes(for: clipID)
             // The same offset as the knobs themselves: a crossfade holds the left
             // edge, the columns start after it (@see ToolSendLayer), and a link
@@ -1940,12 +1950,12 @@ struct TimelineView: View {
             let inset = sendLeadingInset(for: clipID)
             // …and from the block's VISIBLE portion, read from the exact scroll
             // here in the drawing closure (like the wire's far end below).
-            let vis = visibleSpan(blockX: cr.minX, blockWidth: cr.width,
+            let vis = visibleSpan(blockX: bandX, blockWidth: bandW,
                                   scrollOffsetX: scrollAnchor.x,
                                   viewportWidth: viewportWidth)
-            let lay = sendColumnsLayout(blockWidth: cr.width, leadingInset: inset,
+            let lay = sendColumnsLayout(blockWidth: bandW, leadingInset: inset,
                                         count: auxes.count,
-                                        visibleX: vis.x - cr.minX, visibleWidth: vis.width)
+                                        visibleX: vis.x - bandX, visibleWidth: vis.width)
             let colW = sendColWidth(blockWidth: lay.width, count: auxes.count)
             for (idx, aux) in auxes.enumerated() {
                 let isFocus = focus?.objectID == clipID && focus?.auxID == aux.id
@@ -1955,7 +1965,7 @@ struct TimelineView: View {
                 let ar = at.rect
                 // The link sets off from the centre of that aux's on/off button (the
                 // bottom of its column), horizontally aligned on the knob.
-                let srcX: Double = cr.minX + lay.origin + (Double(idx) + 0.5) * colW
+                let srcX: Double = bandX + lay.origin + (Double(idx) + 0.5) * colW
                 let srcY: Double = cr.maxY - 2 - sendToggleZoneHeight / 2
                 let src = CGPoint(x: srcX, y: srcY)
                 // It lands on the middle of the aux's VISIBLE part, not of the block:
