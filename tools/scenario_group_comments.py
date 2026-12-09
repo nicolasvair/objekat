@@ -1058,6 +1058,39 @@ with ObjekatClient(SOCK, timeout=180) as c:
         check("T57 carried together, E is no target of D",
               not (r["use_end"] and approx(r["start"] + 1.0, 3.5, 1e-6)), str(r))
 
+    @test("T48 a ZONE that holds comments only is carried like any other; nothing in it = refused")
+    def _():
+        bare()
+        a = clip(0, 6.0)
+        d = note(2.0, 3.0, 1, text="D")
+        e = note(3.5, 4.5, 1, text="E")
+        cmd("timesel.set", start=1.5, end=5.0, lanes=[1])
+        r = cmd("debug.timesel_translate", dt=2.0, dl=0)
+        check("T48 no object carried", r["ids"] == [], str(r))
+        check("T48 both comments went 2 s later",
+              where(d) == (4.0, None, 1) and where(e) == (5.5, None, 1), "%s %s" % (where(d), where(e)))
+        undo()
+        check("T48 ONE undo gives them back", where(d) == (2.0, None, 1) and where(e) == (3.5, None, 1))
+        cmd("timesel.set", start=1.5, end=5.0, lanes=[1])
+        r = cmd("debug.timesel_translate", dt=2.0, dl=1, alt=True)
+        copies = r["comment_ids"]
+        check("T48 ⌥: copies with fresh ids, originals stay",
+              len(copies) == 2 and not set(copies) & {d, e}
+              and where(d) == (2.0, None, 1) and where(e) == (3.5, None, 1), str(r))
+        check("T48 ⌥: the copies are one row down and 2 s later",
+              sorted(where(c) for c in copies) == [(4.0, None, 2), (5.5, None, 2)],
+              str([where(c) for c in copies]))
+        undo()
+        n = len(lst())
+        cmd("timesel.set", start=10.0, end=11.0, lanes=[1])
+        refused = False
+        try:
+            cmd("debug.timesel_translate", dt=1.0)
+        except ObjekatError as err:
+            refused = err.code == "invalid_state"
+        check("T48 a zone that takes nothing is refused (invalid_state)", refused)
+        check("T48 ...and leaves nothing behind", len(lst()) == n and where(d) == (2.0, None, 1))
+
 print()
 if fails:
     print("%d assertion(s) FAILED:" % len(fails))
