@@ -86,6 +86,9 @@ final class Workspace {
         session.viewModel.crossProjectPasteHook = { [weak self] in
             self?.attemptCrossProjectPaste() ?? false
         }
+        session.viewModel.crossProjectPastePendingHook = { [weak self] in
+            self?.isCrossProjectPastePending ?? false
+        }
         session.viewModel.diskUsageExtraRootsHook = { [weak self] in
             self?.diskUsageProtectedRoots() ?? []
         }
@@ -148,6 +151,11 @@ final class Workspace {
     /// yet, OR the active tab IS the clipboard's own origin — the ordinary, same-tab paste, which
     /// must go on being handled by `paste()` itself, unchanged. Only a genuine cross-tab paste
     /// takes this branch, and it fully replaces `paste()`'s own body for that call.
+    private var isCrossProjectPastePending: Bool {
+        guard let record = crossProjectClipboard else { return false }
+        return record.originTabID != activeTabID
+    }
+
     private func attemptCrossProjectPaste() -> Bool {
         guard let record = crossProjectClipboard, record.originTabID != activeTabID else { return false }
         session.viewModel.pasteCrossProjectPlan(record.clipboard)
@@ -288,7 +296,7 @@ final class Workspace {
         }
 
         vm.engine?.beginHoldingParkedPlugins(forTab: activeTabID.uuidString)
-        vm.newProjectDiscardingChanges()
+        vm.newProjectDiscardingChanges(preservingClipboard: true)   // ⌘T = a switch's doctrine
         vm.engine?.endHoldingParkedPlugins()
         let newID = UUID()
         tabs.append(WorkspaceTab(id: newID, parked: nil, name: vm.projectName, url: nil,

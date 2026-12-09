@@ -2022,6 +2022,11 @@ final class EditViewModel {
     /// origin tab), in which case `paste()` does nothing more; `false`/`nil` lets `paste()` go on
     /// exactly as it always has (the ordinary, same-tab case, UNCHANGED).
     var crossProjectPasteHook: (() -> Bool)? = nil
+    /// Read-only twin of `crossProjectPasteHook`: true when a paste WOULD be taken by it (a hoisted
+    /// record exists and its origin is another tab) — what the API's `clipboard.paste` asks before
+    /// refusing a nil local `clipboard` (the copy may have been dropped here by a document
+    /// replacement while the hoisted record still stands).
+    var crossProjectPastePendingHook: (() -> Bool)? = nil
     /// Disk-usage gauge (@see `EditViewModel+DiskUsage.swift`). The latest scan of the project
     /// folder (nil = none yet, or the project was never saved, so there is no folder to speak of).
     var diskUsage: DiskUsageResult? = nil
