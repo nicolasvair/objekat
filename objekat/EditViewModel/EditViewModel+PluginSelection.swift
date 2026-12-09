@@ -220,7 +220,12 @@ extension EditViewModel {
         guard !pluginClipboard.isEmpty,
               let plugins = chainPlugins(host), engine != nil else { return [] }
         guard sendChainRefusal(adding: pluginClipboard.count, to: host) == nil else { NSSound.beep(); return [] }
-        let fresh = pluginClipboard.map { independentCopy(of: $0) }
+        // COLD clones: the clipboard's cards already carry the state frozen at the copy, and their ids
+        // belong to no live instance — nothing is read off the engine here (an id of ANOTHER tab's
+        // document could, by a Save As, name an unrelated instance of this one). A sidechain key names
+        // an object of the document copied from: dropped when that was another tab.
+        let foreign = clipboardIsForeignHook?(.plugins) == true
+        let fresh = pluginClipboard.map { coldCopy(of: $0, dropSidechain: foreign) }
         // The insertion point: after the last selected card IF the selection is this host's.
         var target: (SeriesLocation, Int)? = nil
         if selectedPluginHostID == host, let anchor = orderedSelectedPlugins().last {
@@ -340,6 +345,17 @@ extension EditViewModel {
     private func liveStateXML(of p: ObjectPlugin) -> String? {
         let live = engine?.getPluginStateXML(p.id.uuidString)
         return (live?.isEmpty == false) ? live : p.stateXML
+    }
+
+    /// What a PASTE lays from the clipboard: an independent twin built only from the card as the
+    /// clipboard holds it (`stateXML` frozen at the copy, no engine read), and without its sidechain
+    /// key when it names objects of another document.
+    private func coldCopy(of p: ObjectPlugin, dropSidechain: Bool) -> ObjectPlugin {
+        ObjectPlugin(id: UUID(), name: p.name, manufacturer: p.manufacturer,
+                     identifier: p.identifier, formatName: p.formatName,
+                     isEnabled: p.isEnabled, stateXML: p.stateXML, linkGroupID: nil,
+                     sidechain: dropSidechain ? nil : p.sidechain,
+                     monoFold: p.monoFold).withTrims(of: p)
     }
 
     /// An INDEPENDENT twin: a new identity, the live state, no link of any kind, a fresh colour.
