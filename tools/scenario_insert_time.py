@@ -298,8 +298,11 @@ with ObjekatClient(SOCK) as c:
     check("7: reported as NOT carrying the marks", res["markers_follow"] is False, str(res))
     check("7: the object still slid", starts([ob]) == [7.0], str(starts([ob])))
     check("7: the band is untouched", band(row) == band0, str(band(row)))
-    check("7: the comments are untouched",
-          comment_starts([c_before, c_after, c_at]) == com0,
+    # Lot I (ripple by ROWS): a comment is a box of its row, and the range of the timeline covers
+    # every row — so the comments slide like the objects do, the marks of the band (which are not on a
+    # row of the timeline) stay. (Before lot I a timeline range left the comments alone.)
+    check("7: the comments of the selected rows slide like the objects (lot I)",
+          comment_starts([c_before, c_after, c_at]) == [2.0, 7.0, 6.0],
           str(comment_starts([c_before, c_after, c_at])))
     cmd("edit.undo")
 
@@ -356,12 +359,13 @@ with ObjekatClient(SOCK) as c:
     check("10: ONE undo brings the comments back",
           comment_starts([d_before, d_inside, d_after]) == com0,
           str(comment_starts([d_before, d_inside, d_after])))
-    # From the TIMELINE, the comments stay.
+    # From the TIMELINE (lot I, by ROWS): the marks do not follow, but the comments of the selected
+    # rows do — here every row is selected. (Before lot I a timeline range left the comments alone.)
     cmd("timesel.set", start=2.0, end=4.0, all_lanes=True)
     res = cmd("timesel.ripple_delete")
-    check("10: a timeline range leaves the comments alone",
+    check("10: a timeline range carries the comments of its rows, not the marks (lot I)",
           res.get("markers_follow") is False
-          and comment_starts([d_before, d_inside, d_after]) == com0,
+          and comment_starts([d_before, d_inside, d_after]) == [1.0, None, 4.0],
           "%s %s" % (res, comment_starts([d_before, d_inside, d_after])))
     cmd("edit.undo")
 
