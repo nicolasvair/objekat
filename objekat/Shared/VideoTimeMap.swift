@@ -61,6 +61,8 @@ nonisolated struct VideoGroupWindow: Equatable, Sendable {
     var fadeOut: Double = 0
     var fadeInCurve: FadeCurve = .linear
     var fadeOutCurve: FadeCurve = .linear
+    /// The group's image effects (its synoptic in Image mode), applied to every picture inside it.
+    var effects: [VideoEffect] = []
 
     init(id: UUID? = nil, lane: Int, start: Double, duration: Double, isInfinite: Bool = false,
          loop: VideoLoopRange? = nil, isMuted: Bool = false,
@@ -103,6 +105,8 @@ nonisolated struct VideoPictureEntry: Equatable, Sendable {
     var fadeOut: Double = 0
     var fadeInCurve: FadeCurve = .linear
     var fadeOutCurve: FadeCurve = .linear
+    /// The picture's own image effects (its synoptic in Image mode).
+    var effects: [VideoEffect] = []
     /// Root → direct parent. Empty for a picture at the root.
     var ancestors: [VideoGroupWindow]
 
@@ -192,6 +196,12 @@ nonisolated struct VideoLayer: Equatable, Sendable {
     /// The file is read backwards (the object is reversed): the player cannot run it, so the display
     /// seeks to every instant instead of following a rate.
     var isReversed: Bool = false
+    /// The image effects to apply, in order: the picture's own, then each group's from the direct
+    /// parent up to the root. Disabled ones included (the composer skips them).
+    var effects: [VideoEffect] = []
+    /// The timeline instant: what an animated effect (the glitch) is driven by, so that a frozen
+    /// frame still moves and a stopped transport shows a still picture.
+    var time: Double = 0
 }
 
 nonisolated enum VideoResolver {
@@ -278,7 +288,9 @@ nonisolated enum VideoResolver {
         guard s >= 0, p.fileDuration <= 0 || s < p.fileDuration else { return nil }
         return VideoLayer(objectID: p.id, filePath: p.filePath, sourceTime: s,
                           rate: p.speedRatio, nominalFPS: p.nominalFPS, opacity: opacity,
-                          isReversed: p.isReversed)
+                          isReversed: p.isReversed,
+                          effects: p.effects + p.ancestors.reversed().flatMap(\.effects),
+                          time: t)
     }
 
     // MARK: The answer
@@ -309,4 +321,57 @@ nonisolated enum VideoResolver {
         }
         return visible.prefix(maxLayers).reversed().map(\.layer)
     }
+}
+
+// MARK: - Image effects (the synoptic's Image mode)
+//
+// Carried by a picture object and by any group (`SoundObject.videoEffects`), applied by
+// `VideoComposer` in series. Pure data, here so that the resolver and its tests need no model file.
+
+nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifiable {
+    nonisolated enum Kind: String, Codable, CaseIterable, Sendable {
+        case glitch
+
+        /// The localisation key of its name.
+        var labelKey: String {
+            switch self {
+            case .glitch: return "video.fx.glitch"
+            }
+        }
+
+        /// The parameters, in display order. Every value is stored by `key`; a missing key reads its default.
+        var params: [VideoEffectParam] {
+            switch self {
+            case .glitch: return [
+                VideoEffectParam(key: "amount", labelKey: "video.fx.glitch.amount",    defaultValue: 0.5),
+                VideoEffectParam(key: "rgbSplit", labelKey: "video.fx.glitch.rgbSplit",  defaultValue: 0.4),
+                VideoEffectParam(key: "slices", labelKey: "video.fx.glitch.slices",    defaultValue: 0.5),
+                VideoEffectParam(key: "scanlines", labelKey: "video.fx.glitch.scanlines", defaultValue: 0.3),
+                VideoEffectParam(key: "rate", labelKey: "video.fx.glitch.rate",      defaultValue: 0.4),
+            ]
+            }
+        }
+    }
+
+    var id: UUID = UUID()
+    var kind: Kind
+    var isEnabled: Bool = true
+    var values: [String: Double] = [:]
+
+    init(id: UUID = UUID(), kind: Kind, isEnabled: Bool = true, values: [String: Double] = [:]) {
+        self.id = id; self.kind = kind; self.isEnabled = isEnabled; self.values = values
+    }
+
+    func value(_ key: String) -> Double {
+        if let v = values[key] { return v }
+        return kind.params.first { $0.key == key }?.defaultValue ?? 0
+    }
+}
+
+/// One knob of an effect: a 0…1 value (the effect maps it to its own range).
+nonisolated struct VideoEffectParam: Equatable, Sendable {
+    var key: String
+    /// The localisation key of its label.
+    var labelKey: String
+    var defaultValue: Double
 }

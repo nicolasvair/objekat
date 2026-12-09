@@ -18,7 +18,7 @@ enum SessionSchema {
 
     /// Version of the session format. THIS is where it gets bumped, along with the text that
     /// describes it.
-    static let formatVersion = 43
+    static let formatVersion = 44
 
     /// One entry per line: JSON has no multi-line string, and an array stays readable in the raw
     /// file where one long string full of `\n` does not.
@@ -39,6 +39,9 @@ enum SessionSchema {
         "kind.type — clip (filePath, sourceOffset, fileDuration, speedRatio, isReversed),",
         "  group (children, isExpanded), aux (receives sends, may send to another aux, holds no file),",
         "  midiClip (notes, lengthBeats; the virtual instrument lives in `instruments`).",
+        "videoEffects (format 44) — on a picture or a GROUP: the IMAGE effects, in series, [{ id, kind, isEnabled,",
+        "  values: { key: 0…1 } }]; kind \"glitch\" (keys amount, rgbSplit, slices, scanlines, rate). A group's apply",
+        "  to every picture inside it, after the picture's own. Absent = none. A build before 44 ignores them.",
         "video (format 39) — on a CLIP only: the PICTURE of an imported video file. { pixelSize: { width, height },",
         "  nominalFPS }. The clip's `filePath` is the MOVIE (an .mp4 or .mov, referenced where it is: never",
         "  copied into the project), its window and `sourceOffset` are the picture's own. Such a clip makes no",
