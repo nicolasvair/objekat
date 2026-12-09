@@ -52,6 +52,10 @@ struct InfiniteBusBandView: View {
     let secPerBeat: Double
     var isRenaming: Bool = false
     var onRename: (String?) -> Void = { _ in }
+    /// The Send tool's knob columns of this bus (empty = none: another tool, or nothing to send
+    /// to). Laid out exactly like a block's, over the band: a bus that sends carries its buttons
+    /// whether it is infinite or not (@see ToolSendLayer, SoundBlockView).
+    var sendRows: [SendRow] = []
 
     @State private var editLabel: String = ""
     @FocusState private var renameFocused: Bool
@@ -120,6 +124,15 @@ struct InfiniteBusBandView: View {
                               iconName: "arrow.down.right.circle")
                     .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
                     .allowsHitTesting(false)
+            }
+
+            // The Send tool's knobs, at the LEFT of the band — and so of the visible window, where
+            // the columns of any block whose own edge is scrolled away already are. The band is
+            // wholly on screen by construction (it IS the window), so no visible span to compute:
+            // the hit-test reads the same geometry (@see InfiniteBusBandGeometry, sendClipHits).
+            if !sendRows.isEmpty {
+                ToolSendLayer(rows: sendRows, blockWidth: bandWidth, blockHeight: blockHeight,
+                              leadingInset: 0, visibleX: 0, visibleWidth: bandWidth)
             }
 
             if isMuted {

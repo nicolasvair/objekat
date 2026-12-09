@@ -1826,7 +1826,7 @@ struct TimelineView: View {
         if item.isInfiniteBus {
             // An infinite bus (an aux/group): no start/end any more → it takes up its WHOLE lane (it
             // processes the entire project). It is selected/handled like an ordinary clip.
-            infiniteBusBand(for: item, displayLane: dl)
+            infiniteBusBand(for: item, displayLane: dl, sendRows: sendRows)
         } else {
             switch item.kind {
             case .clip, .aux, .midiClip:
@@ -1842,7 +1842,8 @@ struct TimelineView: View {
     /// An infinite bus's block: a band set on the VISIBLE WINDOW (so its rounded corners always
     /// stay on screen), in the visual language of its type — an aux keeps its mesh.
     /// Selection and handling go through the canvas (hit-testing via `clipRect`), like a clip.
-    private func infiniteBusBand(for item: SoundObject, displayLane dl: Int) -> some View {
+    private func infiniteBusBand(for item: SoundObject, displayLane dl: Int,
+                                 sendRows memo: [UUID: [SendRow]]? = nil) -> some View {
         InfiniteBusBandView(
             item: item,
             color: item.customColor ?? viewModel.stemColor(for: item.id),
@@ -1865,7 +1866,11 @@ struct TimelineView: View {
             onRename: { label in
                 if let label { viewModel.renameObject(id: item.id, label: label) }
                 viewModel.renamingID = nil
-            }
+            },
+            // The same expression as the ordinary block's (@see soundBlock): the knobs of an
+            // infinite bus are the Send tool's, and only while it has something to send to.
+            sendRows: (viewModel.activeTool == .toolAux && item.showsSendButtons)
+                        ? sendRowsFor(item.id, memo: memo) : []
         )
     }
 
