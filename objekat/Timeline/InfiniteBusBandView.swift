@@ -52,21 +52,27 @@ struct InfiniteBusBandView: View {
     let secPerBeat: Double
     var isRenaming: Bool = false
     var onRename: (String?) -> Void = { _ in }
+    /// The Send tool's knob columns of this bus (empty = none: another tool, or nothing to send
+    /// to). Laid out exactly like a block's, over the band: a bus that sends carries its buttons
+    /// whether it is infinite or not (@see ToolSendLayer, SoundBlockView).
+    var sendRows: [SendRow] = []
 
     @State private var editLabel: String = ""
     @FocusState private var renameFocused: Bool
 
     /// The same radius as the aux / group blocks (see SoundBlockView.cornerRadius).
     private let cornerRadius: Double = 20
-    /// The margin between the band and the viewport's edges, so that the radius can be seen.
-    private let inset: Double = 3
-
-    private var bandWidth: Double { max(80, Double(viewportWidth) - 2 * inset) }
+    /// Where the band lies: ONE definition, shared with the hit-testing and the send links
+    /// (@see InfiniteBusBandGeometry).
+    private var band: (x: Double, width: Double) {
+        InfiniteBusBandGeometry.span(scrollX: Double(scrollOffsetX), viewportWidth: Double(viewportWidth))
+    }
+    private var bandWidth: Double { band.width }
 
     /// The instant (s) of the band's left edge: it is set on the viewport, not on time 0.
     /// It serves as the reference for the composite of the children, which carry ABSOLUTE startTimes.
     private var bandStartTime: Double {
-        pixelsPerSecond > 0 ? (Double(scrollOffsetX) + inset) / pixelsPerSecond : 0
+        pixelsPerSecond > 0 ? band.x / pixelsPerSecond : 0
     }
 
     /// The bus's own modifier: gain alone. An infinite bus has NEITHER a window NOR fades — so the
@@ -99,7 +105,7 @@ struct InfiniteBusBandView: View {
                     groupStartTime: bandStartTime,
                     pixelsPerSecond: pixelsPerSecond,
                     stemColor: color,
-                    blockXPos: Double(scrollOffsetX) + inset,
+                    blockXPos: band.x,
                     scrollOffsetX: scrollOffsetX,
                     viewportWidth: viewportWidth,
                     rootMod: rootMod,
@@ -118,6 +124,15 @@ struct InfiniteBusBandView: View {
                               iconName: "arrow.down.right.circle")
                     .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
                     .allowsHitTesting(false)
+            }
+
+            // The Send tool's knobs, at the LEFT of the band — and so of the visible window, where
+            // the columns of any block whose own edge is scrolled away already are. The band is
+            // wholly on screen by construction (it IS the window), so no visible span to compute:
+            // the hit-test reads the same geometry (@see InfiniteBusBandGeometry, sendClipHits).
+            if !sendRows.isEmpty {
+                ToolSendLayer(rows: sendRows, blockWidth: bandWidth, blockHeight: blockHeight,
+                              leadingInset: 0, visibleX: 0, visibleWidth: bandWidth)
             }
 
             if isMuted {
@@ -188,7 +203,7 @@ struct InfiniteBusBandView: View {
         }
         .frame(width: bandWidth, height: blockHeight, alignment: .topLeading)
         // Set on the viewport: the band follows the scrolling, and both its ends stay visible.
-        .offset(x: Double(scrollOffsetX) + inset, y: yPos)
+        .offset(x: band.x, y: yPos)
         // Like the other blocks: selection and dragging are resolved by the parent canvas.
         // Only the renaming field needs the events.
         .allowsHitTesting(isRenaming)
