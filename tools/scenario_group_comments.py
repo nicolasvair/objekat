@@ -1091,6 +1091,109 @@ with ObjekatClient(SOCK, timeout=180) as c:
         check("T48 a zone that takes nothing is refused (invalid_state)", refused)
         check("T48 ...and leaves nothing behind", len(lst()) == n and where(d) == (2.0, None, 1))
 
+    def ripple_fixture():
+        bare()
+        a = clip(0, 2.0)                                   # 2.0 → 2.4, row 0
+        d = note(4.0, 4.5, 0, text="D")                    # row 0, after the hole
+        e = note(4.0, 4.5, 3, text="E")                    # row 3, empty of objects, after the hole
+        f = note(2.5, 2.8, 0, text="F")                    # row 0, INSIDE the hole
+        return a, d, e, f
+
+    @test("T49 ripple delete moves the comments of the SELECTED rows only (timeline)")
+    def _():
+        a, d, e, f = ripple_fixture()
+        cmd("timesel.set", start=2.0, end=3.0, lanes=[0])
+        cmd("timesel.ripple_delete")
+        check("T49 D (row 0, after the hole) slid back by 1 s", where(d) == (3.0, None, 0), str(where(d)))
+        check("T49 E (row 3, not selected) did not move", where(e) == (4.0, None, 3), str(where(e)))
+        check("T49 F (row 0, starting inside the hole) went", where(f) is None, str(where(f)))
+        undo()
+        check("T49 ONE undo gives everything back",
+              where(d) == (4.0, None, 0) and where(e) == (4.0, None, 3) and where(f) is not None)
+
+    def band_fixture():
+        f = new_fixture()
+        c2 = note(f["gs"] + 1.0, f["gs"] + 2.0, 1, parent=f["g"], text="C2")
+        f["c2"] = c2
+        return f
+
+    @test("T50 ripple inside a group: only the selected ROW's comments slide; the whole band moves both")
+    def _():
+        f = band_fixture()
+        gs = f["gs"]
+        c0, c1 = where(f["c"]), where(f["c2"])
+        cmd("timesel.set", start=gs + 0.5, end=gs + 0.8, lanes=[1])      # row 0 of the band only
+        cmd("timesel.ripple_delete")
+        w0, w1 = where(f["c"]), where(f["c2"])
+        check("T50 C (selected row) slid back by 0.3 s", approx(w0[0], c0[0] - 0.3) and w0[1] == f["g"], "%s -> %s" % (c0, w0))
+        check("T50 C2 (other row) stayed", w1 == c1, "%s -> %s" % (c1, w1))
+        undo()
+        cmd("timesel.set", start=gs + 0.5, end=gs + 0.8, lanes=[1, 2])   # the whole band
+        cmd("timesel.ripple_delete")
+        w0, w1 = where(f["c"]), where(f["c2"])
+        check("T50 whole band: both slid back by 0.3 s",
+              approx(w0[0], c0[0] - 0.3) and approx(w1[0], c1[0] - 0.3), "%s %s" % (w0, w1))
+
+    @test("T51 insert time: the comments of the SELECTED rows slide forward")
+    def _():
+        a, d, e, f = ripple_fixture()
+        cmd("timesel.set", start=2.0, end=3.0, lanes=[0])
+        cmd("timesel.insert_time")
+        check("T51 D (row 0) slid forward by 1 s", where(d) == (5.0, None, 0), str(where(d)))
+        check("T51 E (row 3, not selected) stayed", where(e) == (4.0, None, 3), str(where(e)))
+        check("T51 F (row 0, at 2.5, after the start of the blank) slid too", where(f)[0] == 3.5, str(where(f)))
+        undo()
+        g = band_fixture()
+        gs = g["gs"]
+        c0, c1 = where(g["c"]), where(g["c2"])
+        cmd("timesel.set", start=gs + 0.5, end=gs + 0.8, lanes=[1])
+        cmd("timesel.insert_time")
+        w0, w1 = where(g["c"]), where(g["c2"])
+        check("T51 in a group: C slid forward by 0.3 s, C2 stayed",
+              approx(w0[0], c0[0] + 0.3) and w1 == c1, "%s -> %s, %s -> %s" % (c0, w0, c1, w1))
+
+    @test("T52 from the ruler: every comment moves ONCE, even on a row under the objects")
+    def _():
+        a, d, e, f = ripple_fixture()
+        cmd("timesel.set", start=2.0, end=3.0, **{"from_ruler": True})
+        cmd("timesel.ripple_delete")
+        check("T52 ripple: D and E both slid back by exactly 1 s",
+              where(d) == (3.0, None, 0) and where(e) == (3.0, None, 3), "%s %s" % (where(d), where(e)))
+        undo()
+        cmd("timesel.set", start=2.0, end=3.0, **{"from_ruler": True})
+        cmd("timesel.insert_time")
+        check("T52 insert: D and E both slid forward by exactly 1 s",
+              where(d) == (5.0, None, 0) and where(e) == (5.0, None, 3), "%s %s" % (where(d), where(e)))
+
+    @test("T53 a zone on a row of comments only: what starts in it goes, what follows slides back")
+    def _():
+        bare()
+        a = clip(0, 6.0)
+        d = note(2.0, 3.0, 1, text="D")
+        e = note(3.5, 4.5, 1, text="E")
+        g = note(5.0, 5.5, 1, text="G")
+        cmd("timesel.set", start=1.9, end=2.5, lanes=[1])
+        cmd("timesel.ripple_delete")
+        check("T53 D (started in the zone) is gone", where(d) is None, str(where(d)))
+        check("T53 E and G slid back by 0.6 s",
+              approx(where(e)[0], 2.9) and approx(where(g)[0], 4.4), "%s %s" % (where(e), where(g)))
+        check("T53 the object on another row did not move", approx(start_of(a), 6.0))
+        undo()
+        check("T53 ONE undo restores", where(d) == (2.0, None, 1) and where(e) == (3.5, None, 1))
+
+    @test("T49b ⌥⌫ on comments alone ripples their span (Q-I2)")
+    def _():
+        bare()
+        a = clip(0, 6.0)
+        d = note(2.0, 3.0, 1, text="D")
+        e = note(3.5, 4.5, 1, text="E")
+        select_comments([d])
+        cmd("selection.delete", option=True)
+        check("T49b D is gone and E slid back by D's whole length (1 s)",
+              where(d) is None and approx(where(e)[0], 2.5), str(where(e)))
+        undo()
+        check("T49b ONE undo gives D and E back", where(d) == (2.0, None, 1) and where(e) == (3.5, None, 1))
+
 print()
 if fails:
     print("%d assertion(s) FAILED:" % len(fails))

@@ -82,7 +82,9 @@ extension EditViewModel {
 
     /// What ⌫ (⌥⌫ with `option`) does when the selection holds annotations — the one decision the
     /// key handler and the command API share:
-    ///  - annotations ALONE: they go, in one undo (`deleteSelectedAnnotation`);
+    ///  - annotations ALONE: they go, in one undo (`deleteSelectedAnnotation`) — except ⌥ on COMMENTS
+    ///    alone (no object, no marker): their span is rippled out, the comments after slide back
+    ///    (`rippleDeleteSelectedComments`, Q-I2);
     ///  - a MIXED selection, ⌥: the objects are rippled away and the comments go with them;
     ///  - a mixed selection under the Volume, Pan or Send tool: the tool's RESET, on the objects —
     ///    nothing is deleted and the comments are left alone;
@@ -93,6 +95,11 @@ extension EditViewModel {
             // RANGE's, which also takes the comments that start in it (@see deleteTimeSelection).
             if option { rippleDeleteTimeSelection() } else { deleteTimeSelection() }   // internal undo push
         } else if selectedIDs.isEmpty {
+            // ⌥⌫ on comments alone (Q-I2): their span is a passage, like an object's — it goes and
+            // the scope closes behind it. Markers and regions have no such span: the plain delete.
+            let commentsOnly = selectedAnnotations.allSatisfy { if case .comment = $0 { return true } else { return false } }
+            if option, commentsOnly, rippleDeleteSelectedComments() { return }    // internal undo push
+            if option, commentsOnly { return }                                    // nothing closed: nothing changes
             deleteSelectedAnnotation()                      // internal undo push
         } else if option {
             rippleDeleteMixedSelection()                    // internal undo push

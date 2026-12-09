@@ -52,14 +52,15 @@ extension EditViewModel {
     /// clears no selection.
     @discardableResult
     func rippleInsertTimeRange(at lo: Double, length: Double, container: UUID?,
-                               rows: Set<RippleRow>) -> Bool {
-        rippleInsertTime(at: lo, length: length, container: container, rows: rows).changed
+                               rows: Set<RippleRow>, skipTimelineComments: Bool = false) -> Bool {
+        rippleInsertTime(at: lo, length: length, container: container, rows: rows,
+                         skipTimelineComments: skipTimelineComments).changed
     }
 
     /// `rippleInsertTimeRange` with the counts: the one implementation, the Bool above being its
     /// short form (the API wants the figures).
     func rippleInsertTime(at lo: Double, length: Double, container: UUID?,
-                          rows: Set<RippleRow>) -> InsertTimeOutcome {
+                          rows: Set<RippleRow>, skipTimelineComments: Bool = false) -> InsertTimeOutcome {
         var outcome = InsertTimeOutcome()
         guard length > 0.001 else { return outcome }
         if insertTimeRefused(container: container) { return outcome }
@@ -67,11 +68,15 @@ extension EditViewModel {
         // Read BEFORE anything moves: the display lanes are about to change under us.
         let scope = rippleScopeEntries(in: container)
         let onLanes = rippleOnLanes(scope: scope, rows: rows)
-        guard !onLanes.isEmpty else { return outcome }
+        // A selection that names comments rows only has no object row: only comments will slide.
+        guard !onLanes.isEmpty || !rows.isEmpty else { return outcome }
         let takenIDs = Set(rippleTaken(scope: scope, onLanes: onLanes, container: container)
             .map { $0.item.id })
         // An infinite bus is never cut nor slid, so it cannot be required to be selected.
-        let coversScope = scope.allSatisfy { $0.item.isInfiniteBus || takenIDs.contains($0.item.id) }
+        var coversScope = scope.allSatisfy { $0.item.isInfiniteBus || takenIDs.contains($0.item.id) }
+        if CommentRules.commentRowsBlockWindowChange, coversScope {
+            coversScope = !rippleHasUnselectedCommentRow(container: container, rows: rows)
+        }
 
         // 1. The cut. The units standing ACROSS `lo`, divided there. A unit that cannot be divided
         //    (an edge a few milliseconds from `lo`, which `_splitInternal` refuses) is left where it
@@ -106,16 +111,14 @@ extension EditViewModel {
         }
         outcome.shifted = movers.count
 
-        // The container's OWN comments (a group's band holds them, absolute like its children): the
-        // blank takes them by the START rule — one at or after `lo` slides. The container stays put
-        // (or rides forward whole, in `growContainer`, which touches only its window), so it is not
-        // among the movers above and nothing is shifted twice.
-        if let container, let owner = find(id: container) {
-            let opened = owner.comments.insertingTime(at: lo, length: length)
-            if opened != owner.comments {
-                update(id: container) { $0.comments = opened }
-                outcome.noted = owner.comments.filter { $0.startTime >= lo }.count
-            }
+        // The FREE comments of the scope (the container's own, the timeline's, the groups' that no
+        // moved unit carries): the blank takes them by the START rule — one at or after `lo`
+        // slides — on the ROWS selected, like the objects. The container stays put (or rides
+        // forward whole, in `growContainer`, which touches only its window), so it is not among
+        // the movers above and nothing is shifted twice.
+        outcome.noted = rippleComments(container: container, rows: rows,
+                                       skipTimeline: skipTimelineComments) { c in
+            [c].insertingTime(at: lo, length: length).first
         }
 
         // 3. The infinite buses on a selected row: no edge to move, but the curves are time.
@@ -269,7 +272,8 @@ extension EditViewModel {
         engine?.beginPlaybackEdit()
         defer { engine?.endPlaybackEdit() }
         pushUndo()
-        let outcome = rippleInsertTime(at: lo, length: length, container: container, rows: rows)
+        let outcome = rippleInsertTime(at: lo, length: length, container: container, rows: rows,
+                                       skipTimelineComments: marksFollow)
         var marksMoved = false
         if marksFollow {
             let band  = insertMarkerLanes(at: lo, length: length)

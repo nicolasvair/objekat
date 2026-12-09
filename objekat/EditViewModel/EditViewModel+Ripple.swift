@@ -35,6 +35,14 @@ import Foundation
 //    (which is the old behaviour, window included). Otherwise it does not move: the unselected
 //    lanes still need the room, and shrinking would cut their tail.
 //
+// COMMENTS (lot I) sit on rows exactly as objects do, and slide by the same rule: a comment whose
+// row is selected is taken by the START rule (one after the hole slides back, one that starts
+// inside goes, one before stays — @see splicedInTime), a comment on a row that is not selected
+// stays where it is. A row that holds only comments is a row like any other: selecting it, by a
+// zone over it or by selecting its comments, aims the ripple at it; left unselected it neither
+// moves nor stops the container's window from closing (@see CommentRules.commentRowsBlockWindowChange).
+// The comments a taken unit CARRIES (a group's own, on whatever row) travel with it, by `shiftContent`.
+//
 // A row is named here by what it IS, not by where it is drawn — `RippleRow`, a parent and a base
 // lane. The display lane of an object moves under the gesture's own hands (a group's rows follow
 // the lanes its children occupy, and the carve can empty one), so the selection is translated
@@ -64,17 +72,26 @@ extension EditViewModel {
     /// ONE reading for the two ways of aiming a ripple. A time selection names display LANES and
     /// an object selection names OBJECTS, but the rule that turns either into a scope is the same
     /// sentence, and a rule a destructive gesture rests on is one to write once.
-    private func rippleScope(touching: (LaneEntry) -> Bool) -> UUID? {
+    private func rippleScope(touching: (LaneEntry) -> Bool,
+                             touchingComments: (PlacedComment) -> Bool = { _ in false }) -> UUID? {
         var best: (depth: Int, parent: UUID?)? = nil
         for e in laneEntries where touching(e) {
             if best == nil || e.depth < best!.depth { best = (e.depth, e.parentID) }
+        }
+        // A comment is at the depth of the objects of its own frame: the timeline's at 0, a group's
+        // band one below that group.
+        for p in visibleComments where touchingComments(p) {
+            let depth = p.parentID.flatMap { pid in laneEntries.first { $0.item.id == pid }?.depth }
+                .map { $0 + 1 } ?? 0
+            if best == nil || depth < best!.depth { best = (depth, p.parentID) }
         }
         return best?.parent
     }
 
     /// The scope of a ripple laid on these DISPLAY lanes.
     func rippleContainerID(forLanes lanes: Set<Int>) -> UUID? {
-        rippleScope { lanes.contains($0.displayLane) }
+        rippleScope(touching: { lanes.contains($0.displayLane) },
+                    touchingComments: { lanes.contains($0.displayLane) })
     }
 
     /// A row of the timeline, named by what it is and not by where it is drawn: the object it hangs
@@ -87,9 +104,73 @@ extension EditViewModel {
 
     /// The rows the given DISPLAY lanes name.
     func rippleRows(forLanes lanes: Set<Int>) -> Set<RippleRow> {
-        Set(laneEntries.filter { lanes.contains($0.displayLane) }
+        var rows = Set(laneEntries.filter { lanes.contains($0.displayLane) }
             .map { RippleRow(parent: $0.parentID, lane: $0.item.lane) })
+        // A row that holds comments only is a row all the same (lot I).
+        for p in visibleComments where lanes.contains(p.displayLane) {
+            rows.insert(RippleRow(parent: p.parentID, lane: p.comment.lane))
+        }
+        return rows
     }
+
+    // MARK: - The comments a ripple or an insertion reaches
+
+    /// The comment lists the gesture reads: the container's own (`nil` = the timeline's), and those
+    /// of the groups under it that are NOT taken as a unit — a group whose row is selected carries
+    /// its comments with it (`shiftContent`, the carve) and its list is left to that.
+    func rippleCommentOwners(container: UUID?, rows: Set<RippleRow>) -> [UUID?] {
+        var out: [UUID?] = [container]
+        func walk(_ children: [SoundObject], parent: UUID?) {
+            for c in children {
+                guard case .group(let ch, _) = c.kind else { continue }
+                if rows.contains(RippleRow(parent: parent, lane: c.lane)) { continue }
+                out.append(c.id)
+                walk(ch, parent: c.id)
+            }
+        }
+        walk(rippleDirectChildren(of: container), parent: container)
+        return out
+    }
+
+    /// Rewrites, by `transform`, the free comments of the scope whose ROW is selected (`nil` = the
+    /// comment goes). The one door of a ripple and of an insertion for comments — both only differ
+    /// by the transformation. `skipTimeline`: the caller moves the timeline's own comments as a
+    /// whole (the ruler: time itself goes), so this pass leaves that list alone and nothing is
+    /// shifted twice. Pushes no undo. Returns how many comments changed.
+    @discardableResult
+    func rippleComments(container: UUID?, rows: Set<RippleRow>, skipTimeline: Bool = false,
+                        transform: (TimelineComment) -> TimelineComment?) -> Int {
+        var changed = 0
+        for owner in rippleCommentOwners(container: container, rows: rows) {
+            if owner == nil && skipTimeline { continue }
+            let list = owner.map { find(id: $0)?.comments ?? [] } ?? comments
+            var out: [TimelineComment] = []
+            var touched = 0
+            for c in list {
+                guard rows.contains(RippleRow(parent: owner, lane: c.lane)) else { out.append(c); continue }
+                let t = transform(c)
+                if t != c { touched += 1 }
+                if let t { out.append(t) }
+            }
+            guard touched > 0 else { continue }
+            changed += touched
+            if let owner { update(id: owner) { $0.comments = out } } else { comments = out }
+        }
+        if changed > 0 { pruneAnnotationSelection() }
+        return changed
+    }
+
+    /// True when a row of the scope holds comments and is NOT among `rows` — what would stop the
+    /// window from changing if a comments-only row counted (@see CommentRules).
+    func rippleHasUnselectedCommentRow(container: UUID?, rows: Set<RippleRow>) -> Bool {
+        for owner in rippleCommentOwners(container: container, rows: [])
+        where !(owner == nil && container != nil) {
+            let list = owner.map { find(id: $0)?.comments ?? [] } ?? comments
+            if list.contains(where: { !rows.contains(RippleRow(parent: owner, lane: $0.lane)) }) { return true }
+        }
+        return false
+    }
+
 
     /// Every entry belonging to `container`'s sub-tree — `nil` = every entry there is.
     func rippleScopeEntries(in container: UUID?) -> [LaneEntry] {
@@ -153,7 +234,8 @@ extension EditViewModel {
     /// Pushes NO undo and clears no selection: the caller owns the transaction, as with
     /// `carveTimeRange`, whose matter-removing work this reuses whole.
     @discardableResult
-    func rippleRemoveTimeRange(lo: Double, hi: Double, container: UUID?, rows: Set<RippleRow>) -> Bool {
+    func rippleRemoveTimeRange(lo: Double, hi: Double, container: UUID?, rows: Set<RippleRow>,
+                               skipTimelineComments: Bool = false) -> Bool {
         let hole = hi - lo
         guard hole > 0.001 else { return false }
         // A ripple at the root (or in a stage) slides what follows the hole IN TIME — stages and
@@ -171,27 +253,28 @@ extension EditViewModel {
         // Read BEFORE anything moves: the display lanes are about to change under us.
         let scope = rippleScopeEntries(in: container)
         let onLanes = rippleOnLanes(scope: scope, rows: rows)
-        guard !onLanes.isEmpty else { return false }
+        // A selection that names comments rows only (a zone over them) has no object row: the
+        // gesture then only moves comments.
+        guard !onLanes.isEmpty || !rows.isEmpty else { return false }
         let takenIDs = Set(rippleTaken(scope: scope, onLanes: onLanes, container: container).map { $0.item.id })
         // An infinite bus is never carved nor slid, so it cannot be required to be selected.
-        let coversScope = scope.allSatisfy { $0.item.isInfiniteBus || takenIDs.contains($0.item.id) }
-
-        let carved = carveTimeRange(lo: lo, hi: hi, lanes: onLanes)
-
-        // The container's OWN comments (a group's band holds them, absolute like its children): the
-        // passage taken out of its time takes them along by the START rule — one after the hole slides
-        // back, one that starts inside goes, one before stays (@see splicedInTime). The container is
-        // not in the list of what slides below (it stays put, only its window shrinks), so this is
-        // the one place its notes are reached: no double shift.
-        var notesMoved = false
-        if let container, let owner = find(id: container) {
-            let spliced = owner.comments.splicedInTime(removing: lo, to: hi)
-            if spliced != owner.comments {
-                update(id: container) { $0.comments = spliced }
-                notesMoved = true
-                pruneAnnotationSelection()
-            }
+        var coversScope = scope.allSatisfy { $0.item.isInfiniteBus || takenIDs.contains($0.item.id) }
+        if CommentRules.commentRowsBlockWindowChange, coversScope {
+            coversScope = !rippleHasUnselectedCommentRow(container: container, rows: rows)
         }
+
+        let carved = onLanes.isEmpty ? false : carveTimeRange(lo: lo, hi: hi, lanes: onLanes)
+
+        // The FREE comments of the scope (the container's own, the timeline's, the groups' that no
+        // taken unit carries): the passage taken out of their time takes them by the START rule —
+        // one after the hole slides back, one that starts inside goes, one before stays (@see
+        // splicedInTime) — but only on the ROWS that are selected, like the objects. The container
+        // is not in the list of what slides below (it stays put, only its window shrinks), so this
+        // is the one place its notes are reached: no double shift.
+        let notesMoved = rippleComments(container: container, rows: rows,
+                                        skipTimeline: skipTimelineComments) { c in
+            [c].splicedInTime(removing: lo, to: hi).first
+        } > 0
 
         // AFTER the carve: it creates objects (the right half of a straddling object, laid down at
         // `hi`), and those are precisely the ones that have to slide.
@@ -306,7 +389,8 @@ extension EditViewModel {
         // band's marks live on the TIMELINE: a ripple scoped inside a group never moves them.
         let marksFollow = timeSelectionFromRuler && container == nil
         pushUndo()
-        let rippled = rippleRemoveTimeRange(lo: lo, hi: hi, container: container, rows: rows)
+        let rippled = rippleRemoveTimeRange(lo: lo, hi: hi, container: container, rows: rows,
+                                            skipTimelineComments: marksFollow)
         // The marks move even when no object did (a ruler range over an empty stretch with only
         // marks after it is still time being removed). The timeline's comments are laid beside the
         // same material as the band's marks and travel with them.
@@ -445,6 +529,34 @@ extension EditViewModel {
         guard closed else { _ = undoStack.popLast(); return false }
         selectedIDs = []
         isDirty     = true
+        return true
+    }
+
+    /// ⌥⌫ on COMMENTS alone (Q-I2): a comment is a passage one can see, like an object, so its
+    /// span goes and the scope closes behind it — on the comment's own row, and on whatever shares
+    /// that display row with it (an object there is carved like any matter in a ripple). The
+    /// comments are taken from the LAST to the FIRST, as the objects are: closing a gap only moves
+    /// what comes after it. ONE undo step; nothing happens (no undo point) if nothing closed.
+    @discardableResult
+    func rippleDeleteSelectedComments() -> Bool {
+        let selected = Set(selectedCommentIDs)
+        let placed = visibleComments.filter { selected.contains($0.id) }
+        guard !placed.isEmpty else { return false }
+        let container = rippleScope(touching: { _ in false },
+                                    touchingComments: { selected.contains($0.id) })
+        let rows = rippleRows(forLanes: Set(placed.map(\.displayLane)))
+        var remaining = placed.map(\.id)
+        pushUndo()
+        var closed = false
+        while let c = remaining.compactMap({ commentLocation(id: $0)?.comment })
+                .max(by: { $0.startTime < $1.startTime }) {
+            remaining.removeAll { $0 == c.id }
+            if rippleRemoveTimeRange(lo: c.startTime, hi: c.endTime,
+                                     container: container, rows: rows) { closed = true }
+        }
+        guard closed else { _ = undoStack.popLast(); return false }
+        selectedAnnotations = []
+        isDirty = true
         return true
     }
 
