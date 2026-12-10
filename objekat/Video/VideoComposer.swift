@@ -35,6 +35,9 @@ nonisolated final class VideoComposer: @unchecked Sendable {
         var buffer: CVPixelBuffer
         var orientation: CGImagePropertyOrientation
         var opacity: Double
+        /// The image effects, applied to the layer once fitted in the canvas, before its opacity
+        /// (@see VideoEffectsRender). nil = shown dry.
+        var process: (@Sendable (CIImage) -> CIImage)? = nil
     }
 
     let device: MTLDevice
@@ -64,6 +67,10 @@ nonisolated final class VideoComposer: @unchecked Sendable {
                  .transformed(by: CGAffineTransform(scaleX: s, y: s))
                  .transformed(by: CGAffineTransform(translationX: (size.width - w) / 2,
                                                     y: (size.height - h) / 2))
+        if let process = input.process {
+            let frame = img.extent
+            img = process(img).cropped(to: frame)
+        }
         img = img.matchedFromWorkingSpace(to: colorSpace) ?? img
         if opacity < 0.999 {
             img = img.applyingFilter("CIColorMatrix", parameters: [

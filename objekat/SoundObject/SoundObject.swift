@@ -603,6 +603,9 @@ struct SoundObject: Identifiable, Codable, Equatable {
     /// carries it (a cut half, a copy, a paste are still pictures). nil for everything else, and not
     /// written then — session format 37.
     var video: VideoFacet? = nil
+    /// The IMAGE effects of a picture or of a group (the synoptic's Image mode), in series. A group's
+    /// apply to every picture inside it, after the picture's own. Written only when not empty — format 44.
+    var videoEffects: [VideoEffect] = []
     /// The card input a recording zone listens to — session format 33. Meaningful only for a GROUP:
     /// a group with an input is a "recording zone" the transport's record button fills with takes
     /// (@see docs/plan_enregistrement_audio.md). Keyed by channel number, not by device, so a
@@ -1447,6 +1450,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
                     kind: kind)
         derived.araSource = inheritedARA
         derived.video = video
+        derived.videoEffects = videoEffects
         derived.recordInput = recordInput
         derived.recordMidiInput = recordMidiInput
         derived.recordTakeMode = recordTakeMode
@@ -1493,7 +1497,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
         case isMuted, stemID, plugins, instruments, label, colorIndex, colorHex, sends, baseBPM, kind
         case chainInGainDb, chainOutGainDb, pianoRollOpen
         case isInfinite, automation, automationOpen, automationTouch, loopEnabled
-        case loopRangeStart, loopRangeEnd, markers, comments, fileSize, channelMode, araSource, recordInput, recordTakeMode, recordMidiInput, zoneInstruments, midiSequence, video
+        case loopRangeStart, loopRangeEnd, markers, comments, fileSize, channelMode, araSource, recordInput, recordTakeMode, recordMidiInput, zoneInstruments, midiSequence, video, videoEffects
         // The Swift identifier is "consolidated" (@see plan_consolidate.md); the JSON key stays
         // "definitionID" — a data contract, not a name a reader sees, and every session on disk
         // already carries it under that key (cas E7: rename the code, never the key).
@@ -1548,6 +1552,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
         if channelMode.isActive { try c.encode(channelMode, forKey: .channelMode) }
         try c.encodeIfPresent(araSource, forKey: .araSource)
         try c.encodeIfPresent(video, forKey: .video)
+        if !videoEffects.isEmpty { try c.encode(videoEffects, forKey: .videoEffects) }
         try c.encodeIfPresent(recordInput, forKey: .recordInput)
         try c.encodeIfPresent(recordInput == nil ? recordMidiInput : nil, forKey: .recordMidiInput)
         try c.encodeIfPresent(recordTakeMode?.stored, forKey: .recordTakeMode)
@@ -1610,6 +1615,8 @@ struct SoundObject: Identifiable, Codable, Equatable {
         // A picture facet this build cannot read reads as absent (the object then is an ordinary clip
         // of a file it cannot play: a ghost, never a crash).
         video          = try? c.decodeIfPresent(VideoFacet.self, forKey: .video)
+        // Effects this build cannot read read as none (the picture is shown dry).
+        videoEffects   = ((try? c.decodeIfPresent([VideoEffect].self, forKey: .videoEffects)) ?? nil) ?? []
         // An input reference this build cannot read reads as absent (the group is just not armable).
         recordInput    = try? c.decodeIfPresent(InputRef.self, forKey: .recordInput)
         // One source: when a file names both, the card input wins.

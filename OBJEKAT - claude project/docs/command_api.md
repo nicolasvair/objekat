@@ -3272,6 +3272,15 @@ file in progress is a growing WAV, so `export.preview`'s `audible_seconds` grows
 listening works during the render); the WAV is then converted to FLAC, read back and compared sample for
 sample, and deleted — the same road as the MP3. `export.regions`' `format` accepts the same three.
 
+`format: "mp4"` exports a **video** (H.264 + AAC) when the project holds at least one picture object
+(`bad_params` otherwise). The frame (size, rate) is the FIRST imported video's. The engine renders the mix as a
+WAV first (`phase` `rendering`), then `phase` `video` composes every frame through `video.layers` — the same
+resolver and the same composition as the preview and `video.render_frame`, so fades, mute and image effects
+come through — and writes it with the sound (`sample_rate` 44100 or 48000; AAC 256 kb/s stereo). Frame `n` shows
+the timeline at `start + n / fps`. The pixels are encoded for a BT.709 file read with macOS's 1.961 gamma, so the
+file re-imported renders what `video.render_frame` renders. `export.cancel` stops it and deletes the partial
+file. Refused by the export queue (the frozen copy carries no picture).
+
 **`object.render_isolated {id, path, start?, end?, sample_rate?, bit_depth?}`** renders ONE object — just the
 object — into a wav — or a flac when `path` ends in `.flac` (integer, 16 or 24 bits; the `job.wait` result then also carries
 `peak_linear` and `clipped`, the level handed to the writer, since a FLAC cannot hold more than 0 dBFS)

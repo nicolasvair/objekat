@@ -52,23 +52,27 @@ extension VideoObjectIndex {
               let facet = o.video else { return nil }
         var loop: VideoLoopRange? = nil
         if let r = o.loopMarkerLocalRange { loop = VideoLoopRange(start: r.start, end: r.end) }
-        return VideoPictureEntry(
+        var entry = VideoPictureEntry(
             id: o.id, filePath: filePath, lane: o.lane, start: o.startTime, duration: o.duration,
             sourceOffset: sourceOffset, speedRatio: speed, isReversed: reversed,
             fileDuration: fileDuration, loop: loop, nominalFPS: facet.nominalFPS,
             isMuted: isMuted,
             fadeIn: o.fadeIn, fadeOut: o.fadeOut,
             fadeInCurve: o.fadeInCurve, fadeOutCurve: o.fadeOutCurve, ancestors: ancestors)
+        entry.effects = o.videoEffects
+        return entry
     }
 
     /// What the resolver reads of a GROUP above pictures (@see `pictureEntry`).
     static func groupWindow(of o: SoundObject, isMuted: Bool) -> VideoGroupWindow {
         var loop: VideoLoopRange? = nil
         if let r = o.loopMarkerLocalRange { loop = VideoLoopRange(start: r.start, end: r.end) }
-        return VideoGroupWindow(id: o.id, lane: o.lane, start: o.startTime, duration: o.duration,
-                                isInfinite: o.isInfiniteBus, loop: loop, isMuted: isMuted,
-                                fadeIn: o.fadeIn, fadeOut: o.fadeOut,
-                                fadeInCurve: o.fadeInCurve, fadeOutCurve: o.fadeOutCurve)
+        var w = VideoGroupWindow(id: o.id, lane: o.lane, start: o.startTime, duration: o.duration,
+                                 isInfinite: o.isInfiniteBus, loop: loop, isMuted: isMuted,
+                                 fadeIn: o.fadeIn, fadeOut: o.fadeOut,
+                                 fadeInCurve: o.fadeInCurve, fadeOutCurve: o.fadeOutCurve)
+        w.effects = o.videoEffects
+        return w
     }
 
     /// True when the index holds one of these objects, as a picture or as a group above a picture: the

@@ -44,6 +44,9 @@ struct ObjectInspectorView: View {
     /// A send box's gesture: every level as it stood at the start, and the box's value then.
     @State private var sendAnchors: [UUID: Float] = [:]
     @State private var sendOrigin: Double = 0
+    /// A mixed object (a group holding a picture): its synoptic shows the picture's effects instead of
+    /// the sound's chain. A picture alone has no sound and always shows them.
+    @State private var showsImageSynoptic = false
 
     var body: some View { WithPerceptionTracking { perceivedBody } }
 
@@ -103,7 +106,26 @@ struct ObjectInspectorView: View {
         // No padding of its own: the 8 pt that used to be laid above and below here are the signal view's
         // now (its `embeddedPad`), so they belong to the marquee's surface instead of being a dead strip.
         VStack(alignment: .leading, spacing: 6) {
-            SynopticBoundView(viewModel: viewModel, objectID: id, scrolls: false, embeddedViewport: viewport)
+            if obj.isPicture {
+                VideoSynopticView(viewModel: viewModel, objectID: id)
+            } else if viewModel.isMixedVideoObject(id) {
+                Picker(selection: $showsImageSynoptic) {
+                    Text(L("video.fx.mode.sound")).tag(false)
+                    Text(L("video.fx.mode.image")).tag(true)
+                } label: { EmptyView() }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    .padding(.horizontal, 8)
+                    .padding(.top, 6)
+                if showsImageSynoptic {
+                    VideoSynopticView(viewModel: viewModel, objectID: id)
+                } else {
+                    SynopticBoundView(viewModel: viewModel, objectID: id, scrolls: false, embeddedViewport: viewport)
+                }
+            } else {
+                SynopticBoundView(viewModel: viewModel, objectID: id, scrolls: false, embeddedViewport: viewport)
+            }
         }
     }
 

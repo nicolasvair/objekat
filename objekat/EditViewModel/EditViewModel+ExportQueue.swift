@@ -84,6 +84,8 @@ enum ExportQueueRefusal: Error, Equatable {
     /// The overwrite question was answered no.
     case overwriteDeclined
     case freezeFailed
+    /// A video export composes the live project's picture: a frozen copy carries none, so it is never queued.
+    case video
 
     var title: String {
         switch self {
@@ -105,6 +107,7 @@ enum ExportQueueRefusal: Error, Equatable {
         case .folder(let name): return L("export.error.folder.info", name)
         case .noRegions: return L("export.error.noRegions.info")
         case .overwriteDeclined: return L("common.cancel")
+        case .video: return L("export.queue.error.video")
         }
     }
 }
@@ -137,6 +140,7 @@ extension EditViewModel {
         syncBridge(force: true)
 
         // The settings the element will keep: always on a copy, never the panel's own range markers.
+        if settings.format.isVideo { return .failure(.video) }
         var s = settings
         s.renderInBackground = true
         let isBatch = s.rangeMode == .regions && s.explicitRange == nil

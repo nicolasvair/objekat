@@ -22,7 +22,11 @@ extension CommandRegistry {
                  params: [ParamSpec("path", "string", required: false,
                                     "Destination file. The extension is imposed by the "
                                     + "format. Default: <project folder>/<project name>."),
-                          ParamSpec("format", "string", required: false, "mp3 (default), wav or flac."),
+                          ParamSpec("format", "string", required: false,
+                                    "mp3 (default), wav, flac or mp4. mp4 = H.264 + AAC: the mix AND the composed "
+                                    + "picture (the preview's graph: fades, mute, image effects), at the size and "
+                                    + "frame rate of the project's first picture; refused (bad_params) when the "
+                                    + "project holds no picture object; 44100 or 48000 Hz."),
                           ParamSpec("sample_rate", "number", required: false,
                                     "44100 (default) or 48000; WAV and FLAC also take 88200 and 96000."),
                           ParamSpec("bit_depth", "int", required: false,
@@ -91,6 +95,10 @@ extension CommandRegistry {
 
             let request = try CommandAdapters.exportRequest(from: p, vm: vm)
             let settings = request.settings
+            if settings.format.isVideo, !vm.canExportVideo {
+                throw CommandError(code: .bad_params,
+                                   message: "mp4 needs a picture object in the project (import a video first)")
+            }
             let remember = request.remember
             let nameTemplate = request.nameTemplate
 

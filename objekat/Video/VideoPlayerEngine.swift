@@ -350,10 +350,12 @@ nonisolated final class VideoPlayerEngine: @unchecked Sendable {
             }
             if let f = slot.frame(forSource: layer.sourceTime) {
                 out.inputs.append(VideoComposer.Input(buffer: f.buffer, orientation: f.orientation,
-                                                      opacity: layer.opacity))
+                                                      opacity: layer.opacity,
+                                                      process: VideoEffectsRender.processor(layer)))
                 out.signature.append(slot.id)
                 out.signature.append(f.serial)
                 out.signature.append(layer.opacity.bitPattern)
+                out.signature.append(VideoEffectsRender.signature(layer))
             }
         }
         let used = Set(assigned.map(\.id))
@@ -416,7 +418,8 @@ nonisolated final class VideoPlayerEngine: @unchecked Sendable {
         defer { temp.forEach { $0.invalidate() } }
         for (l, slot) in zip(layers, temp) {
             if let f = slot.exactFrame(forSource: l.sourceTime, timeout: timeout) {
-                inputs.append(VideoComposer.Input(buffer: f.buffer, orientation: f.orientation, opacity: l.opacity))
+                inputs.append(VideoComposer.Input(buffer: f.buffer, orientation: f.orientation, opacity: l.opacity,
+                                                  process: VideoEffectsRender.processor(l)))
             }
         }
         let image = composer.renderStill(inputs, size: size)

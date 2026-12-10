@@ -462,13 +462,13 @@ struct ExportPanelView: View {
                         viewModel.exportSettings.format = f
                         viewModel.exportSettings.clampToFormat()
                     })) {
-                    ForEach(ExportSettings.FileFormat.allCases) { f in WithPerceptionTracking {
+                    ForEach(offeredFormats) { f in WithPerceptionTracking {
                         Text(f.label).tag(f)
                     } }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(width: 190)
+                .frame(width: offeredFormats.count > 3 ? 250 : 190)
                 Text(formatCaption)
                     .font(.system(size: 10))
                     .foregroundStyle(.tertiary)
@@ -507,12 +507,20 @@ struct ExportPanelView: View {
         }
     }
 
+    /// The formats offered: MP4 only when the project holds a picture (or when it is already chosen).
+    private var offeredFormats: [ExportSettings.FileFormat] {
+        ExportSettings.FileFormat.allCases.filter {
+            !$0.isVideo || viewModel.canExportVideo || settings.format == $0
+        }
+    }
+
     /// The small grey line next to the format picker.
     private var formatCaption: String {
         switch settings.format {
         case .wav:  return L("export.format.pcmStereo")
         case .flac: return L("export.format.flacStereo")
         case .mp3:  return L("export.format.mp3Stereo", ExportSettings.mp3BitrateKbps)
+        case .mp4:  return L("export.format.mp4")
         }
     }
 
@@ -672,7 +680,7 @@ struct ExportPanelView: View {
     /// of magnitude surprises. A constant bitrate on the MP3 side, exact arithmetic on the PCM side.
     private var estimatedSizeLabel: String {
         // The prefix is carried by the label itself: the line stays empty when the range is.
-        guard let seconds = exportedSeconds else { return "" }
+        guard let seconds = exportedSeconds, !settings.format.isVideo else { return "" }
         let bytes: Double = settings.format == .mp3
             ? seconds * Double(ExportSettings.mp3BitrateKbps) * 1000 / 8
             : seconds * settings.sampleRate * Double(settings.bitDepth) / 8 * 2

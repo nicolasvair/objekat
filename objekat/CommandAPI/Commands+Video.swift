@@ -238,5 +238,84 @@ extension CommandRegistry {
             vm.cancelVideoImports()
             return .object(["cancelled": .int(n)])
         }
+
+        // MARK: Image effects (the synoptic's Image mode)
+
+        func effectsJSON(_ list: [VideoEffect]) -> JSONValue {
+            .array(list.map { e in
+                .object(["id": .string(e.id.uuidString), "kind": .string(e.kind.rawValue),
+                         "enabled": .bool(e.isEnabled),
+                         "values": .object(Dictionary(uniqueKeysWithValues:
+                                    e.kind.params.map { ($0.key, JSONValue.number(e.value($0.key))) }))])
+            })
+        }
+
+        register("video.effect.list",
+                 summary: "The image effects of a picture or of a group holding one, in series order, with every "
+                        + "parameter's value (0…1, defaults filled in).",
+                 params: [ParamSpec("id", "string", "The picture or group.")]) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id")
+            guard vm.find(id: id) != nil else { throw CommandError(code: .not_found, message: "no object \(id)") }
+            return .object(["id": .string(id.uuidString), "can_have": .bool(vm.canHaveVideoEffects(id)),
+                            "mixed": .bool(vm.isMixedVideoObject(id)),
+                            "effects": effectsJSON(vm.videoEffects(of: id))])
+        }
+
+        register("video.effect.add",
+                 summary: "Adds an image effect to a picture or to a group holding one (the '+' of the synoptic in "
+                        + "Image mode). One undo, values included.",
+                 params: [ParamSpec("id", "string", "The picture or group."),
+                          ParamSpec("kind", "string", required: false, "The effect (default \"glitch\")."),
+                          ParamSpec("index", "int", required: false, "Place in the series (default: the end)."),
+                          ParamSpec("values", "object", required: false, "{ key: 0…1 } to set at once.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id")
+            let kindName = try p.string("kind", or: "glitch")
+            guard let kind = VideoEffect.Kind(rawValue: kindName) else {
+                throw CommandError(code: .bad_params, message: "unknown effect '\(kindName)'")
+            }
+            guard vm.canHaveVideoEffects(id) else {
+                throw CommandError(code: .invalid_state, message: "\(id) is neither a picture nor a group holding one")
+            }
+            guard let fx = vm.addVideoEffect(kind, to: id, at: try p.optionalInt("index")) else {
+                throw CommandError(code: .invalid_state, message: "effect not added")
+            }
+            for (k, v) in p.raw["values"]?.objectValue ?? [:] {
+                guard let d = v.doubleValue else { continue }
+                vm.setVideoEffectValue(fx, of: id, key: k, value: d)
+            }
+            return .object(["effect": .string(fx.uuidString), "effects": effectsJSON(vm.videoEffects(of: id))])
+        }
+
+        register("video.effect.set",
+                 summary: "Sets parameters, the on/off or removes one image effect. One undo.",
+                 params: [ParamSpec("id", "string", "The picture or group."),
+                          ParamSpec("effect", "string", "The effect's id."),
+                          ParamSpec("values", "object", required: false, "{ key: 0…1 }."),
+                          ParamSpec("enabled", "bool", required: false, "On / off."),
+                          ParamSpec("remove", "bool", required: false, "Removes the effect.")],
+                 undo: .bus) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id")
+            let fx = try p.uuid("effect")
+            guard let e = vm.videoEffects(of: id).first(where: { $0.id == fx }) else {
+                throw CommandError(code: .not_found, message: "no effect \(fx) on \(id)")
+            }
+            for (k, v) in p.raw["values"]?.objectValue ?? [:] {
+                guard let d = v.doubleValue else { continue }
+                vm.setVideoEffectValue(fx, of: id, key: k, value: d)
+            }
+            if let on = p.raw["enabled"]?.boolValue, on != e.isEnabled {
+                vm.update(id: id) { o in
+                    if let i = o.videoEffects.firstIndex(where: { $0.id == fx }) { o.videoEffects[i].isEnabled = on }
+                }
+            }
+            if try p.bool("remove", or: false) {
+                vm.update(id: id) { $0.videoEffects.removeAll { $0.id == fx } }
+            }
+            return .object(["effects": effectsJSON(vm.videoEffects(of: id))])
+        }
     }
 }

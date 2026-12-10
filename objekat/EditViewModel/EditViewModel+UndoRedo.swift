@@ -386,6 +386,8 @@ extension EditViewModel {
         probe.recordInput = new.recordInput
         probe.recordMidiInput = new.recordMidiInput
         probe.recordTakeMode = new.recordTakeMode   // same class: a setting of the zone the engine never reads
+        // Image effects: the engine never reads them (the preview re-reads the index from `items`).
+        probe.videoEffects = new.videoEffects
 
         switch (old.kind, new.kind) {
         case let (.clip(f0, _, fd0, sr0, rev0), .clip(f1, _, fd1, sr1, rev1)):

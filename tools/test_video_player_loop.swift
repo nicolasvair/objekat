@@ -11,7 +11,7 @@
 // From the repository root, with a corpus built by `tools/video_scenario_common.make_fixtures`:
 //
 //     swiftc -O -parse-as-library -swift-version 5 \
-//         objekat/Video/VideoPlayerEngine.swift objekat/Video/VideoComposer.swift \
+//         objekat/Video/VideoPlayerEngine.swift objekat/Video/VideoComposer.swift objekat/Video/VideoEffectsRender.swift \
 //         objekat/Shared/VideoTimeMap.swift objekat/Shared/WaveformShaping.swift \
 //         objekat/SoundObject/FadeCurve.swift tools/test_video_player_loop.swift \
 //         -o /tmp/vpl && /tmp/vpl <corpus>/aac_mp4.mp4

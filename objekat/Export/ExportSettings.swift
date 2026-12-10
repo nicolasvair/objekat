@@ -27,13 +27,16 @@ struct ExportSettings: Equatable {
     enum FileFormat: String, CaseIterable, Identifiable {
         // The order is the segmented picker's order. FLAC sits last: the rawValues are persisted
         // (the last format used), so adding a case here changes nothing for what is already stored.
-        case wav, mp3, flac
+        // MP4 (H.264 + AAC): the mix AND the composed picture, offered only when the project holds a
+        // picture object. @see VideoExportRenderer
+        case wav, mp3, flac, mp4
         var id: String { rawValue }
         var label: String {
             switch self {
             case .wav:  return "WAV"
             case .mp3:  return "MP3"
             case .flac: return "FLAC"
+            case .mp4:  return "MP4"
             }
         }
         var fileExtension: String { rawValue }
@@ -43,13 +46,16 @@ struct ExportSettings: Equatable {
         /// rendered as a WAV of that depth and converted at the end (exact, read back). MP3 goes
         /// through a floating-point intermediate wave and is encoded from it. FLAC is integer-only:
         /// unlike WAV it has no 32-bit float, so the level above 0 dBFS (if any) is clipped at the file.
-        var isIntegerPCM: Bool { self != .mp3 }
+        var isIntegerPCM: Bool { self != .mp3 && self != .mp4 }
+
+        /// A video file: the picture is encoded after the audio render (@see VideoExportRenderer).
+        var isVideo: Bool { self == .mp4 }
 
         /// The sample rates offered. MP3 (MPEG-1 Layer III) only knows 32 / 44.1 / 48 kHz — offering
         /// 88.2 or 96 kHz would make no sense, the encoder would resample. FLAC takes the same rates
         /// as WAV.
         var sampleRates: [Double] {
-            self == .mp3 ? [44100, 48000] : [44100, 48000, 88200, 96000]
+            (self == .mp3 || self == .mp4) ? [44100, 48000] : [44100, 48000, 88200, 96000]
         }
     }
 
@@ -172,6 +178,7 @@ struct ExportJob: Equatable {
         case preparing
         case rendering      // the engine renders the mix into a temporary wave
         case encoding       // libmp3lame converts that wave into MP3
+        case video          // the picture is composed frame by frame and written with the mix (MP4)
         case finished       // done: the bar offers to reveal the file
         case failed(String) // the error message shown in the bar
     }
@@ -208,7 +215,7 @@ struct ExportJob: Equatable {
     /// front, so it neither pins it nor suspends the engine's sync.
     var rendersFromSnapshot: Bool = false
 
-    var isRunning: Bool { phase == .preparing || phase == .rendering || phase == .encoding }
+    var isRunning: Bool { phase == .preparing || phase == .rendering || phase == .encoding || phase == .video }
 
     /// True while this job needs the document in front to STAY where it is. A DIRECT render reads
     /// the live Edit from end to end, and any render — on a copy too — is still cloning that Edit
@@ -238,6 +245,7 @@ struct ExportJob: Equatable {
         case .preparing: return L("export.phase.preparing")
         case .rendering: return L("export.phase.rendering")
         case .encoding:  return L("export.phase.encoding")
+        case .video:     return L("export.phase.video")
         case .finished:  return L("export.phase.finished")
         case .failed:    return L("export.phase.failed")
         }

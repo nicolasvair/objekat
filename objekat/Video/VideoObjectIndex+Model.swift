@@ -17,3 +17,27 @@ extension EditViewModel {
         return built
     }
 }
+
+/// What a video export composes: the picture index frozen at the launch, and the frame of the file —
+/// the size and rate of the FIRST picture of the project.
+struct VideoExportFrame: Sendable {
+    var index: VideoObjectIndex
+    var width: Int
+    var height: Int
+    var fps: Double
+}
+
+extension EditViewModel {
+
+    /// nil when the project holds no picture: no video export then.
+    var videoExportFrame: VideoExportFrame? {
+        let index = videoObjectIndex
+        guard let first = index.entries.first(where: { find(id: $0.id)?.video != nil }),
+              let facet = find(id: first.id)?.video else { return nil }
+        return VideoExportFrame(index: index, width: facet.pixelSize.width, height: facet.pixelSize.height,
+                                fps: facet.nominalFPS > 1 ? facet.nominalFPS : first.nominalFPS)
+    }
+
+    /// True when the project holds at least one picture object (the MP4 format is offered).
+    var canExportVideo: Bool { !videoObjectIndex.isEmpty }
+}
