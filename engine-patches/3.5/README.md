@@ -631,6 +631,16 @@ Checked as still biting: `develop` still had the linear `std::find`.
 - **0053 and 0054 (retouches of 6 December 2026) are published on the fork (9 December 2026): `objekat-patches-3.5` =
   `objekat-retouches-0054` = `69a59c51200` → `2cedc0c5a29`, on top of `abc8e6281fa`. `0055` no longer exists (folded into 0054).
   The next free number is `0055`.**
+- `0055` — **a clip's speed can follow a curve** (automation of the speed, 11 December 2026;
+  `tools/scenario_speed_automation.py`, `tools/test_speed_warp.swift`). `EditToClipTimeReader` mapped clip time to source
+  time as `clipTime × speedRatio`; under a `ClipTimeWarp` (new PUBLIC header `tracktion_ClipTimeWarp.h`, included by
+  `tracktion_engine.h` so the host computes the same W) it maps through `W(t) = ∫₀ᵗ 2^(st/12)`, a piecewise-linear curve in
+  semitones integrated in closed form. `TimeRangeReader` already resamples each block at its mean speed, so nothing else in the
+  chain changes; the playhead's file time follows W too. The curve rides in the clip's state as `objSpeedWarp`
+  (`"t:st;t:st;…"`, read by `createNodeForAudioClip`, folded into the node's state hash), so a render clone carries it. The host
+  keeps `speedRatio` at 1 under a curve and lays the offset itself (`-[OBJEngineCore setSpeedWarp:forID:]`, `updatePosition:`).
+  Commit `e5b903a5698` (local engine branch `objekat-speed-0055`), on top of 0054. **Not published on the fork.**
+  The next free number is `0056`.
 
 **Not carried over:** the 3.2 series' `0002-wavenode-dynamic-offset-time-for-varispeed` (the
 `.patch` file no longer exists anywhere; the commit it carried survives only on the local engine

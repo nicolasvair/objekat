@@ -244,6 +244,7 @@ enum WaveformDrawing {
         sourceOffset: Double, pixelsPerSecond: Double,
         scrollOffsetX: CGFloat, viewportWidth: CGFloat,
         clipDuration: Double, speedRatio: Double, isReversed: Bool,
+        speedWarp: SpeedWarp? = nil,
         volumeDb: Float, fadeIn: Double, fadeOut: Double,
         curveIn: FadeCurve = .linear, curveOut: FadeCurve = .linear,
         waveformDisplayDB: Double,
@@ -265,7 +266,13 @@ enum WaveformDrawing {
                                                    curveIn: curveIn, curveOut: curveOut)
         }
         func src(_ i: Int) -> Double {
-            WaveformShaping.sourceTime(localTime: Double(i) / pixelsPerSecond,
+            // A speed CURVE (@see SpeedWarp): the source heard is the integral of the speed.
+            if let w = speedWarp {
+                return WaveformShaping.sourceTime(localTime: Double(i) / pixelsPerSecond,
+                                                  sourceOffset: sourceOffset, duration: clipDuration,
+                                                  warp: w, isReversed: isReversed)
+            }
+            return WaveformShaping.sourceTime(localTime: Double(i) / pixelsPerSecond,
                                        sourceOffset: sourceOffset, duration: clipDuration,
                                        speedRatio: speedRatio, isReversed: isReversed)
         }
@@ -295,7 +302,8 @@ enum WaveformDrawing {
                         x: { originX + Double($0) }, y0: originY, h: h, displayGain: displayGain,
                         laneCount: source.laneCount, multiplier: mul) { lane, i in
             let a = loopedSrc(i)
-            return source.envelope(lane: lane, fileA: a, fileB: a + srcStep)
+            // Under a curve a column spans what the speed makes it span there.
+            return source.envelope(lane: lane, fileA: a, fileB: speedWarp != nil ? src(i + 1) : a + srcStep)
         }
         appendLaneSeparators(to: &separators, x0: originX + Double(startI), x1: originX + Double(endI),
                              y0: originY, h: h, laneCount: source.laneCount)
@@ -356,6 +364,7 @@ enum WaveformDrawing {
         clipDuration: Double,
         speedRatio: Double,
         isReversed: Bool,
+        speedWarp: SpeedWarp? = nil,
         volumeDb: Float,
         fadeIn: Double,
         fadeOut: Double,
@@ -384,7 +393,13 @@ enum WaveformDrawing {
         }
         func mul(_ i: Int) -> Double { mulT(Double(i) / pixelsPerSecond) }
         func src(_ i: Int) -> Double {
-            WaveformShaping.sourceTime(localTime: Double(i) / pixelsPerSecond,
+            // A speed CURVE (@see SpeedWarp): the source heard is the integral of the speed.
+            if let w = speedWarp {
+                return WaveformShaping.sourceTime(localTime: Double(i) / pixelsPerSecond,
+                                                  sourceOffset: sourceOffset, duration: clipDuration,
+                                                  warp: w, isReversed: isReversed)
+            }
+            return WaveformShaping.sourceTime(localTime: Double(i) / pixelsPerSecond,
                                        sourceOffset: sourceOffset, duration: clipDuration,
                                        speedRatio: speedRatio, isReversed: isReversed)
         }
@@ -487,7 +502,8 @@ enum WaveformDrawing {
                     // the next pixel's own position jumps back across a loop's repeat point and made
                     // one pixel the envelope of the whole slice.
                     let idxA = sIdx
-                    let idxB = idxA + srcStep * sr
+                    let idxB = speedWarp != nil ? (src(i + 1) - region.startTime) * sr
+                                                : idxA + srcStep * sr
                     let envelope = WaveformPeaks.sampleEnvelope(samples, from: min(idxA, idxB), to: max(idxA, idxB))
                     let hiVal = Double(envelope.hi) * m
                     loValues.append(Double(envelope.lo) * m)
@@ -505,8 +521,16 @@ enum WaveformDrawing {
                     if lastJ > firstJ {
                         for j in firstJ...lastJ {
                             let st = region.startTime + Double(j) / sr
-                            let localT0 = speedRatio != 0 ? (st - sourceOffset) / speedRatio : 0
-                            let localT = isReversed ? (clipDuration - localT0) : localT0
+                            let localT: Double
+                            if let w = speedWarp {
+                                // W⁻¹: the local time at which this sample is heard.
+                                localT = isReversed
+                                    ? w.time(atSource: w.source(at: clipDuration) - (st - sourceOffset))
+                                    : w.time(atSource: st - sourceOffset)
+                            } else {
+                                let localT0 = speedRatio != 0 ? (st - sourceOffset) / speedRatio : 0
+                                localT = isReversed ? (clipDuration - localT0) : localT0
+                            }
                             let x = localT * pixelsPerSecond
                             if x < Double(startI) || x > Double(endI) { continue }
                             let y = laneY(Double(samples[j]) * mulT(localT))
@@ -531,7 +555,7 @@ enum WaveformDrawing {
                             x: { Double($0) }, y0: 0, h: h, displayGain: displayGain,
                             laneCount: source.laneCount, multiplier: mul) { lane, i in
                 let a = loopedSrc(i)
-                return source.envelope(lane: lane, fileA: a, fileB: a + srcStep)
+                return source.envelope(lane: lane, fileA: a, fileB: speedWarp != nil ? src(i + 1) : a + srcStep)
             }
             ctx.fill(path, with: .color(fillColor))
             drawnLanes = source.laneCount

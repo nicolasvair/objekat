@@ -80,7 +80,7 @@ extension EditViewModel {
         switch ref {
         case .volume:                        return L("mapping.target.volume")
         case .pan:                           return L("mapping.target.pan")
-        case .chainInGain, .chainOutGain:    return L("mapping.target.gain")
+        case .chainInGain, .chainOutGain, .speed:    return L("mapping.target.gain")
         case .send(let auxID):
             let aux = find(id: auxID).map { displayName(of: $0) } ?? L("mapping.target.missing")
             return L("mapping.target.send", aux)

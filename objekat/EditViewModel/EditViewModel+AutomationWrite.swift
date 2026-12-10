@@ -85,6 +85,9 @@ extension EditViewModel {
     func beginAutomationWrite(objectID: UUID, param: ParamRef, origin: Double, maxT: Double,
                               source: AutomationWriteSession.Source) -> Bool {
         endAutomationWrite()
+        // The speed is never written LIVE: each write would move the clip's length under the
+        // playhead that is writing it (@see EditViewModel+Speed). It is drawn, not played in.
+        guard param != .speed else { return false }
         guard canWriteAutomation, let engine, let obj = find(id: objectID) else { return false }
         let original = obj.automation.first(where: { $0.param == param })?.points ?? []
         let def = automationWriteDefault(param, on: obj)

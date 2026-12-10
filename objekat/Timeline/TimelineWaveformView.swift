@@ -15,6 +15,8 @@ struct TimelineWaveformView: View {
     let clipDuration: Double
     let speedRatio: Double
     let isReversed: Bool
+    /// The speed CURVE, nil when the static speed rules (@see SoundObject.speedCurveWarp).
+    var speedWarp: SpeedWarp? = nil
     let volumeDb: Float
     let fadeIn: Double
     let fadeOut: Double
@@ -41,6 +43,7 @@ struct TimelineWaveformView: View {
                     scrollOffsetX: scrollOffsetX, viewportWidth: viewportWidth, xPos: xPos,
                     stemColor: stemColor, isSelected: isSelected,
                     clipDuration: clipDuration, speedRatio: speedRatio, isReversed: isReversed,
+                    speedWarp: speedWarp,
                     volumeDb: volumeDb, fadeIn: fadeIn, fadeOut: fadeOut,
                     curveIn: curveIn, curveOut: curveOut,
                     isMuted: isMuted, waveformDisplayDB: waveformDisplayDB, loopRange: loopRange,

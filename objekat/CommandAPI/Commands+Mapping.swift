@@ -107,6 +107,8 @@ extension CommandRegistry {
             switch ref {
             case .chainInGain, .chainOutGain:
                 throw badParams("target: '\(automationParamName(ref))' is a legacy trim, nothing can be mapped to it")
+            case .speed:
+                throw badParams("target: 'speed' is drawn, not mapped — a controller cannot move a clip's length")
             case .volume, .pan, .send, .plugin: break
             }
             target = .param(objectID: id, ref: ref)

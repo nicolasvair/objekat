@@ -131,7 +131,8 @@ extension EditViewModel {
             WaveformShaping.retrimmedSourceOffset(ex.sourceOffset,
                                                   oldStart: ex.startTime, oldDuration: ex.duration,
                                                   newStart: newStart, newDuration: newDuration,
-                                                  speedRatio: ex.speedRatio, isReversed: ex.isReversed)
+                                                  speedRatio: ex.speedRatio, warp: ex.speedCurveWarp,
+                                                  isReversed: ex.isReversed)
         }
     }
 

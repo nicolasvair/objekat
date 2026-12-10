@@ -75,7 +75,7 @@ extension EditViewModel {
         switch target {
         case .param(let id, let ref):
             switch ref {
-            case .chainInGain, .chainOutGain: return false
+            case .chainInGain, .chainOutGain, .speed: return false
             case .plugin: return true
             case .volume, .pan, .send: return find(id: id)?.isPicture == false
             }

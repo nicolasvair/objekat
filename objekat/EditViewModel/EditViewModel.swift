@@ -705,6 +705,15 @@ final class EditViewModel {
     /// push the way the fader or the sends are).
     @PerceptionIgnored var pushedPluginParams: [UUID: Set<ParamRef>] = [:]
 
+    /// The speed curves already handed to the engine (their knot string, @see SpeedWarp), and the
+    /// instant of the last hand-over: a gesture on the speed rebuilds the clip's reader, so it is
+    /// throttled to ~10 Hz (@see EditViewModel+Speed).
+    @PerceptionIgnored var pushedSpeedWarps: [UUID: String] = [:]
+    @PerceptionIgnored var speedWarpPushTimes: [UUID: Date] = [:]
+    @PerceptionIgnored var pendingSpeedWarpPushes: Set<UUID> = []
+    /// True while a drag frame mutates a curve: the only time the speed hand-over is throttled.
+    @PerceptionIgnored var speedWarpGestureFrame = false
+
     /// The live automation write in progress (the band's pencil, @see EditViewModel+AutomationWrite).
     /// Outside observation: it is driven at 30 Hz.
     @PerceptionIgnored var automationWrite: AutomationWriteSession? = nil
@@ -2274,7 +2283,7 @@ final class EditViewModel {
 
     /// The maximum duration of a clip before it touches the next clip/group on its lane
     /// (.infinity if there is nothing after). Handles top-level and a child of a group.
-    private func availableDurationBeforeNext(id: UUID) -> Double {
+    func availableDurationBeforeNext(id: UUID) -> Double {
         guard let obj = find(id: id) else { return .infinity }
         let siblings: [SoundObject]
         if let parent = parentGroup(for: id), case .group(let kids, _) = parent.kind {
@@ -2301,6 +2310,8 @@ final class EditViewModel {
     }
 
     private func applySpeed(id: UUID, ratio: Double) {
+        // A speed CURVE is the authority (@see ParamRef.speed): the static speed is not heard.
+        if find(id: id)?.hasSpeedCurve == true { return }
         let newSpeed = max(0.0625, min(16.0, ratio))  // ±48 semitones (2^±4)
         // Non-destructive: the lengthening by varispeed must not overlap the next clip.
         // NB: a "quick" choice — the stored duration is trimmed, so resetting the pitch does not restore it.
@@ -2600,7 +2611,10 @@ final class EditViewModel {
         // into a source offset, and it runs here AFTER the speed and the reverse, which it needs.
         // It is the ordinary state of a child whose group was cropped then brought back to 0,
         // so it is also the state a project RELOADS in.
-        if isReversed || object.loopEnabled || object.startTime < 0 {
+        // A fresh engine clip knows no curve yet, whatever was handed to the one before it.
+        pushedSpeedWarps[object.id] = nil
+        if object.hasSpeedCurve { syncSpeedWarpToEngine(object, immediately: true) }
+        if isReversed || object.loopEnabled || object.startTime < 0 || object.hasSpeedCurve {
             let loopBounds = clipLoopFileBounds(object)
             engine.updatePosition(object.startTime, duration: object.duration,
                                   sourceOffset: sourceOffset, loopEnabled: object.loopEnabled,
@@ -2760,6 +2774,8 @@ final class EditViewModel {
     func syncPosition(_ object: SoundObject) {
         switch object.kind {
         case .clip(_, let sourceOffset, _, _, _):
+            // The speed curve first: the bridge reads it to lay the offset (@see EditViewModel+Speed).
+            syncSpeedWarpToEngine(object)
             // An ABSOLUTE position, including for a child of a group (its ContainerClip has a
             // null offset → local time = edit time).
             let loopBounds = clipLoopFileBounds(object)

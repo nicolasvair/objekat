@@ -27,5 +27,6 @@ extension BlockPreviewGeometry {
                   anchorsLoopOnTrim: object.isClip && object.loopEnabled && !object.isReversed,
                   previewLoopShift: previewLoopShift, previewLoopPinned: previewLoopPinned,
                   anchorsGroupLoopOnTrim: object.isGroup && object.loopEnabled && object.canLoop)
+        speedWarp = object.speedCurveWarp
     }
 }

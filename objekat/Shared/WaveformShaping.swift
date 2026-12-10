@@ -47,7 +47,16 @@ enum WaveformShaping {
     static func retrimmedSourceOffset(_ sourceOffset: Double,
                                       oldStart: Double, oldDuration: Double,
                                       newStart: Double, newDuration: Double,
-                                      speedRatio: Double, isReversed: Bool) -> Double {
+                                      speedRatio: Double, warp: SpeedWarp? = nil,
+                                      isReversed: Bool) -> Double {
+        // A speed CURVE (@see SpeedWarp): the source an edge travel spans is the integral of the
+        // speed over it, read in the OLD window's frame (local 0 = oldStart).
+        if let w = warp {
+            let delta = isReversed
+                ? w.sourceSpan(from: newStart + newDuration - oldStart, to: oldDuration)   // RIGHT edge
+                : w.sourceSpan(from: 0, to: newStart - oldStart)                          // LEFT edge
+            return max(0, sourceOffset + delta)
+        }
         let delta = isReversed
             ? (oldStart + oldDuration) - (newStart + newDuration)   // RIGHT edge
             : newStart - oldStart                                   // LEFT edge

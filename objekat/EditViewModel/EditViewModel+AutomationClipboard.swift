@@ -152,6 +152,7 @@ extension EditViewModel {
         // has been through a conversion leaves it behind as a duplicate.
         let eps = 1e-9
         for objectID in Set(pairs.map { $0.1.objectID }) {
+            let speedBefore = find(id: objectID)
             update(id: objectID) { obj in
                 for (row, dst) in pairs where dst.objectID == objectID {
                     let anchor = anchorAbs - dst.origin
@@ -190,6 +191,7 @@ extension EditViewModel {
                     syncSendEngine(objectID: objectID, auxID: auxID)
                 }
             }
+            reflowSpeed(objectID: objectID, before: speedBefore)
             pushAutomation(objectID)
         }
         // The frame lands where the passage did, and the points are read back OFF IT — so a second

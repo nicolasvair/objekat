@@ -21,6 +21,7 @@ extension CommandRegistry {
             switch s {
             case "volume": return .volume
             case "pan":    return .pan
+            case "speed":  return .speed
             default: break
             }
             let parts = s.split(separator: ":", maxSplits: 2).map(String.init)
@@ -36,13 +37,14 @@ extension CommandRegistry {
             return ref
         }
         throw CommandError(code: .bad_params,
-                           message: "'\(key)': volume | pan | send:<uuid> | plugin:<uuid>:<paramID>")
+                           message: "'\(key)': volume | pan | speed | send:<uuid> | plugin:<uuid>:<paramID>")
     }
 
     static func automationParamName(_ ref: ParamRef) -> String {
         switch ref {
         case .volume:                       return "volume"
         case .pan:                          return "pan"
+        case .speed:                        return "speed"
         case .chainInGain:                  return "chainInGain"
         case .chainOutGain:                 return "chainOutGain"
         case .send(let aux):                return "send:\(aux.uuidString)"

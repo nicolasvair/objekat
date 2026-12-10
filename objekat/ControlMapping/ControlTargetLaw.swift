@@ -36,7 +36,7 @@ enum ControlTargetLaw {
             case .send:                       return (sendMinDb, 0)
             case .pan:                        return (-1, 1)
             case .plugin:                     return (0, 1)
-            case .chainInGain, .chainOutGain: return nil
+            case .chainInGain, .chainOutGain, .speed: return nil
             }
         case .stemPlugin:                     return (0, 1)
         case .objectSwitch, .action:          return nil
@@ -52,7 +52,7 @@ enum ControlTargetLaw {
             case .send:                       return sendMinDb...sendMaxDb           // −60 … +6 dB, the setter's own range
             case .pan:                        return ref.valueRange                  // −1 … 1
             case .plugin:                     return ref.valueRange                  // 0 … 1
-            case .chainInGain, .chainOutGain: return nil
+            case .chainInGain, .chainOutGain, .speed: return nil
             }
         case .stemPlugin:                     return 0...1
         case .objectSwitch, .action:          return nil

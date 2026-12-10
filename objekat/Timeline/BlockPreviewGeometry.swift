@@ -30,6 +30,8 @@ nonisolated struct BlockPreviewGeometry {
     var sourceOffset: Double = 0
     var speedRatio: Double = 1
     var isReversed: Bool = false
+    /// The speed CURVE, nil under the static speed (@see SoundObject.speedCurveWarp).
+    var speedWarp: SpeedWarp? = nil
     var fadeIn: Double
     var fadeOut: Double
     var fadeInCurve: FadeCurve
@@ -227,7 +229,7 @@ nonisolated struct BlockPreviewGeometry {
             oldStart: startTime, oldDuration: duration,
             newStart: startTime + dStart,
             newDuration: duration - dStart + dEnd,
-            speedRatio: speedRatio, isReversed: isReversed)
+            speedRatio: speedRatio, warp: speedWarp, isReversed: isReversed)
     }
 
     /// A group's effective start during a left trim under way: the edge follows the hand but the
