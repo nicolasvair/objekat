@@ -340,6 +340,10 @@ struct ObjectInspectorView: View {
                     Spacer(minLength: 0)
                     multiBPMFields(sounds)
                 }
+                // A speed CURVE is the authority (@see ParamRef.speed): the static speed is not
+                // heard, so its boxes are greyed rather than left to answer nothing.
+                .disabled(sounds.contains(where: \.hasSpeedCurve))
+                .opacity(sounds.contains(where: \.hasSpeedCurve) ? 0.4 : 1)
             }
         }
     }

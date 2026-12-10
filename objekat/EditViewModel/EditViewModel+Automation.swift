@@ -72,7 +72,7 @@ extension EditViewModel {
     /// project is readable.
     func automationLabel(_ ref: ParamRef, on object: SoundObject) -> String {
         switch ref {
-        case .volume, .pan, .chainInGain, .chainOutGain:
+        case .volume, .pan, .chainInGain, .chainOutGain, .speed:
             return ref.shortLabel
         case .send(let auxID):
             let name = find(id: auxID)?.displayName ?? L("automation.label.unknownAux")
@@ -145,6 +145,7 @@ extension EditViewModel {
                             t: Double, v: Float, c: Float = 0) -> Int? {
         var index: Int? = nil
         pushUndo()
+        let speedBefore = find(id: objectID)
         // The point selection goes: it is addressed by STORAGE INDEX, and appending shifts nothing
         // today but removing one shifts everything behind it — so both doors are closed at once
         // rather than one of them being reasoned about and the other forgotten the day the append
@@ -166,6 +167,7 @@ extension EditViewModel {
         // A send whose static level is at -∞ has no plugin on the engine side: the first
         // point of its curve brings it alive, so it has to be wired BEFORE the curve is pushed.
         if case .send(let auxID) = param { syncSendEngine(objectID: objectID, auxID: auxID) }
+        reflowSpeed(objectID: objectID, before: speedBefore)
         pushAutomation(objectID)
         isDirty = true
         return index
@@ -175,6 +177,7 @@ extension EditViewModel {
     /// point does not exist (an invariant), and the row becomes a static-value row again.
     func removeAutomationPoint(objectID: UUID, param: ParamRef, at index: Int) {
         pushUndo()
+        let speedBefore = find(id: objectID)
         // Every index BEHIND the one removed now names its neighbour: the selection is dropped
         // rather than renumbered (@see AutomationPointRef).
         clearAutomationPointSelection()
@@ -188,6 +191,7 @@ extension EditViewModel {
         // parameter then takes its static value back on its own — and a send that falls back to -∞
         // unwires itself (symmetrical with `addAutomationPoint`).
         if case .send(let auxID) = param { syncSendEngine(objectID: objectID, auxID: auxID) }
+        reflowSpeed(objectID: objectID, before: speedBefore)
         pushAutomation(objectID)
         isDirty = true
     }
@@ -212,6 +216,7 @@ extension EditViewModel {
     /// `0…maxT` by construction. What is below zero was never aimed at by a hand; it is carried.
     func updateAutomationPoints(objectID: UUID, param: ParamRef,
                                 _ transform: (inout [AutomationPoint]) -> Void) {
+        let speedBefore = param == .speed ? find(id: objectID) : nil
         update(id: objectID) { obj in
             guard let i = obj.automation.firstIndex(where: { $0.param == param }) else { return }
             var pts = obj.automation[i].points
@@ -222,6 +227,9 @@ extension EditViewModel {
             }
             obj.automation[i].points = pts
         }
+        speedWarpGestureFrame = true
+        defer { speedWarpGestureFrame = false }
+        reflowSpeed(objectID: objectID, before: speedBefore)
         // During a drag: one push per frame. This is a ValueTree write, not a graph
         // rebuild — the engine recomputes the parameter's iterator only once,
         // on a deferred timer (@see AutomationCurveSource).
@@ -243,6 +251,7 @@ extension EditViewModel {
     /// is dropped: 'no point = no automation' (@see AutomationLane).
     func updateAutomationRows(objectID: UUID,
                               _ transform: (inout [AutomationLane]) -> Void) {
+        let speedBefore = find(id: objectID)
         update(id: objectID) { obj in
             var lanes = obj.automation
             transform(&lanes)
@@ -255,6 +264,7 @@ extension EditViewModel {
             }
             obj.automation = lanes.filter { !$0.points.isEmpty }
         }
+        reflowSpeed(objectID: objectID, before: speedBefore)
         pushAutomation(objectID)
         isDirty = true
     }
@@ -389,6 +399,7 @@ extension EditViewModel {
         case .volume:            return object.volume
         case .pan:               return object.pan
         case .send(let auxID):   return sendLevel(from: object.id, to: auxID)
+        case .speed:             return Float(SpeedWarp.semitones(forRate: object.speedRatio))
         case .plugin, .chainInGain, .chainOutGain:
             return nil   // the old trims: decodable only, never produced (format 25)
         }
@@ -452,6 +463,7 @@ extension EditViewModel {
         case .volume:          updateVolume(id: objectID, volume: v)
         case .pan:             updatePan(id: objectID, pan: v)
         case .send(let auxID): setSendLevel(from: objectID, to: auxID, levelDb: v)
+        case .speed:           updateSpeed(id: objectID, ratio: SpeedWarp.rate(Double(v)))
         case .plugin:          break   // no static value on the model side (see above)
         case .chainInGain, .chainOutGain:
             break                      // the old trims: no target any more (format 25)

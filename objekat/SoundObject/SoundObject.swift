@@ -694,7 +694,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
     /// recomputed from `duration`, which becomes unbounded precisely when looping — the period
     /// degenerates (see OBJEngineCore.mm, updatePosition). @see [[loop-item-plan]]
     var canLoop: Bool {
-        if isClip { return !isReversed }
+        if isClip { return !isReversed && !hasSpeedCurve }   // a speed curve excludes the loop (@see canAutomateSpeed)
         if isGroup { return !isInfinite }
         return isMIDI
     }
@@ -1056,6 +1056,12 @@ struct SoundObject: Identifiable, Codable, Equatable {
         // the pattern, which is anchored (@see LoopRetrim); only the floor at 0 bounds it
         // (@see ZeroFloor.trimLimit). The mirror of `contentRoomAfter`.
         if loopEnabled && !rev { return .infinity }
+        if let w = speedCurveWarp {
+            // Under a speed curve: the time the material beyond the edge takes at the speed the
+            // curve holds there (its plateau before the first point, @see SpeedWarp).
+            let span = w.source(at: duration)
+            return max(0, -w.time(atSource: rev ? -(fd - so - span) : -so))
+        }
         let sp = max(sr, 0.0001)
         return max(0, rev ? (fd - so - duration * sp) : so) / sp
     }
@@ -1066,6 +1072,10 @@ struct SoundObject: Identifiable, Codable, Equatable {
     var contentRoomAfter: Double {
         guard case .clip(_, let so, let fd, let sr, let rev) = kind, fd > 0 else { return .infinity }
         if loopEnabled { return .infinity }
+        if let w = speedCurveWarp {
+            let span = w.source(at: duration)
+            return max(0, w.time(atSource: span + max(0, rev ? so : (fd - so - span))) - duration)
+        }
         let sp = max(sr, 0.0001)
         return max(0, rev ? so : (fd - so - duration * sp)) / sp
     }
@@ -1158,6 +1168,8 @@ struct SoundObject: Identifiable, Codable, Equatable {
         switch ref {
         case .volume, .pan:
             return true
+        case .speed:
+            return canAutomateSpeed || hasSpeedCurve
         case .chainInGain, .chainOutGain:
             // Decodable only (a pre-25 file), never produced: the migration moved them onto gain
             // stages, and nothing in the engine answers them any more.

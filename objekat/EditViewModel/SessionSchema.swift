@@ -18,7 +18,7 @@ enum SessionSchema {
 
     /// Version of the session format. THIS is where it gets bumped, along with the text that
     /// describes it.
-    static let formatVersion = 44
+    static let formatVersion = 45
 
     /// One entry per line: JSON has no multi-line string, and an array stays readable in the raw
     /// file where one long string full of `\n` does not.
@@ -202,7 +202,14 @@ enum SessionSchema {
         "",
         "automation — an object's curves, one entry per parameter: { param, points }.",
         "  param names the target: {type:volume|pan} (chainInGain|chainOutGain before format 25),",
-        "  {type:send, auxID} or {type:plugin, pluginKey, paramID}.",
+        "  {type:send, auxID} or {type:plugin, pluginKey, paramID}, or {type:speed} (format 45) —",
+        "  an audio clip's SPEED in semitones (-48..+48, 2^(v/12) = the ratio, duration AND pitch).",
+        "  Unlike every other curve it shapes the object: the source range it plays is",
+        "  W(duration), W(t) = integral of 2^(v/12) over 0..t (straight segments in semitones,",
+        "  bent ones sampled into 32 straight pieces of their progress), and sourceOffset +",
+        "  W(t) is what is heard at t (reversed: sourceOffset + W(duration) - W(t)); speedRatio",
+        "  is kept but not heard while the curve exists. Never on a looping clip. A build before",
+        "  45 throws on this unknown param type: a file carrying one needs 45+.",
         "  points: { t, v, c }. t is in SECONDS RELATIVE TO THE START OF THE OBJECT (just as",
         "  MIDI notes are in relative beats) — moving or trimming the object leaves them alone.",
         "  v is in the parameter's own unit (dB for gains, -1..+1 for pan, 0..1 normalised for",

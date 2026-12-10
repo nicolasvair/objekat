@@ -136,7 +136,7 @@ extension EditViewModel {
             case .pan:                              what = L("mapping.cut.param.pan")
             case .send:                             what = L("mapping.cut.param.send")
             case .plugin(_, let paramID):           what = L("mapping.cut.param.plugin", paramID)
-            case .chainInGain, .chainOutGain:       what = L("mapping.cut.param.gain")
+            case .chainInGain, .chainOutGain, .speed:       what = L("mapping.cut.param.gain")
             }
         case .objectSwitch:                         what = L("mapping.cut.param.mute")
         case .stemPlugin(_, _, let paramID):        what = L("mapping.cut.param.plugin", paramID)

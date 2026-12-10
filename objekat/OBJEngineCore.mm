@@ -2471,6 +2471,9 @@ struct OBJExportSnapshot {
     // et sert à poser les fondus (@see setWindowForKey:) et à rendre au modèle sa vérité
     // (@see getClipStartTimeForID:). Absent = l'objet commence à 0 ou après.
     std::unordered_map<std::string, double>                   _headCutMap;
+    // objectID → courbe de vitesse (patch 0055), nœuds dans le repère du MODÈLE (avant la coupe
+    // de tête). Absent = vitesse fixe. @see setSpeedWarp:forID:
+    std::unordered_map<std::string, std::shared_ptr<const te::ClipTimeWarp>> _speedWarpMap;
     // objectID → fondus (entrée, sortie) TELS QUE LE MODÈLE LES POSE, avant le raccourcissement
     // que peut leur valoir une tête passée sous le zéro. La fenêtre se repose à chaque
     // déplacement, et la reposer en RELISANT le fondu du plugin rendrait ce raccourcissement
@@ -4417,6 +4420,7 @@ static void configureFreshClip(const te::WaveAudioClip::Ptr& clip, const te::Cli
     _groupBoundsMap.erase(key);
     _groupLoopRangeMap.erase(key);
     _headCutMap.erase(key);
+    _speedWarpMap.erase(key);
     _modelFadeMap.erase(key);
     _faderGainMap.erase(key);
     _windowFadeMap.erase(key);
@@ -4687,6 +4691,28 @@ static bool moveClipToOwner(te::Clip& clip, te::ClipOwner& dest) {
             const double srcLen = acb->getSourceLength().inSeconds();   // fichier d'ORIGINE
             offsetSourceSecs = srcLen - sourceOffset - duration * speed;
         }
+        // COURBE DE VITESSE (patch 0055) : la plage source n'est plus durée × vitesse mais W(durée),
+        // l'intégrale de la vitesse (@see SpeedWarp.swift). Le clip est à vitesse 1 et lit
+        // `offset + W'(t)`, W' étant la courbe décalée de la coupe de tête :
+        //     W'(a) = W(a + coupe) − W(coupe).
+        // À l'endroit l'entrée avance donc de W(coupe) ; à l'envers (proxy lu à l'endroit) la plage
+        // se lit depuis srcLen − so − W(durée MODÈLE), la coupe avançant d'autant.
+        if (auto wit = _speedWarpMap.find(key); wit != _speedWarpMap.end() && wit->second && acb) {
+            const auto& w = *wit->second;
+            const double modelDuration = duration + headCut;
+            offsetSourceSecs = acb->getIsReversed()
+                ? acb->getSourceLength().inSeconds() - sourceOffset - w.sourceAt(modelDuration) + w.sourceAt(headCut)
+                : sourceOffset + w.sourceAt(headCut);
+            juce::String shifted;
+            for (size_t i = 0; i < w.times.size(); ++i) {
+                if (i) shifted << ";";
+                shifted << juce::String(w.times[i] - headCut, 9) << ":" << juce::String(w.semitones[i], 9);
+            }
+            if (acb->state.getProperty("objSpeedWarp").toString() != shifted)
+                acb->state.setProperty("objSpeedWarp", shifted, nullptr);
+        } else if (acb && acb->state.hasProperty("objSpeedWarp")) {
+            acb->state.removeProperty("objSpeedWarp", nullptr);
+        }
         offsetSourceSecs = juce::jmax(0.0, offsetSourceSecs);
 
         // PHASE DE BOUCLE : sous boucle, l'offset posé au clip se décale de −loopRangeStart.
@@ -4911,6 +4937,24 @@ static void applyGainAndPan(te::Plugin::Ptr fader, float gainDb, float pan) {
     double fileEntrySourceSecs = clip->getPosition().offset.inSeconds() * clip->getSpeedRatio();
     clip->setSpeedRatio(clamped);
     clip->setOffset(te::TimeDuration::fromSeconds(fileEntrySourceSecs / clamped));
+}
+
+- (void)setSpeedWarp:(nullable NSString*)knots forID:(NSString*)uuid {
+    std::string key([uuid UTF8String]);
+    auto clipIt = _clipMap.find(key);
+    if (clipIt == _clipMap.end()) return;
+    auto warp = knots ? te::ClipTimeWarp::fromString(juce::String::fromUTF8([knots UTF8String]))
+                      : std::shared_ptr<const te::ClipTimeWarp>();
+    if (warp) {
+        _speedWarpMap[key] = warp;
+        // Sous courbe, la vitesse est TOUTE dans W : le clip lit à 1 (l'offset sera reposé par
+        // updatePosition, en secondes source = secondes clip).
+        if (clipIt->second->getSpeedRatio() != 1.0) clipIt->second->setSpeedRatio(1.0);
+    } else {
+        _speedWarpMap.erase(key);
+        if (auto* acb = dynamic_cast<te::AudioClipBase*>(clipIt->second.get()))
+            if (acb->state.hasProperty("objSpeedWarp")) acb->state.removeProperty("objSpeedWarp", nullptr);
+    }
 }
 
 // MARK: - Groupes audio (ContainerClip)

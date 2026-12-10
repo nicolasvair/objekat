@@ -31,6 +31,11 @@ enum ParamRef: Codable, Equatable, Hashable {
     /// engine receives, see `getPluginParams:` / `setPluginParam:`), `paramID` = the parameter
     /// identifier the engine reports in that same call.
     case plugin(pluginKey: UUID, paramID: String)
+    /// The SPEED of an audio clip, in semitones (varispeed: 2^(st/12) — duration AND pitch). Unlike
+    /// every other target it moves the object's GEOMETRY: the clip's length is the time its source
+    /// range takes at the speed drawn, and an edit makes the untouched points follow their
+    /// material (@see SpeedWarp, EditViewModel.reflowSpeed). Audio clips only, never looping.
+    case speed
 
     private enum CodingKeys: String, CodingKey { case type, auxID, pluginKey, paramID }
 
@@ -41,6 +46,7 @@ enum ParamRef: Codable, Equatable, Hashable {
         case .pan:          try c.encode("pan", forKey: .type)
         case .chainInGain:  try c.encode("chainInGain", forKey: .type)
         case .chainOutGain: try c.encode("chainOutGain", forKey: .type)
+        case .speed:        try c.encode("speed", forKey: .type)
         case .send(let auxID):
             try c.encode("send", forKey: .type)
             try c.encode(auxID, forKey: .auxID)
@@ -58,6 +64,7 @@ enum ParamRef: Codable, Equatable, Hashable {
         case "pan":          self = .pan
         case "chainInGain":  self = .chainInGain
         case "chainOutGain": self = .chainOutGain
+        case "speed":        self = .speed
         case "send":
             self = .send(auxID: try c.decode(UUID.self, forKey: .auxID))
         case "plugin":
@@ -81,6 +88,7 @@ enum ParamRef: Codable, Equatable, Hashable {
         case .chainOutGain: return "trim out"
         case .send:         return "envoi"
         case .plugin:       return "plugin"
+        case .speed:        return "vitesse"
         }
     }
 
@@ -101,6 +109,7 @@ enum ParamRef: Codable, Equatable, Hashable {
         case .chainInGain, .chainOutGain: return -24...24
         case .send:                       return sendMinDb...sendMaxDb
         case .plugin:                     return 0...1
+        case .speed:                      return -48...48
         }
     }
 
@@ -121,6 +130,7 @@ enum ParamRef: Codable, Equatable, Hashable {
         case .volume, .chainInGain, .chainOutGain, .send: return 1
         case .pan:                                        return 0.1
         case .plugin:                                     return nil
+        case .speed:                                      return 1
         }
     }
 
@@ -131,6 +141,7 @@ enum ParamRef: Codable, Equatable, Hashable {
         case .volume, .chainInGain, .chainOutGain, .send: return 0
         case .pan:                                        return 0
         case .plugin:                                     return 0.5
+        case .speed:                                      return 0
         }
     }
 
@@ -164,6 +175,14 @@ enum ParamRef: Codable, Equatable, Hashable {
             return String(format: "%@%.0f", value < 0 ? "G" : "D", abs(value) * 100)
         case .plugin:
             return String(format: "%.2f", value)
+        case .speed:
+            // Semitones and the ratio they make: "+7 dt ×1.50". A whole semitone shows no decimal.
+            let st = (value * 10).rounded() / 10
+            let ratio = exp2(Double(st) / 12)
+            let stText = st.truncatingRemainder(dividingBy: 1) == 0
+                ? String(format: st == 0 ? "0 dt" : "%+.0f dt", st)
+                : String(format: "%+.1f dt", st)
+            return stText + String(format: " ×%.2f", ratio)
         }
     }
 }

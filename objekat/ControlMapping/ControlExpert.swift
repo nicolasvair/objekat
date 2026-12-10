@@ -133,7 +133,7 @@ enum ControlExpert {
                                 keyStep: 1, fineKeyStep: 0.1, coarseKeyStep: 6)
             case .pan, .plugin:
                 return unitStyle
-            case .chainInGain, .chainOutGain:
+            case .chainInGain, .chainOutGain, .speed:
                 return nil
             }
         case .stemPlugin:

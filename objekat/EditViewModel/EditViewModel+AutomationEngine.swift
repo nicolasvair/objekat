@@ -41,6 +41,7 @@ extension EditViewModel {
         switch ref {
         case .volume:          return (.volume,   nil, nil)
         case .pan:             return (.pan,      nil, nil)
+        case .speed:           return nil   // not a parameter: a warp (@see EditViewModel+Speed)
         case .chainInGain, .chainOutGain: return nil
         case .send(let auxID): return (.send,     auxID.uuidString, nil)
         case .plugin(let pluginKey, let paramID):
@@ -61,6 +62,7 @@ extension EditViewModel {
     /// held separately, by the memory of what has already been pushed (@see pushAutomation).
     func pushableAutomationTargets(of object: SoundObject) -> [ParamRef] {
         [.volume, .pan]
+            + (object.canAutomateSpeed || object.hasSpeedCurve ? [.speed] : [])
             + object.sends.map { .send(auxID: $0.auxID) }
             + object.automation.map(\.param).filter { if case .plugin = $0 { return true } else { return false } }
     }
@@ -118,6 +120,9 @@ extension EditViewModel {
     /// for an object with no automation (the engine returns straight away when the target curve is already empty).
     func pushAutomation(_ object: SoundObject) {
         guard let engine else { return }
+        // The speed curve is not a parameter but the clip's reading itself: a changed curve (a cut,
+        // a reverse, an undo patch) lays the clip's position again, which reads it.
+        if syncSpeedWarpToEngine(object) { syncPosition(object); return }
         var refs = pushableAutomationTargets(of: object)
 
         // Erasing the PLUGIN curves removed from the model. They are not in

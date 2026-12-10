@@ -262,10 +262,15 @@ enum GroupWaveformDrawing {
             let loopPeriod = (child.loopEnabled && !isReversed && fileDuration > sourceOffset)
                 ? fileDuration - sourceOffset : nil
 
+            // A speed CURVE on the child (@see SpeedWarp): built once per child per frame.
+            let childWarp = child.speedCurveWarp
             // The file time at a local pixel's left edge (the child's own loop folded in).
             func fileTime(_ i: Int) -> Double {
                 let timeInChild = Double(i) / pixelsPerSecond - relStart
-                var t = WaveformShaping.sourceTime(
+                var t = childWarp.map {
+                    WaveformShaping.sourceTime(localTime: timeInChild, sourceOffset: sourceOffset,
+                                               duration: child.duration, warp: $0, isReversed: isReversed)
+                } ?? WaveformShaping.sourceTime(
                     localTime: timeInChild, sourceOffset: sourceOffset,
                     duration: child.duration, speedRatio: speedRatio, isReversed: isReversed)
                 if let period = loopPeriod, period > 0, t >= fileDuration {
@@ -309,7 +314,7 @@ enum GroupWaveformDrawing {
                 // — a left/right split there would stack every child's left over every other
                 // child's, a picture of no channel anybody hears. The clip's own block is where
                 // its two lanes are read (@see WaveformDrawing.appendLanesFill).
-                let e = source.mergedEnvelope(fileA: a, fileB: a + srcStep)
+                let e = source.mergedEnvelope(fileA: a, fileB: childWarp != nil ? fileTime(i + 1) : a + srcStep)
                 // The ORIGINAL position (before the repeat offset) for the fades: the repeated
                 // pattern replays the same gain envelope, not a fade reset on it.
                 let t = groupStartTime + Double(i) / pixelsPerSecond - shift

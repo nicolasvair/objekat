@@ -1,0 +1,306 @@
+From e5b903a56986f2e375224cce603d2d5e112db9da Mon Sep 17 00:00:00 2001
+From: vair <79313360+nicolasvair@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 00:21:34 +0100
+Subject: [PATCH] feat(clips): a clip's speed can follow a curve (objekat 0055)
+
+A clip's varispeed was a constant: EditToClipTimeReader mapped clip time to source time as
+clipTime x speedRatio. Objekat automates the speed (duration AND pitch, tape-style), so the
+source consumed by clip time t is the integral of the speed, W(t) = int_0^t 2^(st/12).
+
+- ClipTimeWarp (new, public header): a piecewise-linear curve in semitones, integrated in closed
+  form per segment, plateaus before the first knot and after the last.
+- EditToClipTimeReader maps through W when a warp is set; TimeRangeReader already resamples at
+  each block's mean speed (source length / edit length), so nothing else in the chain changes.
+- WaveNodeRealTime::setTimeWarp, folded into the state hash; the playhead's file time follows W.
+- EditNodeBuilder reads the clip's `objSpeedWarp` property ("t:st;t:st;..."), so a render clone
+  carries the curve with no extra step; AudioClipBase treats a change of it as a clip change.
+
+The host keeps the clip's speedRatio at 1 under a curve and lays the offset itself.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../model/clips/tracktion_AudioClipBase.cpp   |   4 +
+ .../playback/graph/tracktion_ClipTimeWarp.h   | 106 ++++++++++++++++++
+ .../graph/tracktion_EditNodeBuilder.cpp       |   7 ++
+ .../playback/graph/tracktion_WaveNode.cpp     |  36 +++++-
+ .../playback/graph/tracktion_WaveNode.h       |   7 ++
+ modules/tracktion_engine/tracktion_engine.h   |   1 +
+ 6 files changed, 158 insertions(+), 3 deletions(-)
+ create mode 100644 modules/tracktion_engine/playback/graph/tracktion_ClipTimeWarp.h
+
+diff --git a/modules/tracktion_engine/model/clips/tracktion_AudioClipBase.cpp b/modules/tracktion_engine/model/clips/tracktion_AudioClipBase.cpp
+index ce7ff80e531..5ac427e0409 100644
+--- a/modules/tracktion_engine/model/clips/tracktion_AudioClipBase.cpp
++++ b/modules/tracktion_engine/model/clips/tracktion_AudioClipBase.cpp
+@@ -2565,6 +2565,10 @@ void AudioClipBase::valueTreePropertyChanged (juce::ValueTree& tree, const juce:
+         {
+             changed();
+         }
++        else if (id == juce::Identifier ("objSpeedWarp"))   // objekat 0055 : la courbe de vitesse
++        {
++            changed();
++        }
+         else if (id == IDs::pan || id == IDs::mute
+                  || id == IDs::autoCrossfade)
+         {
+diff --git a/modules/tracktion_engine/playback/graph/tracktion_ClipTimeWarp.h b/modules/tracktion_engine/playback/graph/tracktion_ClipTimeWarp.h
+new file mode 100644
+index 00000000000..3b87b07a5c2
+--- /dev/null
++++ b/modules/tracktion_engine/playback/graph/tracktion_ClipTimeWarp.h
+@@ -0,0 +1,106 @@
++/*
++    ,--.                     ,--.     ,--.  ,--.
++  ,-'  '-.,--.--.,--,--.,---.|  |,-.,-'  '-.`--' ,---. ,--,--,      Copyright 2024
++  '-.  .-'|  .--' ,-.  | .--'|     /'-.  .-',--.| .-. ||      \   Tracktion Software
++    |  |  |  |  \ '-'  \ `--.|  \  \  |  |  |  |' '-' '|  ||  |       Corporation
++    `---' `--'   `--`--'`---'`--'`--' `---' `--' `---' `--''--'
++
++    Tracktion Engine uses a GPL/commercial licence - see LICENCE.md for details.
++*/
++
++// objekat 0055 — public (inclus par tracktion_engine.h) pour que l'hôte calcule le même W.
++
++#pragma once
++
++namespace tracktion::inline engine
++{
++
++/** Patch local Objekat — 0055 : la vitesse AUTOMATISÉE d'un clip (varispeed variable).
++
++    Une courbe de vitesse en DEMI-TONS, linéaire par morceaux, posée en secondes RELATIVES au
++    début du clip (le temps-clip, avant la vitesse). Elle remplace la multiplication
++    « temps-clip × speedRatio » d'EditToClipTimeReader par l'intégrale de la vitesse :
++        source(t) = W(t) = ∫₀ᵗ 2^(st(τ)/12) dτ
++    Forme close par segment (l'exponentielle d'une droite s'intègre exactement), plateau avant le
++    premier point et après le dernier, comme toute automation. Le lecteur rééchantillonne déjà
++    à la vitesse MOYENNE de chaque bloc (TimeRangeReader : longueur source / longueur edit) :
++    rien d'autre n'a à changer dans la chaîne.
++
++    Le modèle Objekat calcule la MÊME fonction (SpeedWarp.swift) pour la waveform et la durée :
++    les deux doivent rester des miroirs.
++
++    Transport : la propriété `objSpeedWarp` de l'état du clip, « t:st;t:st;… » — elle vit dans
++    l'arbre, donc suit un clone de rendu (bake, consolidation, export) sans rien de plus.
++*/
++struct ClipTimeWarp
++{
++    std::vector<double> times, semitones, cumulative;   // cumulative[i] = C(times[i]), C(times[0]) = 0
++    double originOffset = 0.0;                          // C(0), pour que W(0) = 0
++    size_t hash = 0;
++
++    static std::shared_ptr<const ClipTimeWarp> fromString (const juce::String& text)
++    {
++        if (text.isEmpty())
++            return {};
++
++        auto w = std::make_shared<ClipTimeWarp>();
++
++        for (auto& pair : juce::StringArray::fromTokens (text, ";", ""))
++        {
++            const auto t  = pair.upToFirstOccurrenceOf (":", false, false).getDoubleValue();
++            const auto st = pair.fromFirstOccurrenceOf (":", false, false).getDoubleValue();
++
++            if (! w->times.empty() && t <= w->times.back())
++                continue;   // strictement croissant : un doublon ne porte rien
++
++            w->times.push_back (t);
++            w->semitones.push_back (juce::jlimit (-48.0, 48.0, st));
++        }
++
++        if (w->times.empty())
++            return {};
++
++        w->cumulative.resize (w->times.size(), 0.0);
++
++        for (size_t i = 1; i < w->times.size(); ++i)
++            w->cumulative[i] = w->cumulative[i - 1] + segmentIntegral (i - 1, w->times[i], *w);
++
++        w->originOffset = w->cumulativeAt (0.0);
++        w->hash = (size_t) text.hashCode64();
++        return w;
++    }
++
++    static double rate (double st)    { return std::exp2 (st / 12.0); }
++
++    /** ∫ de times[i] à τ (τ dans le segment i), forme close. */
++    static double segmentIntegral (size_t i, double tau, const ClipTimeWarp& w)
++    {
++        const auto t0 = w.times[i], t1 = w.times[i + 1];
++        const auto s0 = w.semitones[i], s1 = w.semitones[i + 1];
++        const auto dt = tau - t0;
++
++        if (std::abs (s1 - s0) < 1.0e-9 || t1 <= t0)
++            return rate (s0) * dt;
++
++        const auto b = (s1 - s0) / (t1 - t0);              // demi-tons par seconde
++        return 12.0 / (b * std::log (2.0)) * (rate (s0 + b * dt) - rate (s0));
++    }
++
++    double cumulativeAt (double t) const
++    {
++        if (t <= times.front())
++            return rate (semitones.front()) * (t - times.front());
++
++        if (t >= times.back())
++            return cumulative.back() + rate (semitones.back()) * (t - times.back());
++
++        const auto it = std::upper_bound (times.begin(), times.end(), t);
++        const auto i = (size_t) std::distance (times.begin(), it) - 1;
++        return cumulative[i] + segmentIntegral (i, t, *this);
++    }
++
++    /** Secondes SOURCE parcourues depuis le début du clip à `clipSeconds` (négatif avant). */
++    double sourceAt (double clipSeconds) const    { return cumulativeAt (clipSeconds) - originOffset; }
++};
++
++} // namespace tracktion::inline engine
+diff --git a/modules/tracktion_engine/playback/graph/tracktion_EditNodeBuilder.cpp b/modules/tracktion_engine/playback/graph/tracktion_EditNodeBuilder.cpp
+index 234543891db..014dd1bb019 100644
+--- a/modules/tracktion_engine/playback/graph/tracktion_EditNodeBuilder.cpp
++++ b/modules/tracktion_engine/playback/graph/tracktion_EditNodeBuilder.cpp
+@@ -701,6 +701,13 @@ std::unique_ptr<tracktion::graph::Node> createNodeForAudioClip (AudioClipBase& c
+                                                    params.forRendering ? nullptr : clip.getPlayhead());
+             }
+         }
++
++        // Patch local Objekat — 0055 : la courbe de vitesse du clip, portée par son état (donc par
++        // un clone de rendu). Sur les nœuds TEMPS seulement : les deux branches temps ci-dessus (proxy
++        // et lecture directe) ; un nœud calé sur le tempo l'ignore. @see ClipTimeWarp
++        if (auto* wave = dynamic_cast<WaveNodeRealTime*> (node.get()))
++            if (! clipTimeRangeToUse.isBeats())
++                wave->setTimeWarp (ClipTimeWarp::fromString (clip.state.getProperty ("objSpeedWarp").toString()));
+     }
+ 
+     // Plugins
+diff --git a/modules/tracktion_engine/playback/graph/tracktion_WaveNode.cpp b/modules/tracktion_engine/playback/graph/tracktion_WaveNode.cpp
+index 5f0f0a74aef..373b3520d68 100644
+--- a/modules/tracktion_engine/playback/graph/tracktion_WaveNode.cpp
++++ b/modules/tracktion_engine/playback/graph/tracktion_WaveNode.cpp
+@@ -1170,10 +1170,12 @@ class EditToClipTimeReader final    : public AudioReader
+ public:
+     EditToClipTimeReader (std::unique_ptr<TimeRangeReader> input,
+                           TimeRange sourceTimeRange, TimeDuration offsetTime,
+-                          double speedRatioToUse)
++                          double speedRatioToUse,
++                          std::shared_ptr<const ClipTimeWarp> warpToUse = {})
+         : source (std::move (input)),
+           clipPosition (sourceTimeRange), offset (offsetTime),
+-          speedRatio (speedRatioToUse)
++          speedRatio (speedRatioToUse),
++          timeWarp (std::move (warpToUse))
+     {
+     }
+ 
+@@ -1186,6 +1188,18 @@ public:
+         const auto clipStartOffset = toDuration (clipPosition.getStart());
+         TimeRange tr ((editTimeRange.getStart() - clipStartOffset) * speedRatio,
+                       (editTimeRange.getEnd() - clipStartOffset) * speedRatio);
++
++        // Patch local Objekat — 0055 : sous une courbe de vitesse, le temps source est
++        // l'INTÉGRALE de la vitesse et non le temps-clip × une constante. La vitesse du bloc en
++        // découle d'elle-même (TimeRangeReader : longueur source / longueur edit).
++        if (timeWarp != nullptr)
++        {
++            const auto a = (editTimeRange.getStart() - clipStartOffset).inSeconds();
++            const auto b = (editTimeRange.getEnd()   - clipStartOffset).inSeconds();
++            tr = TimeRange (TimePosition::fromSeconds (timeWarp->sourceAt (a) * speedRatio),
++                            TimePosition::fromSeconds (timeWarp->sourceAt (b) * speedRatio));
++        }
++
+         tr = tr + (offset * speedRatio);
+         const auto readOk = source->read (tr, destBuffer, editDuration, isContiguous, playbackSpeedRatio);
+ 
+@@ -1233,6 +1247,7 @@ public:
+     const TimeRange clipPosition;
+     const TimeDuration offset;
+     const double speedRatio;
++    const std::shared_ptr<const ClipTimeWarp> timeWarp;   // objekat 0055
+ };
+ 
+ 
+@@ -1957,6 +1972,17 @@ WaveNodeRealTime::WaveNodeRealTime (const AudioFile& af,
+     hash_combine (stateHash, pitchChangeSemitones);
+ }
+ 
++void WaveNodeRealTime::setTimeWarp (std::shared_ptr<const ClipTimeWarp> w)
++{
++    // Patch local Objekat — 0055. Sur un nœud TEMPS seulement (un clip calé sur le tempo n'a pas
++    // de vitesse varispeed, @see EditToClipBeatReader) ; entre dans le stateHash, donc une
++    // courbe changée n'adopte pas l'état d'un lecteur bâti sur l'ancienne.
++    timeWarp = std::move (w);
++
++    if (timeWarp != nullptr)
++        hash_combine (stateHash, timeWarp->hash);
++}
++
+ WaveNodeRealTime::WaveNodeRealTime (BeatConfig c)
+     : TracktionEngineNode (c.processState),
+       editPositionBeats (c.editTime),
+@@ -2267,7 +2293,7 @@ bool WaveNodeRealTime::buildAudioReaderGraph()
+     }
+     else
+     {
+-        auto editToClipTimeReader = std::make_unique<EditToClipTimeReader> (std::move (timeRangeReader), editPositionTime, offsetTime, speedRatio);
++        auto editToClipTimeReader = std::make_unique<EditToClipTimeReader> (std::move (timeRangeReader), editPositionTime, offsetTime, speedRatio, timeWarp);
+         basicEditReader = std::make_unique<EditReader> (nullptr, std::move (editToClipTimeReader));
+     }
+ 
+@@ -2362,6 +2388,10 @@ void WaveNodeRealTime::processSection (ProcessContext& pc)
+         {
+             auto fileTime = (sectionEditTime.getStart() - toDuration (editPositionTime.getStart()) + offsetTime) * speedRatio;
+ 
++            if (timeWarp != nullptr)   // objekat 0055 : même correspondance que le lecteur
++                fileTime = TimePosition::fromSeconds ((timeWarp->sourceAt ((sectionEditTime.getStart() - editPositionTime.getStart()).inSeconds())
++                                                       + offsetTime.inSeconds()) * speedRatio);
++
+             if (! loopSectionTime.isEmpty() && fileTime >= loopSectionTime.getStart())
+             {
+                 const auto loopLen = loopSectionTime.getLength().inSeconds();
+diff --git a/modules/tracktion_engine/playback/graph/tracktion_WaveNode.h b/modules/tracktion_engine/playback/graph/tracktion_WaveNode.h
+index e85787125b1..ff946a4f83e 100644
+--- a/modules/tracktion_engine/playback/graph/tracktion_WaveNode.h
++++ b/modules/tracktion_engine/playback/graph/tracktion_WaveNode.h
+@@ -31,6 +31,8 @@ using WarpMap = std::vector<WarpPoint>;
+ //==============================================================================
+ //==============================================================================
+ /** An Node that plays back a wave file. */
++//==============================================================================
++
+ class WaveNode final    : public tracktion::graph::Node,
+                           public TracktionEngineNode
+ {
+@@ -208,6 +210,10 @@ public:
+     */
+     void setDynamicOffsetBeats (BeatDuration) override;
+ 
++    /** Patch local Objekat — 0055 : la courbe de vitesse du clip (@see ClipTimeWarp). À poser
++        AVANT prepareToPlay, juste après la construction ; nullptr = vitesse fixe. */
++    void setTimeWarp (std::shared_ptr<const ClipTimeWarp>);
++
+     //==============================================================================
+     graph::NodeProperties getNodeProperties() override;
+     void prepareToPlay (const graph::PlaybackInitialisationInfo&) override;
+@@ -244,6 +250,7 @@ private:
+     ResamplerReader* resamplerReader = nullptr;
+     PitchAdjustReader* pitchAdjustReader = nullptr;
+     std::shared_ptr<SpeedFadeEditReader> editReader;
++    std::shared_ptr<const ClipTimeWarp> timeWarp;   // objekat 0055
+     std::shared_ptr<std::vector<float>> channelState;
+     std::shared_ptr<BeatDuration> dynamicOffsetBeats = std::make_shared<BeatDuration>();
+ 
+diff --git a/modules/tracktion_engine/tracktion_engine.h b/modules/tracktion_engine/tracktion_engine.h
+index bfc104c2f2b..3ba937591b4 100644
+--- a/modules/tracktion_engine/tracktion_engine.h
++++ b/modules/tracktion_engine/tracktion_engine.h
+@@ -632,6 +632,7 @@ namespace tracktion::inline engine
+ 
+ #include "model/clips/tracktion_WarpTimeManager.h"
+ #include "model/clips/tracktion_ArrangerClip.h"
++#include "playback/graph/tracktion_ClipTimeWarp.h"   // objekat 0055
+ #include "model/clips/tracktion_AudioClipBase.h"
+ #include "model/clips/tracktion_ChordClip.h"
+ #include "model/clips/tracktion_ClipEffects.h"
+-- 
+2.50.1 (Apple Git-155)
+

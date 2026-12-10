@@ -155,7 +155,7 @@ extension EditViewModel {
                              sourceOffset: WaveformShaping.retrimmedSourceOffset(
                                 so, oldStart: obj.startTime, oldDuration: obj.duration,
                                 newStart: obj.startTime, newDuration: D,
-                                speedRatio: sr, isReversed: rev),
+                                speedRatio: sr, warp: obj.speedCurveWarp, isReversed: rev),
                              fileDuration: fd, speedRatio: sr, isReversed: rev)
         }
         obj.duration = D
@@ -226,6 +226,7 @@ extension EditViewModel {
         let oldStart = obj.startTime
         let oldDuration = obj.duration
         let D = max(0.01, newDuration)
+        let warpBefore = obj.speedCurveWarp   // read BEFORE the curve is rebased on the new edge
         // A LOOPING clip: the pattern is anchored (in the file and on the timeline), the edge only
         // moves the window over it. Read BEFORE the start changes — it needs the old frame
         // (@see loopAnchoredRetrim, LoopRetrim).
@@ -277,7 +278,7 @@ extension EditViewModel {
                              sourceOffset: WaveformShaping.retrimmedSourceOffset(
                                 so, oldStart: oldStart, oldDuration: oldDuration,
                                 newStart: newStart, newDuration: D,
-                                speedRatio: sr, isReversed: rev),
+                                speedRatio: sr, warp: warpBefore, isReversed: rev),
                              fileDuration: fd, speedRatio: sr, isReversed: rev)
         }
         if case .midiClip(let notes, let lengthBeats) = obj.kind {

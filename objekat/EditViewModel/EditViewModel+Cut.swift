@@ -12,12 +12,13 @@ extension EditViewModel {
     func splitSourceOffsets(of clip: SoundObject, at splitTime: Double) -> (left: Double, right: Double) {
         let s = clip.startTime, d = clip.duration
         let so = clip.sourceOffset, sr = clip.speedRatio, rev = clip.isReversed
+        let w = clip.speedCurveWarp
         return (WaveformShaping.retrimmedSourceOffset(so, oldStart: s, oldDuration: d,
                                                       newStart: s, newDuration: splitTime - s,
-                                                      speedRatio: sr, isReversed: rev),
+                                                      speedRatio: sr, warp: w, isReversed: rev),
                 WaveformShaping.retrimmedSourceOffset(so, oldStart: s, oldDuration: d,
                                                       newStart: splitTime, newDuration: s + d - splitTime,
-                                                      speedRatio: sr, isReversed: rev))
+                                                      speedRatio: sr, warp: w, isReversed: rev))
     }
 
     // MARK: - Splitting the MIDI notes

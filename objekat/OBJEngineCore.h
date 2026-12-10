@@ -79,6 +79,11 @@
 - (NSInteger)channelModeForID:(NSString*)uuid;
 - (void)updateIsReversed:(BOOL)reversed forID:(NSString*)uuid;
 - (void)updateSpeedRatio:(double)ratio forID:(NSString*)uuid;
+// La courbe de vitesse d'un clip audio (patch moteur 0055, @see SpeedWarp.swift) : nœuds
+// "t:st;t:st;…" en secondes LOCALES à l'objet (repère du modèle) et en demi-tons ; nil = vitesse
+// fixe. Sous courbe, la vitesse du clip est 1 et la lecture passe par W(t). Appeler AVANT
+// updatePosition, qui pose l'offset et décale les nœuds de la tête passée sous le zéro.
+- (void)setSpeedWarp:(nullable NSString*)knots forID:(NSString*)uuid;
 // Change la lane d'un objet top-level : son clip passe sur la piste porteuse de la lane cible
 // (le clip et ses plugins survivent au déplacement). Sans effet pour un enfant de groupe, qui
 // vit dans le container de son groupe et non sur une piste.

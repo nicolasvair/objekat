@@ -68,6 +68,7 @@ extension EditViewModel {
 
         pushUndo()
         for (objectID, rows) in byRow {
+            let speedBefore = find(id: objectID)
             update(id: objectID) { obj in
                 for (param, indices) in rows {
                     guard let li = obj.automation.firstIndex(where: { $0.param == param })
@@ -87,6 +88,7 @@ extension EditViewModel {
                     syncSendEngine(objectID: objectID, auxID: auxID)
                 }
             }
+            reflowSpeed(objectID: objectID, before: speedBefore)
             pushAutomation(objectID)
         }
         clearAutomationPointSelection()
