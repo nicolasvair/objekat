@@ -639,7 +639,7 @@ Checked as still biting: `develop` still had the linear `std::find`.
   chain changes; the playhead's file time follows W too. The curve rides in the clip's state as `objSpeedWarp`
   (`"t:st;t:st;…"`, read by `createNodeForAudioClip`, folded into the node's state hash), so a render clone carries it. The host
   keeps `speedRatio` at 1 under a curve and lays the offset itself (`-[OBJEngineCore setSpeedWarp:forID:]`, `updatePosition:`).
-  Commit `e5b903a5698` (local engine branch `objekat-speed-0055`), on top of 0054. **Not published on the fork.**
+  Commit `e5b903a5698`, on top of 0054. **Published on the fork (11 December 2026): `objekat-patches-3.5` = `e5b903a5698`.**
   The next free number is `0056`.
 
 **Not carried over:** the 3.2 series' `0002-wavenode-dynamic-offset-time-for-varispeed` (the
