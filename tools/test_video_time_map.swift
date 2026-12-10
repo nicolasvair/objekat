@@ -379,14 +379,47 @@ enum VideoTimeMapTest {
     check("... outside the zone the overlay does not hide anything of the crossfade's sides",
           ids(VideoResolver.layers(at: 5, in: VideoObjectIndex(entries: [xa1, xb1, overlay]))) == ["/v90.mov", "/v98.mov"])
 
-    // Q8 — one half silenced: the other one stays ALONE at its own opacity (a dip, as with the sound).
+    // Q8 — one half silenced: the other one stays ALONE at its own opacity (a dip, as with the sound),
+    // brought to perceived brightness like any picture alone (gain^0.6, decision of 2026-12-10).
     let mutedA = pic(90, lane: 0, start: 0, duration: 10, muted: true, fadeOut: 2)
     let aloneB = VideoResolver.layers(at: 9, in: VideoObjectIndex(entries: [mutedA, xb]))
     check("a muted half: the other picture alone, at its fade's opacity",
-          ids(aloneB) == ["/v91.mov"] && near(aloneB.first?.opacity, 0.5), "\(aloneB.map { ($0.filePath, $0.opacity) })")
+          ids(aloneB) == ["/v91.mov"] && near(aloneB.first?.opacity, pow(0.5, 0.6)), "\(aloneB.map { ($0.filePath, $0.opacity) })")
     let mutedB = pic(91, lane: 0, start: 8, duration: 10, muted: true, fadeIn: 2)
     let aloneA = VideoResolver.layers(at: 9.5, in: VideoObjectIndex(entries: [xa, mutedB]))
-    check("... and the other way round", ids(aloneA) == ["/v90.mov"] && near(aloneA.first?.opacity, 0.25), "\(aloneA.map { ($0.filePath, $0.opacity) })")
+    check("... and the other way round", ids(aloneA) == ["/v90.mov"] && near(aloneA.first?.opacity, pow(0.25, 0.6)), "\(aloneA.map { ($0.filePath, $0.opacity) })")
+
+    // MARK: - Perceived brightness (option 1, 2026-12-10): the opacity follows loudness, not amplitude
+    let k = VideoResolver.perceptualExponent
+    let lone = pic(92, lane: 0, start: 0, duration: 10, fadeOut: 4)          // gain 0.5 at t = 8
+    check("one picture fading: its opacity is gain^0.6 (0.5 → 0.66)",
+          near(VideoResolver.layers(at: 8, in: VideoObjectIndex(entries: [lone])).first?.opacity, pow(0.5, k)))
+    check("... while layer(of:) still gives the raw GAIN (the sound's own value)",
+          near(VideoResolver.layer(of: lone, at: 8)?.opacity, 0.5))
+    check("... full stays full, silence stays below what is drawn",
+          near(VideoResolver.layers(at: 1, in: VideoObjectIndex(entries: [lone])).first?.opacity, 1)
+          && VideoResolver.layers(at: 9.9999, in: VideoObjectIndex(entries: [lone])).count <= 1)
+    let mixed = VideoResolver.perceptual([
+        VideoLayer(objectID: UUID(), filePath: "/a", sourceTime: 0, rate: 1, nominalFPS: 25, opacity: 0.3,
+                   isReversed: false, effects: [], time: 0),
+        VideoLayer(objectID: UUID(), filePath: "/b", sourceTime: 0, rate: 1, nominalFPS: 25, opacity: 0.7,
+                   isReversed: false, effects: [], time: 0)])
+    check("a straight crossfade (sum 1) is left as it is: still a mix",
+          near(mixed[0].opacity, 0.3) && near(mixed[1].opacity, 0.7))
+    let dip = VideoResolver.perceptual([
+        VideoLayer(objectID: UUID(), filePath: "/a", sourceTime: 0, rate: 1, nominalFPS: 25, opacity: 0.1,
+                   isReversed: false, effects: [], time: 0),
+        VideoLayer(objectID: UUID(), filePath: "/b", sourceTime: 0, rate: 1, nominalFPS: 25, opacity: 0.3,
+                   isReversed: false, effects: [], time: 0)])
+    check("a dip: the TOTAL goes to total^0.6, the shares kept (1:3)",
+          near(dip[0].opacity + dip[1].opacity, pow(0.4, k)) && near(dip[1].opacity / dip[0].opacity, 3))
+    let over = VideoResolver.perceptual([
+        VideoLayer(objectID: UUID(), filePath: "/a", sourceTime: 0, rate: 1, nominalFPS: 25, opacity: 1,
+                   isReversed: false, effects: [], time: 0),
+        VideoLayer(objectID: UUID(), filePath: "/b", sourceTime: 0, rate: 1, nominalFPS: 25, opacity: 0.5,
+                   isReversed: false, effects: [], time: 0)])
+    check("one over another (sum above 1): each on its own",
+          near(over[0].opacity, 1) && near(over[1].opacity, pow(0.5, k)))
 
     print("\n\(total - fails.count)/\(total) passed")
     if !fails.isEmpty {

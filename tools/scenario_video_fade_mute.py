@@ -47,6 +47,12 @@ def near(a, b, tol=TOL):
     return a is not None and abs(a - b) <= tol
 
 
+def P(gain):
+    """A picture ALONE shows its gain brought to perceived brightness (gain^0.6, 2026-12-10); a crossfade
+    that adds up to one is left a mix (@see VideoResolver.perceptual)."""
+    return gain ** 0.6
+
+
 with ObjekatClient(SOCK) as c:
     S = c.send
 
@@ -73,10 +79,10 @@ with ObjekatClient(SOCK) as c:
 
     # ------------------------------------------------------------------ the picture's own fades
     fades(pic, 2.0, 2.0)
-    check("fade in 2 s: half opacity at 1 s", near(op(pic, 1.0), 0.5), str(op(pic, 1.0)))
-    check("fade in 2 s: a quarter at 0.5 s", near(op(pic, 0.5), 0.25), str(op(pic, 0.5)))
+    check("fade in 2 s: half opacity at 1 s", near(op(pic, 1.0), P(0.5)), str(op(pic, 1.0)))
+    check("fade in 2 s: a quarter at 0.5 s", near(op(pic, 0.5), P(0.25)), str(op(pic, 0.5)))
     check("fade in 2 s: full opacity at 5 s", near(op(pic, 5.0), 1.0, 1e-9), str(op(pic, 5.0)))
-    check("fade out 2 s: half opacity at 9 s", near(op(pic, 9.0), 0.5), str(op(pic, 9.0)))
+    check("fade out 2 s: half opacity at 9 s", near(op(pic, 9.0), P(0.5)), str(op(pic, 9.0)))
     check("a picture faded out entirely is not a layer (nothing at 0.0)", op(pic, 0.0) is None, str(op(pic, 0.0)))
     S("object.set_fade_curve", {"id": pic, "in": "convex", "in_bend": 0.5}); idle()
     convex = op(pic, 1.0)
@@ -84,15 +90,15 @@ with ObjekatClient(SOCK) as c:
     concave = op(pic, 1.0)
     S("object.set_fade_curve", {"id": pic, "in": "linear", "in_bend": 0.0}); idle()
     check("the shapes are the audio's: convex bulges above the straight line, concave hollows under it",
-          convex is not None and concave is not None and convex > 0.6 and concave < 0.4 and near(op(pic, 1.0), 0.5),
+          convex is not None and concave is not None and convex > P(0.6) and concave < P(0.4) and near(op(pic, 1.0), P(0.5)),
           "convex %s concave %s" % (convex, concave))
 
     # ------------------------------------------------------------------ a group's fade multiplies
     fades(pic, 0.0, 0.0)
     fades(grp, 4.0, 0.0)
-    check("group fade in 4 s: half opacity at 2 s, the picture having none of its own", near(op(pic, 2.0), 0.5), str(op(pic, 2.0)))
+    check("group fade in 4 s: half opacity at 2 s, the picture having none of its own", near(op(pic, 2.0), P(0.5)), str(op(pic, 2.0)))
     fades(pic, 2.0, 0.0)
-    check("group fade x picture fade: 0.5 x 0.25 at 1 s... = 0.125", near(op(pic, 1.0), 0.25 * 0.5), str(op(pic, 1.0)))
+    check("group fade x picture fade: 0.5 x 0.25 at 1 s... = 0.125", near(op(pic, 1.0), P(0.25 * 0.5)), str(op(pic, 1.0)))
     fades(grp, 0.0, 0.0); fades(pic, 0.0, 0.0)
     check("fades cleared: full opacity again", near(op(pic, 1.0), 1.0, 1e-9), str(op(pic, 1.0)))
 
@@ -167,9 +173,9 @@ with ObjekatClient(SOCK) as c:
     fades(pic, 2.0, 2.0)
     S("object.set_mute", {"ids": [pic2], "muted": True}); idle()
     check("fades and mute set: the first picture is half at 1 s, the second is hidden at 9.5 s",
-          near(op(pic, 1.0), 0.5) and op(pic2, 9.5) is None, "%s %s" % (op(pic, 1.0), op(pic2, 9.5)))
+          near(op(pic, 1.0), P(0.5)) and op(pic2, 9.5) is None, "%s %s" % (op(pic, 1.0), op(pic2, 9.5)))
     S("edit.undo"); idle()
-    check("undo: the mute of the second picture is taken back", op(pic2, 9.5) is not None and near(op(pic, 1.0), 0.5))
+    check("undo: the mute of the second picture is taken back", op(pic2, 9.5) is not None and near(op(pic, 1.0), P(0.5)))
     S("edit.undo"); idle()
     check("undo again: the fades of the first picture are gone (full opacity at 1 s)", near(op(pic, 1.0), 1.0, 1e-9), str(op(pic, 1.0)))
     S("edit.redo"); idle()
@@ -184,7 +190,7 @@ with ObjekatClient(SOCK) as c:
     same = all(same_opacity(before[t][0], after[t][0]) and same_opacity(before[t][1], after[t][1]) for t in before)
     check("saved and reopened: the same opacities (fades) and the same hidden picture (mute)", same, "%s -> %s" % (before, after))
     check("... the muted picture is still hidden, the faded one still half at 1 s",
-          op(pic2, 9.5) is None and near(op(pic, 1.0), 0.5), "%s %s" % (op(pic2, 9.5), op(pic, 1.0)))
+          op(pic2, 9.5) is None and near(op(pic, 1.0), P(0.5)), "%s %s" % (op(pic2, 9.5), op(pic, 1.0)))
 
     # ================================================================================================
     # CROSSFADE between two sibling PICTURES (plan_xfade_image)
@@ -248,12 +254,12 @@ with ObjekatClient(SOCK) as c:
     S("object.set_mute", {"ids": [L], "muted": True}); idle()
     ls = layers(4.5)
     check("A: the left half muted: the right one is alone in the zone, at ITS opacity (0.25 at 4.5 s)",
-          len(ls) == 1 and ls[0]["object_id"] == R and near(ls[0]["opacity"], 0.25), str(ls))
+          len(ls) == 1 and ls[0]["object_id"] == R and near(ls[0]["opacity"], P(0.25)), str(ls))
     S("object.set_mute", {"ids": [L], "muted": False}); idle()
     S("object.set_mute", {"ids": [R], "muted": True}); idle()
     ls = layers(5.5)
     check("A: the right half muted: the left one is alone in the zone, at ITS opacity (0.25 at 5.5 s)",
-          len(ls) == 1 and ls[0]["object_id"] == L and near(ls[0]["opacity"], 0.25), str(ls))
+          len(ls) == 1 and ls[0]["object_id"] == L and near(ls[0]["opacity"], P(0.25)), str(ls))
     S("object.set_mute", {"ids": [R], "muted": False}); idle()
     check("A: both back: two layers again", len(layers(5.0)) == 2)
 

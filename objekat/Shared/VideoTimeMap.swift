@@ -319,7 +319,34 @@ nonisolated enum VideoResolver {
             if abs(a.entry.start - b.entry.start) > 1e-9 { return a.entry.start > b.entry.start }
             return a.order < b.order
         }
-        return visible.prefix(maxLayers).reversed().map(\.layer)
+        return perceptual(visible.prefix(maxLayers).reversed().map(\.layer))
+    }
+
+    // MARK: Perceived brightness ≈ perceived loudness
+
+    /// The exponent that turns a sound's gain into the opacity that LOOKS as faded as the sound SOUNDS.
+    /// Loudness grows as amplitude^0.6 (Stevens; −10 dB ≈ half as loud), while the picture is mixed in
+    /// encoded values, where opacity reads close to linearly. With the gain itself as opacity a linear
+    /// fade-out at half-way was half dark for a sound still at −6 dB: the picture seemed to leave first.
+    static let perceptualExponent = 0.6
+
+    /// The layers' opacities brought from GAIN to PERCEIVED brightness (user decision 2026-12-10,
+    /// option 1). Bottom first, as `layers(at:)` returns them.
+    /// - one picture: o → o^0.6;
+    /// - a crossfade (two that add up to 1 or less, composed by addition): the TOTAL s goes to s^0.6,
+    ///   the share of each kept — a straight crossfade (s = 1) is unchanged, a dip towards black is not;
+    /// - two composed one over the other (sum above 1): each on its own, o → o^0.6.
+    static func perceptual(_ layers: [VideoLayer]) -> [VideoLayer] {
+        let k = perceptualExponent
+        var out = layers
+        let sum = layers.reduce(0) { $0 + $1.opacity }
+        if layers.count == 2, sum <= 1 + 1e-9, sum > 0 {
+            let f = pow(sum, k) / sum
+            for i in out.indices { out[i].opacity = min(1, out[i].opacity * f) }
+        } else {
+            for i in out.indices { out[i].opacity = pow(max(0, min(1, out[i].opacity)), k) }
+        }
+        return out
     }
 }
 
