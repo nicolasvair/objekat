@@ -69,6 +69,19 @@ struct SynopticSendRow: View {
                     .help(L("synoptic.send.hasPlugins.help"))
             }
             Spacer(minLength: 4)
+            Button { actions.onToggleReceivedSend?(send.id) } label: {
+                Image(systemName: "power")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(send.enabled ? Color.accentColor : Color.secondary)
+                    .frame(width: 18, height: 18)
+                    .background(RoundedRectangle(cornerRadius: 4)
+                        .fill((send.enabled ? Color.accentColor : Color.secondary).opacity(0.18)))
+                    .overlay(RoundedRectangle(cornerRadius: 4)
+                        .strokeBorder((send.enabled ? Color.accentColor : Color.secondary).opacity(0.45)))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(L("common.mute"))
             DragValueBox(value: Double(send.levelDb),
                          format: { levelLabel($0) },
                          range: Double(sendMinDb)...Double(sendMaxDb),
@@ -83,19 +96,6 @@ struct SynopticSendRow: View {
                          })
                 .opacity(send.enabled ? 1 : 0.5)
                 .automationLocked(send.isAutomated)
-            Button { actions.onToggleReceivedSend?(send.id) } label: {
-                Image(systemName: "power")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(send.enabled ? Color.accentColor : Color.secondary)
-                    .frame(width: 18, height: 18)
-                    .background(RoundedRectangle(cornerRadius: 4)
-                        .fill((send.enabled ? Color.accentColor : Color.secondary).opacity(0.18)))
-                    .overlay(RoundedRectangle(cornerRadius: 4)
-                        .strokeBorder((send.enabled ? Color.accentColor : Color.secondary).opacity(0.45)))
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(L("common.mute"))
         }
         .frame(height: SynopticLayout.sendRowH)
         .opacity(send.refusal == nil ? 1 : 0.55)
@@ -182,6 +182,19 @@ struct SendCardView: View {
             .onDragIf(actions.sendDragProvider.map { f in { f(send.id) } }) {
                 SendDragPreview(name: send.name, live: isRouted)
             }
+            Button { actions.onToggleSend?(send.id) } label: {
+                Image(systemName: "power")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(send.enabled ? Color.accentColor : Color.secondary)
+                    .frame(width: 18, height: 18)
+                    .background(RoundedRectangle(cornerRadius: 4)
+                        .fill((send.enabled ? Color.accentColor : Color.secondary).opacity(0.18)))
+                    .overlay(RoundedRectangle(cornerRadius: 4)
+                        .strokeBorder((send.enabled ? Color.accentColor : Color.secondary).opacity(0.45)))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(L("common.mute"))
             DragValueBox(value: Double(send.levelDb),
                          format: { levelLabel($0) },
                          range: Double(sendMinDb)...Double(sendMaxDb),
@@ -197,32 +210,7 @@ struct SendCardView: View {
                          })
                 .opacity(send.enabled ? 1 : 0.5)
                 .automationLocked(send.isAutomated)
-            Button { actions.onToggleSend?(send.id) } label: {
-                Image(systemName: "power")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(send.enabled ? Color.accentColor : Color.secondary)
-                    .frame(width: 18, height: 18)
-                    .background(RoundedRectangle(cornerRadius: 4)
-                        .fill((send.enabled ? Color.accentColor : Color.secondary).opacity(0.18)))
-                    .overlay(RoundedRectangle(cornerRadius: 4)
-                        .strokeBorder((send.enabled ? Color.accentColor : Color.secondary).opacity(0.45)))
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(L("common.mute"))
-            Menu {
-                sendMenuItems
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 14, height: 18)
-                    .contentShape(Rectangle())
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help(L("synoptic.send.menu.help"))
+                .padding(.trailing, 4)
             Button { actions.onRemoveSend?(send.id) } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 8, weight: .bold))
@@ -245,7 +233,7 @@ struct SendCardView: View {
         .contextMenu { sendMenuItems }
     }
 
-    /// The card's menu (the ellipsis and the right click). "Change target…" joins it in step 2.11.
+    /// The card's menu (the right click; the ellipsis that repeated it is gone).
     @ViewBuilder
     private var sendMenuItems: some View {
         Button(L("synoptic.send.menu.retarget")) { actions.presentSendMenu(slot: send.slot, retargeting: send.id) }

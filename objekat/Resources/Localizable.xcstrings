@@ -26429,29 +26429,6 @@
         }
       }
     },
-    "synoptic.send.menu.help": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Send options"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Opciones del envío"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Options de l'envoi"
-          }
-        }
-      }
-    },
     "synoptic.send.menu.retarget": {
       "extractionState": "manual",
       "localizations": {
