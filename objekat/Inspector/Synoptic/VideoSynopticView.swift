@@ -19,8 +19,19 @@ struct VideoSynopticView: View {
 
     @State private var selection: Set<UUID> = []
     @State private var selectedInstrumentID: UUID? = nil
+    /// The '+' clicked: the picker is open on it (the sound's `activeSheet = .insert`).
+    @State private var insertion: VideoEffectInsertion? = nil
 
-    var body: some View { WithPerceptionTracking { content } }
+    var body: some View {
+        WithPerceptionTracking { content }
+            .sheet(item: $insertion) { place in
+                VideoEffectPickerSheet(title: L("video.fx.sheet.add"), dismiss: { insertion = nil }) { kind in
+                    if let fx = viewModel.addVideoEffect(kind, to: objectID, into: place.location, at: place.index) {
+                        VideoEffectEditorWindow.show(viewModel: viewModel, objectID: objectID, effectID: fx)
+                    }
+                }
+            }
+    }
 
     private var content: some View {
         let chain = viewModel.videoEffects(of: objectID)
@@ -55,12 +66,10 @@ struct VideoSynopticView: View {
                     selection.subtract(gone)
                     gone.forEach { VideoEffectEditorWindow.close(effectID: $0) }
                 },
-                // One kind of effect so far: the '+' lays a Glitch where it was clicked.
+                // A click on a '+': the picker, the chosen effect laid there and its settings opened.
                 onInsertSeries: { seriesID, index in
                     guard let loc = locations[seriesID] else { return }
-                    if let fx = vm.addVideoEffect(.glitch, to: id, into: loc, at: index) {
-                        VideoEffectEditorWindow.show(viewModel: vm, objectID: id, effectID: fx)
-                    }
+                    insertion = VideoEffectInsertion(location: loc, index: index)
                 },
                 onBranch: { request in
                     let made: [UUID]?
@@ -150,6 +159,13 @@ struct VideoSynopticView: View {
         let root = series(chain, id: objectID, location: .root)
         return (root, locations)
     }
+}
+
+/// Where the picker's choice lands.
+struct VideoEffectInsertion: Identifiable {
+    let location: SeriesLocation
+    let index: Int
+    var id: String { "\(location.key)#\(index)" }
 }
 
 // MARK: - The effect's settings

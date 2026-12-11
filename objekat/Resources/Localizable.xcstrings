@@ -28200,6 +28200,29 @@
         }
       }
     },
+    "video.fx.sheet.add": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a picture effect"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añadir un efecto de imagen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajouter un effet image"
+          }
+        }
+      }
+    },
     "video.fx.threshold": {
       "extractionState": "manual",
       "localizations": {
