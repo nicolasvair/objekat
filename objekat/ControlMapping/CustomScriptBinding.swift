@@ -5,7 +5,7 @@ import Foundation
 // A custom script declares NAMES (`"controls": ["volume", "rec"]` in its manifest); the project says which real control
 // each name is, learnt from the mapping window's Custom scripts sheet. The script's code then holds no device name and no
 // CC number: change controller, learn again, nothing to edit. Beside the named controls, raw bindings hand the script
-// EVERYTHING a whole MIDI device sends, or every OSC address under a prefix. Saved in the project (format 47, key
+// EVERYTHING a whole MIDI device sends, or every OSC address under a prefix. Saved in the project (format 48, key
 // `customScripts`, keyed by the script's folder name), outside the undo like the OSC settings.
 
 struct CustomScriptBinding: Codable, Equatable {

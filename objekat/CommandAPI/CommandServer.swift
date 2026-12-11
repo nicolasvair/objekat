@@ -26,11 +26,18 @@ final class CommandServer {
         supportDirectory().appendingPathComponent("objekat.sock").path
     }
 
-    nonisolated static func supportDirectory() -> URL {
+    nonisolated static func supportDirectory() -> URL { resolvedSupportDirectory }
+
+    /// « Objekat », spelt as the folder ALREADY on disk spells it (an older build made it « objekat »): the volume is
+    /// case-insensitive, so both reach it, but every path the app shows (custom_script.list, logs) then agrees with the
+    /// Finder's.
+    private nonisolated static let resolvedSupportDirectory: URL = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        return base.appendingPathComponent("Objekat", isDirectory: true)
-    }
+        let onDisk = (try? FileManager.default.contentsOfDirectory(atPath: base.path))?
+            .first { $0.caseInsensitiveCompare("Objekat") == .orderedSame }
+        return base.appendingPathComponent(onDisk ?? "Objekat", isDirectory: true)
+    }()
 
     private var listener: NWListener?
     private var connections: [ObjectIdentifier: Connection] = [:]

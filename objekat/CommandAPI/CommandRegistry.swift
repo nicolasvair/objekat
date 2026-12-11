@@ -397,6 +397,27 @@ final class CommandRegistry {
                 catch { throw CommandError.wrap(error) }
             }
             let vm = try CommandContext.shared.requireViewModel()
+            // A running custom script's edit (its connection showed its token): a burst of the same command on the same
+            // targets — a knob turned — is ONE undo point, the controller's rule (@see UndoCoalescer, 0.5 s).
+            var scriptKey: CustomScripts.UndoKey?
+            if let token = CustomScripts.shared.token(forConnection: CommandCallContext.connectionID) {
+                let targets = params.raw["ids"].flatMap { try? $0.encodedLine() }.map { String(decoding: $0, as: UTF8.self) }
+                    ?? params.raw["id"].flatMap { try? $0.encodedLine() }.map { String(decoding: $0, as: UTF8.self) } ?? ""
+                scriptKey = .init(token: token, command: resolvedName, targets: targets)
+            }
+            let now = ProcessInfo.processInfo.systemUptime
+            if let key = scriptKey,
+               !CustomScripts.shared.undo.opensPoint(key: key, now: now, pushCount: vm.undoPushCount,
+                                                     depth: vm.undoStack.count) {
+                // Joins the point the burst opened.
+                do {
+                    let result = try await command.handler(params)
+                    vm.isDirty = true
+                    CustomScripts.shared.undo.wrote(key: key, now: now, pushCount: vm.undoPushCount,
+                                                    depth: vm.undoStack.count)
+                    return result
+                } catch { throw CommandError.wrap(error) }
+            }
             // The comparison baseline is taken BEFORE the push: if the gesture turns out to have
             // changed nothing, the undo entry is removed (a project convention, see `cut`). `items`
             // and `stems` are deeply `Equatable` value types — the comparison is one copy less than
@@ -409,21 +430,27 @@ final class CommandRegistry {
 
             vm.pushUndo()
 
-            func rollbackUndoIfUnchanged() {
+            /// true = nothing moved, the point was taken back.
+            @discardableResult func rollbackUndoIfUnchanged() -> Bool {
                 guard vm.items == beforeItems,
                       vm.stems == beforeStems,
-                      vm.consolidateDefinitions == beforeDefs else { return }
+                      vm.consolidateDefinitions == beforeDefs else { return false }
                 _ = vm.undoStack.popLast()
                 vm.isDirty = beforeDirty
                 // `pushUndo` empties the redo stack: a no-op must not cost the pending redo. (The
                 // historical UI sites do not put it back; here we can, it is invisible to them and
                 // strictly better for a script.)
                 vm.redoStack = beforeRedo
+                return true
             }
 
             do {
                 let result = try await command.handler(params)
-                rollbackUndoIfUnchanged()
+                // Only a point that stayed can be joined: a no-op's was taken back.
+                if !rollbackUndoIfUnchanged(), let key = scriptKey {
+                    CustomScripts.shared.undo.wrote(key: key, now: now, pushCount: vm.undoPushCount,
+                                                    depth: vm.undoStack.count)
+                }
                 return result
             } catch {
                 // A failure AFTER a partial mutation: the undo entry is kept, it is the only way back.

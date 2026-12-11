@@ -4,7 +4,8 @@
 
 The manifest declares two named controls, "knob" and "button". Bind them in OBJEKAT (MIDI mapping window → Custom
 scripts → Learn), switch the script on, and:
-  • knob   sets the volume of the top-most object under the playhead (-60…+6 dB), and is lit back with it;
+  • knob   sets the volume of the top-most object under the playhead (-96…0 dB, a mapping's own range), and is lit
+           back with it;
   • button plays / stops.
 Everything the script prints shows in the sheet's log.
 """
@@ -17,7 +18,7 @@ import sys
 
 SOCK = os.environ.get("OBJEKAT_SOCKET")
 TOKEN = os.environ.get("OBJEKAT_SCRIPT_TOKEN")
-LOW, HIGH = -60.0, 6.0
+LOW, HIGH = -96.0, 0.0              # dB: a volume mapping's default range
 
 
 class Objekat:
@@ -58,25 +59,34 @@ def main():
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     app = Objekat(SOCK)
     print("started")
-    since, lit = 0, None
+    since, lit, idle = 0, None, 0
     while True:
-        answer = app.send("control.events.wait", {"token": TOKEN, "since": since, "timeout_ms": 250})
+        answer = app.send("control.events.wait", {"token": TOKEN, "since": since, "timeout_ms": 1000})
         since = answer["last"]
-        target = object_under_playhead(app)
+        knob = None                          # a knob sends dozens of values a second: only the LAST one of a batch counts
         for e in answer["events"]:
             if e["type"] == "device":
                 print("input", e["device"], "is there" if e["present"] else "went away")
-            elif e["control"] == "knob" and e["type"] == "value" and target:
-                db = round(LOW + (HIGH - LOW) * e["value"], 1)
-                app.send("object.set_gain", {"ids": [target["id"]], "db": db})
-                target = object_under_playhead(app)
+            elif e["control"] == "knob" and e["type"] == "value":
+                knob = e["value"]
             elif e["control"] == "button" and e["type"] == "press":
                 playing = app.send("transport.state")["playing"]
                 app.send("transport.stop" if playing else "transport.play")
+        # The object list is read once per batch — and, with nothing happening, once every few seconds (the playhead
+        # may have moved onto another object): never once per event.
+        idle = 0 if answer["events"] else idle + 1
+        if not answer["events"] and idle % 3:
+            continue
+        target = object_under_playhead(app)
+        if knob is not None and target:
+            db = round(LOW + (HIGH - LOW) * knob, 1)
+            app.send("object.set_gain", {"ids": [target["id"]], "db": db})   # a burst is ONE undo point
+            target["volume_db"] = db
         # The knob's LED follows the object under the playhead.
         want = round((target["volume_db"] - LOW) / (HIGH - LOW), 3) if target else 0
+        want = max(0, min(1, want))
         if want != lit:
-            app.send("control.send", {"token": TOKEN, "control": "knob", "value": max(0, min(1, want))})
+            app.send("control.send", {"token": TOKEN, "control": "knob", "value": want})
             lit = want
 
 

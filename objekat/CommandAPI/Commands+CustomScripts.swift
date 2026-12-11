@@ -13,6 +13,8 @@ extension CommandRegistry {
             guard let s = CustomScripts.shared.session(token: token) else {
                 throw CommandError(code: .not_found, message: "no running custom script with this token")
             }
+            // This connection is the script's: its edits coalesce their undo like a controller's.
+            CustomScripts.shared.adopt(connection: CommandCallContext.caller, token: token)
             return s
         }
 

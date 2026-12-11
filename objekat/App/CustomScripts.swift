@@ -232,6 +232,24 @@ final class CustomScripts {
         return s
     }
 
+    // MARK: Undo of a script's writes
+
+    /// The socket connections a running script has shown its token on (connection id → token). Its edits then follow the
+    /// controller's undo rule: a burst of the same command on the same targets is ONE undo point (@see UndoCoalescer).
+    @PerceptionIgnored private(set) var connections: [UUID: String] = [:]
+    struct UndoKey: Hashable { let token: String; let command: String; let targets: String }
+    @PerceptionIgnored var undo = UndoCoalescer<UndoKey>()
+
+    func adopt(connection: UUID, token: String) {
+        if connections[connection] != token { connections[connection] = token }
+    }
+
+    /// The running script behind a connection, if one presented its token there.
+    func token(forConnection id: UUID?) -> String? {
+        guard let id, let token = connections[id], session(token: token) != nil else { return nil }
+        return token
+    }
+
     func runningSession(folder: String) -> Session? {
         sessions.values.first { $0.folder == folder && !$0.stopping }
     }
@@ -427,6 +445,7 @@ final class CustomScripts {
 
     private func ended(token: String, code: Int32) {
         guard let s = sessions.removeValue(forKey: token) else { return }
+        connections = connections.filter { $0.value != token }
         records[s.folder, default: Record()].lastExit = code
         log(s.folder, "[objekat] ended, code \(code)")
         CommandContext.shared.viewModel?.controlClaimsChanged()
