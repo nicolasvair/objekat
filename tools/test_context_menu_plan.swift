@@ -179,6 +179,13 @@ enum ContextMenuPlanTest {
         let n = P.decide(pointInTimeSelection: false, hasTimeSelection: false, zone: nil,
                          objectAlreadySelected: false, hasGroupableSelection: false)
         check("no object, no range, nothing groupable: no menu", n.layout == .nothing)
+        let ar = P.decide(pointInTimeSelection: false, hasTimeSelection: false, zone: nil,
+                          objectAlreadySelected: false, hasGroupableSelection: true, onAutomationRow: true)
+        check("an automation row, no range, clips selected: no menu ('Group' has nothing to say there)",
+              ar.layout == .nothing)
+        let arr = P.decide(pointInTimeSelection: true, hasTimeSelection: true, zone: nil,
+                           objectAlreadySelected: false, hasGroupableSelection: true, onAutomationRow: true)
+        check("an automation row inside a range: the range's menu still", arr.layout == .rangeMenu)
         let r = P.decide(pointInTimeSelection: false, hasTimeSelection: true, zone: nil,
                          objectAlreadySelected: false, hasGroupableSelection: true)
         check("no object, a range lying elsewhere AND clips selected: the range's menu wins",

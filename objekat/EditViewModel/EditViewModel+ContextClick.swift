@@ -44,7 +44,9 @@ extension EditViewModel {
         return ContextMenuPlan.decide(pointInTimeSelection: inRange, hasTimeSelection: timeSelection != nil,
                                       zone: zone,
                                       objectAlreadySelected: objectID.map { selectedIDs.contains($0) } ?? false,
-                                      hasGroupableSelection: hasGroupableSelection)
+                                      hasGroupableSelection: hasGroupableSelection,
+                                      onAutomationRow: zone == nil
+                                        && automationRowsOnScreen().contains { $0.lane == displayLane })
     }
 
     /// The selection a right click on an object's body makes BEFORE its menu is built: the object
