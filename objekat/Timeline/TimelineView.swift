@@ -3688,6 +3688,28 @@ struct TimelineView: View {
                             visibleX: (Double(cullScrollX) - x - 1)...(Double(cullScrollX) + Double(cullViewportWidth) - x + 1))
                         continue
                     }
+                    if item.isPicture {
+                        // No waveform: the movie's thumbnails, below the name band, bounded to the
+                        // viewport's columns and rows (@see VideoThumbnailDrawing).
+                        guard w >= 3, rect.maxY >= rows.y0, rect.minY <= rows.y1,
+                              let pic = VideoThumbnailDrawing.Picture(
+                                item, sourceOffset: blockLook.sourceOffset, duration: blockLook.duration,
+                                fadeIn: blockLook.fadeIn, fadeOut: blockLook.fadeOut,
+                                curveIn: blockLook.curveIn, curveOut: blockLook.curveOut,
+                                loop: .some(blockLook.loopRange), isMuted: isMutedItem(item))
+                        else { continue }
+                        var vc = ctx
+                        vc.clip(to: RoundedRectangle(cornerRadius: item.blockCornerRadius).path(in: rect))
+                        VideoThumbnailDrawing.draw(
+                            into: vc, picture: pic, originX: x,
+                            bandY: y + VideoThumbnailDrawing.nameBand,
+                            bandH: blockHeight - VideoThumbnailDrawing.nameBand - 2,
+                            clipLo: x, clipHi: x + w,
+                            visibleLo: Double(cullScrollX) - 1,
+                            visibleHi: Double(cullScrollX) + Double(cullViewportWidth) + 1,
+                            pixelsPerSecond: pixelsPerSecond, opacity: isDim(item) ? 0.25 : 1)
+                        continue
+                    }
                     guard w >= 3 else { continue }
 
                     if isDim(item) {

@@ -88,11 +88,22 @@ struct ObjectInspectorView: View {
         // marquee surface is stretched to it, so that a rectangle may begin anywhere in the room round the
         // chain and not only on the chain's own pixels. (A `GeometryReader`'s closure is evaluated
         // outside the tracked body, hence its own `WithPerceptionTracking`.)
-        GeometryReader { geo in WithPerceptionTracking {
-            ScrollView([.horizontal, .vertical], showsIndicators: true) {
-                pluginsSynopticColumn(id: id, obj: obj, viewport: geo.size)
+        //
+        // A MIXED object (a group holding a picture) gets the Image / Sound switch ABOVE the scroll
+        // view, centred on the visible width: it does not scroll away with the chain.
+        VStack(spacing: 0) {
+            if !obj.isPicture, viewModel.isMixedVideoObject(id) {
+                MediaModeSwitch(showsImage: $showsImageSynoptic)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 12)
+                    .padding(.bottom, 6)
             }
-        } }
+            GeometryReader { geo in WithPerceptionTracking {
+                ScrollView([.horizontal, .vertical], showsIndicators: true) {
+                    pluginsSynopticColumn(id: id, obj: obj, viewport: geo.size)
+                }
+            } }
+        }
     }
 
     /// The dB label of a send level (-∞ at the floor).
@@ -109,15 +120,7 @@ struct ObjectInspectorView: View {
             if obj.isPicture {
                 VideoSynopticView(viewModel: viewModel, objectID: id)
             } else if viewModel.isMixedVideoObject(id) {
-                Picker(selection: $showsImageSynoptic) {
-                    Text(L("video.fx.mode.sound")).tag(false)
-                    Text(L("video.fx.mode.image")).tag(true)
-                } label: { EmptyView() }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
-                    .padding(.horizontal, 8)
-                    .padding(.top, 6)
+                // The switch itself sits above the scroll view (@see singleObjectColumns).
                 if showsImageSynoptic {
                     VideoSynopticView(viewModel: viewModel, objectID: id)
                 } else {

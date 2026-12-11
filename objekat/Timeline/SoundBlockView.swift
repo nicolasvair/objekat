@@ -193,6 +193,18 @@ struct SoundBlockView: View {
                                  loopRange: previewLoopRange)
                     .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
                     .allowsHitTesting(false)
+            } else if object.isPicture {
+                // A picture: the movie's thumbnails, the same drawing as the batched Canvas's.
+                PictureThumbnailsView(
+                    picture: VideoThumbnailDrawing.Picture(
+                        object, sourceOffset: effectiveSourceOffset, duration: effectiveDuration,
+                        fadeIn: effectiveFadeIn, fadeOut: effectiveFadeOut,
+                        curveIn: effectiveFadeInCurve, curveOut: effectiveFadeOutCurve,
+                        loop: .some(geo.effectiveLoopRange), isMuted: object.isMuted || isMutedInMix),
+                    xPos: xPos, scrollOffsetX: scrollOffsetX, viewportWidth: viewportWidth,
+                    pixelsPerSecond: pixelsPerSecond)
+                .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+                .allowsHitTesting(false)
             } else {
                 TimelineWaveformView(
                     waveformCache: waveformCache,
@@ -582,6 +594,30 @@ struct GlyphTilePattern: View {
         Canvas { ctx, size in
             GlyphTileDrawing.draw(into: ctx, size: size, color: color, tile: tile,
                                   glyphSize: glyphSize, iconName: iconName)
+        }
+    }
+}
+
+/// A rich block's thumbnails (@see VideoThumbnailDrawing): local coordinates, x = 0 at the block's
+/// left edge, bounded to the viewport like the waveform.
+struct PictureThumbnailsView: View {
+    let picture: VideoThumbnailDrawing.Picture?
+    let xPos: Double
+    let scrollOffsetX: CGFloat
+    let viewportWidth: CGFloat
+    let pixelsPerSecond: Double
+
+    var body: some View {
+        PerceivedCanvas { ctx, size in
+            guard let picture else { return }
+            VideoThumbnailDrawing.draw(
+                into: ctx, picture: picture, originX: 0,
+                bandY: VideoThumbnailDrawing.nameBand,
+                bandH: size.height - VideoThumbnailDrawing.nameBand - 2,
+                clipLo: 0, clipHi: size.width,
+                visibleLo: Double(scrollOffsetX) - xPos - 1,
+                visibleHi: Double(scrollOffsetX + viewportWidth) - xPos + 1,
+                pixelsPerSecond: pixelsPerSecond)
         }
     }
 }

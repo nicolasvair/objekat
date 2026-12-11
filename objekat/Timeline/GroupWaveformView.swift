@@ -122,9 +122,9 @@ enum GroupWaveformDrawing {
             guard hi > lo, hi > visible.lo, lo < visible.hi else { continue }
 
             switch o.kind {
-            case .clip where o.isPicture:
-                continue   // an imported video's picture: its path is a movie, there is no sound to draw
             case .clip:
+                // A picture goes in too: its path is a movie, so it draws no sound, but its THUMBNAILS
+                // (the band above the composite, @see `draw`).
                 out.append(ClipInstance(clip: o, mods: mods + [modifier(for: o, offBins: offBins)],
                                         shift: shift, winLo: lo, winHi: hi))
             case .midiClip:
@@ -181,9 +181,6 @@ enum GroupWaveformDrawing {
                      offBins: Set<UUID>,
                      secPerBeat: Double) {
         let h = size.height
-        let mid = h * 0.5
-        // the block's edge = 0 dBFS; waveform zoom (display dB, without touching the sound).
-        let vScale = mid * WaveformShaping.linearGain(dB: Float(waveformDisplayDB))
         // A muted group (on its own block) = a greyed-out composite.
         let fillColor = rootMuted ? Color.gray.opacity(0.4) : stemColor.opacity(0.55)
 
@@ -242,7 +239,34 @@ enum GroupWaveformDrawing {
                    visible: visible, offBins: offBins, into: &instances, midi: &midiInstances)
         }
 
-        for inst in instances {
+        // The PICTURES the group holds: their thumbnails in a band under the name, the sound's
+        // composite squeezed below it (@see VideoThumbnailDrawing). Only what is on screen.
+        var waveY0 = 0.0, waveH = h
+        // The band is decided by what the group HOLDS (not by what is on screen), so the composite
+        // does not jump as one scrolls a picture in and out of view.
+        let pictureInstances = instances.filter { $0.clip.isPicture }
+        if Self.holdsPicture(children) {
+            let bandY = VideoThumbnailDrawing.nameBand
+            let bandH = max(0, (h - bandY) * 0.45)
+            for inst in pictureInstances {
+                guard let pic = VideoThumbnailDrawing.Picture(inst.clip) else { continue }
+                let relStart = inst.clip.startTime - groupStartTime + inst.shift
+                VideoThumbnailDrawing.draw(
+                    into: ctx, picture: pic, originX: relStart * pixelsPerSecond,
+                    bandY: bandY, bandH: bandH,
+                    clipLo: max(inst.winLo, relStart) * pixelsPerSecond,
+                    clipHi: min(inst.winHi, relStart + inst.clip.duration) * pixelsPerSecond,
+                    visibleLo: Double(visStart), visibleHi: Double(visEnd),
+                    pixelsPerSecond: pixelsPerSecond, opacity: rootMuted ? 0.5 : 1)
+            }
+            waveY0 = bandY + bandH + 1
+            waveH = max(0, h - waveY0)
+        }
+        // the band's edge = 0 dBFS; waveform zoom (display dB, without touching the sound).
+        let waveMid = waveH * 0.5
+        let waveVScale = waveMid * WaveformShaping.linearGain(dB: Float(waveformDisplayDB))
+
+        for inst in instances where !inst.clip.isPicture {
             let child = inst.clip
             let mods  = inst.mods
             let shift = inst.shift
@@ -307,7 +331,7 @@ enum GroupWaveformDrawing {
             var path = Path()
             WaveformDrawing.appendEnvelopeFill(
                 to: &path, from: xStart, through: xEnd,
-                x: { Double($0) }, y0: 0, h: h, mid: mid, vScale: vScale) { i in
+                x: { Double($0) }, y0: waveY0, h: waveH, mid: waveMid, vScale: waveVScale) { i in
                 let a = fileTime(i)
                 // MERGED, even for a stereo child: the composite stays ONE silhouette. It is
                 // many clips laid over each other at half opacity, and its band is the group's
@@ -350,6 +374,15 @@ enum GroupWaveformDrawing {
                       style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
         }
     
+    }
+
+    /// A picture at any depth (muted ones included: the band must not come and go with a mute).
+    private static func holdsPicture(_ objs: [SoundObject]) -> Bool {
+        objs.contains { o in
+            if o.isPicture { return true }
+            if case .group(let sub, _) = o.kind { return holdsPicture(sub) }
+            return false
+        }
     }
 
     /// The pitch range of every MIDI clip the group's composite can show: the audible ones (a muted

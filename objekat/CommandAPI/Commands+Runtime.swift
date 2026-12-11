@@ -303,6 +303,38 @@ extension CommandRegistry {
             ])
         }
 
+        register("perf.thumbs",
+                 summary: """
+                 The video thumbnail cache's counters (@see `Video/VideoThumbnailCache.swift`): \
+                 thumbnails generated and their time, hits / fallbacks / misses of the drawing, \
+                 memory against the ceiling. Like the waveforms, only a drawn timeline asks for \
+                 thumbnails: a `--headless` instance stays at zero.
+                 """,
+                 params: [ParamSpec("reset", "bool", required: false,
+                                    "Zero the counters first (default false)."),
+                          ParamSpec("clear", "bool", required: false,
+                                    "Empty the cache first (default false).")],
+                 undo: .none) { p in
+            if try p.bool("clear", or: false) { VideoThumbnailCache.shared.removeAll() }
+            if try p.bool("reset", or: false) { VideoThumbnailMeter.reset() }
+            let s = VideoThumbnailMeter.snapshot()
+            return .object([
+                "generated": .int(s.generated),
+                "failed": .int(s.failed),
+                "generate_seconds": .number(s.generateSeconds),
+                "batches": .int(s.batches),
+                "hits": .int(s.hits),
+                "fallbacks": .int(s.fallbacks),
+                "misses": .int(s.misses),
+                "evictions": .int(s.evictions),
+                "entries": .int(s.entries),
+                "bytes_in_memory": .int(s.bytesInMemory),
+                "peak_bytes_in_memory": .int(s.peakBytesInMemory),
+                "byte_capacity": .int(VideoThumbnailCache.byteCapacity),
+                "in_flight": .int(s.inFlight),
+            ])
+        }
+
         register("waveform.preload",
                  summary: """
                  Computes the waveforms of every file the CURRENT project names, whether or not \
