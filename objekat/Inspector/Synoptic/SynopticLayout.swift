@@ -913,8 +913,11 @@ enum SynopticLayout {
     /// A send WITHOUT plugin: the stub of wire between the wire's arrival and the line (room for the '+'
     /// shown on hover, and the arrow into the line).
     static let sendStubH: CGFloat = 30
-    /// A send WITH plugins: the wire between the chain's tail '+' and the line (the trunk → mixer wire's).
-    static let sendLineGap: CGFloat = chainGap
+    /// A send WITH plugins: the wire between the chain's tail '+' and the line — kept SHORT, and a lead of
+    /// wire laid ABOVE the chain instead, so the plugins read as hanging on THEIR send's line rather than
+    /// floating between the trunk and it (11 December 2026: the gap after was wider than the gap before).
+    static let sendLineGap: CGFloat = 4
+    static let sendChainLeadH: CGFloat = 22
 
     /// A send's column, laid with its top at `top` and its left edge at `left` (@see SendCardPlacement).
     static func sendColumn(_ send: SynopticSend, top: CGFloat, left: CGFloat,
@@ -945,7 +948,8 @@ enum SynopticLayout {
         let size = measure(node)
         let colW = max(sendCardW, size.width)
         let axis = left + colW / 2
-        var chain = place(node, at: CGPoint(x: axis - size.width / 2, y: top), role: .sendChain)
+        var chain = place(node, at: CGPoint(x: axis - size.width / 2, y: top + sendChainLeadH), role: .sendChain)
+        chain.cables.insert(Cable(from: CGPoint(x: axis, y: top), to: chain.entry, style: .plain), at: 0)
         let line = CGRect(x: axis - sendCardW / 2, y: chain.exit.y + sendLineGap, width: sendCardW, height: sendCardH)
         chain.cables.append(Cable(from: chain.exit, to: CGPoint(x: axis, y: line.minY), style: .connector))
         let column = CGRect(x: left, y: top, width: colW, height: line.maxY - top)
