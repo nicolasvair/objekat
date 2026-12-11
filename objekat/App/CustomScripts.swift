@@ -132,7 +132,9 @@ final class CustomScripts {
             s.unavailableReason = L("extension.error.executableNotExecutable", manifest.executable)
         } else {
             CommandRegistry.shared.bootstrap()
-            let missing = (manifest.requires ?? []).filter { CommandRegistry.shared.commands[$0] == nil }
+            let missing = (manifest.requires ?? []).filter {
+                CommandRegistry.shared.commands[CommandRegistry.shared.aliases[$0] ?? $0] == nil
+            }
             if !missing.isEmpty { s.unavailableReason = L("extension.error.missingCommands", missing.joined(separator: ", ")) }
         }
         return s

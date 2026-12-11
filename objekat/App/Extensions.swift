@@ -217,8 +217,9 @@ final class ExtensionRegistry {
         // The registry fills itself on demand: forcing it here avoids declaring 'unknown
         // command' merely because no command has been run yet.
         CommandRegistry.shared.bootstrap()
-        let known = CommandRegistry.shared.commands
-        let missing = (manifest.requires ?? []).filter { known[$0] == nil }
+        // An old name (`script.*`, an alias) counts: a manifest written before a rename stays usable.
+        let registry = CommandRegistry.shared
+        let missing = (manifest.requires ?? []).filter { registry.commands[registry.aliases[$0] ?? $0] == nil }
         if !missing.isEmpty {
             plugin.unavailableReason =
                 L("extension.error.missingCommands", missing.joined(separator: ", "))
