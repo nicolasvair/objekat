@@ -502,6 +502,28 @@ with ObjekatClient(SOCK) as c:
     cmd("fxlink.delete", link=link["id"])
     cmd("plugin.deselect")
 
+    # ── ⌘X with the signal view holding the keyboard: the CARDS go, never the object ──
+    X = cmd("object.add", path=BIP, lane=6, start=0)["id"]
+    x1, x2, x3 = fill(X, ["4bandEq", "reverb", "chorus"])
+    cmd("selection.set", ids=[X])
+    cmd("plugin.select", host=X, plugins=[x2])
+    n_obj = len(cmd("object.list")["objects"])
+    r = cmd("edit.cut")
+    check("⌘X on a selected card takes the plugins branch", r.get("branch") == "plugins", str(r))
+    check("...the card is gone from the chain", [p[0] for p in chain(X)] == [x1, x3], str(chain(X)))
+    check("...and the object is still there", len(cmd("object.list")["objects"]) == n_obj
+          and any(o["id"] == X for o in cmd("object.list")["objects"]))
+    cmd("plugin.select", host=X, plugins=[x1])
+    cmd("edit.paste")
+    check("...its copy pastes back after the selected card", idents(X) == ["4bandEq", "reverb", "chorus"], str(idents(X)))
+    cmd("plugin.select", host=X)
+    n_chain = len(chain(X))
+    r = cmd("edit.cut")
+    check("⌘X with the view holding the keyboard and NO card: nothing cut",
+          r.get("branch") == "plugins" and len(chain(X)) == n_chain
+          and any(o["id"] == X for o in cmd("object.list")["objects"]), str(r))
+    cmd("plugin.deselect")
+
 print("")
 if fails:
     print("%d FAILED out of %d:\n  - %s" % (len(fails), total, "\n  - ".join(fails)))
