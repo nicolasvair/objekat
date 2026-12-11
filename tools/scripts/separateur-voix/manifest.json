@@ -6,8 +6,8 @@
   "requires": [
     "object.get",
     "object.explode",
-    "script.panel.open",
-    "script.panel.wait",
+    "extension.panel.open",
+    "extension.panel.wait",
     "overlay.set"
   ],
   "context": "object",

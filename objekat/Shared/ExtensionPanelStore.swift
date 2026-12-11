@@ -9,7 +9,7 @@ import Perception
 // the app draws it; the script reads what the hand did and answers by rewriting its overlay.
 //
 // The exchange is a LONG POLL, not a stream and not a 10 Hz sweep: the script keeps one
-// `script.panel.wait` in flight and the app answers the instant `rev` moves. No wake-up while
+// `extension.panel.wait` in flight and the app answers the instant `rev` moves. No wake-up while
 // nothing changes, no polling loop in a process that also has to compute.
 //
 // `rev` moves ONLY when the hand does something (a value, a button, Validate, Cancel). What the
@@ -19,17 +19,17 @@ import Perception
 // Like the overlays, a panel belongs to the CONNECTION that opened it, is never persisted, and
 // goes when that connection closes, when its object goes, or when another document is shown.
 
-enum ScriptPanelState: String, Sendable {
+enum ExtensionPanelState: String, Sendable {
     case open, validated, cancelled, closed
 }
 
-struct ScriptPanelControl: Equatable, Sendable {
+struct ExtensionPanelControl: Equatable, Sendable {
     /// `progress` is a bar the SCRIPT drives (value 0…1, or `null` = indeterminate) and `section` a
     /// heading that groups the rows under it: neither holds anything a hand can set.
     enum Kind: String, Sendable { case bool, number, button, choice, progress, section }
     let id: String
     let kind: Kind
-    /// The script may rewrite it (`script.panel.update`'s `labels`): a progress bar says WHAT is
+    /// The script may rewrite it (`extension.panel.update`'s `labels`): a progress bar says WHAT is
     /// going on, and that changes from one stage to the next.
     var label: String
     let min: Double
@@ -39,8 +39,8 @@ struct ScriptPanelControl: Equatable, Sendable {
     /// The id of a bool control that greys this one when it is unchecked — "a box and a threshold".
     let enabledBy: String?
     /// A `choice`'s options, in the order the script gave them. Empty for every other kind.
-    var options: [ScriptPanelOption] = []
-    /// A `number`'s only possible values, in the order the script gave them (@see ScriptControlPresets):
+    var options: [ExtensionPanelOption] = []
+    /// A `number`'s only possible values, in the order the script gave them (@see ExtensionControlPresets):
     /// drawn as a row of buttons, and every value that comes in is snapped to the nearest. Empty = a slider.
     var presets: [Double] = []
     /// Drawn only once the hand has pressed the window's "Expert" button — the settings a first
@@ -50,44 +50,44 @@ struct ScriptPanelControl: Equatable, Sendable {
 }
 
 /// One entry of a `choice`: a stable id (what the script reads back) and the label drawn.
-extension ScriptPanelControl.Kind {
+extension ExtensionPanelControl.Kind {
     /// What a HAND can set (`input`): a progress bar and a section are the script's own drawing.
     var holdsHandValue: Bool { self == .bool || self == .number || self == .choice }
     /// What the script can write with `update`'s `values`.
     var holdsValue: Bool { holdsHandValue || self == .progress }
 }
 
-struct ScriptPanelOption: Equatable, Sendable {
+struct ExtensionPanelOption: Equatable, Sendable {
     let id: String
     let label: String
 }
 
-struct ScriptPanel: Equatable, Sendable {
+struct ExtensionPanel: Equatable, Sendable {
     let id: UUID
     let owner: UUID
     let objectID: UUID?
     var title: String
-    var controls: [ScriptPanelControl]
+    var controls: [ExtensionPanelControl]
     /// bool → .bool, number → .number, choice → .string (the option's id), progress → .number 0…1 or
     /// .null (indeterminate). A button and a section hold no value.
     var values: [String: JSONValue]
     var rev: Int = 0
-    var state: ScriptPanelState = .open
+    var state: ExtensionPanelState = .open
     /// Button ids pressed since the script last read, oldest first. Emptied by a read.
     var pendingEvents: [String] = []
     var status: String = ""
     var busy: Bool = false
-    /// `remember`: the key under which Validate stores the hand's values (@see ScriptPanelMemory)
+    /// `remember`: the key under which Validate stores the hand's values (@see ExtensionPanelMemory)
     /// and the app adds a Reset button. `declared` = what the script declared, which Reset returns to.
     var rememberKey: String? = nil
     var declared: [String: JSONValue] = [:]
 }
 
-@Perceptible final class ScriptPanelStore {
+@Perceptible final class ExtensionPanelStore {
 
-    private(set) var panels: [UUID: ScriptPanel] = [:]
+    private(set) var panels: [UUID: ExtensionPanel] = [:]
 
-    /// Set by the window layer (`ScriptPanelWindows`): called after a panel appears / after one
+    /// Set by the window layer (`ExtensionPanelWindows`): called after a panel appears / after one
     /// stops being open. The store itself knows nothing about windows.
     @PerceptionIgnored var panelOpened: ((UUID) -> Void)?
     @PerceptionIgnored var panelEnded: ((UUID) -> Void)?
@@ -102,7 +102,7 @@ struct ScriptPanel: Equatable, Sendable {
     // MARK: Open / close
 
     /// One panel per connection: a second one replaces the first.
-    func open(_ panel: ScriptPanel) {
+    func open(_ panel: ExtensionPanel) {
         for old in panels.values where old.owner == panel.owner { remove(old.id, reason: .closed) }
         panels[panel.id] = panel
         panelOpened?(panel.id)
@@ -110,7 +110,7 @@ struct ScriptPanel: Equatable, Sendable {
 
     /// Ends a panel: `state` says how (closed by the script or by the app), and the record stays
     /// readable until its owner's connection goes, so a script can still be told `closed`.
-    func end(_ id: UUID, as state: ScriptPanelState) {
+    func end(_ id: UUID, as state: ExtensionPanelState) {
         guard var p = panels[id], p.state == .open else { return }
         p.state = state
         p.rev += 1
@@ -118,7 +118,7 @@ struct ScriptPanel: Equatable, Sendable {
         panelEnded?(id)
     }
 
-    private func remove(_ id: UUID, reason: ScriptPanelState) {
+    private func remove(_ id: UUID, reason: ExtensionPanelState) {
         end(id, as: reason)
         panels.removeValue(forKey: id)
     }
@@ -133,13 +133,13 @@ struct ScriptPanel: Equatable, Sendable {
         }
     }
 
-    func closeAll(reason: ScriptPanelState) {
+    func closeAll(reason: ExtensionPanelState) {
         for p in panels.values { end(p.id, as: reason) }
     }
 
     // MARK: What the hand does
 
-    /// Applies what a hand (the window, or `script.panel.input`) did. Unknown ids and kinds that do
+    /// Applies what a hand (the window, or `extension.panel.input`) did. Unknown ids and kinds that do
     /// not match are refused; a number is clamped to its range. `coalesced`: a slider drag — the
     /// values land at once, the `rev` at most 30 times a second.
     func input(_ id: UUID, values: [String: JSONValue], press: String?, coalesced: Bool = false) throws {
@@ -149,18 +149,18 @@ struct ScriptPanel: Equatable, Sendable {
         guard p.state == .open else {
             throw CommandError(code: .invalid_state, message: "panel is \(p.state.rawValue)")
         }
-        try ScriptControls.applyHand(values, controls: p.controls, into: &p.values)
+        try ExtensionControls.applyHand(values, controls: p.controls, into: &p.values)
         var immediate = !coalesced
         if let press {
             switch press {
             case "validate":
                 p.state = .validated; immediate = true
                 // Validate is the ONLY thing that remembers: not Cancel, not the window closing.
-                if let key = p.rememberKey { ScriptControls.remember(key, controls: p.controls, values: p.values) }
+                if let key = p.rememberKey { ExtensionControls.remember(key, controls: p.controls, values: p.values) }
             case "cancel":   p.state = .cancelled; immediate = true
             case "reset" where p.rememberKey != nil:
                 // Back to what the script DECLARED; the script sees it as a hand's input (rev moves).
-                ScriptControls.reset(p.rememberKey!, controls: p.controls, declared: p.declared,
+                ExtensionControls.reset(p.rememberKey!, controls: p.controls, declared: p.declared,
                                      into: &p.values)
                 immediate = true
             default:
@@ -206,13 +206,13 @@ struct ScriptPanel: Equatable, Sendable {
         }
         if let status { p.status = status }
         if let busy { p.busy = busy }
-        try ScriptControls.applyLabels(labels, to: &p.controls)
-        try ScriptControls.applyScript(values, controls: p.controls, into: &p.values)
+        try ExtensionControls.applyLabels(labels, to: &p.controls)
+        try ExtensionControls.applyExtension(values, controls: p.controls, into: &p.values)
         panels[id] = p
     }
 
-    /// The answer of `script.panel.get` / `wait`: reading drains the button events.
-    func read(_ id: UUID) throws -> ScriptPanel {
+    /// The answer of `extension.panel.get` / `wait`: reading drains the button events.
+    func read(_ id: UUID) throws -> ExtensionPanel {
         guard var p = panels[id] else {
             throw CommandError(code: .not_found, message: "no panel \(id.uuidString)")
         }

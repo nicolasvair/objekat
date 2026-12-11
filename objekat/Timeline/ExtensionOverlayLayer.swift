@@ -15,14 +15,14 @@ import Perception
 ///
 /// PURE PRESENTATION: it takes no hit (`allowsHitTesting(false)` by the caller) — a script's
 /// layer must never stand between the hand and a block.
-struct ScriptOverlayLayer: View {
+struct ExtensionOverlayLayer: View {
     /// A cap on the words MEASURED per frame (a measure resolves a `Text`, which is the expensive
     /// part). Past it, the words are drawn as their tick only.
     static let maxMeasuredTexts = 600
     /// Under this width a word has no room to be read: its tick alone says where it starts.
     static let minTextWidth: Double = 12
 
-    let store: ScriptOverlayStore
+    let store: ExtensionOverlayStore
     let entries: [LaneEntry]
     let pixelsPerSecond: Double
     let rulerHeight: Double
@@ -48,7 +48,7 @@ struct ScriptOverlayLayer: View {
 
     @ViewBuilder private var perceivedBody: some View {
         // The one read of the store, HERE: a script rewriting its zones invalidates this Canvas and
-        // nothing else (@see ScriptOverlayStore).
+        // nothing else (@see ExtensionOverlayStore).
         let overlays = store.overlays
         PerceivedCanvas { context, _ in
             guard !overlays.isEmpty else { return }
@@ -60,7 +60,7 @@ struct ScriptOverlayLayer: View {
 
             for e in entries {
                 guard let o = overlays[e.item.id] else { continue }
-                let p = previews[e.item.id] ?? ScriptOverlayLayer.emptyPreview
+                let p = previews[e.item.id] ?? ExtensionOverlayLayer.emptyPreview
                 let by = rulerHeight + Double(e.displayLane) * laneStep + p.dy
                 let startPx = e.absStart * pixelsPerSecond + p.dx
                 let blockEndPx = startPx + e.item.duration * pixelsPerSecond + p.dRight

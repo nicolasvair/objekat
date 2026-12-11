@@ -1,7 +1,7 @@
 import Foundation
 
 /// The `script.canvas.*` family — a canvas a script declares and the app draws (@see
-/// ScriptCanvasStore, plan_spectral_editor.md §2). Nothing here is an edit: `undo: .none`, no dirty
+/// ExtensionCanvasStore, plan_spectral_editor.md §2). Nothing here is an edit: `undo: .none`, no dirty
 /// flag, nothing saved.
 ///
 /// The loop a script runs: `open`, `set_image`, `set_audio`, then `wait(since_rev)` repeatedly — each
@@ -16,7 +16,7 @@ import Foundation
 /// (plan §9).
 extension CommandRegistry {
 
-    func registerScriptCanvasCommands() {
+    func registerExtensionCanvasCommands() {
 
         // MARK: Payloads
 
@@ -63,7 +63,7 @@ extension CommandRegistry {
                      "history_rev": l.historyRev.map { JSONValue.int($0) } ?? JSONValue.null])
         }
 
-        func slotsPayload(_ t: ScriptCanvasTransport) -> JSONValue {
+        func slotsPayload(_ t: ExtensionCanvasTransport) -> JSONValue {
             var slots: [String: JSONValue] = [:]
             var durations: [String: JSONValue] = [:]
             for s in CanvasSlot.allCases {
@@ -73,7 +73,7 @@ extension CommandRegistry {
             return .object(["slots": .object(slots), "durations": .object(durations)])
         }
 
-        func canvasPayload(_ c: ScriptCanvas, knownHistoryRev: Int?, viewport: CanvasViewport?,
+        func canvasPayload(_ c: ExtensionCanvas, knownHistoryRev: Int?, viewport: CanvasViewport?,
                            position: Double) -> JSONValue {
             var history: [String: JSONValue] = [
                 "rev": .int(c.historyRev), "cursor": .int(c.history.cursor), "count": .int(c.history.count),
@@ -119,7 +119,7 @@ extension CommandRegistry {
                                     "slots": .object(slots),
                                     "shown": .string(c.displayedImage?.path ?? img.path)])
                 } ?? .null,
-                "layers": .array(ScriptCanvasStore.layersInDrawOrder(c.layers).map(layerPayload)),
+                "layers": .array(ExtensionCanvasStore.layersInDrawOrder(c.layers).map(layerPayload)),
                 "world": c.world.map { .object(["x": axisPayload($0.x), "y": axisPayload($0.y)]) } ?? .null,
                 "view": view,
                 "transport": .object(transport),
@@ -136,7 +136,7 @@ extension CommandRegistry {
 
         func bad(_ m: String) -> CommandError { CommandError(code: .bad_params, message: m) }
 
-        func parseTools(_ raw: [JSONValue], controls: [ScriptPanelControl]) throws -> [CanvasTool] {
+        func parseTools(_ raw: [JSONValue], controls: [ExtensionPanelControl]) throws -> [CanvasTool] {
             var tools: [CanvasTool] = []
             for e in raw {
                 guard let o = e.objectValue, let id = o["id"]?.stringValue, !id.isEmpty,
@@ -207,7 +207,7 @@ extension CommandRegistry {
 
         // MARK: Commands
 
-        register("script.canvas.open",
+        register("extension.canvas.open",
                  summary: "Opens a canvas the app draws for the script: a resizable plot with the "
                         + "script's tools (rectangle, stroke, point), a history of ENTRIES (undo / redo), "
                         + "image layers, a transport, and a sidebar of controls. With `modes: true` the "
@@ -220,7 +220,7 @@ extension CommandRegistry {
                           ParamSpec("object", "uuid", required: false,
                                     "The object it is about: the canvas closes if it disappears."),
                           ParamSpec("controls", "array<control>", required: false,
-                                    "The script.panel.open vocabulary: bool | number (optionally with presets) | button | choice | progress | section."),
+                                    "The extension.panel.open vocabulary: bool | number (optionally with presets) | button | choice | progress | section."),
                           ParamSpec("tools", "array<{id,kind,label,icon?,params?,size_control?}>",
                                     "kind: rect | stroke | point. `params` lists the bool / number / choice controls "
                                   + "snapshotted into each op. A stroke tool needs `size_control`, a number "
@@ -238,22 +238,22 @@ extension CommandRegistry {
                                     "As for a panel: Validate stores the values, a re-open shows them, Reset restores the declared ones.")],
                  undo: .none) { p in
             let vm = try CommandContext.shared.requireViewModel()
-            let (controls, values) = try ScriptControls.parse(p.raw["controls"] == nil ? [] : try p.array("controls"))
+            let (controls, values) = try ExtensionControls.parse(p.raw["controls"] == nil ? [] : try p.array("controls"))
             let tools = try parseTools(try p.array("tools"), controls: controls)
             let object = try p.optionalUUID("object")
             if let object, vm.find(id: object) == nil {
                 throw CommandError(code: .not_found, message: "no object \(object.uuidString)")
             }
-            var canvas = ScriptCanvas(id: UUID(), owner: CommandCallContext.caller, objectID: object,
+            var canvas = ExtensionCanvas(id: UUID(), owner: CommandCallContext.caller, objectID: object,
                                       title: try p.string("title", or: ""), controls: controls,
                                       values: values, tools: tools,
                                       activeTool: tools.first?.id)
             canvas.modes = try p.bool("modes", or: false)
             canvas.declared = values
-            if let key = try ScriptControls.rememberKey(p.raw["remember"], title: canvas.title) {
+            if let key = try ExtensionControls.rememberKey(p.raw["remember"], title: canvas.title) {
                 canvas.rememberKey = key
-                ScriptControls.applyRemembered(key, controls: controls, into: &canvas.values)
-                ScriptCanvasStore.applyRememberedState(to: &canvas)
+                ExtensionControls.applyRemembered(key, controls: controls, into: &canvas.values)
+                ExtensionCanvasStore.applyRememberedState(to: &canvas)
                 // The monitoring level is the PROJECT's, not the user's: another project opens at 0 dB.
                 canvas.transport.monitorDB = CanvasProjectSettings.monitor(of: vm.canvasSettings[key])
             }
@@ -263,7 +263,7 @@ extension CommandRegistry {
             return .object(["canvas_id": .string(canvas.id.uuidString), "rev": .int(0)])
         }
 
-        register("script.canvas.set_image",
+        register("extension.canvas.set_image",
                  summary: "Sets the BASE image and the world it covers — or, with `slot`, the picture of one audio slot. "
                         + "`x` / `y` are {min, max, unit?, mapping?} "
                         + "(unit \"s\" gives time rulers, \"Hz\" Hz / kHz rulers; mapping \"lin\" or \"log\", the "
@@ -305,11 +305,11 @@ extension CommandRegistry {
             }
             if let slot {
                 // A slot's picture covers the base image's world: no axes of its own.
-                var picture: ScriptCanvasImage? = nil
+                var picture: ExtensionCanvasImage? = nil
                 if p.raw["path"] == .null {
                     // removes the slot's picture
                 } else {
-                    picture = try ScriptCanvasImage.load(path: try p.string("path"))
+                    picture = try ExtensionCanvasImage.load(path: try p.string("path"))
                 }
                 try vm.scriptCanvases.setSlotImage(id, slot: slot, image: picture, historyRev: historyRev)
                 return .object(["width": .int(picture?.width ?? 0), "height": .int(picture?.height ?? 0),
@@ -318,14 +318,14 @@ extension CommandRegistry {
             let x = try parseAxis(p.raw["x"], "x")
             let y = try parseAxis(p.raw["y"], "y")
             let valueUnit = try p.string("value_unit", or: "")
-            let image = try ScriptCanvasImage.load(path: try p.string("path"))
+            let image = try ExtensionCanvasImage.load(path: try p.string("path"))
             try vm.scriptCanvases.setImage(id, image: image, world: CanvasWorld(x: x, y: y), valueUnit: valueUnit,
                                            historyRev: historyRev)
             return .object(["width": .int(image.width), "height": .int(image.height),
                             "has_values": .bool(image.hasValues)])
         }
 
-        register("script.canvas.set_layer",
+        register("extension.canvas.set_layer",
                  summary: "Adds or replaces an overlay layer (an OBJKRGB1, an OBJKCNV1 or an ImageIO file); "
                         + "`path: null` removes it. A layer always covers the world rectangle exactly, row 0 on "
                         + "top, any size. Drawn above the base in ascending z (default 0), opacity 0…1 "
@@ -352,11 +352,11 @@ extension CommandRegistry {
                 throw CommandError(code: .invalid_state, message: "canvas is \(c.state.rawValue)")
             }
             guard c.image != nil else {
-                throw CommandError(code: .invalid_state, message: "no base image yet (script.canvas.set_image first)")
+                throw CommandError(code: .invalid_state, message: "no base image yet (extension.canvas.set_image first)")
             }
-            var image: ScriptCanvasImage? = nil
+            var image: ExtensionCanvasImage? = nil
             if let rawPath = p.raw["path"], rawPath != .null {
-                image = try ScriptCanvasImage.load(path: try p.string("path"))
+                image = try ExtensionCanvasImage.load(path: try p.string("path"))
             } else if p.raw["path"] == nil {
                 throw bad("parameter 'path' (string or null) required")
             }
@@ -365,7 +365,7 @@ extension CommandRegistry {
             return .object(["layers": .array(layers.map(layerPayload))])
         }
 
-        register("script.canvas.set_audio",
+        register("extension.canvas.set_audio",
                  summary: "Sets the three audio slots — original, result, delta — each a file path, or null to "
                         + "clear it (an absent slot is kept). `offset` = the x value at which the files' sample 0 "
                         + "plays (default 0, kept when absent). `history_rev` = the history revision the files "
@@ -409,7 +409,7 @@ extension CommandRegistry {
             return .object(out)
         }
 
-        register("script.canvas.get",
+        register("extension.canvas.get",
                  summary: "The canvas as it stands: rev, state (open|validated|cancelled|closed), values, the "
                         + "button events since the last read (which this read empties), tool, modes / mode / "
                         + "polarity, history (rev, cursor, count, pending, unreflected op ids, entries), "
@@ -422,7 +422,7 @@ extension CommandRegistry {
             return try readPayload(vm, try p.uuid("canvas_id"), knownHistoryRev: try p.optionalInt("known_history_rev"))
         }
 
-        register("script.canvas.wait",
+        register("extension.canvas.wait",
                  summary: "Long poll: answers as soon as rev > since_rev or the canvas is no longer open; at "
                         + "the timeout it answers the CURRENT state (no error — loop).",
                  params: [ParamSpec("canvas_id", "uuid", "The canvas."),
@@ -449,7 +449,7 @@ extension CommandRegistry {
             }
         }
 
-        register("script.canvas.update",
+        register("extension.canvas.update",
                  summary: "The script writes back: a status line, the busy flag, recalibrated values, new "
                         + "labels. Never moves rev (it would wake the script's own wait).",
                  params: [ParamSpec("canvas_id", "uuid", "The canvas."),
@@ -460,14 +460,14 @@ extension CommandRegistry {
                           ParamSpec("labels", "object", required: false, "Control id → new label.")],
                  undo: .none) { p in
             let vm = try CommandContext.shared.requireViewModel()
-            let labels = try ScriptControls.parseLabels(p)
+            let labels = try ExtensionControls.parseLabels(p)
             let busy: Bool? = p.raw["busy"] == nil ? nil : try p.bool("busy")
             try vm.scriptCanvases.update(try p.uuid("canvas_id"), status: try p.optionalString("status"),
-                                         busy: busy, values: try ScriptControls.parseValues(p), labels: labels)
+                                         busy: busy, values: try ExtensionControls.parseValues(p), labels: labels)
             return .object(["ok": .bool(true)])
         }
 
-        register("script.canvas.close",
+        register("extension.canvas.close",
                  summary: "Closes the canvas (state 'closed') and its window; stops its audio. Closing the "
                         + "connection does the same.",
                  params: [ParamSpec("canvas_id", "uuid", "The canvas.")],
@@ -481,7 +481,7 @@ extension CommandRegistry {
             return .object(["closed": .bool(true)])
         }
 
-        register("script.canvas.input",
+        register("extension.canvas.input",
                  summary: "The HAND's door, for a headless test — the window goes through the same store "
                         + "functions. Applied in this order: values, tool, mode, polarity, view, op, commit, "
                         + "discard, undo, redo, seek, listen, monitor_db, play, press. `op` is {kind: rect, x0, x1, y0, y1, "
@@ -532,7 +532,7 @@ extension CommandRegistry {
                 throw CommandError(code: .invalid_state, message: "canvas is \(before.state.rawValue)")
             }
             // Parse what can be parsed before touching anything.
-            let values = try ScriptControls.parseValues(p)
+            let values = try ExtensionControls.parseValues(p)
             let press = try p.optionalString("press")
             let tool = try p.optionalString("tool")
             var mode: CanvasMode? = nil
@@ -606,8 +606,8 @@ extension CommandRegistry {
                                               polarity: opPolarity)
                 case "stroke":
                     guard let raw = opObject["points"]?.arrayValue else { throw bad("op.points is [[x, y], …]") }
-                    guard raw.count >= ScriptCanvasStore.minStrokePoints, raw.count <= ScriptCanvasStore.maxStrokePoints else {
-                        throw bad("a stroke has \(ScriptCanvasStore.minStrokePoints) to \(ScriptCanvasStore.maxStrokePoints) points")
+                    guard raw.count >= ExtensionCanvasStore.minStrokePoints, raw.count <= ExtensionCanvasStore.maxStrokePoints else {
+                        throw bad("a stroke has \(ExtensionCanvasStore.minStrokePoints) to \(ExtensionCanvasStore.maxStrokePoints) points")
                     }
                     var points: [CanvasPoint] = []
                     points.reserveCapacity(raw.count)
@@ -650,11 +650,11 @@ extension CommandRegistry {
                             "discarded": .bool(discarded)])
         }
 
-        register("script.canvas.list",
+        register("extension.canvas.list",
                  summary: "The canvases currently known.",
                  undo: .none) { _ in
             let vm = try CommandContext.shared.requireViewModel()
-            vm.pruneScriptOverlays()
+            vm.pruneExtensionOverlays()
             let rows = vm.scriptCanvases.canvases.values.sorted { $0.id.uuidString < $1.id.uuidString }
             return .object(["canvases": .array(rows.map { c in
                 .object(["canvas_id": .string(c.id.uuidString), "title": .string(c.title),

@@ -487,7 +487,7 @@ class ProgressBar:
         if state == self.sent or (not force and now - self.last < 0.1):
             return
         self.sent, self.last = state, now
-        self.app.send("script.panel.update", {"panel_id": self.pid, "labels": {self.cid: label},
+        self.app.send("extension.panel.update", {"panel_id": self.pid, "labels": {self.cid: label},
                                               "values": {self.cid: fraction}})
 
 
@@ -528,7 +528,7 @@ def breaths_eval(app, object_id, language, no_asr, model_arg=None):
         initial = "none"
     controls = panel_controls(language, model_labels, initial)
 
-    panel = app.send("script.panel.open", {
+    panel = app.send("extension.panel.open", {
         "title": text["title"], "controls": controls, "object": object_id,
         "remember": "separateur-voix.eval",     # the app keeps what was last validated
         "status": text["analysing"], "busy": True})
@@ -573,7 +573,7 @@ def breaths_eval(app, object_id, language, no_asr, model_arg=None):
 
         def push_status(busy=False):
             parts = [x for x in (zone_note["text"], words_note["text"]) if x]
-            app.send("script.panel.update", {"panel_id": pid, "status": " · ".join(parts), "busy": busy})
+            app.send("extension.panel.update", {"panel_id": pid, "status": " · ".join(parts), "busy": busy})
 
         def show_zones(values):
             settings, zones = zones_for(values)
@@ -622,7 +622,7 @@ def breaths_eval(app, object_id, language, no_asr, model_arg=None):
                 bar.set(text["transcribed"] if model != "none" and isinstance(
                     transcriber.done.get(model), tuple) else text["analysed"], 1.0, force)
 
-        current = app.send("script.panel.get", {"panel_id": pid})
+        current = app.send("extension.panel.get", {"panel_id": pid})
         values = current["values"]
         transcriber.set_language(lang_of(values))     # the remembered language, if any
         last_lang = lang_of(values)
@@ -634,7 +634,7 @@ def breaths_eval(app, object_id, language, no_asr, model_arg=None):
         rev = current["rev"]
 
         while True:
-            current = app.send("script.panel.wait",
+            current = app.send("extension.panel.wait",
                                {"panel_id": pid, "since_rev": rev, "timeout_ms": 250})
             if current["state"] != "open":
                 break
@@ -661,7 +661,7 @@ def breaths_eval(app, object_id, language, no_asr, model_arg=None):
             settings, zones = zones_for(current["values"])
             lanes = eval_lanes(settings)
             if not (zones["breath"] or zones["sibilant"]):
-                app.send("script.panel.update", {"panel_id": pid, "status": text["none"]})
+                app.send("extension.panel.update", {"panel_id": pid, "status": text["none"]})
             else:
                 pieces = detect.segment_zones(duration, zones)
                 cuts, piece_lanes = detect.cuts_and_lanes(pieces, lanes)
@@ -683,7 +683,7 @@ def breaths_eval(app, object_id, language, no_asr, model_arg=None):
         # Even without this, the connection closing would clear both (the app owns that rule) — but
         # a script that ends cleanly leaves cleanly.
         for cmd, params in (("overlay.clear", {"id": object_id}),
-                            ("script.panel.close", {"panel_id": pid})):
+                            ("extension.panel.close", {"panel_id": pid})):
             try:
                 app.send(cmd, params)
             except (RuntimeError, OSError):

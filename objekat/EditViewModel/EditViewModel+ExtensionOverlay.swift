@@ -11,7 +11,7 @@ extension EditViewModel {
 
     /// Drops the overlays of objects that no longer exist. Called wherever an object can vanish
     /// (`remove`, an undo, an explode), and defensively by every `overlay.*` command.
-    func pruneScriptOverlays() {
+    func pruneExtensionOverlays() {
         scriptOverlays.prune(keepingWhere: { find(id: $0) != nil })
         scriptPanels.closeWhereObjectGone(exists: { find(id: $0) != nil })
         scriptCanvases.closeWhereObjectGone(exists: { find(id: $0) != nil })
@@ -26,7 +26,7 @@ extension EditViewModel {
 
     /// A different document is on screen (load, new project, tab switch): what a script showed
     /// about the previous one means nothing here, and its panel's object is gone.
-    func resetScriptSessionState() {
+    func resetExtensionSessionState() {
         scriptOverlays.clearAll()
         scriptPanels.closeAll(reason: .closed)
         scriptCanvases.closeAll(reason: .closed)

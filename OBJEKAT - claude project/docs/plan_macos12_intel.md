@@ -46,7 +46,7 @@ Hors Observation, il reste **~200 erreurs**, toutes de disponibilité, répartie
 | Catégorie | Dispo | Sites (fichier:ligne) |
 |---|---|---|
 | `onChange(of:initial:)` formes 0 / 2 paramètres | 14 | **57 sites** dans ~35 fichiers (voir `grep -rn "\.onChange(of:" objekat`, 59 lignes dont 2 en forme 1 paramètre à laisser) |
-| `Duration` / `ContinuousClock` / `Task.sleep(for:)` / `.components` | 13 | `CommandAPI/` : Commands+ARA 54-85, Commands+Audio 148-152, Commands+Helpers 434/438/558, Commands+Runtime 100, Commands+ScriptCanvas 438-448, Commands+ScriptPanel 79-89, Commands+View 126/157/359/418/482/516/629/631/647/683/891/893/935, JobRegistry 105-115, Quiescence 28/95-127 ; `Shared/ScriptCanvasStore 463`, `Shared/ScriptPanelStore 193` |
+| `Duration` / `ContinuousClock` / `Task.sleep(for:)` / `.components` | 13 | `CommandAPI/` : Commands+ARA 54-85, Commands+Audio 148-152, Commands+Helpers 434/438/558, Commands+Runtime 100, Commands+ExtensionCanvas 438-448, Commands+ExtensionPanel 79-89, Commands+View 126/157/359/418/482/516/629/631/647/683/891/893/935, JobRegistry 105-115, Quiescence 28/95-127 ; `Shared/ExtensionCanvasStore 463`, `Shared/ExtensionPanelStore 193` |
 | `onKeyPress` + type `KeyPress` + `==`/`Hashable` de `KeyEquivalent` | 14 | SynopticZoneViews 148-149/251/535/539 ; TransportView 199/203 ; SoundLibraryView 940/944/949/950 ; SoundObjectListView 146-149 |
 | `ScrollPosition` / `.scrollPosition(_:)` / `scrollTo(x:y:)` / `scrollTo(edge:)` / `onScrollGeometryChange` / `ScrollGeometry` / `onScrollPhaseChange` | **15** | TimelineView 76/1130/1133/1141/1151/4977/5006 ; StemStripsToolbarView 56/228/229/248/267/335 |
 | `scrollPosition(id:)` + `scrollTargetLayout()` | 14 | SoundLibraryView 928/931 |
@@ -56,7 +56,7 @@ Hors Observation, il reste **~200 erreurs**, toutes de disponibilité, répartie
 | `onGeometryChange` | 13 | StemStripsToolbarView 140/224, TransportView 282, WorkspaceTabBar 46 |
 | `.coordinateSpace(.named(…))` (`NamedCoordinateSpace`) | 14 | StemStripsToolbarView 199, TransportView 250, WorkspaceTabBar 74 |
 | `UnevenRoundedRectangle` | 13 | CustomColorBatch 41/42, GroupBlockView 148/151, GroupBlocksCanvas 268/271, SoundBlockView 156/159 |
-| `Text.foregroundStyle` (→ `ctx.resolve`/`ctx.draw` d'un `Text` échoue) | 14 | MarkerBandView 186/220, ObjectMarkersOverlay 148, ScriptOverlayLayer 114, AutomationBandView ~580/808, TimeRulerView 111/135/251/313 |
+| `Text.foregroundStyle` (→ `ctx.resolve`/`ctx.draw` d'un `Text` échoue) | 14 | MarkerBandView 186/220, ObjectMarkersOverlay 148, ExtensionOverlayLayer 114, AutomationBandView ~580/808, TimeRulerView 111/135/251/313 |
 | `Font.system(_ style:design:weight:)` | 13 | StemStripsToolbarView 585/589/595 |
 | `View.strikethrough` (posé après `.lineLimit`) | 13 | StemStripsToolbarView 492/502 |
 | `Layout` / `ProposedViewSize` / `callAsFunction` | 13 | ObjectInspectorView 146 (appel), 830-870 (`ItemFlowLayout`) |
@@ -64,7 +64,7 @@ Hors Observation, il reste **~200 erreurs**, toutes de disponibilité, répartie
 | `Grid` / `GridRow` / `gridColumnAlignment` | 13 | ShortcutCheatsheet 240-246 |
 | `Path.union` | 14 | ClipEditZonesOverlay 388 |
 | `CADisplayLink` (NSView) | 14 | CommandAPI/FrameMeter 22/60 (outil `perf.frames`) |
-| `NSHostingView.sizingOptions` | 13 | ScriptCanvasWindow 149 |
+| `NSHostingView.sizingOptions` | 13 | ExtensionCanvasWindow 149 |
 | `.windowResizability(.contentMinSize)` | 13 | objekatApp 273 |
 | `.formStyle(.grouped)` | 13 | ObjekatPreferences 102 |
 | `.scrollContentBackground(.hidden)` | 13 | CommentsOverlay 110 |
@@ -190,9 +190,9 @@ Règles communes :
 Inventaire (28 classes) : `AudioDeviceStatus`, `AudioDeviceWatcher` (AudioTitleBar), `AudioOutputDevice`,
 `EditViewModel`, `ExportAudition`, `FXStripHoverStore` (FXStripOverlayView), `FinderSlotStore`,
 `KeyboardClaim`, `ObjekatPreferences`, `ObjekatSession`, `PluginCategoryStore`, `PluginDropHint`,
-`PlusShortcutStore`, `RenderProgressStore` (RenderProgress.swift), `ScriptCanvasModifiers`
-(ScriptCanvasWindow), `ScriptCanvasPointer` (ScriptCanvasPlotView), `ScriptCanvasStore`,
-`ScriptOverlayStore`, `ScriptPanelStore`, `ScriptPluginRegistry` (ScriptPlugins), `SoundLibraryNode` +
+`PlusShortcutStore`, `RenderProgressStore` (RenderProgress.swift), `ExtensionCanvasModifiers`
+(ExtensionCanvasWindow), `ExtensionCanvasPointer` (ExtensionCanvasPlotView), `ExtensionCanvasStore`,
+`ExtensionOverlayStore`, `ExtensionPanelStore`, `ExtensionRegistry` (ScriptPlugins), `SoundLibraryNode` +
 `SoundLibraryViewModel` (SoundLibraryView), `SynopticLevelStore`, `SynopticUIState`,
 `TimelineHoverStore`, `TimelineScrollAnchor` (TimelineView), `WaveformCache`, `Workspace`.
 
@@ -204,11 +204,11 @@ Inventaire (28 classes) : `AudioDeviceStatus`, `AudioDeviceWatcher` (AudioTitleB
 - `@Bindable var` → `@Perception.Bindable var` (15 sites : SoundLibraryView 802, DiskUsageFooterView
   18/80, SoundObjectListView 18, StemStripsToolbarView 16/561, TransportView 13/425/569, ContentView 12,
   AudioTitleBar 52, ProjectLoadOverlay 18, ExportRegionPicker 22, ExportProgressBar 24, ExportPanelView 19).
-- `withObservationTracking` → `withPerceptionTracking` (ScriptCanvasPlotView 152, ExportAudition 286).
+- `withObservationTracking` → `withPerceptionTracking` (ExtensionCanvasPlotView 152, ExportAudition 286).
 
 2.2 Envelopper les vues (le vrai travail) — règle :
 - Tout `var body: some View` d'une vue qui lit (directement ou via une propriété calculée) une instance
-  `@Perceptible` — y compris les singletons `.shared` (`KeyboardClaim.shared`, `ScriptPluginRegistry.shared`,
+  `@Perceptible` — y compris les singletons `.shared` (`KeyboardClaim.shared`, `ExtensionRegistry.shared`,
   `AudioDeviceStatus.shared`, `ObjekatPreferences.shared`…) et l'environnement `\.synopticLevels`
   (SynopticBoundView 544) — devient `var body: some View { WithPerceptionTracking { …corps inchangé… } }`.
   51 fichiers / ~104 bodies concernés (liste : `grep -rlE "var body: some View" objekat | xargs grep -lE "\b(<les 28 classes>)\b"`
@@ -224,7 +224,7 @@ Inventaire (28 classes) : `AudioDeviceStatus`, `AudioDeviceWatcher` (AudioTitleB
 - `App`/`Scene`/`.commands { }` (objekatApp 246-432) : envelopper le contenu des `.commands` et le
   `WindowGroup` dans `WithPerceptionTracking` (Perception fournit les conformances `Scene`/`Commands` —
   vérifier dans les sources du package ; sinon extraire les menus dans des `View` enveloppées).
-- `@State private var workspace = Workspace()` / `@State private var scripts = ScriptPluginRegistry.shared` :
+- `@State private var workspace = Workspace()` / `@State private var scripts = ExtensionRegistry.shared` :
   inchangé (une `@State` qui tient une référence fonctionne sur 12).
 
 2.3 Build Debug à 15.6 + `tools/smoke.jsonl` (voir §4 T2) : comportement identique attendu (sur 15,
@@ -385,7 +385,7 @@ Dans l'ordre, build entre chaque groupe :
    (strikethrough avant lineLimit) ; `.coordinateSpace(.named(x))` → `.coordinateSpace(name: x)`
    (StemStripsToolbarView 199, TransportView 250, WorkspaceTabBar 74 ; les `frame(in: .named(…))` et
    `DragGesture(coordinateSpace: .named(…))` restent tels quels, ils résolvent vers `CoordinateSpace.named`).
-6. Gardes simples `if #available` : ClipEditZonesOverlay 388 (`union` sinon `addPath`), ScriptCanvasWindow 149
+6. Gardes simples `if #available` : ClipEditZonesOverlay 388 (`union` sinon `addPath`), ExtensionCanvasWindow 149
    (`sizingOptions`), ObjekatPreferences 102 (`formStyle`, via petit modificateur `@ViewBuilder`),
    CommentsOverlay 110 (`scrollContentBackground`), FrameMeter (classe `@available(macOS 14, *)`, la
    commande `perf.frames.*` répond `unsupported` sur < 14 — trouver l'appelant dans `Commands+View.swift`).
@@ -434,13 +434,13 @@ Supprimer `<dd>` à la fin (après avoir copié l'app testée hors du DerivedDat
   les vues), `CompatSymbols.swift` ; `objekat/App/ObjekatCommands.swift` (+ racine de fenêtre).
 - Perception : les 27 fichiers des 28 classes + ~51 fichiers de vues (WithPerceptionTracking, Bindable).
 - Sites de disponibilité : App/{ObjekatPreferences, StemStripsToolbarView, TransportView, WorkspaceTabBar,
-  objekatApp, main}, CommandAPI/{Commands+ARA, +Audio, +Helpers, +Runtime, +ScriptCanvas, +ScriptPanel,
+  objekatApp, main}, CommandAPI/{Commands+ARA, +Audio, +Helpers, +Runtime, +ExtensionCanvas, +ExtensionPanel,
   +View, FrameMeter, JobRegistry, Quiescence}, Export/{ExportWaveformView}, Inspector/{ObjectInspectorView,
-  ScriptCanvasWindow, PluginPresetMenu, Synoptic/SynopticZoneViews, Synoptic/SynopticPlusPresentation},
-  Shared/{FeatureBadgeViews, ScriptCanvasStore, ScriptPanelStore}, SoundObject/{SoundLibraryView,
+  ExtensionCanvasWindow, PluginPresetMenu, Synoptic/SynopticZoneViews, Synoptic/SynopticPlusPresentation},
+  Shared/{FeatureBadgeViews, ExtensionCanvasStore, ExtensionPanelStore}, SoundObject/{SoundLibraryView,
   SoundObjectListView}, Timeline/{AutomationBandView, ClipEditZonesOverlay, CommentsOverlay,
   CustomColorBatch, FXStripOverlayView, GroupBlockView, GroupBlocksCanvas, MarkerBandView,
-  ObjectMarkersOverlay, PianoRollView, ScriptOverlayLayer, ShortcutCheatsheet, SoundBlockView,
+  ObjectMarkersOverlay, PianoRollView, ExtensionOverlayLayer, ShortcutCheatsheet, SoundBlockView,
   TimeRulerView, TimelineKeyHandler, TimelineView} + les ~35 fichiers à `onChange`.
 - Docs : `README.md`, `INSTALL.md`.
 - **Non touchés** : `tracktion_engine/`, `engine-patches/`, `ARA_SDK/`, `lame-3.100/`, tout `.mm`/`.h`.

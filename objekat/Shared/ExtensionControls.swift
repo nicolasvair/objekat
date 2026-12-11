@@ -4,33 +4,33 @@ import Foundation
 
 /// The controls of a script's window (checkboxes, sliders, choices, buttons, progress bars,
 /// sections) and what happens to their values, in ONE place for the two windows that carry them:
-/// the panel (`script.panel.*`, @see ScriptPanelStore) and the canvas's sidebar
-/// (`script.canvas.*`, @see ScriptCanvasStore). Extracted, with no change in behaviour, from
-/// `Commands+ScriptPanel` and `ScriptPanelStore`: the code is the same and so are the messages —
+/// the panel (`script.panel.*`, @see ExtensionPanelStore) and the canvas's sidebar
+/// (`script.canvas.*`, @see ExtensionCanvasStore). Extracted, with no change in behaviour, from
+/// `Commands+ExtensionPanel` and `ExtensionPanelStore`: the code is the same and so are the messages —
 /// a script written against the panel must get the very same answers from the canvas.
 ///
 /// What a HAND can set is `bool`, `number` and `choice` (`holdsHandValue`); what the SCRIPT can
 /// write back also includes a `progress`. A `button` and a `section` hold no value.
-enum ScriptControls {
+enum ExtensionControls {
 
     private static func bad(_ m: String) -> CommandError { CommandError(code: .bad_params, message: m) }
 
     // MARK: Parsing what a script declares
 
-    static func parse(_ arr: [JSONValue]) throws -> ([ScriptPanelControl], [String: JSONValue]) {
-        var controls: [ScriptPanelControl] = []
+    static func parse(_ arr: [JSONValue]) throws -> ([ExtensionPanelControl], [String: JSONValue]) {
+        var controls: [ExtensionPanelControl] = []
         var values: [String: JSONValue] = [:]
         var seen = Set<String>()
         for e in arr {
             guard let o = e.objectValue, let id = o["id"]?.stringValue, !id.isEmpty,
                   let kindName = o["kind"]?.stringValue,
-                  let kind = ScriptPanelControl.Kind(rawValue: kindName),
+                  let kind = ExtensionPanelControl.Kind(rawValue: kindName),
                   let label = o["label"]?.stringValue else {
                 throw bad("a control is {id, kind: bool|number|button|choice|progress|section, label, …}")
             }
             guard seen.insert(id).inserted else { throw bad("duplicate control id '\(id)'") }
             var lo = 0.0, hi = 1.0, step = 1.0
-            var options: [ScriptPanelOption] = []
+            var options: [ExtensionPanelOption] = []
             var presets: [Double] = []
             if let raw = o["presets"] {
                 guard kind == .number else { throw bad("control '\(id)': presets belong to a number") }
@@ -51,7 +51,7 @@ enum ScriptControls {
                 guard mn < mx else { throw bad("control '\(id)': min must be below max") }
                 guard st > 0 else { throw bad("control '\(id)': step must be > 0") }
                 lo = mn; hi = mx; step = st
-                if o["presets"] != nil, let why = ScriptControlPresets.problem(presets, min: mn, max: mx) {
+                if o["presets"] != nil, let why = ExtensionControlPresets.problem(presets, min: mn, max: mx) {
                     throw bad("control '\(id)': \(why)")
                 }
                 // With presets, the default is the first one unless the script names one of them.
@@ -73,7 +73,7 @@ enum ScriptControls {
                     guard !options.contains(where: { $0.id == oid }) else {
                         throw bad("control '\(id)': duplicate option id '\(oid)'")
                     }
-                    options.append(ScriptPanelOption(id: oid, label: olabel))
+                    options.append(ExtensionPanelOption(id: oid, label: olabel))
                 }
                 let v = o["value"]?.stringValue ?? options[0].id
                 guard options.contains(where: { $0.id == v }) else {
@@ -90,7 +90,7 @@ enum ScriptControls {
                 }
             case .button, .section: break
             }
-            var control = ScriptPanelControl(id: id, kind: kind, label: label, min: lo, max: hi,
+            var control = ExtensionPanelControl(id: id, kind: kind, label: label, min: lo, max: hi,
                                              step: step, unit: o["unit"]?.stringValue ?? "",
                                              enabledBy: o["enabled_by"]?.stringValue)
             control.options = options
@@ -136,7 +136,7 @@ enum ScriptControls {
     /// Applies what a hand (the window, or an `input` command) set. Unknown ids and kinds that do
     /// not match are refused; a number is clamped to its range. Throws before the caller has stored
     /// anything, so a refused batch changes nothing.
-    static func applyHand(_ input: [String: JSONValue], controls: [ScriptPanelControl],
+    static func applyHand(_ input: [String: JSONValue], controls: [ExtensionPanelControl],
                           into values: inout [String: JSONValue]) throws {
         for (key, v) in input {
             guard let c = controls.first(where: { $0.id == key }), c.kind.holdsHandValue else {
@@ -166,14 +166,14 @@ enum ScriptControls {
 
     /// What a number control holds for `d`: clamped to its range, then — when it has `presets` — snapped to
     /// the nearest preset (a slider keeps whatever it is given within the range).
-    static func fit(_ d: Double, to c: ScriptPanelControl) -> Double {
+    static func fit(_ d: Double, to c: ExtensionPanelControl) -> Double {
         let clamped = Swift.min(c.max, Swift.max(c.min, d))
         guard !c.presets.isEmpty else { return clamped }
-        return ScriptControlPresets.nearest(clamped, in: c.presets) ?? clamped
+        return ExtensionControlPresets.nearest(clamped, in: c.presets) ?? clamped
     }
 
     /// The values a hand can set (never a progress bar, a button or a section).
-    static func handValues(_ controls: [ScriptPanelControl],
+    static func handValues(_ controls: [ExtensionPanelControl],
                            _ values: [String: JSONValue]) -> [String: JSONValue] {
         var out: [String: JSONValue] = [:]
         for c in controls where c.kind.holdsHandValue { out[c.id] = values[c.id] }
@@ -183,7 +183,7 @@ enum ScriptControls {
     // MARK: What the script writes back
 
     /// New texts for some controls (`update`'s `labels`).
-    static func applyLabels(_ labels: [String: String], to controls: inout [ScriptPanelControl]) throws {
+    static func applyLabels(_ labels: [String: String], to controls: inout [ExtensionPanelControl]) throws {
         for (key, text) in labels {
             guard let i = controls.firstIndex(where: { $0.id == key }) else {
                 throw CommandError(code: .bad_params, message: "no control '\(key)'")
@@ -193,7 +193,7 @@ enum ScriptControls {
     }
 
     /// `update`'s `values`: a progress is 0…1 or null, the other kinds as for a hand.
-    static func applyScript(_ input: [String: JSONValue], controls: [ScriptPanelControl],
+    static func applyExtension(_ input: [String: JSONValue], controls: [ExtensionPanelControl],
                             into values: inout [String: JSONValue]) throws {
         for (key, v) in input {
             guard let c = controls.first(where: { $0.id == key }), c.kind.holdsValue else {
@@ -229,21 +229,21 @@ enum ScriptControls {
     }
 
     /// Puts onto `values` what was remembered under `key` and still fits `controls`.
-    static func applyRemembered(_ key: String, controls: [ScriptPanelControl],
+    static func applyRemembered(_ key: String, controls: [ExtensionPanelControl],
                                 into values: inout [String: JSONValue]) {
-        let kept = ScriptPanelMemory.applicable(ScriptPanelMemory.load(key), to: controls)
+        let kept = ExtensionPanelMemory.applicable(ExtensionPanelMemory.load(key), to: controls)
         for (k, v) in kept { values[k] = v }
     }
 
     /// Validate is the ONLY thing that remembers: not Cancel, not the window closing.
-    static func remember(_ key: String, controls: [ScriptPanelControl], values: [String: JSONValue]) {
-        ScriptPanelMemory.save(key, handValues(controls, values))
+    static func remember(_ key: String, controls: [ExtensionPanelControl], values: [String: JSONValue]) {
+        ExtensionPanelMemory.save(key, handValues(controls, values))
     }
 
     /// `press: "reset"`: back to what the script DECLARED, and the memory erased.
-    static func reset(_ key: String, controls: [ScriptPanelControl], declared: [String: JSONValue],
+    static func reset(_ key: String, controls: [ExtensionPanelControl], declared: [String: JSONValue],
                       into values: inout [String: JSONValue]) {
         for c in controls where c.kind.holdsHandValue { values[c.id] = declared[c.id] }
-        ScriptPanelMemory.erase(key)
+        ExtensionPanelMemory.erase(key)
     }
 }

@@ -229,7 +229,7 @@ def source_sample_rates(app, obj):
 def choose_rate(app, rates):
     """The object's sources do not agree on a rate: ask. Returns the chosen rate, or None if cancelled."""
     ordered = sorted(rates, key=lambda r: (-rates[r], r))  # the most used first = the default
-    panel = app.send("script.panel.open", {
+    panel = app.send("extension.panel.open", {
         "title": tr("Retouche externe", "External edit", "Edición externa"),
         "controls": [{"id": "rate", "kind": "choice",
                       "label": tr("Fréquence d'échantillonnage", "Sample rate", "Frecuencia de muestreo"),
@@ -242,7 +242,7 @@ def choose_rate(app, rates):
     pid, rev = panel["panel_id"], panel.get("rev", 0)
     try:
         while True:
-            state = app.send("script.panel.wait", {"panel_id": pid, "since_rev": rev, "timeout_ms": 2000})
+            state = app.send("extension.panel.wait", {"panel_id": pid, "since_rev": rev, "timeout_ms": 2000})
             rev = state.get("rev", rev)
             if state.get("state") == "validated":
                 return int((state.get("values") or {}).get("rate") or ordered[0])
@@ -250,7 +250,7 @@ def choose_rate(app, rates):
                 return None
     finally:
         try:
-            app.send("script.panel.close", {"panel_id": pid})
+            app.send("extension.panel.close", {"panel_id": pid})
         except Exception:
             pass
 
@@ -393,7 +393,7 @@ def next_free_lane(app):
 def wait_for_user(app, editor_name, file_name):
     """A small panel: Validate = bring the file back, Cancel = leave everything as it is.
     Returns True on Validate."""
-    panel = app.send("script.panel.open", {
+    panel = app.send("extension.panel.open", {
         "title": tr("Retouche externe", "External edit", "Edición externa"),
         "controls": [],
         "status": tr("« %s » est ouvert dans %s. Validez quand vous avez enregistré.",
@@ -403,7 +403,7 @@ def wait_for_user(app, editor_name, file_name):
     pid, rev = panel["panel_id"], panel.get("rev", 0)
     try:
         while True:
-            state = app.send("script.panel.wait", {"panel_id": pid, "since_rev": rev, "timeout_ms": 2000})
+            state = app.send("extension.panel.wait", {"panel_id": pid, "since_rev": rev, "timeout_ms": 2000})
             rev = state.get("rev", rev)
             if state.get("state") == "validated":
                 return True
@@ -411,7 +411,7 @@ def wait_for_user(app, editor_name, file_name):
                 return False
     finally:
         try:
-            app.send("script.panel.close", {"panel_id": pid})
+            app.send("extension.panel.close", {"panel_id": pid})
         except Exception:
             pass
 

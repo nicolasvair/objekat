@@ -56,7 +56,7 @@
 //         ../objekat/SoundObject/PluginIDUniqueness.swift \
 //         ../objekat/SoundObject/PluginIDReport.swift \
 //         ../objekat/Shared/BridgeScope.swift \
-//         ../objekat/Shared/ScriptCanvasMemory.swift \
+//         ../objekat/Shared/ExtensionCanvasMemory.swift \
 //         test_cross_project_import.swift \
 //         -o /tmp/cpi && /tmp/cpi
 //

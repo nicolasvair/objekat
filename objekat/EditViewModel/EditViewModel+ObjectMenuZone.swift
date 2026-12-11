@@ -91,9 +91,9 @@ extension EditViewModel {
         case .consolidateEach:
             isolateTimeSelectionAsOneStep(sel)
             await consolidateEachInSelection()    // reads the selection: the pieces
-        case .runScript(let pluginID, let entryIndex):
+        case .runExtension(let pluginID, let entryIndex):
             let pieces = isolateTimeSelectionAsOneStep(sel)
-            runObjectScript(pluginID: pluginID, entryIndex: entryIndex, objectIDs: pieces)
+            runObjectExtension(pluginID: pluginID, entryIndex: entryIndex, objectIDs: pieces)
         case .baking, .consolidateLinked, .groupSelection, .healGroups, .createAux, .createMidiClip:
             break   // handled above
         }

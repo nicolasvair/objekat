@@ -2,8 +2,8 @@ import SwiftUI
 
 // MARK: - The rows of a script's controls
 
-/// The SwiftUI rows of a script's declared controls (@see ScriptControls), shared by the panel
-/// window (`ScriptPanelView`) and the canvas's sidebar. Moved out of `ScriptPanelView` with no change
+/// The SwiftUI rows of a script's declared controls (@see ExtensionControls), shared by the panel
+/// window (`ExtensionPanelView`) and the canvas's sidebar. Moved out of `ExtensionPanelView` with no change
 /// in what is drawn: a bool is a toggle, a number a slider with its value (or, with `presets`, a row of buttons), a choice a menu, a button
 /// a button, a section a heading, a progress a bar.
 ///
@@ -11,8 +11,8 @@ import SwiftUI
 /// whether the `advanced` ones are shown (`expert`), and two doors back — `set` (a value changed;
 /// `coalesced` = true while a slider is being dragged) and `press` (a button). The label column's
 /// width is the caller's: a 460 pt panel gives it 200, a 300 pt sidebar less.
-struct ScriptControlsForm: View {
-    let controls: [ScriptPanelControl]
+struct ExtensionControlsForm: View {
+    let controls: [ExtensionPanelControl]
     let values: [String: JSONValue]
     let expert: Bool
     var labelWidth: CGFloat = 200
@@ -30,7 +30,7 @@ struct ScriptControlsForm: View {
     /// A bool that exactly one number is enabled by is drawn INLINE with that number ("a box and a
     /// threshold": the box says whether the criterion counts, the slider how much). Any other bool
     /// is a row of its own.
-    private struct Row { let control: ScriptPanelControl; let gate: ScriptPanelControl? }
+    private struct Row { let control: ExtensionPanelControl; let gate: ExtensionPanelControl? }
 
     private var rows: [Row] {
         var gateUse: [String: Int] = [:]
@@ -113,7 +113,7 @@ struct ScriptControlsForm: View {
                 Picker(selection: Binding(get: { values[c.id]?.doubleValue ?? c.presets[0] },
                                           set: { set(c.id, .number($0), false) })) {
                     ForEach(c.presets, id: \.self) { p in
-                        Text(verbatim: ScriptControlPresets.label(p)).tag(p)
+                        Text(verbatim: ExtensionControlPresets.label(p)).tag(p)
                     }
                 } label: { EmptyView() }
                 .labelsHidden()
@@ -144,11 +144,11 @@ struct ScriptControlsForm: View {
         }
     }
 
-    private func inlineGate(_ gate: ScriptPanelControl) -> Bool {
+    private func inlineGate(_ gate: ExtensionPanelControl) -> Bool {
         controls.filter { $0.enabledBy == gate.id }.count == 1
     }
 
-    private func format(_ v: Double, _ c: ScriptPanelControl) -> String {
+    private func format(_ v: Double, _ c: ExtensionPanelControl) -> String {
         let digits = c.step >= 1 ? 0 : (c.step >= 0.1 ? 1 : 2)
         let s = String(format: "%.\(digits)f", v)
         return c.unit.isEmpty ? s : s + " " + c.unit

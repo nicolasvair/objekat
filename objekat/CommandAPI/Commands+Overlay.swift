@@ -5,7 +5,7 @@ import Foundation
 /// Nothing here is an edit: `undo: .none`, the project is not made dirty, the layer is not in the
 /// undo snapshot and is never written to the session file. It belongs to the CONNECTION that laid
 /// it — closing the connection (or killing the script) removes it — and it goes when the object
-/// does (@see EditViewModel+ScriptOverlay). All times are seconds RELATIVE TO THE OBJECT's start.
+/// does (@see EditViewModel+ExtensionOverlay). All times are seconds RELATIVE TO THE OBJECT's start.
 extension CommandRegistry {
 
     func registerOverlayCommands() {
@@ -53,7 +53,7 @@ extension CommandRegistry {
             }
         }
 
-        func zonesPayload(_ o: ScriptOverlay) -> JSONValue {
+        func zonesPayload(_ o: ExtensionOverlay) -> JSONValue {
             .array(o.zones.map {
                 .object(["start": .number($0.start), "end": .number($0.end),
                          "color": .string($0.color.rawValue), "opacity": .number($0.opacity)])
@@ -76,7 +76,7 @@ extension CommandRegistry {
                                   + "comes with them.")],
                  undo: .none) { p in
             let vm = try CommandContext.shared.requireViewModel()
-            vm.pruneScriptOverlays()
+            vm.pruneExtensionOverlays()
             let id = try p.uuid("id")
             guard vm.find(id: id) != nil else {
                 throw CommandError(code: .not_found, message: "no object \(id.uuidString)")
@@ -96,9 +96,9 @@ extension CommandRegistry {
             let existing = vm.scriptOverlays.overlays[id]
             let nTexts = clearing.contains("texts") || texts != nil ? (texts?.count ?? 0) : (existing?.texts.count ?? 0)
             let nZones = clearing.contains("zones") || zones != nil ? (zones?.count ?? 0) : (existing?.zones.count ?? 0)
-            guard nTexts <= ScriptOverlayStore.maxElements, nZones <= ScriptOverlayStore.maxElements else {
+            guard nTexts <= ExtensionOverlayStore.maxElements, nZones <= ExtensionOverlayStore.maxElements else {
                 throw CommandError(code: .bad_params,
-                                   message: "more than \(ScriptOverlayStore.maxElements) elements")
+                                   message: "more than \(ExtensionOverlayStore.maxElements) elements")
             }
             let o = vm.scriptOverlays.set(object: id, owner: CommandCallContext.caller,
                                           texts: texts, zones: zones, clearing: clearing)
@@ -125,7 +125,7 @@ extension CommandRegistry {
                           ParamSpec("detail", "bool", required: false, "Return the words too.")],
                  undo: .none) { p in
             let vm = try CommandContext.shared.requireViewModel()
-            vm.pruneScriptOverlays()
+            vm.pruneExtensionOverlays()
             let id = try p.uuid("id")
             guard let o = vm.scriptOverlays.overlays[id] else {
                 throw CommandError(code: .not_found, message: "no overlay on \(id.uuidString)")
@@ -147,7 +147,7 @@ extension CommandRegistry {
                  summary: "Every object that carries an overlay, with its counts.",
                  undo: .none) { _ in
             let vm = try CommandContext.shared.requireViewModel()
-            vm.pruneScriptOverlays()
+            vm.pruneExtensionOverlays()
             let rows = vm.scriptOverlays.overlays.sorted { $0.key.uuidString < $1.key.uuidString }
             return .object(["overlays": .array(rows.map { id, o in
                 .object(["id": .string(id.uuidString), "texts": .int(o.texts.count),

@@ -348,25 +348,25 @@ final class EditViewModel {
     /// blocks. A `let` holding its OWN observable object, so that the ten ticks a second reach the
     /// circles and not the timeline's body. @see RenderProgressStore
     let renderProgress = RenderProgressStore()
-    /// What a third-party script shows over the objects. @see ScriptOverlayStore
-    let scriptOverlays = ScriptOverlayStore()
-    /// The windows scripts declare. @see ScriptPanelStore
-    let scriptPanels: ScriptPanelStore = {
-        let s = ScriptPanelStore()
-        ScriptPanelWindows.attach(to: s)   // the windows: opened only with an interface
+    /// What a third-party script shows over the objects. @see ExtensionOverlayStore
+    let scriptOverlays = ExtensionOverlayStore()
+    /// The windows scripts declare. @see ExtensionPanelStore
+    let scriptPanels: ExtensionPanelStore = {
+        let s = ExtensionPanelStore()
+        ExtensionPanelWindows.attach(to: s)   // the windows: opened only with an interface
         return s
     }()
-    /// The canvases scripts declare (@see ScriptCanvasStore). Starting one's playback stops the
+    /// The canvases scripts declare (@see ExtensionCanvasStore). Starting one's playback stops the
     /// PROJECT's transport; the windows (and the audio) come with an interface.
-    let scriptCanvases: ScriptCanvasStore = {
-        let s = ScriptCanvasStore()
+    let scriptCanvases: ExtensionCanvasStore = {
+        let s = ExtensionCanvasStore()
         s.stopProjectTransport = { if let x = CommandContext.shared.session, x.isPlaying { x.stop() } }
         // A remembering canvas's monitoring level belongs to the PROJECT (@see CanvasProjectSettings).
         s.monitorChanged = { key, db in
             guard let vm = CommandContext.shared.viewModel else { return }
             vm.canvasSettings = CanvasProjectSettings.updating(vm.canvasSettings, key: key, monitorDB: db)
         }
-        ScriptCanvasWindows.attach(to: s)   // the windows: opened only with an interface
+        ExtensionCanvasWindows.attach(to: s)   // the windows: opened only with an interface
         return s
     }()
     /// The timer reading the engine's render progress while `bakingIDs` or
@@ -1616,8 +1616,21 @@ final class EditViewModel {
     /// the matter — but a change marks the project modified. Replaced on every load, emptied by a new project. Read and
     /// written through `EditViewModel+ControlMapping`.
     /// The project's OSC (format 46, @see OSCBridge): the bridge follows every change (a load, a tab, the window).
+    /// The project's custom-script bindings, by script folder (format 47, @see CustomScriptBinding). Outside the undo.
+    var customScriptBindings: [String: CustomScriptBinding] = [:] {
+        didSet {
+            guard customScriptBindings != oldValue else { return }
+            recompileControlMidiSnapshot()
+            CustomScripts.shared.reconcile()
+        }
+    }
+
     var oscSettings = OSCSettings() {
-        didSet { if oscSettings != oldValue { OSCBridge.shared.apply(oscSettings) } }
+        didSet {
+            guard oscSettings != oldValue else { return }
+            OSCBridge.shared.apply(oscSettings)
+            CustomScripts.shared.reconcile()          // an OSC binding is an input only while OSC listens
+        }
     }
 
     var controlMappings: [ControlMapping] = [] {
@@ -2013,6 +2026,7 @@ final class EditViewModel {
             guard (oldValue == nil) != (loadState == nil) else { return }
             if loadState != nil { controlMidiLearning = false; controlLearn.reset() }
             recompileControlMidiSnapshot()
+            if loadState == nil { CustomScripts.shared.reconcile() }
         }
     }
 

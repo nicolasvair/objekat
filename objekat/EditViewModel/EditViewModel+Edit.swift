@@ -27,7 +27,7 @@ extension EditViewModel {
         // A group's comments need no pruning: they live in the group (`SoundObject.comments`) and
         // go with it — only a selection naming one of them has to be let go.
         pruneAnnotationSelection()
-        pruneScriptOverlays()
+        pruneExtensionOverlays()
         isDirty = true
     }
 
@@ -75,7 +75,7 @@ extension EditViewModel {
         }
         selectedIDs = []
         pruneAnnotationSelection()   // @see remove(id:)
-        pruneScriptOverlays()
+        pruneExtensionOverlays()
         isDirty = true
     }
 

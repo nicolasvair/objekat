@@ -56,7 +56,7 @@ nonisolated enum ObjectMenuAction: Equatable {
     /// The objects come to share ONE bin of plugins.
     case createFXLink
     /// An installed script declared for the object context.
-    case runScript(plugin: UUID, entry: Int)
+    case runExtension(plugin: UUID, entry: Int)
     /// Informational and greyed: an object render is under way.
     case baking
 
@@ -76,7 +76,7 @@ nonisolated enum ObjectMenuAction: Equatable {
         case .createMidiClip:     return "create_midi_clip"
         case .setColor:           return "set_color"
         case .createFXLink:       return "create_fx_link"
-        case .runScript:          return "run_script"
+        case .runExtension:          return "run_script"
         case .baking:             return "baking"
         }
     }
@@ -204,11 +204,11 @@ extension EditViewModel {
 
         // Third-party scripts declared for an OBJECT context: they have no business in the bar's
         // Scripts menu (nothing to hand it there), so this is their only door.
-        for plugin in ScriptPluginRegistry.shared.plugins where !plugin.objectEntries.isEmpty {
+        for plugin in ExtensionRegistry.shared.plugins where !plugin.objectEntries.isEmpty {
             let entries = plugin.objectEntries
             for (i, entry) in entries.enumerated() {
                 let title = entries.count > 1 ? "\(plugin.displayName) — \(entry.title)" : plugin.displayName
-                out.append(ObjectMenuEntry(action: .runScript(plugin: plugin.id, entry: i), title: title,
+                out.append(ObjectMenuEntry(action: .runExtension(plugin: plugin.id, entry: i), title: title,
                                            isEnabled: plugin.isAvailable,
                                            toolTip: plugin.unavailableReason ?? plugin.manifest.description))
             }
@@ -296,21 +296,21 @@ extension EditViewModel {
             setObjectColor(ids: targets, value: value)
         case .createFXLink:
             _ = createFXLinkFromObjects(Array(ids))
-        case .runScript(let pluginID, let entryIndex):
+        case .runExtension(let pluginID, let entryIndex):
             let target: [UUID]
             if let id = clickedID { target = ids.contains(id) ? Array(ids) : [id] } else { target = Array(ids) }
-            runObjectScript(pluginID: pluginID, entryIndex: entryIndex, objectIDs: target)
+            runObjectExtension(pluginID: pluginID, entryIndex: entryIndex, objectIDs: target)
         }
     }
 
     /// Launches an object-context script on `objectIDs`; a failure to START is reported, a failure
     /// of the script itself is reported by the registry when the process ends.
-    func runObjectScript(pluginID: UUID, entryIndex: Int, objectIDs: [UUID]) {
-        guard let plugin = ScriptPluginRegistry.shared.plugins.first(where: { $0.id == pluginID }),
+    func runObjectExtension(pluginID: UUID, entryIndex: Int, objectIDs: [UUID]) {
+        guard let plugin = ExtensionRegistry.shared.plugins.first(where: { $0.id == pluginID }),
               entryIndex < plugin.objectEntries.count else { return }
         let entry = plugin.objectEntries[entryIndex]
-        if let error = ScriptPluginRegistry.shared.run(plugin, entry: entry, objectIDs: objectIDs) {
-            notify(L("script.run.failed", entry.title), error)
+        if let error = ExtensionRegistry.shared.run(plugin, entry: entry, objectIDs: objectIDs) {
+            notify(L("extension.run.failed", entry.title), error)
         }
     }
 }

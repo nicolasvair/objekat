@@ -40,7 +40,7 @@
 //         ../objekat/SoundObject/PluginIDUniqueness.swift \
 //         ../objekat/SoundObject/PluginIDReport.swift \
 //         ../objekat/Shared/BridgeScope.swift \
-//         ../objekat/Shared/ScriptCanvasMemory.swift \
+//         ../objekat/Shared/ExtensionCanvasMemory.swift \
 //         ../objekat/Shared/FootprintRules.swift \
 //         ../objekat/Shared/CommentCrop.swift \
 //         test_group_comments.swift \

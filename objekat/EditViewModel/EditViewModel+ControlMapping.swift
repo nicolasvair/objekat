@@ -121,7 +121,8 @@ extension EditViewModel {
 
     /// The snapshot the project's mappings call for, against the devices listed now. Pure.
     static func controlMidiSnapshot(mappings: [ControlMapping], devices: [MidiInputInfo], loading: Bool,
-                                    learning: Bool, claims: [ControlSource] = []) -> ControlMidiSnapshot {
+                                    learning: Bool, claims: [ControlSource] = [],
+                                    wholeDevices: [MidiDeviceRef] = []) -> ControlMidiSnapshot {
         guard !loading else { return ControlMidiSnapshot() }
         var cc: [String: Set<Int>] = [:], notes: [String: Set<Int>] = [:], order: [String] = []
         func device(_ ref: MidiDeviceRef) -> String? {
@@ -130,7 +131,11 @@ extension EditViewModel {
             if cc[live.id] == nil { cc[live.id] = []; notes[live.id] = []; order.append(live.id) }
             return live.id
         }
-        // The controls a controller script holds are consumed like mapped ones (@see ControllerScripts).
+        // The controls a running custom script is bound to are consumed like mapped ones (@see CustomScripts); a whole
+        // device bound raw has every note and CC of every channel consumed.
+        for d in wholeDevices {
+            if let id = device(d) { cc[id]?.formUnion(0..<2048); notes[id]?.formUnion(0..<2048) }
+        }
         for source in mappings.map(\.source) + claims {
             switch source {
             case .midiCC(let d, let channel, let number):
@@ -151,8 +156,10 @@ extension EditViewModel {
     func recompileControlMidiSnapshot() {
         guard let engine else { return }
         let next = Self.controlMidiSnapshot(mappings: controlMappings, devices: midiInputs,
-                                            loading: isLoadingProject, learning: controlMidiLearning,
-                                            claims: ControllerScripts.shared.allClaims)
+                                            loading: isLoadingProject,
+                                            learning: controlMidiLearning || CustomScripts.shared.learnTarget != nil,
+                                            claims: customScriptClaims().controls,
+                                            wholeDevices: customScriptClaims().devices)
         guard next != lastControlMidiSnapshot else { return }
         lastControlMidiSnapshot = next
         engine.setControlMidiSnapshot(next.devices.map { ["device": $0.id, "cc": $0.cc, "notes": $0.notes] as [String: Any] },
@@ -361,9 +368,11 @@ extension EditViewModel {
             ignoreControlEventDuringRender(event)
             return
         }
-        // A control a controller script holds is the script's alone: queued for it, the mappings on it set aside.
-        if let key = controlKey(of: event.source), let owner = controlScriptOwner(of: key) {
-            ControllerScripts.shared.deliver(event, to: owner)
+        // A custom script's named control waiting for its learn takes the first MIDI / OSC message that comes.
+        if CustomScripts.shared.learnTarget != nil, learnCustomScriptControl(event) { return }
+        // What a running custom script is bound to is the script's alone: queued for it, the mappings on it set aside.
+        if let (session, control) = customScriptOwner(of: event.source) {
+            CustomScripts.shared.deliver(event, control: control, to: session)
             return
         }
         // Mapping mode: what comes in makes a mapping, or is ignored; it drives nothing (@see `learnControlEvent`).
@@ -602,25 +611,103 @@ extension EditViewModel {
 }
 
 
-// MARK: - Controller scripts (@see ControllerScripts)
+// MARK: - Custom scripts (@see CustomScripts)
 
 extension EditViewModel {
 
-    /// The script holding a control, if one does.
-    func controlScriptOwner(of key: ControlRouter.Key) -> ControllerScripts.Session? {
-        let scripts = ControllerScripts.shared
-        guard !scripts.sessions.isEmpty else { return nil }
-        return scripts.owner(of: key, keyOf: { controlKey(of: $0) })
+    /// Two sources name the same control (devices resolved against those there now).
+    func sameControl(_ a: ControlSource, _ b: ControlSource) -> Bool {
+        if case .osc(let x) = a, case .osc(let y) = b { return x == y }
+        guard let ka = controlKey(of: a), let kb = controlKey(of: b) else { return false }
+        return ka == kb
     }
 
-    /// Whether a mapping's source is held by a running script (the mapping is set aside meanwhile).
+    /// The running script a source is bound to, and the control name when it is a named one.
+    func customScriptOwner(of source: ControlSource) -> (CustomScripts.Session, String?)? {
+        let cs = CustomScripts.shared
+        guard !cs.sessions.isEmpty else { return nil }
+        for s in cs.sessions.values.sorted(by: { $0.folder < $1.folder }) where !s.stopping {
+            guard let b = customScriptBindings[s.folder] else { continue }
+            if let name = b.controlName(for: source, same: sameControl) { return (s, name) }
+            switch source {
+            case .midiCC(let d, _, _), .midiNote(let d, _, _):
+                if let id = controlLiveDevice(d), b.devices.contains(where: { controlLiveDevice($0) == id }) { return (s, nil) }
+            case .osc(let address):
+                if b.takesOSC(address) { return (s, nil) }
+            case .key:
+                break
+            }
+        }
+        return nil
+    }
+
+    /// What the running scripts hold, for the engine's filter: named MIDI controls, and whole devices.
+    func customScriptClaims() -> (controls: [ControlSource], devices: [MidiDeviceRef]) {
+        var controls: [ControlSource] = [], devices: [MidiDeviceRef] = []
+        for s in CustomScripts.shared.sessions.values where !s.stopping {
+            guard let b = customScriptBindings[s.folder] else { continue }
+            controls += b.controls.values
+            devices += b.devices
+        }
+        return (controls, devices)
+    }
+
+    /// Whether a mapping's source is held by a running script (the mapping is set aside meanwhile, its LED too).
     func controlMappingClaimedByScript(_ m: ControlMapping) -> Bool {
-        guard let key = controlKey(of: m.source) else { return false }
-        return controlScriptOwner(of: key) != nil
+        customScriptOwner(of: m.source) != nil
     }
 
-    /// A script took or let go of controls: the engine's filter follows at once.
+    /// A script started, stopped, or its bindings moved: the engine's filter follows at once.
     func controlClaimsChanged() {
         recompileControlMidiSnapshot()
+    }
+
+    /// Changes one script's binding (the sheet, the API): the project is modified.
+    func editCustomScriptBinding(_ folder: String, _ change: (inout CustomScriptBinding) -> Void) {
+        var b = customScriptBindings[folder] ?? CustomScriptBinding()
+        change(&b)
+        guard b != customScriptBindings[folder] else { return }
+        customScriptBindings[folder] = b
+        isDirty = true
+    }
+
+    /// The learn of a named control: the first MIDI note / CC (on a real device) or OSC message binds it. A release never
+    /// does. True when the event was taken.
+    func learnCustomScriptControl(_ event: ControlEvent) -> Bool {
+        guard let target = CustomScripts.shared.learnTarget else { return false }
+        if case .release = event.payload { return true }
+        switch event.source {
+        case .midiCC, .midiNote, .osc: break
+        case .key: return false
+        }
+        editCustomScriptBinding(target.folder) { $0.controls[target.control] = event.source }
+        CustomScripts.shared.stopLearning()
+        return true
+    }
+
+    /// Sends a value 0…1 back to a control: a CC as value × 127, a note on at ≥ 0.5, an OSC address as a float.
+    @discardableResult
+    func sendToControlSource(_ source: ControlSource, value: Double) -> Bool {
+        switch source {
+        case .osc(let address):
+            return OSCBridge.shared.send(address: address, args: [Float(value)])
+        case .midiCC, .midiNote:
+            guard let d = ControlFeedbackMath.device(of: source),
+                  let m = ControlFeedbackMath.message(for: source, value: Int((value * 127).rounded())) else { return false }
+            return sendMidi(toOutputNamed: d.name, status: m.status, data1: m.data1, data2: m.data2).delivered
+        case .key:
+            return false
+        }
+    }
+
+    /// One raw message to the MIDI output named `name` (exact, then ignoring case).
+    func sendMidi(toOutputNamed name: String, status: Int, data1: Int, data2: Int) -> (output: String?, delivered: Bool) {
+        guard let engine else { return (nil, false) }
+        let outs = engine.midiOutputDevices().compactMap { d -> (identifier: String, name: String)? in
+            guard let i = d["identifier"], let n = d["name"] else { return nil }
+            return (i, n)
+        }
+        guard let output = ControlFeedbackMath.outputIdentifier(forDeviceNamed: name, in: outs) else { return (nil, false) }
+        return (output, engine.sendMidi(toOutput: output, status: Int32(status), data1: Int32(data1), data2: Int32(data2)))
     }
 }

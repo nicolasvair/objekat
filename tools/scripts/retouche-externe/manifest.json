@@ -15,10 +15,10 @@
     "solo.clear",
     "object.render_isolated",
     "job.wait",
-    "script.panel.open",
-    "script.panel.wait",
-    "script.panel.update",
-    "script.panel.close"
+    "extension.panel.open",
+    "extension.panel.wait",
+    "extension.panel.update",
+    "extension.panel.close"
   ],
   "context": "object",
   "menu": [

@@ -11,7 +11,7 @@ back to it (0…255). See arduino.ino.
 What it does: the potentiometer sets the volume of the top-most object under the playhead (-60…+6 dB); the LED's
 brightness shows that object's volume.
 
-To be copied into ~/Library/Application Support/Objekat/Plugins/<folder>/ (arduino.py executable). Standard library only.
+To be copied into ~/Library/Application Support/Objekat/Custom Scripts/<folder>/ (arduino.py executable), then switched on in the MIDI mapping window → Custom scripts. Standard library only.
 """
 
 import json, os, select, signal, socket, sys, termios, tty

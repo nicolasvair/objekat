@@ -2,7 +2,7 @@
 # Sets up the "Voice separator" script (@see plan_separateur_voix.md, D5): a dedicated venv under
 # ~/Library/Application Support/Objekat/venvs/separateur-voix (never the system Python, never the
 # app bundle — nothing here is embedded), the model pre-downloaded so the first real use does not
-# stall on a multi-gigabyte fetch, and a symlink into OBJEKAT's own Plugins folder.
+# stall on a multi-gigabyte fetch, and a symlink into OBJEKAT's own Extensions folder.
 set -euo pipefail
 
 # Optional heavy models for the breath evaluation's text display (all opt-in, none is needed to
@@ -35,7 +35,7 @@ free_gb_for() {
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SUPPORT_DIR="$HOME/Library/Application Support/Objekat"
 VENV_DIR="$SUPPORT_DIR/venvs/separateur-voix"
-PLUGINS_DIR="$SUPPORT_DIR/Plugins"
+PLUGINS_DIR="$SUPPORT_DIR/Extensions"
 
 echo "== Voice separator — install =="
 

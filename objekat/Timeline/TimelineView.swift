@@ -666,11 +666,11 @@ struct TimelineView: View {
                 .zIndex(2.66)
 
                 // What a third-party script shows over the objects (words, zones). Above the marks,
-                // below the comments, and never a hit: @see ScriptOverlayLayer
+                // below the comments, and never a hit: @see ExtensionOverlayLayer
                 // Always mounted, on purpose: reading `overlays` HERE (an `if` on it) would make every
                 // rewrite of a script's zones re-evaluate the whole timeline. The layer reads it itself.
                 do {
-                    ScriptOverlayLayer(
+                    ExtensionOverlayLayer(
                         store: viewModel.scriptOverlays,
                         entries: viewModel.laneEntries,
                         pixelsPerSecond: pixelsPerSecond,

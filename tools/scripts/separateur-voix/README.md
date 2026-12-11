@@ -127,7 +127,7 @@ Command line: `OBJEKAT_SOCKET=… python3 separateur_voix.py --eval-separation -
 
 Creates a dedicated venv (`~/Library/Application Support/Objekat/venvs/separateur-voix`), installs
 `mlx-whisper`/`numpy`/`scipy`/`soundfile`, pre-downloads the `mlx-community/whisper-large-v3-turbo`
-model, and symlinks this folder into OBJEKAT's own `Plugins/` directory. Apple Silicon only
+model, and symlinks this folder into OBJEKAT's own `Extensions/` directory. Apple Silicon only
 (`mlx-whisper`). Reload the scripts in OBJEKAT afterwards (Scripts menu → Reload, or relaunch).
 
 ONE venv for everything, on a Python ≥ 3.10 that `install.sh` finds by itself (PATH, then

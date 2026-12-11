@@ -49,7 +49,7 @@
 //         ../objekat/EditViewModel/SessionSchema.swift \
 //         ../objekat/App/LaunchArguments.swift \
 //         ../objekat/Shared/BridgeScope.swift \
-//         ../objekat/Shared/ScriptCanvasMemory.swift \
+//         ../objekat/Shared/ExtensionCanvasMemory.swift \
 //         ../objekat/SoundObject/PluginIDUniqueness.swift \
 //         test_control_mapping_codable.swift \
 //         -o /tmp/ctlmap && /tmp/ctlmap

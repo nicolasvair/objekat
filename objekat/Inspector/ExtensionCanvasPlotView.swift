@@ -6,9 +6,9 @@ import Perception
 
 /// The pointer readout the canvas window shows under the plot: the x and y under the pointer in the
 /// axes' own units, and the base image's value there when the image carries one (@see
-/// ScriptCanvasImage.value). Written by the plot, read by the window's bottom bar. Strings, already
+/// ExtensionCanvasImage.value). Written by the plot, read by the window's bottom bar. Strings, already
 /// formatted (@see CanvasFormat): the bar has nothing to compute.
-@Perceptible final class ScriptCanvasPointer {
+@Perceptible final class ExtensionCanvasPointer {
     var xText = ""
     var yText = ""
     var valueText = ""
@@ -31,7 +31,7 @@ import Perception
 ///
 /// The view decides NOTHING about what a gesture means. It turns the hand into the store's three
 /// doors — `addRect`, `addStroke`, `addPoint` — and into a zoom, a pan (wheel) or a seek; the geometry is
-/// `CanvasViewport`'s (@see ScriptCanvasGeometry), the history, the layers and the transport the
+/// `CanvasViewport`'s (@see ExtensionCanvasGeometry), the history, the layers and the transport the
 /// store's. It holds no copy of any of it: every draw reads the store again, and the store being
 /// `@Observable`, an observation armed on `canvases` is what says "redraw" (the viewports are not
 /// observed — the window layer forwards `viewportChanged`).
@@ -39,7 +39,7 @@ import Perception
 /// The cursor is NOT set here (a permanent point of the project: @see CursorClaim) — the window lays
 /// a `.cursorZone` over the plot's area. Entering the plot hands the timeline's own cursor back.
 @MainActor
-final class ScriptCanvasPlotNSView: NSView {
+final class ExtensionCanvasPlotNSView: NSView {
 
     static let leftRuler: CGFloat = 56
     static let topRuler: CGFloat = 22
@@ -53,9 +53,9 @@ final class ScriptCanvasPlotNSView: NSView {
     /// the dark spectrogram). An ERASE gesture keeps its white and dashes.
     static let addTraceColor = NSColor(srgbRed: 1.0, green: 0.92, blue: 0.1, alpha: 1)
 
-    let store: ScriptCanvasStore
+    let store: ExtensionCanvasStore
     let canvasID: UUID
-    let pointer: ScriptCanvasPointer
+    let pointer: ExtensionCanvasPointer
 
     /// What the left button is doing. The POLARITY (Draw / Erase, ⌘ flip included) is read at
     /// mouseDown and frozen for the gesture, like the brush: a ⌘ pressed or released mid-gesture
@@ -75,7 +75,7 @@ final class ScriptCanvasPlotNSView: NSView {
     private var lastMarks: [CGFloat] = []
     private var scrollLock = TimelineView.ScrollAxisLock()
 
-    init(store: ScriptCanvasStore, canvasID: UUID, pointer: ScriptCanvasPointer) {
+    init(store: ExtensionCanvasStore, canvasID: UUID, pointer: ExtensionCanvasPointer) {
         self.store = store
         self.canvasID = canvasID
         self.pointer = pointer
@@ -211,7 +211,7 @@ final class ScriptCanvasPlotNSView: NSView {
             ctx.interpolationQuality = .low
             // The picture of what is HEARD (the original's, the result's, the difference's), else the base image.
             if let base = c.displayedImage { drawImage(base, alpha: 1, in: ctx, world: world, vp: vp) }
-            for layer in ScriptCanvasStore.layersInDrawOrder(c.layers) {
+            for layer in ExtensionCanvasStore.layersInDrawOrder(c.layers) {
                 drawImage(layer.image, alpha: CGFloat(layer.opacity), in: ctx, world: world, vp: vp)
             }
             drawTraces(c, in: ctx, world: world, vp: vp)
@@ -229,7 +229,7 @@ final class ScriptCanvasPlotNSView: NSView {
     /// An image that covers the WORLD, drawn into the visible window. The source is cropped to whole
     /// pixels (a pixel is never split), and the destination is the cropped rectangle's own place — so
     /// the pixels stay where the axes say they are, at every zoom.
-    private func drawImage(_ img: ScriptCanvasImage, alpha: CGFloat, in ctx: CGContext,
+    private func drawImage(_ img: ExtensionCanvasImage, alpha: CGFloat, in ctx: CGContext,
                            world: CanvasWorld, vp: CanvasViewport) {
         let wSpanX = world.x.warpedSpan, wSpanY = world.y.warpedSpan
         guard wSpanX > 0, wSpanY > 0, vp.spanX > 0, vp.spanY > 0 else { return }
@@ -268,8 +268,8 @@ final class ScriptCanvasPlotNSView: NSView {
     }
 
     /// The raw trace of every active op the script has not yet reflected (@see
-    /// ScriptCanvas.unreflectedOpIDs): the picture the script sends (a refreshed base image, a layer) replaces it.
-    private func drawTraces(_ c: ScriptCanvas, in ctx: CGContext, world: CanvasWorld, vp: CanvasViewport) {
+    /// ExtensionCanvas.unreflectedOpIDs): the picture the script sends (a refreshed base image, a layer) replaces it.
+    private func drawTraces(_ c: ExtensionCanvas, in ctx: CGContext, world: CanvasWorld, vp: CanvasViewport) {
         let unreflected = c.unreflectedOps
         guard !unreflected.isEmpty else { return }
         for op in unreflected {
@@ -324,7 +324,7 @@ final class ScriptCanvasPlotNSView: NSView {
     }
 
     /// The gesture under the hand: the rubber band of a rectangle, the discs of a stroke so far.
-    private func drawGesture(_ c: ScriptCanvas, in ctx: CGContext, world: CanvasWorld, vp: CanvasViewport) {
+    private func drawGesture(_ c: ExtensionCanvas, in ctx: CGContext, world: CanvasWorld, vp: CanvasViewport) {
         switch gesture {
         case .rect(let a, let b, let polarity)?:
             let r = CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(b.x - a.x), height: abs(b.y - a.y))
@@ -342,7 +342,7 @@ final class ScriptCanvasPlotNSView: NSView {
 
     /// The caret (where playback restarts) and, while playing, the playhead. Lines in the plot; the
     /// triangles on the ruler are `drawMarkTriangles`.
-    private func markXs(_ c: ScriptCanvas, world: CanvasWorld, vp: CanvasViewport)
+    private func markXs(_ c: ExtensionCanvas, world: CanvasWorld, vp: CanvasViewport)
         -> (caret: CGFloat, head: CGFloat?) {
         let plot = plotRect
         let caret = plot.minX + CGFloat(vp.screenX(forWarped: world.x.warp(c.transport.caret)))
@@ -351,7 +351,7 @@ final class ScriptCanvasPlotNSView: NSView {
         return (caret, head)
     }
 
-    private func drawMarks(_ c: ScriptCanvas, in ctx: CGContext, world: CanvasWorld, vp: CanvasViewport) {
+    private func drawMarks(_ c: ExtensionCanvas, in ctx: CGContext, world: CanvasWorld, vp: CanvasViewport) {
         let plot = plotRect
         let (caret, head) = markXs(c, world: world, vp: vp)
         ctx.setLineWidth(1)
@@ -370,7 +370,7 @@ final class ScriptCanvasPlotNSView: NSView {
         lastMarks = [head ?? caret]
     }
 
-    private func drawMarkTriangles(_ c: ScriptCanvas, in ctx: CGContext, world: CanvasWorld, vp: CanvasViewport) {
+    private func drawMarkTriangles(_ c: ExtensionCanvas, in ctx: CGContext, world: CanvasWorld, vp: CanvasViewport) {
         let plot = plotRect
         let (caret, head) = markXs(c, world: world, vp: vp)
         func triangle(at x: CGFloat, color: NSColor) {
@@ -388,7 +388,7 @@ final class ScriptCanvasPlotNSView: NSView {
 
     // MARK: Rulers
 
-    private func drawRulers(_ c: ScriptCanvas, in ctx: CGContext, world: CanvasWorld, vp: CanvasViewport) {
+    private func drawRulers(_ c: ExtensionCanvas, in ctx: CGContext, world: CanvasWorld, vp: CanvasViewport) {
         let plot = plotRect
         let attrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 9.5),
@@ -501,7 +501,7 @@ final class ScriptCanvasPlotNSView: NSView {
     }
 
     /// The kind of the script's active tool; nil when it declared none.
-    private func activeKind(_ c: ScriptCanvas) -> CanvasToolKind? {
+    private func activeKind(_ c: ExtensionCanvas) -> CanvasToolKind? {
         c.tools.first(where: { $0.id == c.activeTool })?.kind
     }
 
@@ -512,8 +512,8 @@ final class ScriptCanvasPlotNSView: NSView {
     }
 
     /// The polarity a gesture starting NOW carries: the Draw / Erase toggle, flipped by ⌘ held at the
-    /// instant of the click (@see ScriptCanvas.effectivePolarity). Frozen into the gesture.
-    private func polarity(_ c: ScriptCanvas, _ event: NSEvent) -> CanvasPolarity {
+    /// instant of the click (@see ExtensionCanvas.effectivePolarity). Frozen into the gesture.
+    private func polarity(_ c: ExtensionCanvas, _ event: NSEvent) -> CanvasPolarity {
         c.effectivePolarity(commandHeld: event.modifierFlags.contains(.command))
     }
 
@@ -572,7 +572,7 @@ final class ScriptCanvasPlotNSView: NSView {
         case .stroke(var points, let last, let sx, let sy, let scx, let scy, let pol)?:
             let q = clampedToPlot(p)
             guard hypot(q.x - last.x, q.y - last.y) >= 0.5,
-                  points.count < ScriptCanvasStore.maxStrokePoints else { return }
+                  points.count < ExtensionCanvasStore.maxStrokePoints else { return }
             points.append(data(q, world: world, vp: vp))
             gesture = .stroke(points: points, last: q, sizeX: sx, sizeY: sy, scaleX: scx, scaleY: scy, polarity: pol)
             needsDisplay = true
@@ -640,18 +640,18 @@ final class ScriptCanvasPlotNSView: NSView {
 
 // MARK: - In SwiftUI
 
-struct ScriptCanvasPlotView: NSViewRepresentable {
-    let store: ScriptCanvasStore
+struct ExtensionCanvasPlotView: NSViewRepresentable {
+    let store: ExtensionCanvasStore
     let canvasID: UUID
-    let pointer: ScriptCanvasPointer
+    let pointer: ExtensionCanvasPointer
 
-    func makeNSView(context: Context) -> ScriptCanvasPlotNSView {
-        let v = ScriptCanvasPlotNSView(store: store, canvasID: canvasID, pointer: pointer)
-        ScriptCanvasWindows.shared.register(plot: v, for: canvasID)
+    func makeNSView(context: Context) -> ExtensionCanvasPlotNSView {
+        let v = ExtensionCanvasPlotNSView(store: store, canvasID: canvasID, pointer: pointer)
+        ExtensionCanvasWindows.shared.register(plot: v, for: canvasID)
         return v
     }
 
-    func updateNSView(_ v: ScriptCanvasPlotNSView, context: Context) {
+    func updateNSView(_ v: ExtensionCanvasPlotNSView, context: Context) {
         v.needsDisplay = true
     }
 }
@@ -663,7 +663,7 @@ struct ScriptCanvasPlotView: NSViewRepresentable {
 /// the arrow (there is no Hand any more). A brush that would SUBTRACT (Erase, ⌘ flip included) shows a
 /// minus mark inside its circle.
 @MainActor
-enum ScriptCanvasCursors {
+enum ExtensionCanvasCursors {
 
     private static var circles: [Int: NSCursor] = [:]
 
@@ -704,8 +704,8 @@ enum ScriptCanvasCursors {
         return c
     }
 
-    /// `commandHeld`: ⌘ is down right now (@see ScriptCanvas.effectivePolarity).
-    static func cursor(for c: ScriptCanvas, commandHeld: Bool) -> NSCursor {
+    /// `commandHeld`: ⌘ is down right now (@see ExtensionCanvas.effectivePolarity).
+    static func cursor(for c: ExtensionCanvas, commandHeld: Bool) -> NSCursor {
         guard let tool = c.tools.first(where: { $0.id == c.activeTool }) else { return .arrow }
         switch tool.kind {
         case .rect, .point:

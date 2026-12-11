@@ -7,7 +7,7 @@ import AVFoundation
 // A script that edits a SIGNAL — a spectrogram it computed, a mask it wants painted — needs more than
 // a form: a resizable plot, gestures drawn on it, a history, image layers, a transport. So it
 // declares a CANVAS and the app draws it (@see plan_spectral_editor.md, D1–D3). Like a panel
-// (@see ScriptPanelStore) it belongs to the CONNECTION that opened it, is never persisted, has no
+// (@see ExtensionPanelStore) it belongs to the CONNECTION that opened it, is never persisted, has no
 // undo and does not dirty the project, and it goes when that connection closes, when its object goes
 // or when another document is shown.
 //
@@ -34,7 +34,7 @@ import AVFoundation
 //
 // THE HISTORY IS ENTRIES (plan §9, revision 3): a `draft` (one gesture of a pending selection) or a
 // `step` (a committed step: its ops and a snapshot of every hand value at the moment it was sealed).
-// The pure rules live in `CanvasHistory` (ScriptCanvasHistory.swift); this file only feeds it. Two
+// The pure rules live in `CanvasHistory` (ExtensionCanvasHistory.swift); this file only feeds it. Two
 // MODES, opt-in at `open` (`modes`): Instant (a gesture is a step at once) and Selection (a gesture is
 // a draft; `commit` seals the drafts into one step; `discardPending` throws them away — the window
 // asks which before a mode switch or Validate finds a selection pending). A gesture carries a
@@ -44,7 +44,7 @@ import AVFoundation
 // (§2.8), and the viewport a nominal plot of 1000 × 500 points. The window layer (step 8) and the
 // audio layer (step 9) hang off the hooks below.
 
-enum ScriptCanvasState: String, Sendable {
+enum ExtensionCanvasState: String, Sendable {
     case open, validated, cancelled, closed
 }
 
@@ -129,7 +129,7 @@ struct CanvasOp: Equatable {
 /// reflects.
 struct CanvasLayer {
     let id: String
-    var image: ScriptCanvasImage
+    var image: ExtensionCanvasImage
     var z: Int
     var opacity: Double
     var historyRev: Int?
@@ -137,7 +137,7 @@ struct CanvasLayer {
 
 /// An image tied to an audio slot, with the history revision it reflects (nil = none claimed).
 struct CanvasSlotImage {
-    var image: ScriptCanvasImage
+    var image: ExtensionCanvasImage
     var historyRev: Int?
 }
 
@@ -154,7 +154,7 @@ enum CanvasListen: String, CaseIterable, Sendable {
 
 /// The transport model (§2.8), the same one for the store, the window and the headless clock.
 /// While playing, `position = anchorPosition + (now − anchorSince)`; stopped, it is the caret.
-struct ScriptCanvasTransport {
+struct ExtensionCanvasTransport {
     var playing = false
     /// Where playback restarts, and where a stop returns to.
     var caret = 0.0
@@ -191,12 +191,12 @@ struct ScriptCanvasTransport {
 /// One entry of a canvas's history: a draft or a step (@see CanvasHistory).
 typealias CanvasHistoryEntry = CanvasEntry<CanvasOp, [String: JSONValue]>
 
-struct ScriptCanvas {
+struct ExtensionCanvas {
     let id: UUID
     let owner: UUID
     let objectID: UUID?
     var title: String
-    var controls: [ScriptPanelControl]
+    var controls: [ExtensionPanelControl]
     var values: [String: JSONValue]
     var tools: [CanvasTool]
     /// A tool id; nil when the script declared none.
@@ -207,7 +207,7 @@ struct ScriptCanvas {
     /// The Draw / Erase TOGGLE's state (the ⌘ flip is the window's and is not in it). `add` in Instant.
     var polarity: CanvasPolarity = .add
     var rev = 0
-    var state: ScriptCanvasState = .open
+    var state: ExtensionCanvasState = .open
     var pendingEvents: [String] = []
     var status = ""
     var busy = false
@@ -219,7 +219,7 @@ struct ScriptCanvas {
     var nextOpID = 1
 
     // What is drawn
-    var image: ScriptCanvasImage? = nil
+    var image: ExtensionCanvasImage? = nil
     /// The history revision the BASE image reflects (`set_image`'s `history_rev`); nil = none claimed.
     var imageHistoryRev: Int? = nil
     /// An image per audio slot (`set_image {slot}`): the picture that goes with what is HEARD. The base
@@ -230,7 +230,7 @@ struct ScriptCanvas {
     var world: CanvasWorld? = nil
     var layers: [CanvasLayer] = []
 
-    var transport = ScriptCanvasTransport()
+    var transport = ExtensionCanvasTransport()
 
     /// The largest `history_rev` the base image, a slot image or any layer carries, −1 when none does.
     var reflectedRev: Int {
@@ -239,7 +239,7 @@ struct ScriptCanvas {
     }
 
     /// The image the plot draws: the one of the slot being HEARD when the script gave one, else the base.
-    var displayedImage: ScriptCanvasImage? {
+    var displayedImage: ExtensionCanvasImage? {
         slotImages[CanvasSlot(rawValue: transport.listen.rawValue)!]?.image ?? image
     }
 
@@ -277,11 +277,11 @@ struct ScriptCanvas {
 
 // MARK: - The store
 
-@Perceptible final class ScriptCanvasStore {
+@Perceptible final class ExtensionCanvasStore {
 
-    private(set) var canvases: [UUID: ScriptCanvas] = [:]
+    private(set) var canvases: [UUID: ExtensionCanvas] = [:]
 
-    /// Set by the window layer (`ScriptCanvasWindows`): called after a canvas appears / after one
+    /// Set by the window layer (`ExtensionCanvasWindows`): called after a canvas appears / after one
     /// stops being open. The store itself knows nothing about windows.
     @PerceptionIgnored var canvasOpened: ((UUID) -> Void)?
     @PerceptionIgnored var canvasEnded: ((UUID) -> Void)?
@@ -321,18 +321,18 @@ struct ScriptCanvas {
     static func stateMemoryKey(_ key: String) -> String { key + ".canvas" }
 
     /// Keeps the mode (only when the canvas has modes) and the active tool of a remembering canvas.
-    private func rememberState(_ c: ScriptCanvas) {
+    private func rememberState(_ c: ExtensionCanvas) {
         guard let key = c.rememberKey else { return }
         var raw: [String: JSONValue] = [:]
         if c.modes { raw["mode"] = .string(c.mode.rawValue) }
         if let tool = c.activeTool { raw["tool"] = .string(tool) }
-        ScriptPanelMemory.save(Self.stateMemoryKey(key), raw)
+        ExtensionPanelMemory.save(Self.stateMemoryKey(key), raw)
     }
 
     /// Puts onto a canvas about to open the mode and tool it was left on, when they still fit.
-    static func applyRememberedState(to canvas: inout ScriptCanvas) {
+    static func applyRememberedState(to canvas: inout ExtensionCanvas) {
         guard let key = canvas.rememberKey else { return }
-        let stored = ScriptPanelMemory.load(stateMemoryKey(key))
+        let stored = ExtensionPanelMemory.load(stateMemoryKey(key))
         let fit = CanvasRememberedState.restored(
             CanvasRememberedState(mode: stored["mode"]?.stringValue, tool: stored["tool"]?.stringValue),
             modesEnabled: canvas.modes, toolIDs: canvas.tools.map(\.id))
@@ -343,7 +343,7 @@ struct ScriptCanvas {
     // MARK: Open / close
 
     /// One canvas per connection: a second one replaces the first.
-    func open(_ canvas: ScriptCanvas) {
+    func open(_ canvas: ExtensionCanvas) {
         for old in canvases.values where old.owner == canvas.owner { remove(old.id, reason: .closed) }
         canvases[canvas.id] = canvas
         canvasOpened?(canvas.id)
@@ -352,7 +352,7 @@ struct ScriptCanvas {
     /// Ends a canvas: `state` says how (closed by the script or by the app), and the record stays
     /// readable until its owner's connection goes, so a script can still be told `closed`.
     /// Ending a canvas stops its playback.
-    func end(_ id: UUID, as state: ScriptCanvasState) {
+    func end(_ id: UUID, as state: ExtensionCanvasState) {
         guard var c = canvases[id], c.state == .open else { return }
         c.state = state
         c.rev += 1
@@ -362,7 +362,7 @@ struct ScriptCanvas {
         canvasEnded?(id)
     }
 
-    private func remove(_ id: UUID, reason: ScriptCanvasState) {
+    private func remove(_ id: UUID, reason: ExtensionCanvasState) {
         end(id, as: reason)
         canvases.removeValue(forKey: id)
         viewports.removeValue(forKey: id)
@@ -380,13 +380,13 @@ struct ScriptCanvas {
         }
     }
 
-    func closeAll(reason: ScriptCanvasState) {
+    func closeAll(reason: ExtensionCanvasState) {
         for c in canvases.values { end(c.id, as: reason) }
     }
 
     // MARK: Lookup
 
-    private func canvas(_ id: UUID) throws -> ScriptCanvas {
+    private func canvas(_ id: UUID) throws -> ExtensionCanvas {
         guard let c = canvases[id] else {
             throw CommandError(code: .not_found, message: "no canvas \(id.uuidString)")
         }
@@ -394,7 +394,7 @@ struct ScriptCanvas {
     }
 
     /// A canvas that is still open — what every hand-side and script-side write needs.
-    private func openCanvas(_ id: UUID) throws -> ScriptCanvas {
+    private func openCanvas(_ id: UUID) throws -> ExtensionCanvas {
         let c = try canvas(id)
         guard c.state == .open else { throw Self.invalid("canvas is \(c.state.rawValue)") }
         return c
@@ -402,7 +402,7 @@ struct ScriptCanvas {
 
     // MARK: What the hand does — values, buttons
 
-    /// Applies what a hand (the window, or `script.canvas.input`) set. Unknown ids and kinds that do
+    /// Applies what a hand (the window, or `extension.canvas.input`) set. Unknown ids and kinds that do
     /// not match are refused; a number is clamped to its range. Throws before anything is stored, so
     /// a refused batch changes nothing. `coalesced`: a slider drag — the values land at once, the
     /// `rev` at most 30 times a second.
@@ -411,11 +411,11 @@ struct ScriptCanvas {
             throw CommandError(code: .not_found, message: "no canvas \(id.uuidString)")
         }
         guard c.state == .open else { throw Self.invalid("canvas is \(c.state.rawValue)") }
-        try ScriptControls.applyHand(values, controls: c.controls, into: &c.values)
+        try ExtensionControls.applyHand(values, controls: c.controls, into: &c.values)
         // A canvas remembers LIVE (plan §10): every change of a hand value is kept for the next
         // opening, whatever way the window ends. A Reset press below erases it again.
         if let key = c.rememberKey, !values.isEmpty, press != "reset" {
-            ScriptControls.remember(key, controls: c.controls, values: c.values)
+            ExtensionControls.remember(key, controls: c.controls, values: c.values)
         }
         var immediate = !coalesced
         var ended = false
@@ -427,7 +427,7 @@ struct ScriptCanvas {
                 c.state = .cancelled; immediate = true; ended = true
             case "reset" where c.rememberKey != nil:
                 // Back to what the script DECLARED; the script sees it as a hand's input (rev moves).
-                ScriptControls.reset(c.rememberKey!, controls: c.controls, declared: c.declared,
+                ExtensionControls.reset(c.rememberKey!, controls: c.controls, declared: c.declared,
                                      into: &c.values)
                 immediate = true
             default:
@@ -474,14 +474,14 @@ struct ScriptCanvas {
         var c = try canvas(id)
         if let status { c.status = status }
         if let busy { c.busy = busy }
-        try ScriptControls.applyLabels(labels, to: &c.controls)
-        try ScriptControls.applyScript(values, controls: c.controls, into: &c.values)
+        try ExtensionControls.applyLabels(labels, to: &c.controls)
+        try ExtensionControls.applyExtension(values, controls: c.controls, into: &c.values)
         canvases[id] = c
     }
 
-    /// The answer of `script.canvas.get` / `wait`: reading drains the button events (and settles a
+    /// The answer of `extension.canvas.get` / `wait`: reading drains the button events (and settles a
     /// transport that has run past its end).
-    func read(_ id: UUID) throws -> ScriptCanvas {
+    func read(_ id: UUID) throws -> ExtensionCanvas {
         _ = try canvas(id)
         settleTransport(id)
         var c = canvases[id]!
@@ -496,7 +496,7 @@ struct ScriptCanvas {
     /// kept; otherwise the view is refitted and every layer is dropped.
     /// `historyRev`: the history revision the new image reflects (a script that redraws the spectrogram
     /// to show the RESULT), counted with the layers' when the app decides which traces to hide; nil = none.
-    func setImage(_ id: UUID, image: ScriptCanvasImage, world: CanvasWorld, valueUnit: String,
+    func setImage(_ id: UUID, image: ExtensionCanvasImage, world: CanvasWorld, valueUnit: String,
                   historyRev: Int? = nil) throws {
         var c = try openCanvas(id)
         let sameWorld = c.world?.isSame(as: world) ?? false
@@ -516,10 +516,10 @@ struct ScriptCanvas {
 
     /// Sets, replaces or removes (`image` nil) the picture of an audio slot. It covers the SAME world as
     /// the base image (no axes of its own), so a base image must exist. What the plot draws follows the
-    /// slot being heard (@see ScriptCanvas.displayedImage): switching is a redraw, no round trip.
-    func setSlotImage(_ id: UUID, slot: CanvasSlot, image: ScriptCanvasImage?, historyRev: Int?) throws {
+    /// slot being heard (@see ExtensionCanvas.displayedImage): switching is a redraw, no round trip.
+    func setSlotImage(_ id: UUID, slot: CanvasSlot, image: ExtensionCanvasImage?, historyRev: Int?) throws {
         var c = try openCanvas(id)
-        guard c.image != nil else { throw Self.invalid("no base image yet (script.canvas.set_image first)") }
+        guard c.image != nil else { throw Self.invalid("no base image yet (extension.canvas.set_image first)") }
         if let image { c.slotImages[slot] = CanvasSlotImage(image: image, historyRev: historyRev) }
         else { c.slotImages.removeValue(forKey: slot) }
         canvases[id] = c   // like `setImage`: the observing view redraws
@@ -528,10 +528,10 @@ struct ScriptCanvas {
     /// Adds or replaces a layer, or removes it (`image` nil). An existing id keeps its z and
     /// opacity unless they are given; its `historyRev` is always the one given.
     @discardableResult
-    func setLayer(_ id: UUID, layer: String, image: ScriptCanvasImage?, z: Int?, opacity: Double?,
+    func setLayer(_ id: UUID, layer: String, image: ExtensionCanvasImage?, z: Int?, opacity: Double?,
                   historyRev: Int?) throws -> [CanvasLayer] {
         var c = try openCanvas(id)
-        guard c.image != nil else { throw Self.invalid("no base image yet (script.canvas.set_image first)") }
+        guard c.image != nil else { throw Self.invalid("no base image yet (extension.canvas.set_image first)") }
         if let opacity, !(opacity.isFinite && opacity >= 0 && opacity <= 1) {
             throw Self.bad("opacity is 0…1")
         }
@@ -691,7 +691,7 @@ struct ScriptCanvas {
 
     // MARK: The history — each of these moves `rev` when it changes something
 
-    private func tool(for kind: CanvasToolKind, in c: ScriptCanvas) throws -> CanvasTool {
+    private func tool(for kind: CanvasToolKind, in c: ExtensionCanvas) throws -> CanvasTool {
         if let active = c.tools.first(where: { $0.id == c.activeTool }), active.kind == kind { return active }
         guard let t = c.tools.first(where: { $0.kind == kind }) else {
             throw Self.invalid("no \(kind.rawValue) tool")
@@ -699,7 +699,7 @@ struct ScriptCanvas {
         return t
     }
 
-    private func snapshot(of tool: CanvasTool, in c: ScriptCanvas) -> [String: JSONValue] {
+    private func snapshot(of tool: CanvasTool, in c: ExtensionCanvas) -> [String: JSONValue] {
         var out: [String: JSONValue] = [:]
         for key in tool.params { if let v = c.values[key] { out[key] = v } }
         return out
@@ -707,7 +707,7 @@ struct ScriptCanvas {
 
     /// The polarity a gesture will carry: the one given (the window's, with the ⌘ flip), else the
     /// toggle's in Selection mode, else `add`. An explicit `subtract` in Instant mode is refused.
-    private func resolvePolarity(_ given: CanvasPolarity?, in c: ScriptCanvas) throws -> CanvasPolarity {
+    private func resolvePolarity(_ given: CanvasPolarity?, in c: ExtensionCanvas) throws -> CanvasPolarity {
         if let given {
             if given == .subtract && c.mode == .instant { throw Self.invalid("subtract needs the selection mode") }
             return given
@@ -724,7 +724,7 @@ struct ScriptCanvas {
         switch c.mode {
         case .instant:
             // Cannot be refused: Instant never holds a pending selection (a mode switch needs none).
-            guard c.history.appendStep(ops: [op], params: ScriptControls.handValues(c.controls, c.values)) else { return }
+            guard c.history.appendStep(ops: [op], params: ExtensionControls.handValues(c.controls, c.values)) else { return }
         case .select:
             c.history.appendDraft(op)
         }
@@ -806,7 +806,7 @@ struct ScriptCanvas {
     @discardableResult
     func commit(_ id: UUID) throws -> Bool {
         let c = try openCanvas(id)
-        guard canvases[id]!.history.commit(params: ScriptControls.handValues(c.controls, c.values)) else {
+        guard canvases[id]!.history.commit(params: ExtensionControls.handValues(c.controls, c.values)) else {
             return false
         }
         bump(id)
@@ -862,10 +862,10 @@ struct ScriptCanvas {
             && !frozenByTools.contains(control.id) {
             if let v = params[control.id] { restore[control.id] = v }
         }
-        guard !restore.isEmpty, (try? ScriptControls.applyHand(restore, controls: c.controls, into: &c.values)) != nil
+        guard !restore.isEmpty, (try? ExtensionControls.applyHand(restore, controls: c.controls, into: &c.values)) != nil
         else { return }
         canvases[id] = c
-        if let key = c.rememberKey { ScriptControls.remember(key, controls: c.controls, values: c.values) }
+        if let key = c.rememberKey { ExtensionControls.remember(key, controls: c.controls, values: c.values) }
     }
 
     /// One entry forward: it becomes active AGAIN, so its trace shows until the script reflects it.
@@ -883,7 +883,7 @@ struct ScriptCanvas {
 
     // MARK: Transport — never moves `rev`
 
-    private static func stopPlayback(_ t: inout ScriptCanvasTransport) {
+    private static func stopPlayback(_ t: inout ExtensionCanvasTransport) {
         t.playing = false
         t.anchorSince = nil
     }

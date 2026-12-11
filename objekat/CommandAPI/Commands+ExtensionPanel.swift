@@ -1,7 +1,7 @@
 import Foundation
 
 /// The `script.panel.*` family — a window a script declares and the app draws (@see
-/// ScriptPanelStore). Nothing here is an edit: `undo: .none`, no dirty flag, nothing saved.
+/// ExtensionPanelStore). Nothing here is an edit: `undo: .none`, no dirty flag, nothing saved.
 ///
 /// The loop a script runs: `open`, then `wait(since_rev)` repeatedly — each `wait` answers the
 /// moment the hand changes anything, or at its timeout with the panel as it stands (no error: the
@@ -9,9 +9,9 @@ import Foundation
 /// hand's own door for a headless test: the window goes through the very same store function.
 extension CommandRegistry {
 
-    func registerScriptPanelCommands() {
+    func registerExtensionPanelCommands() {
 
-        func panelPayload(_ p: ScriptPanel) -> JSONValue {
+        func panelPayload(_ p: ExtensionPanel) -> JSONValue {
             .object(["panel_id": .string(p.id.uuidString), "rev": .int(p.rev),
                      "state": .string(p.state.rawValue),
                      "values": .object(p.values),
@@ -20,7 +20,7 @@ extension CommandRegistry {
                      "remember": .stringOrNull(p.rememberKey)])
         }
 
-        register("script.panel.open",
+        register("extension.panel.open",
                  summary: "Opens a panel the app draws for the script: checkboxes, sliders, buttons, "
                         + "a status line, Validate / Cancel. One panel per connection (a second "
                         + "replaces the first). Headless: the panel exists, no window opens.",
@@ -38,18 +38,18 @@ extension CommandRegistry {
                                   + "Reset button. `true` = a key derived from the title.")],
                  undo: .none) { p in
             let vm = try CommandContext.shared.requireViewModel()
-            let (controls, values) = try ScriptControls.parse(try p.array("controls"))
+            let (controls, values) = try ExtensionControls.parse(try p.array("controls"))
             let object = try p.optionalUUID("object")
             if let object, vm.find(id: object) == nil {
                 throw CommandError(code: .not_found, message: "no object \(object.uuidString)")
             }
-            var panel = ScriptPanel(id: UUID(), owner: CommandCallContext.caller, objectID: object,
+            var panel = ExtensionPanel(id: UUID(), owner: CommandCallContext.caller, objectID: object,
                                     title: try p.string("title", or: ""), controls: controls,
                                     values: values)
             panel.declared = values
-            if let key = try ScriptControls.rememberKey(p.raw["remember"], title: panel.title) {
+            if let key = try ExtensionControls.rememberKey(p.raw["remember"], title: panel.title) {
                 panel.rememberKey = key
-                ScriptControls.applyRemembered(key, controls: controls, into: &panel.values)
+                ExtensionControls.applyRemembered(key, controls: controls, into: &panel.values)
             }
             panel.status = try p.string("status", or: "")
             panel.busy = try p.bool("busy", or: false)
@@ -57,7 +57,7 @@ extension CommandRegistry {
             return .object(["panel_id": .string(panel.id.uuidString), "rev": .int(0)])
         }
 
-        register("script.panel.get",
+        register("extension.panel.get",
                  summary: "The panel as it stands: rev, state (open|validated|cancelled|closed), the "
                         + "values, the button events since the last read (which this read empties).",
                  params: [ParamSpec("panel_id", "uuid", "The panel.")],
@@ -66,7 +66,7 @@ extension CommandRegistry {
             return panelPayload(try vm.scriptPanels.read(try p.uuid("panel_id")))
         }
 
-        register("script.panel.wait",
+        register("extension.panel.wait",
                  summary: "Long poll: answers as soon as rev > since_rev or the panel is no longer "
                         + "open; at the timeout it answers the CURRENT state (no error — loop).",
                  params: [ParamSpec("panel_id", "uuid", "The panel."),
@@ -90,7 +90,7 @@ extension CommandRegistry {
             }
         }
 
-        register("script.panel.update",
+        register("extension.panel.update",
                  summary: "The script writes back: a status line, the busy flag, recalibrated values. "
                         + "Never moves rev (it would wake the script's own wait).",
                  params: [ParamSpec("panel_id", "uuid", "The panel."),
@@ -102,14 +102,14 @@ extension CommandRegistry {
                                     "Control id → new label (what a progress bar says it is doing).")],
                  undo: .none) { p in
             let vm = try CommandContext.shared.requireViewModel()
-            let labels = try ScriptControls.parseLabels(p)
+            let labels = try ExtensionControls.parseLabels(p)
             let busy: Bool? = p.raw["busy"] == nil ? nil : try p.bool("busy")
             try vm.scriptPanels.update(try p.uuid("panel_id"), status: try p.optionalString("status"),
-                                       busy: busy, values: try ScriptControls.parseValues(p), labels: labels)
+                                       busy: busy, values: try ExtensionControls.parseValues(p), labels: labels)
             return .object(["ok": .bool(true)])
         }
 
-        register("script.panel.close",
+        register("extension.panel.close",
                  summary: "Closes the panel (state 'closed'). Closing the connection does the same.",
                  params: [ParamSpec("panel_id", "uuid", "The panel.")],
                  undo: .none) { p in
@@ -122,7 +122,7 @@ extension CommandRegistry {
             return .object(["closed": .bool(true)])
         }
 
-        register("script.panel.input",
+        register("extension.panel.input",
                  summary: "The HAND's door, for a headless test — the window goes through the same "
                         + "store function. Sets values and / or presses a button id, 'validate' or "
                         + "'cancel'. Moves rev.",
@@ -133,15 +133,15 @@ extension CommandRegistry {
                  undo: .none) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let id = try p.uuid("panel_id")
-            try vm.scriptPanels.input(id, values: try ScriptControls.parseValues(p), press: try p.optionalString("press"))
+            try vm.scriptPanels.input(id, values: try ExtensionControls.parseValues(p), press: try p.optionalString("press"))
             return .object(["rev": .int(vm.scriptPanels.panels[id]?.rev ?? 0)])
         }
 
-        register("script.panel.list",
+        register("extension.panel.list",
                  summary: "The panels currently known.",
                  undo: .none) { _ in
             let vm = try CommandContext.shared.requireViewModel()
-            vm.pruneScriptOverlays()
+            vm.pruneExtensionOverlays()
             let rows = vm.scriptPanels.panels.values.sorted { $0.id.uuidString < $1.id.uuidString }
             return .object(["panels": .array(rows.map { p in
                 .object(["panel_id": .string(p.id.uuidString), "title": .string(p.title),

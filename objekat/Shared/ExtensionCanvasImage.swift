@@ -5,10 +5,10 @@ import ImageIO
 // MARK: - An image a script gave the canvas — loaded, with what the readout needs
 
 /// The base image or a layer of a script canvas, decoded once when the script sends it
-/// (`script.canvas.set_image` / `set_layer`). Immutable after `load`, which is what lets a
-/// `ScriptCanvas` value be copied around freely: the pixels are shared.
+/// (`extension.canvas.set_image` / `set_layer`). Immutable after `load`, which is what lets a
+/// `ExtensionCanvas` value be copied around freely: the pixels are shared.
 ///
-/// Three kinds of file (@see ScriptCanvasImageFile for the first two, plan §3.1):
+/// Three kinds of file (@see ExtensionCanvasImageFile for the first two, plan §3.1):
 ///   - `OBJKCNV1` → an INDEXED `CGImage` (the palette is the file's) and the indices kept, which is
 ///     what `value(column:row:)` — the pointer readout — reads. No conversion loop;
 ///   - `OBJKRGB1` → premultiplied RGBA, drawn as it comes;
@@ -16,7 +16,7 @@ import ImageIO
 ///
 /// Failures are the API's: `not_found` for a file that is not there, `bad_params` for anything
 /// else (a corrupt file, a size over the caps, a format nobody reads).
-final class ScriptCanvasImage {
+final class ExtensionCanvasImage {
 
     let path: String
     let cgImage: CGImage
@@ -51,7 +51,7 @@ final class ScriptCanvasImage {
 
     // MARK: Loading
 
-    static func load(path: String) throws -> ScriptCanvasImage {
+    static func load(path: String) throws -> ExtensionCanvasImage {
         guard FileManager.default.fileExists(atPath: path) else {
             throw CommandError(code: .not_found, message: "file not found: \(path)")
         }
@@ -59,7 +59,7 @@ final class ScriptCanvasImage {
         guard let data = try? Data(contentsOf: url) else {
             throw CommandError(code: .bad_params, message: "cannot read \(path)")
         }
-        if ScriptCanvasImageFile.hasCanvasMagic(data) {
+        if ExtensionCanvasImageFile.hasCanvasMagic(data) {
             return try loadCanvasFile(path: path, data: data)
         }
         return try loadWithImageIO(path: path, url: url)
@@ -69,9 +69,9 @@ final class ScriptCanvasImage {
         CommandError(code: .bad_params, message: message)
     }
 
-    private static func loadCanvasFile(path: String, data: Data) throws -> ScriptCanvasImage {
-        let parsed: ScriptCanvasImageFile.Parsed
-        do { parsed = try ScriptCanvasImageFile.parse(data) }
+    private static func loadCanvasFile(path: String, data: Data) throws -> ExtensionCanvasImage {
+        let parsed: ExtensionCanvasImageFile.Parsed
+        do { parsed = try ExtensionCanvasImageFile.parse(data) }
         catch { throw bad("\(path): \(error)") }
 
         let pixels = Data(data[(data.startIndex + parsed.pixelRange.lowerBound)
@@ -94,7 +94,7 @@ final class ScriptCanvasImage {
                                intent: .defaultIntent)
             }
             guard let image else { throw bad("\(path): cannot build the indexed image") }
-            return ScriptCanvasImage(path: path, cgImage: image, width: parsed.width,
+            return ExtensionCanvasImage(path: path, cgImage: image, width: parsed.width,
                                      height: parsed.height, indices: pixels, v0: v0, v255: v255)
         case .rgba:
             let info = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue)
@@ -106,23 +106,23 @@ final class ScriptCanvasImage {
                                       intent: .defaultIntent) else {
                 throw bad("\(path): cannot build the image")
             }
-            return ScriptCanvasImage(path: path, cgImage: image, width: parsed.width,
+            return ExtensionCanvasImage(path: path, cgImage: image, width: parsed.width,
                                      height: parsed.height, indices: nil, v0: 0, v255: 0)
         }
     }
 
-    private static func loadWithImageIO(path: String, url: URL) throws -> ScriptCanvasImage {
+    private static func loadWithImageIO(path: String, url: URL) throws -> ExtensionCanvasImage {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               CGImageSourceGetCount(source) > 0,
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
             throw bad("\(path): not an OBJKCNV1 or OBJKRGB1 file, and not an image ImageIO can read")
         }
         let w = image.width, h = image.height
-        guard w >= 1, h >= 1, w <= ScriptCanvasImageFile.maxWidth, h <= ScriptCanvasImageFile.maxHeight,
-              w * h <= ScriptCanvasImageFile.maxPixels else {
+        guard w >= 1, h >= 1, w <= ExtensionCanvasImageFile.maxWidth, h <= ExtensionCanvasImageFile.maxHeight,
+              w * h <= ExtensionCanvasImageFile.maxPixels else {
             throw bad("\(path): image \(w)x\(h) is over the caps")
         }
-        return ScriptCanvasImage(path: path, cgImage: image, width: w, height: h,
+        return ExtensionCanvasImage(path: path, cgImage: image, width: w, height: h,
                                  indices: nil, v0: 0, v255: 0)
     }
 

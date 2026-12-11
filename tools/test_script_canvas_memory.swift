@@ -2,7 +2,7 @@
 // screen. `CanvasRememberedState` depends on Foundation alone — the whole reason it is a unit of its own.
 //
 //     swiftc -parse-as-library \
-//         ../objekat/Shared/ScriptCanvasMemory.swift test_script_canvas_memory.swift \
+//         ../objekat/Shared/ExtensionCanvasMemory.swift test_script_canvas_memory.swift \
 //         -o /tmp/scm && /tmp/scm
 //
 // Exit: 0 if every assertion passes, 1 otherwise.

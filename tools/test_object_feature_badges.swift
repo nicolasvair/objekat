@@ -36,7 +36,7 @@
 //         ../objekat/EditViewModel/SessionSchema.swift \
 //         ../objekat/App/LaunchArguments.swift \
 //         ../objekat/Shared/BridgeScope.swift \
-//         ../objekat/Shared/ScriptCanvasMemory.swift \
+//         ../objekat/Shared/ExtensionCanvasMemory.swift \
 //         ../objekat/Shared/FeatureIcons.swift \
 //         ../objekat/Shared/ObjectFeatureBadges.swift \
 //         ../objekat/Shared/LoopRetrim.swift \

@@ -273,7 +273,8 @@ extension EditViewModel {
                         midiSequences: midiSequencesForDocument(items: items),
                         controlMappings: controlMappings.isEmpty ? nil : controlMappings,
                         exportPrefs: exportPrefsForDocument(),
-                        osc: oscSettings == OSCSettings() ? nil : oscSettings)
+                        osc: oscSettings == OSCSettings() ? nil : oscSettings,
+                        customScripts: customScriptBindings.isEmpty ? nil : customScriptBindings)
     }
 
     /// What the document keeps of the export window's settings: the stored prefs, with the boxes the
@@ -458,6 +459,7 @@ extension EditViewModel {
         setInputChains(InputChains())           // ... and their FX and instruments forgotten
         setControlMappings([])                  // ... and no controller drives anything (format 40)
         oscSettings = OSCSettings()             // ... and no OSC listened to (format 46)
+        customScriptBindings = [:]              // ... and no custom script on (format 47)
         consolidateEditStack.removeAll()
         resetTransientSessionState(preservingClipboard: preservingClipboard)
         // The selections of the objects just emptied (plugin cards, send, crossfade…) name nothing
@@ -652,7 +654,7 @@ extension EditViewModel {
         selectedAnnotation = nil
         pluginPresetStatus = [:]          // a preset's name is this document's history
         presetTouchQuietUntil = [:]
-        resetScriptSessionState()
+        resetExtensionSessionState()
         clearAutomationPointSelection()
         if !preservingClipboard {
             clipboard = nil

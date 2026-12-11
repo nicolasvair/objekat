@@ -7,7 +7,7 @@ Shows the complete contract, and nothing more:
   • the script runs in ITS OWN process — so it cannot bring the engine down;
   • it connects, works, writes its result, and exits.
 
-To be copied into ~/Library/Application Support/Objekat/Plugins/<your-script>/ .
+To be copied into ~/Library/Application Support/Objekat/Extensions/<your-script>/ .
 """
 
 import json

@@ -263,7 +263,7 @@ Y_AXIS = {"min": 20, "max": 24000, "unit": "Hz", "mapping": "log"}
 def open_canvas(c, **kw):
     params = {"title": "Test", "controls": CANVAS_CONTROLS, "tools": TOOLS}
     params.update(kw)
-    return c.send("script.canvas.open", params)["canvas_id"]
+    return c.send("extension.canvas.open", params)["canvas_id"]
 
 
 def section_b(c):
@@ -277,10 +277,10 @@ def section_b(c):
     obj = c.send("object.add", {"path": WAV3, "lane": 0, "start": 0.0})["id"]
 
     # -- opening ---------------------------------------------------------------------------
-    r = c.send("script.canvas.open", {"title": "Open", "controls": CANVAS_CONTROLS, "tools": TOOLS})
+    r = c.send("extension.canvas.open", {"title": "Open", "controls": CANVAS_CONTROLS, "tools": TOOLS})
     cid = r["canvas_id"]
     check("b: open answers rev 0", r["rev"] == 0, r)
-    g = c.send("script.canvas.get", {"canvas_id": cid})
+    g = c.send("extension.canvas.get", {"canvas_id": cid})
     check("b: get: open, the first declared tool is active, no image, no world",
           g["state"] == "open" and g["tool"] == "rect" and g["image"] is None and g["world"] is None
           and g["layers"] == [] and g["view"] is None, g)
@@ -295,10 +295,10 @@ def section_b(c):
           and "delta" not in g["transport"]
           and g["transport"]["slots"] == {"original": None, "result": None, "delta": None}, g["transport"])
     check("b: a second open on the same connection replaces the first (it ends closed)",
-          c.send("script.canvas.open", {"title": "Open2", "tools": []})["rev"] == 0
-          and [x["title"] for x in c.send("script.canvas.list")["canvases"]] == ["Open2"],
-          c.send("script.canvas.list"))
-    g = c.send("script.canvas.get", {"canvas_id": c.send("script.canvas.list")["canvases"][0]["canvas_id"]})
+          c.send("extension.canvas.open", {"title": "Open2", "tools": []})["rev"] == 0
+          and [x["title"] for x in c.send("extension.canvas.list")["canvases"]] == ["Open2"],
+          c.send("extension.canvas.list"))
+    g = c.send("extension.canvas.get", {"canvas_id": c.send("extension.canvas.list")["canvases"][0]["canvas_id"]})
     check("b: with no tool declared there is no active tool (no Hand any more)", g["tool"] is None, g["tool"])
     cid = open_canvas(c)
 
@@ -306,7 +306,7 @@ def section_b(c):
         bad_tools = kw.pop("tools", None)
         params = {"title": "Bad", "controls": CANVAS_CONTROLS, "tools": bad_tools if bad_tools is not None else TOOLS}
         params.update(kw)
-        expect_error(lambda: c.send("script.canvas.open", params), "bad_params", "b: open refuses " + label)
+        expect_error(lambda: c.send("extension.canvas.open", params), "bad_params", "b: open refuses " + label)
 
     refuse("a duplicate tool id", tools=[TOOLS[0], dict(TOOLS[0])])
     refuse("an unknown tool kind", tools=[{"id": "x", "kind": "lasso", "label": "X"}])
@@ -322,25 +322,25 @@ def section_b(c):
     refuse("a duplicate control id", controls=[CANVAS_CONTROLS[1], dict(CANVAS_CONTROLS[1])])
     refuse("a control with min >= max",
            controls=[{"id": "n", "kind": "number", "label": "n", "min": 1, "max": 1, "step": 1}], tools=[])
-    expect_error(lambda: c.send("script.canvas.open", {"title": "x", "controls": CANVAS_CONTROLS}),
+    expect_error(lambda: c.send("extension.canvas.open", {"title": "x", "controls": CANVAS_CONTROLS}),
                  "bad_params", "b: open refuses a missing tools list")
-    expect_error(lambda: c.send("script.canvas.open", {"title": "x", "tools": [], "object": "00000000-0000-0000-0000-000000000000"}),
+    expect_error(lambda: c.send("extension.canvas.open", {"title": "x", "tools": [], "object": "00000000-0000-0000-0000-000000000000"}),
                  "not_found", "b: open: unknown object")
-    expect_error(lambda: c.send("script.canvas.open", {"title": "", "tools": [], "remember": True}),
+    expect_error(lambda: c.send("extension.canvas.open", {"title": "", "tools": [], "remember": True}),
                  "bad_params", "b: remember true with no title refused")
     cid = open_canvas(c, object=obj)           # the refusals above must not have replaced a live canvas
     cid_h = open_canvas(c, tools=[{"id": "hand", "kind": "rect", "label": "H"}])
     check("b: the id \"hand\" is no longer reserved: an ordinary tool",
-          c.send("script.canvas.get", {"canvas_id": cid_h})["tool"] == "hand")
+          c.send("extension.canvas.get", {"canvas_id": cid_h})["tool"] == "hand")
     cid = open_canvas(c, object=obj)
 
     # -- set_image -------------------------------------------------------------------------
-    expect_error(lambda: c.send("script.canvas.set_layer", {"canvas_id": cid, "layer": "tint", "path": RGB}),
+    expect_error(lambda: c.send("extension.canvas.set_layer", {"canvas_id": cid, "layer": "tint", "path": RGB}),
                  "invalid_state", "b: set_layer without a base image -> invalid_state")
-    r = c.send("script.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS, "y": Y_AXIS, "value_unit": "dB"})
+    r = c.send("extension.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS, "y": Y_AXIS, "value_unit": "dB"})
     check("b: a 4x2 OBJKCNV1 echoes its size and has values",
           r == {"width": 4, "height": 2, "has_values": True}, r)
-    g = c.send("script.canvas.get", {"canvas_id": cid})
+    g = c.send("extension.canvas.get", {"canvas_id": cid})
     check("b: get: image, world and a fitted view",
           g["image"] == {"path": CNV, "width": 4, "height": 2, "has_values": True, "history_rev": None,
                          "slots": {}, "shown": CNV}
@@ -354,41 +354,41 @@ def section_b(c):
         data = f.read()
     with open(short, "wb") as f:
         f.write(data[:-1])
-    expect_error(lambda: c.send("script.canvas.set_image", {"canvas_id": cid, "path": short, "x": X_AXIS, "y": Y_AXIS}),
+    expect_error(lambda: c.send("extension.canvas.set_image", {"canvas_id": cid, "path": short, "x": X_AXIS, "y": Y_AXIS}),
                  "bad_params", "b: set_image: a truncated file -> bad_params")
     junk = os.path.join(ROOT, "junk.bin")
     with open(junk, "wb") as f:
         f.write(b"not an image at all")
-    expect_error(lambda: c.send("script.canvas.set_image", {"canvas_id": cid, "path": junk, "x": X_AXIS, "y": Y_AXIS}),
+    expect_error(lambda: c.send("extension.canvas.set_image", {"canvas_id": cid, "path": junk, "x": X_AXIS, "y": Y_AXIS}),
                  "bad_params", "b: set_image: a file no reader knows -> bad_params")
-    expect_error(lambda: c.send("script.canvas.set_image", {"canvas_id": cid, "path": os.path.join(ROOT, "missing.objkcnv"),
+    expect_error(lambda: c.send("extension.canvas.set_image", {"canvas_id": cid, "path": os.path.join(ROOT, "missing.objkcnv"),
                                                               "x": X_AXIS, "y": Y_AXIS}),
                  "not_found", "b: set_image: a missing file -> not_found")
-    expect_error(lambda: c.send("script.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS,
+    expect_error(lambda: c.send("extension.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS,
                                                               "y": {"min": 0, "max": 100, "mapping": "log"}}),
                  "bad_params", "b: set_image: a log axis with min 0 -> bad_params")
-    expect_error(lambda: c.send("script.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": {"min": 5, "max": 5}, "y": Y_AXIS}),
+    expect_error(lambda: c.send("extension.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": {"min": 5, "max": 5}, "y": Y_AXIS}),
                  "bad_params", "b: set_image: min >= max -> bad_params")
-    expect_error(lambda: c.send("script.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS,
+    expect_error(lambda: c.send("extension.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS,
                                                               "y": {"min": 1, "max": 2, "mapping": "cubic"}}),
                  "bad_params", "b: set_image: an unknown mapping -> bad_params")
     big = os.path.join(ROOT, "toowide.objkrgb")
     with open(big, "wb") as f:
         f.write(b"OBJKRGB1" + struct.pack("<IIQ", 16385, 1, 0) + bytes(4 * 16385))
-    expect_error(lambda: c.send("script.canvas.set_image", {"canvas_id": cid, "path": big, "x": X_AXIS, "y": Y_AXIS}),
+    expect_error(lambda: c.send("extension.canvas.set_image", {"canvas_id": cid, "path": big, "x": X_AXIS, "y": Y_AXIS}),
                  "bad_params", "b: set_image: a width over 16384 -> bad_params")
     check("b: the refused calls left the image as it was",
-          c.send("script.canvas.get", {"canvas_id": cid})["image"]["path"] == CNV)
-    r = c.send("script.canvas.set_image", {"canvas_id": cid, "path": RGB, "x": X_AXIS, "y": Y_AXIS})
+          c.send("extension.canvas.get", {"canvas_id": cid})["image"]["path"] == CNV)
+    r = c.send("extension.canvas.set_image", {"canvas_id": cid, "path": RGB, "x": X_AXIS, "y": Y_AXIS})
     check("b: an OBJKRGB1 base has no values", r == {"width": 8, "height": 4, "has_values": False}, r)
-    c.send("script.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS, "y": Y_AXIS, "value_unit": "dB"})
+    c.send("extension.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS, "y": Y_AXIS, "value_unit": "dB"})
 
     # -- ops -------------------------------------------------------------------------------
-    rev0 = c.send("script.canvas.get", {"canvas_id": cid})["rev"]
-    r = c.send("script.canvas.input", {"canvas_id": cid, "op": {"kind": "rect", "x0": 12, "x1": -1, "y0": 10000, "y1": 100}})
+    rev0 = c.send("extension.canvas.get", {"canvas_id": cid})["rev"]
+    r = c.send("extension.canvas.input", {"canvas_id": cid, "op": {"kind": "rect", "x0": 12, "x1": -1, "y0": 10000, "y1": 100}})
     check("b: a rect input is added, moves rev, history and cursor",
           r["added"] is True and r["rev"] > rev0 and r["history_rev"] == 1 and r["cursor"] == 1, r)
-    g = c.send("script.canvas.get", {"canvas_id": cid})
+    g = c.send("extension.canvas.get", {"canvas_id": cid})
     e1 = g["history"]["entries"][0]
     op1 = e1["ops"][0]
     check("b: Instant: a gesture is ONE step of one op, params = EVERY hand value, polarity add",
@@ -398,135 +398,135 @@ def section_b(c):
           (op1["kind"], op1["tool"], op1["x0"], op1["x1"], op1["y0"], op1["y1"]) == ("rect", "rect", 0, 10, 100, 10000), op1)
     check("b: the op's params snapshot the tool's controls (and only those)",
           op1["params"] == {"gain": -12, "feather_ms": 10, "feather_st": 1} and op1["id"] == 1, op1)
-    c.send("script.canvas.input", {"canvas_id": cid, "values": {"gain": -24}})
-    c.send("script.canvas.input", {"canvas_id": cid, "op": {"kind": "rect", "x0": 1, "x1": 2, "y0": 200, "y1": 400}})
-    ents = c.send("script.canvas.get", {"canvas_id": cid})["history"]["entries"]
+    c.send("extension.canvas.input", {"canvas_id": cid, "values": {"gain": -24}})
+    c.send("extension.canvas.input", {"canvas_id": cid, "op": {"kind": "rect", "x0": 1, "x1": 2, "y0": 200, "y1": 400}})
+    ents = c.send("extension.canvas.get", {"canvas_id": cid})["history"]["entries"]
     ops = [o for e in ents for o in e["ops"]]
     check("b: the next op snapshots the new value and the earlier op is unchanged",
           ops[1]["params"]["gain"] == -24 and ops[0]["params"]["gain"] == -12 and ops[1]["id"] == 2, ops)
     check("b: ... and so does its step (the earlier step keeps -12)",
           ents[1]["params"]["gain"] == -24 and ents[0]["params"]["gain"] == -12, ents)
-    rev_before = c.send("script.canvas.get", {"canvas_id": cid})["rev"]
-    r = c.send("script.canvas.input", {"canvas_id": cid, "op": {"kind": "rect", "x0": 3, "x1": 3, "y0": 200, "y1": 400}})
+    rev_before = c.send("extension.canvas.get", {"canvas_id": cid})["rev"]
+    r = c.send("extension.canvas.input", {"canvas_id": cid, "op": {"kind": "rect", "x0": 3, "x1": 3, "y0": 200, "y1": 400}})
     check("b: a rect of zero area adds nothing and leaves rev alone",
           r["added"] is False and r["rev"] == rev_before and r["cursor"] == 2, r)
-    r = c.send("script.canvas.input", {"canvas_id": cid, "op": {"kind": "rect", "x0": 11, "x1": 12, "y0": 200, "y1": 400}})
+    r = c.send("extension.canvas.input", {"canvas_id": cid, "op": {"kind": "rect", "x0": 11, "x1": 12, "y0": 200, "y1": 400}})
     check("b: a rect wholly outside the world is zero area once clamped", r["added"] is False, r)
     pts = [[1.0, 3000.0], [2.5, 3000.0], [4.0, 3100.0]]
-    r = c.send("script.canvas.input", {"canvas_id": cid, "op": {"kind": "stroke", "points": pts, "view_scale": {"x": 500, "y": 100}}})
+    r = c.send("extension.canvas.input", {"canvas_id": cid, "op": {"kind": "stroke", "points": pts, "view_scale": {"x": 500, "y": 100}}})
     check("b: a stroke is added", r["added"] is True and r["cursor"] == 3, r)
-    op3 = c.send("script.canvas.get", {"canvas_id": cid})["history"]["entries"][2]["ops"][0]
+    op3 = c.send("extension.canvas.get", {"canvas_id": cid})["history"]["entries"][2]["ops"][0]
     check("b: stroke: size_pt from size_px, size_x = 32/500, size_y = 32/100",
           op3["kind"] == "stroke" and op3["tool"] == "brush" and op3["size_pt"] == 32
           and abs(op3["size_x"] - 0.064) < 1e-12 and abs(op3["size_y"] - 0.32) < 1e-12, op3)
     check("b: stroke: points stored as given, params are the brush's",
           op3["points"] == pts and op3["params"] == {"quantity": 25, "hardness": 50}, op3)
-    rev_before = c.send("script.canvas.get", {"canvas_id": cid})["rev"]
-    r = c.send("script.canvas.input", {"canvas_id": cid, "op": {"kind": "stroke", "points": [[1.0, 3000.0], [1.0001, 3000.0]],
+    rev_before = c.send("extension.canvas.get", {"canvas_id": cid})["rev"]
+    r = c.send("extension.canvas.input", {"canvas_id": cid, "op": {"kind": "stroke", "points": [[1.0, 3000.0], [1.0001, 3000.0]],
                                                                   "view_scale": {"x": 500, "y": 100}}})
     check("b: a stroke shorter than 1 pt adds nothing and leaves rev alone",
           r["added"] is False and r["rev"] == rev_before and r["cursor"] == 3, r)
-    expect_error(lambda: c.send("script.canvas.input", {"canvas_id": cid, "op": {"kind": "stroke", "points": [[1.0, 3000.0]]}}),
+    expect_error(lambda: c.send("extension.canvas.input", {"canvas_id": cid, "op": {"kind": "stroke", "points": [[1.0, 3000.0]]}}),
                  "bad_params", "b: a stroke of one point -> bad_params")
-    expect_error(lambda: c.send("script.canvas.input", {"canvas_id": cid, "op": {"kind": "stroke", "points": [[1.0, 0.0], [2.0, 5.0]]}}),
+    expect_error(lambda: c.send("extension.canvas.input", {"canvas_id": cid, "op": {"kind": "stroke", "points": [[1.0, 0.0], [2.0, 5.0]]}}),
                  "bad_params", "b: a stroke point at y <= 0 on a log axis -> bad_params")
-    expect_error(lambda: c.send("script.canvas.input", {"canvas_id": cid, "op": {"kind": "stroke", "points": [[0.0, 100.0]] * 20001}}),
+    expect_error(lambda: c.send("extension.canvas.input", {"canvas_id": cid, "op": {"kind": "stroke", "points": [[0.0, 100.0]] * 20001}}),
                  "bad_params", "b: a stroke of 20001 points -> bad_params")
-    expect_error(lambda: c.send("script.canvas.input", {"canvas_id": cid, "op": {"kind": "rect", "x0": 1, "x1": "a", "y0": 1, "y1": 2}}),
+    expect_error(lambda: c.send("extension.canvas.input", {"canvas_id": cid, "op": {"kind": "rect", "x0": 1, "x1": "a", "y0": 1, "y1": 2}}),
                  "bad_params", "b: a rect with a non-number -> bad_params")
-    r = c.send("script.canvas.input", {"canvas_id": cid, "op": {"kind": "point", "x": 5, "y": 1000}})
-    op4 = c.send("script.canvas.get", {"canvas_id": cid})["history"]["entries"][3]["ops"][0]
+    r = c.send("extension.canvas.input", {"canvas_id": cid, "op": {"kind": "point", "x": 5, "y": 1000}})
+    op4 = c.send("extension.canvas.get", {"canvas_id": cid})["history"]["entries"][3]["ops"][0]
     check("b: a point op (the first point tool is used)",
           r["added"] is True and op4["kind"] == "point" and op4["tool"] == "pick" and op4["x"] == 5 and op4["y"] == 1000
           and op4["params"] == {}, op4)
-    rev_before = c.send("script.canvas.get", {"canvas_id": cid})["rev"]
-    c.send("script.canvas.input", {"canvas_id": cid, "tool": "brush"})
-    g = c.send("script.canvas.get", {"canvas_id": cid})
+    rev_before = c.send("extension.canvas.get", {"canvas_id": cid})["rev"]
+    c.send("extension.canvas.input", {"canvas_id": cid, "tool": "brush"})
+    g = c.send("extension.canvas.get", {"canvas_id": cid})
     check("b: tool moves no rev", g["tool"] == "brush" and g["rev"] == rev_before)
-    c.send("script.canvas.input", {"canvas_id": cid, "op": {"kind": "rect", "x0": 0, "x1": 1, "y0": 100, "y1": 200}})
-    last = c.send("script.canvas.get", {"canvas_id": cid})["history"]["entries"][-1]["ops"][-1]
+    c.send("extension.canvas.input", {"canvas_id": cid, "op": {"kind": "rect", "x0": 0, "x1": 1, "y0": 100, "y1": 200}})
+    last = c.send("extension.canvas.get", {"canvas_id": cid})["history"]["entries"][-1]["ops"][-1]
     check("b: a rect with the stroke tool active uses the first tool of its kind", last["tool"] == "rect", last)
-    expect_error(lambda: c.send("script.canvas.input", {"canvas_id": cid, "tool": "nope"}),
+    expect_error(lambda: c.send("extension.canvas.input", {"canvas_id": cid, "tool": "nope"}),
                  "bad_params", "b: an unknown tool -> bad_params")
-    expect_error(lambda: c.send("script.canvas.input", {"canvas_id": cid, "tool": "hand"}),
+    expect_error(lambda: c.send("extension.canvas.input", {"canvas_id": cid, "tool": "hand"}),
                  "bad_params", "b: tool \"hand\" -> bad_params (there is no Hand any more)")
-    expect_error(lambda: c.send("script.canvas.input", {"canvas_id": cid, "values": {"nope": 1}}),
+    expect_error(lambda: c.send("extension.canvas.input", {"canvas_id": cid, "values": {"nope": 1}}),
                  "bad_params", "b: input: an unknown control is refused")
-    expect_error(lambda: c.send("script.canvas.input", {"canvas_id": cid, "values": {"prog": 0.5}}),
+    expect_error(lambda: c.send("extension.canvas.input", {"canvas_id": cid, "values": {"prog": 0.5}}),
                  "bad_params", "b: input: the hand cannot set a progress bar")
-    c.send("script.canvas.input", {"canvas_id": cid, "values": {"gain": 99}})
-    check("b: a number is clamped to its range", c.send("script.canvas.get", {"canvas_id": cid})["values"]["gain"] == 12)
+    c.send("extension.canvas.input", {"canvas_id": cid, "values": {"gain": 99}})
+    check("b: a number is clamped to its range", c.send("extension.canvas.get", {"canvas_id": cid})["values"]["gain"] == 12)
     # the rect-less canvas
     cid_nr = open_canvas(c, tools=[{"id": "pick", "kind": "point", "label": "Pick"}])
-    expect_error(lambda: c.send("script.canvas.input", {"canvas_id": cid_nr, "op": {"kind": "point", "x": 1, "y": 1}}),
+    expect_error(lambda: c.send("extension.canvas.input", {"canvas_id": cid_nr, "op": {"kind": "point", "x": 1, "y": 1}}),
                  "invalid_state", "b: an op before the world exists -> invalid_state")
-    c.send("script.canvas.set_image", {"canvas_id": cid_nr, "path": CNV, "x": X_AXIS, "y": Y_AXIS})
-    expect_error(lambda: c.send("script.canvas.input", {"canvas_id": cid_nr, "op": {"kind": "rect", "x0": 0, "x1": 1, "y0": 100, "y1": 200}}),
+    c.send("extension.canvas.set_image", {"canvas_id": cid_nr, "path": CNV, "x": X_AXIS, "y": Y_AXIS})
+    expect_error(lambda: c.send("extension.canvas.input", {"canvas_id": cid_nr, "op": {"kind": "rect", "x0": 0, "x1": 1, "y0": 100, "y1": 200}}),
                  "invalid_state", "b: an op of a kind no tool offers -> invalid_state")
     cid = open_canvas(c, object=obj)
-    c.send("script.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS, "y": Y_AXIS, "value_unit": "dB"})
+    c.send("extension.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS, "y": Y_AXIS, "value_unit": "dB"})
 
     # -- history ---------------------------------------------------------------------------
     def rect(x0, x1):
-        return c.send("script.canvas.input", {"canvas_id": cid, "op": {"kind": "rect", "x0": x0, "x1": x1, "y0": 100, "y1": 200}})
+        return c.send("extension.canvas.input", {"canvas_id": cid, "op": {"kind": "rect", "x0": x0, "x1": x1, "y0": 100, "y1": 200}})
 
     def hist():
-        return c.send("script.canvas.get", {"canvas_id": cid})["history"]
+        return c.send("extension.canvas.get", {"canvas_id": cid})["history"]
 
     r1, r2, r3 = rect(0, 1), rect(1, 2), rect(2, 3)
     h = hist()
     check("b: three steps, cursor 3, ids 1 2 3, pending 0", h["cursor"] == 3 and h["count"] == 3 and h["pending"] == 0
           and [e["id"] for e in h["entries"]] == [1, 2, 3] and all(e["kind"] == "step" for e in h["entries"]), h)
-    rev = c.send("script.canvas.get", {"canvas_id": cid})["rev"]
-    r = c.send("script.canvas.input", {"canvas_id": cid, "undo": True})
+    rev = c.send("extension.canvas.get", {"canvas_id": cid})["rev"]
+    r = c.send("extension.canvas.input", {"canvas_id": cid, "undo": True})
     check("b: undo moves the cursor, the history rev and rev", r["cursor"] == 2 and r["history_rev"] == 4 and r["rev"] > rev
           and r["added"] is False, r)
     h = hist()
     check("b: an undone entry stays in the list", h["count"] == 3 and h["cursor"] == 2, h)
-    r = c.send("script.canvas.input", {"canvas_id": cid, "redo": True})
+    r = c.send("extension.canvas.input", {"canvas_id": cid, "redo": True})
     check("b: redo moves it back", r["cursor"] == 3 and r["history_rev"] == 5, r)
-    c.send("script.canvas.input", {"canvas_id": cid, "undo": True})
-    c.send("script.canvas.input", {"canvas_id": cid, "undo": True})
+    c.send("extension.canvas.input", {"canvas_id": cid, "undo": True})
+    c.send("extension.canvas.input", {"canvas_id": cid, "undo": True})
     r = rect(5, 6)
     h = hist()
     check("b: a new op after an undo truncates the redo tail (ids stay monotonic)",
           h["count"] == 2 and h["cursor"] == 2 and [e["id"] for e in h["entries"]] == [1, 4], h)
-    rev = c.send("script.canvas.get", {"canvas_id": cid})["rev"]
-    r = c.send("script.canvas.input", {"canvas_id": cid, "redo": True})
+    rev = c.send("extension.canvas.get", {"canvas_id": cid})["rev"]
+    r = c.send("extension.canvas.input", {"canvas_id": cid, "redo": True})
     check("b: redo at the end is a no-op", r["rev"] == rev and r["cursor"] == 2 and r["added"] is False, r)
-    c.send("script.canvas.input", {"canvas_id": cid, "undo": True})
-    c.send("script.canvas.input", {"canvas_id": cid, "undo": True})
-    rev = c.send("script.canvas.get", {"canvas_id": cid})["rev"]
-    r = c.send("script.canvas.input", {"canvas_id": cid, "undo": True})
+    c.send("extension.canvas.input", {"canvas_id": cid, "undo": True})
+    c.send("extension.canvas.input", {"canvas_id": cid, "undo": True})
+    rev = c.send("extension.canvas.get", {"canvas_id": cid})["rev"]
+    r = c.send("extension.canvas.input", {"canvas_id": cid, "undo": True})
     check("b: undo at the start is a no-op", r["rev"] == rev and r["cursor"] == 0 and r["added"] is False, r)
-    c.send("script.canvas.input", {"canvas_id": cid, "redo": True})
-    c.send("script.canvas.input", {"canvas_id": cid, "redo": True})
+    c.send("extension.canvas.input", {"canvas_id": cid, "redo": True})
+    c.send("extension.canvas.input", {"canvas_id": cid, "redo": True})
 
     # -- modes, drafts, commit, polarity ---------------------------------------------------
     cm_no = open_canvas(c, object=obj)
-    c.send("script.canvas.set_image", {"canvas_id": cm_no, "path": CNV, "x": X_AXIS, "y": Y_AXIS})
-    expect_error(lambda: c.send("script.canvas.input", {"canvas_id": cm_no, "mode": "select"}),
+    c.send("extension.canvas.set_image", {"canvas_id": cm_no, "path": CNV, "x": X_AXIS, "y": Y_AXIS})
+    expect_error(lambda: c.send("extension.canvas.input", {"canvas_id": cm_no, "mode": "select"}),
                  "invalid_state", "b: without modes, mode -> invalid_state")
-    expect_error(lambda: c.send("script.canvas.input", {"canvas_id": cm_no, "mode": "instant"}),
+    expect_error(lambda: c.send("extension.canvas.input", {"canvas_id": cm_no, "mode": "instant"}),
                  "invalid_state", "b: without modes, even mode instant -> invalid_state")
-    expect_error(lambda: c.send("script.canvas.input", {"canvas_id": cm_no, "polarity": "subtract"}),
+    expect_error(lambda: c.send("extension.canvas.input", {"canvas_id": cm_no, "polarity": "subtract"}),
                  "invalid_state", "b: without modes, polarity subtract -> invalid_state")
-    expect_error(lambda: c.send("script.canvas.input", {"canvas_id": cm_no, "op": {
+    expect_error(lambda: c.send("extension.canvas.input", {"canvas_id": cm_no, "op": {
                      "kind": "rect", "x0": 0, "x1": 1, "y0": 100, "y1": 200, "polarity": "subtract"}}),
                  "invalid_state", "b: without modes, an op with polarity subtract -> invalid_state")
-    r = c.send("script.canvas.input", {"canvas_id": cm_no, "commit": True})
+    r = c.send("extension.canvas.input", {"canvas_id": cm_no, "commit": True})
     check("b: commit with nothing pending is a no-op (added false, rev and history unmoved)",
           r["added"] is False and r["committed"] is False and r["history_rev"] == 0 and r["rev"] == 0, r)
 
     cm = open_canvas(c, object=obj, modes=True)
-    c.send("script.canvas.set_image", {"canvas_id": cm, "path": CNV, "x": X_AXIS, "y": Y_AXIS})
+    c.send("extension.canvas.set_image", {"canvas_id": cm, "path": CNV, "x": X_AXIS, "y": Y_AXIS})
 
     def cg():
-        return c.send("script.canvas.get", {"canvas_id": cm})
+        return c.send("extension.canvas.get", {"canvas_id": cm})
 
     def cinput(**kw):
         kw["canvas_id"] = cm
-        return c.send("script.canvas.input", kw)
+        return c.send("extension.canvas.input", kw)
 
     def crect(x0, x1, **extra):
         op = {"kind": "rect", "x0": x0, "x1": x1, "y0": 100, "y1": 200}
@@ -648,90 +648,90 @@ def section_b(c):
 
     # -- layers and reflection -------------------------------------------------------------
     cid = open_canvas(c, object=obj)
-    c.send("script.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS, "y": Y_AXIS})
+    c.send("extension.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS, "y": Y_AXIS})
     a = rect(0, 1)["history_rev"]
     b2 = rect(1, 2)["history_rev"]
     check("b: after ops 1 and 2: both traces are visible", hist()["unreflected"] == [1, 2], hist())
-    r = c.send("script.canvas.set_layer", {"canvas_id": cid, "layer": "tint", "path": RGB, "z": 1, "history_rev": a})
+    r = c.send("extension.canvas.set_layer", {"canvas_id": cid, "layer": "tint", "path": RGB, "z": 1, "history_rev": a})
     check("b: an RGB1 layer is listed (size, z, opacity, history_rev)",
           r["layers"] == [{"layer": "tint", "path": RGB, "width": 8, "height": 4, "z": 1, "opacity": 1, "history_rev": a}], r)
     check("b: a layer reflecting op 1 hides its trace -> unreflected = [2]", hist()["unreflected"] == [2], hist())
-    check("b: get lists the layer", [l["layer"] for l in c.send("script.canvas.get", {"canvas_id": cid})["layers"]] == ["tint"])
-    c.send("script.canvas.set_layer", {"canvas_id": cid, "layer": "tint", "path": RGB, "history_rev": b2})
+    check("b: get lists the layer", [l["layer"] for l in c.send("extension.canvas.get", {"canvas_id": cid})["layers"]] == ["tint"])
+    c.send("extension.canvas.set_layer", {"canvas_id": cid, "layer": "tint", "path": RGB, "history_rev": b2})
     check("b: a layer at the current rev -> unreflected = []", hist()["unreflected"] == [], hist())
-    c.send("script.canvas.input", {"canvas_id": cid, "undo": True})
+    c.send("extension.canvas.input", {"canvas_id": cid, "undo": True})
     check("b: undo: the undone op has no trace; the layer still shows it until the script answers",
           hist()["unreflected"] == [], hist())
-    c.send("script.canvas.input", {"canvas_id": cid, "redo": True})
+    c.send("extension.canvas.input", {"canvas_id": cid, "redo": True})
     check("b: redo of op 2 -> its trace is back (the entry's active_since refreshed)", hist()["unreflected"] == [2], hist())
-    r = c.send("script.canvas.set_layer", {"canvas_id": cid, "layer": "tint", "path": RGB2, "opacity": 0.5})
+    r = c.send("extension.canvas.set_layer", {"canvas_id": cid, "layer": "tint", "path": RGB2, "opacity": 0.5})
     check("b: replacing a layer keeps its z, takes the opacity, history_rev as given (none)",
           r["layers"] == [{"layer": "tint", "path": RGB2, "width": 2, "height": 2, "z": 1, "opacity": 0.5, "history_rev": None}], r)
     check("b: a layer with no history_rev reflects nothing", hist()["unreflected"] == [1, 2], hist())
     # revision 4: the BASE image itself can reflect the history (the script redraws the spectrogram)
-    c.send("script.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS, "y": Y_AXIS, "history_rev": a})
-    g = c.send("script.canvas.get", {"canvas_id": cid})
+    c.send("extension.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS, "y": Y_AXIS, "history_rev": a})
+    g = c.send("extension.canvas.get", {"canvas_id": cid})
     check("b: set_image history_rev: the base image reflecting op 1 hides its trace; get shows image.history_rev",
           hist()["unreflected"] == [2] and g["image"]["history_rev"] == a, (hist(), g["image"]))
-    c.send("script.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS, "y": Y_AXIS, "history_rev": hist()["rev"]})
+    c.send("extension.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS, "y": Y_AXIS, "history_rev": hist()["rev"]})
     check("b: ... at the current rev every trace is hidden", hist()["unreflected"] == [], hist())
-    c.send("script.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS, "y": Y_AXIS})
-    g = c.send("script.canvas.get", {"canvas_id": cid})
+    c.send("extension.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS, "y": Y_AXIS})
+    g = c.send("extension.canvas.get", {"canvas_id": cid})
     check("b: a set_image with no history_rev reflects nothing again (image.history_rev null)",
           hist()["unreflected"] == [1, 2] and g["image"]["history_rev"] is None, (hist(), g["image"]))
-    expect_error(lambda: c.send("script.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS, "y": Y_AXIS, "history_rev": "x"}),
+    expect_error(lambda: c.send("extension.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS, "y": Y_AXIS, "history_rev": "x"}),
                  "bad_params", "b: set_image: a non-integer history_rev -> bad_params")
-    c.send("script.canvas.set_layer", {"canvas_id": cid, "layer": "a", "path": RGB, "z": 5})
-    r = c.send("script.canvas.set_layer", {"canvas_id": cid, "layer": "b", "path": RGB, "z": 0})
+    c.send("extension.canvas.set_layer", {"canvas_id": cid, "layer": "a", "path": RGB, "z": 5})
+    r = c.send("extension.canvas.set_layer", {"canvas_id": cid, "layer": "b", "path": RGB, "z": 0})
     check("b: layers are listed in ascending z", [l["layer"] for l in r["layers"]] == ["b", "tint", "a"], r)
-    expect_error(lambda: c.send("script.canvas.set_layer", {"canvas_id": cid, "layer": "x", "path": RGB, "opacity": 2}),
+    expect_error(lambda: c.send("extension.canvas.set_layer", {"canvas_id": cid, "layer": "x", "path": RGB, "opacity": 2}),
                  "bad_params", "b: opacity above 1 -> bad_params")
-    expect_error(lambda: c.send("script.canvas.set_layer", {"canvas_id": cid, "layer": "x", "path": os.path.join(ROOT, "no.objkrgb")}),
+    expect_error(lambda: c.send("extension.canvas.set_layer", {"canvas_id": cid, "layer": "x", "path": os.path.join(ROOT, "no.objkrgb")}),
                  "not_found", "b: a missing layer file -> not_found")
-    expect_error(lambda: c.send("script.canvas.set_layer", {"canvas_id": cid, "layer": "x", "path": junk}),
+    expect_error(lambda: c.send("extension.canvas.set_layer", {"canvas_id": cid, "layer": "x", "path": junk}),
                  "bad_params", "b: a layer no reader knows -> bad_params")
-    expect_error(lambda: c.send("script.canvas.set_layer", {"canvas_id": cid, "layer": "", "path": RGB}),
+    expect_error(lambda: c.send("extension.canvas.set_layer", {"canvas_id": cid, "layer": "", "path": RGB}),
                  "bad_params", "b: an empty layer id -> bad_params")
     for i in range(5):
-        c.send("script.canvas.set_layer", {"canvas_id": cid, "layer": "f%d" % i, "path": RGB})
-    expect_error(lambda: c.send("script.canvas.set_layer", {"canvas_id": cid, "layer": "ninth", "path": RGB}),
+        c.send("extension.canvas.set_layer", {"canvas_id": cid, "layer": "f%d" % i, "path": RGB})
+    expect_error(lambda: c.send("extension.canvas.set_layer", {"canvas_id": cid, "layer": "ninth", "path": RGB}),
                  "bad_params", "b: a ninth layer -> bad_params")
-    r = c.send("script.canvas.set_layer", {"canvas_id": cid, "layer": "f0", "path": None})
+    r = c.send("extension.canvas.set_layer", {"canvas_id": cid, "layer": "f0", "path": None})
     check("b: path null removes a layer", "f0" not in [l["layer"] for l in r["layers"]] and len(r["layers"]) == 7, r)
-    c.send("script.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS, "y": Y_AXIS})
-    check("b: the same axes keep the layers", len(c.send("script.canvas.get", {"canvas_id": cid})["layers"]) == 7)
-    c.send("script.canvas.input", {"canvas_id": cid, "view": {"x0": 2, "x1": 4, "y0": 100, "y1": 1000}})
-    v = c.send("script.canvas.get", {"canvas_id": cid})["view"]
+    c.send("extension.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS, "y": Y_AXIS})
+    check("b: the same axes keep the layers", len(c.send("extension.canvas.get", {"canvas_id": cid})["layers"]) == 7)
+    c.send("extension.canvas.input", {"canvas_id": cid, "view": {"x0": 2, "x1": 4, "y0": 100, "y1": 1000}})
+    v = c.send("extension.canvas.get", {"canvas_id": cid})["view"]
     check("b: view (data units) is applied without moving rev", v["x0"] == 2 and v["x1"] == 4
           and abs(v["y0"] - 100) < 1e-6 and abs(v["y1"] - 1000) < 1e-6, v)
-    c.send("script.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS, "y": Y_AXIS})
-    check("b: the same axes keep the view", c.send("script.canvas.get", {"canvas_id": cid})["view"]["x0"] == 2)
-    c.send("script.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": {"min": 0, "max": 20, "unit": "s"}, "y": Y_AXIS})
-    g = c.send("script.canvas.get", {"canvas_id": cid})
+    c.send("extension.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS, "y": Y_AXIS})
+    check("b: the same axes keep the view", c.send("extension.canvas.get", {"canvas_id": cid})["view"]["x0"] == 2)
+    c.send("extension.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": {"min": 0, "max": 20, "unit": "s"}, "y": Y_AXIS})
+    g = c.send("extension.canvas.get", {"canvas_id": cid})
     check("b: a world change drops the layers and refits the view",
           g["layers"] == [] and g["view"]["x0"] == 0 and g["view"]["x1"] == 20, g["view"])
-    c.send("script.canvas.input", {"canvas_id": cid, "view": {"x0": -5, "x1": 100, "y0": 1, "y1": 99999}})
-    v = c.send("script.canvas.get", {"canvas_id": cid})["view"]
+    c.send("extension.canvas.input", {"canvas_id": cid, "view": {"x0": -5, "x1": 100, "y0": 1, "y1": 99999}})
+    v = c.send("extension.canvas.get", {"canvas_id": cid})["view"]
     check("b: a view beyond the world is clamped to it", v["x0"] == 0 and v["x1"] == 20
           and abs(v["y0"] - 20) < 1e-6 and abs(v["y1"] - 24000) < 1e-3, v)
-    expect_error(lambda: c.send("script.canvas.input", {"canvas_id": cid, "view": {"x0": 3, "x1": 2, "y0": 100, "y1": 200}}),
+    expect_error(lambda: c.send("extension.canvas.input", {"canvas_id": cid, "view": {"x0": 3, "x1": 2, "y0": 100, "y1": 200}}),
                  "bad_params", "b: a view with x0 >= x1 -> bad_params")
-    c.send("script.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS, "y": Y_AXIS})
+    c.send("extension.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS, "y": Y_AXIS})
 
     # -- rev, wait, known_history_rev ------------------------------------------------------
-    g = c.send("script.canvas.get", {"canvas_id": cid})
+    g = c.send("extension.canvas.get", {"canvas_id": cid})
     rev = g["rev"]
-    c.send("script.canvas.update", {"canvas_id": cid, "status": "Working", "busy": True, "values": {"prog": 0.5}})
-    g = c.send("script.canvas.get", {"canvas_id": cid})
+    c.send("extension.canvas.update", {"canvas_id": cid, "status": "Working", "busy": True, "values": {"prog": 0.5}})
+    g = c.send("extension.canvas.get", {"canvas_id": cid})
     check("b: update never moves rev, and writes status, busy and a progress",
           g["rev"] == rev and g["status"] == "Working" and g["busy"] is True and g["values"]["prog"] == 0.5, g)
-    c.send("script.canvas.update", {"canvas_id": cid, "labels": {"go": "Again"}})
-    expect_error(lambda: c.send("script.canvas.update", {"canvas_id": cid, "labels": {"nope": "x"}}),
+    c.send("extension.canvas.update", {"canvas_id": cid, "labels": {"go": "Again"}})
+    expect_error(lambda: c.send("extension.canvas.update", {"canvas_id": cid, "labels": {"nope": "x"}}),
                  "bad_params", "b: update: labels name a known control")
-    r, dt = timed(lambda: c.send("script.canvas.wait", {"canvas_id": cid, "since_rev": rev, "timeout_ms": 300}))
+    r, dt = timed(lambda: c.send("extension.canvas.wait", {"canvas_id": cid, "since_rev": rev, "timeout_ms": 300}))
     check("b: wait times out at its budget with rev unchanged", r["rev"] == rev and 0.2 < dt < 1.5, (r["rev"], dt))
-    c.send("script.canvas.input", {"canvas_id": cid, "values": {"gain": -3}})
-    r, dt = timed(lambda: c.send("script.canvas.wait", {"canvas_id": cid, "since_rev": rev, "timeout_ms": 3000}))
+    c.send("extension.canvas.input", {"canvas_id": cid, "values": {"gain": -3}})
+    r, dt = timed(lambda: c.send("extension.canvas.wait", {"canvas_id": cid, "since_rev": rev, "timeout_ms": 3000}))
     check("b: values move rev; a wait on the old rev returns at once with them",
           r["rev"] > rev and dt < 0.5 and r["values"]["gain"] == -3, (r["rev"], dt))
     # a wait woken from another connection while this one is blocked
@@ -740,183 +740,183 @@ def section_b(c):
 
     def waiter():
         with ObjekatClient(SOCK, timeout=30) as c2:
-            woke["r"], woke["dt"] = timed(lambda: c2.send("script.canvas.wait", {"canvas_id": cid, "since_rev": rev, "timeout_ms": 4000}))
+            woke["r"], woke["dt"] = timed(lambda: c2.send("extension.canvas.wait", {"canvas_id": cid, "since_rev": rev, "timeout_ms": 4000}))
 
     th = threading.Thread(target=waiter)
     th.start()
     time.sleep(0.4)
-    c.send("script.canvas.input", {"canvas_id": cid, "op": {"kind": "rect", "x0": 0, "x1": 1, "y0": 100, "y1": 200}})
+    c.send("extension.canvas.input", {"canvas_id": cid, "op": {"kind": "rect", "x0": 0, "x1": 1, "y0": 100, "y1": 200}})
     th.join(10)
     check("b: a wait is woken by the hand (an op) from another connection",
           "r" in woke and woke["r"]["rev"] > rev and 0.3 < woke["dt"] < 2.5, woke)
-    h_rev = c.send("script.canvas.get", {"canvas_id": cid})["history"]["rev"]
-    g = c.send("script.canvas.get", {"canvas_id": cid, "known_history_rev": h_rev})
+    h_rev = c.send("extension.canvas.get", {"canvas_id": cid})["history"]["rev"]
+    g = c.send("extension.canvas.get", {"canvas_id": cid, "known_history_rev": h_rev})
     check("b: known_history_rev == history.rev omits the entries, keeps the rest",
           "entries" not in g["history"] and g["history"]["rev"] == h_rev and "unreflected" in g["history"]
           and "pending" in g["history"], g["history"])
-    g = c.send("script.canvas.get", {"canvas_id": cid, "known_history_rev": h_rev - 1})
+    g = c.send("extension.canvas.get", {"canvas_id": cid, "known_history_rev": h_rev - 1})
     check("b: another known_history_rev keeps the entries", "entries" in g["history"])
-    r = c.send("script.canvas.wait", {"canvas_id": cid, "since_rev": 10 ** 6, "timeout_ms": 50, "known_history_rev": h_rev})
+    r = c.send("extension.canvas.wait", {"canvas_id": cid, "since_rev": 10 ** 6, "timeout_ms": 50, "known_history_rev": h_rev})
     check("b: wait honours known_history_rev", "entries" not in r["history"])
-    c.send("script.canvas.input", {"canvas_id": cid, "press": "go"})
-    g = c.send("script.canvas.get", {"canvas_id": cid})
+    c.send("extension.canvas.input", {"canvas_id": cid, "press": "go"})
+    g = c.send("extension.canvas.get", {"canvas_id": cid})
     check("b: a button press is an event, read once", g["events"] == [{"button": "go"}]
-          and c.send("script.canvas.get", {"canvas_id": cid})["events"] == [])
-    expect_error(lambda: c.send("script.canvas.input", {"canvas_id": cid, "press": "nope"}),
+          and c.send("extension.canvas.get", {"canvas_id": cid})["events"] == [])
+    expect_error(lambda: c.send("extension.canvas.input", {"canvas_id": cid, "press": "nope"}),
                  "bad_params", "b: an unknown button is refused")
-    expect_error(lambda: c.send("script.canvas.input", {"canvas_id": cid, "press": "reset"}),
+    expect_error(lambda: c.send("extension.canvas.input", {"canvas_id": cid, "press": "reset"}),
                  "bad_params", "b: reset is refused on a canvas that does not remember")
 
     # -- audio and transport ---------------------------------------------------------------
     cid = open_canvas(c, object=obj)
-    c.send("script.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS, "y": Y_AXIS})
-    expect_error(lambda: c.send("script.canvas.input", {"canvas_id": cid, "play": True}),
+    c.send("extension.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS, "y": Y_AXIS})
+    expect_error(lambda: c.send("extension.canvas.input", {"canvas_id": cid, "play": True}),
                  "invalid_state", "b: play with no original -> invalid_state")
-    expect_error(lambda: c.send("script.canvas.set_audio", {"canvas_id": cid, "original": os.path.join(ROOT, "no.wav")}),
+    expect_error(lambda: c.send("extension.canvas.set_audio", {"canvas_id": cid, "original": os.path.join(ROOT, "no.wav")}),
                  "not_found", "b: set_audio: a missing file -> not_found")
-    expect_error(lambda: c.send("script.canvas.set_audio", {"canvas_id": cid, "original": junk}),
+    expect_error(lambda: c.send("extension.canvas.set_audio", {"canvas_id": cid, "original": junk}),
                  "bad_params", "b: set_audio: an unreadable file -> bad_params")
-    r = c.send("script.canvas.set_audio", {"canvas_id": cid, "original": WAV3, "history_rev": 0})
+    r = c.send("extension.canvas.set_audio", {"canvas_id": cid, "original": WAV3, "history_rev": 0})
     check("b: set_audio reports slots and durations",
           r["slots"] == {"original": WAV3, "result": None, "delta": None}
           and abs(r["durations"]["original"] - 3.0) < 1e-6 and r["playing"] is False and r["caret"] == 0, r)
     check("b: audio_history_rev is stored",
-          c.send("script.canvas.get", {"canvas_id": cid})["transport"]["audio_history_rev"] == 0)
+          c.send("extension.canvas.get", {"canvas_id": cid})["transport"]["audio_history_rev"] == 0)
     # revision 4: set_audio {listen} chooses the slot heard, with the files it brings
-    expect_error(lambda: c.send("script.canvas.set_audio", {"canvas_id": cid, "listen": "result"}),
+    expect_error(lambda: c.send("extension.canvas.set_audio", {"canvas_id": cid, "listen": "result"}),
                  "invalid_state", "b: set_audio listen on an empty slot -> invalid_state")
-    expect_error(lambda: c.send("script.canvas.set_audio", {"canvas_id": cid, "result": WAV3, "listen": "sideways"}),
+    expect_error(lambda: c.send("extension.canvas.set_audio", {"canvas_id": cid, "result": WAV3, "listen": "sideways"}),
                  "bad_params", "b: set_audio: an unknown listen -> bad_params")
     check("b: ... and a refused call stored nothing",
-          c.send("script.canvas.get", {"canvas_id": cid})["transport"]["slots"]["result"] is None)
-    r = c.send("script.canvas.set_audio", {"canvas_id": cid, "result": WAV3, "listen": "result"})
-    t = c.send("script.canvas.get", {"canvas_id": cid})["transport"]
+          c.send("extension.canvas.get", {"canvas_id": cid})["transport"]["slots"]["result"] is None)
+    r = c.send("extension.canvas.set_audio", {"canvas_id": cid, "result": WAV3, "listen": "result"})
+    t = c.send("extension.canvas.get", {"canvas_id": cid})["transport"]
     check("b: set_audio listen result with the file: the slot is heard at once", t["listen"] == "result" and t["slots"]["result"] == WAV3, t)
-    c.send("script.canvas.set_audio", {"canvas_id": cid, "result": None})
-    t = c.send("script.canvas.get", {"canvas_id": cid})["transport"]
+    c.send("extension.canvas.set_audio", {"canvas_id": cid, "result": None})
+    t = c.send("extension.canvas.get", {"canvas_id": cid})["transport"]
     check("b: clearing the heard result still falls back to the original", t["listen"] == "original", t)
-    expect_error(lambda: c.send("script.canvas.input", {"canvas_id": cid, "listen": "result"}),
+    expect_error(lambda: c.send("extension.canvas.input", {"canvas_id": cid, "listen": "result"}),
                  "invalid_state", "b: listen on an empty slot -> invalid_state")
-    expect_error(lambda: c.send("script.canvas.input", {"canvas_id": cid, "listen": "delta"}),
+    expect_error(lambda: c.send("extension.canvas.input", {"canvas_id": cid, "listen": "delta"}),
                  "invalid_state", "b: listen delta without a delta slot -> invalid_state")
-    expect_error(lambda: c.send("script.canvas.input", {"canvas_id": cid, "listen": "sideways"}),
+    expect_error(lambda: c.send("extension.canvas.input", {"canvas_id": cid, "listen": "sideways"}),
                  "bad_params", "b: an unknown listen value -> bad_params")
-    c.send("script.canvas.set_audio", {"canvas_id": cid, "result": WAV3, "delta": WAV1, "history_rev": 0})
-    c.send("script.canvas.input", {"canvas_id": cid, "values": {"gain": -6}})
+    c.send("extension.canvas.set_audio", {"canvas_id": cid, "result": WAV3, "delta": WAV1, "history_rev": 0})
+    c.send("extension.canvas.input", {"canvas_id": cid, "values": {"gain": -6}})
     # project transport, then canvas play: the project must end up stopped
     c.send("transport.play")
     pstate = c.send("transport.state").get("playing")
-    c.send("script.canvas.input", {"canvas_id": cid, "play": True})
+    c.send("extension.canvas.input", {"canvas_id": cid, "play": True})
     check("b: canvas play stops the PROJECT's transport (it was %s)" % pstate,
           c.send("transport.state").get("playing") is False)
-    p0 = c.send("script.canvas.get", {"canvas_id": cid})["transport"]
+    p0 = c.send("extension.canvas.get", {"canvas_id": cid})["transport"]
     time.sleep(0.3)
-    p1 = c.send("script.canvas.get", {"canvas_id": cid})["transport"]
+    p1 = c.send("extension.canvas.get", {"canvas_id": cid})["transport"]
     check("b: playing: the position advances (>= 0.2 s after 0.3 s), the caret stays",
           p1["playing"] is True and p1["position"] - p0["position"] >= 0.2 and p1["caret"] == 0, (p0, p1))
-    pos_before = c.send("script.canvas.get", {"canvas_id": cid})["transport"]["position"]
-    c.send("script.canvas.input", {"canvas_id": cid, "listen": "result"})
-    t = c.send("script.canvas.get", {"canvas_id": cid})["transport"]
+    pos_before = c.send("extension.canvas.get", {"canvas_id": cid})["transport"]["position"]
+    c.send("extension.canvas.input", {"canvas_id": cid, "listen": "result"})
+    t = c.send("extension.canvas.get", {"canvas_id": cid})["transport"]
     check("b: switching to result keeps the position (< 0.05 s drift) and keeps playing",
           t["listen"] == "result" and t["playing"] is True and 0 <= t["position"] - pos_before < 0.25, (pos_before, t))
-    pos_before = c.send("script.canvas.get", {"canvas_id": cid})["transport"]["position"]
-    c.send("script.canvas.input", {"canvas_id": cid, "listen": "delta"})
-    t = c.send("script.canvas.get", {"canvas_id": cid})["transport"]
+    pos_before = c.send("extension.canvas.get", {"canvas_id": cid})["transport"]["position"]
+    c.send("extension.canvas.input", {"canvas_id": cid, "listen": "delta"})
+    t = c.send("extension.canvas.get", {"canvas_id": cid})["transport"]
     check("b: listen delta (the third state of the one switch): no restart, still playing, no `delta` field",
           t["listen"] == "delta" and t["playing"] is True and "delta" not in t and 0 <= t["position"] - pos_before < 0.25, t)
-    c.send("script.canvas.input", {"canvas_id": cid, "seek": 2.0})
-    t = c.send("script.canvas.get", {"canvas_id": cid})["transport"]
+    c.send("extension.canvas.input", {"canvas_id": cid, "seek": 2.0})
+    t = c.send("extension.canvas.get", {"canvas_id": cid})["transport"]
     check("b: seek while playing jumps there and moves the caret",
           t["caret"] == 2.0 and 2.0 <= t["position"] < 2.3 and t["playing"] is True, t)
-    c.send("script.canvas.input", {"canvas_id": cid, "play": False})
-    t = c.send("script.canvas.get", {"canvas_id": cid})["transport"]
+    c.send("extension.canvas.input", {"canvas_id": cid, "play": False})
+    t = c.send("extension.canvas.get", {"canvas_id": cid})["transport"]
     check("b: STOP returns the position to the caret", t["playing"] is False and t["position"] == 2.0 and t["caret"] == 2.0, t)
-    c.send("script.canvas.input", {"canvas_id": cid, "seek": 1.25})
-    t = c.send("script.canvas.get", {"canvas_id": cid})["transport"]
+    c.send("extension.canvas.input", {"canvas_id": cid, "seek": 1.25})
+    t = c.send("extension.canvas.get", {"canvas_id": cid})["transport"]
     check("b: seek while stopped sets the caret and the position", t["caret"] == 1.25 and t["position"] == 1.25, t)
-    c.send("script.canvas.input", {"canvas_id": cid, "seek": 99})
-    check("b: seek is clamped to the longest slot", c.send("script.canvas.get", {"canvas_id": cid})["transport"]["caret"] == 3.0)
-    c.send("script.canvas.input", {"canvas_id": cid, "seek": -4})
-    check("b: seek is clamped at 0", c.send("script.canvas.get", {"canvas_id": cid})["transport"]["caret"] == 0.0)
+    c.send("extension.canvas.input", {"canvas_id": cid, "seek": 99})
+    check("b: seek is clamped to the longest slot", c.send("extension.canvas.get", {"canvas_id": cid})["transport"]["caret"] == 3.0)
+    c.send("extension.canvas.input", {"canvas_id": cid, "seek": -4})
+    check("b: seek is clamped at 0", c.send("extension.canvas.get", {"canvas_id": cid})["transport"]["caret"] == 0.0)
     # running past the end is a stop, back on the caret
-    c.send("script.canvas.set_audio", {"canvas_id": cid, "original": WAV1, "result": None, "delta": None})
-    t = c.send("script.canvas.get", {"canvas_id": cid})["transport"]
+    c.send("extension.canvas.set_audio", {"canvas_id": cid, "original": WAV1, "result": None, "delta": None})
+    t = c.send("extension.canvas.get", {"canvas_id": cid})["transport"]
     check("b: clearing the heard slot (delta) falls back to the original",
           t["listen"] == "original" and t["slots"]["result"] is None and t["slots"]["delta"] is None, t)
-    c.send("script.canvas.set_audio", {"canvas_id": cid, "result": WAV1})
-    c.send("script.canvas.input", {"canvas_id": cid, "listen": "result"})
-    c.send("script.canvas.set_audio", {"canvas_id": cid, "delta": WAV1})
+    c.send("extension.canvas.set_audio", {"canvas_id": cid, "result": WAV1})
+    c.send("extension.canvas.input", {"canvas_id": cid, "listen": "result"})
+    c.send("extension.canvas.set_audio", {"canvas_id": cid, "delta": WAV1})
     check("b: clearing a slot that is NOT heard leaves listen alone",
-          c.send("script.canvas.get", {"canvas_id": cid})["transport"]["listen"] == "result")
-    c.send("script.canvas.set_audio", {"canvas_id": cid, "result": None, "delta": None})
+          c.send("extension.canvas.get", {"canvas_id": cid})["transport"]["listen"] == "result")
+    c.send("extension.canvas.set_audio", {"canvas_id": cid, "result": None, "delta": None})
     check("b: clearing the heard result falls back to the original",
-          c.send("script.canvas.get", {"canvas_id": cid})["transport"]["listen"] == "original")
-    c.send("script.canvas.input", {"canvas_id": cid, "seek": 0.2})
-    c.send("script.canvas.input", {"canvas_id": cid, "play": True})
+          c.send("extension.canvas.get", {"canvas_id": cid})["transport"]["listen"] == "original")
+    c.send("extension.canvas.input", {"canvas_id": cid, "seek": 0.2})
+    c.send("extension.canvas.input", {"canvas_id": cid, "play": True})
     time.sleep(1.3)
-    t = c.send("script.canvas.get", {"canvas_id": cid})["transport"]
+    t = c.send("extension.canvas.get", {"canvas_id": cid})["transport"]
     check("b: running past the end stops, the position back on the caret",
           t["playing"] is False and t["position"] == 0.2 and t["caret"] == 0.2, t)
-    c.send("script.canvas.input", {"canvas_id": cid, "play": True})
-    c.send("script.canvas.set_audio", {"canvas_id": cid, "original": None})
-    t = c.send("script.canvas.get", {"canvas_id": cid})["transport"]
+    c.send("extension.canvas.input", {"canvas_id": cid, "play": True})
+    c.send("extension.canvas.set_audio", {"canvas_id": cid, "original": None})
+    t = c.send("extension.canvas.get", {"canvas_id": cid})["transport"]
     check("b: clearing the original stops playback", t["playing"] is False and t["slots"]["original"] is None, t)
-    c.send("script.canvas.set_audio", {"canvas_id": cid, "original": WAV3, "offset": 1.5})
-    c.send("script.canvas.input", {"canvas_id": cid, "seek": 99})
+    c.send("extension.canvas.set_audio", {"canvas_id": cid, "original": WAV3, "offset": 1.5})
+    c.send("extension.canvas.input", {"canvas_id": cid, "seek": 99})
     check("b: the end of the transport follows the offset (offset + duration)",
-          abs(c.send("script.canvas.get", {"canvas_id": cid})["transport"]["caret"] - 4.5) < 1e-6)
+          abs(c.send("extension.canvas.get", {"canvas_id": cid})["transport"]["caret"] - 4.5) < 1e-6)
 
     # -- remember (live, revision 4) -------------------------------------------------------
     key = "spectral-editor.scenario.b"
     cr = open_canvas(c, remember=key, modes=True)
-    g0 = c.send("script.canvas.get", {"canvas_id": cr})
+    g0 = c.send("extension.canvas.get", {"canvas_id": cr})
     check("b: a first opening of a remembering canvas shows the declared values, Instant, the first tool",
           g0["values"]["gain"] == -12 and g0["remember"] == key and g0["mode"] == "instant" and g0["tool"] == "rect", g0["values"])
-    c.send("script.canvas.input", {"canvas_id": cr, "values": {"gain": -33, "hardness": 80}})
-    c.send("script.canvas.input", {"canvas_id": cr, "tool": "brush"})
-    c.send("script.canvas.input", {"canvas_id": cr, "mode": "select"})
-    c.send("script.canvas.input", {"canvas_id": cr, "press": "cancel"})
+    c.send("extension.canvas.input", {"canvas_id": cr, "values": {"gain": -33, "hardness": 80}})
+    c.send("extension.canvas.input", {"canvas_id": cr, "tool": "brush"})
+    c.send("extension.canvas.input", {"canvas_id": cr, "mode": "select"})
+    c.send("extension.canvas.input", {"canvas_id": cr, "press": "cancel"})
     cr = open_canvas(c, remember=key, modes=True)
-    v = c.send("script.canvas.get", {"canvas_id": cr})
+    v = c.send("extension.canvas.get", {"canvas_id": cr})
     check("b: values, tool and mode are remembered LIVE: even a Cancel keeps them",
           v["values"]["gain"] == -33 and v["values"]["hardness"] == 80 and v["tool"] == "brush" and v["mode"] == "select",
           (v["values"], v["tool"], v["mode"]))
     check("b: the history is not remembered (a fresh one)", v["history"]["count"] == 0 and v["history"]["pending"] == 0)
-    c.send("script.canvas.input", {"canvas_id": cr, "values": {"gain": -7}})
-    c.send("script.canvas.input", {"canvas_id": cr, "press": "validate"})
-    check("b: Validate ends the canvas", c.send("script.canvas.get", {"canvas_id": cr})["state"] == "validated")
-    expect_error(lambda: c.send("script.canvas.input", {"canvas_id": cr, "values": {"gain": 1}}),
+    c.send("extension.canvas.input", {"canvas_id": cr, "values": {"gain": -7}})
+    c.send("extension.canvas.input", {"canvas_id": cr, "press": "validate"})
+    check("b: Validate ends the canvas", c.send("extension.canvas.get", {"canvas_id": cr})["state"] == "validated")
+    expect_error(lambda: c.send("extension.canvas.input", {"canvas_id": cr, "values": {"gain": 1}}),
                  "invalid_state", "b: input on a validated canvas -> invalid_state")
-    expect_error(lambda: c.send("script.canvas.set_image", {"canvas_id": cr, "path": CNV, "x": X_AXIS, "y": Y_AXIS}),
+    expect_error(lambda: c.send("extension.canvas.set_image", {"canvas_id": cr, "path": CNV, "x": X_AXIS, "y": Y_AXIS}),
                  "invalid_state", "b: set_image on a canvas that is not open -> invalid_state")
     cr = open_canvas(c, remember=key, modes=True)
-    g = c.send("script.canvas.get", {"canvas_id": cr})
+    g = c.send("extension.canvas.get", {"canvas_id": cr})
     check("b: a re-open shows the last values, tool and mode", g["values"]["gain"] == -7 and g["values"]["hardness"] == 80
           and g["tool"] == "brush" and g["mode"] == "select", (g["values"], g["tool"], g["mode"]))
     cr2 = open_canvas(c, remember=key)
-    g = c.send("script.canvas.get", {"canvas_id": cr2})
+    g = c.send("extension.canvas.get", {"canvas_id": cr2})
     check("b: a canvas WITHOUT modes does not take a remembered mode",
           g["mode"] == "instant" and g["tool"] == "brush" and g["values"]["gain"] == -7, (g["mode"], g["tool"]))
     cr3 = open_canvas(c, remember=key, modes=True, tools=[TOOLS[0]])
-    g = c.send("script.canvas.get", {"canvas_id": cr3})
+    g = c.send("extension.canvas.get", {"canvas_id": cr3})
     check("b: a remembered tool the canvas no longer declares is ignored (the first tool stays)", g["tool"] == "rect", g["tool"])
     cr = open_canvas(c, remember=key, modes=True)
-    rv = c.send("script.canvas.get", {"canvas_id": cr})["rev"]
-    c.send("script.canvas.input", {"canvas_id": cr, "press": "reset"})
-    g = c.send("script.canvas.get", {"canvas_id": cr})
+    rv = c.send("extension.canvas.get", {"canvas_id": cr})["rev"]
+    c.send("extension.canvas.input", {"canvas_id": cr, "press": "reset"})
+    g = c.send("extension.canvas.get", {"canvas_id": cr})
     check("b: reset restores the declared values and moves rev", g["values"]["gain"] == -12 and g["values"]["hardness"] == 50
           and g["rev"] > rv, g["values"])
     check("b: reset leaves the tool and the mode where they are", g["tool"] == "brush" and g["mode"] == "select", (g["tool"], g["mode"]))
-    c.send("script.canvas.input", {"canvas_id": cr, "press": "cancel"})
+    c.send("extension.canvas.input", {"canvas_id": cr, "press": "cancel"})
     cr = open_canvas(c, remember=key, modes=True)
-    g = c.send("script.canvas.get", {"canvas_id": cr})
+    g = c.send("extension.canvas.get", {"canvas_id": cr})
     check("b: reset erased the values' memory (not the tool/mode's)",
           g["values"]["gain"] == -12 and g["tool"] == "brush" and g["mode"] == "select")
-    c.send("script.canvas.close", {"canvas_id": cr})
+    c.send("extension.canvas.close", {"canvas_id": cr})
     cr = open_canvas(c, remember=key + ".other", modes=True)
-    g = c.send("script.canvas.get", {"canvas_id": cr})
+    g = c.send("extension.canvas.get", {"canvas_id": cr})
     check("b: another key remembers nothing of it", g["tool"] == "rect" and g["mode"] == "instant" and g["values"]["gain"] == -12)
-    c.send("script.canvas.close", {"canvas_id": cr})
+    c.send("extension.canvas.close", {"canvas_id": cr})
 
     # -- a number with `presets` (revision 6b): a row of buttons, every value snapped to the nearest ---------
     PRESETS = [-60, -24, -12, -6, -3, 3]
@@ -928,28 +928,28 @@ def section_b(c):
         return ctl
 
     def with_ctl(*ctls, **kw):
-        return c.send("script.canvas.open", dict({"title": "Presets", "controls": list(ctls), "tools": []}, **kw))["canvas_id"]
+        return c.send("extension.canvas.open", dict({"title": "Presets", "controls": list(ctls), "tools": []}, **kw))["canvas_id"]
 
     def val(cp):
-        return c.send("script.canvas.get", {"canvas_id": cp})["values"]
+        return c.send("extension.canvas.get", {"canvas_id": cp})["values"]
 
     cp = with_ctl(gain_control(value=-12))
     check("b: presets: the declared value (a preset) is the default", val(cp)["g"] == -12, val(cp))
-    c.send("script.canvas.close", {"canvas_id": cp})
+    c.send("extension.canvas.close", {"canvas_id": cp})
     cp = with_ctl(gain_control())
     check("b: presets: with no value the first preset is the default", val(cp)["g"] == -60, val(cp))
     for given, want in ((-7, -6), (-6, -6), (99, 3), (-99, -60), (-9, -12), (-43, -60), (0, -3), (3, 3)):
-        c.send("script.canvas.input", {"canvas_id": cp, "values": {"g": given}})
+        c.send("extension.canvas.input", {"canvas_id": cp, "values": {"g": given}})
         check("b: presets: input %s is snapped to %s (nearest; a tie goes to the first listed)" % (given, want),
               val(cp)["g"] == want, val(cp))
-    c.send("script.canvas.update", {"canvas_id": cp, "values": {"g": -33}})
+    c.send("extension.canvas.update", {"canvas_id": cp, "values": {"g": -33}})
     check("b: presets: update snaps too (-33 -> -24)", val(cp)["g"] == -24, val(cp))
-    rv = c.send("script.canvas.get", {"canvas_id": cp})["rev"]
-    c.send("script.canvas.input", {"canvas_id": cp, "values": {"g": -3}})
-    check("b: presets: a click moves rev once", c.send("script.canvas.get", {"canvas_id": cp})["rev"] > rv)
-    expect_error(lambda: c.send("script.canvas.input", {"canvas_id": cp, "values": {"g": "loud"}}),
+    rv = c.send("extension.canvas.get", {"canvas_id": cp})["rev"]
+    c.send("extension.canvas.input", {"canvas_id": cp, "values": {"g": -3}})
+    check("b: presets: a click moves rev once", c.send("extension.canvas.get", {"canvas_id": cp})["rev"] > rv)
+    expect_error(lambda: c.send("extension.canvas.input", {"canvas_id": cp, "values": {"g": "loud"}}),
                  "bad_params", "b: presets: a non-number is refused")
-    c.send("script.canvas.close", {"canvas_id": cp})
+    c.send("extension.canvas.close", {"canvas_id": cp})
     for label, ctl in (("an empty list", gain_control(presets=[])),
                        ("a preset out of min…max", gain_control(presets=[-60, 13])),
                        ("a duplicate", gain_control(presets=[-6, -6])),
@@ -960,80 +960,80 @@ def section_b(c):
         expect_error(lambda: with_ctl(ctl), "bad_params", "b: presets: open refuses " + label)
     kp = "spectral-editor.scenario.b.presets"
     cp = with_ctl(gain_control(value=-12), remember=kp)
-    c.send("script.canvas.input", {"canvas_id": cp, "values": {"g": -24}})
-    c.send("script.canvas.input", {"canvas_id": cp, "press": "cancel"})
+    c.send("extension.canvas.input", {"canvas_id": cp, "values": {"g": -24}})
+    c.send("extension.canvas.input", {"canvas_id": cp, "press": "cancel"})
     cp = with_ctl(gain_control(value=-12), remember=kp)
     check("b: presets: a remembered preset comes back", val(cp)["g"] == -24, val(cp))
-    c.send("script.canvas.close", {"canvas_id": cp})
+    c.send("extension.canvas.close", {"canvas_id": cp})
     ks = kp + ".slider"
     cp = with_ctl({"id": "g", "kind": "number", "label": "Gain", "min": -60, "max": 12, "step": 0.5,
                    "value": -12, "unit": "dB"}, remember=ks)
-    c.send("script.canvas.input", {"canvas_id": cp, "values": {"g": -7}})
-    c.send("script.canvas.input", {"canvas_id": cp, "press": "cancel"})
+    c.send("extension.canvas.input", {"canvas_id": cp, "values": {"g": -7}})
+    c.send("extension.canvas.input", {"canvas_id": cp, "press": "cancel"})
     cp = with_ctl(gain_control(value=-12, max=3), remember=ks)
     check("b: presets: a value remembered as a slider's (-7) is snapped to the nearest preset (-6)",
           val(cp)["g"] == -6, val(cp))
-    c.send("script.canvas.close", {"canvas_id": cp})
+    c.send("extension.canvas.close", {"canvas_id": cp})
     cp = with_ctl({"id": "g", "kind": "number", "label": "Gain", "min": -60, "max": 12, "step": 0.5,
                    "value": -12, "unit": "dB"}, remember=ks)
-    c.send("script.canvas.input", {"canvas_id": cp, "values": {"g": 11.5}})
-    c.send("script.canvas.input", {"canvas_id": cp, "press": "cancel"})
+    c.send("extension.canvas.input", {"canvas_id": cp, "values": {"g": 11.5}})
+    c.send("extension.canvas.input", {"canvas_id": cp, "press": "cancel"})
     cp = with_ctl(gain_control(value=-12, max=3), remember=ks)
     check("b: presets: a remembered value outside the new range (+11.5) is snapped too (+3)",
           val(cp)["g"] == 3, val(cp))
-    c.send("script.canvas.input", {"canvas_id": cp, "press": "reset"})
+    c.send("extension.canvas.input", {"canvas_id": cp, "press": "reset"})
     check("b: presets: reset gives back the declared preset", val(cp)["g"] == -12, val(cp))
-    c.send("script.canvas.close", {"canvas_id": cp})
+    c.send("extension.canvas.close", {"canvas_id": cp})
 
     # -- no trace in the project -----------------------------------------------------------
     cid = open_canvas(c, object=obj)
-    c.send("script.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS, "y": Y_AXIS})
+    c.send("extension.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS, "y": Y_AXIS})
     c.send("project.new")
     obj = c.send("object.add", {"path": WAV3, "lane": 0, "start": 0.0})["id"]
     dirty0 = c.send("app.info").get("is_dirty")
     cid = open_canvas(c, object=obj)
-    c.send("script.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS, "y": Y_AXIS})
-    c.send("script.canvas.input", {"canvas_id": cid, "values": {"gain": -1},
+    c.send("extension.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS, "y": Y_AXIS})
+    c.send("extension.canvas.input", {"canvas_id": cid, "values": {"gain": -1},
                                    "op": {"kind": "rect", "x0": 0, "x1": 1, "y0": 100, "y1": 200}})
-    c.send("script.canvas.set_layer", {"canvas_id": cid, "layer": "tint", "path": RGB})
-    c.send("script.canvas.set_audio", {"canvas_id": cid, "original": WAV1})
+    c.send("extension.canvas.set_layer", {"canvas_id": cid, "layer": "tint", "path": RGB})
+    c.send("extension.canvas.set_audio", {"canvas_id": cid, "original": WAV1})
     check("b: the project is not dirtied by a canvas", c.send("app.info").get("is_dirty") == dirty0)
     c.send("object.set_fade", {"id": obj, "in": 0.05, "out": 0.05})
     c.send("edit.undo")
-    g = c.send("script.canvas.get", {"canvas_id": cid})
+    g = c.send("extension.canvas.get", {"canvas_id": cid})
     check("b: edit.undo leaves the canvas alone (ops, layers, audio, state)",
           g["state"] == "open" and g["history"]["count"] == 1 and len(g["layers"]) == 1
           and g["transport"]["slots"]["original"] == WAV1, g["history"])
 
     # -- lifetime --------------------------------------------------------------------------
-    c.send("script.canvas.close", {"canvas_id": cid})
-    check("b: close -> state closed", c.send("script.canvas.get", {"canvas_id": cid})["state"] == "closed")
-    expect_error(lambda: c.send("script.canvas.close", {"canvas_id": "00000000-0000-0000-0000-000000000000"}),
+    c.send("extension.canvas.close", {"canvas_id": cid})
+    check("b: close -> state closed", c.send("extension.canvas.get", {"canvas_id": cid})["state"] == "closed")
+    expect_error(lambda: c.send("extension.canvas.close", {"canvas_id": "00000000-0000-0000-0000-000000000000"}),
                  "not_found", "b: close: unknown canvas")
-    expect_error(lambda: c.send("script.canvas.get", {"canvas_id": "00000000-0000-0000-0000-000000000000"}),
+    expect_error(lambda: c.send("extension.canvas.get", {"canvas_id": "00000000-0000-0000-0000-000000000000"}),
                  "not_found", "b: get: unknown canvas")
     cid = open_canvas(c, object=obj)
     c.send("object.remove", {"ids": [obj]})
-    c.send("script.canvas.list")
-    check("b: removing the object closes the canvas", c.send("script.canvas.get", {"canvas_id": cid})["state"] == "closed")
+    c.send("extension.canvas.list")
+    check("b: removing the object closes the canvas", c.send("extension.canvas.get", {"canvas_id": cid})["state"] == "closed")
     with ObjekatClient(SOCK, timeout=30) as c3:
-        other = c3.send("script.canvas.open", {"title": "other", "tools": []})["canvas_id"]
+        other = c3.send("extension.canvas.open", {"title": "other", "tools": []})["canvas_id"]
         check("b: a canvas is visible from another connection",
-              other in [x["canvas_id"] for x in c.send("script.canvas.list")["canvases"]])
+              other in [x["canvas_id"] for x in c.send("extension.canvas.list")["canvases"]])
     time.sleep(0.5)
     check("b: closing the owner's connection removes its canvas",
-          other not in [x["canvas_id"] for x in c.send("script.canvas.list")["canvases"]], c.send("script.canvas.list"))
+          other not in [x["canvas_id"] for x in c.send("extension.canvas.list")["canvases"]], c.send("extension.canvas.list"))
     c.send("project.new")
     obj = c.send("object.add", {"path": WAV3, "lane": 0, "start": 0.0})["id"]
     cid = open_canvas(c, object=obj)
-    c.send("script.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS, "y": Y_AXIS})
-    c.send("script.canvas.set_audio", {"canvas_id": cid, "original": WAV3})
-    c.send("script.canvas.input", {"canvas_id": cid, "play": True})
+    c.send("extension.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS, "y": Y_AXIS})
+    c.send("extension.canvas.set_audio", {"canvas_id": cid, "original": WAV3})
+    c.send("extension.canvas.input", {"canvas_id": cid, "play": True})
     c.send("project.new")
-    g = c.send("script.canvas.get", {"canvas_id": cid})
+    g = c.send("extension.canvas.get", {"canvas_id": cid})
     check("b: project.new closes the canvas, and its playback with it",
           g["state"] == "closed" and g["transport"]["playing"] is False, g["state"])
-    expect_error(lambda: c.send("script.canvas.input", {"canvas_id": cid, "values": {"gain": 1}}),
+    expect_error(lambda: c.send("extension.canvas.input", {"canvas_id": cid, "values": {"gain": 1}}),
                  "invalid_state", "b: input on a closed canvas -> invalid_state")
 
 # ---------------------------------------------------------------------------------------------
@@ -1179,7 +1179,7 @@ class Script:
     def find_canvas(self, timeout=60):
         end = time.time() + timeout
         while time.time() < end:
-            for cv in self.c.send("script.canvas.list")["canvases"]:
+            for cv in self.c.send("extension.canvas.list")["canvases"]:
                 if (cv.get("object") or "").lower() == self.object_id.lower() and cv["state"] == "open":
                     self.cid = cv["canvas_id"]
                     return self.cid
@@ -1189,7 +1189,7 @@ class Script:
         return None
 
     def get(self):
-        return self.c.send("script.canvas.get", {"canvas_id": self.cid})
+        return self.c.send("extension.canvas.get", {"canvas_id": self.cid})
 
     def wait_for(self, pred, timeout=60, what=""):
         """Polls `get` until pred(state) is true; returns the state, or None on timeout / script exit."""
@@ -1233,7 +1233,7 @@ class Script:
 
     def hand(self, **kw):
         kw["canvas_id"] = self.cid
-        return self.c.send("script.canvas.input", kw)
+        return self.c.send("extension.canvas.input", kw)
 
     def finish(self, timeout=60):
         try:
@@ -1259,7 +1259,7 @@ def export_wav(c, path, start, end, rate=48000):
 
 def open_canvases(c):
     """The canvases still open (an ended one stays listed, state `closed`, until the document changes)."""
-    return [x for x in c.send("script.canvas.list")["canvases"] if x["state"] == "open"]
+    return [x for x in c.send("extension.canvas.list")["canvases"] if x["state"] == "open"]
 
 
 def fresh_saved_project(c, root, name="p"):
@@ -1520,28 +1520,28 @@ def section_c(c):
     finally:
         sc3.abort()
 
-    # ---- launched by the app itself (script.run: the door the context menu goes through) -------
-    listed = {x["name"]: x for x in c.send("script.list")["scripts"]}
+    # ---- launched by the app itself (extension.run: the door the context menu goes through) -------
+    listed = {x["name"]: x for x in c.send("extension.list")["scripts"]}
     if "spectral-editor" in listed and listed["spectral-editor"]["available"]:
-        c.send("script.run", {"script": "spectral-editor", "ids": [oid]})
+        c.send("extension.run", {"script": "spectral-editor", "ids": [oid]})
         cid, end = None, time.time() + 60
         while time.time() < end and cid is None:
             for cv in open_canvases(c):
                 if (cv.get("object") or "").lower() == oid.lower():
                     cid = cv["canvas_id"]
             time.sleep(0.2)
-        check("c: script.run (the app's own launch, OBJEKAT_OBJECT_IDS) opens the canvas", cid is not None)
+        check("c: extension.run (the app's own launch, OBJEKAT_OBJECT_IDS) opens the canvas", cid is not None)
         if cid:
-            c.send("script.canvas.input", {"canvas_id": cid, "press": "cancel"})
+            c.send("extension.canvas.input", {"canvas_id": cid, "press": "cancel"})
             end = time.time() + 30
             while time.time() < end and open_canvases(c):
                 time.sleep(0.2)
-            check("c: script.run: Cancel ends it and the canvas goes", not open_canvases(c))
-            check("c: script.run: the project is as the undo left it (one object, unmuted)",
+            check("c: extension.run: Cancel ends it and the canvas goes", not open_canvases(c))
+            check("c: extension.run: the project is as the undo left it (one object, unmuted)",
                   [o["id"] for o in c.send("object.list")["objects"]] == [oid]
                   and c.send("object.get", {"id": oid})["muted"] is False)
     else:
-        print("skip  c: script.run: spectral-editor is not installed in the Plugins folder (run install.sh)")
+        print("skip  c: extension.run: spectral-editor is not installed in the Extensions folder (run install.sh)")
 
 
 def section_g(c):
@@ -1956,11 +1956,11 @@ def section_f(c):
     RGB = write_rgb(os.path.join(ROOT, "tint.objkrgb"), 8, 4)
     c.send("project.new")
     cid = open_canvas(c)
-    c.send("script.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS, "y": Y_AXIS})
-    c.send("script.canvas.set_layer", {"canvas_id": cid, "layer": "tint", "path": RGB, "history_rev": 0})
-    c.send("script.canvas.set_audio", {"canvas_id": cid, "original": WAV1, "result": WAV1})
-    c.send("script.canvas.input", {"canvas_id": cid, "op": {"kind": "rect", "x0": 1, "x1": 3, "y0": 100, "y1": 1000}})
-    c.send("script.canvas.input", {"canvas_id": cid, "play": True})
+    c.send("extension.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS, "y": Y_AXIS})
+    c.send("extension.canvas.set_layer", {"canvas_id": cid, "layer": "tint", "path": RGB, "history_rev": 0})
+    c.send("extension.canvas.set_audio", {"canvas_id": cid, "original": WAV1, "result": WAV1})
+    c.send("extension.canvas.input", {"canvas_id": cid, "op": {"kind": "rect", "x0": 1, "x1": 3, "y0": 100, "y1": 1000}})
+    c.send("extension.canvas.input", {"canvas_id": cid, "play": True})
     time.sleep(0.3)
 
     def windows():
@@ -1968,7 +1968,7 @@ def section_f(c):
         return [w for w in info if w.get("kCGWindowOwnerPID") == pid]
 
     check("f: no window on the headless pid while a canvas is open and playing", windows() == [], str(windows())[:200])
-    c.send("script.canvas.close", {"canvas_id": cid})
+    c.send("extension.canvas.close", {"canvas_id": cid})
     check("f: nor after it is closed", windows() == [], str(windows())[:200])
 
 
@@ -1986,72 +1986,72 @@ def section_h(c):
     cid = open_canvas(c)
 
     def get():
-        return c.send("script.canvas.get", {"canvas_id": cid})
+        return c.send("extension.canvas.get", {"canvas_id": cid})
 
     def hist():
         return get()["history"]
 
     # -- a picture per slot ----------------------------------------------------------------
-    expect_error(lambda: c.send("script.canvas.set_image", {"canvas_id": cid, "slot": "original", "path": ORIG}),
+    expect_error(lambda: c.send("extension.canvas.set_image", {"canvas_id": cid, "slot": "original", "path": ORIG}),
                  "invalid_state", "h: set_image with a slot before any base image -> invalid_state")
-    c.send("script.canvas.set_image", {"canvas_id": cid, "path": BASE, "x": X_AXIS, "y": Y_AXIS, "value_unit": "dB"})
+    c.send("extension.canvas.set_image", {"canvas_id": cid, "path": BASE, "x": X_AXIS, "y": Y_AXIS, "value_unit": "dB"})
     g = get()
     check("h: no slot picture at first: image.slots is empty and the base image is shown",
           g["image"]["slots"] == {} and g["image"]["shown"] == BASE, g["image"])
-    r = c.send("script.canvas.set_image", {"canvas_id": cid, "slot": "original", "path": ORIG})
+    r = c.send("extension.canvas.set_image", {"canvas_id": cid, "slot": "original", "path": ORIG})
     check("h: set_image {slot} answers the size of that picture (it need not match the base image's)",
           (r["width"], r["height"]) == (8, 4), r)
-    c.send("script.canvas.set_image", {"canvas_id": cid, "slot": "delta", "path": DELTA, "history_rev": 0})
+    c.send("extension.canvas.set_image", {"canvas_id": cid, "slot": "delta", "path": DELTA, "history_rev": 0})
     g = get()
     check("h: get lists both pictures with their size and history_rev",
           g["image"]["slots"] == {"original": {"path": ORIG, "width": 8, "height": 4, "history_rev": None},
                                   "delta": {"path": DELTA, "width": 2, "height": 2, "history_rev": 0}}, g["image"]["slots"])
     check("h: the base image is unchanged by them", g["image"]["path"] == BASE and g["image"]["width"] == 4, g["image"])
     check("h: before any audio the listened slot is the original: its picture is shown", g["image"]["shown"] == ORIG, g["image"])
-    c.send("script.canvas.set_audio", {"canvas_id": cid, "original": WAV, "result": WAV, "delta": WAV, "listen": "result"})
+    c.send("extension.canvas.set_audio", {"canvas_id": cid, "original": WAV, "result": WAV, "delta": WAV, "listen": "result"})
     check("h: Result shows the base image", get()["image"]["shown"] == BASE)
-    c.send("script.canvas.input", {"canvas_id": cid, "listen": "delta"})
+    c.send("extension.canvas.input", {"canvas_id": cid, "listen": "delta"})
     check("h: Difference shows its own picture", get()["image"]["shown"] == DELTA)
     rev = get()["rev"]
-    c.send("script.canvas.input", {"canvas_id": cid, "listen": "original"})
+    c.send("extension.canvas.input", {"canvas_id": cid, "listen": "original"})
     check("h: Original shows its own picture", get()["image"]["shown"] == ORIG)
     check("h: switching the listened slot does not move rev", get()["rev"] == rev)
-    c.send("script.canvas.set_image", {"canvas_id": cid, "slot": "original", "path": None})
+    c.send("extension.canvas.set_image", {"canvas_id": cid, "slot": "original", "path": None})
     check("h: path null removes a slot's picture: the base image is shown again for it",
           "original" not in get()["image"]["slots"] and get()["image"]["shown"] == BASE, get()["image"])
-    expect_error(lambda: c.send("script.canvas.set_image", {"canvas_id": cid, "slot": "nope", "path": ORIG}),
+    expect_error(lambda: c.send("extension.canvas.set_image", {"canvas_id": cid, "slot": "nope", "path": ORIG}),
                  "bad_params", "h: an unknown slot -> bad_params")
-    expect_error(lambda: c.send("script.canvas.set_image", {"canvas_id": cid, "slot": "original",
+    expect_error(lambda: c.send("extension.canvas.set_image", {"canvas_id": cid, "slot": "original",
                                                              "path": os.path.join(ROOT, "no.objkcnv")}),
                  "not_found", "h: a missing slot picture -> not_found")
-    expect_error(lambda: c.send("script.canvas.set_image", {"canvas_id": cid, "slot": "original"}),
+    expect_error(lambda: c.send("extension.canvas.set_image", {"canvas_id": cid, "slot": "original"}),
                  "bad_params", "h: a slot picture with no path -> bad_params")
     # a picture that reflects the history hides the traces, whichever slot it belongs to
-    c.send("script.canvas.input", {"canvas_id": cid, "op": {"kind": "rect", "x0": 1, "x1": 2, "y0": 100, "y1": 1000}})
+    c.send("extension.canvas.input", {"canvas_id": cid, "op": {"kind": "rect", "x0": 1, "x1": 2, "y0": 100, "y1": 1000}})
     check("h: a gesture leaves its raw trace", len(hist()["unreflected"]) == 1, hist())
-    c.send("script.canvas.set_image", {"canvas_id": cid, "slot": "delta", "path": DELTA, "history_rev": hist()["rev"]})
+    c.send("extension.canvas.set_image", {"canvas_id": cid, "slot": "delta", "path": DELTA, "history_rev": hist()["rev"]})
     check("h: a slot picture stamped with the history rev hides the trace (it counts like a layer)",
           hist()["unreflected"] == [], hist())
-    c.send("script.canvas.set_image", {"canvas_id": cid, "path": BASE, "x": X_AXIS, "y": Y_AXIS})
+    c.send("extension.canvas.set_image", {"canvas_id": cid, "path": BASE, "x": X_AXIS, "y": Y_AXIS})
     check("h: the same world keeps the slot pictures", "delta" in get()["image"]["slots"])
-    c.send("script.canvas.set_image", {"canvas_id": cid, "path": BASE, "x": {"min": 0, "max": 20, "unit": "s"}, "y": Y_AXIS})
+    c.send("extension.canvas.set_image", {"canvas_id": cid, "path": BASE, "x": {"min": 0, "max": 20, "unit": "s"}, "y": Y_AXIS})
     check("h: a new world drops them (they cover the old one)", get()["image"]["slots"] == {}, get()["image"])
 
     # -- the monitoring level ---------------------------------------------------------------
     check("h: the monitoring level starts at 0 dB", get()["transport"]["monitor_db"] == 0, get()["transport"])
     rev = get()["rev"]
-    r = c.send("script.canvas.input", {"canvas_id": cid, "monitor_db": 6})
+    r = c.send("extension.canvas.input", {"canvas_id": cid, "monitor_db": 6})
     g = get()
     check("h: input monitor_db sets it, and moves no rev", g["transport"]["monitor_db"] == 6 and g["rev"] == rev
           and r["rev"] == rev, (g["transport"], g["rev"], rev))
     for given, want in ((35, 20), (-99, -20), (3.14159, 3.1), (-0.04, 0), (20, 20), (-20, -20)):
-        c.send("script.canvas.input", {"canvas_id": cid, "monitor_db": given})
+        c.send("extension.canvas.input", {"canvas_id": cid, "monitor_db": given})
         got = get()["transport"]["monitor_db"]
         check("h: monitor_db %s -> %s (clamped to -20..+20, rounded to 0.1 dB)" % (given, want), got == want, got)
-    expect_error(lambda: c.send("script.canvas.input", {"canvas_id": cid, "monitor_db": "loud"}),
+    expect_error(lambda: c.send("extension.canvas.input", {"canvas_id": cid, "monitor_db": "loud"}),
                  "bad_params", "h: a non-number monitor_db -> bad_params")
     check("h: a refused level changes nothing", get()["transport"]["monitor_db"] == -20)
-    c.send("script.canvas.input", {"canvas_id": cid, "monitor_db": 5})
+    c.send("extension.canvas.input", {"canvas_id": cid, "monitor_db": 5})
     check("h: a canvas that does not remember keeps nothing in the project",
           "canvasSettings" not in c.send("project.get_state"), c.send("project.get_state").get("canvasSettings"))
     check("h: the monitoring level never moves the history or the audio files",
@@ -2062,13 +2062,13 @@ def section_h(c):
     other = key + ".other"
 
     def open_remembering(k):
-        return c.send("script.canvas.open", {"title": "R", "tools": TOOLS, "controls": CANVAS_CONTROLS,
+        return c.send("extension.canvas.open", {"title": "R", "tools": TOOLS, "controls": CANVAS_CONTROLS,
                                             "remember": k})["canvas_id"]
 
     dirty0 = c.send("app.info").get("dirty")
     cid = open_remembering(key)
     check("h: a remembering canvas in a project that knows nothing opens at 0 dB", get()["transport"]["monitor_db"] == 0)
-    c.send("script.canvas.input", {"canvas_id": cid, "monitor_db": 7.5})
+    c.send("extension.canvas.input", {"canvas_id": cid, "monitor_db": 7.5})
     check("h: its level lands in the project document, under its remember key",
           c.send("project.get_state").get("canvasSettings") == {key: {"monitorDB": 7.5}},
           c.send("project.get_state").get("canvasSettings"))
@@ -2078,10 +2078,10 @@ def section_h(c):
     check("h: reopening the editor in the same project finds the level (7.5 dB)", get()["transport"]["monitor_db"] == 7.5)
     cid = open_remembering(other)
     check("h: another key has a level of its own (0 dB)", get()["transport"]["monitor_db"] == 0)
-    c.send("script.canvas.input", {"canvas_id": cid, "monitor_db": -3})
+    c.send("extension.canvas.input", {"canvas_id": cid, "monitor_db": -3})
     check("h: ... kept beside the first", c.send("project.get_state").get("canvasSettings")
           == {key: {"monitorDB": 7.5}, other: {"monitorDB": -3}}, c.send("project.get_state").get("canvasSettings"))
-    c.send("script.canvas.input", {"canvas_id": cid, "monitor_db": 0})
+    c.send("extension.canvas.input", {"canvas_id": cid, "monitor_db": 0})
     check("h: back to 0 dB writes nothing for that key",
           c.send("project.get_state").get("canvasSettings") == {key: {"monitorDB": 7.5}})
     c.send("project.save")
@@ -2124,20 +2124,20 @@ def section_i(c):
              {"id": "brush", "kind": "stroke", "label": "Brush", "params": ["quantity", "hardness"], "size_control": "size_px"}]
     controls = CANVAS_CONTROLS + [{"id": "view", "kind": "number", "label": "View", "value": 5, "min": 0, "max": 10,
                                    "step": 1, "advanced": True}]
-    cid = c.send("script.canvas.open", {"title": "R6", "controls": controls, "tools": tools, "object": obj,
+    cid = c.send("extension.canvas.open", {"title": "R6", "controls": controls, "tools": tools, "object": obj,
                                         "modes": True})["canvas_id"]
-    c.send("script.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS, "y": Y_AXIS})
-    c.send("script.canvas.set_audio", {"canvas_id": cid, "original": WAV, "result": WAV, "delta": WAV, "history_rev": 0})
+    c.send("extension.canvas.set_image", {"canvas_id": cid, "path": CNV, "x": X_AXIS, "y": Y_AXIS})
+    c.send("extension.canvas.set_audio", {"canvas_id": cid, "original": WAV, "result": WAV, "delta": WAV, "history_rev": 0})
 
     def get():
-        return c.send("script.canvas.get", {"canvas_id": cid})
+        return c.send("extension.canvas.get", {"canvas_id": cid})
 
     def hist():
         return get()["history"]
 
     def inp(**kw):
         kw["canvas_id"] = cid
-        return c.send("script.canvas.input", kw)
+        return c.send("extension.canvas.input", kw)
 
     def rect(x0, x1, y0=100, y1=200):
         return inp(op={"kind": "rect", "x0": x0, "x1": x1, "y0": y0, "y1": y1})
@@ -2235,7 +2235,7 @@ def section_i(c):
     check("i: ... redo after Ignore is a no-op", r["added"] is False and hist()["pending"] == 0, r)
     inp(mode="instant")
     check("i: Instant again once nothing is pending", get()["mode"] == "instant")
-    c.send("script.canvas.close", {"canvas_id": cid})
+    c.send("extension.canvas.close", {"canvas_id": cid})
 
 
 def cnv_range(path):

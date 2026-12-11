@@ -205,7 +205,7 @@ extension EditViewModel {
             items.removeAll { pieceIDs.contains($0.id) }
         }
         selectedIDs.subtract(pieceIDs)
-        pruneScriptOverlays()
+        pruneExtensionOverlays()
 
         var laneGroupIDs: [UUID] = []
         if groupLanes {

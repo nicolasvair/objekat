@@ -27,11 +27,11 @@ class FakeApp:
 
     def bases(self):
         """The set_image calls that carry the BASE image (the result's picture)."""
-        return [p for p in self.named("script.canvas.set_image") if "slot" not in p]
+        return [p for p in self.named("extension.canvas.set_image") if "slot" not in p]
 
     def slots(self, slot):
         """The set_image calls that carry the picture of an audio slot."""
-        return [p for p in self.named("script.canvas.set_image") if p.get("slot") == slot]
+        return [p for p in self.named("extension.canvas.set_image") if p.get("slot") == slot]
 
 
 def op(oid, kind="rect"):
@@ -65,7 +65,7 @@ class EditorProtocol(unittest.TestCase):
 
     def start(self):
         self.ed.send_base(self.ed.x, 1024, 4, [], 0)
-        self.ed.app.send("script.canvas.set_audio", {"listen": "result"})
+        self.ed.app.send("extension.canvas.set_audio", {"listen": "result"})
         self.ed.result_key = self.ed.audio_key = (0, 1024, 4, None)
         self.ed.fft = (1024, 4)
         self.ed.original_fft = (1024, 4)             # the pictures of a first display: Original, and silence
@@ -78,9 +78,9 @@ class EditorProtocol(unittest.TestCase):
         images = self.app.bases()
         self.assertEqual(len(images), 1)
         self.assertEqual(images[0]["history_rev"], 1)
-        self.assertEqual(self.app.named("script.canvas.set_layer"), [])  # no veil, no selection
-        self.assertEqual(len(self.app.named("script.canvas.set_audio")), 1)
-        self.assertEqual(self.app.named("script.canvas.set_audio")[0]["history_rev"], 1)
+        self.assertEqual(self.app.named("extension.canvas.set_layer"), [])  # no veil, no selection
+        self.assertEqual(len(self.app.named("extension.canvas.set_audio")), 1)
+        self.assertEqual(self.app.named("extension.canvas.set_audio")[0]["history_rev"], 1)
 
     def test_the_picture_shows_the_attenuation(self):
         import image
@@ -115,13 +115,13 @@ class EditorProtocol(unittest.TestCase):
         self.start()
         entries = [draft(1)]
         self.ed.sync(answer(entries, rev=1))
-        images = len(self.app.named("script.canvas.set_image"))
+        images = len(self.app.named("extension.canvas.set_image"))
         self.assertEqual(images, 0)  # a draft is not applied: no picture at all is redrawn (Original, Difference, Result)
-        self.assertEqual(len(self.app.named("script.canvas.set_layer")), 1)
+        self.assertEqual(len(self.app.named("extension.canvas.set_layer")), 1)
         self.app.calls.clear()
         self.ed.sync(answer(entries, values=dict(VALUES, gain=-20), rev=2))
-        self.assertEqual(self.app.named("script.canvas.set_image"), [])
-        self.assertEqual(len(self.app.named("script.canvas.set_audio")), 1)
+        self.assertEqual(self.app.named("extension.canvas.set_image"), [])
+        self.assertEqual(len(self.app.named("extension.canvas.set_audio")), 1)
 
     def test_apply_replaces_the_selection_layer_by_the_refreshed_picture(self):
         self.start()
@@ -129,8 +129,8 @@ class EditorProtocol(unittest.TestCase):
         self.app.calls.clear()
         self.ed.sync(answer([step(1)], rev=2))   # the app sealed the draft into a step
         cmds = [c for c, _ in self.app.calls]
-        self.assertLess(cmds.index("script.canvas.set_image"), cmds.index("script.canvas.set_layer"))
-        layer = self.app.named("script.canvas.set_layer")[0]
+        self.assertLess(cmds.index("extension.canvas.set_image"), cmds.index("extension.canvas.set_layer"))
+        layer = self.app.named("extension.canvas.set_layer")[0]
         self.assertIsNone(layer["path"])  # the amber layer goes, nothing blue replaces it
 
     def test_a_new_overlap_redraws_the_picture_and_the_audio_at_once_with_the_history_kept(self):
@@ -140,7 +140,7 @@ class EditorProtocol(unittest.TestCase):
         self.ed.sync(answer(entries, rev=1))
         self.app.calls.clear()
         self.ed.sync(answer(entries, values=dict(VALUES, overlap=8), rev=2))   # the hand moved the slider
-        images, audios = self.app.bases(), self.app.named("script.canvas.set_audio")
+        images, audios = self.app.bases(), self.app.named("extension.canvas.set_audio")
         self.assertEqual((len(images), len(audios)), (1, 1))
         # a new analysis redraws the Original's picture and the Difference's too (they follow the ear)
         self.assertEqual((len(self.app.slots("original")), len(self.app.slots("delta"))), (1, 1))
@@ -168,8 +168,8 @@ class EditorProtocol(unittest.TestCase):
         self.assertEqual(len(deltas), 1)
         self.assertEqual(deltas[0]["history_rev"], 1)
         self.assertNotIn("x", deltas[0])                           # a slot's picture covers the base image's world
-        self.assertEqual(self.app.calls[-1][0], "script.canvas.set_image")   # the difference comes last: busy is off
-        busy = [p.get("busy") for c, p in self.app.calls if c == "script.canvas.update"]
+        self.assertEqual(self.app.calls[-1][0], "extension.canvas.set_image")   # the difference comes last: busy is off
+        busy = [p.get("busy") for c, p in self.app.calls if c == "extension.canvas.update"]
         self.assertEqual(busy[-1], False)
         import image
         # the delta image is NOT black once a step removed something, and IS black with no step
@@ -226,8 +226,8 @@ class EditorProtocol(unittest.TestCase):
         self.app.calls.clear()
         self.ed.sync(answer([step(1)], values=dict(VALUES, db_floor=-60, db_ceiling=-10), rev=1))
         self.assertEqual(calls, [])                               # no new transform, no audio recomputed
-        self.assertEqual(self.app.named("script.canvas.set_audio"), [])
-        self.assertEqual(self.app.named("script.canvas.set_layer"), [])
+        self.assertEqual(self.app.named("extension.canvas.set_audio"), [])
+        self.assertEqual(self.app.named("extension.canvas.set_layer"), [])
         base, orig, delta = self.app.bases(), self.app.slots("original"), self.app.slots("delta")
         self.assertEqual((len(base), len(orig), len(delta)), (1, 1, 1))
         for p in (base[0], orig[0], delta[0]):
@@ -267,10 +267,10 @@ class EditorProtocol(unittest.TestCase):
         self.ed.sync(answer([draft(1)], rev=1))
         self.app.calls.clear()
         self.ed.sync(answer([draft(1)], values=dict(VALUES, db_floor=-70), rev=1))
-        self.assertEqual(self.app.named("script.canvas.set_audio"), [])
-        self.assertEqual(self.app.named("script.canvas.set_layer"), [])
-        self.assertEqual(self.app.named("script.canvas.update"), [])      # not even a busy flash
-        self.assertGreaterEqual(len(self.app.named("script.canvas.set_image")), 1)
+        self.assertEqual(self.app.named("extension.canvas.set_audio"), [])
+        self.assertEqual(self.app.named("extension.canvas.set_layer"), [])
+        self.assertEqual(self.app.named("extension.canvas.update"), [])      # not even a busy flash
+        self.assertGreaterEqual(len(self.app.named("extension.canvas.set_image")), 1)
 
     def test_the_range_controls_are_view_settings_with_their_limits(self):
         ctl = {c["id"]: c for c in sg.canvas_controls()}
@@ -339,8 +339,8 @@ class EditorProtocol(unittest.TestCase):
         self.app.calls.clear()
         self.ed.sync(answer([step(1)], values=self.focused(), rev=1))
         self.assertEqual(calls, [])                                            # the processing is the normal FFT, untouched
-        self.assertEqual(self.app.named("script.canvas.set_audio"), [])
-        self.assertEqual(self.app.named("script.canvas.set_layer"), [])
+        self.assertEqual(self.app.named("extension.canvas.set_audio"), [])
+        self.assertEqual(self.app.named("extension.canvas.set_layer"), [])
         base, orig, delta = self.app.bases(), self.app.slots("original"), self.app.slots("delta")
         self.assertEqual((len(base), len(orig), len(delta)), (1, 1, 1))
         want = sg.reassign.column_count(SR, 256, 4)
@@ -359,12 +359,12 @@ class EditorProtocol(unittest.TestCase):
         import re
         self.start()
         self.ed.sync(answer([step(1)], values=self.focused(), rev=1))
-        status = [p["status"] for p in self.app.named("script.canvas.update") if "status" in p][-1]
+        status = [p["status"] for p in self.app.named("extension.canvas.update") if "status" in p][-1]
         self.assertIn("Focused (display only)", status)                        # OBJEKAT_LANGUAGE defaults to en in the tests
         self.assertIn("1 step", status)
         self.app.calls.clear()
         self.ed.sync(answer([step(1)], rev=1))
-        status = [p["status"] for p in self.app.named("script.canvas.update") if "status" in p][-1]
+        status = [p["status"] for p in self.app.named("extension.canvas.update") if "status" in p][-1]
         self.assertIsNone(re.search("Focused", status))
 
     def test_a_step_in_the_focused_mode_refreshes_pictures_drawn_by_the_focused_display(self):

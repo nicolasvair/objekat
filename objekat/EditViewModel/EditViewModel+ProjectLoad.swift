@@ -240,6 +240,7 @@ extension EditViewModel {
         // The control mappings (format 40) are aimed at plugins by (host, id): a repair that re-keyed one moves them with it.
         setControlMappings(PluginIDUniqueness.remapped(doc.controlMappings ?? [], hostRemaps: fixed.hostRemaps))
         oscSettings = doc.osc ?? OSCSettings()
+        customScriptBindings = doc.customScripts ?? [:]
         consolidateEditStack.removeAll()
         resetTransientSessionState(preservingClipboard: preservingClipboard)
 

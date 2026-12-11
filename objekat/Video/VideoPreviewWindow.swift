@@ -3,7 +3,7 @@ import QuartzCore
 
 // MARK: - The preview window (plan-video §4.4, V1)
 //
-// A separate floating panel, modelled on `ScriptPanelWindows`: the project window stays the active
+// A separate floating panel, modelled on `ExtensionPanelWindows`: the project window stays the active
 // one, so the transport keys keep working while the picture is up. Space, the arrows and the rest are
 // the key monitor's (`TimelineKeyHandler`), which is local and app-wide — it sees a key pressed while
 // this panel is key just as it sees one in the main window, and the panel has no text field to claim
