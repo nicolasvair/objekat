@@ -1,0 +1,8 @@
+{
+  "name": "Twister — volume under the playhead",
+  "description": "Encoder 1 of a Midi Fighter Twister sets the volume of the object under the playhead; its ring follows.",
+  "version": "1.0",
+  "executable": "twister.py",
+  "controller": "Midi Fighter Twister",
+  "requires": ["control.claim", "control.events.wait", "midi.out.send", "object.list", "object.set_gain", "transport.state"]
+}
