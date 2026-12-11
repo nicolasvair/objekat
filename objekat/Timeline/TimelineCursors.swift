@@ -92,6 +92,15 @@ enum TimelineCursorKeeper {
     /// movement.
     private static var lateGuard: CFRunLoopObserver?
 
+    /// Is the pointer over the timeline's visible canvas, in its window, with no other window above it?
+    private static var pointerIsOverHost: Bool {
+        guard let host, let window = host.window else { return false }
+        let screen = NSEvent.mouseLocation
+        guard NSWindow.windowNumber(at: screen, belowWindowWithWindowNumber: 0) == window.windowNumber else { return false }
+        let p = host.convert(window.convertPoint(fromScreen: screen), from: nil)
+        return host.visibleRect.contains(p)
+    }
+
     private static func installLateGuard() {
         guard lateGuard == nil else { return }
         let observer = CFRunLoopObserverCreateWithHandler(
@@ -99,6 +108,9 @@ enum TimelineCursorKeeper {
         ) { _, _ in
             MainActor.assumeIsolated {
                 guard owned, NSCursor.current !== current else { return }
+                // Only over the timeline: a claim left behind by a quick exit (onto the left panel's
+                // divider, under the video preview) must not paint over the cursor of what is there now.
+                guard pointerIsOverHost else { relinquish(); return }
                 current.set()
             }
         }
