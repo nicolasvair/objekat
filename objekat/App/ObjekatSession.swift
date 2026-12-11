@@ -360,7 +360,7 @@ final class ObjekatSession {
     func toggleRecording() {
         if viewModel.isRecording { stop(); return }
         guard viewModel.canRecord else { return }
-        if let why = startRecording() { viewModel.notify(L("transport.record.failed"), why) }
+        if let why = startRecording() { viewModel.notify(L("transport.record.failed"), RecordFailure.localized(why)) }
     }
 
     /// ⌥space: suspends playback WITHOUT moving the playhead, and resumes exactly there. Touches

@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 // MARK: - Recording: the armed zones receive a take
 //
@@ -169,6 +169,17 @@ extension EditViewModel {
     /// marks itself playing after): this talks to the engine, and mutes the previous takes of the zones
     /// the new one will replace — before the engine starts, so that they are silent from the first
     /// instant. nil on success, otherwise why not.
+    /// A zone being recorded, or a group holding one: deleting it would leave its take with nowhere to land.
+    func holdsRecordingZone(_ id: UUID) -> Bool {
+        guard isRecording else { return false }
+        return recordingZones.contains { z in z.id == id || ancestorChain(of: z.id).contains { $0.id == id } }
+    }
+
+    func refuseDeletingRecordingZone() {
+        NSSound.beep()
+        notify(L("transport.record.deleteArmed"), L("transport.record.deleteArmed.detail"))
+    }
+
     func beginRecording(startTime: Double, date: Date = Date()) -> String? {
         guard !isRecording else { return "already recording" }
         guard let engine else { return "no engine" }
@@ -580,6 +591,13 @@ extension EditViewModel {
                                   muteIDs: muteIDs, unmuteIDs: unmuteIDs, shiftIDs: shiftIDs, path: path,
                                   passCount: passCount, newSequence: newSequence,
                                   baseLane: RecordTakePlanner.takeLane(children: kids), laneShift: shift))
+        }
+        // A file no zone took (its group went during the take, by a door the guard does not hold) goes to the Trash
+        // rather than staying in samples/rec with nothing pointing at it.
+        let landed = Set(work.map(\.path))
+        for f in files where !landed.contains(f.path) {
+            try? FileManager.default.trashItem(at: URL(fileURLWithPath: f.path), resultingItemURL: nil)
+            Diag.log(.trans, "rec : prise sans zone mise à la corbeille \((f.path as NSString).lastPathComponent)")
         }
 
         // PHASE 2 — applying them. One point for the whole recording, unless a zone got several takes (a loop) and

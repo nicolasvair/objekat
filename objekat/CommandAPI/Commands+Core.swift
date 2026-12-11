@@ -731,6 +731,9 @@ extension CommandRegistry {
                 throw CommandError(code: .invalid_state, message: "no object to delete")
             }
             if let why = vm.sessionRefusal(.delete, ids: vm.effectiveSelectedIDs) { throw CommandError(code: .invalid_state, message: why) }
+            if vm.effectiveSelectedIDs.contains(where: { vm.holdsRecordingZone($0) }) {
+                throw CommandError(code: .invalid_state, message: "a zone being recorded (or a group holding one) cannot be deleted")
+            }
             vm.removeSelected()
             return .object(["removed": .int(removed)])
         }
