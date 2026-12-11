@@ -63,6 +63,8 @@ nonisolated struct VideoGroupWindow: Equatable, Sendable {
     var fadeOutCurve: FadeCurve = .linear
     /// The group's image effects (its synoptic in Image mode), applied to every picture inside it.
     var effects: [VideoEffect] = []
+    /// The automation curves of those effects' parameters, in the group's own time (@see VideoEffectCurve).
+    var effectCurves: [VideoEffectCurve] = []
 
     init(id: UUID? = nil, lane: Int, start: Double, duration: Double, isInfinite: Bool = false,
          loop: VideoLoopRange? = nil, isMuted: Bool = false,
@@ -107,6 +109,8 @@ nonisolated struct VideoPictureEntry: Equatable, Sendable {
     var fadeOutCurve: FadeCurve = .linear
     /// The picture's own image effects (its synoptic in Image mode).
     var effects: [VideoEffect] = []
+    /// The automation curves of those effects' parameters, in the picture's own time.
+    var effectCurves: [VideoEffectCurve] = []
     /// Root → direct parent. Empty for a picture at the root.
     var ancestors: [VideoGroupWindow]
 
@@ -268,12 +272,18 @@ nonisolated enum VideoResolver {
     static func layer(of p: VideoPictureEntry, at t: Double) -> VideoLayer? {
         var T = t
         var opacity = 1.0
+        // Each group's effects with its curves read at ITS instant (its local time, before its own fold —
+        // an object's automation is laid over its window, as the band draws it).
+        var groupEffects: [[VideoEffect]] = []
         for g in p.ancestors {
             guard let o = Presence.group(g, at: T) else { return nil }
             if !g.isInfinite {
                 guard T >= g.start, T < g.start + g.duration else { return nil }
             }
             opacity *= o
+            // An infinite bus's band starts at the timeline's zero, whatever its stored start says.
+            groupEffects.append(VideoEffectCurve.resolving(g.effects, g.effectCurves,
+                                                           at: g.isInfinite ? T : T - g.start))
             if !g.isInfinite { T = foldGroup(T, group: g) }
         }
         guard T >= p.start, T < p.start + p.duration else { return nil }
@@ -289,7 +299,8 @@ nonisolated enum VideoResolver {
         return VideoLayer(objectID: p.id, filePath: p.filePath, sourceTime: s,
                           rate: p.speedRatio, nominalFPS: p.nominalFPS, opacity: opacity,
                           isReversed: p.isReversed,
-                          effects: p.effects + p.ancestors.reversed().flatMap(\.effects),
+                          effects: VideoEffectCurve.resolving(p.effects, p.effectCurves, at: T - p.start)
+                                   + groupEffects.reversed().flatMap { $0 },
                           time: t)
     }
 
@@ -459,3 +470,33 @@ nonisolated struct VideoEffectParam: Equatable, Sendable {
     var labelKey: String
     var defaultValue: Double
 }
+
+/// One automated parameter of an image effect — the model's `AutomationLane` of `.videoEffect`, its points
+/// sorted, in the owner's time (0 = the object's start). The picture is drawn in Swift: the curve is read
+/// HERE, by the same math the band draws with (@see AutomationCurveMath), never by the engine.
+nonisolated struct VideoEffectCurve: Equatable, Hashable, Sendable {
+    var effectID: UUID
+    var key: String
+    var points: [AutomationPoint]
+
+    /// The chain with every automated value read at local time `u` (a curve with no point changes nothing).
+    static func resolving(_ chain: [VideoEffect], _ curves: [VideoEffectCurve], at u: Double) -> [VideoEffect] {
+        guard !curves.isEmpty else { return chain }
+        var byEffect: [UUID: [VideoEffectCurve]] = [:]
+        for c in curves where !c.points.isEmpty { byEffect[c.effectID, default: []].append(c) }
+        guard !byEffect.isEmpty else { return chain }
+        func walk(_ s: [VideoEffect]) -> [VideoEffect] {
+            s.map { e in
+                var n = e
+                if var r = n.rack { r.voices = r.voices.map(walk); n.rack = r; return n }
+                for c in byEffect[e.id] ?? [] {
+                    let def = Float(e.value(c.key))
+                    n.values[c.key] = Double(min(max(AutomationCurveMath.value(at: u, in: c.points, default: def), 0), 1))
+                }
+                return n
+            }
+        }
+        return walk(chain)
+    }
+}
+

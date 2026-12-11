@@ -1176,6 +1176,9 @@ struct SoundObject: Identifiable, Codable, Equatable {
             return false
         case .send(let auxID):
             return sends.contains { $0.auxID == auxID }
+        case .videoEffect(let effectID, let key):
+            guard let e = VideoEffectChain.find(effectID, in: videoEffects), !e.isContainer else { return false }
+            return e.kind.params.contains { $0.key == key }
         case .plugin(let pluginKey, _):
             return Self.containsPlugin(pluginKey, in: plugins)
                 || Self.containsPlugin(pluginKey, in: instruments)

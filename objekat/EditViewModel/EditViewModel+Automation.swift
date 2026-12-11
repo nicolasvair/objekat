@@ -84,6 +84,13 @@ extension EditViewModel {
             // instance (@see pluginParamInfos); failing that, the key beats nothing.
             let param = pluginParamInfos(pluginKey)[paramID]?.name ?? paramID
             return "\(name) · \(param)"
+        case .videoEffect(let effectID, let key):
+            // The plugin's form: the effect's name, then its parameter's.
+            guard let e = VideoEffectChain.find(effectID, in: object.videoEffects) else {
+                return L("automation.label.unknownPlugin")
+            }
+            let param = e.kind.params.first { $0.key == key }.map { L($0.labelKey) } ?? key
+            return "\(L(e.kind.labelKey)) · \(param)"
         }
     }
 
@@ -448,6 +455,9 @@ extension EditViewModel {
         case .pan:               return object.pan
         case .send(let auxID):   return sendLevel(from: object.id, to: auxID)
         case .speed:             return Float(SpeedWarp.semitones(forRate: object.speedRatio))
+        case .videoEffect(let effectID, let key):
+            // An image effect's settings live in the model, unlike a plugin's: a row is a fader too.
+            return VideoEffectChain.find(effectID, in: object.videoEffects).map { Float($0.value(key)) }
         case .plugin, .chainInGain, .chainOutGain:
             return nil   // the old trims: decodable only, never produced (format 25)
         }
@@ -512,6 +522,8 @@ extension EditViewModel {
         case .pan:             updatePan(id: objectID, pan: v)
         case .send(let auxID): setSendLevel(from: objectID, to: auxID, levelDb: v)
         case .speed:           updateSpeed(id: objectID, ratio: SpeedWarp.rate(Double(v)))
+        case .videoEffect(let effectID, let key):
+            setVideoEffectValue(effectID, of: objectID, key: key, value: Double(v))
         case .plugin:          break   // no static value on the model side (see above)
         case .chainInGain, .chainOutGain:
             break                      // the old trims: no target any more (format 25)

@@ -38,7 +38,7 @@ import Foundation
 // interpolation the engine does between them stays within a tolerance of this function
 // (@see EditViewModel.engineCurvePoints). Only the exact steps (c = ±1) go through as they are,
 // because Tracktion's ±1 already IS the same step.
-enum AutomationCurveShape {
+nonisolated enum AutomationCurveShape {
 
     // MARK: - The family
 

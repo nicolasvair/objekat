@@ -13,7 +13,9 @@
   * the chain is the sound's TREE: a drag reorders (one undo), ⌥ copies, a branch makes a parallel block
     whose branches mix (a weighted average), a muted branch weighs nothing, a block left with one branch
     folds back, a drag never leaves the object;
-  * every kind of effect changes the picture at strong settings and leaves it alone when neutral.
+  * every kind of effect changes the picture at strong settings and leaves it alone when neutral;
+  * a parameter is AUTOMATED like a plugin's (`video:<effect>:<key>`): the curve, in the object's time,
+    rules the drawn picture; it is saved; removing the effect takes its curve away.
 
 Exit: 0 if every assertion passes, 1 otherwise.
 """
@@ -165,6 +167,35 @@ with ObjekatClient(SOCK) as c:
                                 else {"saturation": 0.5, "exposure": 0.5}})
         check("%s: amount 0 / neutral = dry" % kind, frame(3.0, "z_%s.png" % kind) == dry)
         S("video.effect.set", {"id": pic, "effect": k, "remove": True})
+    # ---- Automation of a parameter ----
+    bl = S("video.effect.add", {"id": pic, "kind": "blur", "values": {"amount": 0.0}})["effect"]
+    pstart = 0.0   # the import laid the movie at 0
+    ref = "video:%s:amount" % bl
+    # 0 until 1.5 s into the object, then a full blur from 2.5 s on.
+    S("automation.set_points", {"id": pic, "param": ref,
+                                "points": [{"t": 1.5, "v": 0.0}, {"t": 2.5, "v": 1.0}]})
+    lst = S("automation.list", {"id": pic})
+    names = [l["param"] for l in lst.get("lanes", lst.get("automation", []))]
+    check("the curve is listed under its name", ref in names, str(lst))
+    early = frame(pstart + 1.0, "auto_early.png")
+    late = frame(pstart + 3.0, "auto_late.png")
+    S("automation.set_points", {"id": pic, "param": ref, "points": []})
+    dry_early = frame(pstart + 1.0, "auto_dry_early.png")
+    dry_late = frame(pstart + 3.0, "auto_dry_late.png")
+    check("before the rise the curve holds 0: the dry picture", early == dry_early)
+    check("after it, a full blur: the picture changes though the setting says 0", late != dry_late)
+    S("automation.set_points", {"id": pic, "param": ref,
+                                "points": [{"t": 1.5, "v": 0.0}, {"t": 2.5, "v": 1.0}]})
+    S("video.effect.set", {"id": pic, "effect": bl, "remove": True})
+    lst = S("automation.list", {"id": pic})
+    names = [l["param"] for l in lst.get("lanes", lst.get("automation", []))]
+    check("the effect removed: its curve goes with it", ref not in names, str(lst))
+    S("edit.undo"); idle()
+    lst = S("automation.list", {"id": pic})
+    names = [l["param"] for l in lst.get("lanes", lst.get("automation", []))]
+    check("one undo brings the effect AND its curve back", ref in names and len(effects(pic)) == 1, str(lst))
+    saved_auto = (pic, ref)
+
     S("video.effect.add", {"id": grp, "values": STRONG})
 
     path = os.path.join(PROJ, "fx.objekat")
@@ -173,5 +204,8 @@ with ObjekatClient(SOCK) as c:
     e = effects(grp)
     check("saved and reopened: the group's glitch is still there", len(e) == 1 and e[0]["values"]["slices"] == 1.0, str(e))
     check("and still drawn", frame(3.0, "reopen.png") != dry)
+    lst = S("automation.list", {"id": saved_auto[0]})
+    names = [l["param"] for l in lst.get("lanes", lst.get("automation", []))]
+    check("an image parameter's curve is saved and read back", saved_auto[1] in names, str(lst))
 
 sys.exit(K.finish())

@@ -1,7 +1,8 @@
 // The image effect chain as a tree (@see objekat/Video/VideoEffectChain.swift): the sound's series /
 // parallel operations, on `VideoEffect` — insert, remove, move (one or several, in and out of a branch),
 // copy, branch from a '+' or a card, remove / weigh / mute a branch, fold a block left with one branch,
-// keep an empty branch, refuse a block dropped inside itself. Plus the old flat file still decoding.
+// keep an empty branch, refuse a block dropped inside itself. Plus the old flat file still decoding, and
+// a parameter's automation curve read at the owner's time (@see VideoEffectCurve).
 //
 // From `tools/`:
 //
@@ -134,6 +135,19 @@ struct Main {
             check(!k.params.isEmpty && k.params.allSatisfy { $0.labelKey.hasPrefix("video.fx.\(k.rawValue).") },
                   "params of \(k)")
         }
+
+        // Automation: a curve read at the owner's local time, clamped 0…1, nothing without points.
+        var blur = fx(.blur); blur.values["amount"] = 0.2
+        let curve = VideoEffectCurve(effectID: blur.id, key: "amount",
+                                     points: [AutomationPoint(t: 1, v: 0), AutomationPoint(t: 3, v: 1)])
+        let tree = [VideoEffect.rackCarrier(voices: [[blur], []])]
+        func amount(_ c: [VideoEffect]) -> Double { VideoEffect.leaves(c)[0].value("amount") }
+        check(amount(VideoEffectCurve.resolving(tree, [curve], at: 0)) == 0, "before the first point: its value")
+        check(abs(amount(VideoEffectCurve.resolving(tree, [curve], at: 2)) - 0.5) < 1e-6, "midway: 0.5 (inside a branch)")
+        check(amount(VideoEffectCurve.resolving(tree, [curve], at: 9)) == 1, "after the last point: its value")
+        check(amount(VideoEffectCurve.resolving(tree, [VideoEffectCurve(effectID: blur.id, key: "amount", points: [])],
+                                                at: 2)) == 0.2, "no point: the setting rules")
+        check(VideoEffectCurve.resolving(tree, [], at: 2) == tree, "no curve: the chain untouched")
 
         print(fails.isEmpty ? "ALL PASS (\(count))" : "\(fails.count)/\(count) FAILED")
         exit(fails.isEmpty ? 0 : 1)

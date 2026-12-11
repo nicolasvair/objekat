@@ -114,6 +114,8 @@ extension CommandRegistry {
                 throw badParams("target: '\(automationParamName(ref))' is a legacy trim, nothing can be mapped to it")
             case .speed:
                 throw badParams("target: 'speed' is drawn, not mapped — a controller cannot move a clip's length")
+            case .videoEffect:
+                throw badParams("target: an image effect's parameter cannot be mapped (yet)")
             case .volume, .pan, .send, .plugin: break
             }
             target = .param(objectID: id, ref: ref)

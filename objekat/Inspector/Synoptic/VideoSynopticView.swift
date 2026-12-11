@@ -212,6 +212,7 @@ private struct VideoEffectEditorView: View {
         if let effect = viewModel.videoEffect(effectID, of: objectID) {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(effect.kind.params, id: \.key) { p in
+                    let ref = ParamRef.videoEffect(effectID: effectID, key: p.key)
                     HStack {
                         Text(L(p.labelKey))
                             .frame(width: 100, alignment: .leading)
@@ -219,7 +220,14 @@ private struct VideoEffectEditorView: View {
                                 get: { effect.value(p.key) },
                                 set: { viewModel.setVideoEffectValue(effectID, of: objectID, key: p.key, value: $0) }),
                                in: 0...1,
-                               onEditingChanged: { began in if began { viewModel.beginVideoEffectEdit() } })
+                               onEditingChanged: { began in
+                                   // Touching = grabbing: the parameter becomes the automation band's next row.
+                                   if began {
+                                       viewModel.recordAutomationTouch(objectID, ref)
+                                       viewModel.beginVideoEffectEdit()
+                                   }
+                               })
+                        .automationLocked(viewModel.isVideoEffectParamAutomated(effectID, key: p.key, of: objectID))
                         Text(verbatim: "\(Int((effect.value(p.key) * 100).rounded()))")
                             .monospacedDigit()
                             .frame(width: 30, alignment: .trailing)

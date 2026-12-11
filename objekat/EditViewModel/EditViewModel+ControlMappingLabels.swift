@@ -83,6 +83,7 @@ extension EditViewModel {
         case .volume:                        return L("mapping.target.volume")
         case .pan:                           return L("mapping.target.pan")
         case .chainInGain, .chainOutGain, .speed:    return L("mapping.target.gain")
+        case .videoEffect(_, let key):               return key
         case .send(let auxID):
             let aux = find(id: auxID).map { displayName(of: $0) } ?? L("mapping.target.missing")
             return L("mapping.target.send", aux)

@@ -179,8 +179,25 @@ extension EditViewModel {
 
     // MARK: Automation
 
-    /// The automation rows of effects that have just left the chain go with them.
+    /// The automation rows of effects that have just left the chain go with them — and their touch memory,
+    /// which would otherwise offer a row for a parameter that is gone.
     func removeVideoEffectAutomation(_ effectIDs: Set<UUID>, of id: UUID) {
-        // (filled in with the image parameters' automation)
+        guard !effectIDs.isEmpty else { return }
+        func names(_ ref: ParamRef) -> Bool {
+            if case .videoEffect(let fx, _) = ref { return effectIDs.contains(fx) }
+            return false
+        }
+        guard let o = find(id: id),
+              o.automation.contains(where: { names($0.param) }) || o.automationTouchOrder.contains(where: names)
+        else { return }
+        update(id: id) { o in
+            o.automation.removeAll { names($0.param) }
+            o.automationTouchOrder.removeAll(where: names)
+        }
+    }
+
+    /// The parameter carries a curve: the curve rules, the slider no longer answers (the sound's rule).
+    func isVideoEffectParamAutomated(_ effectID: UUID, key: String, of id: UUID) -> Bool {
+        find(id: id)?.hasAutomationPoints(.videoEffect(effectID: effectID, key: key)) ?? false
     }
 }

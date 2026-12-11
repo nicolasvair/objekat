@@ -13,7 +13,7 @@ import Foundation
 //
 // The convention kept: `c` belongs to the LEFT point of the segment; 0 = straight; c > 0 holds
 // the start value longer; ±1 = a step.
-enum AutomationCurveMath {
+nonisolated enum AutomationCurveMath {
 
     /// The curve's value at time `t`, over a list ALREADY SORTED by increasing time.
     /// Outside the points: a plateau (the first / last point's value) — that is the engine's

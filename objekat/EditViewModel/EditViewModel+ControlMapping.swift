@@ -334,7 +334,7 @@ extension EditViewModel {
                 return s.enabled ? s.levelDb : sendMinDb
             case .plugin(let key, let paramID):
                 return controlPluginNormalized(key, paramID)
-            case .chainInGain, .chainOutGain, .speed:
+            case .chainInGain, .chainOutGain, .speed, .videoEffect:
                 return nil
             }
         case .stemPlugin(_, let key, let paramID):
@@ -475,6 +475,8 @@ extension EditViewModel {
                 return (nil, "target_not_ready")
             case .chainInGain, .chainOutGain, .speed:
                 return (nil, "legacy_target")
+            case .videoEffect:
+                return (nil, "not_mappable")
             }
         case (.stemPlugin(_, let key, let paramID), .units(let v)):
             if let p = plannedPluginWrite(w, pluginKey: key, paramID: paramID, units: v) { return (p, "") }
