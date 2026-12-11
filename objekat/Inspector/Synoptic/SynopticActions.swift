@@ -60,7 +60,7 @@ struct SynopticActions {
     var loadError: ((UUID) -> String?)? = nil
 
     // The audio bridge (sidechain): a card's key, as one line (nil = none). The key is CHOSEN in the
-    // plugin editor's Sidechain strip (@see SidechainStripView), not from the card.
+    // plugin editor's sidechain controls (@see SidechainControls), not from the card.
     var sidechainBadge: ((UUID) -> SidechainBadge?)? = nil
 
     // The width of a plugin's main bus (mono / mono→stereo / stereo): the "Channels" submenu of a card.

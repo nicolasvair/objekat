@@ -602,7 +602,7 @@ final class EditViewModel {
                 MainActor.assumeIsolated {
                     guard let self, let plugin = UUID(uuidString: key),
                           let host = self.nativeEditorHosts[plugin] else { return nil }
-                    // The Sidechain strip (if any) above the expert bar (@see PluginExpertBar).
+                    // The bar under the editor, sidechain controls included (@see PluginExpertBar).
                     return self.editorBottomBandView(host: host, plugin: plugin)
                 }
             }
