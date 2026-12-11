@@ -9,7 +9,11 @@
   * a Glitch at amount 0 leaves the frame byte-identical; a strong one changes it, the same way twice
     at one instant (deterministic), differently at another step of time;
   * disabled = dry; a group's effect reaches its picture;
-  * one undo per add, values saved with the project and read back after a reopen.
+  * one undo per add, values saved with the project and read back after a reopen;
+  * the chain is the sound's TREE: a drag reorders (one undo), ⌥ copies, a branch makes a parallel block
+    whose branches mix (a weighted average), a muted branch weighs nothing, a block left with one branch
+    folds back, a drag never leaves the object;
+  * every kind of effect changes the picture at strong settings and leaves it alone when neutral.
 
 Exit: 0 if every assertion passes, 1 otherwise.
 """
@@ -83,6 +87,85 @@ with ObjekatClient(SOCK) as c:
     S("edit.redo"); idle()
     check("redo brings it back, values included", len(effects(grp)) == 1 and effects(grp)[0]["values"]["amount"] == 1.0,
           str(effects(grp)))
+
+    # ---- The tree: reorder, copy, parallel (the sound's gestures) ----
+    for e in effects(grp):
+        S("video.effect.set", {"id": grp, "effect": e["id"], "remove": True})
+    a = S("video.effect.add", {"id": pic, "kind": "glitch"})["effect"]
+    b = S("video.effect.add", {"id": pic, "kind": "blur", "values": {"amount": 1.0}})["effect"]
+    cc = S("video.effect.add", {"id": pic, "kind": "color", "values": {"saturation": 0.0}})["effect"]
+    order = lambda: [e["id"] for e in effects(pic)]
+    m = S("video.effect.move", {"id": pic, "effects": [a], "index": 3})
+    check("a drag to the end reorders", m["moved"] and order() == [b, cc, a], str(order()))
+    S("edit.undo"); idle()
+    check("one undo puts it back", order() == [a, b, cc], str(order()))
+    m = S("video.effect.move", {"id": pic, "effects": [a], "index": 1})
+    check("dropped where it already is: no move", not m["moved"] and order() == [a, b, cc], str(m))
+    m = S("video.effect.move", {"id": pic, "effects": [a, b], "index": 3})
+    check("a selection moves as one run", order() == [cc, a, b], str(order()))
+    cp = S("video.effect.move", {"id": pic, "effects": [b], "index": 0, "copy": True})
+    check("⌥: an independent copy, new id, same values",
+          len(cp["copies"]) == 1 and cp["copies"][0] != b and effects(pic)[0]["values"]["amount"] == 1.0,
+          str(effects(pic)))
+    for e in effects(pic):
+        S("video.effect.set", {"id": pic, "effect": e["id"], "remove": True})
+
+    b = S("video.effect.add", {"id": pic, "kind": "blur", "values": {"amount": 1.0}})["effect"]
+    blurred = frame(3.0, "blur.png")
+    check("a strong blur changes the frame", blurred != dry)
+    br = S("video.effect.branch", {"id": pic, "effect": b})
+    blk = br["effects"][0]
+    check("a branch around a card: a 2-branch block, the card and an empty branch",
+          blk["kind"] == "parallel" and len(blk["voices"]) == 2
+          and [e["id"] for e in blk["voices"][0]["effects"]] == [b] and blk["voices"][1]["effects"] == [], str(blk))
+    mixed = frame(3.0, "mix.png")
+    check("the two branches mix: neither the blur nor the dry picture", mixed not in (blurred, dry))
+    S("video.effect.voice", {"id": pic, "block": blk["id"], "voice": 1, "muted": True})
+    check("the empty (dry) branch muted: the blur alone", frame(3.0, "mute1.png") == blurred)
+    S("video.effect.voice", {"id": pic, "block": blk["id"], "voice": 0, "muted": True})
+    check("every branch muted: the picture untouched", frame(3.0, "mute2.png") == dry)
+    S("video.effect.voice", {"id": pic, "block": blk["id"], "voice": 0, "muted": False})
+    S("video.effect.voice", {"id": pic, "block": blk["id"], "voice": 1, "muted": False})
+    S("video.effect.voice", {"id": pic, "block": blk["id"], "voice": 1, "gain_db": -60.0})
+    g = frame(3.0, "gain.png")
+    check("a branch at -60 dB weighs almost nothing", g != mixed, "same as 0 dB")
+    S("video.effect.voice", {"id": pic, "block": blk["id"], "voice": 1, "gain_db": 0.0})
+    gl = S("video.effect.add", {"id": pic, "kind": "glitch", "block": blk["id"], "voice": 1})["effect"]
+    e = effects(pic)
+    check("an effect added into a branch", [x["id"] for x in e[0]["voices"][1]["effects"]] == [gl], str(e))
+    S("video.effect.move", {"id": pic, "effects": [gl], "index": 1})
+    e = effects(pic)
+    check("moved out of the branch: the emptied branch stays", len(e) == 2 and len(e[0]["voices"]) == 2, str(e))
+    try:
+        S("video.effect.move", {"id": pic, "effects": [blk["id"]], "index": 0, "block": blk["id"], "voice": 1})
+        inside = order() != [blk["id"], gl]
+    except ObjekatError:
+        inside = False
+    check("a block never goes inside itself", not inside, str(effects(pic)))
+    S("video.effect.voice", {"id": pic, "block": blk["id"], "voice": 1, "remove": True})
+    e = effects(pic)
+    check("a branch removed: the block folds back into the series", [x["id"] for x in e] == [b, gl], str(e))
+    S("edit.undo"); idle()
+    check("one undo brings the block back", effects(pic)[0]["kind"] == "parallel", str(effects(pic)))
+    for e in effects(pic):
+        S("video.effect.set", {"id": pic, "effect": e["id"], "remove": True})
+
+    # ---- Every kind ----
+    strong = {"blur": {"amount": 1.0}, "color": {"saturation": 0.0, "exposure": 0.8},
+              "pixelate": {"amount": 1.0}, "threshold": {"amount": 1.0}, "mirror": {"amount": 1.0},
+              "grain": {"amount": 1.0, "size": 0.5}}
+    for kind, vals in strong.items():
+        k = S("video.effect.add", {"id": pic, "kind": kind})["effect"]
+        neutral = frame(3.0, "n_%s.png" % kind) == dry
+        if kind in ("color",):
+            check("%s: neutral by default" % kind, neutral)
+        S("video.effect.set", {"id": pic, "effect": k, "values": vals})
+        check("%s: changes the frame" % kind, frame(3.0, "k_%s.png" % kind) != dry)
+        S("video.effect.set", {"id": pic, "effect": k, "values": {"amount": 0.0} if kind != "color"
+                                else {"saturation": 0.5, "exposure": 0.5}})
+        check("%s: amount 0 / neutral = dry" % kind, frame(3.0, "z_%s.png" % kind) == dry)
+        S("video.effect.set", {"id": pic, "effect": k, "remove": True})
+    S("video.effect.add", {"id": grp, "values": STRONG})
 
     path = os.path.join(PROJ, "fx.objekat")
     S("project.save", {}); idle()

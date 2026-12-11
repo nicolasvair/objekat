@@ -352,47 +352,104 @@ nonisolated enum VideoResolver {
 
 // MARK: - Image effects (the synoptic's Image mode)
 //
-// Carried by a picture object and by any group (`SoundObject.videoEffects`), applied by
-// `VideoComposer` in series. Pure data, here so that the resolver and its tests need no model file.
+// Carried by a picture object and by any group (`SoundObject.videoEffects`), applied by `VideoComposer`
+// (@see VideoEffectsRender). The chain has the SOUND's shape, on purpose: a series whose entries are
+// effects or PARALLEL BLOCKS (`rack`, the image's `PluginRack`: branches, a gain and a mute per branch), so
+// the synoptic draws it, and the hand edits it, exactly as a plugin chain (@see VideoEffectChain). Pure
+// data, here so that the resolver and its tests need no model file.
 
 nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifiable {
     nonisolated enum Kind: String, Codable, CaseIterable, Sendable {
-        case glitch
+        case glitch, blur, color, pixelate, threshold, mirror, grain
 
         /// The localisation key of its name.
-        var labelKey: String {
+        var labelKey: String { "video.fx.\(rawValue)" }
+
+        /// The parameters, in display order. Every value is stored by `key` (0…1); a missing key reads its
+        /// default.
+        var params: [VideoEffectParam] {
+            func p(_ key: String, _ value: Double) -> VideoEffectParam {
+                VideoEffectParam(key: key, labelKey: "video.fx.\(rawValue).\(key)", defaultValue: value)
+            }
             switch self {
-            case .glitch: return "video.fx.glitch"
+            case .glitch:    return [p("amount", 0.5), p("rgbSplit", 0.4), p("slices", 0.5),
+                                     p("scanlines", 0.3), p("rate", 0.4)]
+            case .blur:      return [p("amount", 0.3)]
+            case .color:     return [p("exposure", 0.5), p("saturation", 0.5), p("hue", 0)]
+            case .pixelate:  return [p("amount", 0.3)]
+            case .threshold: return [p("amount", 1), p("level", 0.5), p("invert", 0)]
+            case .mirror:    return [p("amount", 1), p("segments", 0), p("angle", 0)]
+            case .grain:     return [p("amount", 0.4), p("size", 0.3)]
             }
         }
 
-        /// The parameters, in display order. Every value is stored by `key`; a missing key reads its default.
-        var params: [VideoEffectParam] {
-            switch self {
-            case .glitch: return [
-                VideoEffectParam(key: "amount", labelKey: "video.fx.glitch.amount",    defaultValue: 0.5),
-                VideoEffectParam(key: "rgbSplit", labelKey: "video.fx.glitch.rgbSplit",  defaultValue: 0.4),
-                VideoEffectParam(key: "slices", labelKey: "video.fx.glitch.slices",    defaultValue: 0.5),
-                VideoEffectParam(key: "scanlines", labelKey: "video.fx.glitch.scanlines", defaultValue: 0.3),
-                VideoEffectParam(key: "rate", labelKey: "video.fx.glitch.rate",      defaultValue: 0.4),
-            ]
-            }
-        }
+        /// Redrawn at every step of time even on a still picture (its draw depends on the instant).
+        var isAnimated: Bool { self == .glitch || self == .grain }
     }
 
     var id: UUID = UUID()
     var kind: Kind
     var isEnabled: Bool = true
     var values: [String: Double] = [:]
+    /// Non-nil ⇒ this entry is NOT an effect but a PARALLEL BLOCK, as `ObjectPlugin.rack` is for a sound:
+    /// its `kind` and `values` mean nothing, only its branches do (@see rackCarrier).
+    var rack: VideoEffectRack? = nil
 
-    init(id: UUID = UUID(), kind: Kind, isEnabled: Bool = true, values: [String: Double] = [:]) {
-        self.id = id; self.kind = kind; self.isEnabled = isEnabled; self.values = values
+    init(id: UUID = UUID(), kind: Kind, isEnabled: Bool = true, values: [String: Double] = [:],
+         rack: VideoEffectRack? = nil) {
+        self.id = id; self.kind = kind; self.isEnabled = isEnabled; self.values = values; self.rack = rack
     }
 
     func value(_ key: String) -> Double {
         if let v = values[key] { return v }
         return kind.params.first { $0.key == key }?.defaultValue ?? 0
     }
+
+    /// A parallel block rather than an effect.
+    var isContainer: Bool { rack != nil }
+
+    /// The entry carrying a parallel block (neutral fields, only `rack` counts) — `rackCarrier` of the sound.
+    static func rackCarrier(voices: [[VideoEffect]]) -> VideoEffect {
+        VideoEffect(kind: .glitch, rack: VideoEffectRack(voices: voices,
+                                                         wetDb: Array(repeating: 0, count: voices.count)))
+    }
+
+    /// The same entry with `transform` applied to each of its branches (a block); itself otherwise.
+    func mappingChildSeries(_ transform: ([VideoEffect]) -> [VideoEffect]) -> VideoEffect {
+        guard var r = rack else { return self }
+        r.voices = r.voices.map(transform)
+        var e = self
+        e.rack = r
+        return e
+    }
+
+    /// Every EFFECT of a chain, depth first (the blocks themselves left out).
+    static func leaves(_ chain: [VideoEffect]) -> [VideoEffect] {
+        chain.flatMap { e in e.rack.map { $0.voices.flatMap(leaves) } ?? [e] }
+    }
+
+    /// The effect changes the picture: on, and its settings away from the point where it does nothing.
+    var isActive: Bool {
+        guard isEnabled, rack == nil else { return false }
+        switch kind {
+        case .color:
+            let hue = value("hue")
+            return abs(value("exposure") - 0.5) > 0.001 || abs(value("saturation") - 0.5) > 0.001
+                || (hue > 0.001 && hue < 0.999)
+        default:
+            return value("amount") > 0.001
+        }
+    }
+}
+
+/// A parallel block of image effects — the image's `PluginRack`: N series side by side, each fed the same
+/// picture, their results mixed back (@see VideoEffectsRender.mix). Same fields, same defaults.
+nonisolated struct VideoEffectRack: Codable, Equatable, Hashable, Sendable {
+    var voices: [[VideoEffect]]
+    /// The weight of each branch in dB (0 = unity). nil or short ⇒ 0 dB.
+    var wetDb: [Float]? = nil
+    /// The mute of each branch. nil or short ⇒ not muted.
+    var voiceMutes: [Bool]? = nil
 }
 
 /// One knob of an effect: a 0…1 value (the effect maps it to its own range).

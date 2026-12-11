@@ -31,7 +31,7 @@ enum SynopticBranchRequest: Equatable {
     case plugin(UUID)
 }
 
-enum SynopticBranchRun {
+nonisolated enum SynopticBranchRun {
 
     /// One entry of a series, in the MODEL's order.
     struct Element: Equatable {

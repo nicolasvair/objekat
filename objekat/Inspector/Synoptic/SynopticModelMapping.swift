@@ -7,25 +7,6 @@ import SwiftUI
 // and every action from the view falls back on a mutation of the model tree plus a
 // recompilation of the engine rack (see EditViewModel.compileRack).
 
-/// Locates a SERIES in the model tree, so as to target an insertion: the root (the trunk),
-/// or the branch `voiceIndex` of a parallel block carried by the `ObjectPlugin` `blockID`.
-enum SeriesLocation: Hashable {
-    case root
-    case voice(blockID: UUID, voiceIndex: Int)
-    /// The single series of an FX link's block (`ObjectPlugin.fxBlock`): what a hand drops into is
-    /// the bin's DEFINITION, so the gestures aimed here are redirected to the bin
-    /// (@see EditViewModel+FXLink).
-    case block(blockID: UUID)
-
-    var key: String {
-        switch self {
-        case .root:                       return "root"
-        case .voice(let b, let i):        return "voice-\(b.uuidString)-\(i)"
-        case .block(let b):               return "block-\(b.uuidString)"
-        }
-    }
-}
-
 enum SynopticMapping {
     /// Builds the signal graph from the `[ObjectPlugin]` tree (recursive over the voices of a
     /// `rack` block) plus the `seriesID → SeriesLocation` table that lets the insertion actions
@@ -414,18 +395,12 @@ extension EditViewModel {
 
     /// wetDb (the dB gain per branch) aligned on `count` voices: padded/truncated at 0 dB.
     static func paddedWetDb(_ wetDb: [Float]?, count: Int) -> [Float] {
-        var w = wetDb ?? []
-        if w.count < count { w += Array(repeating: 0, count: count - w.count) }
-        else if w.count > count { w = Array(w.prefix(count)) }
-        return w
+        ParallelVoices.paddedGains(wetDb, count: count)
     }
 
     /// voiceMutes aligned on `count` voices: padded/truncated to false by default.
     static func paddedMutes(_ mutes: [Bool]?, count: Int) -> [Bool] {
-        var m = mutes ?? []
-        if m.count < count { m += Array(repeating: false, count: count - m.count) }
-        else if m.count > count { m = Array(m.prefix(count)) }
-        return m
+        ParallelVoices.paddedMutes(mutes, count: count)
     }
 
     /// The EFFECTIVE dB gain per branch (exact silence if the branch is muted): pushed to the engine.

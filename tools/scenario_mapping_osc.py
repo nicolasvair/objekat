@@ -280,7 +280,7 @@ def body(c):
     c.send("project.save_as", {"path": path})
     with open(path) as f:
         doc = json.load(f)
-    check("G1 format 46, osc saved", doc.get("version") == 46 and doc.get("osc", {}).get("listenPort") == port, doc.get("osc"))
+    check("G1 format 46+, osc saved", doc.get("version", 0) >= 46 and doc.get("osc", {}).get("listenPort") == port, doc.get("osc"))
     c.send("project.new")
     check("G2 a new project is off", wait_for(lambda: not status()["running"]), status())
     c.send("project.open", {"path": path})

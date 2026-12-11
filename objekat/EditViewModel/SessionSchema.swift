@@ -18,7 +18,7 @@ enum SessionSchema {
 
     /// Version of the session format. THIS is where it gets bumped, along with the text that
     /// describes it.
-    static let formatVersion = 46
+    static let formatVersion = 47
 
     /// One entry per line: JSON has no multi-line string, and an array stays readable in the raw
     /// file where one long string full of `\n` does not.
@@ -39,9 +39,15 @@ enum SessionSchema {
         "kind.type — clip (filePath, sourceOffset, fileDuration, speedRatio, isReversed),",
         "  group (children, isExpanded), aux (receives sends, may send to another aux, holds no file),",
         "  midiClip (notes, lengthBeats; the virtual instrument lives in `instruments`).",
-        "videoEffects (format 44) — on a picture or a GROUP: the IMAGE effects, in series, [{ id, kind, isEnabled,",
-        "  values: { key: 0…1 } }]; kind \"glitch\" (keys amount, rgbSplit, slices, scanlines, rate). A group's apply",
-        "  to every picture inside it, after the picture's own. Absent = none. A build before 44 ignores them.",
+        "videoEffects (format 44) — on a picture or a GROUP: the IMAGE effects, [{ id, kind, isEnabled,",
+        "  values: { key: 0…1 } }]; kind glitch (amount, rgbSplit, slices, scanlines, rate), and since format 47",
+        "  blur (amount), color (exposure, saturation, hue), pixelate (amount), threshold (amount, level, invert),",
+        "  mirror (amount, segments, angle), grain (amount, size). A missing key reads its default. Since format 47",
+        "  the chain is the plugin chain's TREE: an entry with `rack: { voices: [[effect]], wetDb: [dB], voiceMutes:",
+        "  [bool] }` is a PARALLEL BLOCK (its kind and values mean nothing): every branch from the same picture,",
+        "  mixed back as a weighted average (weight = 10^(dB/20), a muted branch weighs nothing, an empty branch is",
+        "  the dry picture). A group's chain applies to every picture inside it, after the picture's own. Absent =",
+        "  none. A build before 44 ignores them; one before 47 reads a block as a plain glitch.",
         "video (format 39) — on a CLIP only: the PICTURE of an imported video file. { pixelSize: { width, height },",
         "  nominalFPS }. The clip's `filePath` is the MOVIE (an .mp4 or .mov, referenced where it is: never",
         "  copied into the project), its window and `sourceOffset` are the picture's own. Such a clip makes no",

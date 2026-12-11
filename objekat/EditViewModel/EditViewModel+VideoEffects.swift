@@ -2,9 +2,12 @@ import Foundation
 
 // MARK: - Image effects (the synoptic's Image mode)
 //
-// A picture object and a group carry `videoEffects`, a series of image effects drawn by the preview
-// and the export (@see VideoEffectsRender). The engine never reads them: a change touches `items`
-// only, and the picture index is rebuilt from it.
+// A picture object and a group carry `videoEffects`, a chain of image effects drawn by the preview and the
+// export (@see VideoEffectsRender). The chain has the sound's shape — a series, parallel blocks, a gain and a
+// mute per branch — and its gestures are the plugin chain's, under the same names (@see VideoEffectChain
+// for the tree, SynopticModelMapping for the sound's counterparts). The engine never reads it: a change
+// touches `items` only, and the picture index is rebuilt from it. ONE door writes it, `updateVideoEffects`,
+// the image's `updateChainPlugins`.
 
 extension EditViewModel {
 
@@ -28,57 +31,156 @@ extension EditViewModel {
         return o.isGroup && Self.holdsPicture(o)
     }
 
+    /// The object's image chain (a tree: read it through `VideoEffectChain`).
     func videoEffects(of id: UUID) -> [VideoEffect] {
         find(id: id)?.videoEffects ?? []
     }
 
-    /// Inserts a new effect at `index` (clamped) of the object's series. One undo step.
+    /// The effect (or block) `effectID` of the object's chain, wherever it sits.
+    func videoEffect(_ effectID: UUID, of id: UUID) -> VideoEffect? {
+        VideoEffectChain.find(effectID, in: videoEffects(of: id))
+    }
+
+    /// The one door that writes a chain. No undo point: the caller pushes it (one per gesture).
+    func updateVideoEffects(_ id: UUID, _ transform: (inout [VideoEffect]) -> Void) {
+        update(id: id) { o in transform(&o.videoEffects) }
+        isDirty = true
+    }
+
+    /// A whole new chain, as one gesture: one undo point, nothing when it does not change.
     @discardableResult
-    func addVideoEffect(_ kind: VideoEffect.Kind, to id: UUID, at index: Int? = nil) -> UUID? {
-        guard canHaveVideoEffects(id) else { return nil }
-        let effect = VideoEffect(kind: kind)
+    private func applyVideoEffects(_ id: UUID, _ next: [VideoEffect]?) -> Bool {
+        guard let next, next != videoEffects(of: id) else { return false }
         pushUndo()
-        update(id: id) { o in
-            let i = min(max(index ?? o.videoEffects.count, 0), o.videoEffects.count)
-            o.videoEffects.insert(effect, at: i)
-        }
+        updateVideoEffects(id) { $0 = next }
+        return true
+    }
+
+    // MARK: Cards
+
+    /// Inserts a new effect at view index `index` (clamped; nil = the end) of the series `location`. One undo.
+    @discardableResult
+    func addVideoEffect(_ kind: VideoEffect.Kind, to id: UUID, into location: SeriesLocation = .root,
+                        at index: Int? = nil) -> UUID? {
+        guard canHaveVideoEffects(id),
+              let series = VideoEffectChain.seriesEntries(location, in: videoEffects(of: id)) else { return nil }
+        let effect = VideoEffect(kind: kind)
+        applyVideoEffects(id, VideoEffectChain.inserting(effect, into: location, at: index ?? series.count,
+                                                         in: videoEffects(of: id)))
         return effect.id
     }
 
+    /// Removes effects (or whole blocks), in ONE undo point. Their automation goes with them.
+    func removeVideoEffects(_ effectIDs: Set<UUID>, from id: UUID) {
+        let chain = videoEffects(of: id)
+        let gone = Set(effectIDs.compactMap { VideoEffectChain.find($0, in: chain) }.flatMap { VideoEffect.leaves([$0]).map(\.id) + [$0.id] })
+        guard !gone.isEmpty, applyVideoEffects(id, VideoEffectChain.simplified(VideoEffectChain.removing(effectIDs, from: chain)))
+        else { return }
+        removeVideoEffectAutomation(gone, of: id)
+    }
+
     func removeVideoEffect(_ effectID: UUID, from id: UUID) {
-        guard videoEffects(of: id).contains(where: { $0.id == effectID }) else { return }
-        pushUndo()
-        update(id: id) { $0.videoEffects.removeAll { $0.id == effectID } }
+        removeVideoEffects([effectID], from: id)
+    }
+
+    /// On / off of effects: all OFF if any of them was on, all ON otherwise (the sound's batch rule). One undo.
+    func toggleVideoEffects(_ effectIDs: Set<UUID>, of id: UUID) {
+        let chain = videoEffects(of: id)
+        let anyOn = effectIDs.contains { VideoEffectChain.find($0, in: chain)?.isEnabled == true }
+        applyVideoEffects(id, effectIDs.reduce(chain) { c, fx in
+            VideoEffectChain.mappingEntry(fx, in: c) { var e = $0; e.isEnabled = !anyOn; return e }
+        })
     }
 
     func toggleVideoEffect(_ effectID: UUID, of id: UUID) {
-        guard videoEffects(of: id).contains(where: { $0.id == effectID }) else { return }
-        pushUndo()
-        update(id: id) { o in
-            if let i = o.videoEffects.firstIndex(where: { $0.id == effectID }) { o.videoEffects[i].isEnabled.toggle() }
-        }
+        toggleVideoEffects([effectID], of: id)
     }
 
-    /// Moves an effect to `index` of the series (the index of the series WITHOUT it). One undo step.
-    func moveVideoEffect(_ effectID: UUID, of id: UUID, to index: Int) {
-        var list = videoEffects(of: id)
-        guard let from = list.firstIndex(where: { $0.id == effectID }) else { return }
-        let e = list.remove(at: from)
-        list.insert(e, at: min(max(index, 0), list.count))
-        guard list != videoEffects(of: id) else { return }
-        pushUndo()
-        update(id: id) { $0.videoEffects = list }
+    /// Sets an effect's on/off. One undo when it changes.
+    func setVideoEffectEnabled(_ effectID: UUID, of id: UUID, _ on: Bool) {
+        applyVideoEffects(id, VideoEffectChain.mappingEntry(effectID, in: videoEffects(of: id)) {
+            var e = $0; e.isEnabled = on; return e
+        })
     }
+
+    /// Moves effects (a card or a selection, in reading order) to view index `index` of `location` — the
+    /// synoptic's drag. One undo. False = no movement.
+    @discardableResult
+    func moveVideoEffects(_ effectIDs: [UUID], of id: UUID, to location: SeriesLocation = .root, at index: Int) -> Bool {
+        applyVideoEffects(id, VideoEffectChain.moving(effectIDs, to: location, at: index, in: videoEffects(of: id)))
+    }
+
+    /// Independent copies of effects at view index `index` of `location` — the ⌥ drag. One undo.
+    @discardableResult
+    func copyVideoEffects(_ effectIDs: [UUID], of id: UUID, to location: SeriesLocation, at index: Int) -> [UUID]? {
+        guard let r = VideoEffectChain.copying(effectIDs, to: location, at: index, in: videoEffects(of: id)),
+              applyVideoEffects(id, r.chain) else { return nil }
+        return r.copyIDs
+    }
+
+    // MARK: Parameters
 
     /// Sets one parameter (0…1). No undo point: a slider calls `beginVideoEffectEdit` once at the
     /// start of its drag.
     func setVideoEffectValue(_ effectID: UUID, of id: UUID, key: String, value: Double) {
         let v = min(max(value, 0), 1)
-        update(id: id) { o in
-            if let i = o.videoEffects.firstIndex(where: { $0.id == effectID }) { o.videoEffects[i].values[key] = v }
+        updateVideoEffects(id) { chain in
+            chain = VideoEffectChain.mappingEntry(effectID, in: chain) { var e = $0; e.values[key] = v; return e }
         }
-        isDirty = true
     }
 
     func beginVideoEffectEdit() { pushUndo() }
+
+    // MARK: Parallel blocks (the sound's `synopticBranch` / `removeVoice` / `setVoiceGain` / `setVoiceMute`)
+
+    /// A drag down-right out of a '+': the run under it, the selection deciding (@see SynopticBranchRun).
+    /// One undo. nil = refused.
+    @discardableResult
+    func branchVideoEffects(_ id: UUID, location: SeriesLocation, at index: Int, selection: Set<UUID>) -> [UUID]? {
+        let chain = videoEffects(of: id)
+        guard let series = VideoEffectChain.seriesEntries(location, in: chain) else { return nil }
+        let run = SynopticBranchRun.forPlus(at: index,
+                                            in: VideoEffectChain.branchRunElements(series, selection: selection))
+        guard applyVideoEffects(id, VideoEffectChain.branching(run: run, at: location, insertIndex: index, in: chain))
+        else { return nil }
+        return run
+    }
+
+    /// "Create a parallel branch" from a card's menu: the selected run round the card, or the card alone.
+    @discardableResult
+    func branchVideoEffects(_ id: UUID, around effectID: UUID, selection: Set<UUID>) -> [UUID]? {
+        let chain = videoEffects(of: id)
+        guard let (location, _) = VideoEffectChain.locate(effectID, in: chain),
+              let series = VideoEffectChain.seriesEntries(location, in: chain),
+              let run = SynopticBranchRun.around(effectID,
+                                                 in: VideoEffectChain.branchRunElements(series, selection: selection)),
+              applyVideoEffects(id, VideoEffectChain.branching(run: run, at: location, insertIndex: 0, in: chain))
+        else { return nil }
+        return run
+    }
+
+    /// Removes a branch (and what it holds). One undo; a block left with one branch is folded back.
+    func removeVideoVoice(_ id: UUID, blockID: UUID, voiceIndex: Int) {
+        let chain = videoEffects(of: id)
+        let voice = VideoEffectChain.seriesEntries(.voice(blockID: blockID, voiceIndex: voiceIndex), in: chain) ?? []
+        guard applyVideoEffects(id, VideoEffectChain.removingVoice(blockID, voiceIndex, in: chain)) else { return }
+        removeVideoEffectAutomation(Set(VideoEffect.leaves(voice).map(\.id)), of: id)
+    }
+
+    /// A branch's weight in dB. No undo point: the box pushes one at the start of its drag (`onBeginGainEdit`).
+    func setVideoVoiceGain(_ id: UUID, blockID: UUID, voiceIndex: Int, dB: Float) {
+        updateVideoEffects(id) { $0 = VideoEffectChain.settingVoiceGain(blockID, voiceIndex, dB, in: $0) }
+    }
+
+    /// A branch's mute. No undo point of its own: the caller wraps it (`edit {}`), as the sound's does.
+    func setVideoVoiceMute(_ id: UUID, blockID: UUID, voiceIndex: Int, muted: Bool) {
+        updateVideoEffects(id) { $0 = VideoEffectChain.settingVoiceMute(blockID, voiceIndex, muted, in: $0) }
+    }
+
+    // MARK: Automation
+
+    /// The automation rows of effects that have just left the chain go with them.
+    func removeVideoEffectAutomation(_ effectIDs: Set<UUID>, of id: UUID) {
+        // (filled in with the image parameters' automation)
+    }
 }
