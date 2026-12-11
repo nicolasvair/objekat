@@ -517,6 +517,13 @@ recomputed once.
 It answers even with no project open — the counters are process-wide statics — and `reset: true`
 zeroes them first, for a bench that wants to measure from a known zero.
 
+`perf.thumbs` is the same for the timeline thumbnails of a picture (`Video/VideoThumbnailCache.swift`):
+`generated` / `failed` / `generate_seconds` / `batches`, the drawing's `hits` / `fallbacks` (a
+neighbouring image shown while the exact one is made) / `misses`, `evictions`, `entries`,
+`bytes_in_memory` / `peak_bytes_in_memory` against `byte_capacity` (64 MB), `in_flight`. Memory only,
+never on disk. Only a drawn timeline asks for thumbnails, so a `--headless` instance stays at zero.
+`reset: true` zeroes the counters, `clear: true` empties the cache.
+
 The file-change counters (`invalidations`, `file_change_scans`, `file_change_stats`,
 `file_change_reloads`, `file_change_stat_seconds`, `file_change_reload_seconds`,
 `file_change_deferred`) belong to `files.check_changes` below.
