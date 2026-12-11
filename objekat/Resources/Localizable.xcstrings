@@ -10680,19 +10680,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pan — drag / mouse wheel ↕ (up = to the right, ± 10 % per notch)"
+            "value": "Pan — drag / mouse wheel ↕ (up = to the right, ± 10 % per notch) / double-click = centre"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pan — arrastrar / rueda del ratón ↕ (arriba = hacia la derecha, ± 10 % por muesca)"
+            "value": "Pan — arrastrar / rueda del ratón ↕ (arriba = hacia la derecha, ± 10 % por muesca) / doble clic = centro"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pan — drag / mouse wheel ↕ (haut = vers la droite, ± 10 % par cran)"
+            "value": "Pan — drag / mouse wheel ↕ (haut = vers la droite, ± 10 % par cran) / double-clic = centre"
           }
         }
       }
@@ -10726,19 +10726,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Volume — drag / mouse wheel (10 px ≈ 1 dB)"
+            "value": "Volume — drag / mouse wheel (10 px ≈ 1 dB) / double-click = 0 dB"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Volumen — arrastrar / rueda del ratón (10 px ≈ 1 dB)"
+            "value": "Volumen — arrastrar / rueda del ratón (10 px ≈ 1 dB) / doble clic = 0 dB"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Volume — drag / mouse wheel (10 px ≈ 1 dB)"
+            "value": "Volume — drag / mouse wheel (10 px ≈ 1 dB) / double-clic = 0 dB"
           }
         }
       }

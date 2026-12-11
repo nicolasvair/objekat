@@ -160,11 +160,11 @@ extension TimelineView {
             return
         }
         if viewModel.activeTool == .toolVolume {
-            handleVolumeTap(at: point)
+            handleVolumeTap(at: point, isDoubleTap: isDoubleTap)
             return
         }
         if viewModel.activeTool == .toolPan {
-            handlePanTap(at: point)
+            handlePanTap(at: point, isDoubleTap: isDoubleTap)
             return
         }
         if viewModel.activeTool == .toolAux {
@@ -343,7 +343,7 @@ extension TimelineView {
 
     // MARK: - Volume tap (mute / +1dB / -1dB)
 
-    func handleVolumeTap(at point: CGPoint) {
+    func handleVolumeTap(at point: CGPoint, isDoubleTap: Bool = false) {
         guard point.y > rulerHeight else { return }
 
         var hitClip: SoundObject? = viewModel.items.first { obj in
@@ -398,6 +398,11 @@ extension TimelineView {
         // as the signal view's and the inspector's value boxes (@see DragValueBox.onTouch). Mute, on
         // the other hand, is not automatable: its zone names nothing.
         recordToolTouch(.volume)
+        // A double click on the level zone (the one a drag moves): back to 0 dB, like ⌫ and the value boxes.
+        if zone == .drag, isDoubleTap {
+            viewModel.edit { viewModel.resetVolumeSelected() }
+            return
+        }
         if zone == .step {
             let dir = ToolOverlayGeometry.volumeStepDirection(localY: localY, blockHeight: blockHeight)
             viewModel.edit { viewModel.adjustVolumeDB(Float(dir)) }
@@ -455,7 +460,7 @@ extension TimelineView {
     /// A click with the PAN tool: it changes nothing (pan is set by a vertical drag), it NAMES.
     /// The object aimed at goes into the selection and its pan becomes the 'future automation' row
     /// — exactly what a click on the signal view's knob does.
-    func handlePanTap(at point: CGPoint) {
+    func handlePanTap(at point: CGPoint, isDoubleTap: Bool = false) {
         guard point.y > rulerHeight else { return }
         guard let entry = viewModel.laneEntries.first(where: { e in
             let bx = e.absStart * pixelsPerSecond
@@ -469,6 +474,8 @@ extension TimelineView {
             viewModel.select(entry.item.id, additive: false)
         }
         recordToolTouch(.pan)
+        // A double click anywhere on the block: back to the centre, like ⌫ and the value boxes.
+        if isDoubleTap { viewModel.edit { viewModel.resetPanSelected() } }
     }
 
     /// Remembers a parameter being touched over the WHOLE selection: the volume / pan tools act on
