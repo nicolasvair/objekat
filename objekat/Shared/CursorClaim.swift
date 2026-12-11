@@ -137,7 +137,13 @@ struct CursorZone: NSViewRepresentable {
 
         override func mouseEntered(with event: NSEvent) { claim.post(from: self, at: event.locationInWindow) }
         override func mouseMoved(with event: NSEvent)   { claim.post(from: self, at: event.locationInWindow) }
-        override func mouseExited(with event: NSEvent)  { claim.drop() }
+        // Dropping the claim is not enough: nothing else sets a cursor over a plain SwiftUI view (the left
+        // panel, a list), and the zone's cursor stayed on screen over all of it. The arrow is put back; a
+        // neighbour that has its own cursor (the timeline, a text field) sets it on its next movement.
+        override func mouseExited(with event: NSEvent)  {
+            claim.drop()
+            if NSCursor.current === cursor { NSCursor.arrow.set() }
+        }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
