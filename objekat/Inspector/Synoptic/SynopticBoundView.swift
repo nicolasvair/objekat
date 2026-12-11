@@ -86,7 +86,7 @@ struct SynopticBoundView: View {
         let (root, locations) = SynopticMapping.build(model, objectID: objectID,
                                                        fxLinkInfo: { viewModel.synopticFXInfo($0) })
 
-        let instLeaf = viewModel.chainInstrument(objectID).map { SynopticMapping.leaf($0) }
+        let instLeaves = viewModel.chainInstruments(objectID).map { SynopticMapping.leaf($0) }
         // The instrument slot at the chain's head: a MIDI clip's, and now a GROUP's (a consolidated instance has none).
         // A group where no instrument can go keeps the slot, greyed, with the reason in its tooltip.
         // A MIDI input's chain (the Inputs panel) has it too: the instrument, then the FX behind it.
@@ -274,7 +274,7 @@ struct SynopticBoundView: View {
                             embeddedViewport: embeddedViewport,
                             // The object's frame takes the block's own colour (§B.5, D7); a bus has none.
                             frameColor: obj.map { $0.customColor ?? viewModel.stemColor(for: $0.id) },
-                            isMIDI: showsInstrumentSlot, midiInstrument: instLeaf,
+                            isMIDI: showsInstrumentSlot, midiInstruments: instLeaves,
                             instrumentSlotRefusal: instrumentSlotRefusal,
                             instrumentWarning: instrumentWarning,
                             fxPassive: obj.map { o in viewModel.isChainPassive(o, ancestors: { viewModel.ancestorChain(of: o.id) }) } ?? false,
@@ -372,18 +372,17 @@ struct SynopticBoundView: View {
             },
             onBeginGainEdit: { viewModel.pushUndo() },
             onAddInstrument: { activeSheet = .instrument },
-            onRemoveInstrument: {
-                let instID = viewModel.chainInstrument(objectID)?.id
-                viewModel.removeInstrument(objectID: objectID)
-                if let instID, selectedInstrumentID == instID { selectedInstrumentID = nil }
-            },
-            onOpenInstrumentEditor: {
-                if let id = viewModel.chainInstrument(objectID)?.id { openEditor(id) }
-            },
-            onToggleInstrumentBypass: {
-                if let id = viewModel.chainInstrument(objectID)?.id {
-                    viewModel.toggleInstrumentEnabled(objectID: objectID, pluginID: id)
+            onRemoveInstrument: { instID in
+                if viewModel.find(id: objectID) != nil {
+                    viewModel.removeInstrument(objectID: objectID, pluginID: instID)
+                } else {
+                    viewModel.removeInstrument(objectID: objectID)      // a MIDI input's single instrument
                 }
+                if selectedInstrumentID == instID { selectedInstrumentID = nil }
+            },
+            onOpenInstrumentEditor: { id in openEditor(id) },
+            onToggleInstrumentBypass: { id in
+                viewModel.toggleInstrumentEnabled(objectID: objectID, pluginID: id)
             },
             // The slot takes an INSTRUMENT dropped on it, from another object's slot or a MIDI input's (the
             // same resolver as the timeline and the strips, so the cursor and the drop agree). An FX is refused.
@@ -646,7 +645,12 @@ struct SynopticBoundView: View {
                 }
             case .instrument:
                 pickerSheet(instrumentsOnly: true) { available in
-                    viewModel.setInstrument(objectID: objectID, available: available)
+                    // An object that already has one: the new instrument plays BESIDE it (in parallel).
+                    if let o = viewModel.find(id: objectID), !o.instruments.isEmpty {
+                        viewModel.addInstrument(objectID: objectID, available: available)
+                    } else {
+                        viewModel.setInstrument(objectID: objectID, available: available)
+                    }
                 }
             case .insertSend(let aux, let index, let category):
                 // The send's own chain host: the plugin lands at the '+' clicked (the END from the line's

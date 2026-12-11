@@ -3707,6 +3707,11 @@ static te::Track* objOwningTrack(te::Clip& clip) {
         if (!any) { start = 0.0; end = kEmptyContainerSpanSecs; }
     }
 
+    // Objet MIDI : son container reste ouvert le temps de la QUEUE de l'instrument — le MidiClip
+    // finit, lui, à la fin de l'objet (ses note-off y partent), mais la release continue de
+    // sonner. @see midiTailForKey:
+    if (!bounded) end += [self midiTailForKey:key];
+
     start = juce::jmax(0.0, start);
     if (end <= start) end = start + kEmptyContainerSpanSecs;
 
@@ -3851,6 +3856,36 @@ static te::Track* objOwningTrack(te::Clip& clip) {
     return it == _headCutMap.end() ? 0.0 : it->second;
 }
 
+// La QUEUE d'un objet MIDI : ce qui sonne encore après sa fin, la release des notes coupées par
+// le bord droit. Elle n'existait pas — la fenêtre (ObjWindowFade) et l'étendue du container
+// tombaient exactement sur la fin de l'objet et coupaient net le son de l'instrument.
+// Règles : seulement un objet MIDI qui a un instrument, et sans fondu de sortie (un fondu dessiné
+// est une coupe voulue) ; durée = celle que l'instrument annonce (getTailLength, plafonnée à
+// 10 s), sinon 3 s — la plupart des instruments annoncent 0. Le modèle n'en sait rien : l'objet
+// garde sa durée, seul le moteur laisse sonner.
+- (double)midiTailForKey:(const std::string&)key {
+    if (!_midiClipMap.count(key)) return 0.0;
+    auto iit = _instrumentMap.find(key);
+    if (iit == _instrumentMap.end() || !iit->second) return 0.0;
+    if (auto fit = _modelFadeMap.find(key); fit != _modelFadeMap.end() && fit->second.second > 0.0)
+        return 0.0;
+    const double announced = iit->second->getTailLength();
+    if (announced > 0.0 && std::isfinite(announced)) return juce::jmin(10.0, announced);
+    return 3.0;
+}
+
+// Repose la fenêtre et l'étendue d'un objet MIDI après un changement de ce dont dépend sa queue
+// (instrument posé ou retiré, fondu de sortie). No-op hors objet MIDI.
+- (void)refreshMidiTailForKey:(const std::string&)key {
+    auto mit = _midiClipMap.find(key);
+    if (mit == _midiClipMap.end() || !mit->second) return;
+    const auto t = mit->second->getPosition().time;
+    double fi = 0.0, fo = 0.0;
+    if (auto it = _modelFadeMap.find(key); it != _modelFadeMap.end()) { fi = it->second.first; fo = it->second.second; }
+    [self setWindowForKey:key start:t.getStart().inSeconds() end:t.getEnd().inSeconds() fadeIn:fi fadeOut:fo];
+    [self refreshContainerSpanForKey:key];
+}
+
 - (void)setWindowForKey:(const std::string&)key
                   start:(double)startSecs
                     end:(double)endSecs
@@ -3873,6 +3908,15 @@ static te::Track* objOwningTrack(te::Clip& clip) {
     _modelFadeMap[key] = { fadeIn, fadeOut };   // AVANT de raccourcir : le modèle fait foi
     startSecs = juce::jmax(0.0, startSecs);
     fadeIn    = juce::jmax(0.0, fadeIn - headCut);
+
+    // Objet MIDI sans fondu de sortie : la fenêtre s'étend de la queue de l'instrument, refermée
+    // par 50 ms de fondu pour qu'une queue encore audible ne finisse pas sur un clic. Un fondu de
+    // sortie dessiné reste, lui, la coupe voulue. @see midiTailForKey:
+    const double tail = [self midiTailForKey:key];
+    if (tail > 0.0) {
+        endSecs += tail;
+        fadeOut  = juce::jmin (0.05, tail);
+    }
 
     if (_playbackEditDepth > 0) {
         _heldWindows[key] = { startSecs, endSecs, fadeIn, fadeOut };
@@ -4324,8 +4368,51 @@ static void configureFreshClip(const te::WaveAudioClip::Ptr& clip, const te::Cli
     std::string pk = pluginKey ? std::string([pluginKey UTF8String]) : (key + ":instr");
     _pluginMap[pk] = ptr;
     [self attachProbeIfWanted:pk plugin:ptr];
+    [self refreshMidiTailForKey:key];
     NSLog(@"[OBJ] setInstrument: %@ ← %@ (index 0)", uuid, pluginInfo[@"name"]);
     return [NSString stringWithUTF8String:pk.c_str()];
+}
+
+// Plusieurs instruments EN PARALLÈLE sur un objet MIDI (ou un groupe hôte) : un bloc parallèle en
+// tête de chaîne, une branche par instrument. Chaque branche part de la même entrée — le MIDI de
+// l'objet (le ConnectedNode transporte audio ET MIDI) — et les sorties se somment ; un instrument
+// ÉCRIT son buffer, c'est donc la somme du bloc et non une chaîne qui pouvait les réunir. Chaque
+// instance est enregistrée dans _pluginMap sous sa clé (bypass, éditeur, paramètres, lien, comme
+// un instrument seul) ; _instrumentMap pointe le BLOC. Un seul instrument = setInstrument:, sans
+// bloc (rien ne change pour l'existant) ; aucun = retrait. Rend les clés, dans l'ordre.
+- (NSArray<NSString*>*)setInstruments:(NSArray<NSDictionary*>*)infos forObjectID:(NSString*)uuid {
+    if (!_edit) return @[];
+    if (infos.count == 0) { [self removeInstrumentForObjectID:uuid]; return @[]; }
+    if (infos.count == 1) {
+        NSString* k = [self setInstrument:infos[0] forObjectID:uuid stateXML:infos[0][@"stateXML"]];
+        return k ? @[k] : @[];
+    }
+    std::string key([uuid UTF8String]);
+    te::PluginList* pl = [self userPluginListForKey:key];
+    if (!pl) { NSLog(@"[OBJ] setInstruments: objet MIDI '%@' introuvable", uuid); return @[]; }
+    [self removeInstrumentForObjectID:uuid];
+
+    auto blockPtr = pl->insertPlugin(te::ObjParallelBlockPlugin::create(), 0);
+    auto* block = dynamic_cast<te::ObjParallelBlockPlugin*>(blockPtr.get());
+    if (!block) { NSLog(@"[OBJ] setInstruments: bloc refusé (%@)", uuid); return @[]; }
+
+    NSMutableArray<NSString*>* keys = [NSMutableArray array];
+    for (NSDictionary* info in infos) {
+        te::PluginList* br = block->addBranch();
+        if (!br) continue;
+        auto ptr = [self insertResolvedPlugin:info stateXML:info[@"stateXML"] into:*br atIndex:0];
+        if (!ptr) { NSLog(@"[OBJ] setInstruments: ECHEC '%@'", info[@"name"]); continue; }
+        NSString* pluginKey = info[@"pluginKey"];
+        std::string pk = pluginKey ? std::string([pluginKey UTF8String]) : (key + ":instr" + std::to_string(keys.count));
+        _pluginMap[pk] = ptr;
+        [self attachProbeIfWanted:pk plugin:ptr];
+        [keys addObject:[NSString stringWithUTF8String:pk.c_str()]];
+    }
+    _instrumentMap[key] = blockPtr;
+    [self refreshMidiTailForKey:key];
+    [self syncPluginMeters];
+    NSLog(@"[OBJ] setInstruments: %@ ← %lu instruments en parallèle", uuid, (unsigned long)keys.count);
+    return keys;
 }
 
 - (void)removeInstrumentForObjectID:(NSString*)uuid {
@@ -4334,9 +4421,20 @@ static void configureFreshClip(const te::WaveAudioClip::Ptr& clip, const te::Cli
     if (it == _instrumentMap.end()) return;
     te::Plugin::Ptr inst = it->second;
 
+    // Instruments EN PARALLÈLE : l'entrée est le bloc, ses branches portent les instances.
+    // @see setInstruments:forObjectID:
+    std::vector<te::Plugin::Ptr> members { inst };
+    if (auto* block = dynamic_cast<te::ObjParallelBlockPlugin*>(inst.get()))
+        for (auto* br : block->getParallelBranches())
+            if (br) for (auto* p : *br) if (p) members.push_back(p);
+    auto isMember = [&members](te::Plugin* p) {
+        for (auto& m : members) if (m.get() == p) return true;
+        return false;
+    };
+
     // Ferme l'éditeur natif éventuel + retire du _pluginMap (par identité de pointeur).
     for (auto pit = _pluginMap.begin(); pit != _pluginMap.end(); ) {
-        if (pit->second.get() == inst.get()) {
+        if (isMember(pit->second.get())) {
             [self teardownPluginLink:pit->first];
             _editorWindows.erase(pit->first);
             _pluginOwnerHost.erase(pit->first);
@@ -4345,9 +4443,11 @@ static void configureFreshClip(const te::WaveAudioClip::Ptr& clip, const te::Cli
             ++pit;
         }
     }
-    [self parkPlugin:*inst];   // remplacer un instrument par le même = un aller-retour de plus
+    // remplacer un instrument par le même = un aller-retour de plus
+    for (size_t i = members.size() > 1 ? 1 : 0; i < members.size(); ++i) [self parkPlugin:*members[i]];
     inst->deleteFromParent();
     _instrumentMap.erase(it);
+    [self refreshMidiTailForKey:key];
     [self syncPluginMeters];   // VU par plugin
 }
 
@@ -4811,13 +4911,21 @@ static void applyGainAndPan(te::Plugin::Ptr fader, float gainDb, float pan) {
     // Tout objet a la même fin de chaîne (ObjGain puis ObjWindowFade), donc le même geste :
     // clip audio, objet MIDI, groupe et aux passent tous par ici. La fenêtre est l'étendue du
     // clip porteur — pour un container, celle que refreshContainerSpanForKey: a posée.
+    // Objet MIDI : l'étendue du MidiClip, PAS celle du container — celle-ci porte déjà la queue
+    // de l'instrument, que setWindowForKey: ajouterait une seconde fois. Et le fondu de sortie
+    // décide de la queue : l'étendue du container suit. @see midiTailForKey:
+    if (auto mit = _midiClipMap.find(key); mit != _midiClipMap.end() && mit->second) {
+        const auto span = mit->second->getPosition().time;
+        [self setWindowForKey:key start:span.getStart().inSeconds() end:span.getEnd().inSeconds()
+                       fadeIn:fadeIn fadeOut:fadeOut];
+        [self refreshContainerSpanForKey:key];
+        return;
+    }
     te::Clip* clip = nullptr;
     if (auto it = _clipMap.find(key); it != _clipMap.end())
         clip = it->second.get();
     else if (auto it = _containerClipMap.find(key); it != _containerClipMap.end())
-        clip = it->second;                       // groupe, aux ou objet MIDI
-    else if (auto it = _midiClipMap.find(key); it != _midiClipMap.end())
-        clip = it->second.get();
+        clip = it->second;                       // groupe ou aux
     if (!clip) return;
 
     const auto span = clip->getPosition().time;
@@ -13701,6 +13809,38 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
                              @"enabled": @(d->isEnabled()) }];
     }
     return result;
+}
+
+// Feedback outputs (MIDI mapping, step 2). Main thread only: no lock.
+static std::map<juce::String, std::unique_ptr<juce::MidiOutput>>& objFeedbackOutputs() {
+    static std::map<juce::String, std::unique_ptr<juce::MidiOutput>> outs;
+    return outs;
+}
+
+- (NSArray<NSDictionary<NSString*, NSString*>*>*)midiOutputDevices {
+    NSMutableArray* result = [NSMutableArray array];
+    for (const auto& d : juce::MidiOutput::getAvailableDevices())
+        [result addObject:@{ @"identifier": [NSString stringWithUTF8String:d.identifier.toRawUTF8()],
+                             @"name": [NSString stringWithUTF8String:d.name.toRawUTF8()] }];
+    return result;
+}
+
+- (BOOL)sendMidiToOutput:(NSString*)identifier status:(int)status data1:(int)data1 data2:(int)data2 {
+    const juce::String key (identifier.UTF8String);
+    auto& outs = objFeedbackOutputs();
+    auto it = outs.find (key);
+    if (it == outs.end() || it->second == nullptr) {
+        auto out = juce::MidiOutput::openDevice (key);
+        if (out == nullptr) return NO;
+        it = outs.insert_or_assign (key, std::move (out)).first;
+    }
+    it->second->sendMessageNow (juce::MidiMessage (juce::jlimit (0x80, 0xEF, status),
+                                                   juce::jlimit (0, 127, data1), juce::jlimit (0, 127, data2)));
+    return YES;
+}
+
+- (void)closeMidiOutputs {
+    objFeedbackOutputs().clear();
 }
 
 - (NSDictionary<NSString*, NSNumber*>*)midiInputActivity {

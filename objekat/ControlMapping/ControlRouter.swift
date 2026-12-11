@@ -113,6 +113,13 @@ struct ControlRouter {
 
     mutating func reset() { self = ControlRouter() }
 
+    /// The controller was told where to stand (the feedback sent it `value`, 0…1 as a message carries it): from now on it IS
+    /// there, so the next message moves on from that position — a takeover measured against the knob's old place would
+    /// lurch — and a first message is no longer needed to learn where the knob is.
+    mutating func controllerSet(_ key: Key, to value: Float) {
+        lastValue[key] = Swift.min(Swift.max(value, 0), 1)
+    }
+
     /// Forgets what is kept for mappings that are gone.
     mutating func prune(keeping ids: Set<UUID>) {
         synced = synced.filter { ids.contains($0.key) }

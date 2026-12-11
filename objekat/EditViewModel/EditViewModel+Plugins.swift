@@ -410,7 +410,24 @@ extension EditViewModel {
     ///   keeps the original, immediate behaviour (default true).
     func syncInstruments(_ object: SoundObject, rewireLinks: Bool = true) {
         guard let engine else { return }
-        if let inst = object.instruments.first {
+        if object.instruments.count >= 2 {
+            // Several instruments PLAYED IN PARALLEL: the engine lays a parallel block at the head of the chain,
+            // one branch per instrument, their outputs summed (@see setInstruments:forObjectID:).
+            let infos: [[String: Any]] = object.instruments.map { inst in
+                var info: [String: Any] = ["pluginKey": inst.id.uuidString, "identifier": inst.identifier,
+                                           "format": inst.formatName, "name": inst.name]
+                if let s = inst.stateXML, !s.isEmpty { info["stateXML"] = s }
+                return info
+            }
+            let t0 = CFAbsoluteTimeGetCurrent()
+            _ = engine.setInstruments(infos, forObjectID: object.id.uuidString)
+            let ms = (CFAbsoluteTimeGetCurrent() - t0) * 1000
+            if ms >= 1 { NSLog("[PERF] %d instruments instantiated in %.0f ms", object.instruments.count, ms) }
+            for inst in object.instruments where !inst.isEnabled {
+                engine.setPlugin(inst.id.uuidString, enabled: false, forObjectID: object.id.uuidString)
+            }
+            if rewireLinks, object.instruments.contains(where: { $0.linkGroupID != nil }) { rewireLinkGroups() }
+        } else if let inst = object.instruments.first {
             var info: [String: Any] = [
                 "pluginKey":  inst.id.uuidString,
                 "identifier": inst.identifier,
@@ -451,7 +468,30 @@ extension EditViewModel {
         isDirty = true
     }
 
-    /// Removes the instrument of a MIDI clip or of a group (model + engine).
+    /// Adds an instrument BESIDE those already there: they all receive the object's notes and their outputs are
+    /// summed (a layer — a pad under a piano). The first instrument goes through `setInstrument`. A MIDI clip or a group;
+    /// a MIDI input's chain keeps one instrument. Same refusals as `setInstrument`, before the undo point.
+    func addInstrument(objectID: UUID, available: AvailablePlugin) {
+        guard let obj = find(id: objectID), obj.isMIDI || obj.isGroup, engine != nil else { return }
+        if obj.instruments.isEmpty { setInstrument(objectID: objectID, available: available); return }
+        let inst = freshPlugin(available)
+        pushUndo()
+        update(id: objectID) { $0.instruments.append(inst) }
+        if let updated = find(id: objectID) { syncInstruments(updated) }
+        isDirty = true
+    }
+
+    /// Removes ONE of the instruments of an object (the others keep playing). The last one = `removeInstrument`.
+    func removeInstrument(objectID: UUID, pluginID: UUID) {
+        guard let obj = find(id: objectID), obj.instruments.contains(where: { $0.id == pluginID }) else { return }
+        if obj.instruments.count == 1 { removeInstrument(objectID: objectID); return }
+        pushUndo()
+        update(id: objectID) { $0.instruments.removeAll { $0.id == pluginID } }
+        if let updated = find(id: objectID) { syncInstruments(updated) }
+        isDirty = true
+    }
+
+    /// Removes the instrument(s) of a MIDI clip or of a group (model + engine).
     func removeInstrument(objectID: UUID) {
         if case .midi? = inputHostKind(objectID) { removeInputInstrument(hostID: objectID); return }
         guard find(id: objectID) != nil, engine != nil else { return }
@@ -502,9 +542,10 @@ extension EditViewModel {
         return inputInstrument(hostID)
     }
 
-    /// `chainInstrument` as the list the synoptic walks (empty or one).
+    /// The instruments the synoptic walks: all of an object's (they play in parallel), a MIDI input's one.
     func chainInstruments(_ hostID: UUID) -> [ObjectPlugin] {
-        chainInstrument(hostID).map { [$0] } ?? []
+        if let o = find(id: hostID) { return o.instruments }
+        return inputInstrument(hostID).map { [$0] } ?? []
     }
 
     /// Rewrites the instrument slot of a chain host (an object's list, or the single instrument of a MIDI input's chain).
@@ -535,7 +576,7 @@ extension EditViewModel {
     func transferInstrument(sourceObjectID: UUID, pluginID: UUID, targetObjectID: UUID,
                             copy: Bool) {
         guard let engine,
-              let inst = chainInstrument(sourceObjectID), inst.id == pluginID,
+              let inst = chainInstruments(sourceObjectID).first(where: { $0.id == pluginID }),
               sourceObjectID != targetObjectID else { return }
         let targetInputKey = inputChains.midiKey(ofHost: targetObjectID)
         if targetInputKey == nil {
@@ -564,8 +605,9 @@ extension EditViewModel {
             if let chainKey = inputChains.midiKey(ofHost: sourceObjectID) {
                 takeInstrumentOffInput(chainKey: chainKey)
             } else {
-                update(id: sourceObjectID) { $0.instruments = [] }
-                engine.removeInstrument(forObjectID: sourceObjectID.uuidString)
+                // Only the instrument carried leaves: the others of a parallel set stay and play on.
+                update(id: sourceObjectID) { $0.instruments.removeAll { $0.id == pluginID } }
+                if let src = find(id: sourceObjectID) { syncInstruments(src) }
             }
         }
         if let key = targetInputKey {

@@ -152,11 +152,8 @@ struct MidiMappingView: View {
             }
             Text(L("mapping.window.col.takeover")).frame(width: Self.takeoverWidth(expert), alignment: .leading)
             if expert {
-                VStack(spacing: 0) {
-                    Text(L("mapping.window.col.feedback"))
-                    Text(L("mapping.window.col.feedback.soon")).font(.caption2.weight(.regular))
-                }
-                .frame(width: Self.feedbackWidth, alignment: .center)
+                Text(L("mapping.window.col.feedback"))
+                    .frame(width: Self.feedbackWidth, alignment: .center)
             }
             Color.clear.frame(width: Self.deleteWidth, height: 1)
         }
@@ -198,6 +195,19 @@ struct MidiMappingView: View {
         }
     }
 
+    private func feedbackCell(_ row: ControlMappingRow) -> some View {
+        let isKey: Bool = { if case .key = row.mapping.source { return true }; return false }()
+        return Toggle("", isOn: Binding(
+            get: { row.mapping.feedback },
+            set: { on in
+                _ = viewModel.updateControlMapping(id: row.id) { $0.feedback = on }
+                refresh()
+            }))
+            .labelsHidden()
+            .disabled(isKey)
+            .help(L(isKey ? "mapping.window.row.feedback.key" : "mapping.window.row.feedback"))
+    }
+
     private func emptyText(_ learn: ControlLearn) -> String {
         let narrowed = learn.activeOnly || learn.sourceFilter != .all
         return narrowed && !viewModel.controlMappings.isEmpty ? L("mapping.window.empty.filtered") : L("mapping.window.empty")
@@ -221,12 +231,8 @@ struct MidiMappingView: View {
             }
             takeoverCell(row).frame(width: Self.takeoverWidth(expert), alignment: .leading)
             if expert {
-                // « Send back to the controller »: the box is saved with the mapping but nothing acts on it before step 2.
-                Toggle("", isOn: .constant(row.mapping.feedback))
-                    .labelsHidden()
-                    .disabled(true)
-                    .help(L("mapping.window.row.feedback.soon"))
-                    .frame(width: Self.feedbackWidth)
+                // « Send back to the controller » (step 2): the target's value goes back to the control's LEDs.
+                feedbackCell(row).frame(width: Self.feedbackWidth)
             }
             Button {
                 viewModel.deleteControlMapping(id: row.id)

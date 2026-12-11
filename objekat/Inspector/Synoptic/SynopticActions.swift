@@ -94,12 +94,12 @@ struct SynopticActions {
     var onBeginGainEdit: (() -> Void)? = nil
 
     // MIDI zone (a MIDI clip): the instrument at the head of the chain.
-    var onAddInstrument: (() -> Void)? = nil           // the '+' of an empty MIDI zone
-    var onRemoveInstrument: (() -> Void)? = nil
-    var onOpenInstrumentEditor: (() -> Void)? = nil
+    var onAddInstrument: (() -> Void)? = nil           // the '+' of the MIDI zone (empty, or one more in parallel)
+    var onRemoveInstrument: ((UUID) -> Void)? = nil
+    var onOpenInstrumentEditor: ((UUID) -> Void)? = nil
     // Bypassing the instrument — an action separate from `onToggleBypass`: the instrument does
     // not live in the model's FX chain but in `instruments` (@see toggleInstrumentEnabled).
-    var onToggleInstrumentBypass: (() -> Void)? = nil
+    var onToggleInstrumentBypass: ((UUID) -> Void)? = nil
     /// What a release on the INSTRUMENT SLOT (empty or filled) would do with the drag in flight, for the cursor
     /// and the band: an instrument moves or copies in, anything else is refused. nil = no drag in flight to answer
     /// for (or the slot does not receive: the demo).
