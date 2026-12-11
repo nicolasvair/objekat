@@ -832,7 +832,7 @@ extension TimelineView {
                 // .function AND .numericPad (0xA00000), so `isEmpty` is never true and the key fell
                 // through every branch — AppKit then BEEPS, the same symptom as the ⌥+letter trap.
                 // What is asked here is that no modifier one HOLDS is down.
-                if vm.timeSelection != nil || !vm.selectedIDs.isEmpty,
+                if vm.timeSelection != nil || !vm.selectedIDs.isEmpty || !vm.selectedCommentIDs.isEmpty,
                    flags.intersection(Self.heldModifiers).isEmpty {
                     DispatchQueue.main.async { vm.stepTimeSelectionLanes(by: 1) }
                     return nil
@@ -864,7 +864,7 @@ extension TimelineView {
                 }
                 // @see the ↓ branch, both for the modifier reading and for why the automation
                 // band is served first.
-                if vm.timeSelection != nil || !vm.selectedIDs.isEmpty,
+                if vm.timeSelection != nil || !vm.selectedIDs.isEmpty || !vm.selectedCommentIDs.isEmpty,
                    flags.intersection(Self.heldModifiers).isEmpty {  // one row up
                     DispatchQueue.main.async { vm.stepTimeSelectionLanes(by: -1) }
                     return nil

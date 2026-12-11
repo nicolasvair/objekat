@@ -1040,17 +1040,23 @@ final class EditViewModel {
         loopRelay?(.region)
     }
 
+    /// The time the selected objects AND comments cover (a comment loops like an object, 11 December 2026);
+    /// nil for nothing selected or a span of no length. A RECURSIVE search: the selection may bear on a clip,
+    /// a group or a comment nested inside a group (their startTimes are absolute at any depth).
+    func selectionTimeSpan() -> ClosedRange<Double>? {
+        var spans = selectedIDs.compactMap { find(id: $0) }.map { ($0.startTime, $0.startTime + $0.duration) }
+        spans += selectedCommentIDs.compactMap { commentLocation(id: $0)?.comment }
+            .map { ($0.startTime, $0.startTime + $0.duration) }
+        guard let lo = spans.map(\.0).min(), let hi = spans.map(\.1).max(), hi > lo else { return nil }
+        return lo...hi
+    }
+
     func toggleLoopMode() {
         if loopModeEnabled { loopModeEnabled = false; return }
         if let ts = timeSelection {
             loopRegion = ts.timeRange
-        } else if !selectedIDs.isEmpty {
-            // A RECURSIVE search: the selection may bear on a clip or a group nested
-            // inside a group (the startTimes are absolute at any depth).
-            let selected = selectedIDs.compactMap { find(id: $0) }
-            let lo = selected.map(\.startTime).min() ?? 0
-            let hi = selected.map { $0.startTime + $0.duration }.max() ?? lo
-            if hi > lo { loopRegion = lo...hi }
+        } else if let span = selectionTimeSpan() {
+            loopRegion = span
         }
         guard loopRegion != nil else { return }
         loopModeEnabled = true
@@ -1064,13 +1070,8 @@ final class EditViewModel {
         var region: ClosedRange<Double>? = nil
         if let ts = timeSelection {
             region = ts.timeRange
-        } else if !selectedIDs.isEmpty {
-            // A RECURSIVE search, like `toggleLoopMode`: the startTimes are absolute at any
-            // depth of nesting.
-            let selected = selectedIDs.compactMap { find(id: $0) }
-            let lo = selected.map(\.startTime).min() ?? 0
-            let hi = selected.map { $0.startTime + $0.duration }.max() ?? lo
-            if hi > lo { region = lo...hi }
+        } else {
+            region = selectionTimeSpan()
         }
         guard let region else { return }
         loopRegion = region
