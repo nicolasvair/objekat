@@ -120,6 +120,10 @@
                           forObjectID:(NSString*)uuid
                              stateXML:(NSString* _Nullable)stateXML;
 - (void)removeInstrumentForObjectID:(NSString*)uuid;
+// setInstruments : plusieurs instruments EN PARALLÈLE (un bloc parallèle en tête, une branche par
+// instrument, sorties sommées). 1 = setInstrument, 0 = retrait. Chaque dict comme setInstrument (+ `stateXML`).
+// Rend les pluginKey enregistrés, dans l'ordre.
+- (NSArray<NSString*>*)setInstruments:(NSArray<NSDictionary*>*)infos forObjectID:(NSString*)uuid;
 
 // Outil Ciseaux — retourne YES si le split a réussi
 // Le clip original est raccourci à [origStart, splitTime].

@@ -23393,6 +23393,29 @@
         }
       }
     },
+    "synoptic.addInstrument.parallel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add an instrument played in parallel (same notes, outputs summed)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añadir un instrumento tocado en paralelo (mismas notas, salidas sumadas)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajouter un instrument joué en parallèle (mêmes notes, sorties sommées)"
+          }
+        }
+      }
+    },
     "synoptic.ara.analysing": {
       "extractionState": "manual",
       "localizations": {

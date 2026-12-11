@@ -1489,9 +1489,57 @@ extension CommandRegistry {
                             "instrument": CommandAdapters.pluginPayload(instrument)])
         }
 
-        register("instrument.remove",
-                 summary: "Removes the virtual instrument from a MIDI clip, a group or a MIDI input's chain (its `host_id`).",
+        register("instrument.add",
+                 summary: "Adds an instrument BESIDE those of a MIDI clip or a group: all of them receive its notes and their outputs are summed (the engine lays a parallel block at the head of the chain, one branch per instrument). The first one is `instrument.set`. Answers `instruments` (in order).",
+                 params: [ParamSpec("id", "uuid", "Target MIDI clip or group."),
+                          ParamSpec("identifier", "string", required: false, "Exact identifier."),
+                          ParamSpec("name", "string", required: false, "Name, failing an identifier."),
+                          ParamSpec("format", "string", required: false, "Format to settle ties.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id")
+            guard let o = vm.find(id: id), o.isMIDI || o.isGroup else {
+                throw CommandError(code: .not_found, message: "unknown MIDI clip or group: \(id.uuidString)")
+            }
+            let before = o.instruments.count
+            let available = try CommandAdapters.resolvePlugin(p, in: vm)
+            vm.addInstrument(objectID: id, available: available)
+            let list = vm.chainInstruments(id)
+            guard list.count == before + 1 else {
+                throw CommandError(code: .invalid_state, message: "the instrument was not added (refused here)")
+            }
+            return .object(["id": .string(id.uuidString), "instruments": .array(list.map { CommandAdapters.pluginPayload($0) })])
+        }
+
+        register("instrument.toggle",
+                 summary: "Enables or bypasses ONE instrument of a MIDI clip or a group (the others of a parallel set keep playing). Answers `enabled`.",
+                 params: [ParamSpec("id", "uuid", "Target MIDI clip or group."),
+                          ParamSpec("plugin", "uuid", "The instrument.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id"), pid = try p.uuid("plugin")
+            guard vm.chainInstruments(id).contains(where: { $0.id == pid }) else {
+                throw CommandError(code: .not_found, message: "no such instrument on it: \(pid.uuidString)")
+            }
+            vm.toggleInstrumentEnabled(objectID: id, pluginID: pid)
+            let now = vm.chainInstruments(id).first(where: { $0.id == pid })?.isEnabled ?? false
+            return .object(["plugin": .string(pid.uuidString), "enabled": .bool(now)])
+        }
+
+        register("instrument.list",
+                 summary: "The instruments of a MIDI clip, a group or a MIDI input's chain, in order (several play in parallel).",
                  params: [ParamSpec("id", "uuid", "Target MIDI clip, group or MIDI input host.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id")
+            return .object(["id": .string(id.uuidString),
+                            "instruments": .array(vm.chainInstruments(id).map { CommandAdapters.pluginPayload($0) })])
+        }
+
+        register("instrument.remove",
+                 summary: "Removes the virtual instrument from a MIDI clip, a group or a MIDI input's chain (its `host_id`). `plugin` removes only that one of several instruments played in parallel; without it, all go.",
+                 params: [ParamSpec("id", "uuid", "Target MIDI clip, group or MIDI input host."),
+                          ParamSpec("plugin", "uuid", required: false, "One instrument of several.")],
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let id = try p.uuid("id")
@@ -1501,7 +1549,15 @@ extension CommandRegistry {
             guard vm.chainInstrument(id) != nil else {
                 throw CommandError(code: .invalid_state, message: "no instrument to remove")
             }
-            vm.removeInstrument(objectID: id)
+            if p.raw["plugin"] != nil {
+                let pid = try p.uuid("plugin")
+                guard vm.chainInstruments(id).contains(where: { $0.id == pid }) else {
+                    throw CommandError(code: .not_found, message: "no such instrument on it: \(pid.uuidString)")
+                }
+                vm.removeInstrument(objectID: id, pluginID: pid)
+            } else {
+                vm.removeInstrument(objectID: id)
+            }
             return .object(["id": .string(id.uuidString)])
         }
     }

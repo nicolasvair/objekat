@@ -28,7 +28,8 @@ struct SynopticView: View {
     var frameColor: Color? = nil
     /// A MIDI clip: shows the 'MIDI' zone (the instrument) at the head instead of the Source pill.
     var isMIDI: Bool = false
-    var midiInstrument: SynopticPlugin? = nil
+    /// The instruments of the MIDI zone, played in parallel (empty = the '+' slot).
+    var midiInstruments: [SynopticPlugin] = []
     /// A group whose instrument slot is closed (the rule refuses): the slot greys and this is its tooltip.
     var instrumentSlotRefusal: String? = nil
     /// An orange triangle on the empty slot: a MIDI recording zone with no instrument (its takes would be muted).
@@ -931,26 +932,44 @@ struct SynopticView: View {
             }
 
             if let slot {
-                if let inst = midiInstrument {
-                    SynopticCardView(
-                        plugin: inst,
-                        isSelected: selectedInstrumentID == inst.id,
-                        onSelect: { selectedInstrumentID = inst.id; selection = [] },
-                        onOpenEditor: actions.onOpenInstrumentEditor,
-                        onToggleBypass: { actions.onToggleInstrumentBypass?() },
-                        onRemove: { actions.onRemoveInstrument?() },
-                        // The same drag handle as the FX cards: the name. Dropped on another MIDI
-                        // clip in the timeline, the instrument takes the instrument slot there
-                        // (⌥ = a copy) — @see EditViewModel.transferInstrument.
-                        dragProvider: actions.dragProvider.map { f in { f(inst.id) } },
-                        // An instrument let go on the filled slot takes the place of this one (the card's
-                        // own drop layer: a drop on a drag source's ancestor is not delivered).
-                        dropOutcome: { actions.instrumentSlotDropOutcome?($0) ?? nil },
-                        onDropPlugin: instrumentSlotRefusal == nil ? actions.onInstrumentSlotDrop : nil,
-                        width: slot.width
-                    )
-                    .frame(width: slot.width, height: slot.height)
-                    .position(x: slot.midX, y: slot.midY)
+                if !midiInstruments.isEmpty {
+                    // Several instruments play IN PARALLEL: their cards share the slot side by side, and a small
+                    // '+' in the zone's corner adds one more (@see EditViewModel.addInstrument).
+                    let n = CGFloat(midiInstruments.count), gap: CGFloat = 4
+                    let w = (slot.width - gap * (n - 1)) / n
+                    ForEach(Array(midiInstruments.enumerated()), id: \.element.id) { i, inst in
+                        SynopticCardView(
+                            plugin: inst,
+                            isSelected: selectedInstrumentID == inst.id,
+                            onSelect: { selectedInstrumentID = inst.id; selection = [] },
+                            onOpenEditor: actions.onOpenInstrumentEditor.map { f in { f(inst.id) } },
+                            onToggleBypass: { actions.onToggleInstrumentBypass?(inst.id) },
+                            onRemove: { actions.onRemoveInstrument?(inst.id) },
+                            // The same drag handle as the FX cards: the name. Dropped on another MIDI
+                            // clip in the timeline, the instrument takes the instrument slot there
+                            // (⌥ = a copy) — @see EditViewModel.transferInstrument.
+                            dragProvider: actions.dragProvider.map { f in { f(inst.id) } },
+                            // An instrument let go on the filled slot takes the place of these (the card's
+                            // own drop layer: a drop on a drag source's ancestor is not delivered).
+                            dropOutcome: { actions.instrumentSlotDropOutcome?($0) ?? nil },
+                            onDropPlugin: instrumentSlotRefusal == nil ? actions.onInstrumentSlotDrop : nil,
+                            width: w
+                        )
+                        .frame(width: w, height: slot.height)
+                        .position(x: slot.minX + w / 2 + CGFloat(i) * (w + gap), y: slot.midY)
+                    }
+                    if instrumentSlotRefusal == nil {
+                        Button { actions.onAddInstrument?() } label: {
+                            Image(systemName: "plus")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(Color.secondary)
+                                .padding(4)
+                                .background(Circle().fill(Color.secondary.opacity(0.10)))
+                        }
+                        .buttonStyle(.plain)
+                        .help(L("synoptic.addInstrument.parallel"))
+                        .position(x: rect.minX + 14, y: rect.minY + 11)
+                    }
                 } else {
                     let closed = instrumentSlotRefusal != nil
                     Button { actions.onAddInstrument?() } label: {
