@@ -76,6 +76,12 @@ extension EditViewModel {
             return .none
         }
         sendClipboardIsLive = false
+        // The signal view holds the keyboard: ⌘X is ⌘C then ⌫ on its cards — never a cut of the object
+        // whose chain it shows (nothing chosen: nothing cut).
+        if pluginSurfaceHasKeyboard {
+            if copySelectedPluginsToClipboard() > 0 { removeSelectedPlugins() }   // internal undo push
+            return .plugins
+        }
         if automationSurfaceHasKeyboard {
             cutAutomationSelection()       // the automation band (internal undo push)
             return .automation
