@@ -36,8 +36,12 @@ enum ParamRef: Codable, Equatable, Hashable {
     /// range takes at the speed drawn, and an edit makes the untouched points follow their
     /// material (@see SpeedWarp, EditViewModel.reflowSpeed). Audio clips only, never looping.
     case speed
+    /// A parameter of an IMAGE effect (@see VideoEffect): `effectID` = the effect's id, `key` = the
+    /// parameter's key. Normalised 0…1 like a plugin's; never pushed to the engine — the picture is drawn
+    /// in Swift, and reads the curve there (@see VideoEffectsRender).
+    case videoEffect(effectID: UUID, key: String)
 
-    private enum CodingKeys: String, CodingKey { case type, auxID, pluginKey, paramID }
+    private enum CodingKeys: String, CodingKey { case type, auxID, pluginKey, paramID, effectID, key }
 
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -54,6 +58,10 @@ enum ParamRef: Codable, Equatable, Hashable {
             try c.encode("plugin", forKey: .type)
             try c.encode(pluginKey, forKey: .pluginKey)
             try c.encode(paramID,   forKey: .paramID)
+        case .videoEffect(let effectID, let key):
+            try c.encode("videoEffect", forKey: .type)
+            try c.encode(effectID, forKey: .effectID)
+            try c.encode(key,      forKey: .key)
         }
     }
 
@@ -70,6 +78,9 @@ enum ParamRef: Codable, Equatable, Hashable {
         case "plugin":
             self = .plugin(pluginKey: try c.decode(UUID.self, forKey: .pluginKey),
                            paramID:   try c.decode(String.self, forKey: .paramID))
+        case "videoEffect":
+            self = .videoEffect(effectID: try c.decode(UUID.self, forKey: .effectID),
+                                key: try c.decode(String.self, forKey: .key))
         case let other:
             throw DecodingError.dataCorruptedError(forKey: .type, in: c,
                 debugDescription: "unknown ParamRef: \(other)")
@@ -89,6 +100,7 @@ enum ParamRef: Codable, Equatable, Hashable {
         case .send:         return "envoi"
         case .plugin:       return "plugin"
         case .speed:        return "vitesse"
+        case .videoEffect:  return "image"
         }
     }
 
@@ -108,7 +120,7 @@ enum ParamRef: Codable, Equatable, Hashable {
         case .pan:                        return -1...1
         case .chainInGain, .chainOutGain: return -24...24
         case .send:                       return sendMinDb...sendMaxDb
-        case .plugin:                     return 0...1
+        case .plugin, .videoEffect:       return 0...1
         case .speed:                      return -48...48
         }
     }
@@ -129,7 +141,7 @@ enum ParamRef: Codable, Equatable, Hashable {
         switch self {
         case .volume, .chainInGain, .chainOutGain, .send: return 1
         case .pan:                                        return 0.1
-        case .plugin:                                     return nil
+        case .plugin, .videoEffect:                       return nil
         case .speed:                                      return 1
         }
     }
@@ -140,7 +152,7 @@ enum ParamRef: Codable, Equatable, Hashable {
         switch self {
         case .volume, .chainInGain, .chainOutGain, .send: return 0
         case .pan:                                        return 0
-        case .plugin:                                     return 0.5
+        case .plugin, .videoEffect:                       return 0.5
         case .speed:                                      return 0
         }
     }
@@ -175,6 +187,8 @@ enum ParamRef: Codable, Equatable, Hashable {
             return String(format: "%@%.0f", value < 0 ? "G" : "D", abs(value) * 100)
         case .plugin:
             return String(format: "%.2f", value)
+        case .videoEffect:
+            return String(format: "%.0f %%", value * 100)
         case .speed:
             // Semitones and the ratio they make: "+7 dt ×1.50". A whole semitone shows no decimal.
             let st = (value * 10).rounded() / 10
@@ -222,7 +236,7 @@ extension ParamRef {
 /// The engine does not share that family: a bent segment is SAMPLED into straight ones on the way
 /// to it (@see EditViewModel.engineCurvePoints), only straight segments and the ±1 steps going
 /// through as they are.
-struct AutomationPoint: Codable, Equatable {
+nonisolated struct AutomationPoint: Codable, Equatable, Hashable, Sendable {
     var t: Double   // seconds from the start of the clip
     var v: Float    // the value, within `ParamRef.valueRange`
     var c: Float    // curvature of the outgoing segment, -1…+1

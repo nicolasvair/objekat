@@ -60,7 +60,17 @@ extension VideoObjectIndex {
             fadeIn: o.fadeIn, fadeOut: o.fadeOut,
             fadeInCurve: o.fadeInCurve, fadeOutCurve: o.fadeOutCurve, ancestors: ancestors)
         entry.effects = o.videoEffects
+        entry.effectCurves = videoEffectCurves(of: o)
         return entry
+    }
+
+    /// The object's image-effect curves, sorted, ready for the resolver (@see VideoEffectCurve).
+    static func videoEffectCurves(of o: SoundObject) -> [VideoEffectCurve] {
+        guard !o.videoEffects.isEmpty else { return [] }
+        return o.automation.compactMap { lane in
+            guard case .videoEffect(let fx, let key) = lane.param, !lane.points.isEmpty else { return nil }
+            return VideoEffectCurve(effectID: fx, key: key, points: lane.sortedPoints)
+        }
     }
 
     /// What the resolver reads of a GROUP above pictures (@see `pictureEntry`).
@@ -72,6 +82,7 @@ extension VideoObjectIndex {
                                  fadeIn: o.fadeIn, fadeOut: o.fadeOut,
                                  fadeInCurve: o.fadeInCurve, fadeOutCurve: o.fadeOutCurve)
         w.effects = o.videoEffects
+        w.effectCurves = videoEffectCurves(of: o)
         return w
     }
 

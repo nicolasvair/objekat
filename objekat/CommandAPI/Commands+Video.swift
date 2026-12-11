@@ -241,13 +241,37 @@ extension CommandRegistry {
 
         // MARK: Image effects (the synoptic's Image mode)
 
+        /// The chain as a tree: an effect `{id, kind, enabled, values}`, a parallel block
+        /// `{id, kind: "parallel", voices: [{gain_db, muted, effects: […]}]}`.
         func effectsJSON(_ list: [VideoEffect]) -> JSONValue {
             .array(list.map { e in
-                .object(["id": .string(e.id.uuidString), "kind": .string(e.kind.rawValue),
-                         "enabled": .bool(e.isEnabled),
-                         "values": .object(Dictionary(uniqueKeysWithValues:
+                if let r = e.rack {
+                    let g = ParallelVoices.paddedGains(r.wetDb, count: r.voices.count)
+                    let m = ParallelVoices.paddedMutes(r.voiceMutes, count: r.voices.count)
+                    return .object(["id": .string(e.id.uuidString), "kind": .string("parallel"),
+                                    "voices": .array(r.voices.enumerated().map { i, v in
+                                        .object(["gain_db": .number(Double(g[i])), "muted": .bool(m[i]),
+                                                 "effects": effectsJSON(v)]) })])
+                }
+                return .object(["id": .string(e.id.uuidString), "kind": .string(e.kind.rawValue),
+                                "enabled": .bool(e.isEnabled),
+                                "values": .object(Dictionary(uniqueKeysWithValues:
                                     e.kind.params.map { ($0.key, JSONValue.number(e.value($0.key))) }))])
             })
+        }
+
+        /// A series of the chain named by a script: none = the trunk, `block` + `voice` = a branch.
+        func seriesParam(_ p: CommandParams) throws -> SeriesLocation {
+            guard let b = p.raw["block"]?.stringValue else { return .root }
+            guard let block = UUID(uuidString: b) else { throw CommandError(code: .bad_params, message: "bad block id") }
+            return .voice(blockID: block, voiceIndex: try p.int("voice", or: 0))
+        }
+
+        func requireEffect(_ vm: EditViewModel, _ id: UUID, _ fx: UUID) throws -> VideoEffect {
+            guard let e = vm.videoEffect(fx, of: id) else {
+                throw CommandError(code: .not_found, message: "no effect \(fx) on \(id)")
+            }
+            return e
         }
 
         register("video.effect.list",
@@ -268,6 +292,8 @@ extension CommandRegistry {
                  params: [ParamSpec("id", "string", "The picture or group."),
                           ParamSpec("kind", "string", required: false, "The effect (default \"glitch\")."),
                           ParamSpec("index", "int", required: false, "Place in the series (default: the end)."),
+                          ParamSpec("block", "string", required: false, "A parallel block: the series is its branch `voice`."),
+                          ParamSpec("voice", "int", required: false, "The branch of `block` (default 0)."),
                           ParamSpec("values", "object", required: false, "{ key: 0…1 } to set at once.")],
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
@@ -279,7 +305,7 @@ extension CommandRegistry {
             guard vm.canHaveVideoEffects(id) else {
                 throw CommandError(code: .invalid_state, message: "\(id) is neither a picture nor a group holding one")
             }
-            guard let fx = vm.addVideoEffect(kind, to: id, at: try p.optionalInt("index")) else {
+            guard let fx = vm.addVideoEffect(kind, to: id, into: try seriesParam(p), at: try p.optionalInt("index")) else {
                 throw CommandError(code: .invalid_state, message: "effect not added")
             }
             for (k, v) in p.raw["values"]?.objectValue ?? [:] {
@@ -300,20 +326,95 @@ extension CommandRegistry {
             let vm = try CommandContext.shared.requireViewModel()
             let id = try p.uuid("id")
             let fx = try p.uuid("effect")
-            guard let e = vm.videoEffects(of: id).first(where: { $0.id == fx }) else {
-                throw CommandError(code: .not_found, message: "no effect \(fx) on \(id)")
-            }
+            let e = try requireEffect(vm, id, fx)
             for (k, v) in p.raw["values"]?.objectValue ?? [:] {
                 guard let d = v.doubleValue else { continue }
                 vm.setVideoEffectValue(fx, of: id, key: k, value: d)
             }
             if let on = p.raw["enabled"]?.boolValue, on != e.isEnabled {
-                vm.update(id: id) { o in
-                    if let i = o.videoEffects.firstIndex(where: { $0.id == fx }) { o.videoEffects[i].isEnabled = on }
-                }
+                vm.updateVideoEffects(id) { $0 = VideoEffectChain.mappingEntry(fx, in: $0) { var n = $0; n.isEnabled = on; return n } }
             }
             if try p.bool("remove", or: false) {
-                vm.update(id: id) { $0.videoEffects.removeAll { $0.id == fx } }
+                vm.updateVideoEffects(id) { $0 = VideoEffectChain.simplified(VideoEffectChain.removing([fx], from: $0)) }
+                vm.removeVideoEffectAutomation(Set(VideoEffect.leaves([e]).map(\.id) + [fx]), of: id)
+            }
+            return .object(["effects": effectsJSON(vm.videoEffects(of: id))])
+        }
+
+        register("video.effect.move",
+                 summary: "Moves image effects (one or several, in reading order) to a place of the chain — the "
+                        + "synoptic's drag; `copy` = the ⌥ drag (independent copies). One undo.",
+                 params: [ParamSpec("id", "string", "The picture or group."),
+                          ParamSpec("effects", "array", "The effects' (or blocks') ids."),
+                          ParamSpec("index", "int", "The place, counted on the series as it is drawn."),
+                          ParamSpec("block", "string", required: false, "A parallel block: the series is its branch `voice`."),
+                          ParamSpec("voice", "int", required: false, "The branch of `block` (default 0)."),
+                          ParamSpec("copy", "bool", required: false, "Copies instead of moving.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id")
+            let ids = (p.raw["effects"]?.arrayValue ?? []).compactMap { $0.stringValue.flatMap(UUID.init) }
+            for fx in ids { _ = try requireEffect(vm, id, fx) }
+            let loc = try seriesParam(p)
+            let index = try p.int("index")
+            if try p.bool("copy", or: false) {
+                guard let copies = vm.copyVideoEffects(ids, of: id, to: loc, at: index) else {
+                    throw CommandError(code: .invalid_state, message: "nothing copied")
+                }
+                return .object(["copies": .array(copies.map { .string($0.uuidString) }),
+                                "effects": effectsJSON(vm.videoEffects(of: id))])
+            }
+            let moved = vm.moveVideoEffects(ids, of: id, to: loc, at: index)
+            return .object(["moved": .bool(moved), "effects": effectsJSON(vm.videoEffects(of: id))])
+        }
+
+        register("video.effect.branch",
+                 summary: "A parallel branch, as the synoptic makes it: out of the '+' at `index` of a series "
+                        + "(`selection` deciding the run), or around the effect `effect`. One undo.",
+                 params: [ParamSpec("id", "string", "The picture or group."),
+                          ParamSpec("effect", "string", required: false, "Around this effect (a card's menu)."),
+                          ParamSpec("index", "int", required: false, "The '+' (when no `effect`)."),
+                          ParamSpec("block", "string", required: false, "A parallel block: the series is its branch `voice`."),
+                          ParamSpec("voice", "int", required: false, "The branch of `block` (default 0)."),
+                          ParamSpec("selection", "array", required: false, "Selected effects' ids.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id")
+            let sel = Set((p.raw["selection"]?.arrayValue ?? []).compactMap { $0.stringValue.flatMap(UUID.init) })
+            let run: [UUID]?
+            if let fx = p.raw["effect"]?.stringValue.flatMap(UUID.init) {
+                run = vm.branchVideoEffects(id, around: fx, selection: sel)
+            } else {
+                run = vm.branchVideoEffects(id, location: try seriesParam(p), at: try p.int("index", or: 0), selection: sel)
+            }
+            guard let run else { throw CommandError(code: .invalid_state, message: "no branch made") }
+            return .object(["run": .array(run.map { .string($0.uuidString) }),
+                            "effects": effectsJSON(vm.videoEffects(of: id))])
+        }
+
+        register("video.effect.voice",
+                 summary: "A branch of a parallel block: its weight in dB, its mute, or its removal (a block left "
+                        + "with one branch is folded back). One undo.",
+                 params: [ParamSpec("id", "string", "The picture or group."),
+                          ParamSpec("block", "string", "The parallel block."),
+                          ParamSpec("voice", "int", "The branch."),
+                          ParamSpec("gain_db", "number", required: false, "Its weight."),
+                          ParamSpec("muted", "bool", required: false, "Its mute."),
+                          ParamSpec("remove", "bool", required: false, "Removes it.")],
+                 undo: .bus) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id")
+            let block = try p.uuid("block")
+            let vi = try p.int("voice")
+            guard vm.videoEffect(block, of: id)?.rack?.voices.indices.contains(vi) == true else {
+                throw CommandError(code: .not_found, message: "no branch \(vi) on block \(block)")
+            }
+            if let g = p.raw["gain_db"]?.doubleValue { vm.setVideoVoiceGain(id, blockID: block, voiceIndex: vi, dB: Float(g)) }
+            if let m = p.raw["muted"]?.boolValue { vm.setVideoVoiceMute(id, blockID: block, voiceIndex: vi, muted: m) }
+            if try p.bool("remove", or: false) {
+                let voice = VideoEffectChain.seriesEntries(.voice(blockID: block, voiceIndex: vi), in: vm.videoEffects(of: id)) ?? []
+                vm.updateVideoEffects(id) { $0 = VideoEffectChain.removingVoice(block, vi, in: $0) }
+                vm.removeVideoEffectAutomation(Set(VideoEffect.leaves(voice).map(\.id)), of: id)
             }
             return .object(["effects": effectsJSON(vm.videoEffects(of: id))])
         }

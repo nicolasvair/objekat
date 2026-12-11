@@ -42,6 +42,7 @@ extension EditViewModel {
         case .volume:          return (.volume,   nil, nil)
         case .pan:             return (.pan,      nil, nil)
         case .speed:           return nil   // not a parameter: a warp (@see EditViewModel+Speed)
+        case .videoEffect:     return nil   // the picture is drawn in Swift (@see VideoEffectsRender)
         case .chainInGain, .chainOutGain: return nil
         case .send(let auxID): return (.send,     auxID.uuidString, nil)
         case .plugin(let pluginKey, let paramID):

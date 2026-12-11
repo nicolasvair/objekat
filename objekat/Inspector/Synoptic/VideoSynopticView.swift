@@ -1,13 +1,17 @@
 import SwiftUI
 import AppKit
 import Perception
+import UniformTypeIdentifiers
 
 // MARK: - The synoptic in Image mode
 //
-// The same `SynopticView` as the sound's, fed with the object's `videoEffects` instead of its plugin
-// chain: a series of cards, with on/off, ✕, the '+' and a double click that opens the effect's
-// settings. Everything the sound needs (sends, stems, mix, width, VU) is simply not wired, so the
-// view does not draw it. A series only for now: no parallel branch, no drag to reorder.
+// The same `SynopticView` as the sound's, fed with the object's image chain instead of its plugin chain,
+// and wired with the SAME gestures under the same rules (@see SynopticBoundView): cards with on/off and ✕
+// (a card in the selection speaks for the whole selection), a double click that opens the effect's
+// settings, a drag that reorders (⌥ = an independent copy), a parallel branch out of a '+' (a drag
+// down-right) or from a card's menu, a gain and a mute per branch. Everything the sound has and a picture
+// does not (sends, stems, mix, width, VU, instruments) is simply not wired, so the view does not draw it.
+// A drag never leaves the object: an image effect is not a plugin, and another chain would not know it.
 
 struct VideoSynopticView: View {
     var viewModel: EditViewModel
@@ -15,38 +19,153 @@ struct VideoSynopticView: View {
 
     @State private var selection: Set<UUID> = []
     @State private var selectedInstrumentID: UUID? = nil
+    /// The '+' clicked: the picker is open on it (the sound's `activeSheet = .insert`).
+    @State private var insertion: VideoEffectInsertion? = nil
 
-    var body: some View { WithPerceptionTracking { content } }
+    var body: some View {
+        WithPerceptionTracking { content }
+            .sheet(item: $insertion) { place in
+                VideoEffectPickerSheet(title: L("video.fx.sheet.add"), dismiss: { insertion = nil }) { kind in
+                    if let fx = viewModel.addVideoEffect(kind, to: objectID, into: place.location, at: place.index) {
+                        VideoEffectEditorWindow.show(viewModel: viewModel, objectID: objectID, effectID: fx)
+                    }
+                }
+            }
+    }
 
     private var content: some View {
-        let effects = viewModel.videoEffects(of: objectID)
-        let cards = effects.map { e in
-            SynopticNode(id: e.id, kind: .plugin(SynopticPlugin(
-                id: e.id, name: L(e.kind.labelKey), category: .distortion,
-                isEnabled: e.isEnabled, isBuiltIn: true,
-                formatLabel: L("video.fx.mode.image"), color: .purple)))
-        }
-        let root = SynopticNode(id: objectID, kind: .series(cards))
+        let chain = viewModel.videoEffects(of: objectID)
+        let (root, locations) = Self.build(chain, objectID: objectID)
         let id = objectID
         let vm = viewModel
+        // A drop target of the view → a place of the chain (the sound's `dropSite`, without bins).
+        let place: (SynopticDropTarget) -> (SeriesLocation, Int)? = { target in
+            let chain = vm.videoEffects(of: id)
+            switch target {
+            case .series(let seriesID, let index): return locations[seriesID].map { ($0, index) }
+            case .beforeCard(let cardID):          return VideoEffectChain.locate(cardID, in: chain)
+            case .blockEnd:                        return nil
+            }
+        }
+        // What a card in the hand carries: the selection when it was taken from it, in reading order.
+        let carried: (UUID) -> [UUID] = { fx in
+            guard selection.contains(fx) else { return [fx] }
+            let order = Self.readingOrder(vm.videoEffects(of: id))
+            return order.filter { selection.contains($0) }
+        }
+        let targets: (UUID) -> Set<UUID> = { fx in selection.contains(fx) ? selection : [fx] }
         return SynopticView(
             root: root, selection: $selection, selectedInstrumentID: $selectedInstrumentID,
             scrolls: false,
             actions: SynopticActions(
                 onOpenEditor: { fx in VideoEffectEditorWindow.show(viewModel: vm, objectID: id, effectID: fx) },
-                onToggleBypass: { fx in vm.toggleVideoEffect(fx, of: id) },
+                onToggleBypass: { fx in vm.toggleVideoEffects(targets(fx), of: id) },
                 onRemove: { fx in
-                    vm.removeVideoEffect(fx, from: id)
-                    selection.remove(fx)
-                    VideoEffectEditorWindow.close(effectID: fx)
+                    let gone = targets(fx)
+                    vm.removeVideoEffects(gone, from: id)
+                    selection.subtract(gone)
+                    gone.forEach { VideoEffectEditorWindow.close(effectID: $0) }
                 },
-                // One kind of effect so far: the '+' lays a Glitch where it was clicked.
-                onInsertSeries: { _, index in
-                    if let fx = vm.addVideoEffect(.glitch, to: id, at: index) {
-                        VideoEffectEditorWindow.show(viewModel: vm, objectID: id, effectID: fx)
+                // A click on a '+': the picker, the chosen effect laid there and its settings opened.
+                onInsertSeries: { seriesID, index in
+                    guard let loc = locations[seriesID] else { return }
+                    insertion = VideoEffectInsertion(location: loc, index: index)
+                },
+                onBranch: { request in
+                    let made: [UUID]?
+                    switch request {
+                    case .plus(let seriesID, let index):
+                        guard let loc = locations[seriesID] else { return }
+                        made = vm.branchVideoEffects(id, location: loc, at: index, selection: selection)
+                    case .plugin(let fx):
+                        made = vm.branchVideoEffects(id, around: fx, selection: selection)
                     }
-                }))
+                    if made == nil { NSSound.beep() }
+                },
+                dragProvider: { fx in
+                    let payload = PluginDragPayload(sourceObjectID: id, pluginID: fx, pluginIDs: carried(fx))
+                    PluginDragSession.shared.begin(payload)
+                    let data = (try? JSONEncoder().encode(payload)) ?? Data()
+                    let provider = NSItemProvider()
+                    provider.registerDataRepresentation(forTypeIdentifier: UTType.plainText.identifier,
+                                                         visibility: .all) { completion in
+                        completion(data, nil); return nil
+                    }
+                    return provider
+                },
+                dropOutcome: { target, flags in
+                    guard let payload = PluginDragSession.shared.current else { return nil }
+                    return Self.outcome(payload, objectID: id, target: target, flags: flags,
+                                        place: place(target))
+                },
+                onDrop: { target, payload, flags in
+                    guard case .move = Self.outcome(payload, objectID: id, target: target, flags: [],
+                                                     place: place(target)),
+                          let (loc, index) = place(target) else { return }
+                    if flags.contains(.option) {
+                        if let copies = vm.copyVideoEffects(payload.ids, of: id, to: loc, at: index) {
+                            selection = Set(copies)
+                        }
+                    } else {
+                        vm.moveVideoEffects(payload.ids, of: id, to: loc, at: index)
+                    }
+                },
+                onSetVoiceGain: { blockID, vi, dB in vm.setVideoVoiceGain(id, blockID: blockID, voiceIndex: vi, dB: dB) },
+                onRemoveVoice: { blockID, vi in vm.removeVideoVoice(id, blockID: blockID, voiceIndex: vi) },
+                onSetVoiceMute: { blockID, vi, muted in
+                    vm.edit { vm.setVideoVoiceMute(id, blockID: blockID, voiceIndex: vi, muted: muted) }
+                },
+                onBeginGainEdit: { vm.pushUndo() }))
     }
+
+    /// What a release would do: a move (⌥: a copy) within this object's chain, refused otherwise.
+    private static func outcome(_ payload: PluginDragPayload, objectID: UUID, target: SynopticDropTarget,
+                                flags: NSEvent.ModifierFlags, place: (SeriesLocation, Int)?) -> PluginDropOutcome {
+        guard payload.sourceObjectID == objectID else { return .refuse("an image effect stays on its object") }
+        if case .beforeCard(let id) = target, payload.ids.contains(id) { return .refuse("dropped on itself") }
+        guard place != nil else { return .refuse("no such place in the chain") }
+        return flags.contains(.option) ? .copy : .move
+    }
+
+    /// Every entry's id, depth first — the chain's reading order (a selection is carried in it).
+    nonisolated private static func readingOrder(_ chain: [VideoEffect]) -> [UUID] {
+        chain.flatMap { e in [e.id] + (e.rack?.voices.flatMap(readingOrder) ?? []) }
+    }
+
+    /// The chain as the signal view draws it, and where each of its series is (the sound's
+    /// `SynopticMapping.build`, the same branch ids).
+    static func build(_ chain: [VideoEffect], objectID: UUID) -> (SynopticNode, [UUID: SeriesLocation]) {
+        var locations: [UUID: SeriesLocation] = [:]
+        func series(_ entries: [VideoEffect], id: UUID, location: SeriesLocation) -> SynopticNode {
+            locations[id] = location
+            return SynopticNode(id: id, kind: .series(entries.map { e in
+                guard let r = e.rack else {
+                    return SynopticNode(id: e.id, kind: .plugin(SynopticPlugin(
+                        id: e.id, name: L(e.kind.labelKey), category: .distortion,
+                        isEnabled: e.isEnabled, isBuiltIn: true,
+                        formatLabel: L("video.fx.mode.image"), color: .purple)))
+                }
+                let gains = ParallelVoices.paddedGains(r.wetDb, count: r.voices.count)
+                let mutes = ParallelVoices.paddedMutes(r.voiceMutes, count: r.voices.count)
+                return SynopticNode(id: e.id, kind: .parallel(r.voices.enumerated().map { vi, voice in
+                    var node = series(voice, id: SynopticMapping.voiceSeriesID(blockID: e.id, voiceIndex: vi),
+                                      location: .voice(blockID: e.id, voiceIndex: vi))
+                    node.voiceGainDb = gains[vi]
+                    node.voiceMuted = mutes[vi]
+                    return node
+                }))
+            }))
+        }
+        let root = series(chain, id: objectID, location: .root)
+        return (root, locations)
+    }
+}
+
+/// Where the picker's choice lands.
+struct VideoEffectInsertion: Identifiable {
+    let location: SeriesLocation
+    let index: Int
+    var id: String { "\(location.key)#\(index)" }
 }
 
 // MARK: - The effect's settings
@@ -58,7 +177,7 @@ enum VideoEffectEditorWindow {
 
     static func show(viewModel: EditViewModel, objectID: UUID, effectID: UUID) {
         if let p = panels[effectID] { p.makeKeyAndOrderFront(nil); return }
-        guard let effect = viewModel.videoEffects(of: objectID).first(where: { $0.id == effectID }) else { return }
+        guard let effect = viewModel.videoEffect(effectID, of: objectID), !effect.isContainer else { return }
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 320, height: 200),
                             styleMask: [.titled, .closable, .utilityWindow],
                             backing: .buffered, defer: false)
@@ -90,9 +209,10 @@ private struct VideoEffectEditorView: View {
     var body: some View { WithPerceptionTracking { content } }
 
     @ViewBuilder private var content: some View {
-        if let effect = viewModel.videoEffects(of: objectID).first(where: { $0.id == effectID }) {
+        if let effect = viewModel.videoEffect(effectID, of: objectID) {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(effect.kind.params, id: \.key) { p in
+                    let ref = ParamRef.videoEffect(effectID: effectID, key: p.key)
                     HStack {
                         Text(L(p.labelKey))
                             .frame(width: 100, alignment: .leading)
@@ -100,7 +220,14 @@ private struct VideoEffectEditorView: View {
                                 get: { effect.value(p.key) },
                                 set: { viewModel.setVideoEffectValue(effectID, of: objectID, key: p.key, value: $0) }),
                                in: 0...1,
-                               onEditingChanged: { began in if began { viewModel.beginVideoEffectEdit() } })
+                               onEditingChanged: { began in
+                                   // Touching = grabbing: the parameter becomes the automation band's next row.
+                                   if began {
+                                       viewModel.recordAutomationTouch(objectID, ref)
+                                       viewModel.beginVideoEffectEdit()
+                                   }
+                               })
+                        .automationLocked(viewModel.isVideoEffectParamAutomated(effectID, key: p.key, of: objectID))
                         Text(verbatim: "\(Int((effect.value(p.key) * 100).rounded()))")
                             .monospacedDigit()
                             .frame(width: 30, alignment: .trailing)

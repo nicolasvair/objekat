@@ -3,48 +3,202 @@ import Foundation
 
 // MARK: - The image effects, drawn (the synoptic's Image mode)
 //
-// Turns a layer's `VideoEffect`s into the function `VideoComposer` applies to the fitted picture, and
-// into the part of the tick signature that says when the picture must be redrawn. Built-in CoreImage
-// filters only: no kernel to compile, the same on macOS 12 and Intel.
+// Turns a layer's effect chain into the function `VideoComposer` applies to the fitted picture, and into the
+// part of the tick signature that says when the picture must be redrawn. The chain is a TREE, the sound's
+// shape (@see VideoEffect.rack): a series applies its entries in order; a parallel block feeds the same
+// picture to each branch and MIXES the results by their weights — the image's sum is a weighted AVERAGE,
+// since adding pictures would only burn them white. An empty branch is the dry picture (an empty branch of
+// a sound is the dry sound); a muted branch weighs nothing; a block whose branches are all muted lets the
+// picture through untouched. Built-in CoreImage filters only: no kernel to compile, the same on macOS 12
+// and Intel.
 
 nonisolated enum VideoEffectsRender {
 
-    /// The effects of `layer` that do something, or nil.
-    private static func active(_ layer: VideoLayer) -> [VideoEffect] {
-        layer.effects.filter { $0.isEnabled && $0.value("amount") > 0.001 }
+    /// True when something in the chain changes the picture.
+    private static func isActive(_ chain: [VideoEffect]) -> Bool {
+        VideoEffect.leaves(chain).contains { $0.isActive }
     }
 
     /// The function to apply, nil when no effect is active.
     static func processor(_ layer: VideoLayer) -> (@Sendable (CIImage) -> CIImage)? {
-        let effects = active(layer)
-        guard !effects.isEmpty else { return nil }
+        let chain = layer.effects
+        guard isActive(chain) else { return nil }
         let t = layer.time
-        return { image in
-            effects.reduce(image) { img, e in
-                switch e.kind {
-                case .glitch: return glitch(img, e, tick: tick(e, at: t))
-                }
+        return { image in apply(chain, to: image, at: t).cropped(to: image.extent) }
+    }
+
+    /// Equal from one tick to the next while the drawn effects do not change (their settings, the blocks'
+    /// weights, and the step in time of an animated effect).
+    static func signature(_ layer: VideoLayer) -> UInt64 {
+        var h = Hasher()
+        hash(layer.effects, at: layer.time, into: &h)
+        return UInt64(bitPattern: Int64(h.finalize()))
+    }
+
+    private static func hash(_ chain: [VideoEffect], at t: Double, into h: inout Hasher) {
+        for e in chain {
+            if let r = e.rack {
+                h.combine(r.wetDb); h.combine(r.voiceMutes)
+                for v in r.voices { h.combine(v.count); hash(v, at: t, into: &h) }
+            } else if e.isActive {
+                h.combine(e)
+                if e.kind.isAnimated { h.combine(tick(e, at: t)) }
             }
         }
     }
 
-    /// Equal from one tick to the next while the drawn effects do not change (their settings, and the
-    /// glitch's step in time).
-    static func signature(_ layer: VideoLayer) -> UInt64 {
-        var h = Hasher()
-        for e in active(layer) {
-            h.combine(e)
-            h.combine(tick(e, at: layer.time))
+    // MARK: The tree
+
+    /// A series: its entries in order.
+    static func apply(_ chain: [VideoEffect], to image: CIImage, at t: Double) -> CIImage {
+        chain.reduce(image) { img, e in
+            if let r = e.rack { return mix(r, input: img, at: t) }
+            return e.isActive ? draw(e, img, at: t) : img
         }
-        return UInt64(bitPattern: Int64(h.finalize()))
+    }
+
+    /// A parallel block: every branch from the same picture, then their weighted average.
+    private static func mix(_ r: VideoEffectRack, input: CIImage, at t: Double) -> CIImage {
+        let gains = ParallelVoices.paddedGains(r.wetDb, count: r.voices.count)
+        let mutes = ParallelVoices.paddedMutes(r.voiceMutes, count: r.voices.count)
+        let weights = r.voices.indices.map { i in mutes[i] ? 0 : pow(10, Double(gains[i]) / 20) }
+        let total = weights.reduce(0, +)
+        guard total > 0 else { return input }
+        var acc: CIImage? = nil
+        for (i, voice) in r.voices.enumerated() where weights[i] > 0 {
+            let part = scaled(apply(voice, to: input, at: t), by: weights[i] / total)
+            acc = acc.map { part.applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: $0]) }
+                ?? part
+        }
+        return (acc ?? input).cropped(to: input.extent)
+    }
+
+    /// Every channel, alpha included (premultiplied), times `k`.
+    private static func scaled(_ image: CIImage, by k: Double) -> CIImage {
+        guard abs(k - 1) > 1e-9 else { return image }
+        return image.applyingFilter("CIColorMatrix", parameters: [
+            "inputRVector": CIVector(x: k, y: 0, z: 0, w: 0),
+            "inputGVector": CIVector(x: 0, y: k, z: 0, w: 0),
+            "inputBVector": CIVector(x: 0, y: 0, z: k, w: 0),
+            "inputAVector": CIVector(x: 0, y: 0, z: 0, w: k)])
+    }
+
+    /// `processed` laid over `input` at `amount` (0 = the input, 1 = the processed picture).
+    private static func blend(_ processed: CIImage, over input: CIImage, amount: Double) -> CIImage {
+        let a = min(max(amount, 0), 1)
+        if a >= 0.999 { return processed }
+        return scaled(processed, by: a).composited(over: input)
+    }
+
+    private static func draw(_ e: VideoEffect, _ img: CIImage, at t: Double) -> CIImage {
+        let frame = img.extent
+        guard frame.width > 0, frame.height > 0 else { return img }
+        switch e.kind {
+        case .glitch:    return glitch(img, e, tick: tick(e, at: t))
+        case .blur:      return blur(img, e)
+        case .color:     return color(img, e)
+        case .pixelate:  return pixelate(img, e)
+        case .threshold: return threshold(img, e)
+        case .mirror:    return mirror(img, e)
+        case .grain:     return grain(img, e, tick: tick(e, at: t))
+        }
+    }
+
+    /// A value of `e`, clamped to 0…1.
+    private static func v(_ e: VideoEffect, _ key: String) -> Double { min(max(e.value(key), 0), 1) }
+
+    // MARK: Blur, colour, pixelate, threshold, mirror, grain
+
+    /// Gaussian blur, up to 6 % of the picture's shorter side (the edges held, never darkened).
+    private static func blur(_ input: CIImage, _ e: VideoEffect) -> CIImage {
+        let f = input.extent
+        let radius = v(e, "amount") * 0.06 * min(f.width, f.height)
+        return input.clampedToExtent()
+            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: radius])
+            .cropped(to: f)
+    }
+
+    /// Exposure ±2 EV, saturation 0…2, hue rotated by a full turn — each centred where it does nothing.
+    private static func color(_ input: CIImage, _ e: VideoEffect) -> CIImage {
+        var out = input
+        let ev = (v(e, "exposure") - 0.5) * 4
+        if abs(ev) > 1e-3 { out = out.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: ev]) }
+        let sat = v(e, "saturation") * 2
+        if abs(sat - 1) > 1e-3 { out = out.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: sat]) }
+        let hue = v(e, "hue")
+        if hue > 1e-3, hue < 0.999 { out = out.applyingFilter("CIHueAdjust", parameters: [kCIInputAngleKey: hue * 2 * .pi]) }
+        return out
+    }
+
+    /// Square cells, up to 8 % of the picture's longer side.
+    private static func pixelate(_ input: CIImage, _ e: VideoEffect) -> CIImage {
+        let f = input.extent
+        let scale = max(1, v(e, "amount") * 0.08 * max(f.width, f.height))
+        return input.clampedToExtent()
+            .applyingFilter("CIPixellate", parameters: [kCIInputScaleKey: scale,
+                                                         kCIInputCenterKey: CIVector(x: f.midX, y: f.midY)])
+            .cropped(to: f)
+    }
+
+    /// Black and white at `level`, `invert` mixing the negative in, the whole laid over the picture at `amount`.
+    private static func threshold(_ input: CIImage, _ e: VideoEffect) -> CIImage {
+        var out = input.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 0])
+            .applyingFilter("CIColorThreshold", parameters: ["inputThreshold": v(e, "level")])
+        let inv = v(e, "invert")
+        if inv > 1e-3 { out = blend(out.applyingFilter("CIColorInvert"), over: out, amount: inv) }
+        return blend(out.cropped(to: input.extent), over: input, amount: v(e, "amount"))
+    }
+
+    /// `segments` at zero: the left half mirrored onto the right; above, a kaleidoscope of 2…12 segments
+    /// turned by `angle`. Laid over the picture at `amount`.
+    private static func mirror(_ input: CIImage, _ e: VideoEffect) -> CIImage {
+        let f = input.extent
+        let seg = v(e, "segments")
+        let out: CIImage
+        if seg < 0.05 {
+            let left = input.cropped(to: CGRect(x: f.minX, y: f.minY, width: f.width / 2, height: f.height))
+            let flipped = left.transformed(by: CGAffineTransform(translationX: 2 * f.midX, y: 0).scaledBy(x: -1, y: 1))
+            out = flipped.composited(over: left)
+        } else {
+            let count = 2 + Int((seg * 10).rounded())
+            out = input.clampedToExtent()
+                .applyingFilter("CIKaleidoscope", parameters: ["inputCount": count,
+                                                               kCIInputCenterKey: CIVector(x: f.midX, y: f.midY),
+                                                               kCIInputAngleKey: v(e, "angle") * 2 * .pi])
+        }
+        return blend(out.cropped(to: f), over: input, amount: v(e, "amount"))
+    }
+
+    /// Film grain: grey noise laid in overlay, redrawn 24 times a second, its grain 1…5 px (`size`).
+    private static func grain(_ input: CIImage, _ e: VideoEffect, tick: Int64) -> CIImage {
+        let f = input.extent
+        var rng = Rng(UInt64(bitPattern: tick) ^ seed(e))
+        let k = 1 + 4 * v(e, "size")
+        guard let noise = CIFilter(name: "CIRandomGenerator")?.outputImage else { return input }
+        let grey = noise
+            .transformed(by: CGAffineTransform(translationX: rng.next() * 4096, y: rng.next() * 4096))
+            .transformed(by: CGAffineTransform(scaleX: k, y: k))
+            .applyingFilter("CIColorMatrix", parameters: [
+                "inputRVector": CIVector(x: 1, y: 0, z: 0, w: 0),
+                "inputGVector": CIVector(x: 1, y: 0, z: 0, w: 0),
+                "inputBVector": CIVector(x: 1, y: 0, z: 0, w: 0),
+                "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1)])
+            .cropped(to: f)
+        let laid = grey.applyingFilter("CIOverlayBlendMode", parameters: [kCIInputBackgroundImageKey: input])
+        return blend(laid.cropped(to: f), over: input, amount: v(e, "amount") * 0.6)
     }
 
     // MARK: Glitch
 
-    /// The glitch redraws `2…30` times a second (`rate`), a step of time held between two draws.
+    /// The step of time an animated effect draws at: the glitch `2…30` times a second (`rate`), the grain 24.
     private static func tick(_ e: VideoEffect, at t: Double) -> Int64 {
-        let perSecond = 2 + 28 * min(max(e.value("rate"), 0), 1)
+        let perSecond = e.kind == .grain ? 24 : 2 + 28 * min(max(e.value("rate"), 0), 1)
         return Int64((t * perSecond).rounded(.down))
+    }
+
+    /// The effect's own seed: two glitches of one chain do not draw the same bands.
+    private static func seed(_ e: VideoEffect) -> UInt64 {
+        e.id.uuidString.utf8.reduce(UInt64(0xCBF2_9CE4_8422_2325)) { ($0 ^ UInt64($1)) &* 0x100_0000_01B3 }
     }
 
     /// A small deterministic generator: the same instant gives the same picture (preview, still, export).
@@ -68,8 +222,7 @@ nonisolated enum VideoEffectsRender {
         let split = min(max(e.value("rgbSplit"), 0), 1)
         let slices = min(max(e.value("slices"), 0), 1)
         let lines = min(max(e.value("scanlines"), 0), 1)
-        let idSeed = e.id.uuidString.utf8.reduce(UInt64(0xCBF2_9CE4_8422_2325)) { ($0 ^ UInt64($1)) &* 0x100_0000_01B3 }
-        var rng = Rng(UInt64(bitPattern: tick) ^ idSeed)
+        var rng = Rng(UInt64(bitPattern: tick) ^ seed(e))
         // Bursts: most steps are calm, some are strong — more of them as the amount rises.
         let burst = rng.next() < 0.25 + 0.6 * amount ? 1.0 : 0.2
         let k = amount * burst

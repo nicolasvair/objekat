@@ -31,13 +31,16 @@ extension CommandRegistry {
             if parts.count == 3, parts[0] == "plugin", let key = UUID(uuidString: parts[1]) {
                 return .plugin(pluginKey: key, paramID: parts[2])
             }
+            if parts.count == 3, parts[0] == "video", let fx = UUID(uuidString: parts[1]) {
+                return .videoEffect(effectID: fx, key: parts[2])
+            }
         } else if raw.objectValue != nil,
                   let data = try? JSONEncoder().encode(raw),
                   let ref = try? JSONDecoder().decode(ParamRef.self, from: data) {
             return ref
         }
         throw CommandError(code: .bad_params,
-                           message: "'\(key)': volume | pan | speed | send:<uuid> | plugin:<uuid>:<paramID>")
+                           message: "'\(key)': volume | pan | speed | send:<uuid> | plugin:<uuid>:<paramID> | video:<effect uuid>:<key>")
     }
 
     static func automationParamName(_ ref: ParamRef) -> String {
@@ -49,6 +52,7 @@ extension CommandRegistry {
         case .chainOutGain:                 return "chainOutGain"
         case .send(let aux):                return "send:\(aux.uuidString)"
         case .plugin(let key, let paramID): return "plugin:\(key.uuidString):\(paramID)"
+        case .videoEffect(let fx, let key): return "video:\(fx.uuidString):\(key)"
         }
     }
 

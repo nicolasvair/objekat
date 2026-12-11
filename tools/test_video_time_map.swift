@@ -15,8 +15,10 @@
 //
 //     swiftc -parse-as-library \
 //         ../objekat/Shared/VideoTimeMap.swift ../objekat/Shared/WaveformShaping.swift \
-//         ../objekat/SoundObject/FadeCurve.swift test_video_time_map.swift \
-//         -o /tmp/vtm && /tmp/vtm
+//         ../objekat/SoundObject/FadeCurve.swift ../objekat/SoundObject/SpeedWarp.swift \
+//         ../objekat/SoundObject/Automation.swift ../objekat/SoundObject/AutomationCurveMath.swift \
+//         ../objekat/SoundObject/AutomationCurveShape.swift shim_send_range.swift \
+//         test_video_time_map.swift -o /tmp/vtm && /tmp/vtm
 //
 // Exit: 0 if every assertion passes, 1 otherwise.
 
