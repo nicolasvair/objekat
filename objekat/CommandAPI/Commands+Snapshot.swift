@@ -35,6 +35,18 @@ import Foundation
 extension CommandRegistry {
 
     func registerSnapshotCommands() {
+        register("debug.panel_tab",
+                 summary: "DEBUG. Shows a tab of the left panel (objet | liste | sons | entrees), as a click on it.",
+                 params: [ParamSpec("tab", "string", "objet | liste | sons | entrees.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            guard let tab = LeftPanelTabID(rawValue: try p.string("tab")) else {
+                throw CommandError(code: .bad_params, message: "tab: objet | liste | sons | entrees")
+            }
+            vm.leftPanelTab = tab
+            return .object(["tab": .string(tab.rawValue)])
+        }
+
         register("view.snapshot",
                  summary: """
                  DEBUG. Writes a PNG of the timeline as rendered (the visible timeline by default, \
