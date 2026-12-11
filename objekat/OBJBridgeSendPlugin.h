@@ -214,6 +214,10 @@ public:
     {
         smoothedLevel.reset (info.sampleRate, 0.05);
         smoothedLevel.setCurrentAndTargetValue (currentGain());
+        // That is the STATIC level: a level curve only reaches the parameter at the first block. A render (a direct export
+        // re-initialises the live plugins) would glide ~50 ms from it to the curve. Landed again on the first block.
+        // @see ObjGainPlugin::snapOnFirstBlock, tools/scenario_render_smoothing.py
+        snapOnFirstBlock = true;
     }
 
     void deinitialise() override {}
@@ -232,6 +236,12 @@ public:
             return;
 
         smoothedLevel.setTargetValue (currentGain());
+
+        if (snapOnFirstBlock)
+        {
+            snapOnFirstBlock = false;
+            smoothedLevel.setCurrentAndTargetValue (smoothedLevel.getTargetValue());
+        }
 
         if (! smoothedLevel.isSmoothing() && smoothedLevel.getTargetValue() == 0.0f)
         {
@@ -267,6 +277,8 @@ public:
 private:
     //==============================================================================
     juce::SmoothedValue<float> smoothedLevel;
+    /// True from `initialise` to the first block: the smoothing then takes the CURVE's value at the start instant.
+    bool snapOnFirstBlock = false;
     std::unique_ptr<PluginList> chainList;      // a view on the <BRANCH> child, null without one
     std::atomic<bool> gated { false };
     int tapPosition = postFader;       // message thread only

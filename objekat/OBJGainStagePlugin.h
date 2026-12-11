@@ -147,7 +147,12 @@ public:
         // First block: the level asked for, as it is — never a ramp from unity (a stage restored at
         // -6 dB would otherwise be heard at 0 dB for its first 50 ms).
         snapToTargets();
-        snapPending = false;
+        // ... but that level is the parameter's CURRENT value, i.e. the STATIC one: an automation only sets it at the first
+        // block (Plugin::applyToBufferWithAutomation, just before applyToBuffer). A render (a direct export re-initialises
+        // the live plugins; a bake) would start on the static value and glide ~50 ms to the curve — +29 dB measured over
+        // the first 40 ms with a static +24 against a −24 curve. So the first block lands on its target once more, at the
+        // curve's value. @see ObjGainPlugin::snapOnFirstBlock (d8b55c5c), tools/scenario_render_smoothing.py
+        snapPending = true;
     }
 
     void deinitialise() override {}
