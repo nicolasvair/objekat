@@ -713,6 +713,10 @@ final class EditViewModel {
     @PerceptionIgnored var pendingSpeedWarpPushes: Set<UUID> = []
     /// True while a drag frame mutates a curve: the only time the speed hand-over is throttled.
     @PerceptionIgnored var speedWarpGestureFrame = false
+    /// A band drag is under way (@see beginSpeedGesture): each frame of it re-derives the speed
+    /// from the object as it stood at the gesture's first frame, never from the previous frame.
+    @PerceptionIgnored var speedGestureActive = false
+    @PerceptionIgnored var speedGestureOrigins: [UUID: SoundObject] = [:]
 
     /// The live automation write in progress (the band's pencil, @see EditViewModel+AutomationWrite).
     /// Outside observation: it is driven at 30 Hz.

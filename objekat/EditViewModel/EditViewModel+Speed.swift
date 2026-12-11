@@ -72,6 +72,65 @@ extension EditViewModel {
         }
     }
 
+    // MARK: - The hand's gesture
+
+    /// A band drag starts / ends (@see AutomationBandView.beginDrag). In between, every frame
+    /// that mutates a curve of an object carrying a speed curve is re-derived from the object as
+    /// it stood at the gesture's FIRST frame (@see speedFrameBase) — never from the previous
+    /// frame. Chained frame on frame, the reflow made the gesture depend on the PATH the hand
+    /// took: a point taken out and brought back did not give the same length back, a neighbour
+    /// crossed and uncrossed stayed where the crossing had left it, a crop by the next object
+    /// was kept for good. From the origin, one hand position is one result.
+    func beginSpeedGesture() {
+        speedGestureActive = true
+        speedGestureOrigins = [:]
+    }
+
+    func endSpeedGesture() {
+        speedGestureActive = false
+        speedGestureOrigins = [:]
+    }
+
+    /// The object a frame re-derives from, and whether it was laid back onto the model first.
+    /// Outside a gesture (or for an object with no speed in play): the object as it stands. Inside
+    /// one: the object at the gesture's first frame — captured on that frame, so a point the
+    /// click itself created belongs to it — restored onto the model before the transform runs.
+    /// Only the fields the reflow derives are laid back: the transforms of a gesture all write
+    /// from their own originals, so they find exactly what they started from.
+    func speedFrameBase(_ objectID: UUID, involvesSpeed: Bool) -> (before: SoundObject?, restored: Bool) {
+        guard let current = find(id: objectID) else { return (nil, false) }
+        guard speedGestureActive, current.isClip else { return (current, false) }
+        let origin = speedGestureOrigins[objectID] ?? current
+        guard involvesSpeed else { return (current, false) }
+        if speedGestureOrigins[objectID] == nil { speedGestureOrigins[objectID] = current }
+        update(id: objectID) { obj in
+            obj.automation = origin.automation
+            obj.duration = origin.duration
+            obj.markers = origin.markers
+            obj.fadeIn = origin.fadeIn
+            obj.fadeOut = origin.fadeOut
+            obj.kind = origin.kind
+        }
+        return (origin, true)
+    }
+
+    /// After a restored frame: the reflow is a no-op when the curve came back to the origin's,
+    /// and the engine must still hear the origin's geometry again.
+    func syncAfterSpeedFrame(_ objectID: UUID) {
+        guard let obj = find(id: objectID) else { return }
+        syncPosition(obj)
+        engine?.updateFade(in: obj.fadeIn, fadeOut: obj.fadeOut, forID: objectID.uuidString)
+    }
+
+    /// The length the window would take under `pts` — the reflow's `D' = W_new⁻¹(W_old(D))`,
+    /// without the neighbour's bound — `before` being the object the frame derives from.
+    static func speedDuration(of pts: [AutomationPoint], before: SoundObject) -> Double {
+        let oldWarp = before.speedWarp
+        let reflowed = SpeedWarp.reflowed(old: before.speedCurvePoints, new: pts, oldWarp: oldWarp)
+        let newWarp = SpeedWarp(points: reflowed, staticRate: before.speedRatio)
+        return newWarp.time(atSource: oldWarp.source(at: before.duration))
+    }
+
     /// Runs a mutation of `objectID`'s automation with the speed reflow around it.
     func withSpeedReflow(_ objectID: UUID, _ body: () -> Void) {
         let before = find(id: objectID)

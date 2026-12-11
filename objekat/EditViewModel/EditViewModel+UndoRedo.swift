@@ -75,6 +75,8 @@ extension EditViewModel {
         // where the whole run IS one gesture and the sources an early step registered (an
         // automatic FX link waiting to adopt its original) must survive the next step's own push.
         if undoTransactionDepth == 0 { clearPendingFXSources() }
+        // ...and a speed gesture whose end never arrived must not lay its origin back (@see beginSpeedGesture).
+        endSpeedGesture()
         undoPushCount &+= 1
         // The model's Melodyne archives catch up with the engine's BEFORE the point is taken and
         // before the gesture reads any object from the model (@see EditViewModel+ARA).
@@ -180,6 +182,7 @@ extension EditViewModel {
         // anything below asks the engine to load it (@see EditViewModel+DiskCleanup).
         restoreTrashedFiles(forItems: snapshot.items, defs: snapshot.consolidateDefinitions)
         clearPendingFXSources()   // the snapshot brings back plain plugins under the same ids: never re-adopt them
+        endSpeedGesture()
         let live = live ?? currentSnapshot()
         // Q1 (ARA): an undo never touches a live Melodyne retouch. The snapshot's objects wear the LIVE
         // archive of every source that still lives, so they compare equal to themselves (left in place)

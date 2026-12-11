@@ -226,6 +226,44 @@ extension CommandRegistry {
             return .object(["straightened": .int(n), "segments": .int(refs.count)])
         }
 
+        register("automation.drag_point",
+                 summary: "One frame of the HAND dragging a point in the band: the point at "
+                        + "storage `index` is laid at `t` (and `v` if given), through the hand's own "
+                        + "door — a speed point is held at the end of the sound, and every frame of "
+                        + "one gesture is re-derived from the object as it stood at its first frame. "
+                        + "`new_gesture` (default true) opens the gesture and its undo point, as the "
+                        + "grab does; false continues it. `end: true` closes it, as letting go does. "
+                        + "No snap: the band's grid is the view's.",
+                 params: [ParamSpec("id", "uuid", "The object."),
+                          ParamSpec("param", "string|object", "The parameter."),
+                          ParamSpec("index", "int", "The point (storage index)."),
+                          ParamSpec("t", "number", "Its time, relative to the object."),
+                          ParamSpec("v", "number", required: false, "Its value; unchanged if absent."),
+                          ParamSpec("new_gesture", "bool", required: false, "Default true."),
+                          ParamSpec("end", "bool", required: false, "Default false.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let obj = try self.requireObject(vm, try p.uuid("id"))
+            let param = try Self.automationParam(p)
+            let index = try p.int("index")
+            guard vm.automationPoints(obj.id, param).indices.contains(index) else {
+                throw CommandError(code: .bad_params, message: "'index' names no point")
+            }
+            let t = try p.double("t")
+            let v = p.raw["v"] == nil ? nil : try p.double("v")
+            if try p.bool("new_gesture", or: true) {
+                vm.beginAutomationEdit()
+                vm.beginSpeedGesture()
+            }
+            vm.updateAutomationPoints(objectID: obj.id, param: param) { pts in
+                guard pts.indices.contains(index) else { return }
+                pts[index].t = t
+                if let v { pts[index].v = Float(v) }
+            }
+            if try p.bool("end", or: false) { vm.endSpeedGesture() }
+            return self.automationLaneJSON(vm, objectID: obj.id, param: param)
+        }
+
         register("automation.wheel_curvature",
                  summary: "The ⌥-wheel over a segment: `steps` notches UPWARDS (the curve rises), "
                         + "from the curvature the wheel gesture started on, through the straight-line "

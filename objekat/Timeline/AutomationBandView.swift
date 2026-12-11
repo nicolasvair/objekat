@@ -118,6 +118,8 @@ struct AutomationBandView: View {
     /// A point's TIME stays put until the hand has travelled this far sideways (px): a vertical
     /// edit must not be snapped onto the grid by a hand that wobbles a pixel or two. A first guess.
     private static let timeDeadZonePx: Double = 4
+    /// How near a grid line a dragged SPEED point must come to be caught by it (@see snappedT).
+    private static let speedSnapMagnetPx: Double = 6
 
     /// The badge's clearance from the point it names (@see drawReadout): to its right by `dx`, and
     /// `gap` clear of it vertically. WIDER under a gesture than under a hover — dragging, the
@@ -258,6 +260,7 @@ struct AutomationBandView: View {
                         .onEnded   { _ in
                             settleZoneAfterTransform()
                             seekToTracedZone()
+                            viewModel.endSpeedGesture()
                             drag = nil; readout = nil; clearHover(); dropWheelReadout()
                         }
                 )
@@ -1148,7 +1151,8 @@ struct AutomationBandView: View {
             let o = d.origPoints[i]
             // A hand that has not travelled sideways leaves the time ALONE: snapping on the first
             // frame would throw the point onto the nearest grid line under a purely vertical edit.
-            let t = abs(rawDx) < Self.timeDeadZonePx ? o.t : snappedT(atX: g.x(ofT: o.t) + dx)
+            let t = abs(rawDx) < Self.timeDeadZonePx ? o.t
+                : snappedT(atX: g.x(ofT: o.t) + dx, speed: ref == .speed)
             // The point grabbed was part of the selection: the whole of it travels, by ONE common
             // 2D delta. The TIME half is snapped on the grabbed point and the difference handed to
             // the others — snapping each of them in turn would destroy the curve's internal
@@ -1433,7 +1437,7 @@ struct AutomationBandView: View {
                            points pts: [AutomationPoint], groupRows: [TransformRow]?,
                            at p: CGPoint, anchor: CGPoint, edits: Bool) {
         viewModel.select(object.id, additive: false)
-        if edits { viewModel.beginAutomationEdit() }
+        if edits { viewModel.beginAutomationEdit(); viewModel.beginSpeedGesture() }
         // ⇧ held from the very click makes the whole drag fine (read again at every frame).
         let shiftHeld = NSEvent.modifierFlags.contains(.shift)
         drag = BandDrag(ref: ref, row: row, mode: mode, origPoints: pts,
@@ -1495,7 +1499,23 @@ struct AutomationBandView: View {
     /// A local x → the time relative to the object, snapped to the GLOBAL grid (snapping is
     /// reasoned in absolute time, as in the piano roll: it is the timeline's grid one aims at, not
     /// a grid belonging to the object).
-    private func snappedT(atX x: Double) -> Double {
+    ///
+    /// A SPEED point is read differently, twice. The grid is a MAGNET there (`speedSnapMagnetPx`):
+    /// a speed point follows its material, so it almost never sits on a line, and a plain snap
+    /// threw it onto the nearest one on the first pixel past the dead zone — the jump felt on
+    /// grabbing it. And its time is not bounded by the band's width: that width is the length the
+    /// curve being drawn is changing, and the end stop is the model's, measured in source
+    /// (@see EditViewModel.holdSpeedPointsAtEnd).
+    private func snappedT(atX x: Double, speed: Bool = false) -> Double {
+        if speed {
+            let pps = geo.pixelsPerSecond
+            let t = pps > 0 ? max(0, x / pps) : 0
+            guard snapOn, snapGrid > 0 else { return t }
+            let absT = object.startTime + t
+            let snapped = (absT / snapGrid).rounded() * snapGrid
+            guard abs(snapped - absT) * pps <= Self.speedSnapMagnetPx else { return t }
+            return max(0, snapped - object.startTime)
+        }
         let t = geo.t(atX: x)
         guard snapOn, snapGrid > 0 else { return t }
         let absT = object.startTime + t

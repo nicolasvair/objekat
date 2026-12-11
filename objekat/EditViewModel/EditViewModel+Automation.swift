@@ -216,7 +216,8 @@ extension EditViewModel {
     /// `0…maxT` by construction. What is below zero was never aimed at by a hand; it is carried.
     func updateAutomationPoints(objectID: UUID, param: ParamRef,
                                 _ transform: (inout [AutomationPoint]) -> Void) {
-        let speedBefore = param == .speed ? find(id: objectID) : nil
+        let base = speedFrameBase(objectID, involvesSpeed: param == .speed)
+        let speedBefore = param == .speed || base.restored ? base.before : nil
         update(id: objectID) { obj in
             guard let i = obj.automation.firstIndex(where: { $0.param == param }) else { return }
             let original = obj.automation[i].points
@@ -226,14 +227,15 @@ extension EditViewModel {
                 pts[k].v = pts[k].v.clamped(to: param.valueRange)
                 pts[k].c = pts[k].c.clamped(to: -1...1)
             }
-            if param == .speed {
-                Self.holdSpeedPointsAtEnd(&pts, original: original, end: obj.duration)
+            if param == .speed, let b = base.before {
+                Self.holdSpeedPointsAtEnd(&pts, original: original, before: b)
             }
             obj.automation[i].points = pts
         }
         speedWarpGestureFrame = true
         defer { speedWarpGestureFrame = false }
         reflowSpeed(objectID: objectID, before: speedBefore)
+        if base.restored { syncAfterSpeedFrame(objectID) }
         // During a drag: one push per frame. This is a ValueTree write, not a graph
         // rebuild — the engine recomputes the parameter's iterator only once,
         // on a deferred timer (@see AutomationCurveSource).
@@ -242,15 +244,37 @@ extension EditViewModel {
     }
 
     /// A speed point MOVED by the hand is held at the END OF THE SOUND: past it there is no
-    /// matter for the point to sit on, and the length re-derived from the curve would chase the
-    /// hand (@see reflowSpeed). Only the points the gesture moved, matched by storage index — a
-    /// frame that adds or removes points is left alone.
+    /// matter for the point to sit on. The end is measured in SOURCE, under the curve the move
+    /// MAKES — the instant the window's material runs out (@see speedDuration) — and not at the
+    /// length the object had before the move: that length is re-derived from the very curve
+    /// being drawn, so a bound read off it let the point land past the new end and be pulled
+    /// back on the next frame, the point hopping on the edge. Only the points the gesture moved,
+    /// matched by storage index — a frame that adds or removes points is left alone. They are
+    /// capped TOGETHER at one instant `c`, the latest at which every one of them still sits on
+    /// matter, found by bisection (the end moves with `c`, so there is no closed form).
     static func holdSpeedPointsAtEnd(_ pts: inout [AutomationPoint],
-                                     original: [AutomationPoint], end: Double) {
+                                     original: [AutomationPoint], before: SoundObject) {
         guard pts.count == original.count else { return }
-        for k in pts.indices where pts[k].t != original[k].t && pts[k].t > end {
-            pts[k].t = end
+        let moved = pts.indices.filter { pts[$0].t != original[$0].t }
+        guard let hi = moved.map({ pts[$0].t }).max(), hi > 0 else { return }
+        let asked = pts
+        func capped(_ c: Double) -> [AutomationPoint] {
+            var out = asked
+            for k in moved where out[k].t > c { out[k].t = c }
+            return out
         }
+        func fits(_ c: Double) -> Bool {
+            let cand = capped(c)
+            let end = speedDuration(of: cand, before: before)
+            return moved.allSatisfy { cand[$0].t <= end + 1e-9 }
+        }
+        guard !fits(hi) else { return }
+        var lo = 0.0, top = hi
+        for _ in 0..<48 {
+            let mid = (lo + top) / 2
+            if fits(mid) { lo = mid } else { top = mid }
+        }
+        pts = capped(lo)
     }
 
     /// SEVERAL rows mutated under ONE gesture frame, with ONE engine push — the batch form of
@@ -269,7 +293,8 @@ extension EditViewModel {
     /// curve down (`automation.set_points`) passes false and gets exactly what it asked for.
     func updateAutomationRows(objectID: UUID, holdSpeedAtEnd: Bool = true,
                               _ transform: (inout [AutomationLane]) -> Void) {
-        let speedBefore = find(id: objectID)
+        let base = speedFrameBase(objectID, involvesSpeed: find(id: objectID)?.hasSpeedCurve ?? false)
+        let speedBefore = base.before
         update(id: objectID) { obj in
             let originalSpeed = obj.automation.first(where: { $0.param == .speed })?.points
             var lanes = obj.automation
@@ -280,13 +305,14 @@ extension EditViewModel {
                     lanes[i].points[k].v = lanes[i].points[k].v.clamped(to: range)
                     lanes[i].points[k].c = lanes[i].points[k].c.clamped(to: -1...1)
                 }
-                if holdSpeedAtEnd, lanes[i].param == .speed, let originalSpeed {
-                    Self.holdSpeedPointsAtEnd(&lanes[i].points, original: originalSpeed, end: obj.duration)
+                if holdSpeedAtEnd, lanes[i].param == .speed, let originalSpeed, let b = speedBefore {
+                    Self.holdSpeedPointsAtEnd(&lanes[i].points, original: originalSpeed, before: b)
                 }
             }
             obj.automation = lanes.filter { !$0.points.isEmpty }
         }
         reflowSpeed(objectID: objectID, before: speedBefore)
+        if base.restored { syncAfterSpeedFrame(objectID) }
         pushAutomation(objectID)
         isDirty = true
     }
