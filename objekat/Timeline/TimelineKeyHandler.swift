@@ -79,9 +79,9 @@ extension TimelineView {
         }
 
         scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
-            // A script canvas's window has its own wheel (@see ScriptCanvasPlotNSView): this monitor is
+            // A script canvas's window has its own wheel (@see ExtensionCanvasPlotNSView): this monitor is
             // app-wide and would pan / zoom the TIMELINE from a stale hover position.
-            if event.window is ScriptCanvasPanel { return event }
+            if event.window is ExtensionCanvasPanel { return event }
             // The picture preview has no wheel either: the stale hover would zoom the timeline.
             if event.window is VideoPreviewPanel { return event }
             // The mapping window scrolls its own list: the stale hover would pan / zoom the timeline.
@@ -478,7 +478,7 @@ extension TimelineView {
         let hs = hoverState
 
         magnifyMonitor = NSEvent.addLocalMonitorForEvents(matching: .magnify) { event in
-            if event.window is ScriptCanvasPanel { return event }   // the canvas has its own pinch
+            if event.window is ExtensionCanvasPanel { return event }   // the canvas has its own pinch
             if event.window is VideoPreviewPanel { return event }   // nothing to pinch in a picture
             if event.window is MidiMappingNSWindow { return event } // nor in a list of mappings
             // The anti-reentrance guard (step 4): no pinch-zoom while a project load owns the model.
@@ -1172,7 +1172,7 @@ extension TimelineView {
             if event.type == .flagsChanged, event.modifierFlags.contains(.command) { vm.allNotesOff() }
             // A script canvas's window has its own keys (⌘Z walks ITS history, Space plays its audio):
             // this monitor is app-wide, and ⌘Z there would have undone the PROJECT.
-            if event.window is ScriptCanvasPanel { return event }
+            if event.window is ExtensionCanvasPanel { return event }
             // The « MIDI mapping » window's list owns ⌫ / ⌦ and the arrows: a ⌫ meant for a mapping must never delete the
             // OBJECTS selected in the project window (the other keys — space, the tools — go on serving the timeline,
             // as they do from a plugin window).
@@ -1523,7 +1523,7 @@ extension TimelineView {
             // The primary entries (dissolve, group, consolidate…), in the model's order.
             for e in entries {
                 switch e.action {
-                case .runScript, .setColor, .createFXLink: continue
+                case .runExtension, .setColor, .createFXLink: continue
                 default: menu.addItem(menuItem(e))
                 }
             }
@@ -1546,14 +1546,14 @@ extension TimelineView {
                 }
             }
 
-            // Third-party scripts declared for an OBJECT context (@see ScriptPlugins.swift): their
+            // Third-party scripts declared for an OBJECT context (@see Extensions.swift): their
             // only door. The target is the scope's objects (the pieces of the zone, or the
             // selection when the object clicked is part of it, the object alone otherwise).
-            let scripts = entries.filter { if case .runScript = $0.action { return true } else { return false } }
+            let scripts = entries.filter { if case .runExtension = $0.action { return true } else { return false } }
             if !scripts.isEmpty {
                 if !menu.items.isEmpty { menu.addItem(.separator()) }
-                let scriptsItem = NSMenuItem(title: L("menu.context.scripts"), action: nil, keyEquivalent: "")
-                let submenu = NSMenu(title: L("menu.context.scripts"))
+                let scriptsItem = NSMenuItem(title: L("menu.context.extensions"), action: nil, keyEquivalent: "")
+                let submenu = NSMenu(title: L("menu.context.extensions"))
                 for e in scripts { submenu.addItem(menuItem(e)) }
                 scriptsItem.submenu = submenu
                 menu.addItem(scriptsItem)

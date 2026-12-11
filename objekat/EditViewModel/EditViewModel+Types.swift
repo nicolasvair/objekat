@@ -68,6 +68,8 @@ struct ProjectDocument: Codable {
     var exportPrefs: ExportProjectPrefs?
     /// The project's OSC (format 46): listening on or off, the two ports. nil/absent ⇒ off, 8000 / 9000.
     var osc: OSCSettings?
+    /// The project's custom-script bindings (format 47), by script folder. nil/absent ⇒ none. See `CustomScriptBinding`.
+    var customScripts: [String: CustomScriptBinding]?
     /// TRANSIENT, never encoded: what `LegacyGainMigration` did to this document when it was decoded
     /// (nil = not decoded from a file). Read by the load to report it (`project.load_status`).
     var legacyGainMigration: LegacyGainMigration.Report? = nil
@@ -75,7 +77,7 @@ struct ProjectDocument: Codable {
     enum CodingKeys: String, CodingKey {
         case schemaNote = "_readme"
         case version, items, stems, tempo, timeSigNumerator, timeSigDenominator
-        case gridMode, snapEnabled, viewport, leftPanel, markerLanes, comments, fxLinks, canvasSettings, recordInputs, inputChains, midiSequences, controlMappings, exportPrefs, osc
+        case gridMode, snapEnabled, viewport, leftPanel, markerLanes, comments, fxLinks, canvasSettings, recordInputs, inputChains, midiSequences, controlMappings, exportPrefs, osc, customScripts
         // The Swift identifier is "consolidated" (@see plan_consolidate.md); the JSON key stays
         // "objectDefinitions" — every session on disk already carries the registry under that
         // key (cas E7: rename the code, never the key).
@@ -100,7 +102,8 @@ struct ProjectDocument: Codable {
          midiSequences: [MidiSequence]? = nil,
          controlMappings: [ControlMapping]? = nil,
          exportPrefs: ExportProjectPrefs? = nil,
-         osc: OSCSettings? = nil) {
+         osc: OSCSettings? = nil,
+         customScripts: [String: CustomScriptBinding]? = nil) {
         self.schemaNote = SessionSchema.note
         self.items = items
         self.stems = stems
@@ -122,6 +125,7 @@ struct ProjectDocument: Codable {
         self.controlMappings = controlMappings
         self.exportPrefs = exportPrefs
         self.osc = osc
+        self.customScripts = customScripts
     }
 
     /// The document as a file laid down in `projectFolder` writes it: the export window's folder

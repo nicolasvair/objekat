@@ -1,6 +1,6 @@
 // The script canvas's raw image files — the parser, asserted against the committed fixtures.
 //
-// `ScriptCanvasImageFile` depends on Foundation alone: bytes in, a description out. The fixtures
+// `ExtensionCanvasImageFile` depends on Foundation alone: bytes in, a description out. The fixtures
 // (`tools/fixtures/spectral/`, written by `tools/scripts/spectral-editor/make_fixture.py`) pin the
 // FILE FORMAT only — both are 4 columns × 3 rows and every pixel is distinct and known:
 //
@@ -8,7 +8,7 @@
 //   fixture.objkrgb   a = 40·(c + r) + 55, pixel(c, r) = (a·c/3, a·r/2, a/2, a)  (integer division)
 //
 //     swiftc -parse-as-library \
-//         ../objekat/Shared/ScriptCanvasImageFile.swift test_script_canvas_image.swift \
+//         ../objekat/Shared/ExtensionCanvasImageFile.swift test_script_canvas_image.swift \
 //         -o /tmp/sci && /tmp/sci
 //
 // Run from `tools/` (or from anywhere: the fixtures are found relative to this file). Exit: 0 if
@@ -42,11 +42,11 @@ func le32(_ v: UInt32) -> [UInt8] {
 }
 
 /// Whether parsing throws exactly this error.
-func throwsError(_ data: Data, _ expected: ScriptCanvasImageFile.ParseError) -> Bool {
+func throwsError(_ data: Data, _ expected: ExtensionCanvasImageFile.ParseError) -> Bool {
     do {
-        _ = try ScriptCanvasImageFile.parse(data)
+        _ = try ExtensionCanvasImageFile.parse(data)
         return false
-    } catch let e as ScriptCanvasImageFile.ParseError {
+    } catch let e as ExtensionCanvasImageFile.ParseError {
         return e == expected
     } catch {
         return false
@@ -54,11 +54,11 @@ func throwsError(_ data: Data, _ expected: ScriptCanvasImageFile.ParseError) -> 
 }
 
 func throwsAnything(_ data: Data) -> Bool {
-    (try? ScriptCanvasImageFile.parse(data)) == nil
+    (try? ExtensionCanvasImageFile.parse(data)) == nil
 }
 
 @main
-enum ScriptCanvasImageTest {
+enum ExtensionCanvasImageTest {
   static func main() {
 
     // MARK: - The indexed fixture
@@ -69,9 +69,9 @@ enum ScriptCanvasImageTest {
     }
 
     check("the indexed fixture is 796 + 12 bytes", cnv.count == 796 + 12, "\(cnv.count)")
-    check("it begins with the magic", ScriptCanvasImageFile.hasCanvasMagic(cnv))
+    check("it begins with the magic", ExtensionCanvasImageFile.hasCanvasMagic(cnv))
     do {
-        let p = try ScriptCanvasImageFile.parse(cnv)
+        let p = try ExtensionCanvasImageFile.parse(cnv)
         check("indexed: width 4, height 3", p.width == 4 && p.height == 3)
         check("indexed: pixels lie at 796 for 12 bytes", p.pixelRange == 796..<808)
         if case .indexed(let v0, let v255, let paletteRange) = p.kind {
@@ -105,9 +105,9 @@ enum ScriptCanvasImageTest {
     // MARK: - The RGBA fixture
 
     check("the rgba fixture is 24 + 48 bytes", rgb.count == 24 + 48, "\(rgb.count)")
-    check("it begins with the magic", ScriptCanvasImageFile.hasCanvasMagic(rgb))
+    check("it begins with the magic", ExtensionCanvasImageFile.hasCanvasMagic(rgb))
     do {
-        let p = try ScriptCanvasImageFile.parse(rgb)
+        let p = try ExtensionCanvasImageFile.parse(rgb)
         check("rgba: width 4, height 3", p.width == 4 && p.height == 3)
         check("rgba: pixels lie at 24 for 48 bytes", p.pixelRange == 24..<72)
         check("rgba: the kind is rgba", p.kind == .rgba)
@@ -134,12 +134,12 @@ enum ScriptCanvasImageTest {
 
     check("an empty file is refused", throwsError(Data(), .notACanvasFile))
     check("seven bytes are refused", throwsError(Data([1, 2, 3, 4, 5, 6, 7]), .notACanvasFile))
-    check("no magic, no canvas file", !ScriptCanvasImageFile.hasCanvasMagic(Data("PNG\r\n\u{1a}\n\0\0".utf8)))
+    check("no magic, no canvas file", !ExtensionCanvasImageFile.hasCanvasMagic(Data("PNG\r\n\u{1a}\n\0\0".utf8)))
 
     var wrongMagic = cnv
     wrongMagic[wrongMagic.startIndex + 7] = UInt8(ascii: "2")
     check("a wrong magic is refused", throwsError(wrongMagic, .notACanvasFile))
-    check("a wrong magic is not a canvas magic", !ScriptCanvasImageFile.hasCanvasMagic(wrongMagic))
+    check("a wrong magic is not a canvas magic", !ExtensionCanvasImageFile.hasCanvasMagic(wrongMagic))
     check("a PNG's first bytes are refused",
           throwsError(Data([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]), .notACanvasFile))
 
@@ -197,12 +197,12 @@ enum ScriptCanvasImageTest {
     padded.append(cnv)
     let slice = padded.suffix(from: 3)
     check("a slice with a non-zero start index parses",
-          (try? ScriptCanvasImageFile.parse(slice))?.pixelRange == 796..<808)
-    check("…and is recognised", ScriptCanvasImageFile.hasCanvasMagic(slice))
+          (try? ExtensionCanvasImageFile.parse(slice))?.pixelRange == 796..<808)
+    check("…and is recognised", ExtensionCanvasImageFile.hasCanvasMagic(slice))
 
     check("every error describes itself",
-          ScriptCanvasImageFile.ParseError.sizeMismatch(expected: 1, actual: 2).description.contains("expected 1")
-          && !ScriptCanvasImageFile.ParseError.zeroDimension.description.isEmpty)
+          ExtensionCanvasImageFile.ParseError.sizeMismatch(expected: 1, actual: 2).description.contains("expected 1")
+          && !ExtensionCanvasImageFile.ParseError.zeroDimension.description.isEmpty)
     check("throwsAnything sanity", throwsAnything(Data()) && !throwsAnything(cnv))
 
     print("\n\(total - fails.count)/\(total) assertions pass")

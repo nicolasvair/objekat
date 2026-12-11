@@ -1,16 +1,17 @@
 import Foundation
 import Perception
 
-// MARK: - A third-party script's manifest
+// MARK: - An extension's manifest
 
-/// A 'script' is NOT run inside the app: it is a separate process that connects to the command
+/// An EXTENSION (called a 'script' until 2026-12-11) is a third-party program launched from a menu. It is NOT run inside the app: it is a separate process that connects to the command
 /// socket like any other client. That choice is structural, not a convenience — embedding an
 /// interpreter would put third-party code in the thread that drives the audio engine, where an
 /// exception, an infinite loop or an unlucky allocation would cost the sound. Here, the worst a
 /// script can do is die: the app only notices through the exit code.
 ///
-/// Location: `~/Library/Application Support/Objekat/Plugins/<name>/manifest.json`.
-struct ScriptPluginManifest: Codable, Sendable {
+/// Location: `~/Library/Application Support/Objekat/Extensions/<name>/manifest.json` (`Plugins/` before 2026-12-11, moved
+/// once at launch). Controller scripts live apart: @see CustomScripts.
+struct ExtensionManifest: Codable, Sendable {
 
     /// The displayed name. Failing that, the folder's name.
     var name: String?
@@ -41,19 +42,6 @@ struct ScriptPluginManifest: Codable, Sendable {
     /// Menu entries. Absent ⇒ a single entry, carrying the script's name.
     var menu: [MenuEntry]?
 
-    /// A CONTROLLER script: the name of the MIDI input it belongs to (« Midi Fighter Twister »). It has no menu
-    /// entry: it is launched when that device is plugged in, stopped when it goes, launched again when it comes
-    /// back (@see ControllerScripts). Exact name first, then the same name ignoring case.
-    var controller: String?
-
-    /// A SERIAL script (step 4): a piece of a serial port's name (« usbmodem »). Launched when a `/dev/cu.*` port whose name
-    /// contains it appears, with its path in `OBJEKAT_SERIAL_PORT`; the script opens the port itself and speaks whatever
-    /// format it likes. Same life as a controller script.
-    var serial: String?
-
-    /// Launched by a device (MIDI or serial), never from a menu.
-    var isDeviceScript: Bool { controller != nil || serial != nil }
-
     struct MenuEntry: Codable, Sendable {
         var title: String
         /// Arguments added to the manifest's own, to tell the entries apart.
@@ -64,10 +52,10 @@ struct ScriptPluginManifest: Codable, Sendable {
 }
 
 /// A loaded script: its manifest, its folder, and whatever may be keeping it from running.
-struct ScriptPlugin: Identifiable, Sendable {
+struct AppExtension: Identifiable, Sendable {
     let id = UUID()
     let folder: URL
-    let manifest: ScriptPluginManifest
+    let manifest: ExtensionManifest
 
     var displayName: String { manifest.name ?? folder.lastPathComponent }
 
@@ -76,29 +64,28 @@ struct ScriptPlugin: Identifiable, Sendable {
 
     var isAvailable: Bool { unavailableReason == nil }
 
-    var entries: [ScriptPluginManifest.MenuEntry] {
-        if manifest.isDeviceScript { return [] }      // launched by its device, never from a menu
+    var entries: [ExtensionManifest.MenuEntry] {
         if let menu = manifest.menu, !menu.isEmpty { return menu }
         return [.init(title: displayName, arguments: nil, context: nil)]
     }
 
     /// 'app' or 'object', resolved: the entry's own `context`, else the manifest's, else 'app'.
-    func effectiveContext(for entry: ScriptPluginManifest.MenuEntry) -> String {
+    func effectiveContext(for entry: ExtensionManifest.MenuEntry) -> String {
         entry.context ?? manifest.context ?? "app"
     }
 
     /// The entries that belong in the bar's Scripts menu — no target, so an 'object' entry has no
     /// business there.
-    var barEntries: [ScriptPluginManifest.MenuEntry] {
+    var barEntries: [ExtensionManifest.MenuEntry] {
         entries.filter { effectiveContext(for: $0) == "app" }
     }
 
     /// The entries that belong in an object's own context menu.
-    var objectEntries: [ScriptPluginManifest.MenuEntry] {
+    var objectEntries: [ExtensionManifest.MenuEntry] {
         entries.filter { effectiveContext(for: $0) == "object" }
     }
 
-    func arguments(for entry: ScriptPluginManifest.MenuEntry) -> [String] {
+    func arguments(for entry: ExtensionManifest.MenuEntry) -> [String] {
         (manifest.arguments ?? []) + (entry.arguments ?? [])
     }
 }
@@ -130,26 +117,35 @@ private final class StderrTail: @unchecked Sendable {
 /// subscribe to anything.
 @MainActor
 @Perceptible
-final class ScriptPluginRegistry {
+final class ExtensionRegistry {
 
-    static let shared = ScriptPluginRegistry()
+    static let shared = ExtensionRegistry()
 
     /// Set once by the app at launch, so the registry can report a failed script without knowing
     /// about `EditViewModel` — `viewModel.notify` on the far side of it (@see objekatApp.swift).
     /// `(title, message)`.
     var onFailure: ((String, String) -> Void)?
 
-    private(set) var plugins: [ScriptPlugin] = []
+    private(set) var plugins: [AppExtension] = []
     /// The last loading error (an unreadable manifest), kept so as to show it on first use rather
     /// than lose it in the console.
     private(set) var loadErrors: [String] = []
 
-    /// `OBJEKAT_PLUGINS_DIR` replaces it (tests: a folder of their own, never the user's scripts).
-    static var pluginsDirectory: URL {
-        if let dir = ProcessInfo.processInfo.environment["OBJEKAT_PLUGINS_DIR"], !dir.isEmpty {
+    /// `OBJEKAT_EXTENSIONS_DIR` replaces it (tests: a folder of their own, never the user's extensions).
+    static var extensionsDirectory: URL {
+        if let dir = ProcessInfo.processInfo.environment["OBJEKAT_EXTENSIONS_DIR"], !dir.isEmpty {
             return URL(fileURLWithPath: (dir as NSString).expandingTildeInPath, isDirectory: true)
         }
-        return CommandServer.supportDirectory().appendingPathComponent("Plugins", isDirectory: true)
+        let support = CommandServer.supportDirectory()
+        let folder = support.appendingPathComponent("Extensions", isDirectory: true)
+        // Before 2026-12-11 the folder was `Plugins/`: moved once, as is (a word that also names the audio plugins).
+        let old = support.appendingPathComponent("Plugins", isDirectory: true)
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: folder.path), fm.fileExists(atPath: old.path) {
+            do { try fm.moveItem(at: old, to: folder); NSLog("[EXTENSIONS] Plugins/ moved to Extensions/") }
+            catch { NSLog("[EXTENSIONS] Plugins/ could not be moved: %@", error.localizedDescription) }
+        }
+        return folder
     }
 
     private init() {}
@@ -162,7 +158,7 @@ final class ScriptPluginRegistry {
         loadErrors = []
 
         let fm = FileManager.default
-        let root = Self.pluginsDirectory
+        let root = Self.extensionsDirectory
         // The folder is created if it is missing: a user looking for where to drop a script should
         // find it open, not have to guess a path that does not exist yet.
         try? fm.createDirectory(at: root, withIntermediateDirectories: true)
@@ -178,44 +174,43 @@ final class ScriptPluginRegistry {
             guard fm.fileExists(atPath: manifestURL.path) else { continue }
             do {
                 let data = try Data(contentsOf: manifestURL)
-                let manifest = try JSONDecoder().decode(ScriptPluginManifest.self, from: data)
+                let manifest = try JSONDecoder().decode(ExtensionManifest.self, from: data)
                 plugins.append(validated(manifest, in: folder))
             } catch {
                 loadErrors.append("\(folder.lastPathComponent): \(error.localizedDescription)")
             }
         }
-        NSLog("[SCRIPTS] %d script(s) loaded, %d unreadable manifest(s)",
+        NSLog("[EXTENSIONS] %d script(s) loaded, %d unreadable manifest(s)",
               plugins.count, loadErrors.count)
         // The detail is logged, not only the count: a script greyed out in the menu must be able to
         // explain itself without having to hover the entry to read its tooltip.
         for plugin in plugins where !plugin.isAvailable {
-            NSLog("[SCRIPTS] '%@' unavailable — %@",
+            NSLog("[EXTENSIONS] '%@' unavailable — %@",
                   plugin.displayName, plugin.unavailableReason ?? "?")
         }
-        for error in loadErrors { NSLog("[SCRIPTS] unreadable manifest — %@", error) }
-        ControllerScripts.shared.scriptsReloaded()
+        for error in loadErrors { NSLog("[EXTENSIONS] unreadable manifest — %@", error) }
     }
 
     /// Checks what can be checked WITHOUT launching the script: is the executable there, is it
     /// really inside the folder, is it executable, and does the API know how to do what it asks.
-    private func validated(_ manifest: ScriptPluginManifest, in folder: URL) -> ScriptPlugin {
-        var plugin = ScriptPlugin(folder: folder, manifest: manifest)
+    private func validated(_ manifest: ExtensionManifest, in folder: URL) -> AppExtension {
+        var plugin = AppExtension(folder: folder, manifest: manifest)
         let fm = FileManager.default
 
         let target = folder.appendingPathComponent(manifest.executable).standardizedFileURL
         let root = folder.standardizedFileURL
         guard target.path.hasPrefix(root.path + "/") else {
             plugin.unavailableReason =
-                L("script.error.executableOutsideFolder", manifest.executable)
+                L("extension.error.executableOutsideFolder", manifest.executable)
             return plugin
         }
         guard fm.fileExists(atPath: target.path) else {
-            plugin.unavailableReason = L("script.error.executableMissing", manifest.executable)
+            plugin.unavailableReason = L("extension.error.executableMissing", manifest.executable)
             return plugin
         }
         guard fm.isExecutableFile(atPath: target.path) else {
             plugin.unavailableReason =
-                L("script.error.executableNotExecutable", manifest.executable)
+                L("extension.error.executableNotExecutable", manifest.executable)
             return plugin
         }
 
@@ -226,7 +221,7 @@ final class ScriptPluginRegistry {
         let missing = (manifest.requires ?? []).filter { known[$0] == nil }
         if !missing.isEmpty {
             plugin.unavailableReason =
-                L("script.error.missingCommands", missing.joined(separator: ", "))
+                L("extension.error.missingCommands", missing.joined(separator: ", "))
         }
         return plugin
     }
@@ -249,13 +244,13 @@ final class ScriptPluginRegistry {
     /// nothing. Without this a script dying mid-work left no visible trace at all
     /// (@see plan_separateur_voix.md §0).
     @discardableResult
-    func run(_ plugin: ScriptPlugin, entry: ScriptPluginManifest.MenuEntry,
+    func run(_ plugin: AppExtension, entry: ExtensionManifest.MenuEntry,
              objectIDs: [UUID] = []) -> String? {
         if let reason = plugin.unavailableReason { return reason }
         guard let socketPath = CommandServer.shared.socketPath, CommandServer.shared.isRunning else {
             // With no socket, the script has nothing to drive. Saying so here is far more useful than
             // letting it fail on a 'connection refused' in its own error output.
-            return L("script.error.apiDisabled")
+            return L("extension.error.apiDisabled")
         }
 
         let executable = plugin.folder.appendingPathComponent(plugin.manifest.executable)
@@ -268,7 +263,8 @@ final class ScriptPluginRegistry {
         // that is what lets it work under `--socket=` too (several instances).
         var environment = ProcessInfo.processInfo.environment
         environment["OBJEKAT_SOCKET"] = socketPath
-        environment["OBJEKAT_PLUGIN_DIR"] = plugin.folder.path
+        environment["OBJEKAT_EXTENSION_DIR"] = plugin.folder.path
+        environment["OBJEKAT_PLUGIN_DIR"] = plugin.folder.path            // its name before 2026-12-11
         if !objectIDs.isEmpty {
             environment["OBJEKAT_OBJECT_IDS"] = objectIDs.map(\.uuidString).joined(separator: ",")
         }
@@ -288,32 +284,32 @@ final class ScriptPluginRegistry {
         process.terminationHandler = { finished in
             errPipe.fileHandleForReading.readabilityHandler = nil
             let code = finished.terminationStatus
-            NSLog("[SCRIPTS] '%@' finished, code %d", title, code)
+            NSLog("[EXTENSIONS] '%@' finished, code %d", title, code)
             guard code != 0 else { return }
             let stderrText = tail.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            let message = stderrText.isEmpty ? L("script.error.exitCode", Int(code)) : stderrText
+            let message = stderrText.isEmpty ? L("extension.error.exitCode", Int(code)) : stderrText
             DispatchQueue.main.async {
-                ScriptPluginRegistry.shared.onFailure?(L("script.run.failed", title), message)
+                ExtensionRegistry.shared.onFailure?(L("extension.run.failed", title), message)
             }
         }
 
         do {
             try process.run()
-            NSLog("[SCRIPTS] launched: %@ (%@)", title, executable.lastPathComponent)
+            NSLog("[EXTENSIONS] launched: %@ (%@)", title, executable.lastPathComponent)
             return nil
         } catch {
             errPipe.fileHandleForReading.readabilityHandler = nil
-            return L("script.error.launchFailed", error.localizedDescription)
+            return L("extension.error.launchFailed", error.localizedDescription)
         }
     }
 
-    // MARK: - Lookup (for `script.run` / `script.list`)
+    // MARK: - Lookup (for `extension.run` / `extension.list`)
 
-    func plugin(named name: String) -> ScriptPlugin? {
+    func plugin(named name: String) -> AppExtension? {
         plugins.first { $0.folder.lastPathComponent == name }
     }
 
-    func entry(named title: String?, in plugin: ScriptPlugin) -> ScriptPluginManifest.MenuEntry? {
+    func entry(named title: String?, in plugin: AppExtension) -> ExtensionManifest.MenuEntry? {
         guard let title else { return plugin.entries.first }
         return plugin.entries.first { $0.title == title } ?? plugin.entries.first
     }

@@ -14,7 +14,7 @@
 //         ../objekat/SoundObject/ChannelMode.swift \
 //         ../objekat/Shared/LaneEntryIndex.swift \
 //         ../objekat/Timeline/ClipEditZonesOverlay.swift \
-//         ../objekat/Shared/ScriptCanvasMemory.swift \
+//         ../objekat/Shared/ExtensionCanvasMemory.swift \
 //         ../objekat/SoundObject/ConsolidateDefinition.swift \
 //         ../objekat/SoundObject/FadeCurve.swift \
 //         ../objekat/SoundObject/ComposedName.swift \

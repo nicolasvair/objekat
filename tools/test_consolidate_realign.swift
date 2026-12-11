@@ -33,7 +33,7 @@
 //         ../objekat/Shared/LoopRetrim.swift \
 //         ../objekat/Shared/ObjectColorChoice.swift \
 //         ../objekat/Shared/ObjekatPalette.swift \
-//         ../objekat/Shared/ScriptCanvasMemory.swift \
+//         ../objekat/Shared/ExtensionCanvasMemory.swift \
 //         ../objekat/Shared/SendChain.swift \
 //         ../objekat/SoundObject/Automation.swift \
 //         ../objekat/SoundObject/AutomationCurveMath.swift \

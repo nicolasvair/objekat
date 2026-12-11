@@ -9,7 +9,7 @@ import CoreAudio
 /// (Tracktion is either playing something else or not at all, and the two must not be entangled — the
 /// reasoning of `ExportAudition`, whose device resolvers this reuses).
 ///
-/// THE STORE IS THE AUTHORITY, this is a follower. The transport model (@see ScriptCanvasTransport,
+/// THE STORE IS THE AUTHORITY, this is a follower. The transport model (@see ExtensionCanvasTransport,
 /// §2.8) says what is playing, from where, and what is heard; `follow(_:)` is called on every
 /// `transportChanged` and brings the sound in line. Nothing here decides a position or a state.
 ///
@@ -30,7 +30,7 @@ import CoreAudio
 ///
 /// THE MONITORING LEVEL (revision 5) is applied HERE, at the output, and nowhere else: an
 /// `AVAudioUnitEQ` between the main mixer and the output node, its `globalGain` (dB, −96…+24, so the
-/// ±20 dB of the hand's slider fits) set from `ScriptCanvasTransport.monitorDB`. It is a gain on what is
+/// ±20 dB of the hand's slider fits) set from `ExtensionCanvasTransport.monitorDB`. It is a gain on what is
 /// HEARD — Original, Result and Difference alike, instantly, no file re-rendered — and never reaches a
 /// file the script wrote or what Validate lays back. (A player node's `volume` stops at 1, so it cannot
 /// amplify; the EQ unit's global gain was checked offline: exact at ±6 and ±20 dB.)
@@ -39,7 +39,7 @@ import CoreAudio
 /// `ExportAudition`'s helpers and set on the output node before the engine starts. Created only by
 /// the window layer, and never under `--headless` or `--no-audio`.
 @MainActor
-final class ScriptCanvasAudition {
+final class ExtensionCanvasAudition {
 
     /// Between the call and the first sample.
     static let startLead = 0.05
@@ -59,7 +59,7 @@ final class ScriptCanvasAudition {
     private var files: [CanvasSlot: AVAudioFile] = [:]
     private var paths: [CanvasSlot: String] = [:]
     /// The transport as of the last `follow` — what a restart for a device change starts from.
-    private var last = ScriptCanvasTransport()
+    private var last = ExtensionCanvasTransport()
     private(set) var isPlaying = false
     /// The host time of the first sample, and the transport position (x units) it carries.
     private var startHost: UInt64 = 0
@@ -96,7 +96,7 @@ final class ScriptCanvasAudition {
     // MARK: Following
 
     /// Brings the sound in line with the transport.
-    func follow(_ t: ScriptCanvasTransport) {
+    func follow(_ t: ExtensionCanvasTransport) {
         let previous = last
         last = t
         guard t.playing else {
@@ -129,7 +129,7 @@ final class ScriptCanvasAudition {
     // MARK: Starting
 
     /// (Re)starts every node at the position the model will have `startLead` from now.
-    private func start(_ t: ScriptCanvasTransport) {
+    private func start(_ t: ExtensionCanvasTransport) {
         stop()
         files = [:]
         paths = [:]
@@ -208,7 +208,7 @@ final class ScriptCanvasAudition {
 
     /// The three-state switch (Original / Result / Delta): the slot that is heard has its node at 1,
     /// the others at 0. `listen` alone says which (an empty slot falls back to the original).
-    private func setAudible(_ t: ScriptCanvasTransport) {
+    private func setAudible(_ t: ExtensionCanvasTransport) {
         monitor.globalGain = Float(t.monitorDB)   // listening only: the files are untouched
         let named = CanvasSlot(rawValue: t.listen.rawValue) ?? .original
         let heard: CanvasSlot = t.slots[named] != nil ? named : .original
@@ -220,7 +220,7 @@ final class ScriptCanvasAudition {
     /// Re-schedules ONE node, aligned on the others: stopped, then handed the new file from the
     /// position everyone will be at `swapLead` from now, and started at that host time. Anything that
     /// cannot be done that way restarts every node.
-    private func swap(_ slot: CanvasSlot, to path: String?, _ t: ScriptCanvasTransport) {
+    private func swap(_ slot: CanvasSlot, to path: String?, _ t: ExtensionCanvasTransport) {
         guard let path else {
             // Cleared: the node falls silent. (A cleared original stops the store's transport too.)
             players[slot]?.stop()

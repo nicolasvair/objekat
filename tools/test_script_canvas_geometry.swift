@@ -1,10 +1,10 @@
 // The script canvas's geometry — axes, viewport, trace, ticks, strings — asserted with no screen.
 //
-// `ScriptCanvasGeometry` depends on Foundation alone, which is the whole reason it is a unit of its
+// `ExtensionCanvasGeometry` depends on Foundation alone, which is the whole reason it is a unit of its
 // own: it is the half of the canvas with no model, no image and no window behind it.
 //
 //     swiftc -parse-as-library \
-//         ../objekat/Shared/ScriptCanvasGeometry.swift test_script_canvas_geometry.swift \
+//         ../objekat/Shared/ExtensionCanvasGeometry.swift test_script_canvas_geometry.swift \
 //         -o /tmp/scg && /tmp/scg
 //
 // Exit: 0 if every assertion passes, 1 otherwise. It compiles and passes (125/125, run on a Mac);
@@ -24,7 +24,7 @@ func check(_ label: String, _ ok: Bool, _ detail: String = "") {
 func near(_ a: Double, _ b: Double, _ tol: Double = 1e-9) -> Bool { abs(a - b) <= tol }
 
 @main
-enum ScriptCanvasGeometryTest {
+enum ExtensionCanvasGeometryTest {
   static func main() {
 
     // The world of the spectral editor: x = time 0…2 s (lin), y = 20 Hz…24 kHz (log).

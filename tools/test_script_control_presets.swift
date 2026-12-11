@@ -2,7 +2,7 @@
 // the nearest preset, what makes a declared list acceptable, the text of a button.
 //
 //     swiftc -parse-as-library \
-//         objekat/Shared/ScriptControlPresets.swift tools/test_script_control_presets.swift \
+//         objekat/Shared/ExtensionControlPresets.swift tools/test_script_control_presets.swift \
 //         -o /tmp/scp && /tmp/scp
 //
 // Exit: 0 if every assertion passes, 1 otherwise.
@@ -21,7 +21,7 @@ func check(_ label: String, _ ok: Bool, _ detail: String = "") {
 @main struct Test {
     static func main() {
         let gain: [Double] = [-60, -24, -12, -6, -3, 3]
-        func near(_ v: Double, _ p: [Double] = gain) -> Double? { ScriptControlPresets.nearest(v, in: p) }
+        func near(_ v: Double, _ p: [Double] = gain) -> Double? { ExtensionControlPresets.nearest(v, in: p) }
 
         // nearest
         for p in gain { check("a preset snaps to itself (\(p))", near(p) == p) }
@@ -39,21 +39,21 @@ func check(_ label: String, _ ok: Bool, _ detail: String = "") {
         check("an empty list has no nearest", near(0, []) == nil)
 
         // problem
-        check("the gain list is acceptable in -60…12", ScriptControlPresets.problem(gain, min: -60, max: 12) == nil)
-        check("an empty list is refused", ScriptControlPresets.problem([], min: 0, max: 1) != nil)
-        check("a preset below min is refused", ScriptControlPresets.problem([-61, 0], min: -60, max: 12) != nil)
-        check("a preset above max is refused", ScriptControlPresets.problem([0, 13], min: -60, max: 12) != nil)
-        check("the bounds themselves are fine", ScriptControlPresets.problem([-60, 12], min: -60, max: 12) == nil)
-        check("a duplicate is refused", ScriptControlPresets.problem([1, 2, 1], min: 0, max: 5) != nil)
-        check("NaN is refused", ScriptControlPresets.problem([.nan], min: 0, max: 5) != nil)
-        check("infinity is refused", ScriptControlPresets.problem([.infinity], min: 0, max: .infinity) != nil)
+        check("the gain list is acceptable in -60…12", ExtensionControlPresets.problem(gain, min: -60, max: 12) == nil)
+        check("an empty list is refused", ExtensionControlPresets.problem([], min: 0, max: 1) != nil)
+        check("a preset below min is refused", ExtensionControlPresets.problem([-61, 0], min: -60, max: 12) != nil)
+        check("a preset above max is refused", ExtensionControlPresets.problem([0, 13], min: -60, max: 12) != nil)
+        check("the bounds themselves are fine", ExtensionControlPresets.problem([-60, 12], min: -60, max: 12) == nil)
+        check("a duplicate is refused", ExtensionControlPresets.problem([1, 2, 1], min: 0, max: 5) != nil)
+        check("NaN is refused", ExtensionControlPresets.problem([.nan], min: 0, max: 5) != nil)
+        check("infinity is refused", ExtensionControlPresets.problem([.infinity], min: 0, max: .infinity) != nil)
 
         // label
-        check("-60 reads with a true minus sign", ScriptControlPresets.label(-60) == "\u{2212}60")
-        check("+3 reads with an explicit plus", ScriptControlPresets.label(3) == "+3")
-        check("0 reads as 0", ScriptControlPresets.label(0) == "0")
-        check("a fraction keeps its decimals", ScriptControlPresets.label(-0.5) == "\u{2212}0.5")
-        check("a positive fraction", ScriptControlPresets.label(1.5) == "+1.5")
+        check("-60 reads with a true minus sign", ExtensionControlPresets.label(-60) == "\u{2212}60")
+        check("+3 reads with an explicit plus", ExtensionControlPresets.label(3) == "+3")
+        check("0 reads as 0", ExtensionControlPresets.label(0) == "0")
+        check("a fraction keeps its decimals", ExtensionControlPresets.label(-0.5) == "\u{2212}0.5")
+        check("a positive fraction", ExtensionControlPresets.label(1.5) == "+1.5")
 
         print("\(total - fails.count)/\(total) assertions")
         exit(fails.isEmpty ? 0 : 1)

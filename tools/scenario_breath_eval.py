@@ -186,10 +186,10 @@ CONTROLS = [
 def forget_remembered(c):
     """The script's panel remembers what was validated (`remember`), and these sections expect its
     DECLARED values: open its key, press Reset (which erases the entry), close."""
-    pid = c.send("script.panel.open", {"title": "forget", "remember": "separateur-voix.eval",
+    pid = c.send("extension.panel.open", {"title": "forget", "remember": "separateur-voix.eval",
                                        "controls": [{"id": "x", "kind": "bool", "label": "x"}]})["panel_id"]
-    c.send("script.panel.input", {"panel_id": pid, "press": "reset"})
-    c.send("script.panel.close", {"panel_id": pid})
+    c.send("extension.panel.input", {"panel_id": pid, "press": "reset"})
+    c.send("extension.panel.close", {"panel_id": pid})
 
 
 def section_c(c):
@@ -201,59 +201,59 @@ def section_c(c):
     c.send("project.new")
     a = c.send("object.add", {"path": WAV, "lane": 0, "start": 0.0})["id"]
     dup = CONTROLS + [{"id": "gap", "kind": "bool", "label": "dup"}]
-    expect_error(lambda: c.send("script.panel.open", {"title": "t", "controls": dup}),
+    expect_error(lambda: c.send("extension.panel.open", {"title": "t", "controls": dup}),
                  "bad_params", "c: duplicate control id refused")
     bad = [{"id": "x", "kind": "number", "label": "x", "min": 5, "max": 5, "step": 1}]
-    expect_error(lambda: c.send("script.panel.open", {"title": "t", "controls": bad}),
+    expect_error(lambda: c.send("extension.panel.open", {"title": "t", "controls": bad}),
                  "bad_params", "c: min >= max refused")
     bad = [{"id": "x", "kind": "number", "label": "x", "min": 0, "max": 5, "step": 0}]
-    expect_error(lambda: c.send("script.panel.open", {"title": "t", "controls": bad}),
+    expect_error(lambda: c.send("extension.panel.open", {"title": "t", "controls": bad}),
                  "bad_params", "c: step <= 0 refused")
     bad = [{"id": "x", "kind": "number", "label": "x", "min": 0, "max": 5, "step": 1, "value": 9}]
-    expect_error(lambda: c.send("script.panel.open", {"title": "t", "controls": bad}),
+    expect_error(lambda: c.send("extension.panel.open", {"title": "t", "controls": bad}),
                  "bad_params", "c: value out of range refused")
-    r = c.send("script.panel.open", {"title": "Eval", "controls": CONTROLS, "object": a,
+    r = c.send("extension.panel.open", {"title": "Eval", "controls": CONTROLS, "object": a,
                                      "status": "Analyse...", "busy": True})
     pid = r["panel_id"]
     check("c: open answers rev 0", r["rev"] == 0, r)
-    g = c.send("script.panel.get", {"panel_id": pid})
+    g = c.send("extension.panel.get", {"panel_id": pid})
     check("c: get: open, defaults", g["state"] == "open" and g["values"]["gap"] == 120
           and g["values"]["gap_on"] is True and g["status"] == "Analyse...", g)
     t0 = time.time()
-    w = c.send("script.panel.wait", {"panel_id": pid, "since_rev": 0, "timeout_ms": 300})
+    w = c.send("extension.panel.wait", {"panel_id": pid, "since_rev": 0, "timeout_ms": 300})
     check("c: wait times out with rev unchanged", w["rev"] == 0 and w["state"] == "open"
           and time.time() - t0 >= 0.25, w)
-    c.send("script.panel.update", {"panel_id": pid, "status": "42 breaths", "busy": False})
-    w = c.send("script.panel.get", {"panel_id": pid})
+    c.send("extension.panel.update", {"panel_id": pid, "status": "42 breaths", "busy": False})
+    w = c.send("extension.panel.get", {"panel_id": pid})
     check("c: update never moves rev", w["rev"] == 0 and w["status"] == "42 breaths", w)
     # a second connection wakes the wait in flight
     # the wait runs on THIS connection's thread while another connection drives the hand
     def hand():
         time.sleep(0.4)
         with ObjekatClient(SOCK, timeout=30) as c2:
-            c2.send("script.panel.input", {"panel_id": pid, "values": {"gap": 200}})
+            c2.send("extension.panel.input", {"panel_id": pid, "values": {"gap": 200}})
     th = threading.Thread(target=hand)
     th.start()
     t0 = time.time()
-    w = c.send("script.panel.wait", {"panel_id": pid, "since_rev": 0, "timeout_ms": 5000})
+    w = c.send("extension.panel.wait", {"panel_id": pid, "since_rev": 0, "timeout_ms": 5000})
     dt = time.time() - t0
     th.join()
     check("c: a wait is woken by input from another connection (rev+1, value)",
           w["rev"] == 1 and w["values"]["gap"] == 200 and 0.3 < dt < 2.0, (w, dt))
-    c.send("script.panel.input", {"panel_id": pid, "press": "go"})
-    w = c.send("script.panel.get", {"panel_id": pid})
+    c.send("extension.panel.input", {"panel_id": pid, "press": "go"})
+    w = c.send("extension.panel.get", {"panel_id": pid})
     check("c: a button press is an event, read once", w["events"] == [{"button": "go"}], w)
-    w = c.send("script.panel.get", {"panel_id": pid})
+    w = c.send("extension.panel.get", {"panel_id": pid})
     check("c: events are emptied by the read", w["events"] == [], w)
-    expect_error(lambda: c.send("script.panel.input", {"panel_id": pid, "values": {"nope": 1}}),
+    expect_error(lambda: c.send("extension.panel.input", {"panel_id": pid, "values": {"nope": 1}}),
                  "bad_params", "c: input on an unknown control refused")
-    c.send("script.panel.input", {"panel_id": pid, "values": {"gap": 9999}})
+    c.send("extension.panel.input", {"panel_id": pid, "values": {"gap": 9999}})
     check("c: a number is clamped to its range",
-          c.send("script.panel.get", {"panel_id": pid})["values"]["gap"] == 400)
-    check("c: list shows the panel", [p["panel_id"] for p in c.send("script.panel.list")["panels"]] == [pid])
-    c.send("script.panel.input", {"panel_id": pid, "press": "cancel"})
+          c.send("extension.panel.get", {"panel_id": pid})["values"]["gap"] == 400)
+    check("c: list shows the panel", [p["panel_id"] for p in c.send("extension.panel.list")["panels"]] == [pid])
+    c.send("extension.panel.input", {"panel_id": pid, "press": "cancel"})
     check("c: cancel -> state cancelled",
-          c.send("script.panel.get", {"panel_id": pid})["state"] == "cancelled")
+          c.send("extension.panel.get", {"panel_id": pid})["state"] == "cancelled")
     # ── the `choice` control ──
     opts = [{"id": "none", "label": "None"}, {"id": "w", "label": "Whisper"}, {"id": "p", "label": "Parakeet"}]
     for label, controls in (
@@ -264,74 +264,74 @@ def section_c(c):
                                        "options": [{"id": "a", "label": "A"}, {"id": "a", "label": "B"}]}]),
             ("a value outside the options", [{"id": "m", "kind": "choice", "label": "m",
                                               "options": opts, "value": "zzz"}])):
-        expect_error(lambda controls=controls: c.send("script.panel.open", {"title": "t", "controls": controls}),
+        expect_error(lambda controls=controls: c.send("extension.panel.open", {"title": "t", "controls": controls}),
                      "bad_params", "c: choice with %s refused" % label)
-    r = c.send("script.panel.open", {"title": "Model", "controls": [
+    r = c.send("extension.panel.open", {"title": "Model", "controls": [
         {"id": "model", "kind": "choice", "label": "Text", "options": opts}]})
     cp = r["panel_id"]
-    g = c.send("script.panel.get", {"panel_id": cp})
+    g = c.send("extension.panel.get", {"panel_id": cp})
     check("c: a choice defaults to its first option and reads back as a string id",
           g["values"] == {"model": "none"}, g)
-    c.send("script.panel.input", {"panel_id": cp, "values": {"model": "p"}})
-    g = c.send("script.panel.get", {"panel_id": cp})
+    c.send("extension.panel.input", {"panel_id": cp, "values": {"model": "p"}})
+    g = c.send("extension.panel.get", {"panel_id": cp})
     check("c: input on a choice moves rev and stores the option id", g["rev"] == 1 and g["values"]["model"] == "p", g)
-    expect_error(lambda: c.send("script.panel.input", {"panel_id": cp, "values": {"model": "nope"}}),
+    expect_error(lambda: c.send("extension.panel.input", {"panel_id": cp, "values": {"model": "nope"}}),
                  "bad_params", "c: input: an id that is not an option is refused")
-    expect_error(lambda: c.send("script.panel.input", {"panel_id": cp, "values": {"model": 3}}),
+    expect_error(lambda: c.send("extension.panel.input", {"panel_id": cp, "values": {"model": 3}}),
                  "bad_params", "c: input: a choice is a string")
-    c.send("script.panel.update", {"panel_id": cp, "values": {"model": "w"}})
-    g = c.send("script.panel.get", {"panel_id": cp})
+    c.send("extension.panel.update", {"panel_id": cp, "values": {"model": "w"}})
+    g = c.send("extension.panel.get", {"panel_id": cp})
     check("c: update recalibrates a choice without moving rev", g["values"]["model"] == "w" and g["rev"] == 1, g)
-    expect_error(lambda: c.send("script.panel.update", {"panel_id": cp, "values": {"model": "nope"}}),
+    expect_error(lambda: c.send("extension.panel.update", {"panel_id": cp, "values": {"model": "nope"}}),
                  "bad_params", "c: update: an unknown option is refused")
-    c.send("script.panel.close", {"panel_id": cp})
+    c.send("extension.panel.close", {"panel_id": cp})
     # ── the `progress` and `section` controls ──
-    expect_error(lambda: c.send("script.panel.open", {"title": "t", "controls": [
+    expect_error(lambda: c.send("extension.panel.open", {"title": "t", "controls": [
         {"id": "p", "kind": "progress", "label": "p", "value": 1.5}]}), "bad_params",
         "c: a progress above 1 is refused")
-    expect_error(lambda: c.send("script.panel.open", {"title": "t", "controls": [
+    expect_error(lambda: c.send("extension.panel.open", {"title": "t", "controls": [
         {"id": "p", "kind": "progress", "label": "p", "value": -0.1}]}), "bad_params",
         "c: a progress below 0 is refused")
-    r = c.send("script.panel.open", {"title": "Prog", "controls": [
+    r = c.send("extension.panel.open", {"title": "Prog", "controls": [
         {"id": "sec", "kind": "section", "label": "Common"},
         {"id": "p1", "kind": "progress", "label": "Analysing", "value": None},
         {"id": "p2", "kind": "progress", "label": "Idle"},
         {"id": "p3", "kind": "progress", "label": "Half", "value": 0.5},
         {"id": "b", "kind": "bool", "label": "b", "value": True}]})
     pp = r["panel_id"]
-    g = c.send("script.panel.get", {"panel_id": pp})
+    g = c.send("extension.panel.get", {"panel_id": pp})
     check("c: progress: null = indeterminate, absent = 0, a value kept; a section holds no value",
           g["values"] == {"p1": None, "p2": 0, "p3": 0.5, "b": True}, g["values"])
-    c.send("script.panel.update", {"panel_id": pp, "values": {"p1": 0.25, "p2": 7, "p3": None},
+    c.send("extension.panel.update", {"panel_id": pp, "values": {"p1": 0.25, "p2": 7, "p3": None},
                                    "labels": {"p1": "Transcribing", "sec": "Renamed"}})
-    g = c.send("script.panel.get", {"panel_id": pp})
+    g = c.send("extension.panel.get", {"panel_id": pp})
     check("c: update moves a progress (clamped to 1, null = indeterminate) and never moves rev",
           g["values"]["p1"] == 0.25 and g["values"]["p2"] == 1 and g["values"]["p3"] is None and g["rev"] == 0,
           g)
-    expect_error(lambda: c.send("script.panel.update", {"panel_id": pp, "values": {"p1": "half"}}),
+    expect_error(lambda: c.send("extension.panel.update", {"panel_id": pp, "values": {"p1": "half"}}),
                  "bad_params", "c: update: a progress is a number or null")
-    expect_error(lambda: c.send("script.panel.update", {"panel_id": pp, "values": {"sec": 1}}),
+    expect_error(lambda: c.send("extension.panel.update", {"panel_id": pp, "values": {"sec": 1}}),
                  "bad_params", "c: update: a section holds no value")
-    expect_error(lambda: c.send("script.panel.update", {"panel_id": pp, "labels": {"nope": "x"}}),
+    expect_error(lambda: c.send("extension.panel.update", {"panel_id": pp, "labels": {"nope": "x"}}),
                  "bad_params", "c: update: labels name a known control")
-    expect_error(lambda: c.send("script.panel.update", {"panel_id": pp, "labels": {"p1": 3}}),
+    expect_error(lambda: c.send("extension.panel.update", {"panel_id": pp, "labels": {"p1": 3}}),
                  "bad_params", "c: update: a label is a string")
-    expect_error(lambda: c.send("script.panel.input", {"panel_id": pp, "values": {"p1": 0.9}}),
+    expect_error(lambda: c.send("extension.panel.input", {"panel_id": pp, "values": {"p1": 0.9}}),
                  "bad_params", "c: input: the hand cannot set a progress bar")
-    c.send("script.panel.close", {"panel_id": pp})
+    c.send("extension.panel.close", {"panel_id": pp})
     # an object that goes closes its panel
-    r = c.send("script.panel.open", {"title": "Eval", "controls": CONTROLS, "object": a})
+    r = c.send("extension.panel.open", {"title": "Eval", "controls": CONTROLS, "object": a})
     c.send("object.remove", {"ids": [a]})
     check("c: the object's removal closes the panel",
-          c.send("script.panel.get", {"panel_id": r["panel_id"]})["state"] == "closed")
+          c.send("extension.panel.get", {"panel_id": r["panel_id"]})["state"] == "closed")
     # the connection's closing removes the panel
     with ObjekatClient(SOCK, timeout=30) as c3:
-        c3.send("script.panel.open", {"title": "x", "controls": CONTROLS})
-        check("c: visible from another connection", len(c.send("script.panel.list")["panels"]) >= 1)
+        c3.send("extension.panel.open", {"title": "x", "controls": CONTROLS})
+        check("c: visible from another connection", len(c.send("extension.panel.list")["panels"]) >= 1)
     time.sleep(0.5)
     check("c: closing the owner's connection removes its panel",
-          all(p["title"] != "x" for p in c.send("script.panel.list")["panels"]),
-          c.send("script.panel.list"))
+          all(p["title"] != "x" for p in c.send("extension.panel.list")["panels"]),
+          c.send("extension.panel.list"))
 
 
 VENV_PY = os.path.expanduser(
@@ -412,7 +412,7 @@ def section_d(c):
                                  *extra], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
     def panels():
-        return [p for p in c.send("script.panel.list")["panels"] if p["state"] == "open"]
+        return [p for p in c.send("extension.panel.list")["panels"] if p["state"] == "open"]
 
     def overlay(obj=None):
         try:
@@ -441,7 +441,7 @@ def section_d(c):
             args["values"] = values
         if button:
             args["press"] = button
-        c.send("script.panel.input", args)
+        c.send("extension.panel.input", args)
 
     # ── the panel, and both categories on the overlay ──
     proc = launch(extra=("--no-asr",))
@@ -449,7 +449,7 @@ def section_d(c):
     pid = got[0]["panel_id"] if got else None
     wait_for(lambda: zones(), "d: the script lays zones over the object")
     if pid:
-        g0 = c.send("script.panel.get", {"panel_id": pid})
+        g0 = c.send("extension.panel.get", {"panel_id": pid})
         v = g0["values"]
         check("d: the panel carries the model, progress, breath block and consonant block controls — and nothing else",
               set(v) == PANEL_IDS, sorted(set(v) ^ PANEL_IDS))
@@ -493,11 +493,11 @@ def section_d(c):
         # the cutoff and a range: a value out of range is clamped by the app
         press(pid, {"b_cutoff": 5000})
         check("d: the breath cutoff is clamped to 1000 Hz",
-              c.send("script.panel.get", {"panel_id": pid})["values"]["b_cutoff"] == 1000)
+              c.send("extension.panel.get", {"panel_id": pid})["values"]["b_cutoff"] == 1000)
         press(pid, {"b_cutoff": 200})
         # a model that is not installed says so, and the panel stays alive
         press(pid, {"model": "parakeet"})
-        wait_for(lambda: ("not installed" in c.send("script.panel.get", {"panel_id": pid})["status"])
+        wait_for(lambda: ("not installed" in c.send("extension.panel.get", {"panel_id": pid})["status"])
                  or (overlay()["texts"] > 0),
                  "d: an absent model says 'not installed' in the status line (or, installed, shows words)")
         press(pid, {"model": "none"})
@@ -531,7 +531,7 @@ def section_d(c):
         press(got[0]["panel_id"], {"b_on": False})
         settle(got[0]["panel_id"])
         print("info  d: before validate: %s / zones %s" % (
-            {k: v for k, v in c.send("script.panel.get", {"panel_id": got[0]["panel_id"]})["values"].items() if k in ("b_on", "s_on")},
+            {k: v for k, v in c.send("extension.panel.get", {"panel_id": got[0]["panel_id"]})["values"].items() if k in ("b_on", "s_on")},
             [(z["color"]) for z in zones()]))
         press(got[0]["panel_id"], button="validate")
     rc = proc.wait(timeout=60)
@@ -584,7 +584,7 @@ def section_d(c):
     got = wait_for(panels, "d: cancel run: panel opens")
     if got:
         wait_for(lambda: zones(), "d: cancel run: zones")
-        c.send("script.panel.input", {"panel_id": got[0]["panel_id"], "press": "cancel"})
+        c.send("extension.panel.input", {"panel_id": got[0]["panel_id"], "press": "cancel"})
     rc = proc.wait(timeout=60)
     time.sleep(0.3)
     check("d: Cancel exits 0 and leaves the project as it was",
@@ -633,7 +633,7 @@ def section_f(c):
     end = time.time() + 30
     pid = None
     while time.time() < end and not pid:
-        ps = [p for p in c.send("script.panel.list")["panels"] if p["state"] == "open"]
+        ps = [p for p in c.send("extension.panel.list")["panels"] if p["state"] == "open"]
         pid = ps[0]["panel_id"] if ps else None
         time.sleep(0.05)
     check("f: the panel opens", pid is not None)
@@ -644,7 +644,7 @@ def section_f(c):
     end = time.time() + 120
     words = 0
     while time.time() < end:
-        g = c.send("script.panel.get", {"panel_id": pid})
+        g = c.send("extension.panel.get", {"panel_id": pid})
         seen.append(g["values"].get("progress"))
         try:
             words = c.send("overlay.get", {"id": a})["texts"]
@@ -669,7 +669,7 @@ def section_f(c):
         return out
 
     def put(values):
-        c.send("script.panel.input", {"panel_id": pid, "values": values})
+        c.send("extension.panel.input", {"panel_id": pid, "values": values})
 
     put({"b_text_on": False, "s_text_on": False})
     off = counts()
@@ -686,7 +686,7 @@ def section_f(c):
           b_only["white"] <= off["white"] and s_only["yellow"] <= off["yellow"])
     put({"b_text_on": True, "b_tolerance": 500, "s_tolerance": 500})
     time.sleep(0.8)
-    c.send("script.panel.input", {"panel_id": pid, "press": "validate"})
+    c.send("extension.panel.input", {"panel_id": pid, "press": "validate"})
     rc = proc.wait(timeout=60)
     check("f: the script exits 0 after Validate", rc == 0, proc.stderr.read().decode()[-300:])
     time.sleep(0.3)
@@ -724,49 +724,49 @@ def section_g(c):
     key = "scenario-remember-%d" % os.getpid()
 
     def open_(controls=ctl, remember=key):
-        r = c.send("script.panel.open", {"title": "Rem", "controls": controls, "remember": remember})
+        r = c.send("extension.panel.open", {"title": "Rem", "controls": controls, "remember": remember})
         return r["panel_id"]
 
     def vals(pid):
-        return c.send("script.panel.get", {"panel_id": pid})["values"]
+        return c.send("extension.panel.get", {"panel_id": pid})["values"]
 
     pid = open_()
     v = vals(pid)
     check("g: first opening = declared values", v["gap"] == 120 and v["on"] is False and v["m"] == "a", v)
     check("g: get reports the remember key",
-          c.send("script.panel.get", {"panel_id": pid})["remember"] == key)
-    c.send("script.panel.input", {"panel_id": pid, "values": {"gap": 250, "on": True, "m": "b"}})
-    c.send("script.panel.input", {"panel_id": pid, "press": "cancel"})
+          c.send("extension.panel.get", {"panel_id": pid})["remember"] == key)
+    c.send("extension.panel.input", {"panel_id": pid, "values": {"gap": 250, "on": True, "m": "b"}})
+    c.send("extension.panel.input", {"panel_id": pid, "press": "cancel"})
     pid = open_()
     v = vals(pid)
     check("g: Cancel remembers nothing", v["gap"] == 120 and v["on"] is False and v["m"] == "a", v)
-    c.send("script.panel.input", {"panel_id": pid, "values": {"gap": 250, "on": True, "m": "b"}})
-    c.send("script.panel.input", {"panel_id": pid, "press": "validate"})
+    c.send("extension.panel.input", {"panel_id": pid, "values": {"gap": 250, "on": True, "m": "b"}})
+    c.send("extension.panel.input", {"panel_id": pid, "press": "validate"})
     pid = open_()
     v = vals(pid)
     check("g: Validate then reopen = remembered values",
           v["gap"] == 250 and v["on"] is True and v["m"] == "b" and v["prog"] == 0.5, v)
     # a panel without `remember` is not affected, and does not remember either
-    other = c.send("script.panel.open", {"title": "Rem", "controls": ctl})["panel_id"]
+    other = c.send("extension.panel.open", {"title": "Rem", "controls": ctl})["panel_id"]
     check("g: without remember, declared values", vals(other)["gap"] == 120)
     check("g: without remember, no key",
-          c.send("script.panel.get", {"panel_id": other})["remember"] is None)
-    expect_error(lambda: c.send("script.panel.input", {"panel_id": other, "press": "reset"}),
+          c.send("extension.panel.get", {"panel_id": other})["remember"] is None)
+    expect_error(lambda: c.send("extension.panel.input", {"panel_id": other, "press": "reset"}),
                  "bad_params", "g: reset is refused on a panel that does not remember")
     # Reset: declared values, the hand's rev moves, the entry is erased
     pid = open_()
-    rev0 = c.send("script.panel.get", {"panel_id": pid})["rev"]
-    c.send("script.panel.input", {"panel_id": pid, "press": "reset"})
-    g = c.send("script.panel.get", {"panel_id": pid})
+    rev0 = c.send("extension.panel.get", {"panel_id": pid})["rev"]
+    c.send("extension.panel.input", {"panel_id": pid, "press": "reset"})
+    g = c.send("extension.panel.get", {"panel_id": pid})
     check("g: Reset returns the declared values and moves rev",
           g["values"]["gap"] == 120 and g["values"]["on"] is False and g["values"]["m"] == "a"
           and g["rev"] > rev0 and g["state"] == "open", g)
-    c.send("script.panel.input", {"panel_id": pid, "press": "cancel"})
+    c.send("extension.panel.input", {"panel_id": pid, "press": "cancel"})
     pid = open_()
     check("g: Reset erased the entry", vals(pid)["gap"] == 120)
     # a stale entry is ignored value by value: out of range, wrong type, unknown option
-    c.send("script.panel.input", {"panel_id": pid, "values": {"gap": 300, "on": True, "m": "b"}})
-    c.send("script.panel.input", {"panel_id": pid, "press": "validate"})
+    c.send("extension.panel.input", {"panel_id": pid, "values": {"gap": 300, "on": True, "m": "b"}})
+    c.send("extension.panel.input", {"panel_id": pid, "press": "validate"})
     changed = [{"id": "on", "kind": "number", "label": "On", "value": 1, "min": 0, "max": 2, "step": 1},
                {"id": "gap", "kind": "number", "label": "Gap", "value": 60, "min": 40, "max": 200,
                 "step": 10},
@@ -775,15 +775,15 @@ def section_g(c):
     pid = open_(changed)
     v = vals(pid)
     check("g: an entry that no longer fits is ignored", v["on"] == 1 and v["gap"] == 60 and v["m"] == "c", v)
-    c.send("script.panel.input", {"panel_id": pid, "press": "cancel"})
+    c.send("extension.panel.input", {"panel_id": pid, "press": "cancel"})
     # `true` derives the key from the title
-    pid = c.send("script.panel.open", {"title": "Rem", "controls": ctl, "remember": True})["panel_id"]
+    pid = c.send("extension.panel.open", {"title": "Rem", "controls": ctl, "remember": True})["panel_id"]
     check("g: remember true = a key from the title",
-          c.send("script.panel.get", {"panel_id": pid})["remember"] == "Rem")
-    c.send("script.panel.close", {"panel_id": pid})
-    expect_error(lambda: c.send("script.panel.open", {"title": "", "controls": ctl, "remember": True}),
+          c.send("extension.panel.get", {"panel_id": pid})["remember"] == "Rem")
+    c.send("extension.panel.close", {"panel_id": pid})
+    expect_error(lambda: c.send("extension.panel.open", {"title": "", "controls": ctl, "remember": True}),
                  "bad_params", "g: remember true with no title refused")
-    expect_error(lambda: c.send("script.panel.open", {"title": "t", "controls": ctl, "remember": 3}),
+    expect_error(lambda: c.send("extension.panel.open", {"title": "t", "controls": ctl, "remember": 3}),
                  "bad_params", "g: remember 3 refused")
     info = c.send("app.info")
     check("g: the instance is a test one (no-recent)", info.get("records_recent_projects") is False, info)

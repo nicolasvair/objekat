@@ -48,7 +48,7 @@
 //         ../objekat/EditViewModel/SessionSchema.swift \
 //         ../objekat/App/LaunchArguments.swift \
 //         ../objekat/Shared/BridgeScope.swift \
-//         ../objekat/Shared/ScriptCanvasMemory.swift \
+//         ../objekat/Shared/ExtensionCanvasMemory.swift \
 //         ../objekat/SoundObject/PluginIDUniqueness.swift \
 //         test_mapping_cut_planner.swift \
 //         -o /tmp/cutplan && /tmp/cutplan

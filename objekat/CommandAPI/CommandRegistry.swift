@@ -269,12 +269,12 @@ final class CommandRegistry {
         registerDiagCommands()
         registerVolumeEjectCommands()
         registerRecordCommands()
-        registerScriptCommands()
+        registerExtensionCommands()
         registerOverlayCommands()
-        registerScriptPanelCommands()
-        registerControllerScriptCommands()
+        registerExtensionPanelCommands()
+        registerCustomScriptCommands()
         registerOSCCommands()
-        registerScriptCanvasCommands()
+        registerExtensionCanvasCommands()
     }
 
     private func registerIntrospection() {

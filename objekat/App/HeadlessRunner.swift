@@ -23,13 +23,17 @@ enum HeadlessRunner {
         CommandContext.shared.session = session
         CommandContext.shared.workspace = workspace
 
-        // Third-party scripts, for `script.run`/`script.list` to have something to drive headless
+        // Third-party scripts, for `extension.run`/`extension.list` to have something to drive headless
         // (@see plan_separateur_voix.md, T2.5) — the windowed launch does the same in
         // `AppDelegate.applicationDidFinishLaunching`.
-        ScriptPluginRegistry.shared.reload()
-        ScriptPluginRegistry.shared.onFailure = { title, message in
+        ExtensionRegistry.shared.reload()
+        ExtensionRegistry.shared.onFailure = { title, message in
             CommandContext.shared.viewModel?.notify(title, message)
         }
+        CustomScripts.shared.onFailure = { title, message in
+            CommandContext.shared.viewModel?.notify(title, message)
+        }
+        CustomScripts.shared.reload()
 
         // With no window, nobody will click a modal: leaving it on `.ask` would freeze the process
         // at the first warning. `assume_yes` moves things ALONG (which is the point of an automated
@@ -57,7 +61,7 @@ enum HeadlessRunner {
             // command issued beforehand would never see those completions arrive.
             DispatchQueue.main.async {
                 Task { @MainActor in
-                    let code = await runScript(at: script, keepAlive: serving)
+                    let code = await runExtension(at: script, keepAlive: serving)
                     if !serving { exit(code) }
                 }
             }
@@ -77,7 +81,7 @@ enum HeadlessRunner {
     /// script's folder (the same convention as `tools/objekat_cli.py`, so that a scenario replays
     /// identically through the socket or through `--exec`).
     /// - Returns: 0 if everything succeeded, 1 as soon as one command failed.
-    static func runScript(at path: String, keepAlive: Bool) async -> Int32 {
+    static func runExtension(at path: String, keepAlive: Bool) async -> Int32 {
         let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
         guard let text = try? String(contentsOf: url, encoding: .utf8) else {
             FileHandle.standardError.write(Data("[headless] unreadable script: \(url.path)\n".utf8))

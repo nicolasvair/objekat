@@ -5,7 +5,7 @@
 // whole reason it is a unit of its own: it has no model, no JSON and no window behind it.
 //
 //     swiftc -parse-as-library \
-//         ../objekat/Shared/ScriptCanvasHistory.swift test_script_canvas_history.swift \
+//         ../objekat/Shared/ExtensionCanvasHistory.swift test_script_canvas_history.swift \
 //         -o /tmp/sch && /tmp/sch
 //
 // Exit: 0 if every assertion passes, 1 otherwise.
@@ -37,7 +37,7 @@ func tail(_ h: H) -> String {
 }
 
 @main
-enum ScriptCanvasHistoryTest {
+enum ExtensionCanvasHistoryTest {
   static func main() {
 
     // MARK: - Empty

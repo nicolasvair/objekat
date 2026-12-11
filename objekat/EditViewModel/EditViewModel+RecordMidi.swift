@@ -44,7 +44,7 @@ extension EditViewModel {
             recompileControlMidiSnapshot()      // a mapping finds its device again, or loses it (increment 2)
         }
         // Controller scripts follow their devices (launched on plugging in, stopped on unplugging).
-        ControllerScripts.shared.devicesChanged(ordered.filter { !$0.isComputerKeyboard }.map(\.name))
+        CustomScripts.shared.devicesChanged()
     }
 
     /// Listens to the engine's MIDI device list: refreshes it, re-arms the zones (the engine rebuilt its

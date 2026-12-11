@@ -7,7 +7,7 @@ import Perception
 /// The window of a script canvas: a floating utility panel with a key of its own. It exists as a
 /// CLASS because the app's timeline monitors have to recognise it — they are app-wide and never
 /// asked which window an event came from, so with this panel key a ⌘Z would have undone the PROJECT
-/// (@see TimelineKeyHandler, TimeRulerView: both let a `ScriptCanvasPanel`'s events alone).
+/// (@see TimelineKeyHandler, TimeRulerView: both let a `ExtensionCanvasPanel`'s events alone).
 ///
 /// Its own keys: ⌘Z and ⇧⌘Z walk the canvas's history, Space starts and stops the audition. Return
 /// and Esc are bound to nothing — a hand that slips on Return must not Validate.
@@ -16,11 +16,11 @@ import Perception
 /// its flipped state while ⌘ is down. Read from `.flagsChanged` events as they pass through
 /// `sendEvent`, re-read when the panel becomes key, and cleared when it stops being key (a ⌘ released
 /// elsewhere would otherwise stay "held" here).
-final class ScriptCanvasPanel: NSPanel {
+final class ExtensionCanvasPanel: NSPanel {
     var onUndo: (() -> Void)?
     var onRedo: (() -> Void)?
     var onTogglePlay: (() -> Void)?
-    var modifiers: ScriptCanvasModifiers?
+    var modifiers: ExtensionCanvasModifiers?
 
     override var canBecomeKey: Bool { true }
 
@@ -62,7 +62,7 @@ final class ScriptCanvasPanel: NSPanel {
 
 /// Which modifier keys the canvas window shows a state for. Today only ⌘ (the Draw / Erase flip).
 /// UI only: what a gesture carries is read by the plot from the event at mouseDown.
-@Perceptible final class ScriptCanvasModifiers {
+@Perceptible final class ExtensionCanvasModifiers {
     private(set) var commandHeld = false
 
     func set(command: Bool) { if commandHeld != command { commandHeld = command } }
@@ -74,9 +74,9 @@ enum CanvasPendingChoice { case apply, ignore, cancel }
 
 // MARK: - The windows
 
-/// Draws the canvases scripts declare (@see ScriptCanvasStore) as floating utility panels.
+/// Draws the canvases scripts declare (@see ExtensionCanvasStore) as floating utility panels.
 ///
-/// The twin of `ScriptPanelWindows`, with the same two rules. Opening goes through ONE function,
+/// The twin of `ExtensionPanelWindows`, with the same two rules. Opening goes through ONE function,
 /// `show`, guarded by the same condition as `hasInterface` — `--headless` opens nothing, which is
 /// verifiable with no screen (`CGWindowListCopyWindowInfo` on the headless pid). And the store only
 /// ever reaches a window through its hooks, which come here: `canvasOpened`, `canvasEnded`,
@@ -84,29 +84,29 @@ enum CanvasPendingChoice { case apply, ignore, cancel }
 ///
 /// The ✕ of the title bar is a Cancel: the script is told, and cleans up.
 @MainActor
-final class ScriptCanvasWindows: NSObject, NSWindowDelegate {
+final class ExtensionCanvasWindows: NSObject, NSWindowDelegate {
 
-    static let shared = ScriptCanvasWindows()
+    static let shared = ExtensionCanvasWindows()
 
     static let windowSize = NSSize(width: 1100, height: 660)
     static let minimumSize = NSSize(width: 720, height: 420)
 
-    private var windows: [UUID: ScriptCanvasPanel] = [:]
-    private var pointers: [UUID: ScriptCanvasPointer] = [:]
-    private var modifiers: [UUID: ScriptCanvasModifiers] = [:]
+    private var windows: [UUID: ExtensionCanvasPanel] = [:]
+    private var pointers: [UUID: ExtensionCanvasPointer] = [:]
+    private var modifiers: [UUID: ExtensionCanvasModifiers] = [:]
     private var closing: Set<UUID> = []
-    private weak var store: ScriptCanvasStore?
+    private weak var store: ExtensionCanvasStore?
 
-    private struct WeakPlot { weak var view: ScriptCanvasPlotNSView? }
+    private struct WeakPlot { weak var view: ExtensionCanvasPlotNSView? }
     private var plots: [UUID: WeakPlot] = [:]
-    /// What each canvas plays (@see ScriptCanvasAudition). Made at the first play, never under
+    /// What each canvas plays (@see ExtensionCanvasAudition). Made at the first play, never under
     /// `--headless` or `--no-audio`.
-    private var auditions: [UUID: ScriptCanvasAudition] = [:]
+    private var auditions: [UUID: ExtensionCanvasAudition] = [:]
 
     private static var idKey: UInt8 = 0
 
     /// Hooks the store up to this manager. Called once, when the view-model builds its store.
-    static func attach(to store: ScriptCanvasStore) {
+    static func attach(to store: ExtensionCanvasStore) {
         shared.store = store
         store.canvasOpened = { id in shared.show(id, store: store) }
         store.canvasEnded = { id in shared.dismiss(id) }
@@ -115,7 +115,7 @@ final class ScriptCanvasWindows: NSObject, NSWindowDelegate {
     }
 
     /// The plot says it exists, so the viewport hook can reach it.
-    func register(plot: ScriptCanvasPlotNSView, for id: UUID) {
+    func register(plot: ExtensionCanvasPlotNSView, for id: UUID) {
         plots[id] = WeakPlot(view: plot)
     }
 
@@ -129,21 +129,21 @@ final class ScriptCanvasWindows: NSObject, NSWindowDelegate {
         if let audition = auditions[id] {
             audition.follow(transport)
         } else if transport.playing {
-            let audition = ScriptCanvasAudition()
+            let audition = ExtensionCanvasAudition()
             auditions[id] = audition
             audition.follow(transport)
         }
     }
 
-    private func show(_ id: UUID, store: ScriptCanvasStore) {
+    private func show(_ id: UUID, store: ExtensionCanvasStore) {
         guard !LaunchArguments.process.headless else { return }   // = EditViewModel.hasInterface
         guard windows[id] == nil, let canvas = store.canvases[id] else { return }
 
-        let pointer = ScriptCanvasPointer()
+        let pointer = ExtensionCanvasPointer()
         pointers[id] = pointer
-        let modifier = ScriptCanvasModifiers()
+        let modifier = ExtensionCanvasModifiers()
         modifiers[id] = modifier
-        let hosting = NSHostingView(rootView: ScriptCanvasView(store: store, canvasID: id, pointer: pointer,
+        let hosting = NSHostingView(rootView: ExtensionCanvasView(store: store, canvasID: id, pointer: pointer,
                                                                modifiers: modifier))
         // The window's size is ours (1100 × 660, 720 × 420 at the least); the SwiftUI content must
         // not push constraints of its own onto it.
@@ -151,7 +151,7 @@ final class ScriptCanvasWindows: NSObject, NSWindowDelegate {
         let frame = NSRect(origin: .zero, size: Self.windowSize)
         hosting.frame = frame
 
-        let w = ScriptCanvasPanel(contentRect: frame,
+        let w = ExtensionCanvasPanel(contentRect: frame,
                                   styleMask: [.titled, .closable, .resizable, .utilityWindow, .nonactivatingPanel],
                                   backing: .buffered, defer: false)
         w.title = canvas.title.isEmpty ? L("canvas.title.default") : canvas.title
@@ -217,7 +217,7 @@ final class ScriptCanvasWindows: NSObject, NSWindowDelegate {
 
     /// The ✕ of the title bar is a Cancel — the script is told, and cleans up.
     func windowWillClose(_ notification: Notification) {
-        guard let w = notification.object as? ScriptCanvasPanel,
+        guard let w = notification.object as? ExtensionCanvasPanel,
               let id = objc_getAssociatedObject(w, &Self.idKey) as? UUID,
               !closing.contains(id) else { return }
         windows.removeValue(forKey: id)
@@ -232,14 +232,14 @@ final class ScriptCanvasWindows: NSObject, NSWindowDelegate {
 // MARK: - Its content
 
 /// The toolbar, the plot, the sidebar of the script's own controls, the readout. All of it reads the
-/// store and writes through the store's doors — the very ones `script.canvas.input` goes through —
+/// store and writes through the store's doors — the very ones `extension.canvas.input` goes through —
 /// and holds no state of its own but the Expert toggle (and a counter that makes a segmented control
 /// read the store again after a change the store refused or the hand cancelled).
-struct ScriptCanvasView: View {
-    let store: ScriptCanvasStore
+struct ExtensionCanvasView: View {
+    let store: ExtensionCanvasStore
     let canvasID: UUID
-    let pointer: ScriptCanvasPointer
-    let modifiers: ScriptCanvasModifiers
+    let pointer: ExtensionCanvasPointer
+    let modifiers: ExtensionCanvasModifiers
     /// The window's own state: whether the `advanced` controls are drawn.
     @State private var expert = false
     /// A segmented control that was clicked but whose value did not change in the store keeps showing
@@ -261,15 +261,15 @@ struct ScriptCanvasView: View {
                 Divider()
                 readout
             }
-            .frame(minWidth: ScriptCanvasWindows.minimumSize.width, minHeight: ScriptCanvasWindows.minimumSize.height)
+            .frame(minWidth: ExtensionCanvasWindows.minimumSize.width, minHeight: ExtensionCanvasWindows.minimumSize.height)
         }
     }
 
     // MARK: Plot
 
-    private func plot(_ c: ScriptCanvas) -> some View {
+    private func plot(_ c: ExtensionCanvas) -> some View {
         ZStack {
-            ScriptCanvasPlotView(store: store, canvasID: canvasID, pointer: pointer)
+            ExtensionCanvasPlotView(store: store, canvasID: canvasID, pointer: pointer)
             if c.image == nil {
                 Text(L("canvas.status.waitingImage"))
                     .foregroundStyle(.secondary)
@@ -277,9 +277,9 @@ struct ScriptCanvasView: View {
             }
             // The tool's cursor, over the plot's area and not over the rulers.
             Color.clear
-                .padding(.leading, ScriptCanvasPlotNSView.leftRuler)
-                .padding(.top, ScriptCanvasPlotNSView.topRuler)
-                .cursorZone(ScriptCanvasCursors.cursor(for: c, commandHeld: modifiers.commandHeld))
+                .padding(.leading, ExtensionCanvasPlotNSView.leftRuler)
+                .padding(.top, ExtensionCanvasPlotNSView.topRuler)
+                .cursorZone(ExtensionCanvasCursors.cursor(for: c, commandHeld: modifiers.commandHeld))
                 .allowsHitTesting(false)
         }
     }
@@ -292,7 +292,7 @@ struct ScriptCanvasView: View {
             ? tool.icon : CanvasTool.defaultIcon(for: tool.kind)
     }
 
-    private func toolbar(_ c: ScriptCanvas) -> some View {
+    private func toolbar(_ c: ExtensionCanvas) -> some View {
         let hasOriginal = c.transport.slots[.original] != nil
         return HStack(spacing: 10) {
             // The script's tools (there is no Hand: navigation is the wheel, ⇧-wheel, pinch and Fit).
@@ -361,11 +361,11 @@ struct ScriptCanvasView: View {
     }
 
     /// The monitoring level ("Volume d'écoute"): what is HEARD in this window, -20…+20 dB, never the result
-    /// that Validate lays back. App-side (@see ScriptCanvasAudition), so it follows the hand at once, with
+    /// that Validate lays back. App-side (@see ExtensionCanvasAudition), so it follows the hand at once, with
     /// no recompute. A double-click on the value puts it back to 0 dB. A remembering canvas keeps it in the
     /// PROJECT (@see CanvasProjectSettings). It sits at the right of the readout strip: the toolbar is
     /// already as wide as the window's default width.
-    private func monitorControl(_ c: ScriptCanvas) -> some View {
+    private func monitorControl(_ c: ExtensionCanvas) -> some View {
         let db = c.transport.monitorDB
         return HStack(spacing: 4) {
             Image(systemName: "speaker.wave.2").foregroundStyle(.secondary)
@@ -385,7 +385,7 @@ struct ScriptCanvasView: View {
     /// Instantané | Sélection. Going BACK to Instant with a selection pending asks first (Apply / Ignore
     /// / Cancel); Cancel leaves the canvas in Sélection. The store refuses the switch while pending, so
     /// the answer is always applied (or discarded) BEFORE the switch.
-    private func modeSwitch(_ c: ScriptCanvas) -> some View {
+    private func modeSwitch(_ c: ExtensionCanvas) -> some View {
         Picker(selection: Binding(get: { c.mode }, set: { requestMode($0, from: c) })) {
             Text(L("canvas.mode.instant")).tag(CanvasMode.instant)
             Text(L("canvas.mode.select")).tag(CanvasMode.select)
@@ -397,14 +397,14 @@ struct ScriptCanvasView: View {
         .id(reread)
     }
 
-    private func requestMode(_ mode: CanvasMode, from c: ScriptCanvas) {
+    private func requestMode(_ mode: CanvasMode, from c: ExtensionCanvas) {
         guard mode != c.mode else { return }
         guard mode == .instant, c.history.pending > 0 else {
             do { try store.setMode(canvasID, mode) } catch { reread += 1 }
             return
         }
         let id = canvasID, store = store
-        ScriptCanvasWindows.shared.askAboutPending(id, message: L("canvas.pending.mode.message")) { choice in
+        ExtensionCanvasWindows.shared.askAboutPending(id, message: L("canvas.pending.mode.message")) { choice in
             switch choice {
             case .apply:
                 _ = try? store.commit(id)
@@ -422,7 +422,7 @@ struct ScriptCanvasView: View {
 
     /// Dessiner | Effacer, Sélection only. It shows the EFFECTIVE state — the toggle flipped while ⌘ is
     /// held — and a click sets the toggle itself (to the segment clicked).
-    private func polaritySwitch(_ c: ScriptCanvas) -> some View {
+    private func polaritySwitch(_ c: ExtensionCanvas) -> some View {
         Picker(selection: Binding(get: { c.effectivePolarity(commandHeld: modifiers.commandHeld) },
                                   set: { try? store.setPolarity(canvasID, $0) })) {
             Text(L("canvas.polarity.add")).tag(CanvasPolarity.add)
@@ -434,7 +434,7 @@ struct ScriptCanvasView: View {
         .help(L("canvas.polarity.help"))
     }
 
-    private func toolToggle(_ c: ScriptCanvas, id: String, label: String, icon: String) -> some View {
+    private func toolToggle(_ c: ExtensionCanvas, id: String, label: String, icon: String) -> some View {
         Toggle(isOn: Binding(get: { c.activeTool == id },
                              set: { on in if on { try? store.selectTool(canvasID, tool: id) } })) {
             // Not `Label("\(label)", …)`: a string with a hole is a LocalizedStringKey (@see CLAUDE.md).
@@ -446,10 +446,10 @@ struct ScriptCanvasView: View {
 
     // MARK: Sidebar
 
-    private func sidebar(_ c: ScriptCanvas) -> some View {
+    private func sidebar(_ c: ExtensionCanvas) -> some View {
         VStack(spacing: 0) {
             ScrollView {
-                ScriptControlsForm(controls: c.controls, values: c.values, expert: expert, labelWidth: 110,
+                ExtensionControlsForm(controls: c.controls, values: c.values, expert: expert, labelWidth: 110,
                                    set: { id, v, coalesced in
                                        try? store.input(canvasID, values: [id: v], press: nil, coalesced: coalesced)
                                    },
@@ -479,13 +479,13 @@ struct ScriptCanvasView: View {
                 HStack(spacing: 6) {
                     if c.controls.contains(where: { $0.advanced }) {
                         Button { expert.toggle() } label: {
-                            Label { Text(L("scriptpanel.expert")) } icon: {
+                            Label { Text(L("extensionpanel.expert")) } icon: {
                                 Image(systemName: expert ? "chevron.down" : "chevron.right")
                             }
                         }
                     }
                     if c.rememberKey != nil {
-                        Button(L("scriptpanel.reset")) { try? store.input(canvasID, values: [:], press: "reset") }
+                        Button(L("extensionpanel.reset")) { try? store.input(canvasID, values: [:], press: "reset") }
                     }
                     Spacer(minLength: 0)
                 }
@@ -493,7 +493,7 @@ struct ScriptCanvasView: View {
                     Spacer(minLength: 0)
                     Button(L("common.cancel")) { try? store.input(canvasID, values: [:], press: "cancel") }
                         .tint(.red)
-                    Button(L("scriptpanel.validate")) { validate(c) }
+                    Button(L("extensionpanel.validate")) { validate(c) }
                         .disabled(c.showsComputing)
                 }
             }
@@ -503,13 +503,13 @@ struct ScriptCanvasView: View {
 
     /// Validate closes the window, so a PENDING selection asks first: Apply it (then validate), Ignore
     /// it (validate without), or Cancel (stay in the window).
-    private func validate(_ c: ScriptCanvas) {
+    private func validate(_ c: ExtensionCanvas) {
         let id = canvasID, store = store
         guard c.history.pending > 0 else {
             try? store.input(id, values: [:], press: "validate")
             return
         }
-        ScriptCanvasWindows.shared.askAboutPending(id, message: L("canvas.pending.validate.message")) { choice in
+        ExtensionCanvasWindows.shared.askAboutPending(id, message: L("canvas.pending.validate.message")) { choice in
             switch choice {
             case .apply:
                 _ = try? store.commit(id)

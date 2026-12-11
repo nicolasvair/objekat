@@ -54,7 +54,7 @@
 //         ../objekat/SoundObject/PluginIDUniqueness.swift \
 //         ../objekat/SoundObject/PluginIDReport.swift \
 //         ../objekat/Shared/BridgeScope.swift \
-//         ../objekat/Shared/ScriptCanvasMemory.swift \
+//         ../objekat/Shared/ExtensionCanvasMemory.swift \
 //         test_group_composite_paths.swift \
 //         -o /tmp/group_composite_paths && /tmp/group_composite_paths
 //

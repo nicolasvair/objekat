@@ -300,8 +300,8 @@ extension CommandRegistry {
             let entries = vm.objectMenuEntries(clicked: entry, scope: scope)
             @MainActor func matches(_ e: ObjectMenuEntry) -> Bool {
                 guard e.action.apiName == name else { return false }
-                if case .runScript(let pluginID, let index) = e.action {
-                    let plugin = ScriptPluginRegistry.shared.plugins.first { $0.id == pluginID }
+                if case .runExtension(let pluginID, let index) = e.action {
+                    let plugin = ExtensionRegistry.shared.plugins.first { $0.id == pluginID }
                     if let want = args["plugin"]?.stringValue, plugin?.displayName != want { return false }
                     return index == (args["entry"]?.intValue ?? 0)
                 }
@@ -754,8 +754,8 @@ extension CommandRegistry {
             o["checked"] = .bool(e.isChecked)
             if case .index(let i)? = e.currentColor { o["color_index"] = .int(i) } else { o["color_index"] = .null }
             if case .hex(let h)? = e.currentColor { o["color_hex"] = .string(ObjectColorChoice.format(h)) } else { o["color_hex"] = .null }
-        case .runScript(let pluginID, let index):
-            if let plugin = ScriptPluginRegistry.shared.plugins.first(where: { $0.id == pluginID }) {
+        case .runExtension(let pluginID, let index):
+            if let plugin = ExtensionRegistry.shared.plugins.first(where: { $0.id == pluginID }) {
                 o["plugin"] = .string(plugin.displayName)
             }
             o["entry"] = .int(index)

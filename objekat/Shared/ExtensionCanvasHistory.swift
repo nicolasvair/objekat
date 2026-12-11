@@ -2,8 +2,8 @@ import Foundation
 
 // MARK: - A canvas's history: ENTRIES, not ops
 //
-// The pure half of the history of a script canvas (`ScriptCanvasStore` holds one per canvas). A unit
-// of its own for the reason `ScriptCanvasGeometry`, `CutSelection` and `SendColumns` are: it has no
+// The pure half of the history of a script canvas (`ExtensionCanvasStore` holds one per canvas). A unit
+// of its own for the reason `ExtensionCanvasGeometry`, `CutSelection` and `SendColumns` are: it has no
 // model, no JSON and no window behind it, so it can be compiled alone and asserted with no screen
 // (@see tools/test_script_canvas_history.swift). The reference is `docs/plan_spectral_editor.md` §9.2
 // and §9.4 (revision 3).

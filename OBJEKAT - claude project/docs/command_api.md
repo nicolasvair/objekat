@@ -3959,7 +3959,7 @@ definition's current wave); only the definition's current wave counts (fixed 20 
 | `tools/test_send_columns.swift` | the Send tool's knob columns, compiled standalone: 22 assertions, no app needed |
 | `tools/test_synoptic_marquee.swift` | the marquee and ⇧'s box, compiled standalone: 21 assertions, no app needed |
 | `tools/test_piano_roll_framing.swift` | where a piano roll opens — the notes framed, the window on a C: 31 assertions, no app needed |
-| `tools/scenario_spectral_editor.py` | the spectral editor, app side: 418 assertions in ten sections, standard library only. (a) the API additions — `object.get` `source_*`, `object.add` `name`, a `batch [add, mute]` undone in ONE `edit.undo`; (b) the `script.canvas.*` contract (the test client plays the script): entries, modes, polarity, `commit`, the 3-state `listen`, `set_image.history_rev`, `set_audio.listen`, the live remember of values + mode + tool; (c) END TO END, Instant mode, with the real script (`tools/scripts/spectral-editor/run.sh --object ID`): a rectangle, an undo, calibrated brush strokes (one pass −3 dB, two steps −6, one out-and-back stroke −6), an expert change, Validate, checked on the base image's pixels (no veil: the spectrogram shows what is applied), on the result's tones (Goertzel) and on a WAV export of the session before / after; (d) the formats the file comes back in; (e) the 601 s refusal, Cancel, a SIGKILLed script, a missing file; also the app's own launch through `script.run`; (f) no window on the headless pid; (g) END TO END, Selection mode: a weighted selection (rectangle, brush pass at 50 %, Erase pass), the gain and a feather tuned LIVE with the history not moving, Apply (one step, the selection layer gone, the picture refreshed), undo, Validate with a selection pending; (c) ends with two more sessions that must find everything remembered; (i) REVISION 6, canvas side: the op's `slot`, the undo that reveals a step's selection (settings restored, redo, Instant unchanged); (j) REVISION 6, end to end: working on the Difference (G' = 1 - (1 - G) g, Result + Difference = Original, pending selection included) and the display range (recoloured in place, remembered). (c), (d), (e), (g), (j) skip when the script's venv is missing. `SECTIONS=` picks sections |
+| `tools/scenario_spectral_editor.py` | the spectral editor, app side: 418 assertions in ten sections, standard library only. (a) the API additions — `object.get` `source_*`, `object.add` `name`, a `batch [add, mute]` undone in ONE `edit.undo`; (b) the `script.canvas.*` contract (the test client plays the script): entries, modes, polarity, `commit`, the 3-state `listen`, `set_image.history_rev`, `set_audio.listen`, the live remember of values + mode + tool; (c) END TO END, Instant mode, with the real script (`tools/scripts/spectral-editor/run.sh --object ID`): a rectangle, an undo, calibrated brush strokes (one pass −3 dB, two steps −6, one out-and-back stroke −6), an expert change, Validate, checked on the base image's pixels (no veil: the spectrogram shows what is applied), on the result's tones (Goertzel) and on a WAV export of the session before / after; (d) the formats the file comes back in; (e) the 601 s refusal, Cancel, a SIGKILLed script, a missing file; also the app's own launch through `extension.run`; (f) no window on the headless pid; (g) END TO END, Selection mode: a weighted selection (rectangle, brush pass at 50 %, Erase pass), the gain and a feather tuned LIVE with the history not moving, Apply (one step, the selection layer gone, the picture refreshed), undo, Validate with a selection pending; (c) ends with two more sessions that must find everything remembered; (i) REVISION 6, canvas side: the op's `slot`, the undo that reveals a step's selection (settings restored, redo, Instant unchanged); (j) REVISION 6, end to end: working on the Difference (G' = 1 - (1 - G) g, Result + Difference = Original, pending selection included) and the display range (recoloured in place, remembered). (c), (d), (e), (g), (j) skip when the script's venv is missing. `SECTIONS=` picks sections |
 | `tools/test_script_canvas_geometry.swift` | the canvas's axes, viewport, trace discs, ticks and number formats, compiled standalone: 125 assertions, no app needed |
 | `tools/test_script_canvas_image.swift` | the two raw image files (`OBJKCNV1`, `OBJKRGB1`) against the committed fixtures, compiled standalone: 46 assertions, no app needed |
 | `tools/test_script_canvas_memory.swift` | what a canvas remembers besides its values (mode and tool, the rule of what still fits), compiled standalone: 11 assertions, no app needed |
@@ -3978,15 +3978,16 @@ reverse correspondence is kept in a table, never guessed.
 
 ---
 
-## Third-party scripts
+## Extensions (third-party scripts)
 
 A script is **not** run inside the app: it is a separate process that connects to the
 socket like any other client. That choice is structural — embedding an interpreter would put
 third-party code in the thread that drives the audio engine, where an exception or an infinite loop
 would cost the sound. Here, the worst a script can do is die.
 
-**Location**: `~/Library/Application Support/Objekat/Plugins/<name>/manifest.json`
-(the Scripts ▸ "Open the scripts folder" menu leads there).
+**Location**: `~/Library/Application Support/Objekat/Extensions/<name>/manifest.json`
+(the Extensions ▸ "Open the extensions folder" menu leads there; an old `Plugins/` folder is moved there once).
+`OBJEKAT_EXTENSIONS_DIR` replaces it (tests). Called « scripts » until 2026-12-11; the `script.*` names still answer.
 
 ```json
 {
@@ -4043,42 +4044,50 @@ A non-zero exit code is **reported to the user**, through the same dialogue mech
 anything else (`app.dialogs` in headless mode) — not left in the console for nobody to read. The
 convention a script is asked to follow: **write your human-readable message on stderr, and exit
 ≠ 0**. The app captures an 8 KB rolling tail of stderr; on a non-zero exit it shows
-`script.run.failed` with that tail, or `script.error.exitCode` (just the code) when stderr said
+`extension.run.failed` with that tail, or `extension.error.exitCode` (just the code) when stderr said
 nothing at all.
 
-### Controller scripts (`control.claim`, `control.events.wait`, `midi.out.send`)
+### Custom scripts (`custom_script.*`, `control.events.wait`, `control.send`, `midi.out.send`)
 
-A manifest with `"controller": "<MIDI input name>"` makes a **controller script**: no menu entry
-(`script.list` gives it `entries: []`), launched when that input is there (exact name, then the same
-name ignoring case), **SIGTERM** when it goes, launched again when it comes back. A script that
-exits on its own while its device is there is reported (`script.controller.failed` + its stderr
-tail) and **not** relaunched until the device is unplugged and plugged back. Environment:
-`OBJEKAT_SOCKET`, `OBJEKAT_CONTROLLER` (the device's name), `OBJEKAT_SCRIPT_TOKEN`,
-`OBJEKAT_PLUGIN_DIR`, `OBJEKAT_LANGUAGE`. **A controller script must exit when its socket closes**
-(EOF): a headless app killed by a signal cannot stop it. Headless, nothing is launched unless
-`OBJEKAT_PLUGINS_DIR` names the plugins folder (tests: a folder of their own).
+**Not extensions**: a custom script lives in its own folder, `~/Library/Application Support/Objekat/Custom Scripts/<folder>/`
+(`OBJEKAT_CUSTOM_SCRIPTS_DIR` replaces it; headless, nothing runs without it), beside a `README.md` the app writes there —
+the user's and an LLM's reference (layout, manifest, lifecycle, events, an example: `objekat/Resources/CustomScriptsREADME.md`).
+UI: MIDI mapping window → « Custom scripts » sheet. Manifest: `executable`, `name?`, `description?`, `arguments?`,
+`controls?` (NAMES), `serial?`, `requires?`.
 
-- **`control.claim {token, sources}`** — the controls the script takes (`mapping.add`'s source
-  shape; a MIDI source without `device` is on the script's own device). REPLACES what it held.
-  Claimed MIDI is consumed by the engine's filter; mappings on a claimed source are set aside (the
-  script wins), their LED feedback stops; a claimed key is consumed like a mapped one (only keys the
-  app itself leaves free). Released when the script ends.
-- **`control.events.wait {token, since?, timeout_ms?}`** — long poll (≤ 5000 ms): `{events: [{seq,
-  type: value|press|release, value|velocity, raw, source, timestamp}], last, dropped}`; `since` = the
-  last seq read (what is ≤ it is forgotten). Queue of 1024, overflow counted in `dropped`.
-- **`midi.out.send {token?|device?, status, data1, data2?}`** — one message to the output named
-  like the device (default: the script's). `{output, delivered}`.
-- **`controller.scripts`** — each controller script: device, running, pid, claims, launches /
-  stops / failures, `last_exit`, `waits_for_replug`.
-- **`midi.virtual.plug {device, connected}`** — TEST: the supervisor takes an input as unplugged.
+**Bindings are the PROJECT's** (format 48, key `customScripts`, outside the undo, mark the project modified):
+`{folder: {enabled, controls: {name: source}, devices: [{id, name}], oscPrefixes: []}}`. A named control is bound to a
+MIDI CC / note or an OSC address (learnt or `custom_script.bind`); a whole device hands the script every note and CC (all
+2048 slots of the engine filter); an OSC prefix (`/a`, `/a/`, `/a/*`) every address under it. While the script runs what
+it is bound to is its alone: consumed by the filter, mappings on it set aside (LEDs too).
+**Life**: runs when switched on AND one input is there (a bound device present, OSC on with an OSC binding, its serial
+port); SIGTERM when the last goes; a `device` event (no relaunch) when one comes or goes; a crash is reported
+(`customScript.failed` + its output) and not relaunched until its inputs go and come back or it is switched off / on.
+Nothing is launched or stopped while a project loads. Env: `OBJEKAT_SOCKET`, `OBJEKAT_SCRIPT_TOKEN`,
+`OBJEKAT_SCRIPT_DIR`, `OBJEKAT_SERIAL_PORT`, `OBJEKAT_LANGUAGE`; stdout + stderr → the log (400 lines).
 
-Example: `tools/example-controller-script/` (Twister encoder 1 → volume of the object under the
-playhead, its ring follows). Test: `tools/scenario_mapping_scripts.py`.
+- **`custom_script.list`** — folder, scripts (status off | waiting | running | crashed | unavailable, controls,
+  declared_controls, devices, osc, serial, inputs, pid, delivered, launches / stops / failures, last_exit,
+  waits_for_replug), `learning`, `unplugged`, `midi_sent`.
+- **`custom_script.reload`**, **`custom_script.set_enabled {script, enabled}`**, **`custom_script.bind {script, control,
+  source?}`** (null unbinds; a key is refused), **`custom_script.learn {script, control}` / `{cancel: true}`** (the next
+  MIDI note / CC or OSC message; everything consumed meanwhile), **`custom_script.set_devices {script, devices}`**,
+  **`custom_script.set_osc {script, prefixes}`**, **`custom_script.new {name}`** (from the template),
+  **`custom_script.log {script, clear?}`**.
+- **`control.events.wait {token, since?, timeout_ms?}`** — long poll (≤ 5000 ms): `{events: [{seq, type:
+  value|press|release, value 0…1, control (name or null), source, raw, timestamp} | {seq, type: device, device,
+  present}], last, dropped}`. Queue of 1024.
+- **`control.send {token, control, value}`** — lights a named control back (CC × 127, note on ≥ 0.5, OSC float).
+- **`midi.out.send {token?|device?, status, data1, data2?}`** — raw, to the output named like the device (default: the
+  script's first bound device). `{output, delivered}`.
+- **`midi.virtual.plug {device, connected}`** — TEST: the supervisor takes an input (or serial port) as unplugged.
+
+Examples: `tools/example-controller-script/`, `tools/example-serial-script/`. Test: `tools/scenario_custom_scripts.py`.
 
 ### OSC (`osc.*`) and serial scripts
 
 **OSC is a source like MIDI**: `{"type": "osc", "address": "/1/fader1"}` in `mapping.add`, the learning
-(`sources: osc`), `control.claim`, LED feedback. Per PROJECT (format 46, key `osc`): `{enabled, listenPort,
+(`sources: osc`), custom-script bindings, LED feedback. Per PROJECT (format 46, key `osc`): `{enabled, listenPort,
 replyPort}`, off / 8000 / 9000 by default, set in the mapping window or by `osc.settings`. While on, a HELPER process
 (this binary relaunched with `--osc-helper <port>`) owns the UDP socket and the parsing; a helper that dies is relaunched,
 one whose port is taken is not (`error: bind…`). Value = the first numeric argument, 0…1 (an int > 1 is read as 0…127, no
@@ -4091,11 +4100,8 @@ on the reply port.
 - **`osc.send {address, args?, host?, port?}`** — numbers as floats, strings, `{"i": n}` as int32. `{delivered}`.
 - **`osc.helper_kill`** — TEST: a crash.
 
-**Serial is for scripts only**: a manifest with `"serial": "usbmodem"` (a piece of the port's name) is launched when a
-`/dev/cu.*` port containing it appears (polled every second), with `OBJEKAT_SERIAL_PORT` (its path) and
-`OBJEKAT_CONTROLLER` (its name); same life as a MIDI controller script. The app never opens the port: the script does,
-in whatever format it likes. `OBJEKAT_SERIAL_DIR` replaces `/dev` (tests). Example: `tools/example-serial-script/`
-(Arduino sketch included). On SIGTERM / SIGINT the app stops its device scripts before dying.
+**Serial is for custom scripts only** (see above): a manifest's `"serial"` piece of a `/dev/cu.*` name, polled every second;
+the app never opens the port. `OBJEKAT_SERIAL_DIR` replaces `/dev` (tests). On SIGTERM / SIGINT the app stops its scripts.
 Test: `tools/scenario_mapping_osc.py`.
 
 ### Driving a script from another client (`script.*`)
@@ -4104,10 +4110,10 @@ The same door a menu click uses, open to a script or to a headless test — with
 `"object"`-context entry and its `OBJEKAT_OBJECT_IDS` could only be exercised by a real click in a
 real menu, which `--headless` has none of.
 
-- **`script.list`** — the installed scripts (manifests read at launch, or since the last reload):
+- **`extension.list`** — the installed scripts (manifests read at launch, or since the last reload):
   `{"scripts": [{"name", "display_name", "available", "unavailable_reason", "entries": [{"title",
   "context"}]}]}`.
-- **`script.run {script, entry?, ids?}`** — launches a script exactly as a menu click would: a
+- **`extension.run {script, entry?, ids?}`** — launches a script exactly as a menu click would: a
   **separate process**, not waited for (`{"started": true}` on success — no `pid`, nothing here
   tracks the launch beyond that; a failure is reported through `app.dialogs`, never by this call's
   own return, which only reports a **failure to start**, e.g. an unknown script or entry). `ids`
@@ -4166,30 +4172,30 @@ data; the app's only texts are Validate / Cancel / Reset / Expert and the defaul
 
 Two kinds are the script's own drawing and hold nothing a hand can set (`input` refuses them):
 a `progress` is a bar the script drives — `value` 0…1, or `null` for "working, no idea how far"
-(absent = 0); `script.panel.update` moves it (`values: {id: 0.4}` / `{id: null}`, clamped to 0…1)
+(absent = 0); `extension.panel.update` moves it (`values: {id: 0.4}` / `{id: null}`, clamped to 0…1)
 and can rename what it says it is doing (`labels: {id: "Transcribing…"}`) — and a `section` is a
 heading (a divider and its label) that groups the rows under it. Both are read back in `values`
 (`section` has none).
 
-- **`script.panel.open {title?, controls, object?, status?, busy?, remember?}`** → `{panel_id, rev: 0}`.
+- **`extension.panel.open {title?, controls, object?, status?, busy?, remember?}`** → `{panel_id, rev: 0}`.
   `remember` (a key string, or `true` = the title): see "A panel that remembers" below; `get` answers it as `remember`.
   `bad_params`: duplicate id, `min >= max`, `step <= 0`, value out of range, `enabled_by` not a
   bool, a `choice` with no / duplicate options or a value outside them.
-- **`script.panel.get {panel_id}`** → `{panel_id, rev, state: "open"|"validated"|"cancelled"|"closed",
+- **`extension.panel.get {panel_id}`** → `{panel_id, rev, state: "open"|"validated"|"cancelled"|"closed",
   values, events: [{button}], status, busy}`. **Reading drains `events`.**
-- **`script.panel.wait {panel_id, since_rev, timeout_ms?}`** — a **long poll**: answers as soon as
+- **`extension.panel.wait {panel_id, since_rev, timeout_ms?}`** — a **long poll**: answers as soon as
   `rev > since_rev` or the state is no longer `open`; at the timeout (≤ 5000, default 1000) it
   answers the current state, **no error** (the timeout is the script's heartbeat — it loops). The
   other connections keep being served while it waits.
-- **`script.panel.update {panel_id, status?, busy?, values?, labels?}`** — the script writes back a status
+- **`extension.panel.update {panel_id, status?, busy?, values?, labels?}`** — the script writes back a status
   line, the busy flag, recalibrated values, progress values, control labels. **Never moves `rev`**: it would wake the script's own
   next `wait`. `rev` moves only when the hand acts.
-- **`script.panel.close {panel_id}`** → `{closed: true}`; the connection closing does the same.
-- **`script.panel.input {panel_id, values?, press?}`** — the HAND's door, for a headless test (the
+- **`extension.panel.close {panel_id}`** → `{closed: true}`; the connection closing does the same.
+- **`extension.panel.input {panel_id, values?, press?}`** — the HAND's door, for a headless test (the
   window goes through the same store function): sets values (numbers clamped to their range) and/or
   presses a button id, `"validate"` or `"cancel"`. Moves `rev` at once; the window's own slider
   drag coalesces `rev` to 30 Hz with a trailing bump so the last value is never lost.
-- **`script.panel.list`** → `{panels: [{panel_id, title, state, object}]}`.
+- **`extension.panel.list`** → `{panels: [{panel_id, title, state, object}]}`.
 
 **A panel that remembers (`remember`).** Each validated setting becomes the default of the next
 opening — the memory is the APP's and generic, the script writes nothing. (1) On `open`, every
@@ -4221,13 +4227,13 @@ the test client is `tools/scenario_spectral_editor.py` (section b).
 
 **Lifetime and headless.** Nothing here is an edit: `undo: none`, no dirty flag, nothing saved, nothing in
 an undo snapshot. The owner is the connection. A canvas ends (state `closed`, its audio stopped, its window
-closed) when `script.canvas.close` is called, when its connection closes (the record is then removed), when
+closed) when `extension.canvas.close` is called, when its connection closes (the record is then removed), when
 its `object` disappears, or when the document changes (`project.new`, a load, a tab switch). A second `open`
 on a connection replaces its first canvas, which ends `closed`. A connection may hold one panel and one
 canvas at once. Headless, the canvas exists but no window opens and no audio device is touched: the
 viewport is a nominal plot of 1000 × 500 points fitted to the world, and the transport is a wall-clock model.
 
-**Controls** are exactly the `script.panel.open` vocabulary (the same parser, the same messages), `remember`
+**Controls** are exactly the `extension.panel.open` vocabulary (the same parser, the same messages), `remember`
 included — but a canvas remembers **live** (revision 4): every change of a hand value is kept for the next
 opening, whatever way the window ends (Validate, Cancel, close), and so are its **mode** (when it has `modes`)
 and its **tool**, under a second entry `scriptPanel.<key>.canvas` that `press: "reset"` leaves alone (Reset
@@ -4290,7 +4296,7 @@ their ops in order, `params` = the values now, and drops the redo tail; with no 
 drops the redo tail. **`undo` is one ENTRY back**: the last selection gesture alone if the top is a draft, a
 WHOLE applied step otherwise (the drafts it was sealed from do not come back); `redo` is one entry forward, a
 step coming back whole. Entry ids are monotonic and never reused. `history.pending` = the number of trailing
-active drafts. (The pure rules are `objekat/Shared/ScriptCanvasHistory.swift`, asserted standalone by
+active drafts. (The pure rules are `objekat/Shared/ExtensionCanvasHistory.swift`, asserted standalone by
 `tools/test_script_canvas_history.swift`.)
 
 **An undo that REVEALS (revision 6, Selection mode only).** In a canvas with `modes`, in Selection mode, when the top
@@ -4326,13 +4332,13 @@ slot that is heard (volumes, never a restart). Play starts at the caret and stop
 returns the position to the caret**; reaching the end (the longest file placed at `offset`) is a stop; a seek
 while playing jumps there and moves the caret, clamped to [0, end]; a `listen` change touches no clock.
 
-- **`script.canvas.open {title?, object?, controls?, tools, status?, busy?, modes?, remember?}`** → `{canvas_id,
+- **`extension.canvas.open {title?, object?, controls?, tools, status?, busy?, modes?, remember?}`** → `{canvas_id,
   rev: 0}`. `modes` (bool, default false) offers the Instant / Selection modes and the draw / erase polarity.
   `bad_params`: a control error (as for a panel), a missing or non-array `tools`, a tool with no id / kind /
   label, a duplicate tool id, an unknown kind, an unknown or non-hand-value control in
   `params`, a missing, unknown, non-number or (on a non-stroke tool) present `size_control`. `not_found`:
   unknown `object`.
-- **`script.canvas.set_image {canvas_id, path, x, y, value_unit?, history_rev?}`** → `{width, height, has_values}`. Sets the
+- **`extension.canvas.set_image {canvas_id, path, x, y, value_unit?, history_rev?}`** → `{width, height, has_values}`. Sets the
   BASE image and the world. Same axes as before: the view and the layers are kept; otherwise the view is
   refitted and every layer dropped. `history_rev` (revision 4) is the history revision the new picture
   reflects — a script that redraws the spectrogram to show the RESULT says so, and the app counts it with the
@@ -4344,12 +4350,12 @@ while playing jumps there and moves the caret, clamped to [0, end]; a `listen` c
   `listen` switches the picture with no round trip. `path: null` with `slot` removes it. `history_rev` is stored
   per slot picture and counts, with the base image's and the layers', in `reflected_rev`. A new world (new axes)
   drops every slot picture. Never moves `rev`.
-- **`script.canvas.set_layer {canvas_id, layer, path?, history_rev?, opacity?, z?}`** → `{layers: [{layer,
+- **`extension.canvas.set_layer {canvas_id, layer, path?, history_rev?, opacity?, z?}`** → `{layers: [{layer,
   width, height, path, z, opacity, history_rev}]}` in draw order. `path: null` removes. An existing id is
   replaced: same `z` / `opacity` unless given, `history_rev` as given (none = reflects nothing). `opacity`
   0…1 (default 1), `z` an integer (default 0), at most 8 layers. `invalid_state`: no base image yet.
   `bad_params` / `not_found` as for `set_image`; an empty layer id and a ninth layer are `bad_params`.
-- **`script.canvas.set_audio {canvas_id, original?, result?, delta?, offset?, history_rev?, listen?}`** → `{slots,
+- **`extension.canvas.set_audio {canvas_id, original?, result?, delta?, offset?, history_rev?, listen?}`** → `{slots,
   durations, playing, position, caret}`. A slot is a path, `null` to clear it, absent to keep it; every file
   is opened first (`not_found`, `bad_params` if unreadable) so a refused call changes nothing. `history_rev`
   is the revision the files reflect: while `history.rev` is ahead of it the window shows "computing". A
@@ -4357,7 +4363,7 @@ while playing jumps there and moves the caret, clamped to [0, end]; a `listen` c
   stops playback. If a playing slot's path changes it is swapped at the same position. `listen`
   (`original | result | delta`, revision 4) chooses the slot heard, applied with the files of the same call:
   `invalid_state` if that slot would be empty (nothing stored), `bad_params` if unknown.
-- **`script.canvas.get {canvas_id, known_history_rev?}`** and **`script.canvas.wait {canvas_id, since_rev,
+- **`extension.canvas.get {canvas_id, known_history_rev?}`** and **`extension.canvas.wait {canvas_id, since_rev,
   timeout_ms?, known_history_rev?}`** — the panel's long poll (the answer comes as soon as `rev > since_rev`
   or the state is no longer `open`; at the timeout, ≤ 5000 ms, default 1000, it answers the CURRENT state
   with no error). **Reading drains `events`.** `history.entries` is omitted when `known_history_rev ==
@@ -4380,7 +4386,7 @@ while playing jumps there and moves the caret, clamped to [0, end]; a `listen` c
   `mode` and `polarity` are the toggles' state (the window's ⌘ flip is not in it: it only decides the polarity of
   the gesture being drawn). `tool` is `null` when no tool was declared. `view` is in data units, `null` until
   there is a world.
-- **`script.canvas.input {canvas_id, values?, press?, tool?, mode?, polarity?, view?, op?, commit?, discard?,
+- **`extension.canvas.input {canvas_id, values?, press?, tool?, mode?, polarity?, view?, op?, commit?, discard?,
   undo?, redo?, seek?, listen?, monitor_db?, play?}`** → `{rev, history_rev, cursor, pending, added, committed, discarded}` —
   the HAND's door (the window goes through the same store functions). Applied in this order: values, tool, mode,
   polarity, view, op, commit, discard, undo, redo, seek, listen, monitor_db, play, press.
@@ -4407,7 +4413,7 @@ while playing jumps there and moves the caret, clamped to [0, end]; a `listen` c
     app on the output of the window's audition (an output gain), so it never touches a file the script wrote, is
     instant, and does not move `rev`. It is the PROJECT's, not the user's: a canvas that declares `remember` keeps
     it in the project document (`canvasSettings[<remember key>].monitorDB`, optional additive key, format version
-    unchanged) and `script.canvas.open` restores it; another project opens at 0 dB.
+    unchanged) and `extension.canvas.open` restores it; another project opens at 0 dB.
   - `view` is `{x0, x1, y0, y1}` in data units, clamped to the world. `seek` is clamped to [0, end]. `listen` is
     `"original"`, `"result"` or `"delta"` (`invalid_state` if that slot is empty; there is no separate `delta`
     field any more); `play` true is `invalid_state` without an `original`, and stops the PROJECT's transport;
@@ -4418,9 +4424,9 @@ while playing jumps there and moves the caret, clamped to [0, end]; a `listen` c
     only when the active list of entries changes (so a value change with a pending selection moves `rev` but not
     `history.rev`). The fields are applied one after the other: a refusal midway leaves the earlier ones applied
     (the `values` batch alone is all-or-nothing).
-- **`script.canvas.update {canvas_id, status?, busy?, values?, labels?}`** — as for panels; never moves `rev`.
-- **`script.canvas.close {canvas_id}`** → `{closed: true}`.
-- **`script.canvas.list`** → `{canvases: [{canvas_id, title, state, object}]}` (it prunes the canvases whose
+- **`extension.canvas.update {canvas_id, status?, busy?, values?, labels?}`** — as for panels; never moves `rev`.
+- **`extension.canvas.close {canvas_id}`** → `{closed: true}`.
+- **`extension.canvas.list`** → `{canvases: [{canvas_id, title, state, object}]}` (it prunes the canvases whose
   object has gone first).
 
 **Reserved, not implemented:** detail on demand — a future `events` entry `{"detail": {…}}` and a `region`

@@ -20,7 +20,7 @@ import Foundation
 /// removed: only the "+" is left) and is stored as such.
 ///
 /// A test never touches the real domain: under `--no-recent` or `--headless` the palette lives in a
-/// variable that dies with the process (same discretion as `ScriptPanelMemory`). The behaviour is
+/// variable that dies with the process (same discretion as `ExtensionPanelMemory`). The behaviour is
 /// identical, so a scenario can still assert it.
 enum UserObjectColors {
 

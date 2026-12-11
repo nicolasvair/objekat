@@ -12,7 +12,7 @@ import Foundation
 // A pure rule on `Double`s, with no model and no JSON behind it, so it can be compiled alone and asserted
 // (@see tools/test_script_control_presets.swift). `nonisolated`: the project defaults to MainActor.
 
-nonisolated enum ScriptControlPresets {
+nonisolated enum ExtensionControlPresets {
 
     /// The preset nearest to `v`; on a tie, the one that comes FIRST in the list (so, in an ascending list,
     /// the lower). A non-finite `v` has no nearest: nil. nil also for an empty list.

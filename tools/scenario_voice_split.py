@@ -14,7 +14,7 @@ What it is out to prove:
   • ONE undo point for the whole explode — `edit.undo` restores the object exactly as it was;
   • the SOUND is unchanged — `export.run` of the object's own range, before and after, re-read as
     24-bit WAV, differs by nothing worth calling a difference;
-  • the object-context script path works end to end: `script.run` with `--segments-json` (which
+  • the object-context script path works end to end: `extension.run` with `--segments-json` (which
     short-circuits detection entirely) produces the SAME structure as calling `object.explode`
     directly, and a script whose venv is missing reports through `app.dialogs`, not silently;
   • `fade_ms`: a linear crossfade on each internal cut (capped at a third of the shorter
@@ -460,18 +460,18 @@ try:
         with open(segments_path, "w", encoding="utf-8") as f:
             json.dump(segs, f)
 
-        # The registry reads the Plugins folder ONCE, at launch (`ScriptPluginRegistry.reload()`
+        # The registry reads the Extensions folder ONCE, at launch (`ExtensionRegistry.reload()`
         # is menu-only — Scripts ▸ "Reload the scripts" — no `script.*` door onto it exists, so
         # this headless instance can only see what was already linked in BEFORE it started). This
         # scenario cannot force a reload of itself; it links the folder in and reports what
-        # `script.list` sees rather than assuming either way.
+        # `extension.list` sees rather than assuming either way.
         real_plugins_dir = os.path.expanduser(
-            "~/Library/Application Support/Objekat/Plugins/separateur-voix-scenario")
+            "~/Library/Application Support/Objekat/Extensions/separateur-voix-scenario")
         try:
             if os.path.islink(real_plugins_dir) or os.path.exists(real_plugins_dir):
                 shutil.rmtree(real_plugins_dir, ignore_errors=True)
             os.symlink(script_folder, real_plugins_dir)
-            listed = cmd("script.list")["scripts"]
+            listed = cmd("extension.list")["scripts"]
             plugin_entry = next((p for p in listed
                                  if p["name"] == "separateur-voix-scenario"), None)
             if plugin_entry is None:
@@ -479,9 +479,9 @@ try:
                      "(no script.reload door) — SKIPPED, not a failure")
             else:
                 if plugin_entry["available"]:
-                    r2 = cmd("script.run", script="separateur-voix-scenario",
+                    r2 = cmd("extension.run", script="separateur-voix-scenario",
                             entry=plugin_entry["entries"][0]["title"], ids=[a])
-                    check("script.run: started", r2.get("started") is True, r2)
+                    check("extension.run: started", r2.get("started") is True, r2)
                 else:
                     print("info  script path: entry unavailable — %s"
                          % plugin_entry.get("unavailable_reason"))

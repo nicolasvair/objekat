@@ -18,7 +18,7 @@ enum SessionSchema {
 
     /// Version of the session format. THIS is where it gets bumped, along with the text that
     /// describes it.
-    static let formatVersion = 47
+    static let formatVersion = 48
 
     /// One entry per line: JSON has no multi-line string, and an array stays readable in the raw
     /// file where one long string full of `\n` does not.
@@ -364,6 +364,10 @@ enum SessionSchema {
         "  not written. Sequences are never edited. A single-pass recording has none.",
         "osc (format 46, optional) — the project's OSC: { enabled, listenPort, replyPort }. Listening on UDP listenPort",
         "  while enabled; the LEDs / values sent back go to the last sender, on replyPort. Absent = off, 8000 / 9000.",
+        "customScripts (format 48, optional) — the project's custom scripts (folder « Custom Scripts »), by script folder:",
+        "  { folder: { enabled, controls: { name: source }, devices: [ { id, name } ], oscPrefixes: [ \"/a\", \"/b/*\" ] } }.",
+        "  A named control is bound to a source (as in controlMappings); a whole device / an OSC prefix hands the script",
+        "  everything it sends. Absent = none switched on. Outside the undo history.",
         "controlMappings (format 40, optional: a build that does not know it ignores the key and LOSES the list on its",
         "  next save) — which external control drives what: [ { id, source, target, mode?, takeover?, invert?, min?, max?,",
         "  feedback? } ]. NO mapping travels with a copy: targets are FIXED (UUIDs), so a duplicated object has none,",

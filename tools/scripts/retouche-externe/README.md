@@ -12,7 +12,7 @@ Right click an object → **Scripts ▸ Edit in external audio editor…**
    instant (inside the same group when the object belongs to one), named “<name> (retouched)”, and the original is **muted** (not deleted — ⌘Z or un-mute to go back).
    **Cancel** leaves the session untouched.
 
-Install: copy this folder into `~/Library/Application Support/Objekat/Plugins/`, then Scripts ▸ Reload.
+Install: copy this folder into `~/Library/Application Support/Objekat/Extensions/`, then Extensions ▸ Reload.
 Needs only the system Python 3 (standard library). Select ONE object.
 
 The retouched file is laid back at the same start with no plugin, gain or fade of its own (they are already in

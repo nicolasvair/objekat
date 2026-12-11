@@ -4,7 +4,7 @@ import Perception
 
 // MARK: - The window a script asked for
 
-/// Draws the panels scripts declare (@see ScriptPanelStore) as floating utility panels.
+/// Draws the panels scripts declare (@see ExtensionPanelStore) as floating utility panels.
 ///
 /// Opening goes through ONE function, `show`, guarded by the same condition as `hasInterface` —
 /// `--headless` opens nothing, and that is verifiable with no screen (`CGWindowListCopyWindowInfo`
@@ -16,26 +16,26 @@ import Perception
 /// hidden when the app is. The first-click trap of `FirstClickThrough` does not concern it — a
 /// panel is left alone there and takes the key on its own.
 @MainActor
-final class ScriptPanelWindows: NSObject, NSWindowDelegate {
+final class ExtensionPanelWindows: NSObject, NSWindowDelegate {
 
-    static let shared = ScriptPanelWindows()
+    static let shared = ExtensionPanelWindows()
 
     private var windows: [UUID: NSPanel] = [:]
     private var closing: Set<UUID> = []
-    private weak var store: ScriptPanelStore?
+    private weak var store: ExtensionPanelStore?
 
     /// Hooks the store up to this manager. Called once, when the view-model builds its store.
-    static func attach(to store: ScriptPanelStore) {
+    static func attach(to store: ExtensionPanelStore) {
         shared.store = store
         store.panelOpened = { id in shared.show(id, store: store) }
         store.panelEnded = { id in shared.dismiss(id) }
     }
 
-    private func show(_ id: UUID, store: ScriptPanelStore) {
+    private func show(_ id: UUID, store: ExtensionPanelStore) {
         guard !LaunchArguments.process.headless else { return }   // = EditViewModel.hasInterface
         guard windows[id] == nil, let panel = store.panels[id] else { return }
 
-        let hosting = NSHostingView(rootView: ScriptPanelView(store: store, panelID: id))
+        let hosting = NSHostingView(rootView: ExtensionPanelView(store: store, panelID: id))
         let size = hosting.fittingSize
         let frame = NSRect(x: 0, y: 0, width: max(460, size.width), height: max(120, size.height))
         hosting.frame = frame
@@ -43,7 +43,7 @@ final class ScriptPanelWindows: NSObject, NSWindowDelegate {
         let w = NSPanel(contentRect: frame,
                         styleMask: [.titled, .closable, .utilityWindow, .nonactivatingPanel],
                         backing: .buffered, defer: false)
-        w.title = panel.title.isEmpty ? L("scriptpanel.title.default") : panel.title
+        w.title = panel.title.isEmpty ? L("extensionpanel.title.default") : panel.title
         w.contentView = hosting
         w.isFloatingPanel = true
         w.hidesOnDeactivate = true
@@ -68,7 +68,7 @@ final class ScriptPanelWindows: NSObject, NSWindowDelegate {
     /// Fits the window to its content again — the "Expert" button shows or hides rows. The top edge
     /// stays where it is (the panel grows downwards), as a disclosure would.
     func refit(_ id: UUID) {
-        guard let w = windows[id], let hosting = w.contentView as? NSHostingView<ScriptPanelView> else { return }
+        guard let w = windows[id], let hosting = w.contentView as? NSHostingView<ExtensionPanelView> else { return }
         let fit = hosting.fittingSize
         let old = w.frame
         let newHeight = max(120, fit.height) + (old.height - w.contentRect(forFrameRect: old).height)
@@ -101,8 +101,8 @@ final class ScriptPanelWindows: NSObject, NSWindowDelegate {
 
 // MARK: - Its content
 
-struct ScriptPanelView: View {
-    let store: ScriptPanelStore
+struct ExtensionPanelView: View {
+    let store: ExtensionPanelStore
     let panelID: UUID
     /// The window's own state: whether the `advanced` controls are drawn.
     @State private var expert = false
@@ -112,7 +112,7 @@ struct ScriptPanelView: View {
     @ViewBuilder private var perceivedBody: some View {
         if let p = store.panels[panelID] {
             VStack(alignment: .leading, spacing: 6) {
-                ScriptControlsForm(controls: p.controls, values: p.values, expert: expert,
+                ExtensionControlsForm(controls: p.controls, values: p.values, expert: expert,
                                    set: { id, v, coalesced in set(id, v, coalesced: coalesced) },
                                    press: { id in press(id) })
                 Divider()
@@ -125,19 +125,19 @@ struct ScriptPanelView: View {
                     if p.controls.contains(where: { $0.advanced }) {
                         Button {
                             expert.toggle()
-                            DispatchQueue.main.async { ScriptPanelWindows.shared.refit(panelID) }
+                            DispatchQueue.main.async { ExtensionPanelWindows.shared.refit(panelID) }
                         } label: {
-                            Label(L("scriptpanel.expert"),
+                            Label(L("extensionpanel.expert"),
                                   systemImage: expert ? "chevron.down" : "chevron.right")
                         }
                     }
                     if p.rememberKey != nil {
-                        Button(L("scriptpanel.reset")) { press("reset") }
+                        Button(L("extensionpanel.reset")) { press("reset") }
                     }
                     Button(L("common.cancel")) { press("cancel") }
                         .keyboardShortcut(.cancelAction)
                         .tint(.red)
-                    Button(L("scriptpanel.validate")) { press("validate") }
+                    Button(L("extensionpanel.validate")) { press("validate") }
                         .keyboardShortcut(.defaultAction)
                         .disabled(p.busy)
                 }

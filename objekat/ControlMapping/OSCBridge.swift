@@ -5,7 +5,7 @@ import Foundation
 // The project says whether it listens to OSC and on which ports (`OSCSettings`, saved with it). The bridge keeps the OSC
 // HELPER process (@see OSCHelper — this very binary, relaunched with `--osc-helper`) running while it does: the helper owns
 // the socket and the parsing; the bridge reads its JSON lines and publishes each message on the control bus as an
-// `.osc(address)` event, which the router, the learning and the controller scripts serve like a MIDI one.
+// `.osc(address)` event, which the router, the learning and the custom scripts serve like a MIDI one.
 // A helper that dies is relaunched (half a second later); one that cannot bind its port is NOT (the port is taken: said in
 // `osc.status`, tried again when the settings change). What goes back (LED feedback, `osc.send`) is written to the helper's
 // stdin and leaves from the listening socket — to the last sender, on the reply port, unless a host / port is named.

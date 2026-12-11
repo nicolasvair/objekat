@@ -29,6 +29,7 @@ struct MidiMappingView: View {
 
     @State private var rows: [ControlMappingRow] = []
     @State private var selection: UUID?
+    @State private var showCustomScripts = false
     @FocusState private var listFocused: Bool
 
     private let tick = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
@@ -98,6 +99,12 @@ struct MidiMappingView: View {
                 .help(L("mapping.window.expert.help"))
 
             Spacer(minLength: 8)
+
+            Button(L("mapping.window.customScripts")) { showCustomScripts = true }
+                .help(L("mapping.window.customScripts.help"))
+                .sheet(isPresented: $showCustomScripts) {
+                    CustomScriptsSheet(viewModel: viewModel) { showCustomScripts = false }
+                }
 
             Picker("", selection: Binding(get: { learn.sourceFilter }, set: { learn.sourceFilter = $0 })) {
                 Text(L("mapping.window.sources.midi")).tag(ControlLearn.Sources.midi)

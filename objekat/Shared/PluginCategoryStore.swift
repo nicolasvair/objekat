@@ -21,7 +21,7 @@ import Perception
 /// uninstall, or a catalogue that is still being scanned, must find its colour again.
 ///
 /// A test never touches the real domain: under `--no-recent` or `--headless` the entries live in a
-/// dictionary that dies with the process (same discretion as `ScriptPanelMemory`). The behaviour is
+/// dictionary that dies with the process (same discretion as `ExtensionPanelMemory`). The behaviour is
 /// identical, so a scenario can still assert it.
 @Perceptible
 final class PluginCategoryStore {

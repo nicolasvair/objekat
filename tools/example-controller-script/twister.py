@@ -1,18 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""An example CONTROLLER script for OBJEKAT.
+"""An example CUSTOM script for OBJEKAT (see the README the app writes into the Custom Scripts folder).
 
-The manifest's "controller" names a MIDI input: the app launches this script when that device is plugged in, stops it
-(SIGTERM) when it goes, and launches it again when it comes back. It finds in its environment:
-  • OBJEKAT_SOCKET        the command socket;
-  • OBJEKAT_CONTROLLER    the device's name, as macOS gives it;
-  • OBJEKAT_SCRIPT_TOKEN  its identity for control.claim / control.events.wait / midi.out.send.
+The manifest declares one named control, "encoder". In the MIDI mapping window → Custom scripts, bind it with Learn (turn
+the knob), switch the script on: OBJEKAT launches it as soon as the bound device is there. The encoder (absolute, 0…127)
+sets the volume of the top-most object under the playhead (-60…+6 dB); its ring shows that object's volume, so moving the
+playhead onto another object moves the ring. The bound CC is the script's alone while it runs.
 
-What it does: encoder 1 (CC 0, channel 1, absolute 0…127) sets the volume of the top-most object under the playhead
-(-60…+6 dB); the encoder's ring shows that object's volume, so moving the playhead onto another object moves the ring.
-The claimed CC is the script's alone: the engine consumes it, the user's mappings on it are set aside.
-
-To be copied into ~/Library/Application Support/Objekat/Plugins/<folder>/ (twister.py executable).
+To be copied into ~/Library/Application Support/Objekat/Custom Scripts/<folder>/ (twister.py executable).
 """
 
 import json
@@ -23,7 +18,6 @@ import sys
 
 SOCK = os.environ.get("OBJEKAT_SOCKET")
 TOKEN = os.environ.get("OBJEKAT_SCRIPT_TOKEN")
-CC, CHANNEL = 0, 1
 LOW, HIGH = -60.0, 6.0
 
 
@@ -53,12 +47,12 @@ class Objekat:
         return response["result"]
 
 
-def db_to_cc(db):
-    return max(0, min(127, round((db - LOW) / (HIGH - LOW) * 127)))
+def db_to_value(db):
+    return max(0.0, min(1.0, round((db - LOW) / (HIGH - LOW), 3)))
 
 
-def cc_to_db(v):
-    return round(LOW + (HIGH - LOW) * v / 127, 1)
+def value_to_db(v):
+    return round(LOW + (HIGH - LOW) * v, 1)
 
 
 def object_under_playhead(app):
@@ -70,25 +64,23 @@ def object_under_playhead(app):
 
 def main():
     if not SOCK or not TOKEN:
-        sys.stderr.write("Launched by OBJEKAT when its controller is plugged in — not by hand.\n")
+        sys.stderr.write("Launched by OBJEKAT, not by hand.\n")
         return 2
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     app = Objekat(SOCK)
-    app.send("control.claim", {"token": TOKEN,
-                               "sources": [{"type": "midiCC", "channel": CHANNEL, "number": CC}]})
     since, ring = 0, None
     while True:
         answer = app.send("control.events.wait", {"token": TOKEN, "since": since, "timeout_ms": 200})
         since = answer["last"]
         target = object_under_playhead(app)
         for e in answer["events"]:
-            if e["type"] == "value" and target:
-                app.send("object.set_gain", {"ids": [target["id"]], "db": cc_to_db(e["raw"])})
+            if e.get("control") == "encoder" and e["type"] == "value" and target:
+                app.send("object.set_gain", {"ids": [target["id"]], "db": value_to_db(e["value"])})
                 target = object_under_playhead(app)
         # The ring follows the object under the playhead (and what the hand just did).
-        want = db_to_cc(target["volume_db"]) if target else 0
+        want = db_to_value(target["volume_db"]) if target else 0
         if want != ring:
-            app.send("midi.out.send", {"token": TOKEN, "status": 0xB0 + CHANNEL - 1, "data1": CC, "data2": want})
+            app.send("control.send", {"token": TOKEN, "control": "encoder", "value": want})
             ring = want
 
 

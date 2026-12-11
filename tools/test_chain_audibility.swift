@@ -41,7 +41,7 @@
 //         ../objekat/SoundObject/PluginIDUniqueness.swift \
 //         ../objekat/SoundObject/PluginIDReport.swift \
 //         ../objekat/Shared/BridgeScope.swift \
-//         ../objekat/Shared/ScriptCanvasMemory.swift \
+//         ../objekat/Shared/ExtensionCanvasMemory.swift \
 //         ../objekat/Shared/LoopRetrim.swift \
 //         ../objekat/SoundObject/MidiSequenceWindow.swift \
 //         ../objekat/Shared/ClipEditZone.swift \

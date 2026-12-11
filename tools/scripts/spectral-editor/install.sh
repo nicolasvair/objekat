@@ -1,14 +1,14 @@
 #!/bin/bash
 # Sets up the "Spectral editor" script (folder and id: spectral-editor): a dedicated venv under
 # ~/Library/Application Support/Objekat/venvs/spectral-editor (never the system Python's site-packages, never
-# the app bundle), numpy installed in it, and a symlink into OBJEKAT's own Plugins folder. No model to
+# the app bundle), numpy installed in it, and a symlink into OBJEKAT's own Extensions folder. No model to
 # download: the script is pure numpy.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SUPPORT_DIR="$HOME/Library/Application Support/Objekat"
 VENV_DIR="$SUPPORT_DIR/venvs/spectral-editor"
-PLUGINS_DIR="$SUPPORT_DIR/Plugins"
+PLUGINS_DIR="$SUPPORT_DIR/Extensions"
 
 echo "== Spectral editor — install =="
 

@@ -24,7 +24,7 @@
 //         ../objekat/SoundObject/Marker.swift \
 //         ../objekat/Video/VideoFacet.swift \
 //         ../objekat/Shared/BridgeScope.swift \
-//         ../objekat/Shared/ScriptCanvasMemory.swift \
+//         ../objekat/Shared/ExtensionCanvasMemory.swift \
 //         ../objekat/SoundObject/ConsolidateDefinition.swift \
 //         ../objekat/ControlMapping/ControlMapping.swift \
 //         ../objekat/Export/ExportProjectPrefs.swift \

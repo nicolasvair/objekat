@@ -141,7 +141,7 @@ def source_formats(app, obj):
 def choose_rate(app, rates):
     """The object's sources do not agree on a rate: ask. Returns the chosen rate, or None if cancelled."""
     ordered = sorted(rates, key=lambda r: (-rates[r], r))  # the most used first = the default
-    panel = app.send("script.panel.open", {
+    panel = app.send("extension.panel.open", {
         "title": tr("Éditeur spectral", "Spectral editor", "Editor espectral"),
         "controls": [{"id": "rate", "kind": "choice",
                       "label": tr("Fréquence d'échantillonnage", "Sample rate", "Frecuencia de muestreo"),
@@ -154,7 +154,7 @@ def choose_rate(app, rates):
     pid, rev = panel["panel_id"], panel.get("rev", 0)
     try:
         while True:
-            state = app.send("script.panel.wait", {"panel_id": pid, "since_rev": rev, "timeout_ms": 2000})
+            state = app.send("extension.panel.wait", {"panel_id": pid, "since_rev": rev, "timeout_ms": 2000})
             rev = state.get("rev", rev)
             if state.get("state") == "validated":
                 return int((state.get("values") or {}).get("rate") or ordered[0])
@@ -162,7 +162,7 @@ def choose_rate(app, rates):
                 return None
     finally:
         try:
-            app.send("script.panel.close", {"panel_id": pid})
+            app.send("extension.panel.close", {"panel_id": pid})
         except Exception:  # noqa: BLE001
             pass
 
@@ -350,7 +350,7 @@ class Editor:
 
     def update(self, **kw):
         kw["canvas_id"] = self.cid
-        self.app.send("script.canvas.update", kw)
+        self.app.send("extension.canvas.update", kw)
 
     def status(self, steps, pending):
         text = tr("%d étape(s)", "%d step(s)", "%d paso(s)") % len(steps)
@@ -404,7 +404,7 @@ class Editor:
         floor, ceil = self.range
         base_db = self.picture_db(y, n, k).astype(np.float32)
         image.write_db_image(path, base_db, floor, ceil)
-        self.app.send("script.canvas.set_image", {
+        self.app.send("extension.canvas.set_image", {
             "canvas_id": self.cid, "path": path, "x": self.world["x"], "y": self.world["y"],
             "value_unit": "dB", "history_rev": rev})
         self.remember_file("base", path)
@@ -418,7 +418,7 @@ class Editor:
             else:
                 orig_db = base_db
                 shutil.copyfile(path, opath)   # the base image IS the original's: a file of its own, though
-            self.app.send("script.canvas.set_image", {"canvas_id": self.cid, "slot": "original", "path": opath})
+            self.app.send("extension.canvas.set_image", {"canvas_id": self.cid, "slot": "original", "path": opath})
             self.remember_file("original", opath)
             self.db["original"], self.shown["original"] = orig_db, self.range
             self.original_fft = (n, k) + self.focus_tag()
@@ -443,7 +443,7 @@ class Editor:
         else:
             delta_db = self.blank_picture_db(self.x.shape[0], n, k)
         image.write_db_image(path, delta_db, *self.range)
-        self.app.send("script.canvas.set_image", {"canvas_id": self.cid, "slot": "delta", "path": path,
+        self.app.send("extension.canvas.set_image", {"canvas_id": self.cid, "slot": "delta", "path": path,
                                                   "history_rev": rev})
         self.remember_file("delta-image", path)
         self.db["delta"], self.shown["delta"], self.pic_rev["delta"] = delta_db, self.range, rev
@@ -469,7 +469,7 @@ class Editor:
                 params["slot"] = slot
                 if slot == "delta":
                     params["history_rev"] = self.pic_rev["delta"]
-            self.app.send("script.canvas.set_image", params)
+            self.app.send("extension.canvas.set_image", params)
             self.remember_file({"base": "base", "original": "original", "delta": "delta-image"}[slot], path)
             self.shown[slot] = self.range
 
@@ -489,7 +489,7 @@ class Editor:
         """The pending selection as an amber layer over the spectrogram, or no layer when nothing is pending.
         Stamped with the history rev, so the app lets the raw traces of the drafts go."""
         if not drafts:
-            self.app.send("script.canvas.set_layer", {"canvas_id": self.cid, "layer": "selection", "path": None})
+            self.app.send("extension.canvas.set_layer", {"canvas_id": self.cid, "layer": "selection", "path": None})
             self.sel_key = None
             return
         fms, fst = mask.step_values(live_values(values))[1:]
@@ -497,7 +497,7 @@ class Editor:
         self.seq += 1
         path = os.path.join(self.work, "selection-%d.objkrgb" % self.seq)
         selection.write_selection(path, s)
-        self.app.send("script.canvas.set_layer", {
+        self.app.send("extension.canvas.set_layer", {
             "canvas_id": self.cid, "layer": "selection", "path": path, "z": 2, "history_rev": hist["rev"]})
         self.remember_file("selection", path)
         self.sel_key = (hist["rev"], fms, fst)
@@ -537,7 +537,7 @@ class Editor:
         dpath = os.path.join(self.work, "delta-%d.wav" % self.seq)
         wavio.write_wav(rpath, y, self.sr, "f32")
         wavio.write_wav(dpath, self.x - y, self.sr, "f32")
-        self.app.send("script.canvas.set_audio", {
+        self.app.send("extension.canvas.set_audio", {
             "canvas_id": self.cid, "result": rpath, "delta": dpath, "history_rev": hist["rev"]})
         self.remember_file("result", rpath)
         self.remember_file("delta", dpath)
@@ -592,7 +592,7 @@ class Editor:
 
     def run(self, original_path):
         """First display, then waits for the hand. Returns the last answer, whose state says how it ended."""
-        st = self.app.send("script.canvas.get", {"canvas_id": self.cid})
+        st = self.app.send("extension.canvas.get", {"canvas_id": self.cid})
         n, k = analysis_settings(st.get("values") or {})
         self.range = decide.display_range(st.get("values"))   # the remembered range, from the first picture
         self.focus = decide.focus_settings(st.get("values"))   # and the remembered display mode
@@ -601,7 +601,7 @@ class Editor:
         # The preview opens on the RESULT (`listen`), the slot the hand is here to judge. No gesture
         # yet: the result IS the original (history rev 0). The first sync sees the history as it is (the
         # hand may have drawn while the render was under way).
-        self.app.send("script.canvas.set_audio", {
+        self.app.send("extension.canvas.set_audio", {
             "canvas_id": self.cid, "original": original_path, "result": original_path, "history_rev": 0,
             "listen": "result"})
         self.result_key = self.audio_key = (0, n, k, None)
@@ -613,7 +613,7 @@ class Editor:
             since = st["rev"]
             self.sync(st)
             known = self.hist["rev"] if self.hist else None
-            st = self.app.send("script.canvas.wait", {
+            st = self.app.send("extension.canvas.wait", {
                 "canvas_id": self.cid, "since_rev": since, "timeout_ms": 2000,
                 **({"known_history_rev": known} if known is not None else {})})
 
@@ -690,7 +690,7 @@ def run():
     canvas_id = None
     try:
         # 3. Open the canvas (busy until the render is read).
-        opened = app.send("script.canvas.open", {
+        opened = app.send("extension.canvas.open", {
             "title": tr("Éditeur spectral — %s", "Spectral editor — %s", "Editor espectral — %s") % (obj.get("name") or ""),
             "object": obj["id"], "controls": canvas_controls(), "tools": canvas_tools(),
             "modes": True, "remember": remember_key(), "busy": True,
@@ -740,7 +740,7 @@ def run():
     finally:
         if canvas_id:
             try:
-                app.send("script.canvas.close", {"canvas_id": canvas_id})
+                app.send("extension.canvas.close", {"canvas_id": canvas_id})
             except Exception:  # noqa: BLE001
                 pass
         shutil.rmtree(work, ignore_errors=True)

@@ -115,14 +115,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Third-party scripts are read ONCE at launch (the 'Scripts' menu offers to read them
         // again). Rereading them every time the menu opens would mean one disk access per click for
         // a folder that, in practice, never moves during a session.
-        ScriptPluginRegistry.shared.reload()
+        ExtensionRegistry.shared.reload()
         // The registry knows nothing of `EditViewModel` — it goes through `CommandContext`
         // (which already outlives any one window/tab) rather than this delegate's own weak
-        // `viewModel`, so a script launched from `script.run` reports the same way as one
+        // `viewModel`, so a script launched from `extension.run` reports the same way as one
         // launched from the menu.
-        ScriptPluginRegistry.shared.onFailure = { title, message in
+        ExtensionRegistry.shared.onFailure = { title, message in
             CommandContext.shared.viewModel?.notify(title, message)
         }
+        // Custom scripts (@see CustomScripts): read once here too, launched as the project's bindings and the devices say.
+        CustomScripts.shared.onFailure = { title, message in
+            CommandContext.shared.viewModel?.notify(title, message)
+        }
+        CustomScripts.shared.reload()
     }
 
     /// Tabs (INC 1): a native tab's own "+" would open a SECOND `WindowGroup` scene instance —
@@ -138,7 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// make the next client believe a server is still listening.
     func applicationWillTerminate(_ notification: Notification) {
         Diag.stop(reason: "quit (applicationWillTerminate)")
-        ControllerScripts.shared.stopAll()
+        CustomScripts.shared.stopAll()
         CommandServer.shared.stop()
     }
 }
@@ -194,14 +199,14 @@ struct ObjekatMainWindowRoot: View {
 struct ObjekatMenus {
     let workspace: Workspace
     /// The registry of third-party scripts (an `@State` of the App, handed over).
-    let scripts: ScriptPluginRegistry
+    let scripts: ExtensionRegistry
     private var viewModel: EditViewModel { workspace.session.viewModel }
 
     /// One entry per script, or a submenu when the manifest declares several. Only the entries
     /// with an 'app' context (the default) — an 'object' one has no target here, it lives in the
     /// object's own context menu instead (@see TimelineKeyHandler).
     @ViewBuilder
-    private func scriptMenu(for plugin: ScriptPlugin) -> some View {
+    private func scriptMenu(for plugin: AppExtension) -> some View {
         let entries = plugin.barEntries
         if entries.count == 1, let only = entries.first {
             scriptButton(plugin, only, title: plugin.displayName)
@@ -217,14 +222,14 @@ struct ObjekatMenus {
         }
     }
 
-    private func scriptButton(_ plugin: ScriptPlugin,
-                              _ entry: ScriptPluginManifest.MenuEntry,
+    private func scriptButton(_ plugin: AppExtension,
+                              _ entry: ExtensionManifest.MenuEntry,
                               title: String) -> some View {
         Button(title) {
             if let error = scripts.run(plugin, entry: entry) {
                 // Goes through `notify` (and not `NSAlert` directly): under automated driving the dialogue
                 // policy writes to the journal instead of freezing the app on a modal.
-                viewModel.notify(L("script.run.failed", title), error)
+                viewModel.notify(L("extension.run.failed", title), error)
             }
         }
         .disabled(!plugin.isAvailable)
@@ -439,11 +444,11 @@ struct ObjekatMenus {
             }
         }
         // THE 'SCRIPTS' MENU — entries declared by the manifests in
-        // `~/Library/Application Support/Objekat/Plugins/`. Each entry launches a SEPARATE PROCESS
+        // `~/Library/Application Support/Objekat/Extensions/`. Each entry launches a SEPARATE PROCESS
         // that connects to the socket; nothing is interpreted inside the app.
-        CommandMenu(L("menu.scripts.title")) {
+        CommandMenu(L("menu.extensions.title")) {
             if scripts.plugins.isEmpty {
-                Button(L("menu.scripts.none")) {}
+                Button(L("menu.extensions.none")) {}
                     .disabled(true)
             } else {
                 // A script with ONLY object-context entries has nothing to show here.
@@ -453,14 +458,14 @@ struct ObjekatMenus {
                 .disabled(busy)
             }
             Divider()
-            Button(L("menu.scripts.openFolder")) {
-                let folder = ScriptPluginRegistry.pluginsDirectory
+            Button(L("menu.extensions.openFolder")) {
+                let folder = ExtensionRegistry.extensionsDirectory
                 try? FileManager.default.createDirectory(at: folder,
                                                          withIntermediateDirectories: true)
                 NSWorkspace.shared.open(folder)
             }
             .disabled(busy)
-            Button(L("menu.scripts.reload")) { scripts.reload() }
+            Button(L("menu.extensions.reload")) { scripts.reload() }
                 .disabled(busy)
         }
     }
@@ -479,7 +484,7 @@ struct objekatApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     /// The registry of third-party scripts. `@State` on an `@Observable` singleton: the menu
     /// rebuilds itself after 'Reload the scripts'.
-    @State private var scripts = ScriptPluginRegistry.shared
+    @State private var scripts = ExtensionRegistry.shared
 
     var body: some Scene { WithPerceptionTracking { perceivedBody } }
 
@@ -501,7 +506,7 @@ struct objekatApp: App {
 struct objekatAppLegacy: App {
     @State private var workspace = Workspace()
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @State private var scripts = ScriptPluginRegistry.shared
+    @State private var scripts = ExtensionRegistry.shared
 
     var body: some Scene { WithPerceptionTracking { perceivedBody } }
 

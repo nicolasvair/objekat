@@ -22,7 +22,7 @@ tools/scripts/spectral-editor/install.sh
 
 Creates a venv at `~/Library/Application Support/Objekat/venvs/spectral-editor`, installs numpy in it
 (no model, no download beyond numpy), and symlinks this folder into
-`~/Library/Application Support/Objekat/Plugins/spectral-editor`. Then **reload the scripts** in OBJEKAT
+`~/Library/Application Support/Objekat/Extensions/spectral-editor`. Then **reload the extensions** in OBJEKAT
 (Scripts menu → Reload) or relaunch the app.
 
 ## Use

@@ -39,7 +39,7 @@ Layout of the module
   (frames, bins) layout `dsp.process` wants. Patches are located with `searchsorted`, so an op only
   touches the cells it can reach.
 
-World: {"x": {"min", "max", "mapping"}, "y": {...}} exactly as `script.canvas.get` reports it
+World: {"x": {"min", "max", "mapping"}, "y": {...}} exactly as `extension.canvas.get` reports it
 (`mapping` is "lin" by default, "log" warps with log2). Op coordinates are DATA units; grids are
 addressed in WARPED units (seconds on a lin axis, octaves on a log axis).
 

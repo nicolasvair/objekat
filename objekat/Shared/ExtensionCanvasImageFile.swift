@@ -11,13 +11,13 @@ import Foundation
 //                                                                         Size = 24 + 4·W·H exactly.
 //
 // This is the pure half: bytes in, a description of where everything lies out. No CGImage, no file
-// access, no `CommandError` — `ScriptCanvasImage` builds the image and maps `ParseError` onto the
+// access, no `CommandError` — `ExtensionCanvasImage` builds the image and maps `ParseError` onto the
 // API's errors. Compiled alone and asserted against the committed fixtures
 // (@see tools/test_script_canvas_image.swift).
 //
 // The Python writer is `tools/scripts/spectral-editor/canvasfile.py`; the two must agree on the
 // header, the sizes and the caps.
-nonisolated enum ScriptCanvasImageFile {
+nonisolated enum ExtensionCanvasImageFile {
 
     static let cnvMagic: [UInt8] = Array("OBJKCNV1".utf8)
     static let rgbMagic: [UInt8] = Array("OBJKRGB1".utf8)
