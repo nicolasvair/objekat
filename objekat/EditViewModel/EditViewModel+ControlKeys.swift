@@ -148,8 +148,9 @@ extension EditViewModel {
         let rt = controlRuntime
         let key = ControlRouter.Key.key(keyCode: keyCode, modifiers: modifiers)
         let mappings = controlRouteTable()[key] ?? []
+        let claimed = controlScriptOwner(of: key) != nil       // a key a controller script holds is taken like a mapped one
         let step = rt.heldKeys.keyDown(keyCode: keyCode, modifiers: modifiers, isRepeat: isRepeat,
-                                       isUser: { _ in !mappings.isEmpty })
+                                       isUser: { _ in !mappings.isEmpty || claimed })
         publishKeyStep(step)   // a press whose key was still held lets the old one go first
         if step.press == nil {
             if step.consumed { rt.keyRepeatsSwallowed += 1 }

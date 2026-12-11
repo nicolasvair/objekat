@@ -41,6 +41,11 @@ struct ScriptPluginManifest: Codable, Sendable {
     /// Menu entries. Absent ⇒ a single entry, carrying the script's name.
     var menu: [MenuEntry]?
 
+    /// A CONTROLLER script: the name of the MIDI input it belongs to (« Midi Fighter Twister »). It has no menu
+    /// entry: it is launched when that device is plugged in, stopped when it goes, launched again when it comes
+    /// back (@see ControllerScripts). Exact name first, then the same name ignoring case.
+    var controller: String?
+
     struct MenuEntry: Codable, Sendable {
         var title: String
         /// Arguments added to the manifest's own, to tell the entries apart.
@@ -64,6 +69,7 @@ struct ScriptPlugin: Identifiable, Sendable {
     var isAvailable: Bool { unavailableReason == nil }
 
     var entries: [ScriptPluginManifest.MenuEntry] {
+        if manifest.controller != nil { return [] }      // launched by its device, never from a menu
         if let menu = manifest.menu, !menu.isEmpty { return menu }
         return [.init(title: displayName, arguments: nil, context: nil)]
     }
@@ -130,8 +136,12 @@ final class ScriptPluginRegistry {
     /// than lose it in the console.
     private(set) var loadErrors: [String] = []
 
+    /// `OBJEKAT_PLUGINS_DIR` replaces it (tests: a folder of their own, never the user's scripts).
     static var pluginsDirectory: URL {
-        CommandServer.supportDirectory().appendingPathComponent("Plugins", isDirectory: true)
+        if let dir = ProcessInfo.processInfo.environment["OBJEKAT_PLUGINS_DIR"], !dir.isEmpty {
+            return URL(fileURLWithPath: (dir as NSString).expandingTildeInPath, isDirectory: true)
+        }
+        return CommandServer.supportDirectory().appendingPathComponent("Plugins", isDirectory: true)
     }
 
     private init() {}
@@ -175,6 +185,7 @@ final class ScriptPluginRegistry {
                   plugin.displayName, plugin.unavailableReason ?? "?")
         }
         for error in loadErrors { NSLog("[SCRIPTS] unreadable manifest — %@", error) }
+        ControllerScripts.shared.scriptsReloaded()
     }
 
     /// Checks what can be checked WITHOUT launching the script: is the executable there, is it

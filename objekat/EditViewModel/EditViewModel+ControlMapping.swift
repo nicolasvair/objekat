@@ -121,7 +121,7 @@ extension EditViewModel {
 
     /// The snapshot the project's mappings call for, against the devices listed now. Pure.
     static func controlMidiSnapshot(mappings: [ControlMapping], devices: [MidiInputInfo], loading: Bool,
-                                    learning: Bool) -> ControlMidiSnapshot {
+                                    learning: Bool, claims: [ControlSource] = []) -> ControlMidiSnapshot {
         guard !loading else { return ControlMidiSnapshot() }
         var cc: [String: Set<Int>] = [:], notes: [String: Set<Int>] = [:], order: [String] = []
         func device(_ ref: MidiDeviceRef) -> String? {
@@ -130,8 +130,9 @@ extension EditViewModel {
             if cc[live.id] == nil { cc[live.id] = []; notes[live.id] = []; order.append(live.id) }
             return live.id
         }
-        for m in mappings {
-            switch m.source {
+        // The controls a controller script holds are consumed like mapped ones (@see ControllerScripts).
+        for source in mappings.map(\.source) + claims {
+            switch source {
             case .midiCC(let d, let channel, let number):
                 if let id = device(d) { cc[id]?.insert((channel - 1) * 128 + number) }
             case .midiNote(let d, let channel, let note):
@@ -150,7 +151,8 @@ extension EditViewModel {
     func recompileControlMidiSnapshot() {
         guard let engine else { return }
         let next = Self.controlMidiSnapshot(mappings: controlMappings, devices: midiInputs,
-                                            loading: isLoadingProject, learning: controlMidiLearning)
+                                            loading: isLoadingProject, learning: controlMidiLearning,
+                                            claims: ControllerScripts.shared.allClaims)
         guard next != lastControlMidiSnapshot else { return }
         lastControlMidiSnapshot = next
         engine.setControlMidiSnapshot(next.devices.map { ["device": $0.id, "cc": $0.cc, "notes": $0.notes] as [String: Any] },
@@ -357,6 +359,11 @@ extension EditViewModel {
         // point, no action, no learning. @see `isRenderingForControllers`
         if isRenderingForControllers {
             ignoreControlEventDuringRender(event)
+            return
+        }
+        // A control a controller script holds is the script's alone: queued for it, the mappings on it set aside.
+        if let key = controlKey(of: event.source), let owner = controlScriptOwner(of: key) {
+            ControllerScripts.shared.deliver(event, to: owner)
             return
         }
         // Mapping mode: what comes in makes a mapping, or is ignored; it drives nothing (@see `learnControlEvent`).
@@ -590,4 +597,28 @@ extension EditViewModel {
     }
     func nextMarkerTime(after t: Double) -> Double? { controlMarkerTimes().first { $0 > t + 1e-4 } }
     func previousMarkerTime(before t: Double) -> Double? { controlMarkerTimes().last { $0 < t - 1e-4 } }
+}
+
+
+// MARK: - Controller scripts (@see ControllerScripts)
+
+extension EditViewModel {
+
+    /// The script holding a control, if one does.
+    func controlScriptOwner(of key: ControlRouter.Key) -> ControllerScripts.Session? {
+        let scripts = ControllerScripts.shared
+        guard !scripts.sessions.isEmpty else { return nil }
+        return scripts.owner(of: key, keyOf: { controlKey(of: $0) })
+    }
+
+    /// Whether a mapping's source is held by a running script (the mapping is set aside meanwhile).
+    func controlMappingClaimedByScript(_ m: ControlMapping) -> Bool {
+        guard let key = controlKey(of: m.source) else { return false }
+        return controlScriptOwner(of: key) != nil
+    }
+
+    /// A script took or let go of controls: the engine's filter follows at once.
+    func controlClaimsChanged() {
+        recompileControlMidiSnapshot()
+    }
 }

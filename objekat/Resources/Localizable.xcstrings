@@ -20725,6 +20725,29 @@
         }
       }
     },
+    "script.controller.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controller script “%@” stopped"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Script de controlador «%@» detenido"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Script de contrôleur « %@ » arrêté"
+          }
+        }
+      }
+    },
     "script.error.apiDisabled": {
       "extractionState": "manual",
       "localizations": {

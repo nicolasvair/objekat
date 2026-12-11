@@ -4038,6 +4038,35 @@ convention a script is asked to follow: **write your human-readable message on s
 `script.run.failed` with that tail, or `script.error.exitCode` (just the code) when stderr said
 nothing at all.
 
+### Controller scripts (`control.claim`, `control.events.wait`, `midi.out.send`)
+
+A manifest with `"controller": "<MIDI input name>"` makes a **controller script**: no menu entry
+(`script.list` gives it `entries: []`), launched when that input is there (exact name, then the same
+name ignoring case), **SIGTERM** when it goes, launched again when it comes back. A script that
+exits on its own while its device is there is reported (`script.controller.failed` + its stderr
+tail) and **not** relaunched until the device is unplugged and plugged back. Environment:
+`OBJEKAT_SOCKET`, `OBJEKAT_CONTROLLER` (the device's name), `OBJEKAT_SCRIPT_TOKEN`,
+`OBJEKAT_PLUGIN_DIR`, `OBJEKAT_LANGUAGE`. **A controller script must exit when its socket closes**
+(EOF): a headless app killed by a signal cannot stop it. Headless, nothing is launched unless
+`OBJEKAT_PLUGINS_DIR` names the plugins folder (tests: a folder of their own).
+
+- **`control.claim {token, sources}`** — the controls the script takes (`mapping.add`'s source
+  shape; a MIDI source without `device` is on the script's own device). REPLACES what it held.
+  Claimed MIDI is consumed by the engine's filter; mappings on a claimed source are set aside (the
+  script wins), their LED feedback stops; a claimed key is consumed like a mapped one (only keys the
+  app itself leaves free). Released when the script ends.
+- **`control.events.wait {token, since?, timeout_ms?}`** — long poll (≤ 5000 ms): `{events: [{seq,
+  type: value|press|release, value|velocity, raw, source, timestamp}], last, dropped}`; `since` = the
+  last seq read (what is ≤ it is forgotten). Queue of 1024, overflow counted in `dropped`.
+- **`midi.out.send {token?|device?, status, data1, data2?}`** — one message to the output named
+  like the device (default: the script's). `{output, delivered}`.
+- **`controller.scripts`** — each controller script: device, running, pid, claims, launches /
+  stops / failures, `last_exit`, `waits_for_replug`.
+- **`midi.virtual.plug {device, connected}`** — TEST: the supervisor takes an input as unplugged.
+
+Example: `tools/example-controller-script/` (Twister encoder 1 → volume of the object under the
+playhead, its ring follows). Test: `tools/scenario_mapping_scripts.py`.
+
 ### Driving a script from another client (`script.*`)
 
 The same door a menu click uses, open to a script or to a headless test — without it, an

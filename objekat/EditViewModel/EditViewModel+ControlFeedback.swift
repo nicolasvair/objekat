@@ -57,7 +57,8 @@ extension EditViewModel {
             rt.feedback.lastSent = [:]
         }
         guard !isLoadingProject else { return }
-        let withFeedback = controlMappings.filter { $0.feedback && ControlFeedbackMath.device(of: $0.source) != nil }
+        let withFeedback = controlMappings.filter { $0.feedback && ControlFeedbackMath.device(of: $0.source) != nil
+                                                    && !controlMappingClaimedByScript($0) }   // its LEDs are the script's
         guard !withFeedback.isEmpty else { return }
 
         let now = ProcessInfo.processInfo.systemUptime

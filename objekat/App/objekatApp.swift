@@ -138,6 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// make the next client believe a server is still listening.
     func applicationWillTerminate(_ notification: Notification) {
         Diag.stop(reason: "quit (applicationWillTerminate)")
+        ControllerScripts.shared.stopAll()
         CommandServer.shared.stop()
     }
 }
