@@ -20,6 +20,17 @@ extension ObjekatSession {
             return (self.viewModel.cursorPosition, "cursor")
         }
         rt.runAction = { [weak self] action in self?.runControlAction(action) ?? .refused("no_session") }
+        rt.actionState = { [weak self] action in
+            guard let self else { return nil }
+            switch action {
+            case .transportPlayStop, .transportPlay: return self.isPlaying
+            case .transportPause:                    return self.pausedAt != nil
+            case .transportRecord:                   return self.viewModel.isRecording
+            case .transportLoop:                     return self.viewModel.loopModeEnabled
+            default:                                 return nil
+            }
+        }
+        viewModel.startControlFeedback()
     }
 
     /// Zoom step of `nav.zoomIn` / `nav.zoomOut`: the keys' own (T / R).

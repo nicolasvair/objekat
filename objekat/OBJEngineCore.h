@@ -1212,6 +1212,17 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 /// The loudest note-on velocity (0...127) seen on each device since the last read, by device id, only for
 /// the devices that played something. Reading clears.
 - (NSDictionary<NSString*, NSNumber*>* _Nonnull)midiInputActivity;
+
+// MIDI OUTPUTS for a controller's feedback (MIDI mapping, step 2: the LED rings of a Midi Fighter Twister). Plain CoreMIDI
+// destinations through JUCE's `MidiOutput`, NOT Tracktion's output devices (those belong to the Edit's tracks): a feedback
+// message is sent now, outside any graph. Main thread.
+/// Every MIDI destination of the system: `{identifier, name}`.
+- (NSArray<NSDictionary<NSString*, NSString*>*>* _Nonnull)midiOutputDevices;
+/// Sends one short message (status, data1, data2) to the destination `identifier`, opening it the first time (kept open
+/// afterwards). NO if the destination cannot be opened.
+- (BOOL)sendMidiToOutput:(NSString* _Nonnull)identifier status:(int)status data1:(int)data1 data2:(int)data2;
+/// Closes every destination opened by `-sendMidiToOutput:…` (they reopen on the next send).
+- (void)closeMidiOutputs;
 /// The note events of the MIDI devices a recording listens to, since the last call, for the picture of the take being
 /// made (L11): per device id, oldest first, each `{pitch, velocity (0...127), on (0/1), age_ms}`, the age counted at the
 /// moment of this call. Reading empties them. Empty unless a recording runs: the engine keeps nothing otherwise, and

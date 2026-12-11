@@ -1625,6 +1625,8 @@ final class EditViewModel {
     @PerceptionIgnored var controlMappingsEpoch = 0
     /// The router, its table, the activity index and the undo coalescer (@see `ControlRuntime`): session state, never saved.
     @PerceptionIgnored let controlRuntime = ControlRuntime()
+    /// The 20 Hz tick that sends the mappings' values back to the controllers (@see EditViewModel+ControlFeedback).
+    @PerceptionIgnored var controlFeedbackTimer: Timer? = nil
     /// Where every control event — a MIDI message the engine consumed, an injected one — is published and read
     /// (@see `ControlEventBus`). The session's, not the project's: nothing here is saved.
     let controlBus = ControlEventBus()

@@ -78,6 +78,12 @@ final class ControlRuntime {
     /// The head — and which head it is: "cursor" (stopped), "playhead" (playing), "paused".
     var position: (() -> (time: Double, kind: String))? = nil
     var runAction: ((MappableAction) -> ControlActionOutcome)? = nil
+    /// Whether an action's state is ON now (playing, the loop on, recording), for the feedback of a button mapped to it;
+    /// nil = the action has no state to show (a jump, a zoom).
+    var actionState: ((MappableAction) -> Bool?)? = nil
+
+    // The FEEDBACK to the controllers (step 2, @see EditViewModel+ControlFeedback).
+    var feedback = ControlFeedbackState()
 
     init() {}
 }

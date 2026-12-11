@@ -13549,29 +13549,6 @@
         }
       }
     },
-    "mapping.window.col.feedback.soon": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "step 2"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "etapa 2"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "étape 2"
-          }
-        }
-      }
-    },
     "mapping.window.col.invert": {
       "extractionState": "manual",
       "localizations": {
@@ -14124,25 +14101,48 @@
         }
       }
     },
-    "mapping.window.row.feedback.soon": {
+    "mapping.window.row.feedback": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Send the value back to the controller: step 2 (the box is saved, not applied yet)."
+            "value": "Send the target's value back to the controller (its LEDs), on the output of the same name."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Devolver el valor al controlador: etapa 2 (la casilla se guarda, aún no se aplica)."
+            "value": "Devolver el valor del destino al controlador (sus LED), por la salida del mismo nombre."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Renvoyer la valeur au contrôleur : étape 2 (la case est enregistrée, pas encore appliquée)."
+            "value": "Renvoyer la valeur de la cible au contrôleur (ses LED), sur la sortie du même nom."
+          }
+        }
+      }
+    },
+    "mapping.window.row.feedback.key": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A key has nothing to send back to."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una tecla no tiene a dónde devolver nada."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une touche n'a rien à quoi renvoyer."
           }
         }
       }

@@ -13703,6 +13703,38 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
     return result;
 }
 
+// Feedback outputs (MIDI mapping, step 2). Main thread only: no lock.
+static std::map<juce::String, std::unique_ptr<juce::MidiOutput>>& objFeedbackOutputs() {
+    static std::map<juce::String, std::unique_ptr<juce::MidiOutput>> outs;
+    return outs;
+}
+
+- (NSArray<NSDictionary<NSString*, NSString*>*>*)midiOutputDevices {
+    NSMutableArray* result = [NSMutableArray array];
+    for (const auto& d : juce::MidiOutput::getAvailableDevices())
+        [result addObject:@{ @"identifier": [NSString stringWithUTF8String:d.identifier.toRawUTF8()],
+                             @"name": [NSString stringWithUTF8String:d.name.toRawUTF8()] }];
+    return result;
+}
+
+- (BOOL)sendMidiToOutput:(NSString*)identifier status:(int)status data1:(int)data1 data2:(int)data2 {
+    const juce::String key (identifier.UTF8String);
+    auto& outs = objFeedbackOutputs();
+    auto it = outs.find (key);
+    if (it == outs.end() || it->second == nullptr) {
+        auto out = juce::MidiOutput::openDevice (key);
+        if (out == nullptr) return NO;
+        it = outs.insert_or_assign (key, std::move (out)).first;
+    }
+    it->second->sendMessageNow (juce::MidiMessage (juce::jlimit (0x80, 0xEF, status),
+                                                   juce::jlimit (0, 127, data1), juce::jlimit (0, 127, data2)));
+    return YES;
+}
+
+- (void)closeMidiOutputs {
+    objFeedbackOutputs().clear();
+}
+
 - (NSDictionary<NSString*, NSNumber*>*)midiInputActivity {
     NSMutableDictionary* result = [NSMutableDictionary dictionary];
     for (auto& kv : _midiActivity) {

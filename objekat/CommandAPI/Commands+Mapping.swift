@@ -430,7 +430,7 @@ extension CommandRegistry {
                           ParamSpec("invert", "bool", required: false, "Reverse the travel (default false)."),
                           ParamSpec("min", "number", required: false, "Value at the control's low end, in the target's units."),
                           ParamSpec("max", "number", required: false, "Value at the control's high end, in the target's units."),
-                          ParamSpec("feedback", "bool", required: false, "Send the value back to the controller (default false; acted on at the output step).")],
+                          ParamSpec("feedback", "bool", required: false, "Send the target's value back to the controller's LEDs, on the output of the device's name (default false; @see mapping.feedback).")],
                  undo: .none) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let source = try Self.controlSource(from: p.raw["source"])
@@ -911,11 +911,64 @@ extension CommandRegistry {
             return Self.controlWindowStatusJSON(vm)
         }
 
+        register("mapping.feedback",
+                 summary: """
+                 Step 2: the values SENT BACK to the controllers (their LED rings). Every mapping with `feedback` on sends its \
+                 target's value to the control it listens to, on the device's output of the SAME NAME — a CC as the same CC \
+                 (0…127, the inverse of the mapping's law), a note as a note-on 127 / 0, a button 127 when its target is on \
+                 (a mute, a toggle at its max, playing / loop / recording). Several mappings on one control: the first ACTIVE one \
+                 speaks, none active → 0. Checked 20 times a second, sent only when the 7-bit value changes (a load, a tab \
+                 switch, a device plugged in send everything again). A key never sends. A CC told where to stand moves the \
+                 router's memory of the knob with it (the next message moves on from there). Answers `mappings` (how many have \
+                 feedback), `outputs` ([{identifier, name}], the system's destinations), `pairs` ([{device, output}]: the \
+                 output each device is answered on, null = none of that name), `sent`, `undelivered`, `ticks`, `test_sink`, \
+                 and `log` (the last `n` messages, oldest first: {mapping_id, device, output, status, data1, data2, \
+                 delivered}). `tick: true` runs one pass now (after `reset` it sends everything again); `reset: true` forgets \
+                 what was sent; `clear_log`; `take: true` answers the whole log and empties it in the same step (no message slips \
+                 between the reading and the emptying); `test_sink: true` (session, tests) counts a device without an output as delivered.
+                 """,
+                 params: [ParamSpec("tick", "bool", required: false, "Run one pass now."),
+                          ParamSpec("reset", "bool", required: false, "Forget what was sent (everything goes again)."),
+                          ParamSpec("clear_log", "bool", required: false, "Empty the log first."),
+                          ParamSpec("test_sink", "bool", required: false, "A device with no output counts as delivered."),
+                          ParamSpec("take", "bool", required: false, "Answer the whole log and empty it."),
+                          ParamSpec("n", "int", required: false, "How many log entries to answer (default 64).")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let rt = vm.controlRuntime
+            if p.raw["test_sink"] != nil { rt.feedback.testSink = try p.bool("test_sink", or: false) }
+            if try p.bool("clear_log", or: false) { rt.feedback.log.removeAll() }
+            if try p.bool("reset", or: false) { rt.feedback.lastSent = [:]; rt.feedback.outputsReadAt = -.infinity }
+            if try p.bool("tick", or: false) { vm.controlFeedbackTick() }
+            let take = try p.bool("take", or: false)
+            let n = take ? Int.max : max(0, try p.int("n", or: 64))
+            let fb = rt.feedback
+            if take { rt.feedback.log.removeAll() }
+            var devices: [String] = []
+            for m in vm.controlMappings where m.feedback {
+                if let d = ControlFeedbackMath.device(of: m.source), !devices.contains(d.name) { devices.append(d.name) }
+            }
+            let pairs: [JSONValue] = devices.map { d in
+                .object(["device": .string(d),
+                         "output": .stringOrNull(ControlFeedbackMath.outputIdentifier(forDeviceNamed: d, in: fb.outputs))])
+            }
+            let log: [JSONValue] = fb.log.suffix(n).map { r in
+                .object(["mapping_id": .stringOrNull(r.mappingID?.uuidString), "device": .string(r.device),
+                         "output": .stringOrNull(r.output), "status": .int(r.status), "data1": .int(r.data1),
+                         "data2": .int(r.data2), "delivered": .bool(r.delivered)])
+            }
+            return .object([
+                "mappings": .int(vm.controlMappings.filter(\.feedback).count),
+                "outputs": .array(fb.outputs.map { .object(["identifier": .string($0.identifier), "name": .string($0.name)]) }),
+                "pairs": .array(pairs), "sent": .int(fb.sent), "undelivered": .int(fb.undelivered),
+                "ticks": .int(fb.ticks), "test_sink": .bool(fb.testSink), "log": .array(log)])
+        }
+
         register("mapping.window.status",
                  summary: """
                  The « MIDI mapping » window. `has_interface` (false = --headless: it can never open), `open`, `active_only` \
                  (the window's « active objects » filter), `source_filter` (midi | key | all), `expert` (the window's Expert \
-                 switch: Invert, Min, Max, Mode and the greyed « Send back » columns), `learning` (mapping mode), \
+                 switch: Invert, Min, Max, Mode and « Send back » columns), `learning` (mapping mode), \
                  `hint` (the sentence under the top bar), `rows` (how many mappings the list shows with those filters), \
                  `total`. Passing `active_only`, `source_filter` or `expert` sets that setting first (without opening the window).
                  """,
