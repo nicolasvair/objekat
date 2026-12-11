@@ -5200,29 +5200,6 @@
         }
       }
     },
-    "expert.match.button": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gain match"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Igualar nivel"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Égaliser le niveau"
-          }
-        }
-      }
-    },
     "expert.match.error.signal": {
       "extractionState": "manual",
       "localizations": {
@@ -5275,19 +5252,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sets the compensation so the plugin leaves as loud as it entered (K-weighted, over the last 5 s played). The trims stay."
+            "value": "Gain match: the compensation that leaves as loud as it entered"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ajusta la compensación para que el plugin salga tan fuerte como entró (ponderación K, en los últimos 5 s reproducidos). Los trims no cambian."
+            "value": "Igualar: la compensación para salir tan fuerte como entró"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Règle la compensation pour que le plugin sorte aussi fort qu'il est entré (pondération K, sur les 5 dernières secondes jouées). Les trims ne bougent pas."
+            "value": "Égaliser : la compensation pour sortir aussi fort qu'en entrée"
           }
         }
       }
@@ -5298,42 +5275,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Play to measure: the gain match reads what is played."
+            "value": "Gain match: play to measure"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reproduzca para medir: la igualación lee lo que suena."
+            "value": "Igualar: reproduzca para medir"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lancez la lecture pour mesurer : l'égalisation lit ce qui est joué."
-          }
-        }
-      }
-    },
-    "expert.trim.comp": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Comp."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Comp."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Comp."
+            "value": "Égaliser : lancez la lecture pour mesurer"
           }
         }
       }
@@ -5344,19 +5298,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Compensation: a gain after the output trim, set by Gain match (and only by it). Double-click: back to 0, the trims stay."
+            "value": "Compensation, after the output"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Compensación: una ganancia tras el trim de salida, que ajusta «Igualar nivel» (y solo él). Doble clic: vuelve a 0, los trims se mantienen."
+            "value": "Compensación, tras la salida"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Compensation : un gain après le trim de sortie, que règle « Égaliser le niveau » (et lui seul). Double-clic : retour à 0, les trims restent."
+            "value": "Compensation, après la sortie"
           }
         }
       }
@@ -5367,19 +5321,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Drag: +n dB into the plugin, −n dB out of it (half-dB steps, ⇧ for fine); the compensation stays. Double-click: both trims back to 0."
+            "value": "Drag: +n dB in, −n dB out"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Arrastrar: +n dB a la entrada del plugin, −n dB a su salida (pasos de medio dB, ⇧ para afinar); la compensación se mantiene. Doble clic: ambos trims vuelven a 0."
+            "value": "Arrastrar: +n dB en la entrada, −n dB en la salida"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Glisser : +n dB à l'entrée du plugin, −n dB à sa sortie (pas d'un demi-dB, ⇧ pour affiner) ; la compensation reste. Double-clic : les deux trims reviennent à 0."
+            "value": "Glisser : +n dB en entrée, −n dB en sortie"
           }
         }
       }
@@ -5390,19 +5344,42 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "In"
+            "value": "in"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Entrada"
+            "value": "in"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Entrée"
+            "value": "in"
+          }
+        }
+      }
+    },
+    "expert.trim.in.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gain into the plugin"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ganancia a la entrada del plugin"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gain à l'entrée du plugin"
           }
         }
       }
@@ -5413,19 +5390,42 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Out"
+            "value": "out"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Salida"
+            "value": "out"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sortie"
+            "value": "out"
+          }
+        }
+      }
+    },
+    "expert.trim.out.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gain out of the plugin"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ganancia a la salida del plugin"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gain à la sortie du plugin"
           }
         }
       }
@@ -10680,19 +10680,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pan — drag / mouse wheel ↕ (up = to the right, ± 10 % per notch)"
+            "value": "Pan — drag / mouse wheel ↕ (up = to the right, ± 10 % per notch) / double-click = centre"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pan — arrastrar / rueda del ratón ↕ (arriba = hacia la derecha, ± 10 % por muesca)"
+            "value": "Pan — arrastrar / rueda del ratón ↕ (arriba = hacia la derecha, ± 10 % por muesca) / doble clic = centro"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pan — drag / mouse wheel ↕ (haut = vers la droite, ± 10 % par cran)"
+            "value": "Pan — drag / mouse wheel ↕ (haut = vers la droite, ± 10 % par cran) / double-clic = centre"
           }
         }
       }
@@ -10726,19 +10726,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Volume — drag / mouse wheel (10 px ≈ 1 dB)"
+            "value": "Volume — drag / mouse wheel (10 px ≈ 1 dB) / double-click = 0 dB"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Volumen — arrastrar / rueda del ratón (10 px ≈ 1 dB)"
+            "value": "Volumen — arrastrar / rueda del ratón (10 px ≈ 1 dB) / doble clic = 0 dB"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Volume — drag / mouse wheel (10 px ≈ 1 dB)"
+            "value": "Volume — drag / mouse wheel (10 px ≈ 1 dB) / double-clic = 0 dB"
           }
         }
       }
@@ -23577,29 +23577,6 @@
         }
       }
     },
-    "sidechain.strip.choose": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose object"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Elegir objeto"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choisir objet"
-          }
-        }
-      }
-    },
     "sidechain.strip.choose.help": {
       "extractionState": "manual",
       "localizations": {
@@ -23646,25 +23623,25 @@
         }
       }
     },
-    "sidechain.strip.receiver": {
+    "sidechain.strip.icon.help": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "sidechain %1$@ / %2$@"
+            "value": "Plugin's sidechain input"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "sidechain %1$@ / %2$@"
+            "value": "Entrada sidechain del plugin"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "sidechain %1$@ / %2$@"
+            "value": "Entrée sidechain du plugin"
           }
         }
       }

@@ -2,16 +2,19 @@ import AppKit
 import SwiftUI
 import Perception
 
-/// The bar at the bottom of a plugin's editor window, under the Sidechain strip when there is one,
-/// on every plugin: the TRIMS around it moved by one coupled gesture (+n in, −n out), the COMPENSATION
-/// after them, and the GAIN MATCH, which sets the compensation (and only it) from what was played (@see
-/// EditViewModel+Trims). The bar measures only while it is shown; nothing it reads is polled when the
-/// window is closed.
+/// The bar at the bottom of a plugin's editor window, on every plugin, on ONE line: on the left the
+/// sidechain controls when the plugin has a sidechain input and sits in a chain (@see SidechainControls);
+/// on the right the TRIMS around the plugin — each a gain box like everywhere else, and ↔ between them
+/// moving both at once (+n in, −n out) — then the COMPENSATION after them, with the GAIN MATCH (=) on its
+/// left, which sets it from what was played (@see EditViewModel+Trims). The bar measures only while it is
+/// shown; nothing it reads is polled when the window is closed.
 struct PluginExpertBar: View {
     let viewModel: EditViewModel
     let plugin: UUID
+    /// The chain holding the plugin, for the sidechain controls; nil = found from the plugin.
+    var host: UUID? = nil
 
-    static let height: CGFloat = 30
+    static let height: CGFloat = 34
 
     @State private var playing = false
     @State private var dragAnchor: (input: Float, output: Float)?
@@ -22,11 +25,18 @@ struct PluginExpertBar: View {
 
     @ViewBuilder private var perceivedBody: some View {
         let trims = viewModel.pluginTrims(plugin) ?? (0, 0)
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
+            if let chain = host ?? viewModel.chainHost(ofPlugin: plugin),
+               viewModel.showsSidechainStrip(host: chain, plugin: plugin) {
+                SidechainControls(viewModel: viewModel, host: chain, plugin: plugin)
+                    .layoutPriority(1)
+            }
             Spacer(minLength: 4)
             trimControls(trims)
-            compensationLabel(viewModel.pluginCompensation(plugin) ?? 0)
-            matchButton
+            HStack(spacing: 3) {
+                matchButton
+                compensationBox(viewModel.pluginCompensation(plugin) ?? 0)
+            }
         }
         .padding(.horizontal, 10)
         .frame(height: Self.height)
@@ -51,12 +61,18 @@ struct PluginExpertBar: View {
     // MARK: Trims
 
     private func trimControls(_ t: (input: Float, output: Float)) -> some View {
-        HStack(spacing: 6) {
-            trimLabel(L("expert.trim.in"), t.input)
-            // The coupled gesture: a horizontal drag, 0.1 dB per point, on half-dB detents (⇧ = a tenth of the travel, on detents a tenth as wide).
+        HStack(alignment: .bottom, spacing: 4) {
+            labelled(L("expert.trim.in")) {
+                gainBox(t.input, help: L("expert.trim.in.help")) { v in
+                    let cur = viewModel.pluginTrims(plugin) ?? t
+                    try? viewModel.setPluginTrims(pluginID: plugin, input: v, output: cur.output, undo: false)
+                }
+            }
+            // The coupled gesture: a horizontal drag, 0.1 dB per point, on whole-dB detents (⇧ = a tenth
+            // of the travel, on detents a tenth as wide).
             Image(systemName: "arrow.left.and.right")
-                .font(.system(size: 10, weight: .bold))
-                .frame(width: 28, height: 18)
+                .font(.system(size: 9, weight: .bold))
+                .frame(width: 22, height: 18)
                 .background(RoundedRectangle(cornerRadius: 5)
                     .fill(dragAnchor != nil ? Color.accentColor.opacity(0.5) : Color.primary.opacity(0.08)))
                 .contentShape(Rectangle())
@@ -66,7 +82,7 @@ struct PluginExpertBar: View {
                         guard let a = dragAnchor else { return }
                         let fine = NSEvent.modifierFlags.contains(.shift)
                         let travel = dragFine.effective(Double(v.translation.width), fine: fine)
-                        let d = Float(FineAdjust.snapped(travel * 0.1, to: 0.5, fine: fine))
+                        let d = Float(FineAdjust.snapped(travel * 0.1, to: 1, fine: fine))
                         let next = EditViewModel.coupledTrims(from: a, delta: d)
                         try? viewModel.setPluginTrims(pluginID: plugin, input: next.input, output: next.output, undo: false)
                     }
@@ -75,30 +91,49 @@ struct PluginExpertBar: View {
                     try? viewModel.setPluginTrims(pluginID: plugin, input: 0, output: 0)
                 }
                 .help(L("expert.trim.drive.help"))
-            trimLabel(L("expert.trim.out"), t.output)
+            labelled(L("expert.trim.out")) {
+                gainBox(t.output, help: L("expert.trim.out.help")) { v in
+                    let cur = viewModel.pluginTrims(plugin) ?? t
+                    try? viewModel.setPluginTrims(pluginID: plugin, input: cur.input, output: v, undo: false)
+                }
+            }
         }
     }
 
-    /// The gain match's own gain, after the output trim. Double-click: back to 0 (the trims stay).
-    private func compensationLabel(_ v: Float) -> some View {
-        trimLabel(L("expert.trim.comp"), v)
-            .contentShape(Rectangle())
-            .onTapGesture(count: 2) { try? viewModel.setPluginCompensation(pluginID: plugin, db: 0) }
-            .help(L("expert.trim.comp.help"))
-    }
-
-    private func trimLabel(_ title: String, _ v: Float) -> some View {
-        HStack(spacing: 3) {
-            Text(title).font(.system(size: 10)).foregroundStyle(.secondary)
-            Text(verbatim: Self.dbText(v))
-                .font(.system(size: 10).monospacedDigit())
-                .foregroundStyle(v == 0 ? Color.secondary : Color.primary)
-                .frame(minWidth: 40, alignment: .trailing)
+    /// The gain match's own gain, after the output trim: a gain box like the trims.
+    private func compensationBox(_ v: Float) -> some View {
+        gainBox(v, help: L("expert.trim.comp.help")) { db in
+            try? viewModel.setPluginCompensation(pluginID: plugin, db: db, undo: false)
         }
     }
 
+    /// A small title over its box.
+    private func labelled<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(spacing: 0) {
+            Text(title).font(.system(size: 9)).foregroundStyle(.secondary)
+            content()
+        }
+    }
+
+    /// The gain box of the whole app (@see DragValueBox): drag ↑/↓ by whole dB, ⇧ for tenths; a click
+    /// then ↑/↓ (⇧ half a dB, ⌘ 3 dB); typing; ⌫ / double click = 0. One undo point per gesture.
+    private func gainBox(_ v: Float, help: String, set: @escaping (Float) -> Void) -> some View {
+        DragValueBox(value: Double(v),
+                     format: { Self.dbText(Float($0)) },
+                     range: Double(EditViewModel.trimRangeDb.lowerBound)...Double(EditViewModel.trimRangeDb.upperBound),
+                     pointsPerStep: 6, snap: true, width: 44,
+                     keyStep: 1, fineKeyStep: FineAdjust.dbFineStep, coarseKeyStep: FineAdjust.dbBigStep,
+                     help: help,
+                     onBegin: { viewModel.pushUndo() },
+                     onChange: { set(Float($0)) },
+                     onReset: { viewModel.pushUndo(); set(0) })
+    }
+
+    /// Whole dB without a decimal ("+3 dB"); a tenth only when the value has one (⇧, the gain match).
     static func dbText(_ v: Float) -> String {
-        v == 0 ? "0.0 dB" : String(format: "%+.1f dB", v)
+        let r = (v * 10).rounded() / 10
+        if r == 0 { return "0 dB" }
+        return r == r.rounded() ? String(format: "%+.0f dB", r) : String(format: "%+.1f dB", r)
     }
 
     // MARK: Gain match
@@ -111,10 +146,9 @@ struct PluginExpertBar: View {
                                     ? L("expert.match.help.stopped") : L("expert.match.error.signal"))
             }
         } label: {
-            Label(L("expert.match.button"), systemImage: "equal.circle")
-                .font(.system(size: 11))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
+            Image(systemName: "equal")
+                .font(.system(size: 9, weight: .bold))
+                .frame(width: 18, height: 18)
                 .background(RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity(0.08)))
                 .contentShape(Rectangle())
         }
@@ -127,18 +161,13 @@ struct PluginExpertBar: View {
 
 extension EditViewModel {
 
-    /// What a native editor gets under its UI: the Sidechain strip (when the plugin has a sidechain
-    /// input and sits in an FX chain) above the expert bar (always). Its frame's height is the sum.
+    /// What a native editor gets under its UI: the bar, sidechain controls included when the plugin
+    /// has a sidechain input and sits in an FX chain. One line, one height.
     func editorBottomBandView(host: UUID, plugin: UUID) -> NSView {
-        let strip = showsSidechainStrip(host: host, plugin: plugin)
-        let root = VStack(spacing: 0) {
-            if strip { SidechainStripView(viewModel: self, host: host, plugin: plugin) }
-            PluginExpertBar(viewModel: self, plugin: plugin)
-        }
-        let view = NSHostingView(rootView: root.environment(\.colorScheme, .dark))
+        let view = NSHostingView(rootView: PluginExpertBar(viewModel: self, plugin: plugin, host: host)
+            .environment(\.colorScheme, .dark))
         view.appearance = NSAppearance(named: .darkAqua)
-        let h = PluginExpertBar.height + (strip ? SidechainStripView.height : 0)
-        view.frame = NSRect(x: 0, y: 0, width: 400, height: h)
+        view.frame = NSRect(x: 0, y: 0, width: 400, height: PluginExpertBar.height)
         return view
     }
 }

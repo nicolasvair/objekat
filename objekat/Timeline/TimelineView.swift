@@ -1476,14 +1476,14 @@ struct TimelineView: View {
         // click would take it: an absent input, greyed, is not one) — the same test, in the same order,
         // as the tap handler's.
         if viewModel.activeTool == .toolSelection, recordIconHit(at: pos) != nil {
-            TimelineCursorKeeper.set(NSCursor.pointingHand)
+            TimelineCursorKeeper.set(TimelineCursors.button)
             hoverStore.clearZoneAndCut()
             return
         }
         // The hem is a button: a pointing hand, and no editing zone lights up underneath
         // (the bottom of the block is otherwise `.move`).
         if viewModel.activeTool == .toolSelection, automationBezelHit(at: pos) != nil {
-            TimelineCursorKeeper.set(NSCursor.pointingHand)
+            TimelineCursorKeeper.set(TimelineCursors.button)
             hoverStore.clearZoneAndCut()
             return
         }

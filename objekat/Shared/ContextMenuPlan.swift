@@ -92,8 +92,11 @@ enum ContextMenuPlan {
     /// `zone`: nil when there is no object under the point.
     /// `hasGroupableSelection`: the selection holds at least one clip or MIDI clip that is not a
     /// consolidated instance (only read on an empty lane with no time selection).
+    /// `onAutomationRow`: the point is on a row of an open automation band — no object lane, so
+    /// 'Group the selection' has nothing to say there.
     static func decide(pointInTimeSelection: Bool, hasTimeSelection: Bool, zone: BlockZone?,
-                       objectAlreadySelected: Bool, hasGroupableSelection: Bool = false) -> Decision {
+                       objectAlreadySelected: Bool, hasGroupableSelection: Bool = false,
+                       onAutomationRow: Bool = false) -> Decision {
         if pointInTimeSelection {
             // Upper half (time): the annotation items, as ever. Lower half (body): the object's
             // menu on the zone, which has neither the marker nor the comment. On no object: the
@@ -113,9 +116,10 @@ enum ContextMenuPlan {
         switch zone {
         case .none:
             // An empty lane: the range's menu if there is a range, wherever it lies; failing that,
-            // 'Group the selection' if clips are selected; failing that, nothing.
+            // 'Group the selection' if clips are selected (not on an automation row, where grouping
+            // the clips is no answer to anything the hand aims at); failing that, nothing.
             return Decision(layout: hasTimeSelection ? .rangeMenu
-                                  : (hasGroupableSelection ? .groupSelectionMenu : .nothing),
+                                  : (hasGroupableSelection && !onAutomationRow ? .groupSelectionMenu : .nothing),
                             selectsObject: false,
                             offersObjectMarker: false, offersComment: hasTimeSelection)
         case .time:

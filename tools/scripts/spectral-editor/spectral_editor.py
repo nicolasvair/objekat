@@ -206,12 +206,14 @@ def next_free_lane(app):
 
 
 def output_folder(app):
-    info = app.send("app.info")
-    project_path = info.get("project_path")
-    if project_path:
-        base = os.path.join(os.path.dirname(project_path), "samples", "spectral")
-    else:
-        base = os.path.join(os.path.expanduser("~/Library/Application Support/Objekat"), "Spectral")
+    """The project's `samples/spectral`. An unsaved project has no folder to hold the file: refused,
+    before the editor opens, rather than leaving the file somewhere the project does not know."""
+    project_path = app.send("app.info").get("project_path")
+    if not project_path:
+        raise Failure(tr("Enregistrez le projet avant d'éditer un objet : le fichier édité va dans son dossier.",
+                         "Save the project before editing an object: the edited file goes into its folder.",
+                         "Guarde el proyecto antes de editar un objeto: el archivo editado va en su carpeta."))
+    base = os.path.join(os.path.dirname(project_path), "samples", "spectral")
     os.makedirs(base, exist_ok=True)
     return base
 
@@ -654,6 +656,7 @@ def run():
     if len(ids) != 1:
         raise Failure(tr("Sélectionnez un seul objet à éditer.", "Select a single object to edit.",
                          "Seleccione un solo objeto para editar."))
+    out_dir = output_folder(app)
     obj = app.send("object.get", {"id": ids[0]})
     if obj.get("kind") == "aux" or obj.get("infinite"):
         raise Failure(tr("Un bus ne peut pas être édité ainsi.", "A bus cannot be edited this way.",
@@ -716,7 +719,6 @@ def run():
 
         # 7. Validate.
         y = editor.final_result(last)
-        out_dir = output_folder(app)
         name = obj.get("name") or "object"
         path = decide.unique_path(out_dir, decide.safe_name(name), decide.OUTPUT_SUFFIX)
         clipped = wavio.write_wav(path, y, info.sample_rate, decide.write_kind(depth_cls))

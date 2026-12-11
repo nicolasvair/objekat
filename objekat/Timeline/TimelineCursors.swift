@@ -92,6 +92,15 @@ enum TimelineCursorKeeper {
     /// movement.
     private static var lateGuard: CFRunLoopObserver?
 
+    /// Is the pointer over the timeline's visible canvas, in its window, with no other window above it?
+    private static var pointerIsOverHost: Bool {
+        guard let host, let window = host.window else { return false }
+        let screen = NSEvent.mouseLocation
+        guard NSWindow.windowNumber(at: screen, belowWindowWithWindowNumber: 0) == window.windowNumber else { return false }
+        let p = host.convert(window.convertPoint(fromScreen: screen), from: nil)
+        return host.visibleRect.contains(p)
+    }
+
     private static func installLateGuard() {
         guard lateGuard == nil else { return }
         let observer = CFRunLoopObserverCreateWithHandler(
@@ -99,6 +108,9 @@ enum TimelineCursorKeeper {
         ) { _, _ in
             MainActor.assumeIsolated {
                 guard owned, NSCursor.current !== current else { return }
+                // Only over the timeline: a claim left behind by a quick exit (onto the left panel's
+                // divider, under the video preview) must not paint over the cursor of what is there now.
+                guard pointerIsOverHost else { relinquish(); return }
                 current.set()
             }
         }
@@ -116,6 +128,22 @@ enum TimelineCursors {
     /// gesture does — the upper triangle of a shared zone takes hold of BOTH curves, and the '/'
     /// or '\\' of a single fade would say the opposite.
     static let crossfade: NSCursor = makeDiagonal(slash: true, both: true)
+
+    /// The pointing hand of the canvas's BUTTONS (the [ o ] of a recording zone, the hem): a COPY of
+    /// the system one, same image and hot spot. Measured: going straight from the system open hand
+    /// (a block's body) to the system pointing hand, or back, NSCursor.current and even
+    /// NSCursor.currentSystem both change, and the screen keeps the previous hand. Through an iBeam
+    /// it changes. A copy of the same size is not enough: it is the SIZE that has to differ.
+    static let button: NSCursor = {
+        let src = NSCursor.pointingHand
+        let s = src.image.size
+        // 2 pt of transparent margin at the bottom: a SIZE other than the open hand's (both are 32 × 32).
+        let img = NSImage(size: NSSize(width: s.width, height: s.height + 2), flipped: false) { r in
+            src.image.draw(in: NSRect(x: 0, y: 2, width: s.width, height: s.height))
+            return true
+        }
+        return NSCursor(image: img, hotSpot: src.hotSpot)
+    }()
 
     /// The edge cursor: the bracket of the edge being grabbed (`[` start, `]` end) and, BELOW it,
     /// two small arrows saying where that edge can still go. They go out one by one when a stop is
@@ -143,6 +171,7 @@ enum TimelineCursors {
         if cursor === crossfade { return "crossfade" }
         if cursor === loopEdgeOpen { return "loop_edge_open" }
         if cursor === loopEdgeClose { return "loop_edge_close" }
+        if cursor === button { return "button" }
         if let (key, _) = edgeCache.first(where: { $0.value === cursor }) {
             return "edge_\(key.open ? "open" : "close")_\(key.canLeft ? "L" : "-")\(key.canRight ? "R" : "-")"
         }

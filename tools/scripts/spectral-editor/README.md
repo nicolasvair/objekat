@@ -93,8 +93,8 @@ Creates a venv at `~/Library/Application Support/Objekat/venvs/spectral-editor`,
 - **Channels follow the render**: a render whose two channels are identical sample for sample is written
   **mono**, otherwise stereo. One mask serves both channels (linked L+R).
 - No dither. Samples that had to be clipped (a boost) are counted and printed on stdout.
-- The wav goes to `<project>/samples/spectral/` (or `~/Library/Application Support/Objekat/Spectral/` for
-  a project never saved), never overwriting an earlier one (" 2", " 3"…).
+- The wav goes to `<project>/samples/spectral/` (a project never saved is refused with a message, before
+  the editor opens), never overwriting an earlier one (" 2", " 3"…).
 
 ## Limits
 

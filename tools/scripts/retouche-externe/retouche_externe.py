@@ -157,12 +157,14 @@ def safe_name(name):
 
 
 def work_folder(app):
-    info = app.send("app.info")
-    project_path = info.get("project_path")
-    if project_path:
-        base = os.path.join(os.path.dirname(project_path), "samples", "retouches")
-    else:
-        base = os.path.join(os.path.expanduser("~/Library/Application Support/Objekat"), "Retouches")
+    """The project's `samples/retouches`. An unsaved project has no folder to hold the file: refused,
+    before anything is opened, rather than leaving the file somewhere the project does not know."""
+    project_path = app.send("app.info").get("project_path")
+    if not project_path:
+        raise Failure(tr("Enregistrez le projet avant de retoucher un objet : le fichier retouché va dans son dossier.",
+                         "Save the project before retouching an object: the retouched file goes into its folder.",
+                         "Guarde el proyecto antes de retocar un objeto: el archivo retocado va en su carpeta."))
+    base = os.path.join(os.path.dirname(project_path), "samples", "retouches")
     os.makedirs(base, exist_ok=True)
     return base
 
@@ -432,6 +434,7 @@ def run():
     if len(ids) != 1:
         raise Failure(tr("Sélectionnez un seul objet à retoucher.", "Select a single object to retouch.",
                          "Seleccione un solo objeto para retocar."))
+    folder = work_folder(app)
 
     editor = editor_path(app)  # first launch: asks, then remembers
     obj = app.send("object.get", {"id": ids[0]})
@@ -457,7 +460,6 @@ def run():
 
     name = obj.get("name") or "object"
     stem = safe_name(name)
-    folder = work_folder(app)
     out_path = unique_path(folder, stem, " (retouche)")
     render_object(app, obj, out_path, sample_rate, source_channel_count(app, obj))
 

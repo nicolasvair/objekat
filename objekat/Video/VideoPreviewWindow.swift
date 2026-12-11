@@ -35,7 +35,7 @@ final class VideoMetalView: NSView {
     /// Asked on a double click: fills the screen, or gives the previous frame back.
     var onToggleFullScreen: (() -> Void)?
     /// While the picture fills the screen nothing moves or resizes it.
-    var isFullScreen = false { didSet { window?.invalidateCursorRects(for: self) } }
+    var isFullScreen = false
 
     /// How far in from the border an edge can be taken (points), and a corner (along each side).
     static let edge: CGFloat = 8
@@ -98,16 +98,42 @@ final class VideoMetalView: NSView {
         return g
     }
 
-    override func resetCursorRects() {
-        guard !isFullScreen else { return }
-        let b = bounds, e = Self.edge, c = Self.corner
-        addCursorRect(NSRect(x: b.minX, y: b.minY + c, width: e, height: b.height - 2 * c), cursor: .resizeLeftRight)
-        addCursorRect(NSRect(x: b.maxX - e, y: b.minY + c, width: e, height: b.height - 2 * c), cursor: .resizeLeftRight)
-        addCursorRect(NSRect(x: b.minX + c, y: b.minY, width: b.width - 2 * c, height: e), cursor: .resizeUpDown)
-        addCursorRect(NSRect(x: b.minX + c, y: b.maxY - e, width: b.width - 2 * c, height: e), cursor: .resizeUpDown)
-        for (x, y, nwse) in [(b.minX, b.minY, false), (b.maxX - c, b.maxY - c, false),
-                             (b.minX, b.maxY - c, true), (b.maxX - c, b.minY, true)] {
-            addCursorRect(NSRect(x: x, y: y, width: c, height: c), cursor: Self.cornerCursor(nwse: nwse))
+    /// The resize cursors. Not cursor rects: AppKit honours those only in the KEY window, and this panel
+    /// never becomes key — a tracking area active always sets the cursor itself, on every movement.
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero,
+                                       options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                       owner: self, userInfo: nil))
+    }
+
+    /// Did we put up a resize cursor (so that leaving gives the arrow back, and only then)?
+    private var showsResizeCursor = false
+
+    private func syncCursor(at p: NSPoint) {
+        guard let c = isFullScreen ? nil : Self.cursor(for: grip(at: p)) else {
+            if showsResizeCursor { NSCursor.arrow.set(); showsResizeCursor = false }
+            return
+        }
+        c.set()
+        showsResizeCursor = true
+    }
+
+    override func mouseEntered(with event: NSEvent) { syncCursor(at: convert(event.locationInWindow, from: nil)) }
+    override func mouseMoved(with event: NSEvent) { syncCursor(at: convert(event.locationInWindow, from: nil)) }
+    override func mouseExited(with event: NSEvent) {
+        if showsResizeCursor { NSCursor.arrow.set(); showsResizeCursor = false }
+    }
+
+    /// The cursor a grip shows (nil = the picture: no resize).
+    static func cursor(for g: Grip) -> NSCursor? {
+        switch g {
+        case [.left], [.right]: return .resizeLeftRight
+        case [.top], [.bottom]: return .resizeUpDown
+        case [.left, .top], [.right, .bottom]: return cornerCursor(nwse: true)
+        case [.right, .top], [.left, .bottom]: return cornerCursor(nwse: false)
+        default: return nil
         }
     }
 
