@@ -73,6 +73,11 @@ while True:
         if e.get("control") == "volume" and e["type"] == "value":
             o = send("control.send", {"token": tok, "control": "volume", "value": e["value"]})
             log(what="sent", result=o.get("result"))
+        src = e.get("source") or {}
+        if e.get("control") is None and src.get("number") == 41 and e["type"] == "value":
+            target = open(os.environ["TEST_LOG"] + ".target").read().strip()
+            o = send("object.set_gain", {"ids": [target], "db": round(-40 * e["value"], 1)})
+            log(what="gain", ok=o["ok"])
         if e.get("control") == "pan" and e["type"] == "value":
             o = send("control.send", {"token": tok, "control": "pan", "value": 0.25})
             log(what="sent_osc", result=o.get("result"))
@@ -389,6 +394,44 @@ def body(c):
     check("L5 and the crasher's stdout and stderr", "crasher says hello" in log and any("boom" in l for l in log), log)
 
 
+def section_m(c):
+    section("M  a script's knob burst is ONE undo point")
+    clip = add_clip(c, lane=5)
+    with open(LOG + ".target", "w") as f:
+        f.write(clip)
+    c.send("custom_script.set_devices", {"script": "probe", "devices": ["OBJ Virtual MIDI"]})
+    wait_for(lambda: scripts(c)["probe"]["running"])
+    depth0 = c.send("perf.census")["undo_depth"]
+    n0 = len(log_lines("probe", "gain"))
+    for v in (10, 30, 50, 70, 90):
+        send_cc(c, 41, v)
+        time.sleep(0.05)
+    settle(c)
+    wait_for(lambda: len(log_lines("probe", "gain")) >= n0 + 5)
+    gains = log_lines("probe", "gain")[n0:]
+    check("M1 the five writes went through", len(gains) == 5 and all(g["ok"] for g in gains), gains)
+    v = c.send("object.get", {"id": clip})["volume_db"]
+    check("M2 the last value is the one kept", abs(v - round(-40 * 90 / 127, 1)) < 0.05, v)
+    depth1 = c.send("perf.census")["undo_depth"]
+    check("M3 one undo point for the burst", depth1 == depth0 + 1, (depth0, depth1))
+    c.send("edit.undo")
+    check("M4 one ⌘Z gives the volume back", abs(c.send("object.get", {"id": clip})["volume_db"]) < 0.05,
+          c.send("object.get", {"id": clip})["volume_db"])
+    time.sleep(0.7)                                   # a pause: the next turn is a new gesture
+    send_cc(c, 41, 20)
+    settle(c)
+    wait_for(lambda: len(log_lines("probe", "gain")) >= n0 + 6)
+    time.sleep(0.6)
+    send_cc(c, 41, 40)
+    settle(c)
+    wait_for(lambda: len(log_lines("probe", "gain")) >= n0 + 7)
+    depth2 = c.send("perf.census")["undo_depth"]
+    check("M5 after a pause, a new point each", depth2 == depth0 + 2, (depth0, depth2))
+    c.send("object.set_gain", {"ids": [clip], "db": -3})
+    check("M6 the test's own connection is not coalesced", c.send("perf.census")["undo_depth"] == depth0 + 3)
+    c.send("custom_script.set_devices", {"script": "probe", "devices": []})
+
+
 def main():
     sock = "/tmp/objk-custom-%d.sock" % os.getpid()
     if os.path.exists(sock):
@@ -408,6 +451,7 @@ def main():
             c.send("project.new")
             c.send("input.enable")
             body(c)
+            section_m(c)
     except Exception as e:  # noqa: BLE001
         import traceback
         traceback.print_exc()

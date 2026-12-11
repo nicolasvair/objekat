@@ -49,19 +49,32 @@ controls, and read its log. *Reload* rereads the folder after you add or rename 
 | `serial`      | no       | a piece of a serial port's name, e.g. `"usbmodem"` (see §6) |
 | `requires`    | no       | API commands it needs; the script is greyed out if this OBJEKAT lacks one |
 
-## 3. Bindings: named controls, whole devices, OSC
+## 3. Bindings: two ways to map
 
-The script's code should never contain a device name or a CC number. Instead it declares **names** (`"controls"`), and
-the user binds each name to a real control **in the project**, with *Learn*: click Learn beside the name, move the knob
-(or send the OSC message) — done. The binding is saved with the project.
+A script can be written in either of two ways — pick per script:
 
-Three kinds of binding, all in the sheet:
+**A. The mapping lives in the script (a script for ONE controller).** Bind the **whole device** in the sheet; the
+script receives every note and CC with its channel and number (`source.channel`, `source.number`) and decides itself
+what each one does — "CC 0 = volume, CC 1 = pan, note 36 = play". It also owns the MIDI output of the same name, so it
+can light the device's LEDs with `midi.out.send`. Best for a dedicated controller layout (a Midi Fighter Twister
+script, a Launchpad grid). Write the device's numbers as constants at the top of the script, so they are easy to change.
 
-- **Named control** — one MIDI CC, one MIDI note (device + channel + number), or one OSC address. Events carry the name.
-- **Whole MIDI device** — every note and CC of every channel of that device goes to the script (`control` is `null`).
-  The MIDI output of the same name is the script's too (for LEDs).
-- **OSC prefix** — an exact address (`/fader1`) or a prefix ending in `/` or `*` (`/twister/*`). OSC must be switched on
-  in the same window (port settings are per project).
+**B. The script declares names, the user binds them (a script for ANY controller).** The manifest lists **names**
+(`"controls"`), the code only uses those names, and the user binds each name to a real control **in the project**, with
+*Learn*: click Learn beside the name, move the knob (or send the OSC message) — done. The same script then works with
+any controller, or with several at once; change controller, learn again, nothing to edit. Light a named control back
+with `control.send`. Best for logic that should not care which hardware drives it.
+
+The two mix freely: a script can declare names AND take a whole device.
+
+The three kinds of binding, all in the sheet (saved with the project):
+
+- **Named control** (way B) — one MIDI CC, one MIDI note (device + channel + number), or one OSC address. Events carry
+  the name.
+- **Whole MIDI device** (way A) — every note and CC of every channel of that device goes to the script (`control` is
+  `null`, read `source`). The MIDI output of the same name is the script's too (for LEDs).
+- **OSC prefix** — an exact address (`/fader1`) or a prefix ending in `/` or `*` (`/twister/*`); `control` is `null`,
+  read `source.address`. OSC must be switched on in the same window (port settings are per project).
 
 Whatever is bound is **the script's alone** while it runs: the MIDI does not reach instruments or recording, and the
 user's own mappings on the same controls are set aside.
@@ -76,7 +89,8 @@ user's own mappings on the same controls are set aside.
 - If it **crashes** (exits on its own), OBJEKAT shows its last output and does NOT relaunch it until its inputs go and
   come back, or it is switched off and on.
 - **It must exit when its socket closes** (the app quit). A `recv` returning empty bytes means exactly that.
-- Everything it prints (stdout and stderr) shows in the sheet's **log**. Print freely; set `PYTHONUNBUFFERED` is done.
+- Everything it prints (stdout and stderr) shows in the sheet's **log**. Print freely: output is unbuffered
+  (`PYTHONUNBUFFERED` is set), so lines show as they are printed.
 
 Environment variables it receives:
 
@@ -119,7 +133,9 @@ after `timeout_ms` (≤ 5000) with an empty list. Loop on it, passing back `last
  ], "last": 11, "dropped": 0}
 ```
 
-- `value` is always 0…1 (a CC: raw / 127; OSC: the first number; a note: its velocity).
+- `value` is always 0…1 (a CC: raw / 127; OSC: the first number; a note: its velocity). `raw` is the MIDI value
+  0…127 (`null` for OSC); `timestamp` is when it arrived, in seconds (a monotonic clock: compare two, never read it as
+  a date).
 - A CC or an OSC address gives `value` events; a MIDI note gives `press` / `release`.
 - `control` is the bound name, or `null` for a whole device / an OSC prefix — then read `source`.
 - The first message of a relative or absolute knob is delivered as is: the script decides what it means.
@@ -145,6 +161,10 @@ after `timeout_ms` (≤ 5000) with an empty list. Loop on it, passing back `last
 | `edit.undo` / `edit.redo` | undo |
 
 Check the exact parameters with `help` before using a command.
+
+**Undo**: a burst of the same edit on the same objects (`object.set_gain` with the same `ids`, several times less than
+0.5 s apart — a knob being turned) is ONE undo point, as with a mapping. A pause, another command or another target
+opens a new one.
 
 ## 6. Serial (Arduino…)
 
@@ -198,7 +218,8 @@ while True:
 ## 8. Rules of thumb
 
 - One loop, never blocking on anything but `control.events.wait` (or `select` on the socket + serial port).
-- Keep requests few: read `object.list` once per batch of events, not once per event.
+- Keep requests few: read `object.list` once per batch of events, not once per event, and with a knob apply only the
+  LAST value of a batch (a turn sends dozens).
 - Write errors on stderr and exit with a non-zero code: OBJEKAT shows them.
 - Standard library only is safest (the script runs with the system's `python3`); if you need packages, use a venv and
   point the shebang at its python.

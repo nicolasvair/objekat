@@ -16,10 +16,14 @@ import Foundation
 // Pure: the caller (the view-model) reads the clock, the push counter and the stack depth, and does the pushing.
 // Nothing here is saved, and nothing here is ever the model's: it is the session's memory of its own last turn.
 
-struct ControlUndoCoalescer {
+/// A controller's sources key it; a custom script's writes key it by (token, command, targets) — the same rule for both
+/// (@see CommandRegistry, the `.bus` path).
+typealias ControlUndoCoalescer = UndoCoalescer<ControlRouter.Key>
+
+struct UndoCoalescer<Key: Hashable> {
 
     /// Two writes of one source closer than this are one gesture (the wheel's own gap).
-    static let gap: TimeInterval = 0.5
+    static var gap: TimeInterval { 0.5 }
 
     struct Last: Equatable {
         var time: TimeInterval
@@ -27,18 +31,18 @@ struct ControlUndoCoalescer {
         var depth: Int
     }
 
-    private(set) var last: [ControlRouter.Key: Last] = [:]
+    private(set) var last: [Key: Last] = [:]
 
     init() {}
 
     /// Whether a write from `key`, now, has to push an undo point BEFORE it modifies anything.
-    func opensPoint(key: ControlRouter.Key, now: TimeInterval, pushCount: Int, depth: Int) -> Bool {
+    func opensPoint(key: Key, now: TimeInterval, pushCount: Int, depth: Int) -> Bool {
         guard let l = last[key] else { return true }
         return now - l.time > Self.gap || pushCount != l.pushCount || depth != l.depth
     }
 
     /// Records that `key` has just written (after the push, if there was one), with the counters AS THEY ARE NOW.
-    mutating func wrote(key: ControlRouter.Key, now: TimeInterval, pushCount: Int, depth: Int) {
+    mutating func wrote(key: Key, now: TimeInterval, pushCount: Int, depth: Int) {
         last[key] = Last(time: now, pushCount: pushCount, depth: depth)
     }
 
