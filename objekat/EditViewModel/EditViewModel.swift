@@ -450,6 +450,9 @@ final class EditViewModel {
     }
     /// The stem whose name is being typed in its popover (⌘R), if any. Vanishes with the popover.
     var renamingStemID: UUID? = nil
+    /// The object whose name is being typed in its row of the SOUND LIST (⌘R while the list holds the keyboard),
+    /// apart from `renamingID`, which puts the field on the timeline's block.
+    var renamingListID: UUID? = nil
     /// The input (audio or MIDI) whose popup is open in the Inputs tab: the synoptic of its chain, like a stem's. Held by
     /// the model so that ⌘R and `input.strip` know it. Its `didSet` is the one door that holds the input's chain MOUNTED
     /// while the popup is open and lets it go when it closes (@see `syncOpenInputStripHost`), and takes the name field
@@ -1037,17 +1040,23 @@ final class EditViewModel {
         loopRelay?(.region)
     }
 
+    /// The time the selected objects AND comments cover (a comment loops like an object, 11 December 2026);
+    /// nil for nothing selected or a span of no length. A RECURSIVE search: the selection may bear on a clip,
+    /// a group or a comment nested inside a group (their startTimes are absolute at any depth).
+    func selectionTimeSpan() -> ClosedRange<Double>? {
+        var spans = selectedIDs.compactMap { find(id: $0) }.map { ($0.startTime, $0.startTime + $0.duration) }
+        spans += selectedCommentIDs.compactMap { commentLocation(id: $0)?.comment }
+            .map { ($0.startTime, $0.startTime + $0.duration) }
+        guard let lo = spans.map(\.0).min(), let hi = spans.map(\.1).max(), hi > lo else { return nil }
+        return lo...hi
+    }
+
     func toggleLoopMode() {
         if loopModeEnabled { loopModeEnabled = false; return }
         if let ts = timeSelection {
             loopRegion = ts.timeRange
-        } else if !selectedIDs.isEmpty {
-            // A RECURSIVE search: the selection may bear on a clip or a group nested
-            // inside a group (the startTimes are absolute at any depth).
-            let selected = selectedIDs.compactMap { find(id: $0) }
-            let lo = selected.map(\.startTime).min() ?? 0
-            let hi = selected.map { $0.startTime + $0.duration }.max() ?? lo
-            if hi > lo { loopRegion = lo...hi }
+        } else if let span = selectionTimeSpan() {
+            loopRegion = span
         }
         guard loopRegion != nil else { return }
         loopModeEnabled = true
@@ -1061,13 +1070,8 @@ final class EditViewModel {
         var region: ClosedRange<Double>? = nil
         if let ts = timeSelection {
             region = ts.timeRange
-        } else if !selectedIDs.isEmpty {
-            // A RECURSIVE search, like `toggleLoopMode`: the startTimes are absolute at any
-            // depth of nesting.
-            let selected = selectedIDs.compactMap { find(id: $0) }
-            let lo = selected.map(\.startTime).min() ?? 0
-            let hi = selected.map { $0.startTime + $0.duration }.max() ?? lo
-            if hi > lo { region = lo...hi }
+        } else {
+            region = selectionTimeSpan()
         }
         guard let region else { return }
         loopRegion = region
@@ -2160,13 +2164,18 @@ final class EditViewModel {
     /// of the same definition (the same logic as the custom colour, see
     /// EditViewModel+ObjectColor) — a linked object keeps a consistent name everywhere it appears.
     func renameObject(id: UUID, label: String) {
+        pushUndo()
+        applyObjectRename(id: id, label: label)
+    }
+
+    /// `renameObject` without its undo point: the batch rename lays ONE point for all of them.
+    func applyObjectRename(id: UUID, label: String) {
         let newLabel = label.isEmpty ? nil : label
         var targets: Set<UUID> = [id]
         let defID = find(id: id)?.consolidateID
         if let defID {
             targets.formUnion(placementIDs(forConsolidate: defID))
         }
-        pushUndo()
         for tid in targets {
             update(id: tid) { $0.label = newLabel }
         }

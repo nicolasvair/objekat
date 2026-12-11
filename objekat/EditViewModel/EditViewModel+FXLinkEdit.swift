@@ -947,7 +947,8 @@ extension EditViewModel {
         case fxLink(UUID)       // the signal view's selection designates ONE bin: its inline field opens
         case stem(UUID)         // a stem's popover is open: the name in its header becomes a field
         case input(InputRef)    // the Inputs list holds the keyboard on ONE selected row
-        case object(UUID)       // the timeline's one selected object
+        case object(UUID)       // the one selected object (its field in the sound list when the list holds the keyboard)
+        case objects([UUID])    // several selected objects: renamed together, numbered in time order
         case annotation(UUID)   // the one selected marker / region / comment
         case markerLane(UUID)   // the selected marker row: its label becomes a field
         case none
@@ -997,6 +998,7 @@ extension EditViewModel {
             inputsHoldKeyboard: KeyboardClaim.shared.owner == .inputs,
             selectedInputs: Array(selectedRecordInputs),
             selectedObject: selectedIDs.count == 1 ? selectedIDs.first : nil,
+            selectedObjects: Array(selectedIDs),
             // The same shortcut for a marker's name, a region's and a comment's text: one gesture to name
             // a thing, whatever kind of thing it is. `selectedAnnotation` is nil for SEVERAL marks: there
             // is no one name to type over all of them, so ⌘R then does nothing.
@@ -1016,8 +1018,12 @@ extension EditViewModel {
             renamingInput = ref
             return .input(ref)
         case .object(let id):
-            renamingID = id
+            // The sound list holding the keyboard: the name is typed in ITS row, where the hand is.
+            if KeyboardClaim.shared.owner == .soundList { renamingListID = id } else { renamingID = id }
             return .object(id)
+        case .objects(let ids):
+            presentRenameMany(ids)
+            return .objects(ids)
         case .annotation(let id):
             renamingID = id
             return .annotation(id)

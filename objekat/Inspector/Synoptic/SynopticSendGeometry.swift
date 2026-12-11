@@ -163,11 +163,21 @@ enum SendWire {
     /// Strokes every send's wire into the canvas' context, dashed (it is a TAP, not the flow): from the trunk
     /// to the column, then on down the column through the send's cards to its line — ONE wire, in one style,
     /// with an arrow into each card and into the line. The handles and the '+' are views, laid over this.
-    static func draw(_ ctx: GraphicsContext, cards: [SynopticLayout.SendCardPlacement]) {
-        for c in cards {
+    ///
+    /// `forward` names the sends whose wire is brought FORWARD (the handle in the hand, the cards selected):
+    /// those are drawn solid, thicker and at full strength, every other wire faded. Empty = all as usual.
+    static func draw(_ ctx: GraphicsContext, cards: [SynopticLayout.SendCardPlacement], forward: Set<UUID> = []) {
+        // The faded ones first, so that a forward wire crossing them is drawn over them.
+        let ordered = cards.filter { !forward.contains($0.id) } + cards.filter { forward.contains($0.id) }
+        for c in ordered {
             let state = state(of: c.send)
-            let color = (state == .live ? Color.accentColor : Color.secondary).opacity(opacity(state))
-            let dashed = StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round, dash: dash)
+            let isForward = forward.contains(c.id)
+            let fade = forward.isEmpty || isForward ? 1.0 : 0.35
+            let color = (state == .live ? Color.accentColor : Color.secondary)
+                .opacity(isForward ? 1 : opacity(state) * fade)
+            let dashed = isForward
+                ? StrokeStyle(lineWidth: lineWidth * 1.8, lineCap: .round, lineJoin: .round)
+                : StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round, dash: dash)
             ctx.stroke(path(of: c), with: .color(color), style: dashed)
             for cable in columnCables(of: c) {
                 var p = Path()

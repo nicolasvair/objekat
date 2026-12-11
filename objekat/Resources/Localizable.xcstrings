@@ -17718,19 +17718,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Inputs"
+            "value": "inputs"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Entradas"
+            "value": "entradas"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Entrées"
+            "value": "entrées"
           }
         }
       }
@@ -17741,19 +17741,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "List"
+            "value": "objects"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lista"
+            "value": "objetos"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Liste"
+            "value": "objets"
           }
         }
       }
@@ -17764,19 +17764,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Object"
+            "value": "synoptic"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Objeto"
+            "value": "sinóptico"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Objet"
+            "value": "synoptique"
           }
         }
       }
@@ -17787,19 +17787,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Finder"
+            "value": "finder"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Finder"
+            "value": "finder"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Finder"
+            "value": "finder"
           }
         }
       }
@@ -21365,6 +21365,75 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tout remplacer"
+          }
+        }
+      }
+    },
+    "rename.many.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "They all take this name, numbered in the order they play: « Name 1 », « Name 2 »…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todos toman este nombre, numerado en el orden en que suenan: « Nombre 1 », « Nombre 2 »…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ils prennent tous ce nom, numéroté dans l'ordre où ils jouent : « Nom 1 », « Nom 2 »…"
+          }
+        }
+      }
+    },
+    "rename.many.ok": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK"
+          }
+        }
+      }
+    },
+    "rename.many.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rename %lld objects"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renombrar %lld objetos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renommer %lld objets"
           }
         }
       }
@@ -26425,29 +26494,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ramener après le fader"
-          }
-        }
-      }
-    },
-    "synoptic.send.menu.help": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Send options"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Opciones del envío"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Options de l'envoi"
           }
         }
       }

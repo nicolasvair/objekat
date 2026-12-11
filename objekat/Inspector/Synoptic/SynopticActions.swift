@@ -161,6 +161,8 @@ struct SynopticActions {
     /// A click on a send card: plain = that card alone, ⌘ = toggle, ⇧ = the range, in `order` (the cards as
     /// the view lays them, top to bottom). The selection is the view-model's: the cards then hold ⌫ ⌘C ⌘V.
     var onSendCardClick: ((_ aux: UUID, _ flags: NSEvent.ModifierFlags, _ order: [UUID]) -> Void)? = nil
+    /// The marquee caught send cards (and no plugin card): they become the selection of send cards.
+    var onSetSendSelection: ((_ auxes: Set<UUID>) -> Void)? = nil
     /// The sections of the "Send to…" menu for this object (`retargeting`: the aux of the card whose target is
     /// being changed, left out). Asked when the menu is OPENED, never while rendering.
     var sendTargetSections: ((_ retargeting: UUID?) -> [SendTargetMenu.Section])? = nil

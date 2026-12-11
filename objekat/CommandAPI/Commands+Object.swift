@@ -98,6 +98,23 @@ extension CommandRegistry {
             return .object(payload)
         }
 
+        register("object.rename_many",
+                 summary: "Renames several objects at once, the hand's ⌘R on a multiple selection without its "
+                        + "alert: all take `name`, numbered in the order they play (« name 1 », « name 2 »…). "
+                        + "One undo point. Answers the ids in the order they were numbered.",
+                 params: [ParamSpec("ids", "array", "The objects."),
+                          ParamSpec("name", "string", "The common name (empty = nothing renamed).")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let ids = try p.uuids("ids")
+            for id in ids where vm.find(id: id) == nil {
+                throw CommandError(code: .not_found, message: "unknown object: \(id.uuidString)")
+            }
+            let done = vm.renameObjectsNumbered(ids, base: try p.string("name"))
+            return .object(["ids": .array(done.map { .string($0.uuidString) }),
+                            "names": .array(done.map { id in .string(vm.find(id: id).map { vm.displayName(of: $0) } ?? "") })])
+        }
+
         register("object.rename",
                  summary: "Renames an object (its instances follow).",
                  params: [ParamSpec("id", "uuid", "Target object."),

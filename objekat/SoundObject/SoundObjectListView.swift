@@ -24,6 +24,8 @@ struct SoundObjectListView: View {
     /// LOOKING at the project, it changes nothing in it, and it has no business surviving a save
     /// or reaching any other view.
     @State private var showOnlyMissing = false
+    /// The list's width, measured. Each row is given it EXACTLY (@see `listRow`).
+    @State private var listWidth: CGFloat = 0
 
     /// The token of the last selection made by a CLICK IN THIS LIST. The list scrolls itself onto
     /// what is selected, and a row one has just clicked is under the pointer by definition:
@@ -130,6 +132,11 @@ struct SoundObjectListView: View {
                     } }
                 }
             }
+            .background(GeometryReader { g in
+                Color.clear
+                    .onAppear { listWidth = g.size.width }
+                    .onChangeCompat(of: g.size.width) { _, w in listWidth = w }
+            })
             .simultaneousGesture(TapGesture().onEnded {
                 searchFocused = false
                 NSApp.keyWindow?.makeFirstResponder(nil)
@@ -228,8 +235,19 @@ struct SoundObjectListView: View {
             isOpenConsolidate: viewModel.isInConsolidateEditStack(row.id),
             stemColor: viewModel.stemColor(of: row.object),
             filterText: viewModel.filterText,
-            onToggleExpand: { viewModel.toggleGroupExpansion(id: row.id) }
+            onToggleExpand: { viewModel.toggleGroupExpansion(id: row.id) },
+            // ⌘R while this list holds the keyboard: the name is typed HERE (@see EditViewModel.renamingListID).
+            renameInitial: viewModel.renamingListID == row.id ? (row.object.label ?? row.object.displayName) : nil,
+            onRenameCommit: { value in
+                if let value { viewModel.renameObject(id: row.id, label: value) }
+                if viewModel.renamingListID == row.id { viewModel.renamingListID = nil }
+            }
         )
+        // The row gets the list's width EXACTLY, not a proposal it may ignore: after a group above it was
+        // unfolded and folded again, the `LazyVStack` re-laid the rows it brought back at their IDEAL width —
+        // a long name no longer truncated, the row wider than the panel and centred, cut at both ends
+        // (11 December 2026, seen on a real project). The rows with badges escaped it by luck.
+        .frame(width: listWidth > 0 ? listWidth : nil, alignment: .leading)
         .contentShape(Rectangle())
         .onTapGesture {
             searchFocused = false
@@ -532,6 +550,9 @@ private struct SoundListRowView: View {
     let stemColor: Color
     let filterText: String
     let onToggleExpand: () -> Void
+    /// Non-nil while the row's name is being typed (⌘R): the field opens on it, the whole text selected.
+    var renameInitial: String? = nil
+    var onRenameCommit: (String?) -> Void = { _ in }
 
     /// The strip down the left edge, the counterpart of the block's name band: the object's own
     /// colour when it has been given one, the stem's otherwise. It replaces the 6 px dot, which
@@ -583,11 +604,18 @@ private struct SoundListRowView: View {
                     .frame(width: 13, alignment: .center)
                     .foregroundStyle(isMissing ? MissingFileLabel.color : Color.secondary)
                 // The name keeps priority: the badges go when the two do not fit whole.
-                NameWithFeatureBadges(badges: featureBadges, size: 9, color: Color.secondary) {
-                    name
+                if let initial = renameInitial {
+                    MarkerRenameField(initial: initial, font: .system(size: 10),
+                                      commitsOnFocusLoss: true, onCommit: onRenameCommit)
+                        .layoutPriority(1)
+                } else {
+                    NameWithFeatureBadges(badges: featureBadges, size: 9, color: Color.secondary) {
+                        name
+                    }
+                    // The room left, as a hard limit rather than a Spacer's suggestion (@see listRow).
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                    .layoutPriority(1)
                 }
-                .layoutPriority(1)
-                Spacer(minLength: 0)
             }
             // The depth is drawn and not computed: one indent per level, from the strip.
             .padding(.leading, 5 + Double(row.depth) * 11)
