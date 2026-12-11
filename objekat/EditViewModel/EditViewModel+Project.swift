@@ -272,7 +272,8 @@ extension EditViewModel {
                         inputChains: inputChainsForDocument(),
                         midiSequences: midiSequencesForDocument(items: items),
                         controlMappings: controlMappings.isEmpty ? nil : controlMappings,
-                        exportPrefs: exportPrefsForDocument())
+                        exportPrefs: exportPrefsForDocument(),
+                        osc: oscSettings == OSCSettings() ? nil : oscSettings)
     }
 
     /// What the document keeps of the export window's settings: the stored prefs, with the boxes the
@@ -456,6 +457,7 @@ extension EditViewModel {
         setRecordInputs(RecordInputsConfig())   // ... and the card's inputs unpaired, unnamed
         setInputChains(InputChains())           // ... and their FX and instruments forgotten
         setControlMappings([])                  // ... and no controller drives anything (format 40)
+        oscSettings = OSCSettings()             // ... and no OSC listened to (format 46)
         consolidateEditStack.removeAll()
         resetTransientSessionState(preservingClipboard: preservingClipboard)
         // The selections of the objects just emptied (plugin cards, send, crossfade…) name nothing

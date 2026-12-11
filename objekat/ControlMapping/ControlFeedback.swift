@@ -81,7 +81,7 @@ enum ControlFeedbackMath {
             return (0xB0 | ((ch - 1) & 0x0F), number & 0x7F, v)
         case .midiNote(_, let ch, let note):
             return (0x90 | ((ch - 1) & 0x0F), note & 0x7F, v >= 64 ? 127 : 0)
-        case .key:
+        case .key, .osc:
             return nil
         }
     }
@@ -90,7 +90,7 @@ enum ControlFeedbackMath {
     static func device(of source: ControlSource) -> MidiDeviceRef? {
         switch source {
         case .midiCC(let d, _, _), .midiNote(let d, _, _): return d
-        case .key: return nil
+        case .key, .osc: return nil
         }
     }
 

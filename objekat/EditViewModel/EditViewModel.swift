@@ -1611,6 +1611,11 @@ final class EditViewModel {
     /// drives which parameter, switch or action. Outside the undo — a mapping is a setting of the session, not an edit of
     /// the matter — but a change marks the project modified. Replaced on every load, emptied by a new project. Read and
     /// written through `EditViewModel+ControlMapping`.
+    /// The project's OSC (format 46, @see OSCBridge): the bridge follows every change (a load, a tab, the window).
+    var oscSettings = OSCSettings() {
+        didSet { if oscSettings != oldValue { OSCBridge.shared.apply(oscSettings) } }
+    }
+
     var controlMappings: [ControlMapping] = [] {
         // The engine's MIDI filter must follow (@see `recompileControlMidiSnapshot`): a load, a tab restored and every
         // add / update / remove pass through here.

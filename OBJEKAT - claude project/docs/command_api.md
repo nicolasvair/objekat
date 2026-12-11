@@ -4067,6 +4067,29 @@ tail) and **not** relaunched until the device is unplugged and plugged back. Env
 Example: `tools/example-controller-script/` (Twister encoder 1 → volume of the object under the
 playhead, its ring follows). Test: `tools/scenario_mapping_scripts.py`.
 
+### OSC (`osc.*`) and serial scripts
+
+**OSC is a source like MIDI**: `{"type": "osc", "address": "/1/fader1"}` in `mapping.add`, the learning
+(`sources: osc`), `control.claim`, LED feedback. Per PROJECT (format 46, key `osc`): `{enabled, listenPort,
+replyPort}`, off / 8000 / 9000 by default, set in the mapping window or by `osc.settings`. While on, a HELPER process
+(this binary relaunched with `--osc-helper <port>`) owns the UDP socket and the parsing; a helper that dies is relaunched,
+one whose port is taken is not (`error: bind…`). Value = the first numeric argument, 0…1 (an int > 1 is read as 0…127, no
+argument = 1); a button target takes ≥ 0.5 as pressed. Bundles are opened. Feedback and `osc.send` go to the last sender,
+on the reply port.
+
+- **`osc.status`** — settings, `running`, `ready`, `pid`, `launches`, `restarts`, `received`, `sent`, `last_sender`,
+  `error`, `recent` (address → last value).
+- **`osc.settings {enabled?, listen_port?, reply_port?}`** — marks the project modified.
+- **`osc.send {address, args?, host?, port?}`** — numbers as floats, strings, `{"i": n}` as int32. `{delivered}`.
+- **`osc.helper_kill`** — TEST: a crash.
+
+**Serial is for scripts only**: a manifest with `"serial": "usbmodem"` (a piece of the port's name) is launched when a
+`/dev/cu.*` port containing it appears (polled every second), with `OBJEKAT_SERIAL_PORT` (its path) and
+`OBJEKAT_CONTROLLER` (its name); same life as a MIDI controller script. The app never opens the port: the script does,
+in whatever format it likes. `OBJEKAT_SERIAL_DIR` replaces `/dev` (tests). Example: `tools/example-serial-script/`
+(Arduino sketch included). On SIGTERM / SIGINT the app stops its device scripts before dying.
+Test: `tools/scenario_mapping_osc.py`.
+
 ### Driving a script from another client (`script.*`)
 
 The same door a menu click uses, open to a script or to a headless test — without it, an

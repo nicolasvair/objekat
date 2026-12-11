@@ -110,9 +110,11 @@ enum ControlSource: Codable, Hashable {
     case midiCC(device: MidiDeviceRef, channel: Int, number: Int)
     case midiNote(device: MidiDeviceRef, channel: Int, note: Int)
     case key(KeyChord)
+    /// An OSC address (« /1/fader1 »), whoever sends it (step 4): a continuous value 0…1 like a CC, a button when its target is one.
+    case osc(address: String)
 
     private enum CodingKeys: String, CodingKey {
-        case type, device, channel, number, note, keyCode, modifiers, display
+        case type, device, channel, number, note, keyCode, modifiers, display, address
     }
 
     func encode(to encoder: Encoder) throws {
@@ -133,6 +135,9 @@ enum ControlSource: Codable, Hashable {
             try c.encode(chord.keyCode, forKey: .keyCode)
             if !chord.modifiers.isEmpty { try c.encode(chord.modifiers, forKey: .modifiers) }
             if !chord.display.isEmpty { try c.encode(chord.display, forKey: .display) }
+        case .osc(let address):
+            try c.encode("osc", forKey: .type)
+            try c.encode(address, forKey: .address)
         }
     }
 
@@ -151,6 +156,8 @@ enum ControlSource: Codable, Hashable {
             self = .key(KeyChord(keyCode: try c.decode(UInt16.self, forKey: .keyCode),
                                  modifiers: try c.decodeIfPresent(KeyModifiers.self, forKey: .modifiers) ?? [],
                                  display: try c.decodeIfPresent(String.self, forKey: .display) ?? ""))
+        case "osc":
+            self = .osc(address: try c.decode(String.self, forKey: .address))
         case let other:
             throw DecodingError.dataCorruptedError(forKey: .type, in: c,
                 debugDescription: "unknown ControlSource: \(other)")
@@ -160,19 +167,20 @@ enum ControlSource: Codable, Hashable {
     /// A note or a key: a thing that is pressed and released, never swept — a button by nature (2.6).
     var isNoteOrKey: Bool {
         switch self {
-        case .midiNote, .key: return true
-        case .midiCC:         return false
+        case .midiNote, .key:  return true
+        case .midiCC, .osc:    return false
         }
     }
 
     var isMIDI: Bool {
         switch self {
         case .midiCC, .midiNote: return true
-        case .key:               return false
+        case .key, .osc:         return false
         }
     }
 
-    var isKey: Bool { !isMIDI }
+    var isKey: Bool { if case .key = self { return true }; return false }
+    var isOSC: Bool { if case .osc = self { return true }; return false }
 }
 
 // MARK: Targets

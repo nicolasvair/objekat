@@ -43,7 +43,7 @@ extension CommandRegistry {
             var sources: [ControlSource] = []
             for raw in try p.array("sources") {
                 var raw = raw
-                if var o = raw.objectValue, o["type"]?.stringValue != "key", o["device"] == nil {
+                if var o = raw.objectValue, o["type"]?.stringValue?.hasPrefix("midi") == true, o["device"] == nil {
                     guard let own else { throw CommandError(code: .invalid_state, message: "the script's device is not there") }
                     o["device"] = .object(["id": .string(own.id), "name": .string(own.name)])
                     raw = .object(o)
@@ -116,12 +116,13 @@ extension CommandRegistry {
                         + "failures, and whether it waits for its device to be plugged in again after a crash.",
                  params: [], undo: .none) { _ in
             let cs = ControllerScripts.shared
-            let list = ScriptPluginRegistry.shared.plugins.filter { $0.manifest.controller != nil }.map { plugin -> JSONValue in
+            let list = ScriptPluginRegistry.shared.plugins.filter { $0.manifest.isDeviceScript }.map { plugin -> JSONValue in
                 let name = plugin.folder.lastPathComponent
                 let running = cs.sessions.values.first { $0.folderName == name && !$0.stopping }
                 let r = cs.records[name] ?? ControllerScripts.Record()
                 return .object(["folder": .string(name), "name": .string(plugin.displayName),
-                                "controller": .string(plugin.manifest.controller ?? ""),
+                                "controller": .stringOrNull(plugin.manifest.controller),
+                                "serial": .stringOrNull(plugin.manifest.serial),
                                 "device": .stringOrNull(running?.device),
                                 "running": .bool(running != nil),
                                 "pid": running.map { .int(Int($0.process.processIdentifier)) } ?? .null,
@@ -147,6 +148,80 @@ extension CommandRegistry {
             if try p.bool("connected") { cs.simulatedUnplugged.remove(name) } else { cs.simulatedUnplugged.insert(name) }
             cs.reconcile()
             return .object(["unplugged": .array(cs.simulatedUnplugged.sorted().map { .string($0) })])
+        }
+    }
+}
+
+/// OSC (step 4): the project's settings, the helper's state, sending. @see OSCBridge.
+extension CommandRegistry {
+
+    func registerOSCCommands() {
+
+        func status() -> JSONValue {
+            let b = OSCBridge.shared, s = b.settings
+            return .object(["enabled": .bool(s.enabled), "listen_port": .int(s.listenPort), "reply_port": .int(s.replyPort),
+                            "running": .bool(b.running), "ready": .bool(b.ready),
+                            "pid": b.pid.map { .int(Int($0)) } ?? .null,
+                            "launches": .int(b.launches), "restarts": .int(b.restarts),
+                            "received": .int(b.received), "sent": .int(b.sent),
+                            "last_sender": .stringOrNull(b.lastSender), "error": .stringOrNull(b.lastError),
+                            "recent": .object(b.recent.mapValues { .number(Double($0)) })])
+        }
+
+        register("osc.status",
+                 summary: "The project's OSC settings and the helper process: running, ready (port bound), pid, launches, "
+                        + "restarts after a crash, messages received / sent, the last sender (where feedback goes), the "
+                        + "error (a taken port: `bind`), the last value of each address heard.",
+                 params: [], undo: .none) { _ in status() }
+
+        register("osc.settings",
+                 summary: "Sets the project's OSC (saved with it, outside the undo, marks it modified): listening on/off, the "
+                        + "UDP port listened to, the port values are sent back to. Answers like `osc.status`.",
+                 params: [ParamSpec("enabled", "bool", required: false, "Listen."),
+                          ParamSpec("listen_port", "int", required: false, "1…65535 (default 8000)."),
+                          ParamSpec("reply_port", "int", required: false, "1…65535 (default 9000).")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            var s = vm.oscSettings
+            if p.raw["enabled"] != nil { s.enabled = try p.bool("enabled") }
+            for (key, path) in [("listen_port", \OSCSettings.listenPort), ("reply_port", \OSCSettings.replyPort)] {
+                guard p.raw[key] != nil else { continue }
+                let v = try p.int(key)
+                guard (1...65535).contains(v) else { throw CommandError(code: .bad_params, message: "'\(key)' 1…65535") }
+                s[keyPath: path] = v
+            }
+            if s != vm.oscSettings { vm.oscSettings = s; vm.isDirty = true }
+            return status()
+        }
+
+        register("osc.send",
+                 summary: "Sends one OSC message from the listening socket. Arguments: numbers go as floats, strings as "
+                        + "strings, {\"i\": n} as an int32. Default destination: the last sender, on the reply port. "
+                        + "`delivered` false = OSC off or nobody to send to.",
+                 params: [ParamSpec("address", "string", "« /1/fader1 »."),
+                          ParamSpec("args", "array", required: false, "The arguments."),
+                          ParamSpec("host", "string", required: false, "IPv4 (default: the last sender)."),
+                          ParamSpec("port", "int", required: false, "Default: the reply port.")],
+                 undo: .none) { p in
+            let address = try p.string("address")
+            guard address.hasPrefix("/") else { throw CommandError(code: .bad_params, message: "an OSC address starts with /") }
+            let args: [Any] = (p.raw["args"]?.arrayValue ?? []).compactMap { v in
+                if let n = v.doubleValue { return n }
+                if let s = v.stringValue { return s }
+                if let i = v.objectValue?["i"]?.intValue { return ["i": i] }
+                if let b = v.boolValue { return b }
+                return nil
+            }
+            let ok = OSCBridge.shared.send(address: address, args: args, host: try p.optionalString("host"),
+                                           port: try p.optionalInt("port"))
+            return .object(["delivered": .bool(ok)])
+        }
+
+        register("osc.helper_kill",
+                 summary: "TEST: kills the OSC helper process (SIGKILL), as a crash would; the bridge relaunches it.",
+                 params: [], undo: .none) { _ in
+            OSCBridge.shared.killHelperForTest()
+            return .object(["ok": .bool(true)])
         }
     }
 }

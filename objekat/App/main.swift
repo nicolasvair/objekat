@@ -11,6 +11,12 @@ import SwiftUI
 // and its presence in turn demands that `objekatApp` no longer carry `@main` (two entry points
 // would be a compile error).
 
+// `--osc-helper <port>`: this binary relaunched as the OSC helper process (@see OSCHelper) — nothing else is built.
+if let i = CommandLine.arguments.firstIndex(of: "--osc-helper") {
+    let port = CommandLine.arguments.count > i + 1 ? Int(CommandLine.arguments[i + 1]) ?? 8000 : 8000
+    OSCHelper.run(port: port)
+}
+
 let launchArguments = LaunchArguments.process
 
 // Before any view: `Bundle` freezes the language on the first text asked of it, and a window

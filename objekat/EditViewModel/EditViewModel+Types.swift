@@ -66,6 +66,8 @@ struct ProjectDocument: Codable {
     /// name templates, folder… Every field optional; outside the undo and never marks the project modified.
     /// nil/absent ⇒ the project has no opinion (every session written before). See `ExportProjectPrefs`.
     var exportPrefs: ExportProjectPrefs?
+    /// The project's OSC (format 46): listening on or off, the two ports. nil/absent ⇒ off, 8000 / 9000.
+    var osc: OSCSettings?
     /// TRANSIENT, never encoded: what `LegacyGainMigration` did to this document when it was decoded
     /// (nil = not decoded from a file). Read by the load to report it (`project.load_status`).
     var legacyGainMigration: LegacyGainMigration.Report? = nil
@@ -73,7 +75,7 @@ struct ProjectDocument: Codable {
     enum CodingKeys: String, CodingKey {
         case schemaNote = "_readme"
         case version, items, stems, tempo, timeSigNumerator, timeSigDenominator
-        case gridMode, snapEnabled, viewport, leftPanel, markerLanes, comments, fxLinks, canvasSettings, recordInputs, inputChains, midiSequences, controlMappings, exportPrefs
+        case gridMode, snapEnabled, viewport, leftPanel, markerLanes, comments, fxLinks, canvasSettings, recordInputs, inputChains, midiSequences, controlMappings, exportPrefs, osc
         // The Swift identifier is "consolidated" (@see plan_consolidate.md); the JSON key stays
         // "objectDefinitions" — every session on disk already carries the registry under that
         // key (cas E7: rename the code, never the key).
@@ -97,7 +99,8 @@ struct ProjectDocument: Codable {
          inputChains: InputChains? = nil,
          midiSequences: [MidiSequence]? = nil,
          controlMappings: [ControlMapping]? = nil,
-         exportPrefs: ExportProjectPrefs? = nil) {
+         exportPrefs: ExportProjectPrefs? = nil,
+         osc: OSCSettings? = nil) {
         self.schemaNote = SessionSchema.note
         self.items = items
         self.stems = stems
@@ -118,6 +121,7 @@ struct ProjectDocument: Codable {
         self.midiSequences = midiSequences
         self.controlMappings = controlMappings
         self.exportPrefs = exportPrefs
+        self.osc = osc
     }
 
     /// The document as a file laid down in `projectFolder` writes it: the export window's folder

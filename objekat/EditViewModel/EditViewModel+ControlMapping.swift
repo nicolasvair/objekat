@@ -137,7 +137,7 @@ extension EditViewModel {
                 if let id = device(d) { cc[id]?.insert((channel - 1) * 128 + number) }
             case .midiNote(let d, let channel, let note):
                 if let id = device(d) { notes[id]?.insert((channel - 1) * 128 + note) }
-            case .key:
+            case .key, .osc:
                 break
             }
         }

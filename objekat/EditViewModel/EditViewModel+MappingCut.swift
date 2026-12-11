@@ -127,6 +127,7 @@ extension EditViewModel {
         case .midiCC(_, let channel, let number):   source = "CC \(number) ch \(channel)"
         case .midiNote(_, let channel, let note):   source = "Note \(note) ch \(channel)"
         case .key(let chord):                       source = chord.display.isEmpty ? "key \(chord.keyCode)" : chord.display
+        case .osc(let address):                     source = "OSC \(address)"
         }
         let what: String
         switch m.target {

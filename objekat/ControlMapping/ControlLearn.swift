@@ -24,14 +24,18 @@ final class ControlLearn {
 
     /// What the window's source filter and the learning are about.
     enum Sources: String, CaseIterable {
-        case midi, key, all
+        case midi, key, osc, all
 
         /// Whether a MIDI source passes the filter.
-        var includesMIDI: Bool { self != .key }
+        var includesMIDI: Bool { self == .midi || self == .all }
         /// Whether a key of the computer keyboard passes the filter.
-        var includesKeys: Bool { self != .midi }
+        var includesKeys: Bool { self == .key || self == .all }
+        /// Whether an OSC address passes the filter.
+        var includesOSC: Bool { self == .osc || self == .all }
         /// Whether a source passes the filter.
-        func includes(_ source: ControlSource) -> Bool { source.isMIDI ? includesMIDI : includesKeys }
+        func includes(_ source: ControlSource) -> Bool {
+            source.isMIDI ? includesMIDI : source.isOSC ? includesOSC : includesKeys
+        }
     }
 
     /// A key that was pressed while a function was pending and could not become its controller: the app, the system or the

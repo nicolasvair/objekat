@@ -173,7 +173,7 @@ def run(c):
                   target={"type": "objectSwitch", "object_id": b, "kind": "mute"}, max=1) == "bad_params")
     check("C2 a CC channel out of 1…16 is refused", refused(c, "mapping.add", source=cc(30, channel=17), target=vol_target) == "bad_params")
     check("C2 an unknown source type is refused",
-          refused(c, "mapping.add", source={"type": "osc", "address": "/a"}, target=vol_target) == "bad_params")
+          refused(c, "mapping.add", source={"type": "serial", "address": "/a"}, target=vol_target) == "bad_params")
     check("C2 nothing refused was stored", len(listing(c)) == 6)
 
     # ── C3: update, remove

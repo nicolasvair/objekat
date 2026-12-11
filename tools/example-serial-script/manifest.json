@@ -1,0 +1,8 @@
+{
+  "name": "Arduino — volume under the playhead",
+  "description": "A potentiometer on an Arduino sets the volume of the object under the playhead; the Arduino's LED follows it.",
+  "version": "1.0",
+  "executable": "arduino.py",
+  "serial": "usbmodem",
+  "requires": ["object.list", "object.set_gain", "transport.state"]
+}

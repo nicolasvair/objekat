@@ -78,8 +78,13 @@ extension CommandRegistry {
             }
             return .key(KeyChord(keyCode: UInt16(code), modifiers: modifiers,
                                  display: o["display"]?.stringValue ?? ""))
+        case "osc":
+            guard let a = o["address"]?.stringValue, a.hasPrefix("/"), a.count > 1 else {
+                throw badParams("source: 'address' (an OSC address, « /1/fader1 ») is required")
+            }
+            return .osc(address: a)
         default:
-            throw badParams("source: unknown type '\(type)' (midiCC, midiNote, key)")
+            throw badParams("source: unknown type '\(type)' (midiCC, midiNote, key, osc)")
         }
     }
 
@@ -216,6 +221,8 @@ extension CommandRegistry {
             return .object(["type": "key", "keyCode": .int(Int(chord.keyCode)),
                             "modifiers": .array(chord.modifiers.names.map { .string($0) }),
                             "display": .string(chord.display)])
+        case .osc(let address):
+            return .object(["type": "osc", "address": .string(address)])
         }
     }
 
@@ -829,7 +836,7 @@ extension CommandRegistry {
                  `mapping.learn.status` does. `invalid_state` while a project loads. Session only, never saved, never in the \
                  undo; dropped when a project loads, a tab changes or `mapping.learn.stop`.
                  """,
-                 params: [ParamSpec("sources", "string", required: false, "midi | key | all.")],
+                 params: [ParamSpec("sources", "string", required: false, "midi | key | osc | all.")],
                  undo: .none) { p in
             let vm = try CommandContext.shared.requireViewModel()
             var sources: ControlLearn.Sources? = nil
@@ -871,7 +878,7 @@ extension CommandRegistry {
 
         register("mapping.learn.status",
                  summary: """
-                 Mapping mode now. `active`; `source_filter` (midi | key | all); `pending` (the target waiting for a \
+                 Mapping mode now. `active`; `source_filter` (midi | key | osc | all); `pending` (the target waiting for a \
                  controller, in `mapping.list`'s spelling, null = none) and `pending_label` (what the window names it); \
                  `bound_mapping` (the mapping a controller made for it since it was designated, null = none yet); `last` = \
                  {kind: created | replaced | existing, mapping_id} for the last controller that was learned; `picks` and \
@@ -967,13 +974,13 @@ extension CommandRegistry {
         register("mapping.window.status",
                  summary: """
                  The « MIDI mapping » window. `has_interface` (false = --headless: it can never open), `open`, `active_only` \
-                 (the window's « active objects » filter), `source_filter` (midi | key | all), `expert` (the window's Expert \
+                 (the window's « active objects » filter), `source_filter` (midi | key | osc | all), `expert` (the window's Expert \
                  switch: Invert, Min, Max, Mode and « Send back » columns), `learning` (mapping mode), \
                  `hint` (the sentence under the top bar), `rows` (how many mappings the list shows with those filters), \
                  `total`. Passing `active_only`, `source_filter` or `expert` sets that setting first (without opening the window).
                  """,
                  params: [ParamSpec("active_only", "bool", required: false, "Set the « active objects » filter."),
-                          ParamSpec("source_filter", "string", required: false, "Set the source filter: midi | key | all."),
+                          ParamSpec("source_filter", "string", required: false, "Set the source filter: midi | key | osc | all."),
                           ParamSpec("expert", "bool", required: false, "Set the window's Expert switch.")],
                  undo: .none) { p in
             let vm = try CommandContext.shared.requireViewModel()

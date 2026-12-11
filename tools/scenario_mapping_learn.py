@@ -87,7 +87,7 @@ def body(c):
     check("mapping mode is off at the start", st["active"] is False and st["pending"] is None, st)
     check("nothing can be picked outside mapping mode",
           refused(c, "mapping.learn.pick", target=t_param(a, "volume")) == "invalid_state")
-    check("a bad `sources` is refused", refused(c, "mapping.learn.start", sources="osc") == "bad_params")
+    check("a bad `sources` is refused", refused(c, "mapping.learn.start", sources="serial") == "bad_params")
     st = c.send("mapping.learn.start")
     check("start: active, every source, nothing pending", st["active"] is True and st["source_filter"] == "all"
           and st["pending"] is None and st["bound_mapping"] is None, st)
