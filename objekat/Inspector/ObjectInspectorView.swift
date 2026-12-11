@@ -313,6 +313,12 @@ struct ObjectInspectorView: View {
                         range: -48...48, pointsPerStep: 6, snap: false, width: 52, keyStep: 1,
                         parse: { Double($0.replacingOccurrences(of: ",", with: ".").replacingOccurrences(of: "×", with: "").replacingOccurrences(of: "x", with: "")).map { 12 * log2(max(1e-6, $0)) } },
                         help: L("help.drag.speed"),
+                        // Touching the speed makes it the 'future automation' row (@see ParamRef.speed).
+                        onTouch: {
+                            viewModel.batchItemsMutation {
+                                for id in selectedClipIDs { viewModel.recordAutomationTouch(id, .speed) }
+                            }
+                        },
                         onBegin: { viewModel.pushUndo() },
                         onChange: { new in
                             applySpeedDeltaSemis(new - relSemis)
@@ -330,6 +336,12 @@ struct ObjectInspectorView: View {
                         range: -48...48, pointsPerStep: 6, snap: true, width: 48, keyStep: 1,
                         allowsFine: false,
                         help: L("help.drag.semitones"),
+                        // Touching the speed makes it the 'future automation' row (@see ParamRef.speed).
+                        onTouch: {
+                            viewModel.batchItemsMutation {
+                                for id in selectedClipIDs { viewModel.recordAutomationTouch(id, .speed) }
+                            }
+                        },
                         onBegin: { viewModel.pushUndo() },
                         onChange: { new in
                             applySpeedDeltaSemis(new - relSemis)

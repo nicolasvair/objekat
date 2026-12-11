@@ -512,6 +512,8 @@ struct AudioFileZoneView: View {
                          keyStep: 1,
                          parse: { Double($0.replacingOccurrences(of: ",", with: ".").replacingOccurrences(of: "×", with: "").replacingOccurrences(of: "x", with: "")).map { 12 * log2(max(1e-6, $0)) } },
                          help: L("help.drag.speed"),
+                         // Touching the speed makes it the 'future automation' row (@see ParamRef.speed).
+                         onTouch: { actions.onTouchParam?(.speed) },
                          onBegin: { actions.onBeginSpeedEdit?() },
                          onChange: { actions.onSetSpeed?(pow(2.0, $0 / 12.0)) },
                          onReset: { actions.onSetSpeed?(1.0) })
@@ -520,6 +522,8 @@ struct AudioFileZoneView: View {
                          range: -48...48, pointsPerStep: 6, width: 48,
                          keyStep: 1, allowsFine: false,
                          help: L("help.drag.semitones"),
+                         // Touching the speed makes it the 'future automation' row (@see ParamRef.speed).
+                         onTouch: { actions.onTouchParam?(.speed) },
                          onBegin: { actions.onBeginSpeedEdit?() },
                          onChange: { actions.onSetSpeed?(pow(2.0, $0 / 12.0)) },
                          onReset: { actions.onSetSpeed?(1.0) })
