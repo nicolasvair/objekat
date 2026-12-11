@@ -17718,19 +17718,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Inputs"
+            "value": "inputs"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Entradas"
+            "value": "entradas"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Entrées"
+            "value": "entrées"
           }
         }
       }
@@ -17741,19 +17741,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "List"
+            "value": "objects"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lista"
+            "value": "objetos"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Liste"
+            "value": "objets"
           }
         }
       }
@@ -17764,19 +17764,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Object"
+            "value": "synoptic"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Objeto"
+            "value": "sinóptico"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Objet"
+            "value": "synoptique"
           }
         }
       }
@@ -17787,19 +17787,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Finder"
+            "value": "finder"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Finder"
+            "value": "finder"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Finder"
+            "value": "finder"
           }
         }
       }
