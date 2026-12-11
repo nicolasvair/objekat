@@ -31,6 +31,8 @@ Driven on `--virtual-audio` (4 inputs, a known signal on each; real time: the sc
      refused while recording; unsaved project / nothing armed: refused
   E2 the stereo pairs are FIXED while recording: input.pair / unpair / set_pairs -> invalid_state, the
      recording goes on, rec.stop gives the takes and the files; accepted again once stopped
+  E3 a zone being recorded (or a group holding one) cannot be deleted; a zone carved away during the take leaves no
+     orphan file (its WAV goes to the Trash)
   F  CALIBRATION (every take also with the main thread stalled 100 ms after the start, engine patch 0048): loopback of the
      virtual card, an impulse played at t = 1.000 s must be recorded at
      1.000 s once the file's position on the timeline is applied: to the SAMPLE (error 0, +-1 at most),
@@ -725,6 +727,31 @@ try:
         check("... input.pair too", refused(c, "input.pair", first=1) is None)
         check("... and input.set_pairs", refused(c, "input.set_pairs", pairs=[]) is None
               and c.send("input.list")["pairs"] == [])
+
+        # ── E3: a zone being recorded cannot be deleted; a take whose group went anyway leaves no file -------
+        section("E3 deleting a zone being recorded is refused; a group carved away during the take leaves no orphan file")
+        P3c = new_project(c, tmp, "p3c")
+        r = c.send("rec.drop", {"inputs": [{"first": 0}, {"first": 1}], "lane": 0, "time": 0})
+        g0, g1 = [d["group"] for d in r["drops"]]
+        for g in (g0, g1):
+            c.send("rec.arm", {"group": g, "on": True})
+        c.send("transport.seek", {"seconds": 0})
+        c.send("rec.start")
+        time.sleep(1.0)
+        check("object.remove on a zone being recorded: refused (invalid_state)",
+              refused(c, "object.remove", ids=[g0]) == "invalid_state")
+        check("... the zone is still there", any(o["id"] == g0 for o in c.send("object.list")["objects"]))
+        # Another door the guard does not hold: a time selection deleted over the second zone.
+        lane1 = c.send("object.get", {"id": g1})["lane"]
+        c.send("timesel.set", {"start": 0, "end": 3600, "lanes": [lane1]})
+        carved = refused(c, "timesel.delete") is None and not any(o["id"] == g1 for o in c.send("object.list")["objects"])
+        time.sleep(1.0)
+        r = c.send("rec.stop")
+        lt = r["last_takes"]
+        check("rec.stop: the kept zone got its take", any(t["group"] == g0 for t in lt), lt)
+        kept = sorted({os.path.basename(t["path"]) for t in lt})
+        check("no orphan file in samples/rec (only the files of the takes)%s" % ("" if carved else " [zone 2 not carved]"),
+              rec_files(P3c) == kept, (rec_files(P3c), kept))
 
         # ── F: CALIBRATION ---------------------------------------------------------------------------
         section("F  CALIBRATION: an impulse played at t = 1.000 s is recorded at 1.000 s (to the sample)")

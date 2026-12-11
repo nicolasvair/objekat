@@ -43,8 +43,14 @@ extension EditViewModel {
         var childrenByGroup: [UUID: [UUID]] = [:]
         var topLevel: [UUID] = []
         // The stage and the content root of an open consolidated object stay (E7).
-        let doomed = effectiveSelectedIDs.filter { !isSessionScaffold($0) }
+        var doomed = effectiveSelectedIDs.filter { !isSessionScaffold($0) }
         if doomed.count != effectiveSelectedIDs.count { NSSound.beep() }
+        // A zone being recorded, or a group holding one, stays: its take would have nowhere to land.
+        let kept = doomed.filter { holdsRecordingZone($0) }
+        if !kept.isEmpty {
+            doomed.subtract(kept)
+            refuseDeletingRecordingZone()
+        }
         for id in doomed {
             if let group = parentGroup(for: id) {
                 childrenByGroup[group.id, default: []].append(id)

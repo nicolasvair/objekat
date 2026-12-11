@@ -536,6 +536,7 @@ extension EditViewModel {
 
     func disbandGroup(id: UUID) {
         if refusedBySession(.ungroup, ids: [id]) { return }
+        if isRecording, recordingZones.contains(where: { $0.id == id }) { refuseDeletingRecordingZone(); return }
         guard let group = find(id: id),
               case .group(let children, _) = group.kind else { return }
         guard !isBaking(id) else { return }   // a bake under way: the sub-tree is locked
