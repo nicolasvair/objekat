@@ -183,6 +183,14 @@ struct StemStripsToolbarView: View {
                     StemFXPopover(viewModel: viewModel, stem: stem,
                                   isMain: stem.id == viewModel.mainStemID,
                                   number: idx < 9 ? idx + 1 : nil)
+                        // ⌘R from INSIDE the popover. The timeline's key monitor lets every key through while
+                        // a text view of the key window holds the focus (@see isTextInputActive), and a
+                        // popover opened from another one's can inherit such a focus: ⌘R then reached nobody
+                        // and beeped (11 December 2026, the second stem renamed in a row). The window's key
+                        // equivalents come before its first responder, so this catches it there.
+                        .background(Button("") { viewModel.performRenameShortcut() }
+                            .keyboardShortcut("r", modifiers: .command)
+                            .opacity(0).allowsHitTesting(false).accessibilityHidden(true))
                 } }
             } }
 

@@ -268,7 +268,12 @@ struct MarkerRenameField: View {
                 // One turn later: the field has to EXIST before the focus reaches it, exactly as in
                 // SoundBlockView — setting the flag in the same turn changes nothing and the field
                 // never takes the keyboard.
-                DispatchQueue.main.async { focused = true }
+                DispatchQueue.main.async {
+                    focused = true
+                    // The whole name SELECTED, so that typing replaces it (11 December 2026): ⌘R is asked
+                    // to rename, and a rename starts from a blank slate far more often than from an edit.
+                    DispatchQueue.main.async { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) }
+                }
             }
     }
 
