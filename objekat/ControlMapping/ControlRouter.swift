@@ -47,6 +47,7 @@ struct ControlRouter {
         case cc(device: String, channel: Int, number: Int)
         case note(device: String, channel: Int, note: Int)
         case key(keyCode: UInt16, modifiers: KeyModifiers)
+        case osc(address: String)
     }
 
     /// The router's key for a source. `device` says which live device a `MidiDeviceRef` stands for (nil = not there, or
@@ -59,6 +60,8 @@ struct ControlRouter {
             return device(d).map { .note(device: $0, channel: channel, note: note) }
         case .key(let chord):
             return .key(keyCode: chord.keyCode, modifiers: chord.modifiers)
+        case .osc(let address):
+            return .osc(address: address)
         }
     }
 

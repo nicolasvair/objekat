@@ -273,6 +273,7 @@ final class CommandRegistry {
         registerOverlayCommands()
         registerScriptPanelCommands()
         registerControllerScriptCommands()
+        registerOSCCommands()
         registerScriptCanvasCommands()
     }
 

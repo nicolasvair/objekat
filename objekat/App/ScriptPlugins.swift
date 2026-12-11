@@ -46,6 +46,14 @@ struct ScriptPluginManifest: Codable, Sendable {
     /// back (@see ControllerScripts). Exact name first, then the same name ignoring case.
     var controller: String?
 
+    /// A SERIAL script (step 4): a piece of a serial port's name (« usbmodem »). Launched when a `/dev/cu.*` port whose name
+    /// contains it appears, with its path in `OBJEKAT_SERIAL_PORT`; the script opens the port itself and speaks whatever
+    /// format it likes. Same life as a controller script.
+    var serial: String?
+
+    /// Launched by a device (MIDI or serial), never from a menu.
+    var isDeviceScript: Bool { controller != nil || serial != nil }
+
     struct MenuEntry: Codable, Sendable {
         var title: String
         /// Arguments added to the manifest's own, to tell the entries apart.
@@ -69,7 +77,7 @@ struct ScriptPlugin: Identifiable, Sendable {
     var isAvailable: Bool { unavailableReason == nil }
 
     var entries: [ScriptPluginManifest.MenuEntry] {
-        if manifest.controller != nil { return [] }      // launched by its device, never from a menu
+        if manifest.isDeviceScript { return [] }      // launched by its device, never from a menu
         if let menu = manifest.menu, !menu.isEmpty { return menu }
         return [.init(title: displayName, arguments: nil, context: nil)]
     }

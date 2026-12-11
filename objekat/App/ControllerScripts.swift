@@ -73,6 +73,36 @@ final class ControllerScripts {
     var midiSent = 0
     /// The names of the MIDI inputs present, as last told.
     private var presentNames: [String] = []
+    /// The serial ports present (`cu.*` names), polled every second while a serial script exists.
+    private var presentSerial: [String] = []
+    private var serialTimer: Timer?
+
+    /// Where serial ports are looked for: /dev, or `OBJEKAT_SERIAL_DIR` (a test's folder of links to pseudo-terminals).
+    static var serialDirectory: String {
+        ProcessInfo.processInfo.environment["OBJEKAT_SERIAL_DIR"].flatMap { $0.isEmpty ? nil : $0 } ?? "/dev"
+    }
+
+    private func pollSerial() {
+        let names = ((try? FileManager.default.contentsOfDirectory(atPath: Self.serialDirectory)) ?? [])
+            .filter { $0.hasPrefix("cu.") }.sorted()
+        if names != presentSerial { presentSerial = names; reconcile() }
+    }
+
+    /// The serial port a manifest's `serial` stands for among those present (its name contains it, ignoring case).
+    func presentSerialPort(for wanted: String) -> String? {
+        presentSerial.first { !simulatedUnplugged.contains($0) && $0.range(of: wanted, options: .caseInsensitive) != nil }
+    }
+
+    private func armSerialPolling(_ on: Bool) {
+        if on, serialTimer == nil {
+            let t = Timer(timeInterval: 1, repeats: true) { _ in MainActor.assumeIsolated { ControllerScripts.shared.pollSerial() } }
+            RunLoop.main.add(t, forMode: .common)
+            serialTimer = t
+            pollSerial()
+        } else if !on, let t = serialTimer {
+            t.invalidate(); serialTimer = nil; presentSerial = []
+        }
+    }
 
     /// Whether the supervisor may launch anything here.
     var enabled: Bool {
@@ -102,11 +132,13 @@ final class ControllerScripts {
 
     func reconcile() {
         guard enabled else { return }
-        let controllers = ScriptPluginRegistry.shared.plugins.filter { $0.manifest.controller != nil }
+        let controllers = ScriptPluginRegistry.shared.plugins.filter { $0.manifest.isDeviceScript }
+        armSerialPolling(controllers.contains { $0.manifest.serial != nil })
         for plugin in controllers {
             let name = plugin.folder.lastPathComponent
             let running = sessions.values.first { $0.folderName == name && !$0.stopping }
-            let device = presentDevice(for: plugin.manifest.controller ?? "")
+            let device = plugin.manifest.serial.map { presentSerialPort(for: $0) }
+                ?? presentDevice(for: plugin.manifest.controller ?? "")
             if let device {
                 if running == nil, plugin.isAvailable, records[name]?.waitsForReplug != true {
                     launch(plugin, device: device)
@@ -129,7 +161,26 @@ final class ControllerScripts {
 
     // MARK: Processes
 
+    /// SIGTERM / SIGINT to the app: its device scripts are stopped first, then the signal does what it always did (the app
+    /// dies). A script blocked on its serial port would not notice its socket closing. Installed at the first launch.
+    private var signalSources: [DispatchSourceSignal] = []
+    private func installSignalHandlers() {
+        guard signalSources.isEmpty else { return }
+        for sig in [SIGTERM, SIGINT] {
+            signal(sig, SIG_IGN)
+            let src = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+            src.setEventHandler {
+                MainActor.assumeIsolated { ControllerScripts.shared.stopAll() }
+                signal(sig, SIG_DFL)
+                raise(sig)
+            }
+            src.resume()
+            signalSources.append(src)
+        }
+    }
+
     private func launch(_ plugin: ScriptPlugin, device: String) {
+        installSignalHandlers()
         guard let socketPath = CommandServer.shared.socketPath, CommandServer.shared.isRunning else {
             NSLog("[SCRIPTS] controller '%@' not launched: the API socket is off", plugin.displayName)
             return
@@ -145,6 +196,9 @@ final class ControllerScripts {
         env["OBJEKAT_PLUGIN_DIR"] = plugin.folder.path
         env["OBJEKAT_LANGUAGE"] = Localization.current
         env["OBJEKAT_CONTROLLER"] = device
+        if plugin.manifest.serial != nil {
+            env["OBJEKAT_SERIAL_PORT"] = (Self.serialDirectory as NSString).appendingPathComponent(device)
+        }
         env["OBJEKAT_SCRIPT_TOKEN"] = token
         process.environment = env
         let errPipe = Pipe()

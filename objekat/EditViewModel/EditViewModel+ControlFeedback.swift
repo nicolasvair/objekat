@@ -57,7 +57,8 @@ extension EditViewModel {
             rt.feedback.lastSent = [:]
         }
         guard !isLoadingProject else { return }
-        let withFeedback = controlMappings.filter { $0.feedback && ControlFeedbackMath.device(of: $0.source) != nil
+        let withFeedback = controlMappings.filter { $0.feedback && (ControlFeedbackMath.device(of: $0.source) != nil
+                                                                    || $0.source.isOSC)
                                                     && !controlMappingClaimedByScript($0) }   // its LEDs are the script's
         guard !withFeedback.isEmpty else { return }
 
@@ -82,6 +83,26 @@ extension EditViewModel {
             bySource[m.source, default: []].append(m)
         }
         for source in order {
+            // OSC: the value (0…1) back to the address, to the last sender on the project's reply port.
+            if case .osc(let address) = source {
+                let mappings = bySource[source] ?? []
+                let speaker = mappings.first { controlTargetIsActive($0.target, at: t, index: index) }
+                let value = speaker.flatMap { controlFeedbackValue($0, at: t) } ?? 0
+                let slot = "osc|\(address)"
+                if rt.feedback.lastSent[slot] == value { continue }
+                let delivered = OSCBridge.shared.send(address: address, args: [Float(value) / 127])
+                guard delivered || rt.feedback.testSink else { continue }   // nowhere to send yet: tried again next tick
+                rt.feedback.lastSent[slot] = value
+                rt.feedback.sent += 1
+                rt.feedback.log.append(ControlFeedbackRecord(mappingID: speaker?.id, device: "OSC " + address,
+                                                             output: OSCBridge.shared.lastSender, status: 0, data1: 0,
+                                                             data2: value, delivered: delivered, time: now))
+                if rt.feedback.log.count > ControlFeedbackState.logCapacity {
+                    rt.feedback.log.removeFirst(rt.feedback.log.count - ControlFeedbackState.logCapacity)
+                }
+                if delivered, let key = controlKey(of: source) { rt.router.controllerSet(key, to: Float(value) / 127) }
+                continue
+            }
             guard let device = ControlFeedbackMath.device(of: source) else { continue }
             let mappings = bySource[source] ?? []
             let speaker = mappings.first { controlTargetIsActive($0.target, at: t, index: index) }

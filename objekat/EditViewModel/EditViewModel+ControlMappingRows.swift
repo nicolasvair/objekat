@@ -50,7 +50,7 @@ extension EditViewModel {
         rows.reserveCapacity(states.count)
         for st in states {
             let m = st.mapping
-            guard m.source.isMIDI ? sources.includesMIDI : sources.includesKeys else { continue }
+            guard sources.includes(m.source) else { continue }
             if activeOnly, !st.activeNow { continue }
             let parts = controlTargetParts(m.target)
             rows.append(ControlMappingRow(mapping: m, sourceLabel: controlSourceLabel(m.source),

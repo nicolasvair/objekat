@@ -239,6 +239,7 @@ extension EditViewModel {
         midiSequences = Dictionary((doc.midiSequences ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         // The control mappings (format 40) are aimed at plugins by (host, id): a repair that re-keyed one moves them with it.
         setControlMappings(PluginIDUniqueness.remapped(doc.controlMappings ?? [], hostRemaps: fixed.hostRemaps))
+        oscSettings = doc.osc ?? OSCSettings()
         consolidateEditStack.removeAll()
         resetTransientSessionState(preservingClipboard: preservingClipboard)
 

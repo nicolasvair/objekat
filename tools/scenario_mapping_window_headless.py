@@ -104,7 +104,7 @@ def body(c):
     r = rows(c, source="midi", active_only=True)
     check("the source filter and active_only combine", [m["id"] for m in r["mappings"]] == [m_a, m_act], r)
     check("a bad `t` is refused", refused(c, "mapping.list", t="soon") == "bad_params")
-    check("a bad `source` is refused", refused(c, "mapping.list", source="osc") == "bad_params")
+    check("a bad `source` is refused", refused(c, "mapping.list", source="serial") == "bad_params")
     seek(c, 10.2)
     r = rows(c, active_only=True)
     check("the head moved: the rows follow it", [m["id"] for m in r["mappings"]] == [m_b, m_act, m_key], r)
@@ -123,7 +123,7 @@ def body(c):
     check("MIDI only (and active): a and the action", st["rows"] == 2, st)
     st = wstatus(c, active_only=False)
     check("MIDI only, not narrowed to the active: four", st["rows"] == 4, st)
-    check("a bad filter is refused", refused(c, "mapping.window.status", source_filter="osc") == "bad_params")
+    check("a bad filter is refused", refused(c, "mapping.window.status", source_filter="serial") == "bad_params")
     check("setting the filters opens nothing", wstatus(c)["open"] is False)
     wstatus(c, source_filter="all")
 

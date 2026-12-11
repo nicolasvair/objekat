@@ -49,6 +49,7 @@ struct MidiMappingView: View {
         let learn = viewModel.controlLearn
         return VStack(alignment: .leading, spacing: 10) {
             topBar(learn)
+            oscBar()
             Text(viewModel.controlLearnHint())
                 .font(.callout)
                 .foregroundColor(learn.pending == nil ? .secondary : .primary)
@@ -101,12 +102,44 @@ struct MidiMappingView: View {
             Picker("", selection: Binding(get: { learn.sourceFilter }, set: { learn.sourceFilter = $0 })) {
                 Text(L("mapping.window.sources.midi")).tag(ControlLearn.Sources.midi)
                 Text(L("mapping.window.sources.key")).tag(ControlLearn.Sources.key)
+                Text(verbatim: "OSC").tag(ControlLearn.Sources.osc)
                 Text(L("mapping.window.sources.all")).tag(ControlLearn.Sources.all)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .frame(width: 210)
+            .frame(width: 270)
         }
+    }
+
+    // MARK: OSC (the project's, step 4)
+
+    private func oscBar() -> some View {
+        let s = viewModel.oscSettings
+        func set(_ change: (inout OSCSettings) -> Void) {
+            var next = viewModel.oscSettings
+            change(&next)
+            guard next != viewModel.oscSettings else { return }
+            viewModel.oscSettings = next
+            viewModel.isDirty = true
+        }
+        func port(_ value: Int, _ write: @escaping (Int) -> Void) -> some View {
+            TextField("", value: Binding(get: { value }, set: { v in if (1...65535).contains(v) { write(v) } }),
+                      format: .number.grouping(.never))
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 64)
+                .disabled(!s.enabled)
+        }
+        return HStack(spacing: 10) {
+            Toggle(L("mapping.window.osc"), isOn: Binding(get: { s.enabled }, set: { on in set { $0.enabled = on } }))
+                .toggleStyle(.switch)
+                .help(L("mapping.window.osc.help"))
+            Text(L("mapping.window.osc.listen")).foregroundColor(.secondary)
+            port(s.listenPort) { v in set { $0.listenPort = v } }
+            Text(L("mapping.window.osc.reply")).foregroundColor(.secondary)
+            port(s.replyPort) { v in set { $0.replyPort = v } }
+            Spacer()
+        }
+        .font(.callout)
     }
 
     // MARK: Actions

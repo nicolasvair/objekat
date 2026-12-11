@@ -37,6 +37,8 @@ extension EditViewModel {
             return L("mapping.source.note", controlDeviceName(device), channel, Self.midiNoteName(note))
         case .key(let chord):
             return chord.display.isEmpty ? L("mapping.source.keyCode", Int(chord.keyCode)) : chord.display
+        case .osc(let address):
+            return L("mapping.source.osc", address)
         }
     }
 

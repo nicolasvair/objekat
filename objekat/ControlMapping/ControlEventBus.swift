@@ -22,6 +22,8 @@ final class ControlEventBus {
         case inject
         /// A key of the computer keyboard a user mapping took (increment 8): the monitor, or `mapping.key`.
         case key
+        /// An OSC message the helper process received (step 4).
+        case osc
     }
 
     /// What the router did with ONE mapping because of an event (increment 3): kept on the event's record so that a test —
