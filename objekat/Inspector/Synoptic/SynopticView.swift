@@ -72,10 +72,14 @@ struct SynopticView: View {
     var actions = SynopticActions()
 
     // The marquee's state, all of it torn down at the end of the gesture. @see marqueeGesture
+    /// The send whose handle the hand is on or drags: its wire is drawn solid and bright, the others faded.
+    @State private var focusedSendWire: UUID? = nil
     @State private var marqueeOrigin: CGPoint? = nil
     @State private var marqueeCurrent: CGPoint? = nil
     /// What was selected when the rectangle started: ⇧ and ⌘ recompute from it at every frame.
     @State private var marqueeBase: Set<UUID> = []
+    /// The send cards already selected when the marquee began (⇧ / ⌘ build on them).
+    @State private var marqueeSendBase: Set<UUID> = []
     @State private var marqueeAdds = false
     @State private var marqueeFlips = false
     /// The multiple selection a plain click has just collapsed onto one of its cards, and when.
@@ -158,7 +162,8 @@ struct SynopticView: View {
             .padding(EdgeInsets(top: pad.height, leading: pad.width, bottom: pad.height, trailing: pad.width))
             .frame(minWidth: viewport.width, minHeight: viewport.height, alignment: .center)
             .contentShape(Rectangle())
-            .gesture(marqueeGesture(cards: d.placement.cards, blockers: marqueeBlockers(d), toCanvas: toCanvas))
+            .gesture(marqueeGesture(cards: d.placement.cards, sends: d.sendCards, blockers: marqueeBlockers(d),
+                                    toCanvas: toCanvas))
     }
 
     @ViewBuilder
@@ -385,7 +390,8 @@ struct SynopticView: View {
             // the line's, @see sendDragProvider). It sits on the wire just LEFT of the '+' ring it stands for,
             // never under it, and sends taken at one point fan out by their rank (@see SendWire.handleCenter).
             ForEach(d.sendCards) { c in WithPerceptionTracking {
-                SendTapDotView(placement: c, rank: SendWire.rank(of: c, in: d.sendCards), actions: actions)
+                SendTapDotView(placement: c, rank: SendWire.rank(of: c, in: d.sendCards), actions: actions,
+                               onFocus: { focusedSendWire = $0 })
             } }
 
             // "+ Send to…", at the bottom of the stack of columns: a send made there is post-fader.
@@ -747,7 +753,8 @@ struct SynopticView: View {
     /// The gesture's own points are those of the SURFACE it is laid on (the canvas AND the room round it);
     /// `toCanvas` brings them into the canvas's, where the cards, the blockers and the rectangle drawn
     /// all live. A point in the margin comes out negative, and that is a perfectly good place to begin.
-    private func marqueeGesture(cards: [SynopticLayout.CardPlacement], blockers: [CGRect],
+    private func marqueeGesture(cards: [SynopticLayout.CardPlacement], sends: [SynopticLayout.SendCardPlacement],
+                                blockers: [CGRect],
                                 toCanvas: @escaping (CGPoint) -> CGPoint) -> some Gesture {
         DragGesture(minimumDistance: 4)
             .onChanged { g in
@@ -758,16 +765,19 @@ struct SynopticView: View {
                     marqueeAdds = flags.contains(.shift)
                     marqueeFlips = flags.contains(.command)
                     marqueeBase = (marqueeAdds || marqueeFlips) ? selection : []
+                    marqueeSendBase = (marqueeAdds || marqueeFlips)
+                        ? Set(sends.map(\.id).filter { actions.sendCardSelected?($0) ?? false }) : []
                     marqueeOrigin = toCanvas(g.startLocation)
                 }
                 marqueeCurrent = toCanvas(g.location)
-                applyMarquee(cards: cards)
+                applyMarquee(cards: cards, sends: sends)
             }
             .onEnded { _ in
-                if marqueeOrigin != nil { applyMarquee(cards: cards) }
+                if marqueeOrigin != nil { applyMarquee(cards: cards, sends: sends) }
                 marqueeOrigin = nil
                 marqueeCurrent = nil
                 marqueeBase = []
+                marqueeSendBase = []
             }
     }
 
@@ -777,9 +787,24 @@ struct SynopticView: View {
         cards.map { SynopticMarquee.Card(id: $0.plugin.id, frame: $0.frame) }
     }
 
-    private func applyMarquee(cards: [SynopticLayout.CardPlacement]) {
+    /// Plugin cards and send cards are two selections that exclude each other (@see
+    /// EditViewModel.setSendSelection): a rectangle that touches no plugin card but some send lines selects
+    /// those sends — the plugins' own rule (touching, ⇧ adds, ⌘ flips) — and any plugin card it touches wins.
+    private func applyMarquee(cards: [SynopticLayout.CardPlacement], sends: [SynopticLayout.SendCardPlacement]) {
         guard let r = marqueeRect else { return }
         let caught = Set(SynopticMarquee.touching(r, cards: marqueeCards(cards)))
+        let caughtSends = Set(SynopticMarquee.touching(r, cards: sends.map {
+            SynopticMarquee.Card(id: $0.id, frame: $0.lineRect) }))
+        if caught.isEmpty, !caughtSends.isEmpty, let setSends = actions.onSetSendSelection {
+            if marqueeFlips {
+                setSends(marqueeSendBase.symmetricDifference(caughtSends))
+            } else if marqueeAdds {
+                setSends(marqueeSendBase.union(caughtSends))
+            } else {
+                setSends(caughtSends)
+            }
+            return
+        }
         if marqueeFlips {
             selection = marqueeBase.symmetricDifference(caught)
         } else if marqueeAdds {
@@ -1228,7 +1253,11 @@ struct SynopticView: View {
         // send's own gutter, in at the column's top and down it — the geometry and the stroke are lot L7's
         // (@see SendWire.draw, asserted by tools/test_synoptic_send_wire.swift). The handle that moves a send
         // is a view laid over this (@see SendTapDotView).
-        SendWire.draw(ctx, cards: d.sendCards)
+        // The wire of the send in the hand (its handle hovered or dragged), else of the send cards selected, is
+        // brought FORWARD: solid and bright, the others faded.
+        let forward: Set<UUID> = focusedSendWire.map { [$0] }
+            ?? Set(d.sendCards.map(\.id).filter { actions.sendCardSelected?($0) ?? false })
+        SendWire.draw(ctx, cards: d.sendCards, forward: forward)
     }
 }
 

@@ -378,6 +378,8 @@ struct SendTapDotView: View {
     let placement: SynopticLayout.SendCardPlacement
     var rank: Int = 0
     let actions: SynopticActions
+    /// Says which send's handle the hand is on (nil = none): its wire is brought forward (@see SendWire.draw).
+    var onFocus: (UUID?) -> Void = { _ in }
     @State private var hovering = false
 
     var body: some View { WithPerceptionTracking { perceivedBody } }
@@ -394,12 +396,26 @@ struct SendTapDotView: View {
                 .frame(width: SendWire.dotDiameter + 6, height: SendWire.dotDiameter + 6))
             .frame(width: SendWire.handleDiameter, height: SendWire.handleDiameter)
             .contentShape(Circle())
-            .onHover { hovering = $0 }
+            .onHover { inside in
+                hovering = inside
+                if inside { onFocus(send.id) } else { releaseFocusWhenMouseUp() }
+            }
             .onDragIf(actions.sendDragProvider.map { f in { f(send.id) } }) {
                 SendDragPreview(name: send.name, live: live)
             }
             .help(L("synoptic.send.tap.help"))
             .position(c)
+    }
+
+    /// The hand leaves the handle: while a button is still down the handle is being DRAGGED (the system drag
+    /// takes the hover away), so the wire stays forward until the button comes up.
+    private func releaseFocusWhenMouseUp() {
+        guard NSEvent.pressedMouseButtons != 0 else { onFocus(nil); return }
+        Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { t in
+            guard NSEvent.pressedMouseButtons == 0 else { return }
+            t.invalidate()
+            DispatchQueue.main.async { if !hovering { onFocus(nil) } }
+        }
     }
 }
 

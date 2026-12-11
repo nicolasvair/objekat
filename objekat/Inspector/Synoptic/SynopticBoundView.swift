@@ -460,6 +460,11 @@ struct SynopticBoundView: View {
                 selectedInstrumentID = nil
                 viewModel.clickSendCard(aux, sender: objectID, flags: flags, order: order)
             },
+            onSetSendSelection: { auxes in
+                selectedInstrumentID = nil
+                KeyboardClaim.shared.revoke()
+                viewModel.setSendSelection(auxes, sender: objectID)
+            },
             sendTargetSections: { viewModel.sendTargetSections(for: objectID, retargeting: $0) },
             onCreateSend: { aux, slot in
                 viewModel.createSendFromHand(from: objectID, to: aux, at: EditViewModel.sendPosition(of: slot))
