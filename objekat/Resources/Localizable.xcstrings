@@ -21369,6 +21369,75 @@
         }
       }
     },
+    "rename.many.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "They all take this name, numbered in the order they play: « Name 1 », « Name 2 »…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todos toman este nombre, numerado en el orden en que suenan: « Nombre 1 », « Nombre 2 »…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ils prennent tous ce nom, numéroté dans l'ordre où ils jouent : « Nom 1 », « Nom 2 »…"
+          }
+        }
+      }
+    },
+    "rename.many.ok": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK"
+          }
+        }
+      }
+    },
+    "rename.many.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rename %lld objects"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renombrar %lld objetos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renommer %lld objets"
+          }
+        }
+      }
+    },
     "saveCopy.andMore": {
       "extractionState": "manual",
       "localizations": {

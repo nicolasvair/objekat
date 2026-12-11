@@ -18,7 +18,8 @@ import Foundation
 //     header, a MIDI input has no name of its own — the answer is « nothing », like the Main's;
 //  4. the Inputs list, when it holds the keyboard (@see KeyboardClaim, `.inputs`): exactly ONE selected row is
 //     renamed; none or several: nothing, WITHOUT falling back on the timeline's object;
-//  5. the one selected object of the timeline;
+//  5. SEVERAL selected objects (from the timeline or the sound list): renamed together, numbered in time order;
+//     the one selected object otherwise;
 //  6. the one selected marker / region / comment;
 //  7. the selected marker row (a row's label was clicked).
 
@@ -31,6 +32,8 @@ enum RenameShortcutRoute {
         case stem(UUID)
         case input(Input)
         case object(UUID)
+        /// Several objects at once (numbered in time order by the caller).
+        case objects([UUID])
         case annotation(UUID)
         case markerLane(UUID)
         case none
@@ -58,6 +61,8 @@ enum RenameShortcutRoute {
         var selectedInputs: [Input] = []
         /// The timeline's selected object, if exactly ONE is selected.
         var selectedObject: UUID? = nil
+        /// Every selected object (only read when there are several).
+        var selectedObjects: [UUID] = []
         /// The one selected marker / region / comment.
         var annotation: UUID? = nil
         /// The marker row selected. Last in line: an object or a mark selected comes first (and in
@@ -85,6 +90,7 @@ enum RenameShortcutRoute {
         if s.inputsHoldKeyboard {
             return s.selectedInputs.count == 1 ? .input(s.selectedInputs[0]) : .none
         }
+        if s.selectedObjects.count > 1 { return .objects(s.selectedObjects) }
         if let object = s.selectedObject { return .object(object) }
         if let mark = s.annotation { return .annotation(mark) }
         if let lane = s.markerLane { return .markerLane(lane) }

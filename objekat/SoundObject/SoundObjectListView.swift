@@ -228,7 +228,13 @@ struct SoundObjectListView: View {
             isOpenConsolidate: viewModel.isInConsolidateEditStack(row.id),
             stemColor: viewModel.stemColor(of: row.object),
             filterText: viewModel.filterText,
-            onToggleExpand: { viewModel.toggleGroupExpansion(id: row.id) }
+            onToggleExpand: { viewModel.toggleGroupExpansion(id: row.id) },
+            // ⌘R while this list holds the keyboard: the name is typed HERE (@see EditViewModel.renamingListID).
+            renameInitial: viewModel.renamingListID == row.id ? (row.object.label ?? row.object.displayName) : nil,
+            onRenameCommit: { value in
+                if let value { viewModel.renameObject(id: row.id, label: value) }
+                if viewModel.renamingListID == row.id { viewModel.renamingListID = nil }
+            }
         )
         .contentShape(Rectangle())
         .onTapGesture {
@@ -532,6 +538,9 @@ private struct SoundListRowView: View {
     let stemColor: Color
     let filterText: String
     let onToggleExpand: () -> Void
+    /// Non-nil while the row's name is being typed (⌘R): the field opens on it, the whole text selected.
+    var renameInitial: String? = nil
+    var onRenameCommit: (String?) -> Void = { _ in }
 
     /// The strip down the left edge, the counterpart of the block's name band: the object's own
     /// colour when it has been given one, the stem's otherwise. It replaces the 6 px dot, which
@@ -583,10 +592,16 @@ private struct SoundListRowView: View {
                     .frame(width: 13, alignment: .center)
                     .foregroundStyle(isMissing ? MissingFileLabel.color : Color.secondary)
                 // The name keeps priority: the badges go when the two do not fit whole.
-                NameWithFeatureBadges(badges: featureBadges, size: 9, color: Color.secondary) {
-                    name
+                if let initial = renameInitial {
+                    MarkerRenameField(initial: initial, font: .system(size: 10),
+                                      commitsOnFocusLoss: true, onCommit: onRenameCommit)
+                        .layoutPriority(1)
+                } else {
+                    NameWithFeatureBadges(badges: featureBadges, size: 9, color: Color.secondary) {
+                        name
+                    }
+                    .layoutPriority(1)
                 }
-                .layoutPriority(1)
                 Spacer(minLength: 0)
             }
             // The depth is drawn and not computed: one indent per level, from the strip.

@@ -205,17 +205,19 @@ extension CommandRegistry {
                         + "focus, so the situation is given: `claim: \"inputs\"` makes the Inputs list hold the "
                         + "keyboard, `stem_popover` opens that stem's popover (the model's state; absent = no "
                         + "claim, no popover). Answers what it did: `target` = fxlink · stem · input · object · "
-                        + "annotation · marker_lane · none, with the `id` (input: `first`, `count`), and `renaming_fxlink` / "
-                        + "`renaming_stem` / `renaming_input` / `renaming_id` after the press.",
+                        + "objects · annotation · marker_lane · none, with the `id` (input: `first`, `count`; objects: `ids`), "
+                        + "and `renaming_fxlink` / `renaming_stem` / `renaming_input` / `renaming_id` / `renaming_list` "
+                        + "after the press.",
                  params: [ParamSpec("claim", "string", required: false,
-                                    "\"inputs\" = the Inputs list holds the keyboard. Absent = nobody does."),
+                                    "\"inputs\" = the Inputs list holds the keyboard, \"sound_list\" = the sound list "
+                                    + "does. Absent = nobody does."),
                           ParamSpec("stem_popover", "uuid", required: false,
                                     "A stem (or the Main) whose popover is open. Absent = none.")],
                  undo: .none) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let claim = try p.optionalString("claim")
-            guard claim == nil || claim == "inputs" else {
-                throw CommandError(code: .bad_params, message: "'claim' can only be \"inputs\"")
+            guard claim == nil || claim == "inputs" || claim == "sound_list" else {
+                throw CommandError(code: .bad_params, message: "'claim' can only be \"inputs\" or \"sound_list\"")
             }
             let popover = try p.optionalUUID("stem_popover")
             if let popover, !vm.stems.contains(where: { $0.id == popover }) {
@@ -228,6 +230,8 @@ extension CommandRegistry {
             vm.openStemPopoverID = popover
             KeyboardClaim.shared.revoke()
             if claim == "inputs" { KeyboardClaim.shared.claim(.inputs) }
+            if claim == "sound_list" { KeyboardClaim.shared.claim(.soundList) }
+            vm.renamingListID = nil
             // The situation was a simulation: nothing on screen would carry it on (the popover's field, the
             // list's focus), so it is taken down again once answered. The row in rename stays, as an object's does.
             defer { KeyboardClaim.shared.revoke(); vm.openStemPopoverID = nil; vm.renamingStemID = nil }
@@ -239,6 +243,8 @@ extension CommandRegistry {
             case .input(let ref):     o["target"] = .string("input");      o["id"] = .null
                                       o["first"] = .int(ref.first);        o["count"] = .int(ref.count)
             case .object(let id):     o["target"] = .string("object");     o["id"] = .string(id.uuidString)
+            case .objects(let ids):   o["target"] = .string("objects");    o["id"] = .null
+                                      o["ids"] = .array(ids.map { .string($0.uuidString) })
             case .annotation(let id): o["target"] = .string("annotation"); o["id"] = .string(id.uuidString)
             case .markerLane(let id): o["target"] = .string("marker_lane"); o["id"] = .string(id.uuidString)
             case .none:               o["target"] = .string("none");       o["id"] = .null
@@ -247,6 +253,7 @@ extension CommandRegistry {
             o["renaming_stem"] = vm.renamingStemID.map { .string($0.uuidString) } ?? .null
             o["renaming_input"] = vm.renamingInput.map { .object(["first": .int($0.first), "count": .int($0.count)]) } ?? .null
             o["renaming_id"] = vm.renamingID.map { .string($0.uuidString) } ?? .null
+            o["renaming_list"] = vm.renamingListID.map { .string($0.uuidString) } ?? .null
             return .object(o)
         }
 

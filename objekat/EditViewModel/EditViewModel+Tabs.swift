@@ -221,6 +221,7 @@ extension EditViewModel {
         selectedMidiInputs = []
         openStemPopoverID = nil
         renamingStemID = nil
+        renamingListID = nil
         openInputStrip = nil
     }
 

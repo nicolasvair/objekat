@@ -450,6 +450,9 @@ final class EditViewModel {
     }
     /// The stem whose name is being typed in its popover (⌘R), if any. Vanishes with the popover.
     var renamingStemID: UUID? = nil
+    /// The object whose name is being typed in its row of the SOUND LIST (⌘R while the list holds the keyboard),
+    /// apart from `renamingID`, which puts the field on the timeline's block.
+    var renamingListID: UUID? = nil
     /// The input (audio or MIDI) whose popup is open in the Inputs tab: the synoptic of its chain, like a stem's. Held by
     /// the model so that ⌘R and `input.strip` know it. Its `didSet` is the one door that holds the input's chain MOUNTED
     /// while the popup is open and lets it go when it closes (@see `syncOpenInputStripHost`), and takes the name field
@@ -2160,13 +2163,18 @@ final class EditViewModel {
     /// of the same definition (the same logic as the custom colour, see
     /// EditViewModel+ObjectColor) — a linked object keeps a consistent name everywhere it appears.
     func renameObject(id: UUID, label: String) {
+        pushUndo()
+        applyObjectRename(id: id, label: label)
+    }
+
+    /// `renameObject` without its undo point: the batch rename lays ONE point for all of them.
+    func applyObjectRename(id: UUID, label: String) {
         let newLabel = label.isEmpty ? nil : label
         var targets: Set<UUID> = [id]
         let defID = find(id: id)?.consolidateID
         if let defID {
             targets.formUnion(placementIDs(forConsolidate: defID))
         }
-        pushUndo()
         for tid in targets {
             update(id: tid) { $0.label = newLabel }
         }
