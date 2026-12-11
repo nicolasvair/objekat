@@ -30,7 +30,9 @@ struct LeftPanelDivider: View {
             .frame(width: LeftPanelLayout.dividerWidth)
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
-            .background(ResizeCursorArea())
+            // The claimed cursor of the house (@see CursorClaim): a cursor rect on a view that hit-testing
+            // never reaches was ignored by AppKit, the arrow stayed.
+            .cursorZone(.resizeLeftRight)
             .gesture(
                 DragGesture(minimumDistance: 1, coordinateSpace: .global)
                     .onChanged { v in
@@ -50,24 +52,5 @@ struct LeftPanelDivider: View {
                         onEnd(reached)
                     }
             )
-    }
-}
-
-/// The left-right resize cursor over the whole handle, through a cursor rect (the system's own mechanism: it
-/// follows the pointer with no tracking of ours, and is withdrawn by AppKit when the handle leaves the
-/// window). The view takes no mouse event itself: they go on to the SwiftUI gesture above it.
-private struct ResizeCursorArea: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView { CursorView() }
-    func updateNSView(_ nsView: NSView, context: Context) {}
-
-    final class CursorView: NSView {
-        override func resetCursorRects() {
-            addCursorRect(bounds, cursor: .resizeLeftRight)
-        }
-        override func layout() {
-            super.layout()
-            window?.invalidateCursorRects(for: self)
-        }
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }
