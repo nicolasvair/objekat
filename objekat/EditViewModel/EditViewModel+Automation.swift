@@ -219,11 +219,15 @@ extension EditViewModel {
         let speedBefore = param == .speed ? find(id: objectID) : nil
         update(id: objectID) { obj in
             guard let i = obj.automation.firstIndex(where: { $0.param == param }) else { return }
-            var pts = obj.automation[i].points
+            let original = obj.automation[i].points
+            var pts = original
             transform(&pts)
             for k in pts.indices {
                 pts[k].v = pts[k].v.clamped(to: param.valueRange)
                 pts[k].c = pts[k].c.clamped(to: -1...1)
+            }
+            if param == .speed {
+                Self.holdSpeedPointsAtEnd(&pts, original: original, end: obj.duration)
             }
             obj.automation[i].points = pts
         }
@@ -235,6 +239,18 @@ extension EditViewModel {
         // on a deferred timer (@see AutomationCurveSource).
         pushAutomation(objectID)
         isDirty = true
+    }
+
+    /// A speed point MOVED by the hand is held at the END OF THE SOUND: past it there is no
+    /// matter for the point to sit on, and the length re-derived from the curve would chase the
+    /// hand (@see reflowSpeed). Only the points the gesture moved, matched by storage index — a
+    /// frame that adds or removes points is left alone.
+    static func holdSpeedPointsAtEnd(_ pts: inout [AutomationPoint],
+                                     original: [AutomationPoint], end: Double) {
+        guard pts.count == original.count else { return }
+        for k in pts.indices where pts[k].t != original[k].t && pts[k].t > end {
+            pts[k].t = end
+        }
     }
 
     /// SEVERAL rows mutated under ONE gesture frame, with ONE engine push — the batch form of
@@ -249,10 +265,13 @@ extension EditViewModel {
     /// `param` and write several of them; the same per-point guard as above is applied afterwards,
     /// row by row and with the same deliberate silence about time. A row emptied by the transform
     /// is dropped: 'no point = no automation' (@see AutomationLane).
-    func updateAutomationRows(objectID: UUID,
+    /// `holdSpeedAtEnd`: the HAND's rule (@see holdSpeedPointsAtEnd); a script laying a whole
+    /// curve down (`automation.set_points`) passes false and gets exactly what it asked for.
+    func updateAutomationRows(objectID: UUID, holdSpeedAtEnd: Bool = true,
                               _ transform: (inout [AutomationLane]) -> Void) {
         let speedBefore = find(id: objectID)
         update(id: objectID) { obj in
+            let originalSpeed = obj.automation.first(where: { $0.param == .speed })?.points
             var lanes = obj.automation
             transform(&lanes)
             for i in lanes.indices {
@@ -260,6 +279,9 @@ extension EditViewModel {
                 for k in lanes[i].points.indices {
                     lanes[i].points[k].v = lanes[i].points[k].v.clamped(to: range)
                     lanes[i].points[k].c = lanes[i].points[k].c.clamped(to: -1...1)
+                }
+                if holdSpeedAtEnd, lanes[i].param == .speed, let originalSpeed {
+                    Self.holdSpeedPointsAtEnd(&lanes[i].points, original: originalSpeed, end: obj.duration)
                 }
             }
             obj.automation = lanes.filter { !$0.points.isEmpty }

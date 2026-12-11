@@ -113,6 +113,7 @@ struct SynopticBoundView: View {
         let isInstance = obj?.isConsolidateInstance ?? false
         let audioFile: SynopticAudioFile? = (obj?.isClip ?? false)
             ? obj.map { SynopticAudioFile(speedRatio: $0.speedRatio, baseBPM: $0.baseBPM, isReversed: $0.isReversed, isLooping: $0.loopEnabled,
+                                                       speedAutomated: $0.hasSpeedCurve,
                                                        channelMode: viewModel.canChooseChannelMode($0) ? $0.channelMode : nil,
                                                        ara: $0.araSource.map { SynopticARA(name: $0.plugin.name, analysing: araAnalysing,
                                                                                         isEnabled: $0.plugin.isEnabled, color: $0.plugin.color) }) }

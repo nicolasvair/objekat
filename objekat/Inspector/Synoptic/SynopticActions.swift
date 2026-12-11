@@ -306,6 +306,8 @@ struct SynopticAudioFile: Equatable {
     var isReversed: Bool
     /// True ⇒ the content repeats for as long as the object's window exceeds its source range.
     var isLooping: Bool
+    /// The speed is driven by a CURVE (@see ParamRef.speed): the static boxes are locked.
+    var speedAutomated: Bool = false
     /// Non-nil ⇒ the source is a STEREO file (exactly two channels) whose channels can be chosen: the
     /// current choice, chosen by a right click on the wire that leaves the file (request of 20 October 2026:
     /// the zone's LR / L / R / C selector is gone). nil for a mono file (or one that cannot be read).

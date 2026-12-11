@@ -517,6 +517,7 @@ struct AudioFileZoneView: View {
                          onBegin: { actions.onBeginSpeedEdit?() },
                          onChange: { actions.onSetSpeed?(pow(2.0, $0 / 12.0)) },
                          onReset: { actions.onSetSpeed?(1.0) })
+                .automationLocked(file.speedAutomated)
             DragValueBox(value: semis,
                          format: stLabel,
                          range: -48...48, pointsPerStep: 6, width: 48,
@@ -527,6 +528,7 @@ struct AudioFileZoneView: View {
                          onBegin: { actions.onBeginSpeedEdit?() },
                          onChange: { actions.onSetSpeed?(pow(2.0, $0 / 12.0)) },
                          onReset: { actions.onSetSpeed?(1.0) })
+                .automationLocked(file.speedAutomated)
 
             Spacer(minLength: 0)
 

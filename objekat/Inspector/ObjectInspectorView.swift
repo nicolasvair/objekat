@@ -326,6 +326,7 @@ struct ObjectInspectorView: View {
                         },
                         onReset: { resetSpeedSelected() }
                     )
+                    .automationLocked(sounds.contains(where: \.hasSpeedCurve))
                     DragValueBox(
                         value: relSemis,
                         format: { v in
@@ -349,13 +350,14 @@ struct ObjectInspectorView: View {
                         },
                         onReset: { resetSpeedSelected() }
                     )
+                    .automationLocked(sounds.contains(where: \.hasSpeedCurve))
                     Spacer(minLength: 0)
+                    // A speed CURVE is the authority (@see ParamRef.speed): the static speed is not
+                    // heard, so its boxes are locked with the automation glyph, the BPM with them.
                     multiBPMFields(sounds)
+                        .disabled(sounds.contains(where: \.hasSpeedCurve))
+                        .opacity(sounds.contains(where: \.hasSpeedCurve) ? 0.4 : 1)
                 }
-                // A speed CURVE is the authority (@see ParamRef.speed): the static speed is not
-                // heard, so its boxes are greyed rather than left to answer nothing.
-                .disabled(sounds.contains(where: \.hasSpeedCurve))
-                .opacity(sounds.contains(where: \.hasSpeedCurve) ? 0.4 : 1)
             }
         }
     }

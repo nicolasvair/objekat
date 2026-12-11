@@ -149,7 +149,7 @@ extension CommandRegistry {
                 pts.append(AutomationPoint(t: t, v: Float(v), c: Float(c)))
             }
             vm.clearAutomationPointSelection()
-            vm.updateAutomationRows(objectID: obj.id) { lanes in
+            vm.updateAutomationRows(objectID: obj.id, holdSpeedAtEnd: false) { lanes in
                 if let i = lanes.firstIndex(where: { $0.param == param }) {
                     lanes[i].points = pts
                 } else if !pts.isEmpty {
