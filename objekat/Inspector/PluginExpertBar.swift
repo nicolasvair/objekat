@@ -61,7 +61,7 @@ struct PluginExpertBar: View {
     // MARK: Trims
 
     private func trimControls(_ t: (input: Float, output: Float)) -> some View {
-        HStack(alignment: .bottom, spacing: 4) {
+        HStack(alignment: .center, spacing: 4) {
             labelled(L("expert.trim.in")) {
                 gainBox(t.input, help: L("expert.trim.in.help")) { v in
                     let cur = viewModel.pluginTrims(plugin) ?? t
@@ -107,9 +107,9 @@ struct PluginExpertBar: View {
         }
     }
 
-    /// A small title over its box.
+    /// A small title to the left of its box.
     private func labelled<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
-        VStack(spacing: 0) {
+        HStack(spacing: 3) {
             Text(title).font(.system(size: 9)).foregroundStyle(.secondary)
             content()
         }
