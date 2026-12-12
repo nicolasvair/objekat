@@ -803,6 +803,13 @@ extension EditViewModel {
 
     /// A bare Esc with no solo: CLOSES every plugin editor (not a hide — f + H is the hide), the ones
     /// f + H had put away included, which are still open underneath.
+    /// Is any plugin window open — native, ARA, built-in or image effect, the ones f + H put away
+    /// included? What `closeAllPluginEditors` would close.
+    var isAnyPluginWindowOpen: Bool {
+        !builtInEditorWindows.isEmpty || (engine?.isAnyPluginEditorOpen() ?? false)
+            || VideoEffectEditorWindow.isAnyOpen
+    }
+
     func closePluginEditorsFromEscape() {
         closeAllPluginEditors()
         chordHiddenBuiltInEditors = []
@@ -811,16 +818,20 @@ extension EditViewModel {
 
     /// A BARE Esc, once the chords and the modes in progress (route pick, open consolidated object) have
     /// had their say — @see TimelineKeyHandler, case 53. Returns whether it closed the plugin windows.
+    /// `windowsOpen` stands in for `isAnyPluginWindowOpen` (the API, headless, opens no window).
     @discardableResult
-    func performBareEscape() -> Bool {
+    func performBareEscape(windowsOpen: Bool? = nil) -> Bool {
         // A solo is what the first Esc leaves; only an Esc with NO solo left closes the
         // plugin windows — so getting out of a solo never costs the editors one was using.
         // Read BEFORE `clearAllSolo` below (@see EditViewModel.escapeClosesPluginEditors).
-        let closeEditors = escapeClosesPluginEditors
-        selectIDs([])
-        selectedMidiNoteIDs.removeAll()
-        clearAutomationPointSelection()
-        selectedMarkerLaneID = nil
+        let closeEditors = escapeClosesPluginEditors && (windowsOpen ?? isAnyPluginWindowOpen)
+        // An Esc that closes plugin windows keeps the selection: one more Esc deselects.
+        if !closeEditors {
+            selectIDs([])
+            selectedMidiNoteIDs.removeAll()
+            clearAutomationPointSelection()
+            selectedMarkerLaneID = nil
+        }
         activeTool = .toolSelection
         isToolPermanent = true
         heldToolKeyCode = nil

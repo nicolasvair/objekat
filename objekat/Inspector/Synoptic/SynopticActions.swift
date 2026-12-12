@@ -218,6 +218,8 @@ struct SynopticActions {
     var onFXRemove: ((UUID) -> Void)? = nil
     /// Dissolve the bin on every host.
     var onFXDelete: ((UUID) -> Void)? = nil
+    /// Remove the bin, plugins included, from every host.
+    var onFXRemoveEverywhere: ((UUID) -> Void)? = nil
 
     /// A double click on the content pill of a consolidated instance: open its content, or validate
     /// it when it is open.

@@ -1264,7 +1264,9 @@ knowing before driving one:
   `bad_params`). `fxlink.reattach` realigns the host on the bin — it adopts the bin's
   settings, never the reverse. `fxlink.release` leaves for good and keeps the plugins as plain ones;
   `fxlink.remove_block` drops the block and its plugins from this host; `fxlink.delete` dissolves the
-  bin everywhere (every block replaced by its plugins, inline and independent).
+  bin everywhere (every block replaced by its plugins, inline and independent);
+  `fxlink.remove_everywhere` removes it everywhere, every block going WITH its plugins (the ✕ menu's
+  four choices; the two « everywhere » ask in the UI, never over the API).
 - **Creation**: `fxlink.create {host, plugins}` makes the plugins of ONE series of one host (plain,
   none already in a bin) the definition, the host's own instances becoming its
   block at the place of the first (nothing reloads). `fxlink.create {objects}` — the timeline menu's

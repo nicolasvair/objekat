@@ -202,6 +202,8 @@ enum VideoEffectEditorWindow {
     }
 
     /// Every effect window — a bare Esc closes them with the plugin editors (@see closeAllPluginEditors).
+    static var isAnyOpen: Bool { !panels.isEmpty }
+
     static func closeAll() {
         for p in Array(panels.values) { p.close() }
     }

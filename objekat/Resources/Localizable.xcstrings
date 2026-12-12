@@ -10105,19 +10105,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dissolve this FX link everywhere…"
+            "value": "Dissolve the FX link everywhere…"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Disolver este fx link en todas partes…"
+            "value": "Disolver el fx link en todas partes…"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dissoudre ce fx link partout…"
+            "value": "Dissoudre le fx link partout…"
           }
         }
       }
@@ -10243,19 +10243,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remove the FX link, keep its plugins"
+            "value": "Dissolve the FX link"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quitar el fx link, conservar sus plugins"
+            "value": "Disolver el fx link"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Supprimer le fx link, garder ses plugins"
+            "value": "Dissoudre le fx link"
           }
         }
       }
@@ -10279,6 +10279,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Supprimer le fx link"
+          }
+        }
+      }
+    },
+    "fxlink.menu.remove_all": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove the FX link everywhere…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitar el fx link en todas partes…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer le fx link partout…"
           }
         }
       }
@@ -29990,6 +30013,75 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dissoudre"
+          }
+        }
+      }
+    },
+    "fxlink.remove_all.confirm.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove “%@” everywhere?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Quitar «%@» en todas partes?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer « %@ » partout ?"
+          }
+        }
+      }
+    },
+    "fxlink.remove_all.confirm.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Every object sharing it (%lld) loses the FX link and its plugins."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cada objeto que lo comparte (%lld) pierde el fx link y sus plugins."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chaque objet qui le partage (%lld) perd le fx link et ses plugins."
+          }
+        }
+      }
+    },
+    "fxlink.remove_all.confirm.button": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer"
           }
         }
       }

@@ -379,6 +379,20 @@ try:
         cmd("edit.undo"); idle()
         check("...and ONE undo gives the bin back", cmd("fxlink.list")["count"] == 1)
 
+        # remove everywhere (the ✕ menu's 4th choice, 12 Dec. 2026): blocks AND plugins go from every host
+        hosts = [A, B, C]
+        before_chains = {h: chain(h) for h in hosts}
+        cmd("fxlink.remove_everywhere", link=LID); idle()
+        check("removing the bin everywhere leaves no block and none of its plugins",
+              cmd("fxlink.list")["count"] == 0
+              and all(not any(p.get("is_fx_block") for p in chain(h)) for h in hosts)
+              and all(len(chain(h)) == len(before_chains[h]) - 1 for h in hosts),
+              str({h: [p.get("name") for p in chain(h)] for h in hosts}))
+        cmd("edit.undo"); idle()
+        check("...and ONE undo gives the bin back on every host",
+              cmd("fxlink.list")["count"] == 1 and len(cmd("fxlink.get", link=LID)["members"]) == 3
+              and all(len(chain(h)) == len(before_chains[h]) for h in hosts))
+
         # ── AUTOMATIC creation: a copy of plain plugins joins a bin ───────
         audit_clean("after the save / reopen and delete / undo phase")
         cmd("project.new")

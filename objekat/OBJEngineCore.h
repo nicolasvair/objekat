@@ -872,6 +872,8 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 // `togglePluginEditorsVisibility`). Un éditeur masqué reste OUVERT (isPluginEditorOpen le dit
 // toujours) : seule sa fenêtre est retirée de l'écran.
 - (BOOL)isAnyPluginEditorVisible;
+// Un éditeur natif (plugin ou ARA) est-il ouvert, même masqué ? (Échap : fermer d'abord, désélectionner ensuite.)
+- (BOOL)isAnyPluginEditorOpen;
 // Masque tous les éditeurs natifs visibles ; rend les clés (ObjectPlugin.id.uuidString) de ceux-là.
 - (NSArray<NSString*>* _Nonnull)hideVisiblePluginEditors;
 // Ré-affiche ceux de ces éditeurs qui sont encore ouverts, sans leur donner le focus clavier.
