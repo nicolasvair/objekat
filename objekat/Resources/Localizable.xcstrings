@@ -20564,6 +20564,52 @@
         }
       }
     },
+    "project.refused.saveAsRender.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A consolidated object is rendering: “Save As” into another folder will be possible once it ends. Saving into the same folder still works."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se está renderizando un objeto consolidado: «Guardar como» en otra carpeta será posible cuando termine. Guardar en la misma carpeta sigue siendo posible."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le rendu d'un objet consolidé est en cours : « Enregistrer sous » vers un autre dossier sera possible à sa fin. Enregistrer dans le même dossier reste possible."
+          }
+        }
+      }
+    },
+    "project.refused.saveAsRender.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Render in progress"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Render en curso"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rendu en cours"
+          }
+        }
+      }
+    },
     "project.reload.refused.busy": {
       "extractionState": "manual",
       "localizations": {

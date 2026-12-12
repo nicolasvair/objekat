@@ -5812,6 +5812,14 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
 // -1 = aucun rendu de cet objet n'est connu du moteur : pas encore lancé (le clone se construit
 // sur le thread principal AVANT le job), déjà fini, ou jamais demandé. L'appelant garde alors ce
 // qu'il affichait — c'est ce qui distingue « rien à dire » de « 0 % ».
+- (void)cancelRenderForObject:(NSString*)objectID {
+    if (!objectID) return;
+    const std::string key([objectID UTF8String]);
+    for (auto& entry : _renderJobs)
+        if (entry.second.objectKey == key && entry.second.handle)
+            entry.second.handle->cancel();
+}
+
 - (float)renderProgressForObject:(NSString*)objectID {
     if (!objectID) return -1.0f;
     const std::string key([objectID UTF8String]);

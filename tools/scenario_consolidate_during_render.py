@@ -146,6 +146,7 @@ def build(tag):
     c1 = cmd("object.add", path=SRC_A, lane=0, start=0.0)["id"]
     c2 = cmd("object.add", path=SRC_B, lane=1, start=0.0)["id"]
     g = cmd("group.create", ids=[c1, c2])["id"]
+    cmd("plugin.add_gain_stage", host=g, face="gain", gain_db=-1.0)
     cmd("project.save_as", path=os.path.join(proj, "p.objekat"))
     settle()
     return proj, g, c1, c2
@@ -160,6 +161,21 @@ def launch(g):
             break
         time.sleep(0.02)
     return r["job_id"], t0
+
+
+RENDER_S = [30.0]   # measured by the calibration
+
+
+def stops_quickly(label):
+    """After a gesture that must stop the render: no render running within ~2 s."""
+    t0 = time.time()
+    while time.time() - t0 < 3.0:
+        if not rendering():
+            break
+        time.sleep(0.05)
+    dt = time.time() - t0
+    check(label + ": the render stops at once (%.2f s, full render ≈ %.0f s)" % (dt, RENDER_S[0]),
+          dt < 2.0 and dt < RENDER_S[0] / 3, "%.2f" % dt)
 
 
 def finish(job):
@@ -195,6 +211,7 @@ def main():
     finish(job)
     dt = time.time() - t0
     print("      render took %.2f s for 2 × %.0f s" % (dt, LONG_S))
+    RENDER_S[0] = dt
     check("calibration: the render lasts long enough to act inside it (> 1.5 s)", dt > 1.5, "%.2f" % dt)
     check("calibration: the group became an instance", is_instance(find(g)))
 
@@ -242,6 +259,7 @@ def main():
     job, _ = launch(g)
     r, err = try_cmd("object.move", id=c2, start=3.0)
     print("      child move during render →", "accepted" if err is None else "refused (%s)" % err)
+    stops_quickly("a2")
     finish(job)
     check("a2: app alive", alive())
     o = find(g)
@@ -268,6 +286,7 @@ def main():
     proj, g, c1, c2 = build("a3")
     job, _ = launch(g)
     r, err = try_cmd("object.set_gain", ids=[c1], db=-12.0)
+    stops_quickly("a3")
     finish(job)
     check("a3: app alive", alive())
     o = find(g)
@@ -295,36 +314,41 @@ def main():
     reopen_check(proj, "b", g)
 
     # ── b2: save as into another folder during the render ─────────────────────────────
-    section("b2: Save As into another folder during the render")
+    section("b2: Save As during the render (another folder: refused; same folder: fine)")
     proj, g, c1, c2 = build("b2")
     proj2 = os.path.join(ROOT, "b2_copy")
     os.makedirs(proj2, exist_ok=True)
     job, _ = launch(g)
     r, err = try_cmd("project.save_as", path=os.path.join(proj2, "p.objekat"))
-    print("      project.save_as during render →", "ok" if err is None else err)
+    print("      project.save_as (other folder) during render →", "ok" if err is None else err)
+    check("b2: Save As into another folder refused during the render", err is not None)
+    check("b2: the project did not move", not os.path.exists(os.path.join(proj2, "p.objekat")))
+    dl = cmd("app.dialogs", clear=True).get("dialogs", [])
+    check("b2: the user is told", len(dl) >= 1, dl)
+    check("b2: the render goes on", rendering())
+    r, err = try_cmd("project.save_as", path=os.path.join(proj, "p_v2.objekat"))
+    print("      project.save_as (same folder) during render →", "ok" if err is None else err)
+    check("b2: Save As into the same folder accepted", err is None, err)
     finish(job)
     check("b2: app alive", alive())
     o = find(g)
     check("b2: the object became an instance", is_instance(o))
-    if is_instance(o):
-        fp = o["kind"].get("filePath", "")
-        print("      wave at", fp)
-        print("      waves old=%s new=%s" % (wav_files(proj), wav_files(proj2)))
-        full = fp if os.path.isabs(fp) else os.path.join(proj2, fp)
-        check("b2: the wave lives in the CURRENT project folder (Save As target)",
-              os.path.realpath(full).startswith(os.path.realpath(proj2)) and os.path.exists(full)
-              and len(wav_files(proj2)) == 1, fp)
-        check("b2: nothing left behind in the folder the project left", len(wav_files(proj)) == 0, wav_files(proj))
+    check("b2: one wave, in the project folder", len(wav_files(proj)) == 1, wav_files(proj))
     cmd("project.save")
+    r, err = try_cmd("project.save_as", path=os.path.join(proj2, "p.objekat"))
+    check("b2: after the render, Save As into another folder works", err is None, err)
     reopen_check(proj2, "b2", g)
 
     # ── c: delete during the render ───────────────────────────────────────────────────
     section("c: delete the object during the render")
     proj, g, c1, c2 = build("c")
     job, _ = launch(g)
+    cmd("app.dialogs", clear=True)
     r, err = try_cmd("object.remove", ids=[g])
     deleted = err is None
     print("      object.remove during render →", "accepted" if deleted else "refused (%s)" % err)
+    if deleted:
+        stops_quickly("c")
     finish(job)
     check("c: app alive", alive())
     o = find(g)
@@ -332,6 +356,8 @@ def main():
         check("c: the object is gone", o is None)
         check("c: no definition left", len(defs()) == 0, defs())
         check("c: no orphan wave left", len(wav_files(proj)) == 0, wav_files(proj))
+        dl = cmd("app.dialogs", clear=True).get("dialogs", [])
+        check("c: deleting is silent (no 'render failed', no 'cancelled')", len(dl) == 0, dl)
         cmd("edit.undo")
         o = find(g)
         check("c: undo gives the plain group back", o is not None and o["kind"]["type"] == "group")
@@ -409,22 +435,25 @@ def main():
         check("d4: the instance is in V1", is_instance(find(g)))
 
     # ── e: undo during the render ─────────────────────────────────────────────────────
-    section("e: undo (the grouping) during the render")
+    section("e: undo during the render (it removes the group's plugin = a content edit)")
     proj, g, c1, c2 = build("e")
     job, _ = launch(g)
     r, err = try_cmd("edit.undo")
     print("      edit.undo during render →", "ok" if err is None else err)
+    if err is None:
+        stops_quickly("e")
     finish(job)
     check("e: app alive", alive())
     o = find(g)
     if err is None:
-        check("e: the group undone stays undone (not resurrected as an instance)", o is None,
-              o and o["kind"]["type"])
+        check("e: not consolidated (the undone state stays)", o is not None and not is_instance(o)
+              and not o.get("plugins"), o and (o.get("definitionID"), o.get("plugins")))
         check("e: no orphan wave", len(wav_files(proj)) == 0, wav_files(proj))
         check("e: no definition", len(defs()) == 0, defs())
+        r, err2 = try_cmd("edit.undo")   # the grouping now
+        check("e: the next undo ungroups", err2 is None and find(g) is None)
     else:
         check("e: the instance", is_instance(o))
-
 
 try:
     main()

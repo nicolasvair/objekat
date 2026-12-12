@@ -598,6 +598,7 @@ extension EditViewModel {
         let launchPrints = renderLaunchPrints(of: [groupID] + alsoLinkIDs)
 
         bakingIDs.insert(groupID)
+        watchBakeContent(groupID)   // a content edit stops the render at once
         engine.renderGroup(toFileAsync: groupID.uuidString, filePath: wav.path,
                            start: renderStart, end: renderEnd) { [weak self] ok in
             guard let self else { return }
@@ -660,6 +661,7 @@ extension EditViewModel {
         let hasFades = fadeIn > 0 || fadeOut > 0
         if hasFades { engine.updateFade(in: 0, fadeOut: 0, forID: clipID.uuidString) }
         bakingIDs.insert(clipID)
+        watchBakeContent(clipID)
         let completion: (Bool) -> Void = { [weak self] ok in
             guard let self else { return }
             self.bakingIDs.remove(clipID)
@@ -791,6 +793,8 @@ extension EditViewModel {
                                             sourceOffset: Double, renderStart: Double, renderEnd: Double,
                                             alsoLinkIDs: [UUID] = [],
                                             launchPrints: [UUID: RenderLaunchPrint] = [:]) {
+        // Stopped by the watch (content edited, object gone): no "render failed", nothing swapped.
+        if endCancelledBake(objectID, wav: wav, name: find(id: objectID)?.displayName) { return }
         guard let engine else { return }
         guard ok else {
             bakeAlert(L("consolidate.error.renderFailed.title"), L("consolidate.error.seeConsole.info"))
@@ -813,10 +817,6 @@ extension EditViewModel {
                       L("consolidate.cancelled.changed.info", live.displayName))
             return
         }
-        // A Save As landed during the render: the project now reads (and copies) ANOTHER folder. The
-        // wave goes where the project lives now, not into the folder it has just left.
-        let (wav, folder) = relocatedRender(wav, from: folder)
-
         let sidecar = consolidateSidecarURL(forWave: wav.lastPathComponent, in: folder)
         do {
             try encodedConsolidateSidecar(original, rootIsContent: true, projectFolder: projectFolder)
@@ -1275,7 +1275,6 @@ extension EditViewModel {
             try? FileManager.default.removeItem(at: wav)
             return
         }
-        let (wav, folder) = relocatedRender(wav, from: folder)   // a Save As during the render
 
         let sidecar = consolidateSidecarURL(forWave: wav.lastPathComponent, in: folder)
         do {

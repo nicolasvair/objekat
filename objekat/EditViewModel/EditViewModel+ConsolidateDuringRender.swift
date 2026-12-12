@@ -8,11 +8,14 @@ import Foundation
 //
 //   • moving the WHOLE object (time, lane), renaming, recolouring it: fine — the instance takes the
 //     object's place as it is at the end;
-//   • editing its CONTENT (a child moved, a volume, a plugin, a trim of the window…): the wave holds
-//     the content as it was → the consolidation is CANCELLED at the end, the object left as the hand
-//     made it, and the user told (`RenderLaunchPrint`);
-//   • deleting it, undoing it away: the completion finds nothing and removes the wave;
-//   • saving: fine; a Save As moves the project → the wave is moved into the new folder (`relocatedRender`);
+//   • editing its CONTENT (a child moved, a volume, a plugin, a trim of the window…): the wave would
+//     hold the old content → the render is STOPPED at once (the model is watched on every write of
+//     `items`, `scheduleBakeContentWatch`), the object left as the hand made it, the user told. What
+//     the model cannot see (a knob turned in a plugin's own window) is caught by the same comparison
+//     at the end of the render, with the engine's states (`RenderLaunchPrint`);
+//   • deleting it, undoing it away: the render is stopped the same way, silently, and its wave removed;
+//   • saving into the same folder: fine; a Save As into ANOTHER folder: refused for the length of the
+//     render (`refusesSaveAsDuringRender`) — the wave being written belongs to the folder being left;
 //   • replacing the document (New / Open / Recent) or switching tab: REFUSED for the length of the
 //     render (`consolidateRenderRunning`, read by `exportPinsActiveDocument` and `tabSwitchBlocker`).
 
@@ -44,10 +47,13 @@ extension EditViewModel {
         return out
     }
 
-    func renderLaunchPrint(of object: SoundObject) -> RenderLaunchPrint {
+    /// `capturingPluginStates`: read the live plugin states from the engine (the end of a render),
+    /// or take the model's as they stand (the watch, which runs on every write and reads no engine).
+    func renderLaunchPrint(of object: SoundObject, capturingPluginStates: Bool = true) -> RenderLaunchPrint {
         let neutral = ConsolidateDefinition(id: UUID(uuidString: "00000000-0000-0000-0000-000000000000")!,
                                             name: "", wave: "", rootIsContent: false)
-        var root = SoundObject.contentRoot(fromSidecar: withCapturedPluginStates(object), def: neutral)
+        var root = SoundObject.contentRoot(
+            fromSidecar: capturingPluginStates ? withCapturedPluginStates(object) : object, def: neutral)
         let zero = root.startTime
         root = Self.shiftingStarts(root, by: -zero)
         root.lane = 0
@@ -70,26 +76,65 @@ extension EditViewModel {
         return n
     }
 
-    /// Where a finished render's wave must live: in the consolidate folder the project reads NOW. A
-    /// Save As during the render changed it — the wave is moved there (with a fresh name if one is
-    /// taken). On any failure the wave stays where it is, which the instance still reads (absolute path).
-    func relocatedRender(_ wav: URL, from folder: URL) -> (URL, URL) {
-        guard let current = consolidateFolder,
-              current.standardizedFileURL.path != folder.standardizedFileURL.path else { return (wav, folder) }
-        do {
-            try ensureConsolidateFolder()
-            let base = wav.deletingPathExtension().lastPathComponent
-            var dest = consolidateRenderURL(base: base, in: current)
-            var n = 2
-            while FileManager.default.fileExists(atPath: dest.path) {
-                dest = consolidateRenderURL(base: "\(base)_\(n)", in: current); n += 1
-            }
-            try FileManager.default.moveItem(at: wav, to: dest)
-            NSLog("[OBJECT] project moved during the render — wave moved to \(dest.path)")
-            return (dest, current)
-        } catch {
-            NSLog("[OBJECT] project moved during the render — wave left in \(folder.path): \(error.localizedDescription)")
-            return (wav, folder)
+    /// Save As during a consolidation render: allowed into the SAME folder (another version beside
+    /// this one, sharing samples/), refused into another — the render writes into the folder being
+    /// left, and the project would then point at a wave outside itself. Returns true when refused (the
+    /// user is told).
+    func refusesSaveAsDuringRender(to fileURL: URL) -> Bool {
+        guard consolidateRenderRunning, let current = projectFolder else { return false }
+        let target = fileURL.deletingLastPathComponent()
+        if FolderIdentity.same(target, current) { return false }
+        notify(L("project.refused.saveAsRender.title"), L("project.refused.saveAsRender.info"))
+        return true
+    }
+
+    // MARK: - Stopping a render whose content changed
+
+    /// Records what a consolidation's object looks like, from the model alone, as its render starts.
+    func watchBakeContent(_ id: UUID) {
+        guard let o = find(id: id) else { return }
+        bakeLaunchModelPrints[id] = renderLaunchPrint(of: o, capturingPluginStates: false)
+    }
+
+    /// Coalesces the writes of a gesture (a drag writes at screen rate): one look every 0.2 s at most.
+    func scheduleBakeContentWatch() {
+        guard !bakeWatchScheduled else { return }
+        bakeWatchScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+            guard let self else { return }
+            self.bakeWatchScheduled = false
+            self.checkBakeContent()
         }
+    }
+
+    /// Stops the render of every consolidation whose object went or whose content changed.
+    func checkBakeContent() {
+        for (id, print) in bakeLaunchModelPrints where cancelledBakes[id] == nil {
+            guard bakingIDs.contains(id) else { bakeLaunchModelPrints[id] = nil; continue }
+            let tell: Bool
+            if let o = find(id: id) {
+                guard print != renderLaunchPrint(of: o, capturingPluginStates: false) else { continue }
+                tell = true
+            } else {
+                tell = false
+            }
+            cancelledBakes[id] = tell
+            NSLog("[OBJECT] consolidation of \(id): " + (tell ? "content edited" : "object gone")
+                  + " during the render — render stopped")
+            engine?.cancelRender(forObject: id.uuidString)
+        }
+    }
+
+    /// The end of a stopped render (`finishConsolidate`, before anything else): the partial wave goes,
+    /// the user is told when he edited the content. True when the render had been stopped.
+    func endCancelledBake(_ id: UUID, wav: URL, name: String?) -> Bool {
+        bakeLaunchModelPrints[id] = nil
+        guard let tell = cancelledBakes.removeValue(forKey: id) else { return false }
+        try? FileManager.default.removeItem(at: wav)
+        if tell {
+            bakeAlert(L("consolidate.cancelled.changed.title"),
+                      L("consolidate.cancelled.changed.info", name ?? ""))
+        }
+        return true
     }
 }
