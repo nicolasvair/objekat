@@ -8867,6 +8867,7 @@ static void objClearARAState(te::WaveAudioClip& clip) {
             @"name":          [NSString stringWithUTF8String:param->paramName.toRawUTF8()],
             @"paramID":       [NSString stringWithUTF8String:param->paramID.toRawUTF8()],
             @"value":         @(param->getCurrentValue()),
+            @"curvePoints":   @(param->getCurve().getNumPoints()),   // what the ENGINE plays, model or not
             @"minValue":      @(range.getStart()),
             @"maxValue":      @(range.getEnd()),
             @"valueAsString": [NSString stringWithUTF8String:valStr.toRawUTF8()]
@@ -8991,8 +8992,20 @@ static float objDbToLinear(double db) { return (float) std::pow(10.0, db / 20.0)
 // state — trims set or a measurement asked for —: a plugin nobody trims carries nothing.
 - (void)attachProbeIfWanted:(const std::string&)key plugin:(const te::Plugin::Ptr&)plugin {
     if (!plugin) return;
+    // An instance that ALREADY carries a probe may carry another key's: one taken back from the parking
+    // under a new plugin (the match is by state, not by key). It must follow THIS key — neutral when this
+    // key was never trimmed — or the previous plugin's trims go on applying here and this one's never do
+    // (bug found 2026-12-12 while chasing « mono chain fed stereo »).
+    if (auto* existing = dynamic_cast<OBJPluginProbe*>(plugin->objGetProbe())) {
+        auto st = [self probeStateForKey:key create:YES];
+        if (existing->stateForMainThread() != st.get()) {
+            NSLog(@"[OBJ] sonde : instance reprise sous la clé %.8s — elle suit désormais ses trims", key.c_str());
+            existing->retarget(st);
+        }
+        return;
+    }
     auto st = [self probeStateForKey:key create:NO];
-    if (!st || plugin->objGetProbe() != nullptr) return;
+    if (!st) return;
     plugin->objInstallProbe(std::make_unique<OBJPluginProbe>(st, true));
 }
 
@@ -9037,6 +9050,28 @@ static float objDbToLinear(double db) { return (float) std::pow(10.0, db / 20.0)
 // The K-weighted loudness of the last `seconds` of measurement: what entered the plugin (before its
 // input trim) and what left it (after its output trim, before the compensation), over the sub-blocks whose INPUT is above the
 // absolute gate of BS.1770 (−70 LUFS) — silence says nothing about a gain. nil = nothing measured.
+- (void)setPluginInputWatch:(NSString*)pluginKey enabled:(BOOL)enabled {
+    if (!pluginKey) return;
+    const std::string key([pluginKey UTF8String]);
+    auto st = [self probeStateForKey:key create:enabled];
+    if (!st) return;
+    if (enabled) st->resetInputWatch();
+    st->watchingInput.store(enabled);
+    if (enabled) [self attachProbeForKey:key];
+}
+
+- (NSDictionary<NSString*, NSNumber*>* _Nullable)pluginInputWatchReading:(NSString*)pluginKey {
+    if (!pluginKey) return nil;
+    auto st = [self probeStateForKey:std::string([pluginKey UTF8String]) create:NO];
+    if (!st) return nil;
+    auto it = _pluginMap.find(std::string([pluginKey UTF8String]));
+    return @{ @"blocks": @(st->watchBlocks.load()),
+              @"channels_min": @(st->watchChannelsMin.load()), @"channels_max": @(st->watchChannelsMax.load()),
+              @"peak_l": @(st->watchPeakL.load()), @"peak_r": @(st->watchPeakR.load()),
+              @"max_diff": @(st->watchMaxDiff.load()),
+              @"probe_installed": @(it != _pluginMap.end() && it->second && it->second->objGetProbe() != nullptr) };
+}
+
 - (NSDictionary<NSString*, NSNumber*>* _Nullable)pluginLoudnessReading:(NSString*)pluginKey seconds:(double)seconds {
     if (!pluginKey) return nil;
     auto st = [self probeStateForKey:std::string([pluginKey UTF8String]) create:NO];
@@ -9323,13 +9358,31 @@ static float objDbToLinear(double db) { return (float) std::pow(10.0, db / 20.0)
         // in ITS width, and nothing downstream re-applies the layout of a taken instance. When the
         // wanted tree says a layout, the parked one must carry the same (an instance whose tree says
         // none is not taken either: a full load reads the layout from the tree, the safe way).
-        if (wantedTree.hasProperty(te::IDs::layout)
-            && it->plugin->state.getProperty(te::IDs::layout) != wantedTree.getProperty(te::IDs::layout)) {
+        //
+        // BOTH ways (2026-12-12): a wanted tree with NO layout (a plugin whose default width was already the
+        // one decided at its insertion — the common case, `setChannelVariant` writes nothing then — or a file
+        // older than the width) takes only an instance with no layout either. It used to take ANY width: a
+        // parked instance put in stereo came back under a mono plugin, and played stereo while the model,
+        // the signal view and the file all said mono, for as long as the process lived.
+        if (it->plugin->state.getProperty(te::IDs::layout) != wantedTree.getProperty(te::IDs::layout)) {
             ++sameTypeOtherState;
             continue;
         }
         te::Plugin::Ptr p = it->plugin;
         _pluginParking.erase(it);   // un exemplaire consigné ne sert qu'UNE fois
+        // The match is on the CHUNK alone, and the instance's tree carries more than the chunk: what the
+        // ENGINE laid on the previous plugin (2026-12-12). A fresh load reads the model's stateXML, which
+        // never holds either (objStripBridgeState / objStripAutomationCurves); a taken instance must
+        // arrive as bare, or it goes on doing for its new plugin what the model said for the old one:
+        //   • its SIDECHAIN source and wires — a key from another object, heard as a signal of unknown
+        //     origin; nothing clears it (the bridge sync forgets the old key, never sees the new one,
+        //     and `compileRack` assumes « a recompiled AU is a new instance with its sidechain stripped »);
+        //   • its AUTOMATION curves — pushAutomation only lays the curves the NEW plugin has.
+        // The bridge sync and pushAutomation that follow every compile lay back what the model wants.
+        [self clearSidechainOnPlugin:*p];
+        auto params = p->getAutomatableParameters();   // par valeur (@see pièges JUCE)
+        for (auto* ap : params)
+            if (ap && ap->getCurve().getNumPoints() > 0) ap->getCurve().clear(nullptr);
         return p;
     }
 

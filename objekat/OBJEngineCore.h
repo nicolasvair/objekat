@@ -547,6 +547,11 @@
 // Reads the plugin's OWN bypass parameter (a VST3's kIsBypass, an AU's BypassEffect; NO for a plugin
 // without one) and tells the measurement: while it is on, nothing is measured. Polled by the editor bar.
 - (BOOL)refreshProbeBypass:(NSString*)pluginKey;
+// INPUT WATCH (diagnostic): what really arrives at an external plugin, live (@see OBJProbeState::watchingInput).
+// Switching it on resets the reading. The reading: {blocks, channels_min, channels_max, peak_l, peak_r,
+// max_diff}; nil = never watched.
+- (void)setPluginInputWatch:(NSString*)pluginKey enabled:(BOOL)enabled;
+- (NSDictionary<NSString*, NSNumber*>* _Nullable)pluginInputWatchReading:(NSString*)pluginKey;
 
 // applyPluginStateXML:forPlugin: — ré-applique un état à l'instance VIVANTE, sans la détruire
 // ni la recharger. C'est la contrepartie de getPluginStateXML: pour une annulation, et ce que

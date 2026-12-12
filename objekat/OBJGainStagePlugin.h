@@ -120,6 +120,12 @@ public:
     {
         // Mirror of ObjGainPlugin: the only place the graph says how many channels really arrive.
         numInputChannels = numInputs;
+        // Updated at EVERY graph build, not only in `initialise`: a live rebuild calls
+        // `initialiseWithoutStopping` (Plugin::baseClassInitialise — the new graph is prepared while
+        // the old one still holds the instance), so a fader whose input changed width (a plugin put in
+        // stereo / mono upstream, a branch added) kept the OLD answer: a stereo signal folded to its
+        // left side, or a mono one left on the left. Same rule as ObjWindowFadePlugin (2026-12-12).
+        sourceIsMono.store (numInputs == 1, std::memory_order_relaxed);
         return juce::jmax (2, numInputs);
     }
 
@@ -136,7 +142,7 @@ public:
     {
         // The REAL width of the signal decides (no "the file is mono" fallback: it folded to the left
         // channel any stereo output of a plugin sitting on a mono file). @see ObjGainPlugin::initialise
-        sourceIsMono = (numInputChannels == 1);
+        sourceIsMono.store (numInputChannels == 1, std::memory_order_relaxed);
 
         currentSampleRate = info.sampleRate;
         smoothedGainL.reset (info.sampleRate, rampSeconds);
@@ -174,7 +180,7 @@ public:
             if (snapPending.exchange (false))
                 snapToTargets();
 
-            if (sourceIsMono && numChans > 1)
+            if (sourceIsMono.load (std::memory_order_relaxed) && numChans > 1)
                 buffer->copyFrom (1, fc.bufferStartSample, *buffer, 0, fc.bufferStartSample,
                                   fc.bufferNumSamples);
 
@@ -220,7 +226,7 @@ private:
     juce::SmoothedValue<float> smoothedGainL, smoothedGainR, smoothedGain;
     double currentSampleRate = 44100.0;
     bool   rampIsFast = false;
-    bool   sourceIsMono = false;
+    std::atomic<bool>   sourceIsMono { false };
     int    numInputChannels = -1;
     std::atomic<bool> snapPending { false };
 

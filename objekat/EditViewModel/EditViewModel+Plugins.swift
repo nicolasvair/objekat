@@ -321,6 +321,9 @@ extension EditViewModel {
         // A recompiled AU is a NEW instance with its sidechain stripped (the model, not the engine,
         // is the authority on keys): lay them again. Coalesced — a load compiles every object.
         scheduleBridgeSync()
+        // The engine's chain against the model's (a node the model does not know about, a branch too many…):
+        // written to the diagnostic journal only (@see EditViewModel+ChainAudit, bug of 2026-12-12).
+        journalChainAudit(host: objectID)
         return Array(failed)
     }
 
@@ -685,7 +688,7 @@ extension EditViewModel {
         isDirty = true
     }
 
-    func getPluginParams(pluginID: UUID) -> [(index: Int, name: String, value: Float, min: Float, max: Float, valueString: String)] {
+    func getPluginParams(pluginID: UUID) -> [(index: Int, name: String, value: Float, min: Float, max: Float, valueString: String, curvePoints: Int, paramID: String)] {
         guard let engine else { return [] }
         let raw = engine.getPluginParams(pluginID.uuidString) as? [[String: Any]] ?? []
         return raw.enumerated().compactMap { idx, d in
@@ -695,7 +698,8 @@ extension EditViewModel {
                   let max   = d["maxValue"] as? Float,
                   let vs    = d["valueAsString"] as? String
             else { return nil }
-            return (index: idx, name: name, value: value, min: min, max: max, valueString: vs)
+            return (index: idx, name: name, value: value, min: min, max: max, valueString: vs,
+                    curvePoints: d["curvePoints"] as? Int ?? 0, paramID: d["paramID"] as? String ?? "")
         }
     }
 

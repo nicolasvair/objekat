@@ -122,6 +122,12 @@ public:
         // Relevé au passage : c'est le seul endroit où le graphe nous dit combien de canaux
         // arrivent RÉELLEMENT en amont de ce fader. @see initialise
         numInputChannels = numInputs;
+        // Updated at EVERY graph build, not only in `initialise`: a live rebuild calls
+        // `initialiseWithoutStopping` (Plugin::baseClassInitialise — the new graph is prepared while
+        // the old one still holds the instance), so a fader whose input changed width (a plugin put in
+        // stereo / mono upstream, a branch added) kept the OLD answer: a stereo signal folded to its
+        // left side, or a mono one left on the left. Same rule as ObjWindowFadePlugin (2026-12-12).
+        sourceIsMono.store (numInputs == 1, std::memory_order_relaxed);
         return juce::jmax (2, numInputs);
     }
 
@@ -152,7 +158,7 @@ public:
         // décide ; un plugin interne qui élargit 1→2 recopie lui-même le gauche à droite
         // (OBJWindowFadePlugin), de sorte qu'aucun plugin en aval n'ait besoin de le deviner
         // d'après le fichier.
-        sourceIsMono = (numInputChannels == 1);
+        sourceIsMono.store (numInputChannels == 1, std::memory_order_relaxed);
 
         currentSampleRate = info.sampleRate;
         smoothedGainL.reset (info.sampleRate, rampSeconds);
@@ -197,7 +203,7 @@ public:
                 smoothedGain.setCurrentAndTargetValue  (smoothedGain.getTargetValue());
             }
 
-            if (sourceIsMono && numChans > 1)
+            if (sourceIsMono.load (std::memory_order_relaxed) && numChans > 1)
                 buffer->copyFrom (1, fc.bufferStartSample, *buffer, 0, fc.bufferStartSample,
                                   fc.bufferNumSamples);
 
@@ -247,7 +253,7 @@ private:
     double currentSampleRate = 44100.0;
     /// La rampe courante est-elle la rampe de coupure ? Évite de reconfigurer à chaque bloc.
     bool   rampIsFast = false;
-    bool sourceIsMono = false;   // relevé à l'initialise (voir applyToBuffer)
+    std::atomic<bool> sourceIsMono { false };   // relevé à l'initialise (voir applyToBuffer)
     /// Vrai de l'`initialise` au premier bloc traité : le lissage reprend alors la valeur de la COURBE à l'instant de départ.
     bool snapOnFirstBlock = false;
     /// Canaux vus en entrée par le graphe, relevés à la construction du nœud. -1 = jamais

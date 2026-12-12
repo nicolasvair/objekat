@@ -168,6 +168,16 @@ extension EditViewModel {
         return out
     }
 
+    /// The width the signal view draws on the cable that ENTERS `pluginID` (after any choice written on it:
+    /// a pick or the file's channel mode makes it 1). nil = no such card. Read by `debug.plugin_input`, which
+    /// compares it with what really arrives.
+    func modelWidthEntering(_ pluginID: UUID, on host: UUID) -> Int? {
+        guard let info = cableInfos(host: host)?.first(where: { $0.entering == pluginID }) else { return nil }
+        if info.widthIn >= 2, info.explicit, !info.inert, info.choice != .stereo,
+           info.pickID != nil || info.fileLevel { return 1 }
+        return info.widthIn
+    }
+
     /// The engine's own mode for each pick of the host (`left` / `right` / `sum`), by the pick's id, as the
     /// compile laid it. What a script compares with the model.
     func enginePickModes(host hostID: UUID) -> [UUID: String] {
