@@ -539,7 +539,7 @@ struct SynopticBoundView: View {
             onFXRelease: { viewModel.releaseFXBlock(hostID: objectID, blockID: $0) },
             onFXRemove: { viewModel.removeFXBlock(hostID: objectID, blockID: $0) },
             onFXDelete: { blockID in
-                if let id = fxLinkID(of: blockID) { viewModel.deleteFXLink(id) }
+                if let id = fxLinkID(of: blockID) { viewModel.deleteFXLinkAsking(id) }
             },
             canCreateFXLink: { viewModel.canCreateFXLink(host: objectID, pluginIDs: $0) },
             onCreateFXLink: { ids in

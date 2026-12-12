@@ -579,6 +579,16 @@ extension EditViewModel {
         return true
     }
 
+    /// The hand's door onto `deleteFXLink`: the ✕ menu's « Dissolve everywhere » reaches every object
+    /// sharing the link, so it says so first (the API's `fx_link.delete` stays silent).
+    func deleteFXLinkAsking(_ linkID: UUID) {
+        guard let link = fxLink(linkID) else { return }
+        guard confirm(L("fxlink.delete.confirm.title", link.name),
+                      L("fxlink.delete.confirm.info", fxLinkMembers(linkID).count),
+                      yes: L("fxlink.delete.confirm.button"), no: L("common.cancel")) else { return }
+        deleteFXLink(linkID)
+    }
+
     /// Dissolves the bin: every block, attached or detached, is replaced by its instances inline
     /// (independent), and the registry entry goes.
     @discardableResult
