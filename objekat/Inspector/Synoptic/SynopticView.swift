@@ -279,8 +279,6 @@ struct SynopticView: View {
             ForEach(d.placement.cards) { c in WithPerceptionTracking {
                 pluginCard(c, cards: d.placement.cards)
                     .contextMenu {
-                        // A card outside the selection speaks for itself alone (the drag's own rule).
-                        fxLinkMenu(ids: selection.contains(c.plugin.id) ? Array(selection) : [c.plugin.id])
                         // A parallel branch of this card — of the selected run round it when it is selected
                         // (@see SynopticBranchRun.around). Never for a bin's instance: its block is branched whole.
                         if !c.plugin.inFXBlock, let branch = actions.onBranch {
@@ -452,7 +450,8 @@ struct SynopticView: View {
             case .source(let current)?:
                 if let set = actions.onSetSourceChannels { sourceChannelMenu(current: current, set: set) }
             case nil:
-                fxLinkMenu(ids: Array(selection))
+                // Creating / joining an FX link lives in the plugin browser alone (its FX link page).
+                EmptyView()
             }
         }
     }
@@ -668,23 +667,6 @@ struct SynopticView: View {
         case .mono:       return L("synoptic.menu.channels.mono")
         case .monoStereo: return L("synoptic.menu.channels.monoStereo")
         case .stereo:     return L("synoptic.menu.channels.stereo")
-        }
-    }
-
-    /// The FX link entries of the right-click menus: make a bin of the plugins in hand, or join one
-    /// that exists. Nothing at all (an empty menu is not shown) when neither applies.
-    @ViewBuilder
-    private func fxLinkMenu(ids: [UUID]) -> some View {
-        if !ids.isEmpty, actions.canCreateFXLink?(ids) == true {
-            Button(L("fxlink.menu.create")) { actions.onCreateFXLink?(ids) }
-        }
-        let joinable = actions.joinableFXLinks?() ?? []
-        if !joinable.isEmpty {
-            Menu(L("fxlink.menu.join")) {
-                ForEach(joinable, id: \.id) { j in WithPerceptionTracking {
-                    Button(j.name) { actions.onJoinFXLink?(j.id) }
-                } }
-            }
         }
     }
 
