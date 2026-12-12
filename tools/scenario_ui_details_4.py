@@ -70,5 +70,48 @@ check("no change, force: re-baked (revision + 1)", defs()[d]["revision"] == rev0
 check("the session is closed", cmd("consolidate.state").get("editing") in (False, None))
 
 
+
+# ── 5 — an overlap trims a group's WINDOW, never its children ──────────────────────────────
+def walk(items):
+    for o in items:
+        yield o
+        if o.get("kind", {}).get("type") == "group":
+            yield from walk(o["kind"].get("children", []))
+
+
+def find(oid):
+    return next((o for o in walk(cmd("project.get_state")["items"]) if o["id"] == oid), None)
+
+
+def children(oid):
+    return find(oid)["kind"]["children"]
+
+
+section("5 — trimming group A onto group B: B's window moves, its children stay")
+cmd("project.new")
+a1 = cmd("object.add", path=BIP, lane=0, start=0.0)["id"]
+b1 = cmd("object.add", path=BIP, lane=0, start=1.0)["id"]
+b2 = cmd("object.add", path=BIP, lane=1, start=1.0)["id"]
+ga = cmd("group.create", ids=[a1])["id"]
+gb = cmd("group.create", ids=[b1, b2])["id"]
+settle()
+b_kids0 = sorted((c["startTime"], c["duration"]) for c in children(gb))
+b0 = find(gb)
+cmd("debug.trim_drop", id=ga, edge="end", dt=0.8)   # A: 0…0.4 → 0…1.2, over B's head (1.0…1.4)
+settle()
+bA = find(gb)
+check("B's start waits behind A's new end", abs(bA["startTime"] - 1.2) < 1e-6, str(bA["startTime"]))
+check("B keeps its end", abs(bA["startTime"] + bA["duration"] - (b0["startTime"] + b0["duration"])) < 1e-6)
+check("B's children are untouched (none cut, same starts and lengths)",
+      sorted((c["startTime"], c["duration"]) for c in children(gb)) == b_kids0,
+      str(children(gb)))
+cmd("debug.trim_drop", id=ga, edge="end", dt=-0.8)  # A back
+cmd("debug.trim_drop", id=gb, edge="start", dt=-0.2)  # B's edge pulled back over its own matter
+settle()
+bB = find(gb)
+check("pulling B's edge back gives the matter back (no hole)",
+      abs(bB["startTime"] - 1.0) < 1e-6 and sorted((c["startTime"], c["duration"]) for c in children(gb)) == b_kids0,
+      str((bB["startTime"], children(gb))))
+
 print(f"\n{ok} OK, {ko} KO")
 sys.exit(1 if ko else 0)
