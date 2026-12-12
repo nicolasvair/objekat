@@ -320,6 +320,9 @@ extension EditViewModel {
         // A recompiled AU is a NEW instance with its sidechain stripped (the model, not the engine,
         // is the authority on keys): lay them again. Coalesced — a load compiles every object.
         scheduleBridgeSync()
+        // The engine's chain against the model's (a node the model does not know about, a branch too many…):
+        // written to the diagnostic journal only (@see EditViewModel+ChainAudit, bug of 2026-12-12).
+        journalChainAudit(host: objectID)
         return Array(failed)
     }
 

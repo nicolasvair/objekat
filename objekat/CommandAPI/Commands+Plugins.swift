@@ -977,6 +977,60 @@ extension CommandRegistry {
                             "db": .number(VUScale.dB(level))])
         }
 
+        register("debug.chain_audit",
+                 summary: """
+                 DIAGNOSTIC: compares a host's chain in the MODEL with the one the ENGINE laid — keyed plugins and \
+                 parallel blocks, branch by branch. `differences` empty = in step; otherwise one sentence each \
+                 (an orphan node, a branch too many, a plugin in another series, a key laid twice). Every compile \
+                 writes the same lines to the diagnostic journal (`AUDIT chaîne`).
+                 """,
+                 params: [ParamSpec("host", "uuid", "Carrying object or stem.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let host = try p.uuid("host")
+            guard let diffs = vm.chainAudit(host: host) else {
+                throw CommandError(code: .not_found, message: "no chain to compare for \(host.uuidString)")
+            }
+            return .object(["host": .string(host.uuidString), "differences": .array(diffs.map { .string($0) })])
+        }
+
+        register("debug.plugin_input",
+                 summary: """
+                 DIAGNOSTIC: what really ARRIVES at an external plugin during LIVE playback (never a render): \
+                 `start` switches the watch on (and resets it), `read` answers {blocks, channels_min, channels_max, \
+                 peak_l, peak_r, max_diff, probe_installed, model_width_in}, `stop` switches it off. A mono signal \
+                 widened by the graph reads max_diff 0 (L == R); a real stereo, a silent or a LATE right side reads \
+                 max_diff > 0. `model_width_in` is the width the signal view draws on the cable into the plugin \
+                 (1 = mono): channels_max 2 with max_diff > 0 while it says 1 is the reported bug \
+                 (« a mono chain fed stereo after a parallel branch », 2026-12-12).
+                 """,
+                 params: [ParamSpec("host", "uuid", "Carrying object or stem."),
+                          ParamSpec("plugin", "uuid", "Target external plugin."),
+                          ParamSpec("action", "string", "start | read | stop")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            guard let engine = vm.engine else { throw CommandError(code: .invalid_state, message: "no engine") }
+            let host = try p.uuid("host")
+            let pluginID = try p.uuid("plugin")
+            guard let chain = vm.chainPlugins(host),
+                  EditViewModel.flattenLeaves(chain).contains(where: { $0.id == pluginID }) else {
+                throw CommandError(code: .not_found, message: "unknown plugin on this host: \(pluginID.uuidString)")
+            }
+            switch try p.string("action") {
+            case "start": engine.setPluginInputWatch(pluginID.uuidString, enabled: true)
+            case "stop":  engine.setPluginInputWatch(pluginID.uuidString, enabled: false)
+            case "read":  break
+            default: throw CommandError(code: .bad_params, message: "start | read | stop")
+            }
+            var out: [String: JSONValue] = ["plugin": .string(pluginID.uuidString)]
+            if let r = engine.pluginInputWatchReading(pluginID.uuidString) {
+                for (k, v) in r { out[k] = .number(v.doubleValue) }
+                out["probe_installed"] = .bool(r["probe_installed"]?.boolValue ?? false)
+            }
+            if let w = vm.modelWidthEntering(pluginID, on: host) { out["model_width_in"] = .int(w) }
+            return .object(out)
+        }
+
         register("plugin.get_state",
                  summary: """
                  The LIVE binary state (chunk, standard base64) of an external plugin instance, read off the \
