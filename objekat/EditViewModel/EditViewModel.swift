@@ -41,6 +41,7 @@ final class EditViewModel {
     var items: [SoundObject] = [] {
         didSet {
             itemsWriteCount &+= 1
+            if !bakeLaunchModelPrints.isEmpty { scheduleBakeContentWatch() }
             // Lazy and unconditional (batch or not): rebuilt by the next reader, never stale.
             crossfadePartnersCache = nil
             itemsExtentCache = nil
@@ -299,6 +300,13 @@ final class EditViewModel {
     var bakingIDs: Set<UUID> = [] {
         didSet { updateRenderProgressPolling() }
     }
+    /// A consolidation's object as its render started, from the MODEL alone (no engine read): watched
+    /// on every write of `items`, so a content edit stops the render at once. @see EditViewModel+ConsolidateDuringRender
+    @PerceptionIgnored var bakeLaunchModelPrints: [UUID: RenderLaunchPrint] = [:]
+    /// Consolidations interrupted by that watch: id → true when the user must be told (content edited),
+    /// false when the object simply went (deleted, undone away). Read by `finishConsolidate`.
+    @PerceptionIgnored var cancelledBakes: [UUID: Bool] = [:]
+    @PerceptionIgnored var bakeWatchScheduled = false
     /// Video imports under way (@see EditViewModel+VideoImport): the audio of a movie is extracted OFF
     /// the model, so the document must stay in place for as long as one runs (`tabSwitchBlocker`,
     /// `Quiescence`). The cancel switches are kept by job so that `video.import_cancel` stops them all.

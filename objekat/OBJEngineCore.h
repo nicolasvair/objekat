@@ -314,6 +314,11 @@
 // même compteur que `exportProgress`, tenu par l'EditRenderer.
 - (float)renderProgressForObject:(NSString*)objectID;
 
+// Interrompt le bake EN COURS de cet objet (même identifiant). Le thread de rendu voit le drapeau,
+// s'arrête et appelle la completion avec NO — c'est là que tout se nettoie (comme cancelExport).
+// Sans effet si aucun rendu de cet objet ne tourne.
+- (void)cancelRenderForObject:(NSString*)objectID;
+
 // MARK: - Export — rendu du MIX COMPLET
 //
 // Rend la sortie générale de l'Edit — toutes les pistes, tous les bus de stems, chaîne de

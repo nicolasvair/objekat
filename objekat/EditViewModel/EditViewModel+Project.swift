@@ -360,6 +360,8 @@ extension EditViewModel {
     /// `project.save_as` plug into, with `saveAs()` keeping the choice of path through a panel.
     @discardableResult
     func writeSession(to fileURL: URL) -> Bool {
+        // A Save As into ANOTHER folder waits for the consolidation render (@see EditViewModel+ConsolidateDuringRender).
+        if refusesSaveAsDuringRender(to: fileURL) { return false }
         Diag.log(.proj, "enregistrement → \(fileURL.path) (objets=\(items.count))")
         do {
             let folder = fileURL.deletingLastPathComponent()
@@ -663,6 +665,8 @@ extension EditViewModel {
         selectedMidiNoteIDs = []
         focusedMidiClipID = nil
         bakingIDs = []
+        bakeLaunchModelPrints = [:]
+        cancelledBakes = [:]
         // The audio bridge's cache goes with the engine's: a new document or a tab switch must never
         // start from the previous one's topology, plan or "the engine holds taps" belief.
         bridgeLastTopology = nil
