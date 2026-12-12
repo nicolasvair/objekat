@@ -1,0 +1,56 @@
+# Évaluation de l'audit perf du 2026-11-16 (2026-12-12)
+
+Audit évalué : `docs/audit_fable_perf_2026-11-16.md` (copié sur cette branche). Base : `main` 67428ec1.
+Branche `perf/audit-eval`, non mergée, non poussée.
+
+## Méthode
+
+- Mesures **Release** (`-O`, ce que l'utilisateur lance) ET Debug, instance `--headless --api --no-audio`.
+  Banc : `tools/bench_audit_perf.py` (N clips de `bip.wav` sur 24 lanes). Profils : `sample` 1 ms.
+- Machine partagée avec d'autres sessions (builds) : les durées murales bougent de ×2. Les chiffres
+  retenus sont des **p10 / médianes sur des centaines d'appels**, en passes A/B alternées.
+- Projets à plat, sans route ; plugins de test `gainTester` (Debug) ou `AUDelay` Apple (Release).
+- Pas mesuré : l'affichage (aucune fenêtre ouverte), les plugins tiers lourds.
+
+## Tableau
+
+| # | Constat de l'audit | Encore vrai ? | Verdict | Mesure | Risque | Suite |
+|---|---|---|---|---|---|---|
+| 1 | Collage : `baseLaneForDisplay` quadratique | Oui (40 % du collage à 600 obj.) | **Pertinent — appliqué** (bdf03d2e) | Collage, Release : 300 obj. 414 → 181 ms ; 600 : 4,2 s → 0,82 s ; 1200 : 18,9 s → 1,8–4,4 s (avec 4 et 5) | Nul (équivalence vérifiée : 3000 tirages × 706 lignes, 0 écart) | Reste : `resolveOverlaps` par objet collé (~29 % du collage à 1200), non traité |
+| 2 | Chaque undo relit l'état de tous les plugins | Oui | **Pertinent — non appliqué** | Release, 300 obj. + 600 AUDelay : geste gain 1,3 → 12,8 ms, 90 % dans `getPluginStateXML` (≈ 0,02 ms par AU léger ; un plugin lourd coûte bien plus) | **Élevé** : un état modifié sans signal (éditeur du plugin) et non relu = undo faux, silencieusement | Le plus gros gain restant. Demande un suivi « état sali » fiable par plugin : à concevoir avec l'utilisateur |
+| 3 | Synchro du pont : parcours complets même sans route | Oui | **Pertinent, gain modeste — non appliqué** | Release, 1200 obj. sans route : ~21 % du travail d'un geste (~0,8 ms) | Moyen : une sortie précoce doit reproduire exactement les conditions de route (sidechain, envoi vivant, porteur de plugins) ; une dérive = envoi non posé, audible | À faire avec un prédicat unique partagé avec `bridgeTopology`, pas une copie |
+| 4 | `laneEntries` reconstruit à chaque écriture d'`items` | Oui (86 % d'un geste à 1200 obj., dont 80 % dans le tri final) | **Pertinent — appliqué en partie** (11ae802a) : tri des clés au lieu des entrées | Geste gain 1200 obj., Release : 10,0 → 3,8 ms (avec 1) ; Debug : 23,5 → 14,5 ms. Aussi : ajout 19 → 7 ms, déplacement 10 → 4, coupe 69 → 19 | Nul (même ordre : le tri Swift est stable, documenté) | Reste ~67 % d'un geste en copies de structures. La piste de l'audit (géométrie / pas géométrie) change l'invalidation : risque moyen, non fait |
+| 5 | Chargement : notifications du plugin fenêtre | Oui (~57 % du 1er chargement en Release) | **Pertinent — correctif prêt mais retiré** (ad3149ad, annulé par le commit suivant, sur consigne : item 5 en rapport) : n'écrire une propriété que si elle change | Ouverture 1200 obj., Release : 1,52 s → 1,06 s (2 passes) ; 2ᵉ ouverture 2,4 → 1,63 s. Profite aussi au collage | Nul (même règle que `setDryGated` ; valeur lue identique, propriété absente = défaut) | Reste : les 2 écritures de fenêtre par objet (posables avant l'insertion, refactor moteur) et la recherche linéaire du timer miroir (patch Tracktion) |
+| 6 | Tri des clips du moteur après un lot | Oui | **Non pertinent** | 0,4 % du chargement, quelques % d'un collage | — | Code Tracktion ; ne vaut pas un patch |
+| 7 | `plugin.add` d'un AU coûte plus que le recharger | Le suspect (`rewireLinkGroups`) = **0** au profil | **Non pertinent en tant que tel** | Release : 8 ms à 40 obj. ; 25 ms à 1200 obj. = reconstruction des entrées (28 %, item 4) + snapshot d'undo (24 %, item 2) + instanciation de l'AU (~23 %) | — | Se règle par 2 et 4 |
+
+## Avant / après, correctifs 1 + 4 + 5 mesurés ensemble (5 retiré depuis : sans lui, le collage à 1200 obj. = 1,8–4,4 s ; l'ouverture reste à ~1,5 s) (Release, ms, durée de la commande, médiane)
+
+| Geste | 300 obj. main → branche | 1200 obj. main → branche |
+|---|---|---|
+| ajouter un objet | 5–6 → 2–3 | 19–20 → 7–8 |
+| déplacer | 3 → 1 | 10 → 4 |
+| gain | 2 → 1 | 10,0 → 3,8 (p10 sur ~700 appels) |
+| annuler le gain | 4 → 2–3 | 16 → 10 |
+| couper | 16–17 → 5–6 | 69 → 19–20 |
+| coller tout le projet | 413 → 150 | 19 300 → 2 300 (attente comprise : 22 000 → 4 950) |
+| ouvrir le projet (1re fois) | — | 1 520 → 1 060 |
+
+## Chiffres sans constat (Release, après correctifs)
+
+- Annuler un collage de 1200 objets : 40–300 ms (l'audit : 2,9 s en Debug).
+- Couper un objet à 1200 obj. : 69 → 19 ms (item 4).
+
+## Ce qui n'est pas couvert
+
+- L'affichage (zoom, scroll, invalidations SwiftUI de `laneEntries`) : aucune mesure avec fenêtre.
+- Plugins tiers lourds (UADx, instruments) : l'item 2 y est sûrement pire, non mesuré.
+- Projets avec groupes imbriqués, envois, aux.
+
+## Tests des correctifs
+
+Build Debug et Release. Headless, chaque scénario sur une instance neuve : smoke, `scenario_families`
+313 OK, `cross_paste` 40, `paste_new_tab` 46, `cross_paste_group_offset` 4, `send_clipboard` 69,
+`midi_clipboard`, `automation_clipboard`, et pour l'item 5 (rendu audio réel) `export_preview` 83,
+`aux_solo` 45, `bridge_sends` 1774 OK / 1 FAILED (`B3 fold`, qui échoue à l'identique sur `main` : préexistant). `scenario_bridge_sends`
+exige `APP_LOG`, sinon il plante en U3 (défaut du scénario). Rien vu ni entendu à l'écran.

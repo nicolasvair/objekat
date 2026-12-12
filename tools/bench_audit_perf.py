@@ -54,7 +54,10 @@ def build(c, n, plugins):
     if plugins:
         for oid in ids[: max(1, len(ids) // 2)]:
             for _ in range(plugins):
-                c.send("debug.add_test_plugin", {"host": oid, "type": "gainTester", "gain_db": 0})
+                if os.environ.get("BENCH_AU"):      # Release : pas de debug.*, un AU Apple
+                    c.send("plugin.add", {"host": oid, "name": os.environ["BENCH_AU"], "format": "AudioUnit"})
+                else:
+                    c.send("debug.add_test_plugin", {"host": oid, "type": "gainTester", "gain_db": 0})
         c.send("wait_idle", {"timeout_ms": 600000})
     return ids
 
