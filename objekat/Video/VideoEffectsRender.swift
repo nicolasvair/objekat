@@ -24,7 +24,13 @@ nonisolated enum VideoEffectsRender {
         let chain = layer.effects
         guard isActive(chain) else { return nil }
         let t = layer.time
-        return { image in apply(chain, to: image, at: t).cropped(to: image.extent) }
+        // Kept INSIDE the picture by its own alpha (source-in), not by a crop alone: CoreImage folds a crop
+        // into the colour kernels it follows, and a table that maps black to white (an inverted curve, an
+        // inverting LUT) then painted the whole canvas — the letterbox around the picture came out white.
+        return { image in
+            apply(chain, to: image, at: t).cropped(to: image.extent)
+                .applyingFilter("CISourceInCompositing", parameters: [kCIInputBackgroundImageKey: image])
+        }
     }
 
     /// Equal from one tick to the next while the drawn effects do not change (their settings, the blocks'
@@ -55,6 +61,24 @@ nonisolated enum VideoEffectsRender {
             if let r = e.rack { return mix(r, input: img, at: t) }
             return e.isActive ? draw(e, img, at: t) : img
         }
+    }
+
+    /// The picture that ENTERS the effect `id` (what the curve editor draws its histogram from): the entries
+    /// before it in its series, and in every series that leads to it. nil when the chain does not hold it.
+    static func input(to id: UUID, in chain: [VideoEffect], from image: CIImage, at t: Double) -> CIImage? {
+        var img = image
+        for e in chain {
+            if e.id == id { return img }
+            if let r = e.rack {
+                for v in r.voices {
+                    if let found = input(to: id, in: v, from: img, at: t) { return found.cropped(to: image.extent) }
+                }
+                img = mix(r, input: img, at: t)
+            } else if e.isActive {
+                img = draw(e, img, at: t)
+            }
+        }
+        return nil
     }
 
     /// A parallel block: every branch from the same picture, then their weighted average.

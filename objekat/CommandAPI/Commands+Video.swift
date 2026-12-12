@@ -175,6 +175,38 @@ extension CommandRegistry {
                             "seconds": .number(outcome.seconds)])
         }
 
+        register("video.effect.histogram",
+                 summary: "The intensity histogram the curve editor draws under the curve: the encoded luma of the "
+                        + "picture ENTERING the effect (the effects before it applied, not it nor those after), "
+                        + "summed over the layers of that instant whose chain holds it. 'bins' fractions of the pixels "
+                        + "(sum 1). layers: 0 and no bins when nothing holds the effect at that instant. Headless.",
+                 params: [ParamSpec("id", "string", "The picture or group carrying the effect."),
+                          ParamSpec("effect", "string", "The effect."),
+                          ParamSpec("time", "number", required: false, "Timeline seconds (default: the displayed position)."),
+                          ParamSpec("bins", "int", required: false, "Number of bins (default 256, 2…1024).")]) { p in
+            let session = try CommandContext.shared.requireSession()
+            let vm = session.viewModel
+            let id = try p.uuid("id")
+            let fx = try p.uuid("effect")
+            guard vm.videoEffect(fx, of: id) != nil else {
+                throw CommandError(code: .not_found, message: "no effect \(fx) on \(id)")
+            }
+            let bins = try p.optionalInt("bins") ?? 256
+            guard (2...1024).contains(bins) else { throw CommandError(code: .bad_params, message: "bins must be 2…1024") }
+            guard let composer = session.videoPreview.composer else {
+                throw CommandError(code: .engine_error, message: "no Metal device")
+            }
+            let t = try p.optionalDouble("time") ?? session.displayedPosition
+            let layers = VideoResolver.layers(at: t, in: vm.videoObjectIndex)
+            let holders = layers.filter { VideoEffect.leaves($0.effects).contains { $0.id == fx } }.count
+            let h = await Task.detached(priority: .userInitiated) {
+                VideoPlayerEngine.histogram(layers: layers, effectID: fx, composer: composer, bins: bins)
+            }.value
+            var out: [String: JSONValue] = ["time": .number(t), "layers": .int(h == nil ? 0 : holders)]
+            if let h { out["bins"] = .array(h.map { .number($0) }) }
+            return .object(out)
+        }
+
         register("video.clock",
                  summary: "The picture's clock: what the audio engine says is audible, the output latency taken off, "
                         + "the anchor the display extrapolates from, and the preview's counters. One sample is taken "
