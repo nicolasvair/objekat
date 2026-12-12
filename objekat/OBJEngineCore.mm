@@ -1299,6 +1299,51 @@ struct OBJParamMirror : public te::AutomatableParameter::Listener {
     }
 };
 
+// Cache de l'état d'un plugin pour l'instantané d'annulation (audit perf, item 2). L'undo relisait
+// l'état de CHAQUE plugin du projet à chaque geste ; il ne relit plus que ceux qui ont pu changer.
+// L'entrée garde le dernier XML lu et se marque « à relire » (dirty) dès que :
+//  - un paramètre bouge (parameterChanged est SYNCHRONE dans setParameter : aucune fenêtre entre une
+//    écriture et l'instantané suivant ; currentValueChanged rattrape l'automation et les modifiers) ;
+//  - l'arbre du plugin bouge (propriétés des built-ins, état, courbes).
+// Le reste — éditeur ouvert, état réécrit par le moteur — est marqué par l'hôte (@see touchStateCache:).
+// Identité de l'instance : pointeur + EditItemID + objet ValueTree, jamais déréférencés tels quels.
+struct OBJStateCacheEntry : public te::AutomatableParameter::Listener,
+                            private juce::ValueTree::Listener {
+    const te::Plugin*  plugin;
+    te::EditItemID     itemID;
+    juce::ValueTree    tree;
+    juce::Array<te::SafeSelectable<te::AutomatableParameter>> params;
+    juce::String       xml;
+    bool               dirty = true;
+
+    explicit OBJStateCacheEntry(te::Plugin& p) : plugin(&p), itemID(p.itemID), tree(p.state) {
+        auto list = p.getAutomatableParameters();   // par valeur (@see les pièges JUCE)
+        for (auto* ap : list) {
+            if (!ap) continue;
+            params.add(te::SafeSelectable<te::AutomatableParameter>(ap));
+            ap->addListener(this);
+        }
+        tree.addListener(this);
+    }
+    ~OBJStateCacheEntry() override {
+        for (auto& sp : params)
+            if (auto* ap = sp.get()) ap->removeListener(this);
+        tree.removeListener(this);
+    }
+    bool isFor(const te::Plugin& p) const {
+        if (plugin != &p || itemID != p.itemID || tree != p.state) return false;
+        for (auto& sp : params) if (sp.get() == nullptr) return false;
+        return true;
+    }
+    void curveHasChanged (te::AutomatableParameter&) override                 { dirty = true; }
+    void currentValueChanged (te::AutomatableParameter&) override             { dirty = true; }
+    void parameterChanged (te::AutomatableParameter&, float) override         { dirty = true; }
+    void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override { dirty = true; }
+    void valueTreeChildAdded (juce::ValueTree&, juce::ValueTree&) override    { dirty = true; }
+    void valueTreeChildRemoved (juce::ValueTree&, juce::ValueTree&, int) override { dirty = true; }
+    void valueTreeChildOrderChanged (juce::ValueTree&, int, int) override     { dirty = true; }
+};
+
 // Écoute un plugin EXTERNE (AU/VST) au niveau de son juce::AudioProcessor. Un OBJParamMirror
 // (listener sur te::AutomatableParameter) rate certaines modifs faites dans la GUI native du plugin
 // (le plugin ne notifie pas toujours l'AutomatableParameter). L'AudioProcessorListener, lui, reçoit
@@ -2392,6 +2437,10 @@ struct OBJExportSnapshot {
     std::vector<std::pair<uint64_t, std::string>> _audioProbeMarks;
     // @see beginPlaybackEdit — fenêtres retenues pendant une coupe en lecture.
     int _playbackEditDepth;
+    // Cache d'état pour l'undo (audit perf, item 2) : interrupteur + compteurs du dernier instantané.
+    BOOL _stateCacheDisabled;
+    int  _stateCacheHits;
+    int  _stateCacheMisses;
     std::unordered_map<std::string, std::array<double, 4>> _heldWindows;
     std::unique_ptr<te::Edit>   _edit;
 
@@ -2567,6 +2616,8 @@ struct OBJExportSnapshot {
     std::unordered_set<std::string>                                              _meteredKeyUnion;
     // pluginKey (ObjectPlugin.id) → Plugin::Ptr
     std::unordered_map<std::string, te::Plugin::Ptr>          _pluginMap;
+    // pluginKey → dernier état lu pour l'undo (@see OBJStateCacheEntry, getPluginStateXMLForUndo:)
+    std::unordered_map<std::string, std::unique_ptr<OBJStateCacheEntry>> _stateCache;
     // pluginKey → the state of its probe (trims + gain-match measurement, patch 0045). Kept across
     // instances of the same key: a rebuilt plugin gets a new probe on the SAME state. @see OBJPluginProbe.h
     std::unordered_map<std::string, std::shared_ptr<OBJProbeState>>  _probeStates;
@@ -2778,6 +2829,7 @@ static BOOL gOBJAudioDisabled = NO;
 - (instancetype)init {
     if (self = [super init]) {
         juce::initialiseJuce_GUI();
+        _stateCacheDisabled = [[NSUserDefaults standardUserDefaults] boolForKey:@"OBJDisableUndoStateCache"];
         // No audio at all outranks the virtual card: nothing is opened, so nothing to simulate.
         if (gOBJAudioDisabled) objvirtual::state().active = false;
         // ARA : les requêtes de transport d'un plugin (play / stop / position / boucle) passent par
@@ -8958,6 +9010,7 @@ static void objStripBridgeState(juce::ValueTree& tree) {
     auto* pi = [self loadedExternalInstance:pluginKey];
     if (!pi || index < 0 || index >= pi->getNumPrograms()) return NO;
     pi->setCurrentProgram(index);
+    [self touchStateCacheForKey:pluginKey];
     // The instance's tree catches up with the chunk the program laid (a save or an undo point
     // taken next reads the tree through getPluginStateXML:, which flushes anyway).
     auto it = _pluginMap.find(std::string([pluginKey UTF8String]));
@@ -9096,7 +9149,8 @@ static float objDbToLinear(double db) { return (float) std::pow(10.0, db / 20.0)
     // plugin ne rend pas son état (AU pas encore initialisé) : Tracktion effacerait alors la
     // propriété `state`, et on renverrait un XML sans état qui écraserait le bon dans le modèle.
     // Dans ce cas on renvoie l'arbre tel quel : l'état déjà connu reste la meilleure réponse.
-    if (objCanFlushPluginState(*it->second))
+    const bool flushed = it->second && objCanFlushPluginState(*it->second);
+    if (flushed)
         it->second->flushPluginStateToValueTree();
 
     // LES COURBES NE SORTENT PAS D'ICI. Une courbe de paramètre de plugin vit DANS l'arbre du
@@ -9119,8 +9173,67 @@ static float objDbToLinear(double db) { return (float) std::pow(10.0, db / 20.0)
     objStripAutomationCurves(tree);
     objStripBridgeState(tree);
     juce::String xml = tree.toXmlString();  // local nommé → toRawUTF8 sûr
+
+    // Toute lecture complète rafraîchit le cache de l'undo. Un état qui n'a pas pu être poussé
+    // (AU pas encore initialisé) n'est PAS mis en cache : il sera relu au prochain instantané.
+    if (flushed && !xml.isEmpty()) {
+        auto& entry = _stateCache[pk];
+        if (!entry || !entry->isFor(*it->second))
+            entry = std::make_unique<OBJStateCacheEntry>(*it->second);
+        entry->xml = xml;
+        entry->dirty = false;   // après le flush, qui vient de marquer l'arbre
+        if (_stateCache.size() > 2 * _pluginMap.size() + 64) [self pruneStateCache];
+    } else {
+        _stateCache.erase(pk);
+    }
+
     if (xml.isEmpty()) return nil;
     return [NSString stringWithUTF8String:xml.toRawUTF8()];
+}
+
+- (NSString* _Nullable)getPluginStateXMLForUndo:(NSString*)pluginKey {
+    if (_stateCacheDisabled) { ++_stateCacheMisses; return [self getPluginStateXML:pluginKey]; }
+    std::string pk([pluginKey UTF8String]);
+    auto it = _pluginMap.find(pk);
+    if (it == _pluginMap.end() || !it->second) return nil;
+    auto ce = _stateCache.find(pk);
+    const auto ed = _editorWindows.find(pk);
+    const bool editorOpen = ed != _editorWindows.end() && ed->second != nullptr;
+    if (ce != _stateCache.end() && ce->second && !ce->second->dirty && !editorOpen
+        && ce->second->isFor(*it->second)) {
+        ++_stateCacheHits;
+        return [NSString stringWithUTF8String:ce->second->xml.toRawUTF8()];
+    }
+    ++_stateCacheMisses;
+    return [self getPluginStateXML:pluginKey];
+}
+
+- (void)touchStateCache:(const te::Plugin*)plugin {
+    if (!plugin) return;
+    for (auto& kv : _stateCache)
+        if (kv.second && kv.second->plugin == plugin) kv.second->dirty = true;
+}
+
+- (void)touchStateCacheForKey:(NSString*)pluginKey {
+    auto ce = _stateCache.find(std::string([pluginKey UTF8String]));
+    if (ce != _stateCache.end() && ce->second) ce->second->dirty = true;
+}
+
+- (void)pruneStateCache {
+    for (auto ce = _stateCache.begin(); ce != _stateCache.end();) {
+        auto it = _pluginMap.find(ce->first);
+        const bool live = it != _pluginMap.end() && it->second && ce->second && ce->second->isFor(*it->second);
+        ce = live ? std::next(ce) : _stateCache.erase(ce);
+    }
+}
+
+- (void)resetStateCacheCounters { _stateCacheHits = 0; _stateCacheMisses = 0; }
+- (int)stateCacheHits { return _stateCacheHits; }
+- (int)stateCacheMisses { return _stateCacheMisses; }
+- (BOOL)stateCacheEnabled { return !_stateCacheDisabled; }
+- (void)setStateCacheEnabled:(BOOL)enabled {
+    _stateCacheDisabled = !enabled;
+    if (!enabled) _stateCache.clear();
 }
 
 // MARK: État des plugins externes — ré-affirmation différée
@@ -9234,6 +9347,7 @@ static float objDbToLinear(double db) { return (float) std::pow(10.0, db / 20.0)
             // est préparée. Une seule tentative, quel qu'en soit le résultat — pas de boucle qui
             // risquerait d'écraser un réglage fait entre-temps par l'utilisateur.
             ext->restorePluginStateFromValueTree(it->savedTree);
+            [self touchStateCache:ext];
             juce::MemoryBlock after = objReadInstanceState(*pi);
             NSLog(@"[OBJ] état plugin ré-appliqué : %s → %s", it->name.toRawUTF8(),
                   (after == it->desired) ? "OK" : "toujours différent (état non bit-stable ?)");
@@ -9354,6 +9468,7 @@ static float objDbToLinear(double db) { return (float) std::pow(10.0, db / 20.0)
     NSLog(@"[OBJ] consigne : instance reprise à un autre état que celui demandé — ré-application de '%s'",
           ext->getName().toRawUTF8());
     ext->restorePluginStateFromValueTree(wantedTree);
+    [self touchStateCache:ext];
     [self schedulePluginStateReassert:plugin fromTree:wantedTree];
 }
 
@@ -9444,6 +9559,7 @@ static float objDbToLinear(double db) { return (float) std::pow(10.0, db / 20.0)
         const double tP = juce::Time::getMillisecondCounterHiRes();
         pi->prepareToPlay(sr, bs);
         ext->restorePluginStateFromValueTree(ext->state);
+        [self touchStateCache:ext];
         const juce::MemoryBlock after = objReadInstanceState(*pi);
         const double ms = juce::Time::getMillisecondCounterHiRes() - tP;
         ++reasserted;
@@ -10030,6 +10146,7 @@ static float objDbToLinear(double db) { return (float) std::pow(10.0, db / 20.0)
     copy.setProperty(te::IDs::state, cur.toBase64Encoding(), nullptr);
     if (program >= 0) copy.setProperty(te::IDs::programNum, program, nullptr);
     t->restorePluginStateFromValueTree(copy);
+    [self touchStateCache:t];
 
     // Le plugin change ses paramètres en interne sans le notifier : on relit les valeurs
     // que l'hôte voit, pour que `currentValue` (celui que l'audio et l'API lisent) suive.
@@ -10531,6 +10648,7 @@ static std::map<std::string, OBJWidthProbe>& objWidthProbeCache() {
     juce::ValueTree copy = ext->state.createCopy();
     copy.setProperty(te::IDs::state, chunk.toBase64Encoding(), nullptr);   // l'encodage de JUCE, celui de l'arbre
     ext->restorePluginStateFromValueTree(copy);
+    [self touchStateCache:ext];
     return YES;
 }
 
@@ -10557,6 +10675,7 @@ static std::map<std::string, OBJWidthProbe>& objWidthProbeCache() {
     pi->getStateInformation(own);
     if (own.getSize() > 0)
         pi->setStateInformation(own.getData(), (int)own.getSize());
+    [self touchStateCache:ext];
     // Les événements de paramètre de l'AU ne parviennent pas toujours jusqu'à Tracktion pendant
     // cette courte fenêtre ; on remonte donc nous-mêmes les valeurs que JUCE vient de relire
     // (ce que fait valueChangedByPlugin à chaque événement), pour que les caches Tracktion soient
@@ -10824,6 +10943,7 @@ static bool objPrepareForEditor(te::ExternalPlugin& ext, te::Engine& engine) {
 
 - (void)closePluginEditor:(NSString*)pluginKey {
     std::string pk([pluginKey UTF8String]);
+    [self touchStateCacheForKey:pluginKey];   // réglé dans l'éditeur puis fermé avant le geste
     if (_editorWindows.count(pk) && !_araEditorObjectByKey.count(pk))
         [self syncLinkedStateFrom:pk force:YES];   // avant l'erase
     _araEditorObjectByKey.erase(pk);
@@ -12007,6 +12127,7 @@ static void objClearCurveBypass(juce::ValueTree& tree) {
             layoutMoved = true;
         }
         ext->restorePluginStateFromValueTree(saved);
+        [self touchStateCache:ext];
         [self schedulePluginStateReassert:it->second fromTree:saved];
         if (layoutMoved) {
             // A keyed plugin's sidechain wires follow the number of inputs.

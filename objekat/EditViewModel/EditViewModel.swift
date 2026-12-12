@@ -2136,6 +2136,9 @@ final class EditViewModel {
     /// (a binary chunk + XML + string copies) is not free, and the capture sweeps
     /// the WHOLE project on every undoable gesture. @see EditViewModel+UndoRedo.
     @PerceptionIgnored var pluginStateCaptureCount = 0
+    /// True only while `currentSnapshot` captures: plugin states are then read through the engine's
+    /// undo cache (audit perf, item 2). @see capturingPluginStates
+    @PerceptionIgnored var capturingForUndo = false
 
     // MARK: ARA (Melodyne) — session memory, see EditViewModel+ARA.swift
     /// The freshest archive known per object, as last read from (or handed to) the engine. The MODEL
