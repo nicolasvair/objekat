@@ -62,8 +62,11 @@ struct TransportView: View {
 
     private func installBpmCommandArrowMonitorIfNeeded() {
         guard bpmCommandArrowMonitor == nil else { return }
+        // The field's own window, read now (the hand has just focused it): a ⌘↑ typed in a plugin window in
+        // front belongs to the plugin, even while this field keeps its focus behind it.
+        let home = NSApp.keyWindow
         bpmCommandArrowMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            guard bpmFocused, event.modifierFlags.contains(.command),
+            guard bpmFocused, event.window === home, event.modifierFlags.contains(.command),
                   event.keyCode == 125 || event.keyCode == 126 else { return event }
             nudgeTempo(by: event.keyCode == 126 ? 10 : -10)
             return nil

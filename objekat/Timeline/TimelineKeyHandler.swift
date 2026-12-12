@@ -1244,7 +1244,19 @@ extension TimelineView {
             // of the UADXs). So we let it have the key, and whatever it does not consume comes back to
             // us through `handleKeyDown` via the JUCE relay installed on the window. Typing in the
             // plugin no longer triggers a tool; a key the plugin ignores goes on driving the timeline.
-            if vm.engine?.isPluginEditorWindowKey() == true { return event }
+            if vm.engine?.isPluginEditorWindowKey() == true {
+                // The EDIT menu's keys (⌘Z ⇧⌘Z ⌘X ⌘C ⌘V ⌘A) are menu key equivalents: AppKit offers them to the
+                // main menu BEFORE the first responder's `keyDown:`, so a plugin that reads them in `keyDown:`
+                // (Melodyne's ⌘A) never saw them — the timeline selected every object instead. They are handed
+                // to the plugin window's own `sendEvent:` here, which goes straight to its first responder; what
+                // the plugin declines comes back through the JUCE relay and reaches the menu last (below).
+                if event.type == .keyDown, Self.isPluginFirstEditShortcut(event),
+                   let window = NSApp.keyWindow {
+                    window.sendEvent(event)
+                    return nil
+                }
+                return event
+            }
             return serveUserKeys(event, handleKeyDown(event))
         }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { event in
@@ -1261,8 +1273,25 @@ extension TimelineView {
 
         // The end of the chain for plugin windows: what the plugin let through.
         vm.engine?.setPluginKeyFallback { event in
-            serveUserKeys(event, handleKeyDown(event)) == nil
+            if serveUserKeys(event, handleKeyDown(event)) == nil { return true }
+            // An edit key the plugin declined (@see isPluginFirstEditShortcut): the menu has it, as it would
+            // have with no plugin window in front.
+            if Self.isPluginFirstEditShortcut(event) {
+                return NSApp.mainMenu?.performKeyEquivalent(with: event) ?? false
+            }
+            return false
         }
+    }
+
+    /// The menu shortcuts a plugin window in front serves FIRST: the Edit menu's (⌘Z ⇧⌘Z ⌘X ⌘C ⌘V ⌘A), which
+    /// a plugin editor has a meaning for (its own undo, its notes' selection, its clipboard). The project's and
+    /// the window's (⌘S ⌘N ⌘O ⌘T ⌘W ⌘E ⌘Q ⌃⇥ ⌘1…9) stay the app's whatever window is in front.
+    static func isPluginFirstEditShortcut(_ event: NSEvent) -> Bool {
+        let mods = event.modifierFlags.intersection(heldModifiers)
+        guard let ch = event.charactersIgnoringModifiers?.lowercased() else { return false }
+        if mods == [.command] { return ["z", "x", "c", "v", "a"].contains(ch) }
+        if mods == [.command, .shift] { return ch == "z" }
+        return false
     }
 
     /// The modifiers a hand actually HOLDS. It exists because `NSEvent.modifierFlags` carries more
