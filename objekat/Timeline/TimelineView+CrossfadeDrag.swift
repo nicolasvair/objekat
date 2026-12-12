@@ -64,10 +64,10 @@ import AppKit
 // ── Several objects selected ────────────────────────────────────────────────────────────────
 //
 // The gesture drives every crossfade of the selection, as the fade drag drives every selected
-// object's fade (@see CrossfadeGrab.followers for which ones). The grabbed zone is the only one
-// that SNAPS: it yields the travel of the held edge, and every other zone receives that same
-// number — each keeps its own width and place, and none lands on a grid line of its own, which
-// would no longer be one gesture. The bend is shared the same way (each zone adds it to its OWN
+// object's fade (@see CrossfadeGrab.followers for which ones). The grabbed zone yields the travel
+// of the held edge, and every other zone receives that same number — each keeps its own width and
+// place. NO SNAP, ever (12 December 2026): it caught sometimes and nobody could tell when; to land
+// on the grid, one trims from the object's edge. The bend is shared the same way (each zone adds it to its OWN
 // starting curves). One undo point, pushed on the first frame that asks for anything.
 //
 // A fade handle that overhangs a zone is a grab of that zone too (@see fadeHandleOverhang).
@@ -143,10 +143,6 @@ struct CrossfadeDragState {
     /// for something). The model holds the objects as the hand found them until the release; the
     /// timeline draws THESE, through the preview path (@see EditViewModel+CrossfadeFrame).
     var shadow: CrossfadeShadow? = nil
-
-    /// What a snap reads, frozen when the hand comes down: the model does not move under the
-    /// gesture, so the marks it can land on cannot either.
-    var snap: EditViewModel.SnapFrame? = nil
 
     // The zone under the hand is what the HUD, the cursor and the first frame read.
     var grabbed: CrossfadePairTrack { tracks[grabbedIndex] }
@@ -392,13 +388,10 @@ extension TimelineView {
         // is what gives ⌫ something to delete. The two objects leave the selection — a crossfade
         // is not them, it is what they share.
         if hit.part == .move { viewModel.selectCrossfade(left: z.leftID, right: z.rightID) }
-        var state = CrossfadeDragState(
+        let state = CrossfadeDragState(
             tracks: tracks, grabbedIndex: grabbedIndex, part: hit.part,
             viaEdgeBand: hit.viaEdgeBand,
             lane: Int((p.y - rulerHeight) / laneStep))
-        // The pairs are EXCLUDED from the snap targets (@see handleCrossfadeDrag), and the targets
-        // are read once — again only if ⌘ flips the snap during the gesture.
-        state.snap = viewModel.snapFrame(excluding: Set(tracks.flatMap { [$0.leftID, $0.rightID] }))
         crossfadeDrag = state
         return true
     }
@@ -444,39 +437,11 @@ extension TimelineView {
         // The travel of the held edge — or, for the whole zone, of the hand — from the zone under
         // the hand as it stood when the hand came down: absolute targets from the FROZEN zone, the
         // clamp never feeds back into the hand. It is the ONE number every zone of the gesture is
-        // laid down from (@see CrossfadeGrab.target): the others follow by the same travel and
-        // never snap on their own, two zones each landing on a grid line of their own being no
-        // longer one gesture.
-        //
-        // The pairs are EXCLUDED from the snap targets, exactly as a trim excludes the objects it
-        // moves: a zone's two boundaries ARE its two objects' edges, so leaving them in would have
-        // the travelling edge snap onto the very edge it is moving away from — the zone sticking
-        // shut, or leaping to the neighbour's far end. All the zones that move, not only the one
-        // under the hand.
-        // Read again when ⌘ flips the snap mid-gesture (`effectiveSnapEnabled`): the frozen frame held the
-        // snap as it was when the hand came down, so ⌘ did nothing here while it inverts the grid everywhere else.
-        let snap = state.snap.flatMap { $0.enabled == viewModel.effectiveSnapEnabled ? $0 : nil }
-            ?? viewModel.snapFrame(excluding: Set(state.tracks.flatMap { [$0.leftID, $0.rightID] }))
-        state.snap = snap
-        let g = state.grabbed
-        let shift: Double
-        switch state.part {
-        case .move, .sideStart:
-            shift = viewModel.snapTime(g.anchorStart + dx, in: snap) - g.anchorStart
-        case .sideEnd:
-            shift = viewModel.snapTime(g.anchorEnd + dx, in: snap) - g.anchorEnd
-        case .both:
-            // Symmetric about the centre the zone had when the hand came down, so widening and
-            // narrowing are the same travel seen from either side of it.
-            //
-            // RIGHT WIDENS, LEFT NARROWS — always, wherever inside the triangle the hand came down.
-            // It used to push the NEARER EDGE outwards, so the sign flipped at the zone's midline:
-            // the same travel widened or narrowed depending on which half one had grabbed, and a
-            // crossfade is symmetric, so there is nothing on screen that says which half that was.
-            // A gesture whose meaning one cannot SEE is a gesture one has to try. One direction,
-            // one meaning: more to the right is more, as everywhere else on a timeline.
-            shift = dx
-        }
+        // laid down from (@see CrossfadeGrab.target): the others follow by the same travel.
+        // No snap: the hand's travel, as is.
+        // RIGHT WIDENS, LEFT NARROWS on the triangle — always, wherever inside it the hand came
+        // down (symmetric about the centre the zone had then): one direction, one meaning.
+        let shift = dx
 
         // One frame, every zone: worked out first, then laid down on the gesture's copies of the
         // objects — the model is not written (@see EditViewModel.driveCrossfadeFrame).
