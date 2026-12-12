@@ -593,6 +593,9 @@ extension EditViewModel {
         let renderStart  = range.start
         let renderEnd    = range.end
         let sourceOffset = max(0, group.startTime - renderStart)
+        // What the content looks like as the render starts: compared at the end, a content edited in
+        // the meantime is not baked into an instance that would hide the edit (@see RenderLaunchPrint).
+        let launchPrints = renderLaunchPrints(of: [groupID] + alsoLinkIDs)
 
         bakingIDs.insert(groupID)
         engine.renderGroup(toFileAsync: groupID.uuidString, filePath: wav.path,
@@ -603,7 +606,7 @@ extension EditViewModel {
                                             defID: defID, original: original,
                                             sourceOffset: sourceOffset,
                                             renderStart: renderStart, renderEnd: renderEnd,
-                                            alsoLinkIDs: alsoLinkIDs)
+                                            alsoLinkIDs: alsoLinkIDs, launchPrints: launchPrints)
         }
     }
 
@@ -652,6 +655,7 @@ extension EditViewModel {
         // The render clones the Edit with the clip's fades as they are in the engine: they are the
         // instance's, so they are taken off the live clip for the length of the render and put back
         // after it (the model never changes — the placement takes them from it).
+        let launchPrints = renderLaunchPrints(of: [clipID] + alsoLinkIDs)   // @see RenderLaunchPrint
         let fadeIn = clip.fadeIn, fadeOut = clip.fadeOut
         let hasFades = fadeIn > 0 || fadeOut > 0
         if hasFades { engine.updateFade(in: 0, fadeOut: 0, forID: clipID.uuidString) }
@@ -663,7 +667,7 @@ extension EditViewModel {
             self.finishConsolidate(objectID: clipID, ok: ok, wav: wav, folder: folder,
                                    defID: defID, original: content, sourceOffset: 0,
                                    renderStart: renderStart, renderEnd: renderEnd,
-                                   alsoLinkIDs: alsoLinkIDs)
+                                   alsoLinkIDs: alsoLinkIDs, launchPrints: launchPrints)
         }
         engine.renderConsolidateContent(toFileAsync: clipID.uuidString, filePath: wav.path,
                                         start: renderStart, end: renderEnd,
@@ -785,7 +789,8 @@ extension EditViewModel {
     private func finishConsolidate(objectID: UUID, ok: Bool, wav: URL, folder: URL,
                                             defID: UUID, original: SoundObject,
                                             sourceOffset: Double, renderStart: Double, renderEnd: Double,
-                                            alsoLinkIDs: [UUID] = []) {
+                                            alsoLinkIDs: [UUID] = [],
+                                            launchPrints: [UUID: RenderLaunchPrint] = [:]) {
         guard let engine else { return }
         guard ok else {
             bakeAlert(L("consolidate.error.renderFailed.title"), L("consolidate.error.seeConsole.info"))
@@ -796,6 +801,21 @@ extension EditViewModel {
             try? FileManager.default.removeItem(at: wav)
             return
         }
+        // The content was edited WHILE it rendered (a child moved, a volume, a plugin, a trim…): the wave
+        // and the sidecar hold the content as it was at the start, and swapping now would erase the
+        // edit without a word. The safest ending: the consolidation is given up, the object stays as
+        // the hand left it, and the user is told to launch it again. Moving the WHOLE object (time,
+        // lane), renaming or recolouring it are not content and do not cancel.
+        if let print = launchPrints[objectID], print != renderLaunchPrint(of: live) {
+            NSLog("[OBJECT] object \(objectID) edited during its consolidation render — cancelled, wave removed")
+            try? FileManager.default.removeItem(at: wav)
+            bakeAlert(L("consolidate.cancelled.changed.title"),
+                      L("consolidate.cancelled.changed.info", live.displayName))
+            return
+        }
+        // A Save As landed during the render: the project now reads (and copies) ANOTHER folder. The
+        // wave goes where the project lives now, not into the folder it has just left.
+        let (wav, folder) = relocatedRender(wav, from: folder)
 
         let sidecar = consolidateSidecarURL(forWave: wav.lastPathComponent, in: folder)
         do {
@@ -857,6 +877,8 @@ extension EditViewModel {
         var linked: [UUID] = [placement.id]
         for oid in alsoLinkIDs where oid != placement.id {
             guard let other = find(id: oid), !other.isConsolidateInstance else { continue }
+            // An identical copy edited during the render is no longer identical: it stays as it is.
+            if let print = launchPrints[oid], print != renderLaunchPrint(of: other) { continue }
             let otherSends = sendsWithLiveStates(of: other)
             removeFromEngine(other)
             var inst = SoundObject(
@@ -1016,7 +1038,7 @@ extension EditViewModel {
     /// window, fades, loop, curves, FX and children. The instance level lives on the stage, outside
     /// it, so editing the instance's own FX or fader while the object is open never triggers a re-bake.
     /// The root's fold state and its automation band are pure interface and are left out.
-    private func subtreeSignature(_ o: SoundObject) -> Data? {
+    func subtreeSignature(_ o: SoundObject) -> Data? {
         let enc = JSONEncoder()
         enc.outputFormatting = [.sortedKeys]
         // The comments are left out, at every depth: a note is not heard, and editing one must not
@@ -1253,6 +1275,7 @@ extension EditViewModel {
             try? FileManager.default.removeItem(at: wav)
             return
         }
+        let (wav, folder) = relocatedRender(wav, from: folder)   // a Save As during the render
 
         let sidecar = consolidateSidecarURL(forWave: wav.lastPathComponent, in: folder)
         do {

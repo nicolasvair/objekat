@@ -2739,6 +2739,52 @@
         }
       }
     },
+    "consolidate.cancelled.changed.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” was edited during the render: it is left as it is. Consolidate it again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» se modificó durante el render: se deja tal cual. Vuelve a consolidarlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« %@ » a été modifié pendant le rendu : il reste tel quel. Relancez la consolidation."
+          }
+        }
+      }
+    },
+    "consolidate.cancelled.changed.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Consolidation cancelled"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Consolidación cancelada"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Consolidation annulée"
+          }
+        }
+      }
+    },
     "consolidate.close.everywhere": {
       "extractionState": "manual",
       "localizations": {
@@ -20491,6 +20537,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Un enregistrement est en cours : le projet ne peut pas être remplacé avant son arrêt."
+          }
+        }
+      }
+    },
+    "project.refused.render.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A consolidated object is rendering: the project cannot be replaced until it ends."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se está renderizando un objeto consolidado: el proyecto no se puede reemplazar hasta que termine."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le rendu d'un objet consolidé est en cours : le projet ne peut pas être remplacé avant sa fin."
           }
         }
       }

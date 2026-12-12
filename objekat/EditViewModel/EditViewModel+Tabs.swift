@@ -83,8 +83,21 @@ extension EditViewModel {
     /// True while an export needs the active document untouched — the same condition as a tab
     /// switch's, but read by the doors that REPLACE the active document in place (New, Open,
     /// Recent): they tear the Edit down exactly as a switch does, and a direct render is reading it.
+    /// A consolidated object's render pins it too: its completion swaps an object of THIS document,
+    /// and found in another (a V2 sharing its ids) it would consolidate the wrong project.
+    /// @see EditViewModel+ConsolidateDuringRender
     var exportPinsActiveDocument: Bool {
         exportJob?.pinsActiveDocument == true || liveExportBatchIsActive || isRecording
+            || consolidateRenderRunning
+    }
+
+    /// The tab-switch reason key matching `exportPinsActiveDocument`'s cause.
+    var documentPinReasonKey: String {
+        if isRecording { return "tabs.switch.refused.recording" }
+        if consolidateRenderRunning, exportJob?.pinsActiveDocument != true, !liveExportBatchIsActive {
+            return "tabs.switch.refused.render"
+        }
+        return "tabs.switch.refused.export"
     }
 
     /// A regions batch launched from the project in front is under way. One of the export QUEUE renders from
@@ -100,8 +113,13 @@ extension EditViewModel {
     @discardableResult
     func refuseWhileExportPins() -> Bool {
         guard exportPinsActiveDocument else { return false }
-        notify(L("project.refused.export.title"),
-               L(isRecording ? "project.refused.recording.info" : "project.refused.export.info"))
+        let info: String
+        switch documentPinReasonKey {
+        case "tabs.switch.refused.recording": info = "project.refused.recording.info"
+        case "tabs.switch.refused.render":    info = "project.refused.render.info"
+        default:                              info = "project.refused.export.info"
+        }
+        notify(L("project.refused.export.title"), L(info))
         return true
     }
 
