@@ -397,7 +397,7 @@ extension TimelineView {
             viaEdgeBand: hit.viaEdgeBand,
             lane: Int((p.y - rulerHeight) / laneStep))
         // The pairs are EXCLUDED from the snap targets (@see handleCrossfadeDrag), and the targets
-        // are read ONCE: nothing under the hand writes the model, so they cannot change.
+        // are read once — again only if ⌘ flips the snap during the gesture.
         state.snap = viewModel.snapFrame(excluding: Set(tracks.flatMap { [$0.leftID, $0.rightID] }))
         crossfadeDrag = state
         return true
@@ -453,8 +453,10 @@ extension TimelineView {
         // the travelling edge snap onto the very edge it is moving away from — the zone sticking
         // shut, or leaping to the neighbour's far end. All the zones that move, not only the one
         // under the hand.
-        let snap = state.snap ?? viewModel.snapFrame(
-            excluding: Set(state.tracks.flatMap { [$0.leftID, $0.rightID] }))
+        // Read again when ⌘ flips the snap mid-gesture (`effectiveSnapEnabled`): the frozen frame held the
+        // snap as it was when the hand came down, so ⌘ did nothing here while it inverts the grid everywhere else.
+        let snap = state.snap.flatMap { $0.enabled == viewModel.effectiveSnapEnabled ? $0 : nil }
+            ?? viewModel.snapFrame(excluding: Set(state.tracks.flatMap { [$0.leftID, $0.rightID] }))
         state.snap = snap
         let g = state.grabbed
         let shift: Double
