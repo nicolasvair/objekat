@@ -102,7 +102,27 @@ extension EditViewModel {
             default: break
             }
         }
+        // The scaffolding of an open consolidated object that this drop does not carry: a drop that would
+        // overwrite it (delete, split or crop the stage or the content root under it) is REFUSED whole
+        // (decision Q2, 2026-12-12) — the overwrite rule would otherwise leave the session without its stage.
+        let scaffoldBefore: [UUID: (Double, Double)] = consolidateEditStack
+            .flatMap { [$0.placementID, $0.contentRootID] }
+            .filter { !ids.contains($0) }
+            .reduce(into: [:]) { out, id in if let o = find(id: id) { out[id] = (o.startTime, o.duration) } }
+        lastDropRefusedBySession = false
         pushUndo()
+        defer {
+            let hurt = scaffoldBefore.contains { id, span in
+                guard let o = find(id: id) else { return true }
+                return abs(o.startTime - span.0) > 1e-9 || abs(o.duration - span.1) > 1e-9
+            }
+            if hurt {
+                takeBackLastUndoPoint()
+                lastDropRefusedBySession = true
+                NSSound.beep()
+                NSLog("[OBJECT] drop refused: it would overwrite the stage of an open consolidated object")
+            }
+        }
         if let p = plan { applyLaneChanges(p.laneChanges) }
 
         switch decision {
@@ -263,8 +283,8 @@ extension EditViewModel {
                 ids: ids, anchors: anchors, grabbedID: grabbedID,
                 grabbedDisplayLane: grabbedDisplayLane, sourceGroupID: sourceGroupID,
                 isAltCopy: isAltCopy, dt: dt, dl: dl, insertionRow: insertionRow, carried: carried)
-            out.decision = decision
-            if case .cancel = decision { return out }
+            out.decision = lastDropRefusedBySession ? .cancel : decision
+            if case .cancel = out.decision { return out }
             guard !notePlan.isEmpty, travelled else { return out }
             // A release that left the objects where they were pushed no undo point: the comments,
             // which did move, need theirs.
