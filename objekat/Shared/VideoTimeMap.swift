@@ -371,7 +371,7 @@ nonisolated enum VideoResolver {
 
 nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifiable {
     nonisolated enum Kind: String, Codable, CaseIterable, Sendable {
-        case glitch, blur, color, pixelate, threshold, mirror, grain
+        case glitch, blur, color, pixelate, threshold, mirror, grain, curves, lut
 
         /// The localisation key of its name.
         var labelKey: String { "video.fx.\(rawValue)" }
@@ -391,6 +391,10 @@ nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifi
             case .threshold: return [p("amount", 1), p("level", 0.5), p("invert", 0)]
             case .mirror:    return [p("amount", 1), p("segments", 0), p("angle", 0)]
             case .grain:     return [p("amount", 0.4), p("size", 0.3)]
+            // The points and the table are settings of their own (@see VideoEffect.curves / .lut): the knob
+            // is the mix with the dry picture, automated like any other.
+            case .curves:    return [p("amount", 1)]
+            case .lut:       return [p("amount", 1)]
             }
         }
 
@@ -405,10 +409,21 @@ nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifi
     /// Non-nil ⇒ this entry is NOT an effect but a PARALLEL BLOCK, as `ObjectPlugin.rack` is for a sound:
     /// its `kind` and `values` mean nothing, only its branches do (@see rackCarrier).
     var rack: VideoEffectRack? = nil
+    /// The « Curves » effect's points (format 49). nil = the straight lines.
+    var curves: VideoCurveSet? = nil
+    /// The « LUT » effect's table (format 49). nil = none chosen yet.
+    var lut: VideoLUTRef? = nil
 
     init(id: UUID = UUID(), kind: Kind, isEnabled: Bool = true, values: [String: Double] = [:],
-         rack: VideoEffectRack? = nil) {
+         rack: VideoEffectRack? = nil, curves: VideoCurveSet? = nil, lut: VideoLUTRef? = nil) {
         self.id = id; self.kind = kind; self.isEnabled = isEnabled; self.values = values; self.rack = rack
+        self.curves = curves; self.lut = lut
+    }
+
+    /// A new effect of `kind`, with what it needs to draw something from the start: a LUT opens on the first
+    /// built-in look (an empty LUT card would do nothing and say nothing), curves on the straight lines.
+    static func fresh(_ kind: Kind) -> VideoEffect {
+        VideoEffect(kind: kind, lut: kind == .lut ? .look(VideoLUTLook.allCases[0]) : nil)
     }
 
     func value(_ key: String) -> Double {
@@ -447,6 +462,10 @@ nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifi
             let hue = value("hue")
             return abs(value("exposure") - 0.5) > 0.001 || abs(value("saturation") - 0.5) > 0.001
                 || (hue > 0.001 && hue < 0.999)
+        case .curves:
+            return value("amount") > 0.001 && !(curves ?? .identity).isIdentity
+        case .lut:
+            return value("amount") > 0.001 && !(lut?.isEmpty ?? true)
         default:
             return value("amount") > 0.001
         }

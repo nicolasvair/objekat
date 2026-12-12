@@ -18,7 +18,7 @@ enum SessionSchema {
 
     /// Version of the session format. THIS is where it gets bumped, along with the text that
     /// describes it.
-    static let formatVersion = 48
+    static let formatVersion = 49
 
     /// One entry per line: JSON has no multi-line string, and an array stays readable in the raw
     /// file where one long string full of `\n` does not.
@@ -30,7 +30,7 @@ enum SessionSchema {
         "their sidecars *_objectstate.json — a project saved before format 16 keeps them in",
         "samples/objects/ instead, which the app still reads), samples/rec/ (audio recorded from the",
         "sound card, format 33), samples/video/ (the audio extracted from imported videos, format 39),",
-        "waveforms/ (display caches, throwaway).",
+        "waveforms/ (display caches, throwaway), luts/ (.cube tables of the LUT image effect, format 49).",
         "File paths are RELATIVE to that folder when the file lives in it: the folder can be",
         "moved. A path outside the folder stays absolute.",
         "",
@@ -48,6 +48,12 @@ enum SessionSchema {
         "  mixed back as a weighted average (weight = 10^(dB/20), a muted branch weighs nothing, an empty branch is",
         "  the dry picture). A group's chain applies to every picture inside it, after the picture's own. Absent =",
         "  none. A build before 44 ignores them; one before 47 reads a block as a plain glitch.",
+        "  Since format 49: curves (amount) carries `curves: { master, red, green, blue: [{ x, y }] }` (encoded 0…1,",
+        "  monotone cubic through the points, each channel then the master over it; absent = straight lines), and",
+        "  lut (amount) carries `lut: { builtin } | { path }` — a built-in look (tealOrange, blackWhite, warm, cool,",
+        "  faded, contrast, bleach, vintage) or a .cube file (3D or 1D), copied into luts/ at import and then",
+        "  RELATIVE like a sound. Applied on sRGB-encoded values; amount = the mix with the dry picture. A build",
+        "  before 49 cannot read these two kinds and drops the object's whole image chain.",
         "video (format 39) — on a CLIP only: the PICTURE of an imported video file. { pixelSize: { width, height },",
         "  nominalFPS }. The clip's `filePath` is the MOVIE (an .mp4 or .mov, referenced where it is: never",
         "  copied into the project), its window and `sourceOffset` are the picture's own. Such a clip makes no",

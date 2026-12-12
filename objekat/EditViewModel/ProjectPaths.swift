@@ -104,6 +104,23 @@ enum ProjectPaths {
         case .aux, .midiClip:
             break
         }
+        // A LUT effect's `.cube` file travels like a sound (format 49): relative when it lives in the folder.
+        if !o.videoEffects.isEmpty { n.videoEffects = rewritingLUTPaths(o.videoEffects, transform) }
         return n
+    }
+
+    static func rewritingLUTPaths(_ chain: [VideoEffect], _ transform: (String) -> String) -> [VideoEffect] {
+        chain.map { e in
+            var n = e.mappingChildSeries { rewritingLUTPaths($0, transform) }
+            if let p = n.lut?.path { n.lut?.path = transform(p) }
+            return n
+        }
+    }
+
+    /// Every `.cube` path a sub-tree's image effects read (recursive over groups and blocks).
+    static func lutPaths(_ o: SoundObject) -> [String] {
+        var out = VideoEffect.leaves(o.videoEffects).compactMap { $0.lut?.path }
+        if case .group(let children, _) = o.kind { out += children.flatMap(lutPaths) }
+        return out
     }
 }

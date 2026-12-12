@@ -101,6 +101,8 @@ nonisolated enum VideoEffectsRender {
         case .threshold: return threshold(img, e)
         case .mirror:    return mirror(img, e)
         case .grain:     return grain(img, e, tick: tick(e, at: t))
+        case .curves:    return curves(img, e)
+        case .lut:       return lut(img, e)
         }
     }
 
@@ -186,6 +188,50 @@ nonisolated enum VideoEffectsRender {
             .cropped(to: f)
         let laid = grey.applyingFilter("CIOverlayBlendMode", parameters: [kCIInputBackgroundImageKey: input])
         return blend(laid.cropped(to: f), over: input, amount: v(e, "amount") * 0.6)
+    }
+
+    // MARK: Curves, LUT
+
+    /// The sRGB space the grading is done in: curves and LUTs are written for ENCODED values (what an eye
+    /// reads), never for the linear working space.
+    private static let encoded = CGColorSpace(name: CGColorSpace.sRGB)!
+
+    /// `grade` applied to the picture's encoded values, laid over it at `amount`.
+    private static func graded(_ input: CIImage, amount: Double, _ grade: (CIImage) -> CIImage) -> CIImage {
+        let f = input.extent
+        guard let enc = input.matchedFromWorkingSpace(to: encoded) else { return input }
+        let out = grade(enc).matchedToWorkingSpace(from: encoded) ?? input
+        return blend(out.cropped(to: f), over: input, amount: amount)
+    }
+
+    /// The four curves (each channel, then the master over it), as one per-channel table of 256 entries.
+    private static func curves(_ input: CIImage, _ e: VideoEffect) -> CIImage {
+        let table = (e.curves ?? .identity).table(count: 256)
+        let data = table.withUnsafeBufferPointer { Data(buffer: $0) }
+        return graded(input, amount: v(e, "amount")) { img in
+            img.applyingFilter("CIColorCurves", parameters: ["inputCurvesData": data,
+                                                             "inputCurvesDomain": CIVector(x: 0, y: 1)])
+        }
+    }
+
+    /// The chosen table, as a colour cube; the dry picture when none can be had.
+    private static func lut(_ input: CIImage, _ e: VideoEffect) -> CIImage {
+        guard let p = VideoLUTStore.shared.prepared(e.lut) else { return input }
+        return graded(input, amount: v(e, "amount")) { img in
+            var src = img
+            if p.domainMin != [0, 0, 0] || p.domainMax != [1, 1, 1] {
+                // The file's domain brought onto 0…1: x → (x − min) / (max − min), per channel.
+                let k = (0..<3).map { CGFloat(1 / (p.domainMax[$0] - p.domainMin[$0])) }
+                let b = (0..<3).map { -CGFloat(p.domainMin[$0]) * k[$0] }
+                src = src.applyingFilter("CIColorMatrix", parameters: [
+                    "inputRVector": CIVector(x: k[0], y: 0, z: 0, w: 0),
+                    "inputGVector": CIVector(x: 0, y: k[1], z: 0, w: 0),
+                    "inputBVector": CIVector(x: 0, y: 0, z: k[2], w: 0),
+                    "inputBiasVector": CIVector(x: b[0], y: b[1], z: b[2], w: 0)])
+            }
+            return src.applyingFilter("CIColorCube", parameters: ["inputCubeDimension": p.size,
+                                                                  "inputCubeData": p.data])
+        }
     }
 
     // MARK: Glitch

@@ -64,7 +64,7 @@ extension EditViewModel {
                         at index: Int? = nil) -> UUID? {
         guard canHaveVideoEffects(id),
               let series = VideoEffectChain.seriesEntries(location, in: videoEffects(of: id)) else { return nil }
-        let effect = VideoEffect(kind: kind)
+        let effect = VideoEffect.fresh(kind)
         applyVideoEffects(id, VideoEffectChain.inserting(effect, into: location, at: index ?? series.count,
                                                          in: videoEffects(of: id)))
         return effect.id
@@ -130,6 +130,81 @@ extension EditViewModel {
     }
 
     func beginVideoEffectEdit() { pushUndo() }
+
+    /// Sets the points of one curve of a « Curves » effect. No undo point: the editor pushes one at the
+    /// start of its gesture (`beginVideoEffectEdit`), as a slider does.
+    func setVideoEffectCurve(_ effectID: UUID, of id: UUID, channel: VideoCurveSet.Channel,
+                             points: [VideoCurvePoint]) {
+        updateVideoEffects(id) { chain in
+            chain = VideoEffectChain.mappingEntry(effectID, in: chain) { e in
+                var n = e
+                var set = n.curves ?? .identity
+                set[channel] = points
+                n.curves = set.isIdentity ? nil : set
+                return n
+            }
+        }
+    }
+
+    /// Puts every curve of a « Curves » effect back to the straight line. One undo when it changes.
+    func resetVideoEffectCurves(_ effectID: UUID, of id: UUID, channel: VideoCurveSet.Channel? = nil) {
+        applyVideoEffects(id, VideoEffectChain.mappingEntry(effectID, in: videoEffects(of: id)) { e in
+            var n = e
+            if let channel {
+                var set = n.curves ?? .identity
+                set[channel] = VideoCurveSet.line
+                n.curves = set.isIdentity ? nil : set
+            } else {
+                n.curves = nil
+            }
+            return n
+        })
+    }
+
+    /// Chooses the table of a « LUT » effect. One undo when it changes.
+    func setVideoEffectLUT(_ effectID: UUID, of id: UUID, _ ref: VideoLUTRef?) {
+        applyVideoEffects(id, VideoEffectChain.mappingEntry(effectID, in: videoEffects(of: id)) { e in
+            var n = e; n.lut = ref; return n
+        })
+    }
+
+    /// The folder imported `.cube` files are copied into, so that the project carries them as it carries its
+    /// sounds: `<project>/luts/`. nil = a project never saved (the file is then used where it is).
+    var lutFolder: URL? { projectFolder?.appendingPathComponent("luts", isDirectory: true) }
+
+    /// Imports a `.cube` file into the effect (@see importLUTFile), then chooses it. One undo.
+    /// Returns nil when done, the reason otherwise.
+    @discardableResult
+    func importVideoEffectLUT(_ effectID: UUID, of id: UUID, from url: URL) -> String? {
+        switch importLUTFile(url) {
+        case .success(let path): setVideoEffectLUT(effectID, of: id, .file(path)); return nil
+        case .failure(let f): return f.reason
+        }
+    }
+
+    /// A `.cube` file checked, then copied into `luts/` (a file already there is used as is, one of the same
+    /// name and other content gets a numbered name). The path to store, or why not.
+    func importLUTFile(_ url: URL) -> Result<String, VideoCubeParser.Failure> {
+        if let why = VideoLUTStore.validate(url) { return .failure(.init(reason: why)) }
+        guard let folder = lutFolder,
+              !url.standardizedFileURL.path.hasPrefix(folder.standardizedFileURL.path + "/") else {
+            return .success(url.path)
+        }
+        let fm = FileManager.default
+        do {
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            let base = url.deletingPathExtension().lastPathComponent, ext = url.pathExtension
+            var dest = folder.appendingPathComponent(url.lastPathComponent)
+            var n = 2
+            while fm.fileExists(atPath: dest.path), !fm.contentsEqual(atPath: dest.path, andPath: url.path) {
+                dest = folder.appendingPathComponent("\(base) \(n).\(ext)"); n += 1
+            }
+            if !fm.fileExists(atPath: dest.path) { try fm.copyItem(at: url, to: dest) }
+            return .success(dest.path)
+        } catch {
+            return .failure(.init(reason: error.localizedDescription))
+        }
+    }
 
     // MARK: Parallel blocks (the sound's `synopticBranch` / `removeVoice` / `setVoiceGain` / `setVoiceMute`)
 

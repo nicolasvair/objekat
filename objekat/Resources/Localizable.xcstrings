@@ -17350,19 +17350,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Save a Copy With Audio Files…"
+            "value": "Save a Copy With Its Files…"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Guardar una copia con los archivos de audio…"
+            "value": "Guardar una copia con sus archivos…"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enregistrer une copie avec fichiers audio…"
+            "value": "Enregistrer une copie avec ses fichiers…"
           }
         }
       }
@@ -21720,19 +21720,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Creates a self-contained folder holding the project and every audio file it needs (sources, consolidated objects), without the unused ones."
+            "value": "Creates a self-contained folder holding the project and every file it needs (sounds, videos, consolidated objects, LUTs), without the unused ones."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Crea una carpeta autónoma con el proyecto y todos los archivos de audio necesarios (fuentes, objetos consolidados), sin los archivos sin usar."
+            "value": "Crea una carpeta autónoma con el proyecto y todos los archivos necesarios (sonidos, vídeos, objetos consolidados, LUT), sin los archivos sin usar."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Crée un dossier autonome contenant le projet et tous les fichiers audio nécessaires (sources, objets consolidés), sans les fichiers inutilisés."
+            "value": "Crée un dossier autonome contenant le projet et tous les fichiers nécessaires (sons, vidéos, objets consolidés, LUT), sans les fichiers inutilisés."
           }
         }
       }
@@ -21789,19 +21789,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Save a copy with the audio files"
+            "value": "Save a copy with its files"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Guardar una copia con los archivos de audio"
+            "value": "Guardar una copia con sus archivos"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enregistrer une copie avec les fichiers audio"
+            "value": "Enregistrer une copie avec ses fichiers"
           }
         }
       }
@@ -21835,19 +21835,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copy created in “%1$@” (%2$d audio file)."
+            "value": "Copy created in “%1$@” (%2$d file)."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copia creada en «%1$@» (%2$d archivo de audio)."
+            "value": "Copia creada en «%1$@» (%2$d archivo)."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copie créée dans « %1$@ » (%2$d fichier audio)."
+            "value": "Copie créée dans « %1$@ » (%2$d fichier)."
           }
         }
       }
@@ -21858,19 +21858,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copy created in “%1$@” (%2$d audio files)."
+            "value": "Copy created in “%1$@” (%2$d files)."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copia creada en «%1$@» (%2$d archivos de audio)."
+            "value": "Copia creada en «%1$@» (%2$d archivos)."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copie créée dans « %1$@ » (%2$d fichiers audio)."
+            "value": "Copie créée dans « %1$@ » (%2$d fichiers)."
           }
         }
       }
@@ -28499,6 +28499,167 @@
         }
       }
     },
+    "video.fx.curves": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Curves"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Curvas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Courbes"
+          }
+        }
+      }
+    },
+    "video.fx.curves.amount": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Amount"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intensidad"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intensité"
+          }
+        }
+      }
+    },
+    "video.fx.curves.channel.blue": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "B"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "B"
+          }
+        }
+      }
+    },
+    "video.fx.curves.channel.green": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "G"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "V"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "V"
+          }
+        }
+      }
+    },
+    "video.fx.curves.channel.master": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RGB"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RGB"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RVB"
+          }
+        }
+      }
+    },
+    "video.fx.curves.channel.red": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "R"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "R"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "R"
+          }
+        }
+      }
+    },
+    "video.fx.curves.reset": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restablecer"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remettre à plat"
+          }
+        }
+      }
+    },
     "video.fx.glitch": {
       "extractionState": "manual",
       "localizations": {
@@ -28702,6 +28863,351 @@
           "stringUnit": {
             "state": "translated",
             "value": "Taille"
+          }
+        }
+      }
+    },
+    "video.fx.lut": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LUT"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LUT"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LUT"
+          }
+        }
+      }
+    },
+    "video.fx.lut.amount": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Amount"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intensidad"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intensité"
+          }
+        }
+      }
+    },
+    "video.fx.lut.import": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import a .cube…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importar un .cube…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importer un .cube…"
+          }
+        }
+      }
+    },
+    "video.fx.lut.import.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This .cube file cannot be read"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este archivo .cube no se puede leer"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce fichier .cube ne peut pas être lu"
+          }
+        }
+      }
+    },
+    "video.fx.lut.import.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a .cube LUT (it is copied into the project's luts/ folder)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige una LUT .cube (se copia en la carpeta luts/ del proyecto)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisir une LUT au format .cube (elle est copiée dans le dossier luts/ du projet)"
+          }
+        }
+      }
+    },
+    "video.fx.lut.look.blackWhite": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Black & white"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blanco y negro"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noir et blanc"
+          }
+        }
+      }
+    },
+    "video.fx.lut.look.bleach": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bleach bypass"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bleach bypass"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sans blanchiment"
+          }
+        }
+      }
+    },
+    "video.fx.lut.look.contrast": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contrast"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contraste"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contraste"
+          }
+        }
+      }
+    },
+    "video.fx.lut.look.cool": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cool"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frío"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Froid"
+          }
+        }
+      }
+    },
+    "video.fx.lut.look.faded": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faded (film)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desvaído (película)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Délavé (film)"
+          }
+        }
+      }
+    },
+    "video.fx.lut.look.tealOrange": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teal & orange"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teal y naranja"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teal & orange"
+          }
+        }
+      }
+    },
+    "video.fx.lut.look.vintage": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vintage"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vintage"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vintage"
+          }
+        }
+      }
+    },
+    "video.fx.lut.look.warm": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Warm"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cálido"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chaud"
+          }
+        }
+      }
+    },
+    "video.fx.lut.none": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "None"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ninguna"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune"
+          }
+        }
+      }
+    },
+    "video.fx.lut.table": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Table"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tabla"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Table"
           }
         }
       }
