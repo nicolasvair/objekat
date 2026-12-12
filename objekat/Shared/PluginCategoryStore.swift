@@ -227,6 +227,25 @@ final class PluginCategoryStore {
         }
     }
 
+    /// How many plugins carry the colour `index`.
+    func pluginCount(carrying index: Int) -> Int {
+        entries.values.filter { $0.contains(index) }.count
+    }
+
+    /// Deletes the category `index`: every plugin gives the colour up, its name and its place in the tabs' order
+    /// go. A plugin left with no colour becomes uncategorised. Writes only what changes.
+    func deleteCategory(_ index: Int) {
+        var changed = false
+        for (key, list) in entries where list.contains(index) {
+            let rest = list.filter { $0 != index }
+            entries[key] = rest.isEmpty ? nil : rest
+            changed = true
+        }
+        if changed { persist() }
+        setCategoryName("", for: index)
+        if categoryOrder.contains(index) { setCategoryOrder(categoryOrder.filter { $0 != index }) }
+    }
+
     /// Shows or hides the AudioUnits / the VST3s. Hiding the last format shown brings the other one
     /// back: a browser with no external plugin at all is a browser one thinks broken.
     func setShows(au: Bool, vst3: Bool) {

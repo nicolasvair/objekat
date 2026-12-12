@@ -236,6 +236,12 @@ struct Main {
         check(onTab("-neve") == [["UAD Pultec EQP-1A"]], "an exclusion alone filters INSIDE the tab")
         check(onTab("reverb") == [["Big Reverb"]], "a search still looks everywhere")
 
+        // The tab bar's "+": the first colour that is not a tab — the base first, then the others ascending.
+        check(PluginCategoryPalette.firstFree(tabs: []) == 0, "firstFree: nothing taken → the first base colour")
+        check(PluginCategoryPalette.firstFree(tabs: [0, 3]) == 6, "firstFree: follows the base's order")
+        check(PluginCategoryPalette.firstFree(tabs: PluginCategoryPalette.base) == 1, "firstFree: base all taken → 1")
+        check(PluginCategoryPalette.firstFree(tabs: Array(0..<PluginCategoryPalette.count)) == nil, "firstFree: all taken → nil")
+
         print("\(total - failures)/\(total) plugin browser model checks passed")
         exit(failures == 0 ? 0 : 1)
     }

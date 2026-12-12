@@ -152,6 +152,25 @@ struct Main {
         check(PluginCategoryStore(defaults: defaults, ephemeral: false).categoryNames == [4: "Ok", 7: "Trim"],
               "non-numeric / negative keys, blank and non-string values are dropped; names cleaned")
 
+        // Deleting a category (the tab's "Delete…"): every plugin gives the colour up, the name and the order go.
+        let dsuite = "pluginbrowser.del.\(UUID().uuidString)"
+        let dd = UserDefaults(suiteName: dsuite)!
+        defer { dd.removePersistentDomain(forName: dsuite) }
+        let del = PluginCategoryStore(defaults: dd, ephemeral: false)
+        del.toggle(3, format: "VST3", identifier: "a"); del.toggle(6, format: "VST3", identifier: "a")
+        del.toggle(3, format: "VST3", identifier: "b")
+        del.setCategoryName("Dyn", for: 3); del.setCategoryOrder([6, 3])
+        check(del.pluginCount(carrying: 3) == 2 && del.pluginCount(carrying: 6) == 1, "pluginCount counts the carriers")
+        del.deleteCategory(3)
+        check(del.colorIndices(format: "VST3", identifier: "a") == [6], "a plugin keeps its other colours")
+        check(del.colorIndex(format: "VST3", identifier: "b") == nil, "a plugin left with none becomes uncategorised")
+        check(del.categoryName(3) == nil && del.categoryOrder == [6], "the name and the place in the order go")
+        let reread = PluginCategoryStore(defaults: dd, ephemeral: false)
+        check(reread.pluginCount(carrying: 3) == 0 && reread.categoryName(3) == nil && reread.categoryOrder == [6],
+              "the deletion is persisted")
+        let w0 = del.writeCount; del.deleteCategory(9)
+        check(del.writeCount == w0, "deleting a colour nobody carries writes no entry")
+
         // The process default follows the launch arguments (this test is launched with neither flag).
         check(PluginCategoryStore.processIsEphemeral == false, "not ephemeral without --no-recent / --headless")
         check(LaunchArguments(["x", "--headless"]).headless && LaunchArguments(["x", "--no-recent"]).noRecentProjects, "the flags the store reads exist")

@@ -85,6 +85,12 @@ enum PluginCategoryPalette {
         return known + used.sorted().filter { !known.contains($0) }
     }
 
+    /// The colour the tab bar's "+" makes a new category of: the first one of the palette that is not a tab yet —
+    /// the base colours first, in their order, then the others ascending. nil when every colour is taken.
+    static func firstFree(tabs: [Int]) -> Int? {
+        (base + (0..<count).filter { !base.contains($0) }).first { !tabs.contains($0) }
+    }
+
     /// The categories the "+" shortcut offers: the NAMED ones only (a colour with no name is a tab one can
     /// sort plugins with, not something to bind a direction to), in the tabs' order — a named colour that
     /// holds no plugin any more is offered all the same, after the others if `order` does not know it.
