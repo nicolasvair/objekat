@@ -22709,19 +22709,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esc: deselect, cancel"
+            "value": "Esc: deselect, cancel, leave the solo, then close the plugins"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esc: deseleccionar, cancelar"
+            "value": "Esc: deseleccionar, cancelar, salir del solo y luego cerrar los plugins"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Échap : désélectionner, annuler"
+            "value": "Échap : désélectionner, annuler, sortir du solo, puis fermer les plugins"
           }
         }
       }

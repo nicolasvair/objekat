@@ -222,6 +222,9 @@ struct SendCardView: View {
             .help(L("synoptic.send.remove.help"))
         }
         .padding(.horizontal, 7)
+        // Fill the height the layout gives (`SynopticLayout.sendCardH`): the background and the border hug
+        // what they are laid on, so without this the card stayed at its content's height whatever the layout said.
+        .frame(maxHeight: .infinity)
         .background(RoundedRectangle(cornerRadius: 7).fill(isSelected
             ? Color.accentColor.opacity(0.18) : Color(nsColor: .controlBackgroundColor)))
         .overlay(RoundedRectangle(cornerRadius: 7)

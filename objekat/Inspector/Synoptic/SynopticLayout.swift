@@ -900,7 +900,7 @@ enum SynopticLayout {
     // The SENDS (outgoing): a column each, stacked below the stems, each wired by the left down its gutter.
     /// The send's line (aux, level, on/off, menu, ×): its width, and its height.
     static let sendCardW: CGFloat = 236
-    static let sendCardH: CGFloat = 32
+    static let sendCardH: CGFloat = 24
     static let sendCardGap: CGFloat = 10    // between two stacked columns
     /// The space between the stems (or the foot) and the first column.
     static let sendsTopGap: CGFloat = 18

@@ -721,14 +721,11 @@ extension TimelineView {
                 // cancellation of a consolidated object's edit rolls back, which is not something to
                 // do by the side of a chord meant for the solo or the plugin windows.
                 // 's' held + Esc = leaves the solo and does NOTHING else (like s + ⌫: no selection
-                // reset, no tool reset). 'f' held + Esc = hides / shows every plugin editor and
-                // does NOTHING else. A chord only fires on the first press, never on key repeat.
+                // reset, no tool reset, no plugin window closed). A chord only fires on the first
+                // press, never on key repeat. (f + Esc moved to f + H on 12 December 2026: a bare Esc
+                // now CLOSES the plugin windows, so the same key held with F must not mean 'hide'.)
                 if chord.keyCode != nil {
                     if !event.isARepeat { DispatchQueue.main.async { vm.clearAllSolo() } }
-                    return nil
-                }
-                if chord.fKeyCode != nil {
-                    if !event.isARepeat { DispatchQueue.main.async { vm.togglePluginEditorsVisibility() } }
                     return nil
                 }
                 // "Choose object" armed (the Sidechain strip): Esc leaves THAT mode and nothing else.
@@ -742,24 +739,7 @@ extension TimelineView {
                     DispatchQueue.main.async { vm.cancelConsolidateEdit() }
                     return nil
                 }
-                DispatchQueue.main.async {
-                    vm.selectIDs([])
-                    vm.selectedMidiNoteIDs.removeAll()
-                    vm.clearAutomationPointSelection()
-                    vm.selectedMarkerLaneID = nil
-                    vm.activeTool = .toolSelection
-                    vm.isToolPermanent = true
-                    vm.heldToolKeyCode = nil
-                    vm.stemAssignIndex = nil
-                    vm.clearAllSolo()   // Esc also turns every solo off (committed AND temporary)
-                    // A safety net: if the 's' keyUp was lost (an app switch mid-hold),
-                    // Esc gives the click its normal part back.
-                    vm.soloKeyHeld = false
-                    KeyboardClaim.shared.revoke()   // gives a value box's keyboard back too
-                    // A bare Esc also leaves every recording zone unarmed (the earlier branches above do not:
-                    // each of them answers what it is in the middle of and returns first).
-                    vm.disarmAllRecordZones()
-                }
+                DispatchQueue.main.async { vm.performBareEscape() }
             case 36, 76:  // Return / numpad Enter
                 // 's' held → freezes into the committed solo what one is hearing temporarily (the starting
                 // selection plus click adjustments). Nothing to clear first: the two layers add up, so
@@ -1055,10 +1035,16 @@ extension TimelineView {
                     }
                     cheat.schedule(.tool(.toolVolume), in: vm)
                     return nil
+                case "h":
+                    // F held + H (Hide) = hides / shows every plugin editor and does NOTHING else.
+                    if chord.fKeyCode != nil, !flags.contains(.command), !flags.contains(.option) {
+                        if !event.isARepeat { DispatchQueue.main.async { vm.togglePluginEditorsVisibility() } }
+                        return nil
+                    }
                 case "f":
                     // 'F' = the FX tool: hovering an object shows its plugins (@see FXStripLayout).
                     if flags.contains(.command) || flags.contains(.option) { break }
-                    chord.fKeyCode = event.keyCode   // F + Esc (see the Escape case)
+                    chord.fKeyCode = event.keyCode   // F + H (see case "h")
                     guard !event.isARepeat else { return nil }
                     let permanent = flags.contains(.shift)
                     DispatchQueue.main.async {

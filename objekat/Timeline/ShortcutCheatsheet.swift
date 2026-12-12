@@ -116,12 +116,12 @@ enum ShortcutCheatsheet {
         // CheatsheetPanel).
         case .toolStemAssign:
             return []
-        // FX: the mouse, whose strip says it on its boxes (their tooltips), and ONE key: Esc, held
+        // FX: the mouse, whose strip says it on its boxes (their tooltips), and ONE key: H, held
         // with F, puts every plugin editor away (or brings them back).
         case .toolFX:
             return [
                 ShortcutSection(title: L("cheatsheet.section.keyboard"), rows: [
-                    ShortcutRow(keys: "⎋", label: L("cheatsheet.fx.hideEditors")),
+                    ShortcutRow(keys: "H", label: L("cheatsheet.fx.hideEditors")),
                 ]),
                 ShortcutSection(title: L("cheatsheet.section.mouse"), rows: [
                     ShortcutRow(keys: L("cheatsheet.keys.hoverObject"), label: L("cheatsheet.fx.strip")),
