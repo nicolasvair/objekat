@@ -104,6 +104,16 @@ enum ProjectPaths {
         case .aux, .midiClip:
             break
         }
+        // A LUT effect's `.cube` file travels like a sound (format 49): relative when it lives in the folder.
+        if !o.videoEffects.isEmpty { n.videoEffects = rewritingLUTPaths(o.videoEffects, transform) }
         return n
+    }
+
+    private static func rewritingLUTPaths(_ chain: [VideoEffect], _ transform: (String) -> String) -> [VideoEffect] {
+        chain.map { e in
+            var n = e.mappingChildSeries { rewritingLUTPaths($0, transform) }
+            if let p = n.lut?.path { n.lut?.path = transform(p) }
+            return n
+        }
     }
 }

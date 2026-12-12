@@ -178,7 +178,8 @@ enum VideoEffectEditorWindow {
     static func show(viewModel: EditViewModel, objectID: UUID, effectID: UUID) {
         if let p = panels[effectID] { p.makeKeyAndOrderFront(nil); return }
         guard let effect = viewModel.videoEffect(effectID, of: objectID), !effect.isContainer else { return }
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 320, height: 200),
+        let height: CGFloat = effect.kind == .curves ? 420 : effect.kind == .lut ? 130 : 200
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 320, height: height),
                             styleMask: [.titled, .closable, .utilityWindow],
                             backing: .buffered, defer: false)
         panel.title = L(effect.kind.labelKey)
@@ -199,6 +200,11 @@ enum VideoEffectEditorWindow {
     static func close(effectID: UUID) {
         panels[effectID]?.close()
     }
+
+    /// Every effect window — a bare Esc closes them with the plugin editors (@see closeAllPluginEditors).
+    static func closeAll() {
+        for p in Array(panels.values) { p.close() }
+    }
 }
 
 private struct VideoEffectEditorView: View {
@@ -211,6 +217,11 @@ private struct VideoEffectEditorView: View {
     @ViewBuilder private var content: some View {
         if let effect = viewModel.videoEffect(effectID, of: objectID) {
             VStack(alignment: .leading, spacing: 8) {
+                switch effect.kind {
+                case .curves: VideoCurvesEditor(viewModel: viewModel, objectID: objectID, effect: effect)
+                case .lut:    VideoLUTPicker(viewModel: viewModel, objectID: objectID, effect: effect)
+                default:      EmptyView()
+                }
                 ForEach(effect.kind.params, id: \.key) { p in
                     let ref = ParamRef.videoEffect(effectID: effectID, key: p.key)
                     HStack {

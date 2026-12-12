@@ -253,10 +253,21 @@ extension CommandRegistry {
                                         .object(["gain_db": .number(Double(g[i])), "muted": .bool(m[i]),
                                                  "effects": effectsJSON(v)]) })])
                 }
-                return .object(["id": .string(e.id.uuidString), "kind": .string(e.kind.rawValue),
+                var o: [String: JSONValue] = ["id": .string(e.id.uuidString), "kind": .string(e.kind.rawValue),
                                 "enabled": .bool(e.isEnabled),
                                 "values": .object(Dictionary(uniqueKeysWithValues:
-                                    e.kind.params.map { ($0.key, JSONValue.number(e.value($0.key))) }))])
+                                    e.kind.params.map { ($0.key, JSONValue.number(e.value($0.key))) }))]
+                if e.kind == .curves {
+                    let set = e.curves ?? .identity
+                    o["curves"] = .object(Dictionary(uniqueKeysWithValues: VideoCurveSet.Channel.allCases.map { ch in
+                        (ch.rawValue, JSONValue.array(set[ch].map { .array([.number($0.x), .number($0.y)]) }))
+                    }))
+                }
+                if e.kind == .lut {
+                    o["lut"] = .object(["builtin": .stringOrNull(e.lut?.builtin), "path": .stringOrNull(e.lut?.path),
+                                        "error": .stringOrNull(VideoLUTStore.shared.failure(e.lut))])
+                }
+                return .object(o)
             })
         }
 
@@ -272,6 +283,44 @@ extension CommandRegistry {
                 throw CommandError(code: .not_found, message: "no effect \(fx) on \(id)")
             }
             return e
+        }
+
+        /// `curves` of a script: { master|red|green|blue: [[x, y], …] } (or [{x, y}, …]).
+        func applyCurves(_ vm: EditViewModel, _ id: UUID, _ fx: UUID, _ raw: JSONValue?) throws {
+            guard let obj = raw?.objectValue else { return }
+            for (name, list) in obj {
+                guard let ch = VideoCurveSet.Channel(rawValue: name), let pts = list.arrayValue else {
+                    throw CommandError(code: .bad_params, message: "curves: unknown channel '\(name)'")
+                }
+                let points: [VideoCurvePoint] = try pts.map { p in
+                    if let a = p.arrayValue, a.count == 2, let x = a[0].doubleValue, let y = a[1].doubleValue {
+                        return VideoCurvePoint(x: x, y: y)
+                    }
+                    if let o = p.objectValue, let x = o["x"]?.doubleValue, let y = o["y"]?.doubleValue {
+                        return VideoCurvePoint(x: x, y: y)
+                    }
+                    throw CommandError(code: .bad_params, message: "curves: a point is [x, y] or {x, y}")
+                }
+                vm.setVideoEffectCurve(fx, of: id, channel: ch, points: points)
+            }
+        }
+
+        /// `lut` of a script: a built-in look's name, or a `.cube` path (imported as the editor does).
+        func applyLUT(_ vm: EditViewModel, _ id: UUID, _ fx: UUID, _ raw: JSONValue?) throws {
+            guard let name = raw?.stringValue else { return }
+            let ref: VideoLUTRef
+            if let look = VideoLUTLook(rawValue: name) {
+                ref = .look(look)
+            } else if name.hasPrefix("/") {
+                switch vm.importLUTFile(URL(fileURLWithPath: name)) {
+                case .success(let path): ref = .file(path)
+                case .failure(let f): throw CommandError(code: .bad_params, message: "lut: \(f.reason)")
+                }
+            } else {
+                throw CommandError(code: .bad_params, message: "lut: '\(name)' is neither a look nor an absolute .cube path")
+            }
+            // No undo point of its own: the command's bus pushes the one point (`undo: .bus`).
+            vm.updateVideoEffects(id) { $0 = VideoEffectChain.mappingEntry(fx, in: $0) { var n = $0; n.lut = ref; return n } }
         }
 
         register("video.effect.list",
@@ -294,7 +343,9 @@ extension CommandRegistry {
                           ParamSpec("index", "int", required: false, "Place in the series (default: the end)."),
                           ParamSpec("block", "string", required: false, "A parallel block: the series is its branch `voice`."),
                           ParamSpec("voice", "int", required: false, "The branch of `block` (default 0)."),
-                          ParamSpec("values", "object", required: false, "{ key: 0…1 } to set at once.")],
+                          ParamSpec("values", "object", required: false, "{ key: 0…1 } to set at once."),
+                          ParamSpec("curves", "object", required: false, "Curves effect: as video.effect.set."),
+                          ParamSpec("lut", "string", required: false, "LUT effect: as video.effect.set.")],
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let id = try p.uuid("id")
@@ -312,7 +363,14 @@ extension CommandRegistry {
                 guard let d = v.doubleValue else { continue }
                 vm.setVideoEffectValue(fx, of: id, key: k, value: d)
             }
+            try applyCurves(vm, id, fx, p.raw["curves"])
+            try applyLUT(vm, id, fx, p.raw["lut"])
             return .object(["effect": .string(fx.uuidString), "effects": effectsJSON(vm.videoEffects(of: id))])
+        }
+
+        register("video.effect.luts",
+                 summary: "The built-in looks of the LUT image effect (the names `video.effect.set` takes as `lut`).") { _ in
+            .object(["looks": .array(VideoLUTLook.allCases.map { .string($0.rawValue) })])
         }
 
         register("video.effect.set",
@@ -320,6 +378,10 @@ extension CommandRegistry {
                  params: [ParamSpec("id", "string", "The picture or group."),
                           ParamSpec("effect", "string", "The effect's id."),
                           ParamSpec("values", "object", required: false, "{ key: 0…1 }."),
+                          ParamSpec("curves", "object", required: false,
+                                    "Curves effect: { master|red|green|blue: [[x, y], …] }, 0…1 each."),
+                          ParamSpec("lut", "string", required: false,
+                                    "LUT effect: a built-in look (video.effect.luts) or an absolute .cube path."),
                           ParamSpec("enabled", "bool", required: false, "On / off."),
                           ParamSpec("remove", "bool", required: false, "Removes the effect.")],
                  undo: .bus) { p in
@@ -331,6 +393,8 @@ extension CommandRegistry {
                 guard let d = v.doubleValue else { continue }
                 vm.setVideoEffectValue(fx, of: id, key: k, value: d)
             }
+            try applyCurves(vm, id, fx, p.raw["curves"])
+            try applyLUT(vm, id, fx, p.raw["lut"])
             if let on = p.raw["enabled"]?.boolValue, on != e.isEnabled {
                 vm.updateVideoEffects(id) { $0 = VideoEffectChain.mappingEntry(fx, in: $0) { var n = $0; n.isEnabled = on; return n } }
             }

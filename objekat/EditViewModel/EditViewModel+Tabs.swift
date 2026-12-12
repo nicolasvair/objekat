@@ -127,6 +127,8 @@ extension EditViewModel {
         }
         // The inputs' chains (E9): an FX on a card input, an instrument on a MIDI input.
         for plug in inputChains.allPlugins where isPluginEditorOpen(plug: plug) { closePluginEditor(plug: plug) }
+        // The image effects' windows: plugin editors of the picture, closed with the sound's.
+        VideoEffectEditorWindow.closeAll()
     }
 
     // MARK: - Park / restore
