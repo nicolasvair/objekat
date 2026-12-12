@@ -280,13 +280,16 @@ extension CommandRegistry {
         register("debug.escape",
                  summary: "Presses a BARE Esc as the timeline would once the chords and the modes in progress "
                         + "have had their say: deselects, back to the arrow tool, every solo off, recording "
-                        + "zones disarmed — and, only when NO solo was on, closes every plugin editor. Answers "
+                        + "zones disarmed — and, only when NO solo was on and a plugin window is open, closes every plugin "
+                        + "editor INSTEAD of deselecting (the next Esc deselects). Answers "
                         + "`had_solo` (before the press) and `closed_editors`.",
-                 params: [],
-                 undo: .none) { _ in
+                 params: [ParamSpec("windows_open", "bool", required: false,
+                                    "Pretend a plugin window is open or not (headless opens none); absent = the real state.")],
+                 undo: .none) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let hadSolo = vm.hasAnySolo
-            let closed = vm.performBareEscape()
+            let windowsOpen = try p.optionalBool("windows_open")
+            let closed = vm.performBareEscape(windowsOpen: windowsOpen)
             return .object(["had_solo": .bool(hadSolo), "closed_editors": .bool(closed)])
         }
 

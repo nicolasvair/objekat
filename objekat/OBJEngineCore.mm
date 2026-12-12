@@ -3047,6 +3047,12 @@ static BOOL gOBJAudioDisabled = NO;
     return NO;
 }
 
+- (BOOL)isAnyPluginEditorOpen {
+    for (auto& kv : _editorWindows)
+        if (kv.second) return YES;
+    return NO;
+}
+
 - (NSArray<NSString*>* _Nonnull)hideVisiblePluginEditors {
     NSMutableArray<NSString*>* keys = [NSMutableArray array];
     for (auto& kv : _editorWindows) {
