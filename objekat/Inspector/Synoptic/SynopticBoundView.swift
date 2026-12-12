@@ -539,16 +539,8 @@ struct SynopticBoundView: View {
             onFXRelease: { viewModel.releaseFXBlock(hostID: objectID, blockID: $0) },
             onFXRemove: { viewModel.removeFXBlock(hostID: objectID, blockID: $0) },
             onFXDelete: { blockID in
-                if let id = fxLinkID(of: blockID) { viewModel.deleteFXLink(id) }
+                if let id = fxLinkID(of: blockID) { viewModel.deleteFXLinkAsking(id) }
             },
-            canCreateFXLink: { viewModel.canCreateFXLink(host: objectID, pluginIDs: $0) },
-            onCreateFXLink: { ids in
-                if viewModel.createFXLink(from: objectID, pluginIDs: ids) != nil {
-                    viewModel.setPluginSelection([], host: objectID)
-                }
-            },
-            joinableFXLinks: { viewModel.joinableFXLinks(host: objectID) },
-            onJoinFXLink: { viewModel.attachFXLink($0, to: objectID) },
             onToggleContent: {
                 if viewModel.isInConsolidateEditStack(objectID) {
                     if viewModel.editingPlacementID == objectID { viewModel.closeConsolidate() }

@@ -478,8 +478,6 @@ private struct StemFXPopover: View {
     /// The keyboard shortcut's number (a reminder of the key → stem link). nil beyond 9.
     var number: Int? = nil
 
-    @State private var confirmDelete = false
-
     // A width fitted to the VERTICAL signal view (the old 540 was sized for the horizontal one).
     private let popoverWidth: CGFloat = 300
 
@@ -522,28 +520,6 @@ private struct StemFXPopover: View {
                     .toggleStyle(.checkbox)
                     .font(.caption2)
                     .help(L("stem.routeToMain.help"))
-
-                    // Deleting the stem: the clips assigned to it fall back on the Main.
-                    Button(role: .destructive) {
-                        confirmDelete = true
-                    } label: {
-                        Image(systemName: "trash")
-                            .font(.system(size: 11))
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                    .help(L("stem.delete.help"))
-                    .confirmationDialog(
-                        L("stem.delete.confirmTitle", stem.name),
-                        isPresented: $confirmDelete, titleVisibility: .visible
-                    ) {
-                        Button(L("stem.delete.confirmButton"), role: .destructive) {
-                            viewModel.removeStem(id: stem.id)   // internal undo push
-                        }
-                        Button(L("common.cancel"), role: .cancel) {}
-                    } message: {
-                        Text(L("stem.delete.confirmMessage"))
-                    }
                 }
             }
             .padding(.horizontal, 12).padding(.vertical, 9)
@@ -659,6 +635,19 @@ private struct StemColorMenuOverlay: NSViewRepresentable {
                 item.target = proxy
                 item.representedObject = proxy
                 menu.addItem(item)
+                // "Delete…", as on a marker row: the clips assigned to the stem fall back on the Main. Asked
+                // first — the bus's FX go with it.
+                let deleteProxy = MenuActionProxy { [weak viewModel] in
+                    guard let viewModel, let stem = viewModel.stems.first(where: { $0.id == stemID }) else { return }
+                    guard viewModel.confirm(L("stem.delete.confirmTitle", stem.name), L("stem.delete.confirmMessage"),
+                                            yes: L("stem.delete.confirmButton"), no: L("common.cancel")) else { return }
+                    viewModel.removeStem(id: stemID)   // internal undo push
+                }
+                let deleteItem = NSMenuItem(title: L("menu.context.delete"),
+                                            action: #selector(MenuActionProxy.run), keyEquivalent: "")
+                deleteItem.target = deleteProxy
+                deleteItem.representedObject = deleteProxy
+                menu.addItem(deleteItem)
                 menu.addItem(.separator())
             }
             let current = viewModel.stems.first(where: { $0.id == stemID })?.colorIndex

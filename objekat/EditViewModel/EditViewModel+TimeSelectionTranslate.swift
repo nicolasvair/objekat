@@ -49,7 +49,7 @@ extension EditViewModel {
             // The zone's free comments are copied with it (the ones a taken group carries are in
             // its fragment).
             let notes = Self.clipboardComments(
-                timeSelectionComments(lo: t1, hi: t2, lanes: sel.lanes, capturedGroupIDs: captured))
+                timeSelectionCommentParts(lo: t1, hi: t2, lanes: sel.lanes, capturedGroupIDs: captured))
             guard !fragments.isEmpty || !notes.isEmpty else { return nil }
             pushUndo()
             let anchors = Dictionary(uniqueKeysWithValues:
@@ -72,11 +72,13 @@ extension EditViewModel {
         let overlapsObject = laneEntries.contains { e in
             sel.lanes.contains(e.displayLane) && e.absStart < t2 && e.absStart + e.item.duration > t1
         }
-        let startsComment = !timeSelectionComments(lo: t1, hi: t2, lanes: sel.lanes,
-                                                   capturedGroupIDs: []).isEmpty
+        let startsComment = !timeSelectionOverlappingComments(lo: t1, hi: t2, lanes: sel.lanes,
+                                                              capturedGroupIDs: []).isEmpty
         guard overlapsObject || startsComment else { return nil }
 
         pushUndo()
+        // A comment crossing a bound is split there, as the objects are just below: the part inside travels.
+        splitTimeSelectionComments(lo: t1, hi: t2, lanes: sel.lanes, capturedGroupIDs: [])
         let inside = overlapsObject ? prepareTimeSelectionTranslate(sel) : []
         // The zone's free comments travel with it, read once the splits at the two bounds are
         // done: the groups carried whole carry their own.

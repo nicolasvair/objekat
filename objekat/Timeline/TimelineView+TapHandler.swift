@@ -180,7 +180,7 @@ extension TimelineView {
         guard viewModel.activeTool == .toolSelection else { return }
         guard point.y > rulerHeight else { return }
 
-        // The cancel button (✕) of the open consolidated object: the top-right zone of the placement
+        // The ✓ / ↩︎ buttons of the open consolidated object: the top-right zone of the placement
         // being edited. The block being pure presentation, the click is resolved geometrically
         // here (with priority over the selection). See SoundBlockView/GroupBlockView (`isEditing`).
         if let pid = viewModel.editingPlacementID,
@@ -188,10 +188,10 @@ extension TimelineView {
             let bx = e.absStart * pixelsPerSecond
             let bw = max(e.item.duration * pixelsPerSecond, 2)
             let by = rulerHeight + Double(e.displayLane) * laneStep
-            let btn = CGRect(x: bx + bw - 26, y: by + 1, width: 25, height: 24)
-            if btn.contains(point) {
-                viewModel.cancelConsolidateEdit()
-                return
+            switch EditingConsolidateButtons.hit(at: point, blockMaxX: bx + bw, blockMinY: by) {
+            case .cancel?:   viewModel.cancelConsolidateEdit(); return
+            case .validate?: viewModel.closeConsolidate(force: true); return
+            case nil:        break
             }
         }
 

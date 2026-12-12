@@ -562,7 +562,7 @@ with ObjekatClient(SOCK, timeout=180) as c:
     # ══════════════════════════════════════════════════════════════════════════════════════
     # Time selection
     # ══════════════════════════════════════════════════════════════════════════════════════
-    @test("T27 a zone over the START of a comment copies it whole")
+    @test("T27 a zone over the START of a comment copies the part inside it (12 December 2026: like an object)")
     def _():
         bare()
         n = laid_note("zone", 10.0, 2, 1.0)
@@ -572,19 +572,19 @@ with ObjekatClient(SOCK, timeout=180) as c:
         cmd("timesel.set", start=30.0, end=31.0, lanes=[2])
         cmd("clipboard.paste")
         new = [x for x in timeline_comments() if x["id"] != n]
-        check("T27 whole (1 s), same text, laid at the paste point",
-              len(new) == 1 and approx(new[0]["duration"], 1.0) and new[0]["text"] == "zone"
+        check("T27 the part inside (0.5 s), same text, laid at the paste point",
+              len(new) == 1 and approx(new[0]["duration"], 0.5) and new[0]["text"] == "zone"
               and 30.0 - 1e-6 <= new[0]["abs_start"] <= 30.5 + 1e-6, str(new))
 
-    @test("T28 a zone that covers only the END of a comment does not take it")
+    @test("T28 a zone that covers only the END of a comment takes that end (like an object)")
     def _():
         bare()
         laid_note("end only", 10.0, 2, 1.0)
         cmd("timesel.set", start=10.5, end=11.5, lanes=[2])
         r = cmd("timesel.copy")
-        check("T28 nothing taken", r.get("comments") == 0, str(r))
+        check("T28 the end taken", r.get("comments") == 1, str(r))
 
-    @test("T29 timesel.delete takes the comments that START in the zone, in the timeline AND in a group")
+    @test("T29 timesel.delete cuts the comments it overlaps like objects, in the timeline AND in a group")
     def _():
         f = new_fixture()
         free = cmd("comment.create", **{"from": f["gs"] + 1.1, "to": f["gs"] + 1.6, "lane": 5,
@@ -592,9 +592,12 @@ with ObjekatClient(SOCK, timeout=180) as c:
         rows = child_lanes(f["g"]) + [cget(free)["display_lane"]]
         cmd("timesel.set", start=f["gs"] + 0.9, end=f["gs"] + 1.5, lanes=rows)
         r = cmd("timesel.delete")
-        check("T29 both comments are gone", cget(f["c"]) is None and cget(free) is None, str(r))
+        check("T29 both comments lose their head: they start where the zone ends",
+              cget(f["c"]) is not None and approx(cget(f["c"])["abs_start"], f["gs"] + 1.5)
+              and cget(free) is not None and approx(cget(free)["abs_start"], f["gs"] + 1.5), str(r))
         undo()
-        check("T29 undo gives them back", cget(f["c"]) is not None and cget(free) is not None)
+        check("T29 undo gives them back whole", approx(cget(f["c"])["abs_start"], f["gs"] + 1.0)
+              and approx(cget(free)["abs_start"], f["gs"] + 1.1))
 
     @test("T30 timesel.cut then paste: the comments travel, one undo per gesture")
     def _():
@@ -605,12 +608,13 @@ with ObjekatClient(SOCK, timeout=180) as c:
         cmd("timesel.set", start=f["gs"] + 0.9, end=f["gs"] + 1.5, lanes=rows)
         r = cmd("timesel.cut")
         check("T30 cut answered with two comments", r.get("comments") == 2, str(r))
-        check("T30 cut: none left", len(lst()) == 0)
+        check("T30 cut: only the tails past the zone are left", len(lst()) == 2
+              and all(approx(x["abs_start"], f["gs"] + 1.5) for x in lst()), str(lst()))
         cmd("timesel.set", start=40.0, end=41.0, lanes=[rows[0]])
         cmd("clipboard.paste")
-        check("T30 paste: two again", len(lst()) == 2, str(len(lst())))
+        check("T30 paste: the two parts cut come back", len(lst()) == 4, str(len(lst())))
         undo()
-        check("T30 one undo for the paste", len(lst()) == 0)
+        check("T30 one undo for the paste", len(lst()) == 2)
         undo()
         check("T30 one undo for the cut", len(lst()) == 2)
 
@@ -868,7 +872,7 @@ with ObjekatClient(SOCK, timeout=180) as c:
         check("T40 a comment held by a folded group is not taken", f["c"] not in comment_ids(),
               str(comment_ids()))
 
-    @test("T41 ⌫ after a rubber band is the ZONE's: it carves, and takes the comments starting in it")
+    @test("T41 ⌫ after a rubber band is the ZONE's: it carves, and cuts the comments like objects")
     def _():
         bare()
         a = clip(0, 2.0)                                   # 2.0 → 2.4
@@ -885,8 +889,9 @@ with ObjekatClient(SOCK, timeout=180) as c:
               a not in ids_left and b in ids_left and approx(start_of(b), 3.2, 1e-3)
               and obj(b)["duration"] < 0.4 - 0.15, str([(start_of(b), obj(b)["duration"])]))
         left = [x["id"] for x in lst()]
-        check("T41 the comments that START in the zone went (selected or not)",
-              d not in left and g not in left and e in left, str(left))
+        check("T41 the comment inside the zone went, the one crossing its end lost its head (selected or not)",
+              d not in left and g in left and approx(next(x for x in lst() if x["id"] == g)["abs_start"], 3.2)
+              and e in left, str(left))
         undo()
         check("T41 ONE undo brings everything back",
               len(objs()) == n_objs and len(lst()) == n_notes and approx(start_of(b), 3.0),

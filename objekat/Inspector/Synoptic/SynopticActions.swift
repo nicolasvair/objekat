@@ -218,12 +218,6 @@ struct SynopticActions {
     var onFXRemove: ((UUID) -> Void)? = nil
     /// Dissolve the bin on every host.
     var onFXDelete: ((UUID) -> Void)? = nil
-    /// Right click → 'Create an FX link' from these plugins (nil = never offered).
-    var canCreateFXLink: (([UUID]) -> Bool)? = nil
-    var onCreateFXLink: (([UUID]) -> Void)? = nil
-    /// The bins this host does not hold yet, and joining one.
-    var joinableFXLinks: (() -> [(id: UUID, name: String)])? = nil
-    var onJoinFXLink: ((UUID) -> Void)? = nil
 
     /// A double click on the content pill of a consolidated instance: open its content, or validate
     /// it when it is open.

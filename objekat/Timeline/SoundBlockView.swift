@@ -383,7 +383,7 @@ struct SoundBlockView: View {
                 .allowsHitTesting(false)
             }
 
-            // An OPEN consolidated object: a cancel button (✕) at the top right, preceded by
+            // An OPEN consolidated object: ✓ (validate, forced) and ↩︎ (cancel) at the top right, preceded by
             // the preview spinner during a live auto-bake. WITHOUT a veil — the object stays editable.
             // The click on ✕ is detected geometrically by the canvas (the top-right zone).
             if isEditing && !isBaking {
@@ -394,10 +394,7 @@ struct SoundBlockView: View {
                             if isPreviewing {
                                 ProgressView().controlSize(.small).scaleEffect(0.7)
                             }
-                            Image(systemName: "arrow.uturn.backward.circle.fill")
-                                .font(.system(size: 14))
-                                .symbolRenderingMode(.palette)
-                                .foregroundStyle(.white, .red)
+                            EditingConsolidateButtons()
                         }
                         .padding(3)
                     }

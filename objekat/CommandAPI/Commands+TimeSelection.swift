@@ -642,7 +642,7 @@ extension CommandRegistry {
                  DEBUG. The take and the release of a ZONE carried by the hand, with no mouse: the very \
                  functions the drag handler calls (`beginTimeSelectionTranslate` then \
                  `commitTimeSelectionTranslate`). The zone takes its objects (cut at the bounds, or copied \
-                 under `alt`) and the free comments that START in it — a zone that holds comments only \
+                 under `alt`) and the free comments it overlaps (cut at the bounds too) — a zone that holds comments only \
                  is carried like any other; a zone that takes nothing is refused with `invalid_state` \
                  and leaves no undo point. `dt` seconds and `dl` display rows (no snap; the floor at 0 \
                  holds). The zone's range follows. Answers `ids` (the objects now selected) and \

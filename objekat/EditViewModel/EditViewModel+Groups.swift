@@ -286,6 +286,10 @@ extension EditViewModel {
 
         pushUndo()
 
+        // The comments of the zone come in like the objects (split at the bounds too) — read now, on the
+        // display as it stands, before the objects leave their rows.
+        let notes = splitCommentsForGroup(lo: t1, hi: t2, lanes: sel.lanes, frame: nil)
+
         // Splitting the clips crossing the bounds. The list is recomputed after each pass:
         // _splitInternal creates a new top-level item on the same lane.
         for id in topLevelClipIDsInSelection() {
@@ -331,6 +335,7 @@ extension EditViewModel {
         syncAdd(group)
         // The group's bus may have changed the scope of a send. @see canRouteSend
         resyncAllSends()
+        if !notes.isEmpty { adoptComments(notes, intoGroup: group.id, memberLanes: Set(inside.map(\.lane))) }
         selectedIDs = [group.id]
         timeSelection = nil
         isDirty = true
@@ -358,6 +363,9 @@ extension EditViewModel {
 
         pushUndo()
 
+        // The comments the parent carries on the zone's rows come in like its children (@see the top level).
+        let notes = splitCommentsForGroup(lo: t1, hi: t2, lanes: sel.lanes, frame: parentID)
+
         for id in childIDsInSelection() {
             guard let c = find(id: id), !c.isInfiniteBus,   // no edge to split at (@see `cut`)
                   c.startTime < t1, c.startTime + c.duration > t1 else { continue }
@@ -377,8 +385,10 @@ extension EditViewModel {
         // A selection with no child at all: the sub-group is born all the same (empty), on the top lane of
         // the selection brought back into the parent's coordinates — the same stance as at the top level.
         let fallbackLane = max(0, (sel.lanes.min() ?? 0) - (container.displayLane + 1))
+        let memberLanes = Set(insideIDs.compactMap { find(id: $0)?.lane })
         guard let newID = makeSubgroup(from: insideIDs, in: parentID,
                                        bounds: t1...t2, fallbackLane: fallbackLane) else { return }
+        if !notes.isEmpty { adoptComments(notes, intoGroup: newID, memberLanes: memberLanes) }
         selectedIDs   = [newID]
         timeSelection = nil
         isDirty       = true

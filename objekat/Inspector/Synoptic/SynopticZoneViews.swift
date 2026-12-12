@@ -338,8 +338,11 @@ struct AudioFileZoneView: View {
 
     private func installBaseCommandArrowMonitorIfNeeded() {
         guard baseCommandArrowMonitor == nil else { return }
+        // The field's own window, read now (the hand has just focused it): a ⌘↑ typed in a plugin window in
+        // front belongs to the plugin, even while this field keeps its focus behind it.
+        let home = NSApp.keyWindow
         baseCommandArrowMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            guard baseFocused, event.modifierFlags.contains(.command),
+            guard baseFocused, event.window === home, event.modifierFlags.contains(.command),
                   event.keyCode == 125 || event.keyCode == 126 else { return event }
             nudgeBaseBPM(by: event.keyCode == 126 ? 10 : -10)
             return nil

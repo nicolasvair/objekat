@@ -1055,7 +1055,11 @@ extension EditViewModel {
     /// `finishCloseConsolidate`, once the render has succeeded, so that one ⌘Z gives back both the
     /// content and the setting — and nothing is written for a failed render, a Cancel or a closing
     /// with no modification. Without a `mode` there is nothing to remember.
-    func closeConsolidate(mode: ConsolidateCloseMode? = nil, remember: Bool = false) {
+    ///
+    /// `force`: re-bakes even when the content's signature says nothing changed — the green ✓ of the open
+    /// object. A plugin can change what it renders without changing any state the signature reads (an ARA
+    /// editor such as Melodyne keeps its edits in its own document): the hand then says it did change.
+    func closeConsolidate(mode: ConsolidateCloseMode? = nil, remember: Bool = false, force: Bool = false) {
         guard let defID = editingConsolidateID, let placementID = editingPlacementID,
               let contentID = editingContentRootID, let oldWaveZero = consolidateEditStack.last?.oldWaveZero,
               let engine, find(id: placementID) != nil, let content = find(id: contentID),
@@ -1084,7 +1088,7 @@ extension EditViewModel {
         // to the one materialised AT OPENING, the official wave already reflects exactly that root.
         // No point re-rendering → it closes like a cancel that KEEPS the instance level (the stage's FX,
         // fader, window, sends… as they are now), on the current wave, with no new revision and no render.
-        if let opened = consolidateEditStack.last?.openedSubtree,
+        if !force, let opened = consolidateEditStack.last?.openedSubtree,
            let sigOpen = subtreeSignature(opened),
            let sigNow = subtreeSignature(withCapturedPluginStates(content)),
            sigOpen == sigNow {

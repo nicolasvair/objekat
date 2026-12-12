@@ -44,31 +44,24 @@ extension EditViewModel {
         return .delete(id)
     }
 
-    /// Applies a group op: removal, truncation (bounds + cutting the children)
+    /// Applies a group op: removal, a trim of its window (the children untouched)
     /// or a hole (split in two, then truncating the left part).
     private func _applyGroupOp(_ op: GroupOverlapOp) {
         switch op {
         case .delete(let gid):
             remove(id: gid)
 
+        // A group overlapped on ONE side is trimmed like a hand trims it: its WINDOW moves, its children do not
+        // (they are in absolute time, the window crops them). Cutting the children here, as it used to, made the
+        // overlap destructive — trim group A onto group B, pull A back, and B had a hole where its matter had
+        // been. Now B's edge simply waits behind A, and pulling it back gives everything back.
         case .trimStart(let gid, let to, let end):
-            guard let g = find(id: gid) else { return }
-            _cutGroupChildren(groupID: gid, cutLo: g.startTime, cutHi: to)
-            update(id: gid) { obj in
-                obj.startTime = to
-                obj.duration  = end - to
-                obj.fadeIn    = min(obj.fadeIn, obj.duration)
-            }
-            if let obj = find(id: gid) { syncPosition(obj) }
+            guard find(id: gid) != nil else { return }
+            updateTrim(id: gid, newStart: to, newDuration: end - to)
 
-        case .trimEnd(let gid, let to, _):
-            guard let g = find(id: gid) else { return }
-            _cutGroupChildren(groupID: gid, cutLo: to, cutHi: g.startTime + g.duration)
-            update(id: gid) { obj in
-                obj.duration = to - obj.startTime
-                obj.fadeOut  = min(obj.fadeOut, obj.duration)
-            }
-            if let obj = find(id: gid) { syncPosition(obj) }
+        case .trimEnd(let gid, let to, let start):
+            guard find(id: gid) != nil else { return }
+            updateDuration(id: gid, duration: to - start)
 
         case .hole(let gid, let ns, let ne, let start, _):
             // Split at ne → the right part [ne, end] left intact, then truncate the

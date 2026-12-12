@@ -140,12 +140,13 @@ struct PluginBrowserView: View {
         PluginBrowserFormats(au: categories.showsAU, vst3: categories.showsVST3)
     }
 
-    /// The colours that hold a plugin, in the order the hand gave their tabs.
+    /// The colours that hold a plugin — and the NAMED ones, which are categories even while empty (the tab bar's
+    /// "+" makes them so) — in the order the hand gave their tabs.
     private var usedCategories: [Int] {
-        PluginCategoryPalette.ordered(
-            used: PluginBrowserModel.usedCategories(catalog: viewModel.availablePlugins, kind: kind,
-                                                    formats: formats, categories: categories.entries),
-            order: categories.categoryOrder)
+        let used = PluginBrowserModel.usedCategories(catalog: viewModel.availablePlugins, kind: kind,
+                                                     formats: formats, categories: categories.entries)
+        let named = categories.categoryNames.keys.filter { $0 >= 0 && $0 < PluginCategoryPalette.count }
+        return PluginCategoryPalette.ordered(used: Array(Set(used).union(named)), order: categories.categoryOrder)
     }
 
     /// The page on screen: the chosen one while it still exists, "All" otherwise.
@@ -286,6 +287,18 @@ struct PluginBrowserView: View {
                     ForEach(Array(tabs.enumerated()), id: \.element) { position, index in WithPerceptionTracking {
                         colourTab(index, position: position, tabs: tabs)
                     } }
+                    // '+': a new category, as the stem bar's '+' makes a new stem — the first free colour, named
+                    // at once (a named colour is a tab even with no plugin yet), its name field open.
+                    if let free = PluginCategoryPalette.firstFree(tabs: tabs) {
+                        Button { addCategory(free, after: tabs) } label: {
+                            Image(systemName: "plus")
+                                .font(.system(size: 10, weight: .semibold))
+                                .frame(width: 18, height: 18)
+                                .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.08)))
+                        }
+                        .buttonStyle(.plain)
+                        .help(L("pluginBrowser.category.add.help"))
+                    }
                 }
                 .coordinateSpace(name: Self.colourTabSpace)
             }
@@ -432,7 +445,36 @@ struct PluginBrowserView: View {
         item.target = proxy
         item.representedObject = proxy
         menu.addItem(item)
+        // "Delete…", as a stem's and a marker row's: the plugins that carry the colour give it up (asked first
+        // when there are any).
+        let store = categories
+        let deleteProxy = MenuActionProxy { [weak viewModel] in
+            let n = store.pluginCount(carrying: index)
+            if n > 0, let viewModel {
+                let name = PluginCategoryPalette.label(name: store.categoryName(index),
+                                                       generic: L("plusAction.category"))
+                guard viewModel.confirm(L("pluginBrowser.category.delete.title", name),
+                                        L("pluginBrowser.category.delete.info", n),
+                                        yes: L("pluginBrowser.category.delete.button"),
+                                        no: L("common.cancel")) else { return }
+            }
+            store.deleteCategory(index)
+        }
+        let deleteItem = NSMenuItem(title: L("menu.context.delete"),
+                                    action: #selector(MenuActionProxy.run), keyEquivalent: "")
+        deleteItem.target = deleteProxy
+        deleteItem.representedObject = deleteProxy
+        menu.addItem(deleteItem)
         return menu
+    }
+
+    /// The tab bar's '+': names the colour `index` (which makes it a tab), puts it last in the tabs' order,
+    /// shows its page and opens its name field.
+    private func addCategory(_ index: Int, after tabs: [Int]) {
+        categories.setCategoryName(L("pluginBrowser.category.newName", tabs.count + 1), for: index)
+        categories.setCategoryOrder(tabs.filter { $0 != index } + [index])
+        select(.plugins(.category(index)))
+        renamingCategory = index
     }
 
     /// The inline field of the rename: Return or leaving it keeps what was typed (an empty name takes the
@@ -708,7 +750,8 @@ struct PluginBrowserView: View {
         let format = plugin.formatName
         let identifier = plugin.identifier
         let current = store.colorIndices(format: format, identifier: identifier)
-        let inUse = Array(Set(store.entries.values.joined()))
+        // The named colours count as in use: a category made by the tab bar's '+' is offered before any plugin has it.
+        let inUse = Array(Set(store.entries.values.joined()).union(store.categoryNames.keys))
         let offered = PluginCategoryPalette.offered(inUse: inUse, order: store.categoryOrder)
         let remaining = PluginCategoryPalette.remaining(offered: offered)
 

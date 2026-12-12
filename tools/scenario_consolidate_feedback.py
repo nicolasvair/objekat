@@ -491,8 +491,11 @@ def main():
     commit("propagate")
     check("5b: committed, the exited sound stays outside as an object", find(kid) is not None and parent_of(kid) is None)
     tw = render_instance(twin, "s5b_twin")
-    check("5b: the twin plays what stayed in the content (a burst) and no longer the sound that left (its 0.5 s head is silent)",
-          peak(tw, 0.0, 0.5) < 0.02 and peak(tw, 0.5, 1.0) > 0.3, "%s %s" % (peak(tw, 0.0, 0.5), peak(tw, 0.5, 1.0)))
+    # Since 12 December 2026 an overlap trims a group's WINDOW only (the ejected sound lands on the stage): the
+    # content keeps its timing, so the sound that stayed is heard where it was (1.0 s), not pulled forward.
+    check("5b: the twin plays what stayed in the content (a burst at 1.0 s, its own place) and no longer the sound "
+          "that left (silent before)",
+          peak(tw, 0.0, 0.9) < 0.02 and peak(tw, 1.0, 1.4) > 0.3, "%s %s" % (peak(tw, 0.0, 0.9), peak(tw, 1.0, 1.4)))
     cmd("edit.undo"); settle()
     check("5b-undo: ONE undo takes it out of the world again (it is back in the content)",
           find(kid) is None and find(i1) is not None and kind(find(i1)).get("type") == "clip")

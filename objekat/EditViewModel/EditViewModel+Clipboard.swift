@@ -595,7 +595,7 @@ extension EditViewModel {
         // The zone's FREE comments travel in the clipboard beside the fragments (the ones a taken
         // group carries are in its fragment): a zone over notes alone is a copy like any other.
         let notes = Self.clipboardComments(
-            timeSelectionComments(lo: lo, hi: hi, lanes: sel.lanes, capturedGroupIDs: captured))
+            timeSelectionCommentParts(lo: lo, hi: hi, lanes: sel.lanes, capturedGroupIDs: captured))
         guard !fragments.isEmpty || !notes.isEmpty else { return }
         clipboard = ClipboardContent(
             clips: fragments,
@@ -632,20 +632,21 @@ extension EditViewModel {
                                                             lanes: sel.lanes),
                           override: mappingOnCut) {
             let lo = sel.timeRange.lowerBound, hi = sel.timeRange.upperBound
-            // The notes the zone hollows out go with the matter: the FREE ones here (read before
+            // The notes the zone hollows out are cut with the matter: the FREE ones here (read before
             // anything moves), those a carved group carries inside `carveTimeRange`. The ripple
             // calls `carveTimeRange` alone and has its own rule for the free ones (@see
             // EditViewModel+Ripple), so this half stays out of it.
             let carvedGroups = Set(carveAffectedEntries(lo: lo, hi: hi, lanes: sel.lanes)
                 .filter { $0.item.isGroup }.map(\.item.id))
-            let doomed = timeSelectionComments(lo: lo, hi: hi, lanes: sel.lanes,
-                                               capturedGroupIDs: carvedGroups)
+            // Cut like objects: wholly inside they go, over an edge they are cropped, round the range split.
+            let cut = timeSelectionOverlappingComments(lo: lo, hi: hi, lanes: sel.lanes,
+                                                       capturedGroupIDs: carvedGroups)
             pushUndo()
-            guard carveTimeRange(lo: lo, hi: hi, lanes: sel.lanes) || !doomed.isEmpty else {
+            guard carveTimeRange(lo: lo, hi: hi, lanes: sel.lanes) || !cut.isEmpty else {
                 _ = undoStack.popLast()
                 return
             }
-            for d in doomed { _ = removeComment(id: d.id, pushesUndo: false) }
+            for d in cut { carveComment(id: d.comment.id, lo: lo, hi: hi) }
             selectedIDs   = []
             timeSelection = nil
             isDirty       = true
@@ -789,11 +790,11 @@ extension EditViewModel {
             }
         }
 
-        // The notes written on the matter that has just gone: a group's own comments that START in
-        // the hollowed span go with it (whatever the row they sit on), at every depth the span
+        // The notes written on the matter that has just gone: a group's own comments are cut by the
+        // hollowed span like its matter (whatever the row they sit on), at every depth the span
         // reaches. A looping group keeps them — its content is a pattern, nothing was removed.
         for entry in affected where entry.item.isGroup && !isLoopedGroupPorthole(entry.item) {
-            dropComments(startingIn: lo, hi, underGroup: entry.item.id)
+            carveComments(lo, hi, underGroup: entry.item.id)
         }
 
         return true
@@ -1232,7 +1233,7 @@ extension EditViewModel {
             // The zone's free comments are copied with it, `dur` further: the same rule as the
             // fragments (their rows kept, laid where the eye would put them).
             let notes = Self.clipboardComments(
-                timeSelectionComments(lo: lo, hi: hi, lanes: sel.lanes, capturedGroupIDs: captured))
+                timeSelectionCommentParts(lo: lo, hi: hi, lanes: sel.lanes, capturedGroupIDs: captured))
             guard !fragments.isEmpty || !notes.isEmpty else { return }
 
             let snapshot = laneEntries

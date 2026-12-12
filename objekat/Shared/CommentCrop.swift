@@ -47,4 +47,27 @@ nonisolated enum CommentCrop {
         case .start: return (b.start + dt, b.duration - dt)
         }
     }
+
+    /// What a range [lo, hi) removed from the timeline does to a comment — what it does to an object
+    /// (@see EditViewModel.carveTimeRange): wholly inside, it goes; over one edge, the part inside goes (a
+    /// piece shorter than `minDuration` goes whole); round the range, a HOLE — the two pieces on each side.
+    enum Carve: Equatable {
+        case remove
+        case keep(start: Double, duration: Double)
+        case hole(left: Double, leftDuration: Double, right: Double, rightDuration: Double)
+    }
+
+    /// nil when the range does not touch the comment.
+    static func carve(_ b: Box, lo: Double, hi: Double) -> Carve? {
+        let end = b.start + b.duration
+        guard hi > lo, end > lo, b.start < hi else { return nil }
+        let leftD = lo - b.start, rightD = end - hi
+        let leftOK = leftD >= minDuration, rightOK = rightD >= minDuration
+        switch (leftOK, rightOK) {
+        case (true, true):   return .hole(left: b.start, leftDuration: leftD, right: hi, rightDuration: rightD)
+        case (true, false):  return .keep(start: b.start, duration: leftD)
+        case (false, true):  return .keep(start: hi, duration: rightD)
+        case (false, false): return .remove
+        }
+    }
 }

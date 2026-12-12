@@ -10059,19 +10059,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dissolve the FX link everywhere"
+            "value": "Dissolve this FX link everywhere…"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Disolver el fx link en todas partes"
+            "value": "Disolver este fx link en todas partes…"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dissoudre le fx link partout"
+            "value": "Dissoudre ce fx link partout…"
           }
         }
       }
@@ -10197,19 +10197,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Leave the FX link, keep the plugins as plain ones"
+            "value": "Remove the FX link, keep its plugins"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Salir del fx link conservando los plugins sueltos"
+            "value": "Quitar el fx link, conservar sus plugins"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quitter le fx link en gardant les plugins en simple"
+            "value": "Supprimer le fx link, garder ses plugins"
           }
         }
       }
@@ -10220,19 +10220,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remove the FX link and its plugins from this object"
+            "value": "Remove the FX link"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quitar el fx link y sus plugins de este objeto"
+            "value": "Quitar el fx link"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Retirer le fx link et ses plugins de cet objet"
+            "value": "Supprimer le fx link"
           }
         }
       }
@@ -24037,29 +24037,6 @@
         }
       }
     },
-    "stem.delete.help": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Delete this stem"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Eliminar este stem"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Supprimer ce stem"
-          }
-        }
-      }
-    },
     "stem.main.name": {
       "extractionState": "manual",
       "localizations": {
@@ -29323,6 +29300,213 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aperçu vidéo"
+          }
+        }
+      }
+    },
+    "fxlink.delete.confirm.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dissolve “%@” everywhere?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Disolver «%@» en todas partes?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dissoudre « %@ » partout ?"
+          }
+        }
+      }
+    },
+    "fxlink.delete.confirm.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Every object sharing it (%lld) keeps its plugins, but unlinked: a setting no longer reaches the others."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cada objeto que lo comparte (%lld) conserva sus plugins, pero desvinculado: un ajuste ya no llega a los demás."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chaque objet qui le partage (%lld) garde ses plugins, mais délié : un réglage ne se répercute plus sur les autres."
+          }
+        }
+      }
+    },
+    "fxlink.delete.confirm.button": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dissolve"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disolver"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dissoudre"
+          }
+        }
+      }
+    },
+    "menu.context.delete": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eliminar…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer…"
+          }
+        }
+      }
+    },
+    "pluginBrowser.category.add.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a category"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añadir una categoría"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajouter une catégorie"
+          }
+        }
+      }
+    },
+    "pluginBrowser.category.newName": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Category %lld"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Categoría %lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Catégorie %lld"
+          }
+        }
+      }
+    },
+    "pluginBrowser.category.delete.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete the category “%@”?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Eliminar la categoría «%@»?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer la catégorie « %@ » ?"
+          }
+        }
+      }
+    },
+    "pluginBrowser.category.delete.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The plugins carrying it (%lld) lose it; with no other colour they become “Uncategorised”."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los plugins que la llevan (%lld) la pierden; sin otro color pasan a «Sin categoría»."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les plugins qui la portent (%lld) la perdent ; sans autre couleur, ils passent « Sans catégorie »."
+          }
+        }
+      }
+    },
+    "pluginBrowser.category.delete.button": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eliminar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer"
           }
         }
       }
