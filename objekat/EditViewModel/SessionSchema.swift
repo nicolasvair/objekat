@@ -18,7 +18,7 @@ enum SessionSchema {
 
     /// Version of the session format. THIS is where it gets bumped, along with the text that
     /// describes it.
-    static let formatVersion = 49
+    static let formatVersion = 50
 
     /// One entry per line: JSON has no multi-line string, and an array stays readable in the raw
     /// file where one long string full of `\n` does not.
@@ -196,8 +196,10 @@ enum SessionSchema {
         "  not contain the plugin's host, and no chain of keys may loop. A key whose source is gone or out",
         "  of scope stays written and is silent. Absent = no sidechain (every session before format 19).",
         "fxLinks — the registry of FX LINKS: { id, name, colorIndex, plugins, isEnabled, nameSourceID?,",
-        "  userNamed? }. plugins are the DEFINITION (leaves only, in the bin's order), whose ids the",
-        "  members' linkGroupID names. isEnabled is the bin's common on/off (off = every member's",
+        "  userNamed? }. plugins are the DEFINITION, in the bin's order: leaves and (format 50) parallel",
+        "  blocks (`rack`, their branches series of the same — a cut of an object whose chain branches links",
+        "  it whole), whose ids the members' linkGroupID names (a member's own parallel block carries the",
+        "  linkGroupID of the definition's). isEnabled is the bin's common on/off (off = every member's",
         "  block is bypassed). nameSourceID is the object whose name the bin follows, userNamed true",
         "  once the bin was named by hand (both absent before format 25). Its level, pan and mute are",
         "  a gain stage of the definition, like any of its plugins (see GAIN STAGES).",

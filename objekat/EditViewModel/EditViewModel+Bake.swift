@@ -74,11 +74,18 @@ extension EditViewModel {
                 let out = fb.local ?? fxLink(fb.linkID)?.output ?? FXLinkOutput()
                 nb.local = nil
                 if createdFXLinks[nb.linkID] == nil {
-                    let reg = fxLink(fb.linkID)
-                    var link = FXLink(id: nb.linkID, name: reg?.name ?? p.name,
-                                      colorIndex: reg?.colorIndex,
-                                      plugins: fb.plugins.compactMap { inst in
+                    func definitionEntries(_ series: [ObjectPlugin]) -> [ObjectPlugin] {
+                                      series.compactMap { inst in
                                           guard let g = inst.linkGroupID else { return nil }
+                                          // A parallel block of the bin (format 50) is one of the definition too.
+                                          if let rack = inst.rack {
+                                              var d = inst
+                                              d.id = freshFXDef(g)
+                                              d.linkGroupID = nil
+                                              d.detachedLinkGroupID = nil
+                                              d.rack?.voices = rack.voices.map { definitionEntries($0) }
+                                              return d
+                                          }
                                           // A channel choice of the block is a choice of the definition too.
                                           if inst.isChannelPick {
                                               var d = inst
@@ -96,7 +103,12 @@ extension EditViewModel {
                                                               colorIndex: inst.colorIndex,
                                                               sidechain: freshSidechain(inst.sidechain),
                                                               monoFold: inst.monoFold).withTrims(of: inst)
-                                      })
+                                      }
+                    }
+                    let reg = fxLink(fb.linkID)
+                    var link = FXLink(id: nb.linkID, name: reg?.name ?? p.name,
+                                      colorIndex: reg?.colorIndex,
+                                      plugins: definitionEntries(fb.plugins))
                     link.output = out
                     // The naming rule travels (plan_synoptic_rework B.0.6): a name typed by hand stays the
                     // user's; the object the bin follows is followed in the copy (its fresh id when it is
@@ -106,7 +118,7 @@ extension EditViewModel {
                     createdFXLinks[nb.linkID] = link
                 }
             }
-            nb.plugins = fb.plugins.map { inst in
+            nb.plugins = ObjectPlugin.mappingAllEntries(fb.plugins) { inst in
                 var q = inst
                 q.id = UUID()
                 q.linkGroupID = inst.linkGroupID.map(freshFXDef)

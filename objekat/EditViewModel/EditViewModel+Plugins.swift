@@ -242,7 +242,8 @@ extension EditViewModel {
                 let out = fxOutput(of: p)
                 return ["id":      p.id.uuidString,
                         "kind":    "fxlink",
-                        "plugins": rackSpec(for: block.plugins.map { leaf in
+                        // At any depth: a parallel block of the bin (format 50) folds it into its branches' leaves.
+                        "plugins": rackSpec(for: ObjectPlugin.mappingAllEntries(block.plugins) { leaf in
                             var l = leaf; l.isEnabled = leaf.isEnabled && out.isEnabled; return l }, passive: passive)]
             }
             var d: [String: Any] = [
@@ -1030,10 +1031,11 @@ extension EditViewModel {
         /// block gives a detached copy, with its own output section).
         func copyBlock(_ p: ObjectPlugin, _ fb: FXLinkBlock) -> ObjectPlugin {
             var nb = fb
-            nb.plugins = fb.plugins.map { inst in
+            // At any depth: a parallel block of the bin (format 50) and its branches get fresh ids too.
+            nb.plugins = ObjectPlugin.mappingAllEntries(fb.plugins) { inst in
                 var q = inst
                 q.id = UUID()
-                if !inst.isChannelPick { q.stateXML = liveState(inst) }
+                if !inst.isContainer { q.stateXML = liveState(inst) }
                 return q
             }
             var np = p

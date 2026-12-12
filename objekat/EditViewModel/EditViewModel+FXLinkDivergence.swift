@@ -45,18 +45,17 @@ extension EditViewModel {
             case let .instance(hostID, blockID, instanceID):
                 updateChainPlugins(hostID) { chain in
                     chain = Self.updatingBlock(blockID, in: chain) { b in
-                        guard var fb = b.fxBlock,
-                              let k = fb.plugins.firstIndex(where: { $0.id == instanceID }) else { return }
-                        fb.plugins[k].stateXML = fix.stateXML
+                        guard var fb = b.fxBlock else { return }
+                        // At any depth (a parallel block of the bin, format 50).
+                        fb.plugins = Self.updatingEntry(instanceID, in: fb.plugins) { $0.stateXML = fix.stateXML }
                         b.fxBlock = fb
                     }
                 }
                 engine?.applyPluginStateXML(fix.stateXML, forPlugin: instanceID.uuidString,
                                             forObjectID: hostID.uuidString)
             case let .definition(linkID, definitionID):
-                guard let i = fxLinkIndex(linkID),
-                      let k = fxLinks[i].plugins.firstIndex(where: { $0.id == definitionID }) else { continue }
-                fxLinks[i].plugins[k].stateXML = fix.stateXML
+                guard let i = fxLinkIndex(linkID) else { continue }
+                fxLinks[i].plugins = Self.settingDefinitionStates([definitionID: fix.stateXML], in: fxLinks[i].plugins)
             }
         }
         isDirty = true

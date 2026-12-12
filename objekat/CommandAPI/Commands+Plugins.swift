@@ -669,7 +669,7 @@ extension CommandRegistry {
                                     "The card whose menu is used. Excludes 'series' / 'at'."),
                           ParamSpec("series", "string|object", required: false,
                                     "The '+''s series: \"root\" (default) or {\"voice\": <parallel block id>, "
-                                  + "\"index\": <branch>}. A bin's series refuses (no branch inside a bin)."),
+                                  + "\"index\": <branch>}, or {\"block\": <FX link block id>}: inside an attached bin the branch is made in its definition (every member)."),
                           ParamSpec("at", "int", required: false,
                                     "The '+''s index in that series, markers not counted (default: the tail '+').")],
                  undo: .handled) { p in
@@ -715,6 +715,47 @@ extension CommandRegistry {
                             "empty_branch": .bool(made.isEmpty),
                             "block": block.map { .string($0.uuidString) } ?? .null,
                             "plugins": .array(after.map { CommandAdapters.pluginPayload($0) })])
+        }
+
+        // A branch of a parallel block, as the signal view's branch box does it: its gain (the drag of the box),
+        // its mute (the button) or its removal (the ✕). In a bin (format 50) the definition's branch is the one
+        // changed, and every attached member follows.
+        register("plugin.set_voice",
+                 summary: "Sets the gain and/or the mute of a branch of a parallel block, or removes the branch "
+                        + "(fewer than two left: the block is inlined). Inside an FX link the bin's definition "
+                        + "is changed, for every attached member. One undo point.",
+                 params: [ParamSpec("host", "uuid", "Object or stem carrying the chain."),
+                          ParamSpec("block", "uuid", "The parallel block (its carrier's id in this host's chain)."),
+                          ParamSpec("voice", "int", "The branch index."),
+                          ParamSpec("gain_db", "double", required: false, "The branch gain, dB."),
+                          ParamSpec("muted", "bool", required: false, "The branch mute."),
+                          ParamSpec("remove", "bool", required: false, "Remove the branch.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let host = try p.uuid("host")
+            let block = try p.uuid("block")
+            let vi = try p.int("voice")
+            guard let chain = vm.chainPlugins(host) else {
+                throw CommandError(code: .not_found, message: "unknown host: \(host.uuidString)")
+            }
+            guard let rack = EditViewModel.findEntry(block, in: chain)?.rack, rack.voices.indices.contains(vi) else {
+                throw CommandError(code: .not_found, message: "no such parallel block or branch on this host")
+            }
+            if try p.bool("remove", or: false) {
+                vm.removeVoice(objectID: host, blockID: block, voiceIndex: vi)
+            } else {
+                let gain = p.raw["gain_db"] != nil ? Float(try p.double("gain_db")) : nil
+                let muted = p.raw["muted"] != nil ? try p.bool("muted") : nil
+                guard gain != nil || muted != nil else {
+                    throw CommandError(code: .bad_params, message: "give gain_db, muted or remove")
+                }
+                vm.edit {
+                    if let gain { vm.setVoiceGain(objectID: host, blockID: block, voiceIndex: vi, dB: gain) }
+                    if let muted { vm.setVoiceMute(objectID: host, blockID: block, voiceIndex: vi, muted: muted) }
+                }
+            }
+            return .object(["host": .string(host.uuidString),
+                            "plugins": .array((vm.chainPlugins(host) ?? []).map { CommandAdapters.pluginPayload($0) })])
         }
 
         // MARK: a selection of cards

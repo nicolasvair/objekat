@@ -154,7 +154,17 @@ enum CrossProjectImport {
             /// its instances then land inline, as plain independent plugins.
             func cloneBlock(_ p: ObjectPlugin, _ fb: FXLinkBlock) -> [ObjectPlugin] {
                 guard let old = clipboard.fxLinks[fb.linkID] else {
-                    return fb.plugins.map { inst in
+                    return ObjectPlugin.mappingAllEntries(fb.plugins) { inst in
+                        // A parallel block of the bin (format 50) stays one, under an id of its own (its
+                        // branches are already cloned).
+                        if inst.isRack {
+                            var q = inst
+                            q.id = UUID()
+                            q.linkGroupID = nil
+                            q.detachedLinkGroupID = nil
+                            pluginIDMap[inst.id] = q.id
+                            return q
+                        }
                         // A channel choice inside the bin stays a choice, under an id of its own.
                         if inst.isChannelPick {
                             var pick = inst.copiedChannelPick()
@@ -177,14 +187,14 @@ enum CrossProjectImport {
                 if let mapped = fxLinkMap[fb.linkID] {
                     newLinkID = mapped
                 } else {
-                    var defs: [ObjectPlugin] = []
-                    for d in old.plugins {
+                    // At any depth: the parallel blocks of the definition and their branches (format 50).
+                    let defs = ObjectPlugin.mappingAllEntries(old.plugins) { d in
                         let nd = UUID()
                         fxDefMap[d.id] = nd
                         var c = d
                         c.id = nd
                         c.sidechain = remapSidechain(d.sidechain)
-                        defs.append(c)
+                        return c
                     }
                     var nl = FXLink(name: old.name, colorIndex: old.colorIndex, plugins: defs,
                                     isEnabled: old.isEnabled)
@@ -199,7 +209,7 @@ enum CrossProjectImport {
                 }
                 var block = fb
                 block.linkID = newLinkID
-                block.plugins = fb.plugins.map { inst in
+                block.plugins = ObjectPlugin.mappingAllEntries(fb.plugins) { inst in
                     let newID = UUID()
                     pluginIDMap[inst.id] = newID
                     var q = inst

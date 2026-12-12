@@ -556,6 +556,8 @@ extension EditViewModel {
             if p.isContainer {
                 var q = p.mappingChildSeries { independentCopies($0) }
                 q.id = UUID()
+                q.linkGroupID = nil             // a parallel block taken out of a bin (format 50)
+                q.detachedLinkGroupID = nil
                 return [q]
             }
             var q = p

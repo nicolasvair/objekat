@@ -21,6 +21,41 @@ extension CommandRegistry {
 
     // MARK: Payloads
 
+    /// One entry of a definition: a plugin, a cable pick, or (format 50) a parallel block with its branches.
+    private func definitionJSON(_ d: ObjectPlugin) -> JSONValue {
+        var o: [String: JSONValue] = ["id": .string(d.id.uuidString),
+                                      "name": .string(d.name),
+                                      "manufacturer": .string(d.manufacturer),
+                                      "identifier": .string(d.identifier),
+                                      "format": .string(d.formatName),
+                                      "enabled": .bool(d.isEnabled),
+                                      // A choice of cable inside the bin (not a plugin): its mode, null for a plugin.
+                                      "channel_pick": .stringOrNull(d.channelPick?.mode.rawValue)]
+        if let rack = d.rack {
+            o["is_rack"] = .bool(true)
+            o["voices"] = .array(rack.voices.map { .array($0.map { definitionJSON($0) }) })
+            o["wet_db"] = .array(ParallelVoices.paddedGains(rack.wetDb, count: rack.voices.count).map { .number(Double($0)) })
+            o["voice_mutes"] = .array(ParallelVoices.paddedMutes(rack.voiceMutes, count: rack.voices.count).map { .bool($0) })
+        }
+        return .object(o)
+    }
+
+    /// One instance of a member's block: a plugin, a pick, or (format 50) a parallel block with its branches.
+    private func instanceJSON(_ inst: ObjectPlugin) -> JSONValue {
+        var o: [String: JSONValue] = ["id": .string(inst.id.uuidString),
+                                      "definition": (inst.effectiveLinkGroupID.map { .string($0.uuidString) }) ?? .null,
+                                      "name": .string(inst.name),
+                                      "enabled": .bool(inst.isEnabled),
+                                      "channel_pick": .stringOrNull(inst.channelPick?.mode.rawValue)]
+        if let rack = inst.rack {
+            o["is_rack"] = .bool(true)
+            o["voices"] = .array(rack.voices.map { .array($0.map { instanceJSON($0) }) })
+            o["wet_db"] = .array(ParallelVoices.paddedGains(rack.wetDb, count: rack.voices.count).map { .number(Double($0)) })
+            o["voice_mutes"] = .array(ParallelVoices.paddedMutes(rack.voiceMutes, count: rack.voices.count).map { .bool($0) })
+        }
+        return .object(o)
+    }
+
     private func fxLinkJSON(_ link: FXLink, in vm: EditViewModel) -> JSONValue {
         let members = vm.fxLinkMembers(link.id)
         return .object([
@@ -33,16 +68,7 @@ extension CommandRegistry {
             "name_source": link.nameSourceID.map { .string($0.uuidString) } ?? .null,
             "color_index": .int(link.colorIndex),
             "enabled": .bool(link.isEnabled),
-            "plugins": .array(link.plugins.map { d in
-                .object(["id": .string(d.id.uuidString),
-                         "name": .string(d.name),
-                         "manufacturer": .string(d.manufacturer),
-                         "identifier": .string(d.identifier),
-                         "format": .string(d.formatName),
-                         "enabled": .bool(d.isEnabled),
-                         // A choice of cable inside the bin (not a plugin): its mode, null for a plugin.
-                         "channel_pick": .stringOrNull(d.channelPick?.mode.rawValue)])
-            }),
+            "plugins": .array(link.plugins.map { definitionJSON($0) }),
             "members": .array(members.map { m in
                 let fb = m.block.fxBlock
                 var o: [String: JSONValue] = [
@@ -50,13 +76,7 @@ extension CommandRegistry {
                     "is_stem": .bool(vm.isStemHost(m.hostID)),
                     "block": .string(m.block.id.uuidString),
                     "detached": .bool(fb?.isDetached ?? false),
-                    "instances": .array((fb?.plugins ?? []).map { inst in
-                        .object(["id": .string(inst.id.uuidString),
-                                 "definition": (inst.effectiveLinkGroupID.map { .string($0.uuidString) }) ?? .null,
-                                 "name": .string(inst.name),
-                                 "enabled": .bool(inst.isEnabled),
-                                 "channel_pick": .stringOrNull(inst.channelPick?.mode.rawValue)])
-                    }),
+                    "instances": .array((fb?.plugins ?? []).map { instanceJSON($0) }),
                 ]
                 if fb?.isDetached == true, let l = fb?.local {
                     o["local"] = .object(["enabled": .bool(l.isEnabled)])
@@ -342,7 +362,7 @@ extension CommandRegistry {
             let link = try self.requireFXLink(p, in: vm)
             let id = try p.uuid("plugin")
             guard link.plugins.contains(where: { $0.id == id }) else {
-                throw CommandError(code: .not_found, message: "unknown definition plugin")
+                throw CommandError(code: .not_found, message: "unknown definition plugin (or one inside a parallel block)")
             }
             vm.fxMovePlugin(linkID: link.id, definitionID: id, to: try p.int("index"))
             return self.fxLinkJSON(vm.fxLink(link.id) ?? link, in: vm)
@@ -357,7 +377,7 @@ extension CommandRegistry {
             let vm = try CommandContext.shared.requireViewModel()
             let link = try self.requireFXLink(p, in: vm)
             let id = try p.uuid("plugin")
-            guard let def = link.plugins.first(where: { $0.id == id }) else {
+            guard let def = link.definitionLeaves.first(where: { $0.id == id }) else {
                 throw CommandError(code: .not_found, message: "unknown definition plugin")
             }
             if def.isGainStage { throw CommandAdapters.gainStageNoBypass(id) }

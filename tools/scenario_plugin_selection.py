@@ -482,20 +482,20 @@ with ObjekatClient(SOCK) as c:
     cmd("send.remove", id=BR, aux=AUXB)
     cmd("plugin.deselect")
 
-    # refusals: inside a bin, a bin's instance
+    # inside a bin (format 49): the branch is made in the bin's DEFINITION, one undo point each
     q1, q2 = fill(BR, ["4bandEq", "reverb"])
     link = cmd("fxlink.create", host=BR, plugins=[q1, q2])
     blockid = next(q for q in top(BR) if q.get("is_fx_block"))["id"]
     inst = next(q for q in top(BR) if q.get("is_fx_block"))["plugins"][0]["id"]
-    d0 = depth()
     for label, params in [("a bin's series", {"series": {"block": blockid}, "at": 0}),
                           ("a bin's instance (menu)", {"plugin": inst})]:
-        try:
-            cmd("plugin.branch", host=BR, **params)
-            check("branching %s is refused" % label, False, "no error raised")
-        except ObjekatError as e:
-            check("branching %s is refused" % label, "invalid_state" in str(e), str(e))
-    check("...and the refusals burn no undo point", depth() == d0, "%d -> %d" % (d0, depth()))
+        d0 = depth()
+        cmd("plugin.branch", host=BR, **params)
+        dl = cmd("fxlink.get", link=link["id"])["plugins"]
+        check("branching %s branches the bin's definition" % label,
+              dl[0].get("is_rack") and depth() == d0 + 1, str(dl))
+        cmd("edit.undo")
+        check("...one undo takes it back", not cmd("fxlink.get", link=link["id"])["plugins"][0].get("is_rack"))
     r = cmd("plugin.branch", host=BR, at=0)
     check("the '+' above a bin branches the bin's block WHOLE", r["branched"] == [blockid], str(r))
     cmd("edit.undo")

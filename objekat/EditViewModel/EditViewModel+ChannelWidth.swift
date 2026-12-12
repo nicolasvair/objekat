@@ -208,9 +208,8 @@ extension EditViewModel {
             // with the rest).
             if let def = fxDefinition(ofInstance: pluginID, on: host),
                let i = fxLinks.firstIndex(where: { $0.id == def.linkID }),
-               let k = fxLinks[i].plugins.firstIndex(where: { $0.id == def.definitionID }),
                let xml = engine.getPluginStateXML(pluginID.uuidString), !xml.isEmpty {
-                fxLinks[i].plugins[k].stateXML = xml
+                fxLinks[i].plugins = Self.settingDefinitionStates([def.definitionID: xml], in: fxLinks[i].plugins)
             }
             isDirty = true
         } else if recordUndo && undoStack.count == depth {

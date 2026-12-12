@@ -110,11 +110,11 @@ enum FXLinkDivergence {
         var out: [Detail] = []
         for link in fxLinks {
             let linkBlocks = blocks.filter { $0.block.fxBlock?.linkID == link.id }
-            for d in link.plugins {
+            for d in link.definitionLeaves {
                 guard let defState = comparable(identifier: d.identifier, stateXML: d.stateXML) else { continue }
                 var raw: [(hostID: UUID, hostName: String, blockID: UUID, inst: ObjectPlugin, value: Value)] = []
                 for b in linkBlocks {
-                    for inst in b.block.fxBlock?.plugins ?? [] where inst.effectiveLinkGroupID == d.id {
+                    for inst in ObjectPlugin.allEntries(b.block.fxBlock?.plugins ?? []) where inst.effectiveLinkGroupID == d.id {
                         // A member whose state cannot be read says nothing: not compared.
                         guard let v = comparable(identifier: inst.identifier, stateXML: state(inst)) else { continue }
                         raw.append((b.hostID, b.hostName, b.block.id, inst, v))
@@ -166,7 +166,7 @@ enum FXLinkDivergence {
         var fixes: [Fix] = []
         for d in details {
             guard let link = fxLinks.first(where: { $0.id == d.linkID }),
-                  let def = link.plugins.first(where: { $0.id == d.definitionID }) else { continue }
+                  let def = link.definitionLeaves.first(where: { $0.id == d.definitionID }) else { continue }
             let refXML: String?
             let targets: [Member]
             switch reference {

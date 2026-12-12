@@ -334,7 +334,7 @@ extension EditViewModel {
             plugins.contains { p in
                 if p.isChainMarker { return false }
                 if let rack = p.rack { return rack.voices.contains { has($0) } }
-                if let block = p.fxBlock { return block.plugins.contains { $0.id == pluginID } }
+                if let block = p.fxBlock { return has(block.plugins) }
                 return p.id == pluginID
             }
         }
@@ -401,14 +401,18 @@ extension EditViewModel {
         pushUndo()
 
         if let def = fxDefinition(ofInstance: plugin, on: host), let li = fxLinkIndex(def.linkID),
-           let di = fxLinks[li].plugins.firstIndex(where: { $0.id == def.definitionID }) {
-            fxLinks[li].plugins[di].sidechain = key
+           fxLinks[li].definitionLeaves.contains(where: { $0.id == def.definitionID }) {
+            // At any depth (a branch of a parallel block of the bin, format 50).
+            fxLinks[li].plugins = Self.updatingEntry(def.definitionID, in: fxLinks[li].plugins) { $0.sidechain = key }
             for m in fxLinkAttachedMembers(def.linkID) {
                 updateChainPlugins(m.hostID) { chain in
                     chain = Self.updatingBlock(m.block.id, in: chain) { b in
                         guard var block = b.fxBlock else { return }
-                        for k in block.plugins.indices where block.plugins[k].linkGroupID == def.definitionID {
-                            block.plugins[k].sidechain = key
+                        block.plugins = ObjectPlugin.mappingAllEntries(block.plugins) { inst in
+                            guard inst.linkGroupID == def.definitionID else { return inst }
+                            var q = inst
+                            q.sidechain = key
+                            return q
                         }
                         b.fxBlock = block
                     }

@@ -64,7 +64,8 @@ extension EditViewModel {
     static func enclosingFXBlock(of pluginID: UUID, in plugins: [ObjectPlugin]) -> ObjectPlugin? {
         for p in plugins {
             if let block = p.fxBlock {
-                if block.plugins.contains(where: { $0.id == pluginID }) { return p }
+                // At any depth: a parallel block of the bin (format 50) and what its branches hold.
+                if ObjectPlugin.allEntries(block.plugins).contains(where: { $0.id == pluginID }) { return p }
             } else if p.rack != nil {
                 for v in p.childSeries { if let b = enclosingFXBlock(of: pluginID, in: v) { return b } }
             }
@@ -132,7 +133,7 @@ extension EditViewModel {
             // whatever that one happened to hold — a member reset to its factory settings by a late
             // notification, or one of two members that disagree (the order of the chain deciding
             // which), so the definition could change at every save with no one touching anything.
-            for inst in fb.plugins {
+            for inst in Self.flattenLeaves(fb.plugins) {
                 guard let g = inst.linkGroupID, stateByDef[g] == nil,
                       let auth = engine?.linkGroupAuthority(g.uuidString),
                       auth == inst.id.uuidString,
@@ -142,7 +143,7 @@ extension EditViewModel {
         }
         return fxLinks.filter { referenced.contains($0.id) }.map { link in
             var l = link
-            l.plugins = link.plugins.map { d in
+            l.plugins = ObjectPlugin.mappingAllEntries(link.plugins) { d in
                 var q = d
                 if let xml = stateByDef[d.id] { q.stateXML = xml }
                 return q
@@ -188,9 +189,16 @@ extension EditViewModel {
     func pushFXBlockOutput(hostID: UUID, block: ObjectPlugin) {
         guard let engine, let fb = block.fxBlock else { return }
         let out = fxOutput(of: block)
-        for leaf in fb.plugins {
+        for leaf in Self.flattenLeaves(fb.plugins) {
             engine.setPlugin(leaf.id.uuidString, enabled: engineEnabled(leaf.isEnabled && out.isEnabled, onHost: hostID),
                              forObjectID: hostID.uuidString)
+        }
+        // The branch gains and mutes of a parallel block of the bin (format 50), hot as well.
+        for p in ObjectPlugin.allEntries(fb.plugins) {
+            guard let rack = p.rack else { continue }
+            for (vi, g) in Self.effectiveWetDb(rack).enumerated() {
+                engine.setVoiceGain(g, forBlockID: p.id.uuidString, voiceIndex: Int32(vi), objectID: hostID.uuidString)
+            }
         }
     }
 

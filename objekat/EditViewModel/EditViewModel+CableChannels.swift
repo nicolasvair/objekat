@@ -227,15 +227,16 @@ extension EditViewModel {
         var seen: Set<UUID> = []
         for m in fxLinkAttachedMembers(linkID) {
             guard let infos = cableInfos(host: m.hostID) else { continue }
-            for inst in m.block.fxBlock?.plugins ?? [] where !inst.isChannelPick {
+            // Every instance of the block, those in the branches of its parallel blocks included (format 50).
+            for inst in ObjectPlugin.allEntries(m.block.fxBlock?.plugins ?? []) where !inst.isContainer {
                 guard let g = inst.linkGroupID, definitionIDs.contains(g), !seen.contains(g),
                       let info = infos.first(where: { $0.entering == inst.id }),
                       info.intoOneInput, info.explicit, info.pickID != nil,
                       (pluginChannels(pluginID: inst.id)?.outputs ?? 2) <= 1,
-                      let k = link.plugins.firstIndex(where: { $0.id == g }) else { continue }
+                      let (loc, vi) = Self.locate(g, in: link.plugins),
+                      let series = Self.seriesEntries(loc, in: link.plugins) else { continue }
                 seen.insert(g)
-                let vi = ChannelPicks.visibleIndex(ofModelIndex: k, in: link.plugins)
-                if let pick = ChannelPicks.pick(atVisible: vi, in: link.plugins) { out.insert(pick.id) }
+                if let pick = ChannelPicks.pick(atVisible: vi, in: series) { out.insert(pick.id) }
             }
         }
         return out
@@ -306,23 +307,25 @@ extension EditViewModel {
             return .applied(instances: 1)
         }
 
-        if case .block(let blockID) = location, let block = Self.findBlock(blockID, in: model)?.fxBlock,
-           !block.isDetached, let li = fxLinkIndex(block.linkID) {
-            // The bin's cable: write the DEFINITION (the instances stand at the same visible indices), hand
-            // the fold of the plugin it enters over to the pick, and let every member follow.
-            let definition = fxLinks[li].plugins
-            let enteringDef = ChannelPicks.card(atVisible: index, in: definition)
-            var written = ChannelPicks.setting(choice.fold, atVisible: index, in: definition)
+        if let target = fxDefinitionSeries(of: location, on: hostID), let li = fxLinkIndex(target.linkID),
+           let defSeries = Self.seriesEntries(target.series, in: fxLinks[li].plugins) {
+            // The bin's cable — its block's own, or one in a branch of its parallel blocks (format 50): write
+            // the DEFINITION's series (the instances stand at the same visible indices), hand the fold of the
+            // plugin it enters over to the pick, and let every member follow.
+            let enteringDef = ChannelPicks.card(atVisible: index, in: defSeries)
+            var written = Self.mappingSeries(target.series, in: fxLinks[li].plugins) {
+                ChannelPicks.setting(choice.fold, atVisible: index, in: $0)
+            }
             if clearing != nil, let ed = enteringDef { written = Self.clearingMonoFold(of: ed.id, in: written) }
             fxLinks[li].plugins = written
-            let members = fxLinkAttachedMembers(block.linkID)
+            let members = fxLinkAttachedMembers(target.linkID)
             if clearing != nil, let ed = enteringDef {
                 // The reconcile reuses the members' existing instances as they are: their own key goes here.
                 for m in members {
                     updateChainPlugins(m.hostID) { chain in
                         chain = Self.updatingBlock(m.block.id, in: chain) { b in
                             let current = b.fxBlock?.plugins ?? []
-                            b.fxBlock?.plugins = current.map { inst in
+                            b.fxBlock?.plugins = ObjectPlugin.mappingAllEntries(current) { inst in
                                 guard inst.linkGroupID == ed.id else { return inst }
                                 var q = inst; q.monoFold = nil; return q
                             }
@@ -332,7 +335,7 @@ extension EditViewModel {
             }
             hosts = Set(members.map(\.hostID))
             isDirty = true
-            reconcileFXLinkMembers(block.linkID)
+            reconcileFXLinkMembers(target.linkID)
             return .applied(instances: max(1, hosts.count))
         }
 
