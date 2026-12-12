@@ -17,10 +17,10 @@ Branche `perf/audit-eval`, non mergée, non poussée.
 | # | Constat de l'audit | Encore vrai ? | Verdict | Mesure | Risque | Suite |
 |---|---|---|---|---|---|---|
 | 1 | Collage : `baseLaneForDisplay` quadratique | Oui (40 % du collage à 600 obj.) | **Pertinent — appliqué** (bdf03d2e) | Collage, Release : 300 obj. 414 → 181 ms ; 600 : 4,2 s → 0,82 s ; 1200 : 18,9 s → 1,8–4,4 s (avec 4 et 5) | Nul (équivalence vérifiée : 3000 tirages × 706 lignes, 0 écart) | Reste : `resolveOverlaps` par objet collé (~29 % du collage à 1200), non traité |
-| 2 | Chaque undo relit l'état de tous les plugins | Oui | **Pertinent — non appliqué** | Release, 300 obj. + 600 AUDelay : geste gain 1,3 → 12,8 ms, 90 % dans `getPluginStateXML` (≈ 0,02 ms par AU léger ; un plugin lourd coûte bien plus) | **Élevé** : un état modifié sans signal (éditeur du plugin) et non relu = undo faux, silencieusement | Le plus gros gain restant. Demande un suivi « état sali » fiable par plugin : à concevoir avec l'utilisateur |
+| 2 | Chaque undo relit l'état de tous les plugins | Oui | **Pertinent — appliqué** (a18a3e13, décision utilisateur) : cache par plugin, relu seulement s'il a pu changer | Release, 300 obj. + 600 AUDelay : geste gain 9,1 → 1,6 ms (médiane) | Borné : les plugins qui changent seuls (hors périmètre, décision utilisateur) ; contrôle négatif du scénario OK ; interrupteur `perf.undo_state_cache` | Plan : `docs/plan_item2_undo_etats_plugins.md` |
 | 3 | Synchro du pont : parcours complets même sans route | Oui | **Pertinent, gain modeste — non appliqué** | Release, 1200 obj. sans route : ~21 % du travail d'un geste (~0,8 ms) | Moyen : une sortie précoce doit reproduire exactement les conditions de route (sidechain, envoi vivant, porteur de plugins) ; une dérive = envoi non posé, audible | À faire avec un prédicat unique partagé avec `bridgeTopology`, pas une copie |
 | 4 | `laneEntries` reconstruit à chaque écriture d'`items` | Oui (86 % d'un geste à 1200 obj., dont 80 % dans le tri final) | **Pertinent — appliqué en partie** (11ae802a) : tri des clés au lieu des entrées | Geste gain 1200 obj., Release : 10,0 → 3,8 ms (avec 1) ; Debug : 23,5 → 14,5 ms. Aussi : ajout 19 → 7 ms, déplacement 10 → 4, coupe 69 → 19 | Nul (même ordre : le tri Swift est stable, documenté) | Reste ~67 % d'un geste en copies de structures. La piste de l'audit (géométrie / pas géométrie) change l'invalidation : risque moyen, non fait |
-| 5 | Chargement : notifications du plugin fenêtre | Oui (~57 % du 1er chargement en Release) | **Pertinent — correctif prêt mais retiré** (ad3149ad, annulé par le commit suivant, sur consigne : item 5 en rapport) : n'écrire une propriété que si elle change | Ouverture 1200 obj., Release : 1,52 s → 1,06 s (2 passes) ; 2ᵉ ouverture 2,4 → 1,63 s. Profite aussi au collage | Nul (même règle que `setDryGated` ; valeur lue identique, propriété absente = défaut) | Reste : les 2 écritures de fenêtre par objet (posables avant l'insertion, refactor moteur) et la recherche linéaire du timer miroir (patch Tracktion) |
+| 5 | Chargement : notifications du plugin fenêtre | Oui (~57 % du 1er chargement en Release) | **Pertinent — appliqué** (décision utilisateur) : ad3149ad réappliqué (f5a896b3) + patch moteur `0056` (8ca88b1b) | Ouverture 1200 obj., Release : main 1,54 s → 0,21–0,28 s ; 2ᵉ ouverture 2,38 → 0,25–0,31 s | Faible : seule la fonction miroir de Tracktion, inutilisée par Objekat | **0056 non publié sur le fork** : à publier avant tout merge |
 | 6 | Tri des clips du moteur après un lot | Oui | **Non pertinent** | 0,4 % du chargement, quelques % d'un collage | — | Code Tracktion ; ne vaut pas un patch |
 | 7 | `plugin.add` d'un AU coûte plus que le recharger | Le suspect (`rewireLinkGroups`) = **0** au profil | **Non pertinent en tant que tel** | Release : 8 ms à 40 obj. ; 25 ms à 1200 obj. = reconstruction des entrées (28 %, item 4) + snapshot d'undo (24 %, item 2) + instanciation de l'AU (~23 %) | — | Se règle par 2 et 4 |
 
@@ -88,3 +88,19 @@ Ce que ça implique :
   exemple, sortie immédiate de `pluginChanged` quand aucun miroir n'existe) ;
 - tests : smoke, `scenario_families`, les scénarios de liens FX (qui ne passent pas par ce miroir),
   et un rendu (`export_preview`).
+
+
+## Suite (décision utilisateur, 2026-12-12 soir) : items 2 et 5 appliqués
+
+- Item 5 : f5a896b3 (correctif app réappliqué) + 8ca88b1b (gitlink → `b8b1b91acfd`, branche moteur LOCALE
+  `objekat-perf-0056`, patch `engine-patches/3.5/0056-*`). Release 1200 obj. : ouverture 0,82 → 0,21 s
+  (machine calme ; main 1,54 s). **À publier sur le fork avant tout merge.**
+- Item 2 : a18a3e13. Release 300 obj. + 600 AUDelay : geste gain 9,1 → 1,6 ms.
+  Scénario `tools/scenario_undo_plugin_cache.py` : 13 OK ; cache qui ignore le marquage → 7 échecs (le test voit un cache périmé).
+- Trouvé en passant, antérieur (identique sur main, sans cache) : l'undo d'un paramètre ne revient pas pour
+  les AU Apple (DLS, AUDelay) et pour certains paramètres du Pro-Q 4 (index 0, 2) en headless. Non traité.
+- Non-régression (Debug, instance neuve par scénario) : smoke, families 313, cross_paste 40, paste_new_tab 46,
+  cross_paste_group_offset 4, send_clipboard 69, midi/automation_clipboard, export_preview 83, aux_solo 45,
+  undo_plugin_cache 13, fxlink, fxlink_drag 95, fxlink_state_sync 73, plugin_selection 132, plugin_state_undo 5+10,
+  stem_plugin_state 43, fxlink_duplicate_ids 112, manual_link_migration 31, fxlink_state_persistence : tout passe.
+  Un échec isolé de persistance (c1) sous forte charge, sur 0056 seul : rejoué 3/3 propre sur 0056 et sur main.
