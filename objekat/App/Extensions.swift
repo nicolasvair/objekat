@@ -283,6 +283,7 @@ final class ExtensionRegistry {
 
         let title = entry.title
         process.terminationHandler = { finished in
+            ChildReaper.shared.release(finished.processIdentifier)
             errPipe.fileHandleForReading.readabilityHandler = nil
             let code = finished.terminationStatus
             NSLog("[EXTENSIONS] '%@' finished, code %d", title, code)
@@ -296,6 +297,7 @@ final class ExtensionRegistry {
 
         do {
             try process.run()
+            ChildReaper.shared.adopt(process.processIdentifier)    // dies with the app, even on a crash
             NSLog("[EXTENSIONS] launched: %@ (%@)", title, executable.lastPathComponent)
             return nil
         } catch {

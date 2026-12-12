@@ -88,7 +88,12 @@ user's own mappings on the same controls are set aside.
 - Switching it off then on relaunches it. Opening another project applies that project's bindings.
 - If it **crashes** (exits on its own), OBJEKAT shows its last output and does NOT relaunch it until its inputs go and
   come back, or it is switched off and on.
-- **It must exit when its socket closes** (the app quit). A `recv` returning empty bytes means exactly that.
+- **It must exit when its socket closes** (the app quit or crashed). A `recv` returning empty bytes means exactly that:
+  exit at once, never loop on it (a loop that keeps calling `recv` on a closed socket spins at 100 % CPU for ever).
+  A script that waits on something else (a serial port, a long computation) must watch the socket too, with
+  `select.select([..., sock], ...)`, and exit when it reads as ready with no bytes.
+- OBJEKAT stops it when it quits, and a guardian process stops it (SIGTERM, then SIGKILL 2 s later, with its whole
+  process group) if OBJEKAT crashes or is killed. So it never needs to watch the app's pid; handle SIGTERM to clean up.
 - Everything it prints (stdout and stderr) shows in the sheet's **log**. Print freely: output is unbuffered
   (`PYTHONUNBUFFERED` is set), so lines show as they are printed.
 

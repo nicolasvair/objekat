@@ -4038,6 +4038,13 @@ loop would freeze the interface **and** the socket it is trying to use). If the 
 enabled, the menu entry says so instead of leaving the script to fail on a "connection refused"
 in its own error output.
 
+**An extension never outlives the app.** On a quit it receives SIGTERM; on a crash or a `kill -9`,
+a guardian (`ChildReaper`, a tiny `/bin/sh` whose stdin is a pipe only the app holds) sees the
+pipe close and sends SIGTERM to the extension's whole process group, then SIGKILL 2 s later. Custom
+scripts and extensions are both covered. On its side, a script **exits when its socket closes**: a
+`recv` returning empty bytes means the app is gone — never loop on it (incident 2026-12-11: a probe
+that did spun 15 h at 100 % CPU).
+
 ### A failure is surfaced, not merely logged
 
 A non-zero exit code is **reported to the user**, through the same dialogue mechanism as

@@ -144,6 +144,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         Diag.stop(reason: "quit (applicationWillTerminate)")
         CustomScripts.shared.stopAll()
+        ChildReaper.shared.terminateAll()               // the extensions still running (the guardian covers a crash)
         CommandServer.shared.stop()
     }
 }
