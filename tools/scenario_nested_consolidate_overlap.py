@@ -195,6 +195,18 @@ def check_invariants():
                 siblings(children(o), nm(o["id"]))
     siblings(items, "root")
 
+    # I5 — one group showing its children per lane of a container (decision Q4, 2026-12-12)
+    def one_open(lst, where):
+        seen = {}
+        for o in lst:
+            if kind_of(o) == "group" and o["kind"].get("isExpanded") and not o.get("automationOpen"):
+                if o["lane"] in seen:
+                    bad.append("I5 in %s lane %d: %s and %s both open" % (where, o["lane"], nm(seen[o["lane"]]), nm(o["id"])))
+                seen[o["lane"]] = o["id"]
+            if kind_of(o) == "group":
+                one_open(children(o), nm(o["id"]))
+    one_open(items, "root")
+
     # I3 — laneEntries against the model
     exp = {e["id"]: e for e in expected_entries(items)}
     got = {e["id"]: e for e in ents}
@@ -379,6 +391,8 @@ def step(rng):
             g = rng.choice(gs)
             return ("group.expand", {"id": g["id"]})
     if r < 0.88:
+        if open_ids():
+            return ("consolidate.edit_cancel", {})     # what ⌘Z does inside a session (the UI's rule)
         return ("edit.undo", {})
     if r < 0.94:
         return ("edit.redo", {})
@@ -568,12 +582,12 @@ def case_sibling_groups_shared_rows():
 
 CASES = [
     ("alt_copy_group_root", case_alt_copy_group_root, None),
-    ("mirror_overwritten", case_mirror_overwritten, "Q1"),
-    ("mirror_moved", case_mirror_moved, "Q1"),
-    ("drop_over_open_stage", case_drop_over_open_stage, "Q2"),
-    ("insert_lane_then_cancel", case_insert_lane_then_cancel, "Q3"),
-    ("insert_lane_then_commit_undo", case_insert_lane_then_commit_undo, "Q3"),
-    ("sibling_groups_shared_rows", case_sibling_groups_shared_rows, "Q4"),
+    ("mirror_overwritten", case_mirror_overwritten, None),
+    ("mirror_moved", case_mirror_moved, None),
+    ("drop_over_open_stage", case_drop_over_open_stage, None),
+    ("insert_lane_then_cancel", case_insert_lane_then_cancel, None),
+    ("insert_lane_then_commit_undo", case_insert_lane_then_commit_undo, None),
+    ("sibling_groups_shared_rows", case_sibling_groups_shared_rows, None),
 ]
 
 
