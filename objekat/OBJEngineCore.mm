@@ -8859,6 +8859,7 @@ static void objClearARAState(te::WaveAudioClip& clip) {
             @"name":          [NSString stringWithUTF8String:param->paramName.toRawUTF8()],
             @"paramID":       [NSString stringWithUTF8String:param->paramID.toRawUTF8()],
             @"value":         @(param->getCurrentValue()),
+            @"curvePoints":   @(param->getCurve().getNumPoints()),   // what the ENGINE plays, model or not
             @"minValue":      @(range.getStart()),
             @"maxValue":      @(range.getEnd()),
             @"valueAsString": [NSString stringWithUTF8String:valStr.toRawUTF8()]
@@ -9361,6 +9362,19 @@ static float objDbToLinear(double db) { return (float) std::pow(10.0, db / 20.0)
         }
         te::Plugin::Ptr p = it->plugin;
         _pluginParking.erase(it);   // un exemplaire consigné ne sert qu'UNE fois
+        // The match is on the CHUNK alone, and the instance's tree carries more than the chunk: what the
+        // ENGINE laid on the previous plugin (2026-12-12). A fresh load reads the model's stateXML, which
+        // never holds either (objStripBridgeState / objStripAutomationCurves); a taken instance must
+        // arrive as bare, or it goes on doing for its new plugin what the model said for the old one:
+        //   • its SIDECHAIN source and wires — a key from another object, heard as a signal of unknown
+        //     origin; nothing clears it (the bridge sync forgets the old key, never sees the new one,
+        //     and `compileRack` assumes « a recompiled AU is a new instance with its sidechain stripped »);
+        //   • its AUTOMATION curves — pushAutomation only lays the curves the NEW plugin has.
+        // The bridge sync and pushAutomation that follow every compile lay back what the model wants.
+        [self clearSidechainOnPlugin:*p];
+        auto params = p->getAutomatableParameters();   // par valeur (@see pièges JUCE)
+        for (auto* ap : params)
+            if (ap && ap->getCurve().getNumPoints() > 0) ap->getCurve().clear(nullptr);
         return p;
     }
 

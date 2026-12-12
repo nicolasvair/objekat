@@ -877,7 +877,10 @@ extension CommandRegistry {
                              "value": .number(Double(param.value)),
                              "min": .number(Double(param.min)),
                              "max": .number(Double(param.max)),
-                             "display": .string(param.valueString)])
+                             "display": .string(param.valueString),
+                             // Points of the curve the ENGINE plays on this parameter (0 = none).
+                             "curve_points": .int(param.curvePoints),
+                             "param_id": .string(param.paramID)])
                 }),
                 "count": .int(params.count),
             ])

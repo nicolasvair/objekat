@@ -687,7 +687,7 @@ extension EditViewModel {
         isDirty = true
     }
 
-    func getPluginParams(pluginID: UUID) -> [(index: Int, name: String, value: Float, min: Float, max: Float, valueString: String)] {
+    func getPluginParams(pluginID: UUID) -> [(index: Int, name: String, value: Float, min: Float, max: Float, valueString: String, curvePoints: Int, paramID: String)] {
         guard let engine else { return [] }
         let raw = engine.getPluginParams(pluginID.uuidString) as? [[String: Any]] ?? []
         return raw.enumerated().compactMap { idx, d in
@@ -697,7 +697,8 @@ extension EditViewModel {
                   let max   = d["maxValue"] as? Float,
                   let vs    = d["valueAsString"] as? String
             else { return nil }
-            return (index: idx, name: name, value: value, min: min, max: max, valueString: vs)
+            return (index: idx, name: name, value: value, min: min, max: max, valueString: vs,
+                    curvePoints: d["curvePoints"] as? Int ?? 0, paramID: d["paramID"] as? String ?? "")
         }
     }
 
