@@ -257,6 +257,19 @@ extension CommandRegistry {
             return .object(o)
         }
 
+        register("debug.escape",
+                 summary: "Presses a BARE Esc as the timeline would once the chords and the modes in progress "
+                        + "have had their say: deselects, back to the arrow tool, every solo off, recording "
+                        + "zones disarmed — and, only when NO solo was on, closes every plugin editor. Answers "
+                        + "`had_solo` (before the press) and `closed_editors`.",
+                 params: [],
+                 undo: .none) { _ in
+            let vm = try CommandContext.shared.requireViewModel()
+            let hadSolo = vm.hasAnySolo
+            let closed = vm.performBareEscape()
+            return .object(["had_solo": .bool(hadSolo), "closed_editors": .bool(closed)])
+        }
+
         register("fxlink.set_color",
                  summary: "Sets the colour of an FX link (an index into the plugin palette).",
                  params: [ParamSpec("link", "uuid", "The link."),

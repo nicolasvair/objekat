@@ -792,6 +792,46 @@ extension EditViewModel {
         }
     }
 
+    /// Whether a bare Esc, read NOW, closes the plugin windows: only when no solo is left to leave
+    /// (a solo is what the first Esc takes away, the windows the second).
+    var escapeClosesPluginEditors: Bool { !hasAnySolo }
+
+    /// A bare Esc with no solo: CLOSES every plugin editor (not a hide — f + H is the hide), the ones
+    /// f + H had put away included, which are still open underneath.
+    func closePluginEditorsFromEscape() {
+        closeAllPluginEditors()
+        chordHiddenBuiltInEditors = []
+        chordHiddenNativeEditors = []
+    }
+
+    /// A BARE Esc, once the chords and the modes in progress (route pick, open consolidated object) have
+    /// had their say — @see TimelineKeyHandler, case 53. Returns whether it closed the plugin windows.
+    @discardableResult
+    func performBareEscape() -> Bool {
+        // A solo is what the first Esc leaves; only an Esc with NO solo left closes the
+        // plugin windows — so getting out of a solo never costs the editors one was using.
+        // Read BEFORE `clearAllSolo` below (@see EditViewModel.escapeClosesPluginEditors).
+        let closeEditors = escapeClosesPluginEditors
+        selectIDs([])
+        selectedMidiNoteIDs.removeAll()
+        clearAutomationPointSelection()
+        selectedMarkerLaneID = nil
+        activeTool = .toolSelection
+        isToolPermanent = true
+        heldToolKeyCode = nil
+        stemAssignIndex = nil
+        clearAllSolo()   // Esc also turns every solo off (committed AND temporary)
+        // A safety net: if the 's' keyUp was lost (an app switch mid-hold),
+        // Esc gives the click its normal part back.
+        soloKeyHeld = false
+        KeyboardClaim.shared.revoke()   // gives a value box's keyboard back too
+        // A bare Esc also leaves every recording zone unarmed (the earlier branches above do not:
+        // each of them answers what it is in the middle of and returns first).
+        disarmAllRecordZones()
+        if closeEditors { closePluginEditorsFromEscape() }
+        return closeEditors
+    }
+
     /// Lowers (false) or restores (true) the "always in front" level of the editors,
     /// native AND built-in. Called by the plugin browser for as long as it is shown: an
     /// AppKit popover lives at the normal level and cannot come in front of a floating window,
