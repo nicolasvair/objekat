@@ -378,7 +378,7 @@ struct GroupBlockView: View {
                 }
             }
 
-            // An OPEN consolidated object (a materialised group): a cancel button (✕) at the top right,
+            // An OPEN consolidated object (a materialised group): ✓ / ↩︎ at the top right,
             // preceded by the preview spinner during a live auto-bake. WITHOUT a veil.
             // The click on ✕ is detected geometrically by the canvas (the top-right zone).
             if isEditing && !isBaking {
@@ -389,12 +389,9 @@ struct GroupBlockView: View {
                             if isPreviewing {
                                 ProgressView().controlSize(.small).scaleEffect(0.7)
                             }
-                            Image(systemName: "arrow.uturn.backward.circle.fill")
-                                .font(.system(size: 14))
-                                .symbolRenderingMode(.palette)
-                                .foregroundStyle(.white, .red)
+                            EditingConsolidateButtons()
                         }
-                        .padding(5)
+                        .padding(3)
                     }
                     Spacer()
                 }

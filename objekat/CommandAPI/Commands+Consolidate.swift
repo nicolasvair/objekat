@@ -241,9 +241,12 @@ extension CommandRegistry {
                         + "render fails. The answer says `remembered`.",
                  params: [ParamSpec("mode", "string", required: false, "propagate or variant."),
                           ParamSpec("remember", "bool", required: false,
-                                    "Also store `mode` as the object's setting (default false).")],
+                                    "Also store `mode` as the object's setting (default false)."),
+                          ParamSpec("force", "bool", required: false,
+                                    "Re-bake even if nothing seems changed — the green ✓ (default false).")],
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
+            let force = try p.bool("force", or: false)
             guard vm.isEditingConsolidate, let defID = vm.editingConsolidateID else {
                 throw CommandError(code: .invalid_state, message: "no edit in progress")
             }
@@ -259,20 +262,20 @@ extension CommandRegistry {
                 }
                 mode = m
             } else if vm.consolidateDefinitions[defID]?.closeMode == .ask,
-                      vm.consolidateContentModifiedSinceOpening,
+                      (force || vm.consolidateContentModifiedSinceOpening),
                       vm.consolidateUserCount(defID, excluding: vm.editingPlacementID) > 0 {
                 throw CommandError(code: .invalid_state,
                                    message: "mode required: this consolidated object is set to ask and other "
                                           + "instances use it (pass mode = propagate or variant)")
             }
             // Decided BEFORE the closing tears the session down: does this commit leave for a new object?
-            let forked = vm.consolidateContentModifiedSinceOpening
+            let forked = (force || vm.consolidateContentModifiedSinceOpening)
                 && vm.effectiveCloseMode(requested: mode, defID: defID,
                                          placementID: vm.editingPlacementID) == .variant
             let jobID = JobRegistry.shared.begin(command: "consolidate.edit_commit")
             // Decided now as well: only a closing that changes something writes the setting.
-            let remembered = remember && vm.consolidateContentModifiedSinceOpening
-            vm.closeConsolidate(mode: mode, remember: remember)
+            let remembered = remember && (force || vm.consolidateContentModifiedSinceOpening)
+            vm.closeConsolidate(mode: mode, remember: remember, force: force)
             CommandAdapters.followBake(jobID, in: vm) {
                 .object(["editing": .bool(vm.isEditingConsolidate), "forked": .bool(forked),
                          "remembered": .bool(remembered)])
