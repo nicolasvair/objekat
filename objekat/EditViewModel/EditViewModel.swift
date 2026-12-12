@@ -1598,7 +1598,13 @@ final class EditViewModel {
                 )
             }
         }
-        return result.sorted { $0.displayLane < $1.displayLane }
+        // Sorted by display lane, ties kept in build order (what the stable `sorted` on the entries
+        // gave). The KEYS are sorted, not the entries: a `LaneEntry` carries its whole `SoundObject`,
+        // and moving those through the sort was most of a rebuild (audit perf 2026-11-16, item 4).
+        let keys = result.map(\.displayLane)
+        if zip(keys, keys.dropFirst()).allSatisfy({ $0 <= $1 }) { return result }
+        let order = keys.indices.sorted { keys[$0] != keys[$1] ? keys[$0] < keys[$1] : $0 < $1 }
+        return order.map { result[$0] }
     }
 
     var snapEnabled: Bool = true
