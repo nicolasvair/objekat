@@ -115,10 +115,10 @@ public:
     /// Fenêtre = bornes du groupe (secondes edit) + durées de fade (secondes).
     void setWindow (double startSecs, double endSecs, double fadeInSecs, double fadeOutSecs)
     {
-        setIfChanged (windowStart, startSecs);
-        setIfChanged (windowEnd,   juce::jmax (startSecs, endSecs));
-        setIfChanged (fadeIn,      juce::jmax (0.0, fadeInSecs));
-        setIfChanged (fadeOut,     juce::jmax (0.0, fadeOutSecs));
+        windowStart = startSecs;
+        windowEnd   = juce::jmax (startSecs, endSecs);
+        fadeIn      = juce::jmax (0.0, fadeInSecs);
+        fadeOut     = juce::jmax (0.0, fadeOutSecs);
     }
 
     /// Les LONGUEURS seules, la fenêtre laissée intacte : l'aperçu d'un fondu pendant qu'une main
@@ -127,8 +127,8 @@ public:
     /// rien, à chaque image.
     void setFades (double fadeInSecs, double fadeOutSecs)
     {
-        setIfChanged (fadeIn,  juce::jmax (0.0, fadeInSecs));
-        setIfChanged (fadeOut, juce::jmax (0.0, fadeOutSecs));
+        fadeIn  = juce::jmax (0.0, fadeInSecs);
+        fadeOut = juce::jmax (0.0, fadeOutSecs);
     }
 
     /// Les FORMES, posées à part des longueurs : tous les sites qui déplacent ou redimensionnent
@@ -137,20 +137,10 @@ public:
     /// `amountIn` / `amountOut` (0…1) disent de COMBIEN, la forme disant de quel côté.
     void setCurves (int curveIn, float amountIn, int curveOut, float amountOut)
     {
-        setIfChanged (fadeInCurve,   curveIn);
-        setIfChanged (fadeOutCurve,  curveOut);
-        setIfChanged (fadeInAmount,  juce::jlimit (0.0f, 1.0f, amountIn));
-        setIfChanged (fadeOutAmount, juce::jlimit (0.0f, 1.0f, amountOut));
-    }
-
-    /// Writes a property only when its value CHANGES — the rule `setDryGated` already follows.
-    /// A `CachedValue` still on its default writes the tree even for an equal value, and every
-    /// write runs the parents' listeners, `Plugin::changed()` and the Edit's mirrored-plugin
-    /// timer (a linear search): at load, 8 writes per object (audit perf 2026-11-16, item 5).
-    template <typename T, typename V>
-    static void setIfChanged (juce::CachedValue<T>& value, V newValue)
-    {
-        if (value.get() != static_cast<T> (newValue)) value = static_cast<T> (newValue);
+        fadeInCurve   = curveIn;
+        fadeOutCurve  = curveOut;
+        fadeInAmount  = juce::jlimit (0.0f, 1.0f, amountIn);
+        fadeOutAmount = juce::jlimit (0.0f, 1.0f, amountOut);
     }
 
     /// THE DRY GATE — "only what this object SENDS is heard" (the solo of an aux it feeds, @see
