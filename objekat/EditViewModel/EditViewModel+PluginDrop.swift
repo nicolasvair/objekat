@@ -216,13 +216,18 @@ extension EditViewModel {
         let sameHost = sourceID == targetID
 
         // Where the site lands, as far as bins are concerned.
-        enum BinSite { case outside, attached(UUID), detachedBlock, unknown }
+        enum BinSite { case outside, attached(UUID), detachedBlock, binBranch, unknown }
         let binSite: BinSite = {
+            // A branch of a parallel block that sits INSIDE a bin (format 49): its content is the definition's.
+            if case .series(let loc, _) = site, case .voice = loc, Self.isInsideFXBlock(loc, in: targetChain) {
+                return .binBranch
+            }
             guard case .series(.block(let blockID), _) = site else { return .outside }
             guard let b = Self.findBlock(blockID, in: targetChain), let fb = b.fxBlock else { return .unknown }
             return fb.isDetached ? .detachedBlock : .attached(fb.linkID)
         }()
         if case .unknown = binSite { return .refuse("unknown block at the drop site") }
+        if case .binBranch = binSite { return .refuse("a branch inside an FX link is not changed by a drag") }
 
         // A WHOLE BLOCK, grabbed by its header.
         if let block = Self.findBlock(payload.pluginID, in: sourceChain), let fb = block.fxBlock {
@@ -281,7 +286,7 @@ extension EditViewModel {
                 }
                 if alt { return .copy }
                 return .refuse("an FX link's plugin does not move to another host (⌥ copies it)")
-            case .unknown:
+            case .unknown, .binBranch:
                 return .refuse("unknown block at the drop site")
             }
         }

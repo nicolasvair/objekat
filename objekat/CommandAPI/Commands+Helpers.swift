@@ -365,6 +365,10 @@ extension CommandAdapters {
             payload["voices"] = .array(rack.voices.map { voice in
                 .array(voice.map { pluginPayload($0, bridgeStatus: bridgeStatus) })
             })
+            payload["wet_db"] = .array(ParallelVoices.paddedGains(rack.wetDb, count: rack.voices.count).map { .number(Double($0)) })
+            payload["voice_mutes"] = .array(ParallelVoices.paddedMutes(rack.voiceMutes, count: rack.voices.count).map { .bool($0) })
+            // Inside a bin (format 49): the definition's parallel block this one follows (null elsewhere).
+            payload["definition"] = .stringOrNull(plugin.effectiveLinkGroupID?.uuidString)
         }
         // A send's marker is not a plugin either: it only says where the send towards `send_marker.aux`
         // taps the chain (`send.list` gives the position as a person reads it).

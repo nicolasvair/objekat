@@ -291,6 +291,10 @@ extension EditViewModel {
             return .unchanged
         }
 
+        // A cable in a branch of a parallel block of an ATTACHED bin (format 49): not offered — a bin's picks
+        // live on its own cables only, and one written here on a single member would leave the bin.
+        if fxDefinitionRack(of: location, on: hostID) != nil { return .refused(reason: "fx_link_branch") }
+
         pushUndo()
         var hosts: Set<UUID> = [hostID]
 

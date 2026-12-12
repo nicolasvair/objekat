@@ -326,12 +326,15 @@ extension EditViewModel {
     private func adoptPersistedDefinitionStates(_ links: [FXLink]) {
         for link in links {
             guard let i = fxLinkIndex(link.id) else { continue }
-            for d in link.plugins {
-                guard let s = d.stateXML, !s.isEmpty,
-                      let k = fxLinks[i].plugins.firstIndex(where: { $0.id == d.id }),
-                      fxLinks[i].plugins[k].stateXML != s else { continue }
-                fxLinks[i].plugins[k].stateXML = s
+            // At any depth (the branches of a parallel block of the bin, format 49).
+            let current = Dictionary(fxLinks[i].definitionLeaves.map { ($0.id, $0.stateXML) },
+                                     uniquingKeysWith: { a, _ in a })
+            var byDef: [UUID: String] = [:]
+            for d in link.definitionLeaves {
+                guard let s = d.stateXML, !s.isEmpty, let cur = current[d.id], cur != s else { continue }
+                byDef[d.id] = s
             }
+            if !byDef.isEmpty { fxLinks[i].plugins = Self.settingDefinitionStates(byDef, in: fxLinks[i].plugins) }
         }
     }
 

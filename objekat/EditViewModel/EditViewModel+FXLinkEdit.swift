@@ -50,14 +50,54 @@ extension EditViewModel {
         }
     }
 
-    /// The top-level entries a bin can be made of: plain plugins (anything that is not a container).
-    static func isFXLinkEligible(_ p: ObjectPlugin) -> Bool {
-        !p.isContainer
+    /// Any entry (a plain plugin, a parallel block, a pick) removed wherever it sits, what it holds with it.
+    static func removingEntries(_ ids: Set<UUID>, from plugins: [ObjectPlugin]) -> [ObjectPlugin] {
+        plugins.compactMap { p in
+            if ids.contains(p.id) { return nil }
+            return p.isContainer ? p.mappingChildSeries { removingEntries(ids, from: $0) } : p
+        }
     }
 
-    /// The runs of consecutive eligible plugins of the ROOT series, each a list of ids in chain
-    /// order. What an automatic creation turns into bins: a rack or a
-    /// block breaks a run, so that no plugin ever changes its place in the signal path.
+    /// Any entry (a plain plugin or a parallel block) replaced by `replacement`, wherever it sits.
+    static func replacingEntry(_ id: UUID, with replacement: ObjectPlugin,
+                               in plugins: [ObjectPlugin]) -> [ObjectPlugin] {
+        plugins.map { p in
+            if p.id == id { return replacement }
+            return p.isContainer ? p.mappingChildSeries { replacingEntry(id, with: replacement, in: $0) } : p
+        }
+    }
+
+    /// `f` applied to the entry `id` (a plugin or a parallel block), wherever it sits.
+    static func updatingEntry(_ id: UUID, in plugins: [ObjectPlugin],
+                              _ f: (inout ObjectPlugin) -> Void) -> [ObjectPlugin] {
+        plugins.map { p in
+            if p.id == id { var q = p; f(&q); return q }
+            return p.isContainer ? p.mappingChildSeries { updatingEntry(id, in: $0, f) } : p
+        }
+    }
+
+    /// True when the series `location` lies INSIDE a bin's block: the block's own series, or a branch of a
+    /// parallel block that sits (at any depth) in one (format 49).
+    static func isInsideFXBlock(_ location: SeriesLocation, in plugins: [ObjectPlugin]) -> Bool {
+        switch location {
+        case .root:                  return false
+        case .block:                 return true
+        case .voice(let rackID, _):  return enclosingFXBlock(of: rackID, in: plugins) != nil
+        }
+    }
+
+    /// The entries a bin can be made of: plain plugins (anything that is not a container) and, since
+    /// format 49, PARALLEL BLOCKS whose branches hold nothing but such entries (plain plugins, or parallel
+    /// blocks of the same) — so a chain that branches goes into its bin WHOLE, branches included. A bin's
+    /// block, a send's marker or a cable pick anywhere inside a parallel block keeps it out.
+    static func isFXLinkEligible(_ p: ObjectPlugin) -> Bool {
+        if let rack = p.rack { return rack.voices.allSatisfy { $0.allSatisfy(isFXLinkEligible) } }
+        return !p.isContainer
+    }
+
+    /// The runs of consecutive eligible entries of the ROOT series, each a list of ids in chain
+    /// order. What an automatic creation turns into bins: a bin's block, a send's marker or a cable pick
+    /// breaks a run, so that no plugin ever changes its place in the signal path.
     static func fxLinkEligibleRuns(in plugins: [ObjectPlugin]) -> [[UUID]] {
         var runs: [[UUID]] = []
         var current: [UUID] = []
@@ -90,7 +130,7 @@ extension EditViewModel {
                                        members: [(hostID: UUID, block: ObjectPlugin)]) -> String? {
         engine?.flushLinkedStateSync()
         let instances = members.flatMap { m in
-            (m.block.fxBlock?.plugins ?? []).filter { $0.linkGroupID == d.id }
+            ObjectPlugin.allEntries(m.block.fxBlock?.plugins ?? []).filter { $0.linkGroupID == d.id }
         }
         if let auth = engine?.linkGroupAuthority(d.id.uuidString),
            let inst = instances.first(where: { $0.id.uuidString == auth }),
@@ -111,11 +151,12 @@ extension EditViewModel {
         guard let i = fxLinkIndex(linkID) else { return }
         let members = fxLinkAttachedMembers(linkID)
         guard !members.isEmpty else { return }
-        for k in fxLinks[i].plugins.indices where !fxLinks[i].plugins[k].isChannelPick {
-            if let s = fxDefinitionLiveState(fxLinks[i].plugins[k], members: members), !s.isEmpty {
-                fxLinks[i].plugins[k].stateXML = s
-            }
+        // Every leaf, at any depth (the branches of a parallel block of the bin included).
+        var byDef: [UUID: String] = [:]
+        for d in fxLinks[i].definitionLeaves {
+            if let s = fxDefinitionLiveState(d, members: members), !s.isEmpty { byDef[d.id] = s }
         }
+        fxLinks[i].plugins = Self.settingDefinitionStates(byDef, in: fxLinks[i].plugins)
     }
 
     /// The bin takes the settings of ONE host's instances, whatever any other member holds — when
@@ -123,11 +164,22 @@ extension EditViewModel {
     private func adoptFXDefinitionStates(_ linkID: UUID, fromHost hostID: UUID, blockID: UUID) {
         guard let i = fxLinkIndex(linkID), let chain = chainPlugins(hostID),
               let block = Self.findBlock(blockID, in: chain) else { return }
-        for inst in block.fxBlock?.plugins ?? [] where !inst.isChannelPick {
-            guard let g = inst.linkGroupID,
-                  let k = fxLinks[i].plugins.firstIndex(where: { $0.id == g }),
-                  let s = fxLiveState(of: inst), !s.isEmpty else { continue }
-            fxLinks[i].plugins[k].stateXML = s
+        var byDef: [UUID: String] = [:]
+        for inst in Self.flattenLeaves(block.fxBlock?.plugins ?? []) {
+            guard let g = inst.linkGroupID, let s = fxLiveState(of: inst), !s.isEmpty else { continue }
+            byDef[g] = s
+        }
+        fxLinks[i].plugins = Self.settingDefinitionStates(byDef, in: fxLinks[i].plugins)
+    }
+
+    /// A definition with the states `byDef` written on its entries, at any depth.
+    static func settingDefinitionStates(_ byDef: [UUID: String], in plugins: [ObjectPlugin]) -> [ObjectPlugin] {
+        guard !byDef.isEmpty else { return plugins }
+        return ObjectPlugin.mappingAllEntries(plugins) { d in
+            guard let s = byDef[d.id] else { return d }
+            var q = d
+            q.stateXML = s
+            return q
         }
     }
 
@@ -248,19 +300,19 @@ extension EditViewModel {
         // The state a NEW instance is born with: the bin's, as one of its members plays it now.
         // Read BEFORE the model is touched — nothing is read from the engine inside a mutation.
         var fresh: [UUID: String] = [:]
-        for d in link.plugins where !d.isChannelPick {
+        for d in link.definitionLeaves {
             let missing = members.contains { m in
-                !(m.block.fxBlock?.plugins.contains { $0.linkGroupID == d.id } ?? false)
+                !ObjectPlugin.allEntries(m.block.fxBlock?.plugins ?? []).contains { $0.linkGroupID == d.id }
             }
             if missing, let s = fxDefinitionLiveState(d, members: members), !s.isEmpty { fresh[d.id] = s }
         }
 
-        let keep = Set(link.plugins.map(\.id))
+        let keep = Set(link.definitionEntries.map(\.id))
         var dropped: [UUID] = []
         var touched: [UUID] = []
         for m in members {
             let old = m.block.fxBlock?.plugins ?? []
-            dropped += old.filter { !($0.linkGroupID.map(keep.contains) ?? false) }.map(\.id)
+            dropped += ObjectPlugin.allEntries(old).filter { !($0.linkGroupID.map(keep.contains) ?? false) }.map(\.id)
             updateChainPlugins(m.hostID) { chain in
                 chain = Self.updatingBlock(m.block.id, in: chain) { b in
                     b.fxBlock?.plugins = link.instanceSeries(reusing: old, attached: true) {
@@ -287,23 +339,24 @@ extension EditViewModel {
 
     /// Turns plugins of one host into a NEW bin: they become its definition, and the host's own
     /// instances (same ids — nothing is reloaded) form its block, at the place of the first one.
-    /// All the plugins must be plain, in ONE series.
+    /// All the entries must be plain plugins or parallel blocks of them (format 49), in ONE series.
     @discardableResult
     func createFXLink(from hostID: UUID, pluginIDs: [UUID], name: String? = nil,
                       nameSource: UUID? = nil, undo: Bool = true) -> UUID? {
         guard engine != nil, let chain = chainPlugins(hostID), !pluginIDs.isEmpty else { return nil }
         guard !(isSendChainHost(hostID) && find(id: hostID) == nil) else { return nil }   // a send holds no bin
-        let leaves = Self.flattenLeaves(chain)
+        let entries = ObjectPlugin.allEntries(chain)
         var loc: SeriesLocation?
         var found: [(index: Int, plugin: ObjectPlugin)] = []
         for id in Set(pluginIDs) {
+            // A plain plugin, or a parallel block whose branches hold nothing else (format 49).
             guard let (l, i) = Self.locate(id, in: chain),
-                  let leaf = leaves.first(where: { $0.id == id }),
-                  Self.isFXLinkEligible(leaf) else { return nil }
-            if case .block = l { return nil }           // already in a bin
+                  let entry = entries.first(where: { $0.id == id }),
+                  Self.isFXLinkEligible(entry) else { return nil }
+            if Self.isInsideFXBlock(l, in: chain) { return nil }   // already in a bin
             if let loc, loc != l { return nil }         // several series: no obvious place for the block
             loc = l
-            found.append((i, leaf))
+            found.append((i, entry))
         }
         guard let loc else { return nil }
         found.sort { $0.index < $1.index }
@@ -325,38 +378,38 @@ extension EditViewModel {
             carried.append(pick)
         }
 
+        let states = Dictionary(Self.flattenLeaves(found.map(\.plugin)).map { ($0.id, fxLiveState(of: $0)) },
+                                uniquingKeysWith: { a, _ in a })
+        var defByOrig: [UUID: UUID] = [:]
         var definition: [ObjectPlugin] = []
-        var instances: [ObjectPlugin] = []
-        for (_, leaf) in found {
-            if let pick = picksBefore[leaf.id] {
+        for (_, entry) in found {
+            if let pick = picksBefore[entry.id] {
                 let d = ObjectPlugin.makeChannelPick(mode: pick.channelPick?.mode ?? .sum)
                 definition.append(d)
-                var inst = pick                       // the chain's own pick becomes the instance: same id
-                inst.linkGroupID = d.id
-                instances.append(inst)
+                defByOrig[pick.id] = d.id
             }
-            let state = fxLiveState(of: leaf)
-            let d = ObjectPlugin(id: UUID(), name: leaf.name, manufacturer: leaf.manufacturer,
-                                 identifier: leaf.identifier, formatName: leaf.formatName,
-                                 isEnabled: leaf.isEnabled, stateXML: state, colorIndex: leaf.colorIndex,
-                                 sidechain: leaf.sidechain,
-                                 monoFold: leaf.monoFold).withTrims(of: leaf)
-            definition.append(d)
-            var inst = leaf
-            inst.stateXML = state
-            inst.linkGroupID = d.id
-            instances.append(inst)
+            definition += Self.fxDefinitionEntries([entry], states: states, defByOrig: &defByOrig)
         }
         let link = makeFXLink(name: name, source: nameSource ?? hostID, plugins: definition)
         fxLinks.append(link)
+        var instances: [ObjectPlugin] = []
+        for (_, entry) in found {
+            if let pick = picksBefore[entry.id], let g = defByOrig[pick.id] {
+                var inst = pick                       // the chain's own pick becomes the instance: same id
+                inst.linkGroupID = g
+                instances.append(inst)
+            }
+            instances += Self.fxInstanceEntries([entry], link: link, defByOrig: defByOrig,
+                                                states: states, fresh: false) ?? []
+        }
         let block = FXLink.blockEntry(linkID: link.id, name: link.name, instances: instances)
         updateChainPlugins(hostID) { c in
             // The block takes the place of the first plugin it gathers: the cables around the run (a choice
             // of channel on the cable that leaves its last plugin, say) stay on their side of it.
             // The others go FIRST: the block's instances may reuse their ids, and a removal that came after
             // the block was laid down would reach them inside it.
-            let rest = Self.removingPlugins(Set(found.dropFirst().map { $0.plugin.id } + carried.map(\.id)), from: c)
-            c = Self.replacingPlugin(found[0].plugin.id, with: block, in: rest)
+            let rest = Self.removingEntries(Set(found.dropFirst().map { $0.plugin.id } + carried.map(\.id)), from: c)
+            c = Self.replacingEntry(found[0].plugin.id, with: block, in: rest)
         }
         compileRack(objectID: hostID)
         rewireLinkGroups()
@@ -452,7 +505,7 @@ extension EditViewModel {
         if undo { pushUndo() }
         let members = fxLinkAttachedMembers(linkID)
         var fresh: [UUID: String] = [:]
-        for d in link.plugins where !d.isChannelPick {
+        for d in link.definitionLeaves {
             if let s = fxDefinitionLiveState(d, members: members), !s.isEmpty { fresh[d.id] = s }
         }
         let instances = link.instanceSeries(reusing: [], attached: true) { fresh[$0.id] ?? $0.stateXML }
@@ -476,12 +529,12 @@ extension EditViewModel {
         if undo { pushUndo() }
         refreshFXDefinitionStates(fb.linkID)
         let local = link.output
-        for inst in fb.plugins where !inst.isChannelPick { engine.clearPluginLinkGroup(inst.id.uuidString) }
+        for inst in Self.flattenLeaves(fb.plugins) { engine.clearPluginLinkGroup(inst.id.uuidString) }
         updateChainPlugins(hostID) { c in
             c = Self.updatingBlock(blockID, in: c) { b in
                 b.fxBlock?.isDetached = true
                 b.fxBlock?.local = local
-                b.fxBlock?.plugins = fb.plugins.map { inst in
+                b.fxBlock?.plugins = ObjectPlugin.mappingAllEntries(fb.plugins) { inst in
                     var q = inst
                     q.detachedLinkGroupID = inst.linkGroupID ?? inst.detachedLinkGroupID
                     q.linkGroupID = nil
@@ -504,15 +557,16 @@ extension EditViewModel {
         if undo { pushUndo() }
         let others = fxLinkAttachedMembers(fb.linkID).filter { $0.block.id != blockID }
         var fresh: [UUID: String] = [:]
-        for d in link.plugins where !d.isChannelPick && !fb.plugins.contains(where: { $0.effectiveLinkGroupID == d.id }) {
+        let held = ObjectPlugin.allEntries(fb.plugins)
+        for d in link.definitionLeaves where !held.contains(where: { $0.effectiveLinkGroupID == d.id }) {
             if let s = fxDefinitionLiveState(d, members: others), !s.isEmpty { fresh[d.id] = s }
         }
-        let keep = Set(link.plugins.map(\.id))
-        for inst in fb.plugins where !(inst.effectiveLinkGroupID.map(keep.contains) ?? false) {
+        let keep = Set(link.definitionEntries.map(\.id))
+        for inst in held where !(inst.effectiveLinkGroupID.map(keep.contains) ?? false) {
             endPluginParamTouchWatch(inst.id)
             invalidatePluginParamInfos(inst.id)
         }
-        let reused = fb.plugins.filter { !$0.isChannelPick && ($0.effectiveLinkGroupID.map(keep.contains) ?? false) }
+        let reused = Self.flattenLeaves(fb.plugins).filter { $0.effectiveLinkGroupID.map(keep.contains) ?? false }
         let realigned = link.instanceSeries(reusing: fb.plugins, attached: true) { fresh[$0.id] ?? $0.stateXML }
         updateChainPlugins(hostID) { c in
             c = Self.updatingBlock(blockID, in: c) { b in
@@ -529,7 +583,7 @@ extension EditViewModel {
             adoptFXDefinitionStates(fb.linkID, fromHost: hostID, blockID: blockID)
         } else {
             for inst in reused {
-                if let g = link.plugins.first(where: { $0.id == inst.effectiveLinkGroupID })?.id {
+                if let g = link.definitionEntries.first(where: { $0.id == inst.effectiveLinkGroupID })?.id {
                     engine.relinkPluginAdoptingGroup(inst.id.uuidString, groupID: g.uuidString)
                 }
             }
@@ -548,14 +602,15 @@ extension EditViewModel {
               let block = Self.findBlock(blockID, in: chain), let fb = block.fxBlock else { return false }
         if undo { pushUndo() }
         let out = fxOutput(of: block)
-        let inline = fb.plugins.map { inst -> ObjectPlugin in
+        // At any depth: a parallel block of the bin comes out whole, its branches' leaves independent.
+        let inline = ObjectPlugin.mappingAllEntries(fb.plugins) { inst -> ObjectPlugin in
             var q = inst
-            q.isEnabled = inst.isEnabled && out.isEnabled
+            if !inst.isRack { q.isEnabled = inst.isEnabled && out.isEnabled }
             q.linkGroupID = nil
             q.detachedLinkGroupID = nil
             return q
         }
-        for inst in fb.plugins where !inst.isChannelPick { engine.clearPluginLinkGroup(inst.id.uuidString) }
+        for inst in Self.flattenLeaves(fb.plugins) { engine.clearPluginLinkGroup(inst.id.uuidString) }
         updateChainPlugins(hostID) { $0 = Self.replacingBlock(blockID, in: $0, with: inline) }
         compileRack(objectID: hostID)
         isDirty = true
@@ -569,7 +624,7 @@ extension EditViewModel {
               let block = Self.findBlock(blockID, in: chain), let fb = block.fxBlock else { return false }
         if undo { pushUndo() }
         if !fb.isDetached { refreshFXDefinitionStates(fb.linkID) }
-        for inst in fb.plugins {
+        for inst in ObjectPlugin.allEntries(fb.plugins) {
             endPluginParamTouchWatch(inst.id)
             invalidatePluginParamInfos(inst.id)
         }
@@ -646,7 +701,15 @@ extension EditViewModel {
         if undo { pushUndo() }
 
         if fb.isDetached && !copy {
-            let instances = fb.plugins.map { inst -> ObjectPlugin in
+            let instances = ObjectPlugin.mappingAllEntries(fb.plugins) { inst -> ObjectPlugin in
+                if inst.isRack {
+                    // A parallel block of the bin travels whole, under an id of its own (its branches are
+                    // already mapped).
+                    var q = inst
+                    q.id = UUID()
+                    q.linkGroupID = nil
+                    return q
+                }
                 if inst.isChannelPick {
                     // A choice of cable travels with its block, under an id of its own.
                     var q = inst.copiedChannelPick()
@@ -779,7 +842,7 @@ extension EditViewModel {
             c = Self.simplifyTree(rest)
         }
         let gone = Set(wanted.values)
-        updateFXLink(linkID) { $0.plugins.removeAll { gone.contains($0.id) } }
+        updateFXLink(linkID) { $0.plugins = Self.removingEntries(gone, from: $0.plugins) }
         reconcileFXLinkMembers(linkID)
         return plain.map(\.id)
     }
@@ -816,7 +879,7 @@ extension EditViewModel {
     /// engine could not instantiate it anywhere.
     @discardableResult
     func fxAddPlugin(linkID: UUID, template: ObjectPlugin, state: String? = nil, at index: Int? = nil,
-                     undo: Bool = true) -> UUID? {
+                     voice: (rackID: UUID, index: Int)? = nil, undo: Bool = true) -> UUID? {
         guard engine != nil, fxLink(linkID) != nil, !template.isContainer else { return nil }
         if undo { pushUndo() }
         let d = ObjectPlugin(id: UUID(), name: template.name, manufacturer: template.manufacturer,
@@ -824,20 +887,35 @@ extension EditViewModel {
                              isEnabled: template.isEnabled, stateXML: state,
                              colorIndex: template.colorIndex,
                              monoFold: template.monoFold)
-        updateFXLink(linkID) { l in
-            // `index` is the view's: the choices of cable inside the bin are not cards.
-            let at = min(max(0, index ?? Int.max), ChannelPicks.visibleCount(l.plugins))
-            l.plugins.insert(d, at: ObjectPlugin.modelIndex(ofVisibleIndex: at, in: l.plugins))
+        if let voice {
+            // Into a branch of a parallel block of the definition (format 49).
+            guard let rack = fxLink(linkID)?.definitionEntries.first(where: { $0.id == voice.rackID })?.rack,
+                  rack.voices.indices.contains(voice.index) else {
+                if undo { _ = undoStack.popLast() }
+                return nil
+            }
+            let series = rack.voices[voice.index]
+            let at = min(max(0, index ?? Int.max), ChannelPicks.visibleCount(series))
+            updateFXLink(linkID) { l in
+                l.plugins = Self.inserting(d, into: .voice(blockID: voice.rackID, voiceIndex: voice.index),
+                                           at: at, plugins: l.plugins)
+            }
+        } else {
+            updateFXLink(linkID) { l in
+                // `index` is the view's: the choices of cable inside the bin are not cards.
+                let at = min(max(0, index ?? Int.max), ChannelPicks.visibleCount(l.plugins))
+                l.plugins.insert(d, at: ObjectPlugin.modelIndex(ofVisibleIndex: at, in: l.plugins))
+            }
         }
         reconcileFXLinkMembers(linkID)
         // The engine drops the instances it cannot resolve (`compileRack`): a definition plugin
         // that survived in NO member is a plugin the project cannot play — it goes too.
         let survivors = fxLinkAttachedMembers(linkID)
         let played = survivors.isEmpty || survivors.contains {
-            $0.block.fxBlock?.plugins.contains { $0.linkGroupID == d.id } ?? false
+            ObjectPlugin.allEntries($0.block.fxBlock?.plugins ?? []).contains { $0.linkGroupID == d.id }
         }
         if !played {
-            updateFXLink(linkID) { $0.plugins.removeAll { $0.id == d.id } }
+            updateFXLink(linkID) { $0.plugins = Self.removingEntries([d.id], from: $0.plugins) }
             return nil
         }
         // The width of the new instances, decided ONCE: stereo for all as soon as one member's signal is
@@ -855,14 +933,14 @@ extension EditViewModel {
     @discardableResult
     func fxRemovePlugins(linkID: UUID, definitionIDs: [UUID], undo: Bool = true) -> Bool {
         guard let link = fxLink(linkID) else { return false }
-        let gone = Set(definitionIDs).intersection(link.plugins.map(\.id))
+        let gone = Set(definitionIDs).intersection(link.definitionLeaves.map(\.id))
         guard !gone.isEmpty else { return false }
         // The picks of the cables that enter a one-input plugin of the definition go with it (@see
         // `cableChoicesOwned`): read on the members while they still hold the plugin.
         let owned = fxCableChoicesOwned(linkID: linkID, definitionIDs: gone)
         if undo { pushUndo() }
         refreshFXDefinitionStates(linkID)
-        updateFXLink(linkID) { $0.plugins.removeAll { gone.contains($0.id) || owned.contains($0.id) } }
+        updateFXLink(linkID) { $0.plugins = Self.removingEntries(gone.union(owned), from: $0.plugins) }
         reconcileFXLinkMembers(linkID)
         return true
     }
@@ -889,14 +967,39 @@ extension EditViewModel {
     @discardableResult
     func fxSetPluginEnabled(linkID: UUID, definitionID: UUID, enabled: Bool, undo: Bool = true) -> Bool {
         guard let link = fxLink(linkID),
-              let cur = link.plugins.first(where: { $0.id == definitionID }), cur.isEnabled != enabled,
+              let cur = link.definitionLeaves.first(where: { $0.id == definitionID }), cur.isEnabled != enabled,
               !cur.isGainStage   // a gain stage has no bypass of its own (@see GainStage.swift)
         else { return false }
         if undo { pushUndo() }
+        updateFXLink(linkID) { $0.plugins = Self.updatingEntry(definitionID, in: $0.plugins) { $0.isEnabled = enabled } }
+        reconcileFXLinkMembers(linkID, compile: false)
+        return true
+    }
+
+    // MARK: The parallel blocks of a definition (format 49)
+
+    /// The gain and/or the mute of branch `voiceIndex` of the definition's parallel block `rackID`: every
+    /// attached member's block follows, HOT (no recompile — a drag of the gain must not glitch). No undo
+    /// point: the gesture's (the gain box pushes one at the start of its drag, a mute flip is wrapped).
+    func fxSetVoice(linkID: UUID, rackID: UUID, voiceIndex: Int, dB: Float? = nil, muted: Bool? = nil) {
+        guard fxLink(linkID)?.definitionEntries.contains(where: { $0.id == rackID && $0.isRack }) == true else { return }
         updateFXLink(linkID) { l in
-            if let k = l.plugins.firstIndex(where: { $0.id == definitionID }) { l.plugins[k].isEnabled = enabled }
+            if let dB { l.plugins = Self.settingVoiceGain(rackID, voiceIndex, dB, in: l.plugins) }
+            if let muted { l.plugins = Self.settingVoiceMute(rackID, voiceIndex, muted, in: l.plugins) }
         }
         reconcileFXLinkMembers(linkID, compile: false)
+    }
+
+    /// Branch `voiceIndex` out of the definition's parallel block `rackID` (fewer than two left: the block is
+    /// inlined, the plugins keep their instances). Every attached member follows. ONE undo point.
+    @discardableResult
+    func fxRemoveVoice(linkID: UUID, rackID: UUID, voiceIndex: Int, undo: Bool = true) -> Bool {
+        guard let rack = fxLink(linkID)?.definitionEntries.first(where: { $0.id == rackID })?.rack,
+              rack.voices.indices.contains(voiceIndex) else { return false }
+        if undo { pushUndo() }
+        refreshFXDefinitionStates(linkID)
+        updateFXLink(linkID) { $0.plugins = Self.removingVoice(rackID, voiceIndex, in: $0.plugins) }
+        reconcileFXLinkMembers(linkID)
         return true
     }
 
@@ -1054,8 +1157,18 @@ extension EditViewModel {
         guard let chain = chainPlugins(hostID),
               let block = Self.enclosingFXBlock(of: pluginID, in: chain),
               let fb = block.fxBlock, !fb.isDetached,
-              let inst = fb.plugins.first(where: { $0.id == pluginID }),
+              let inst = ObjectPlugin.allEntries(fb.plugins).first(where: { $0.id == pluginID }),
               let g = inst.linkGroupID else { return nil }
         return (fb.linkID, g)
+    }
+
+    /// The bin and the definition's parallel block an ATTACHED member's parallel block stands for, when the
+    /// series `location` is one of its branches (format 49): a gesture aimed at such a branch is a gesture
+    /// on the definition. nil for any other series.
+    func fxDefinitionRack(of location: SeriesLocation, on hostID: UUID)
+        -> (linkID: UUID, rackID: UUID, voiceIndex: Int)? {
+        guard case .voice(let rackID, let vi) = location,
+              let def = fxDefinition(ofInstance: rackID, on: hostID) else { return nil }
+        return (def.linkID, def.definitionID, vi)
     }
 }

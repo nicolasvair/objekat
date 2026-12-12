@@ -90,6 +90,14 @@ extension EditViewModel {
             else { return .failure(.chainFull) }
             return .success(inst.id)
         }
+        // A branch of a parallel block of an attached bin (format 49): the definition's branch takes it.
+        if let r = fxDefinitionRack(of: series, on: host) {
+            guard let defID = fxAddPlugin(linkID: r.linkID, template: stage, state: stage.stateXML, at: index,
+                                          voice: (r.rackID, r.voiceIndex)),
+                  let inst = chainPlugins(host).flatMap({ Self.flattenLeaves($0).first { $0.linkGroupID == defID } })
+            else { return .failure(.chainFull) }
+            return .success(inst.id)
+        }
 
         if sendChainRefusal(adding: 1, to: host) != nil { return .failure(.chainFull) }
 

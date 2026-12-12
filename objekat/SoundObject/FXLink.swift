@@ -63,8 +63,10 @@ struct FXLinkOutput: Codable, Equatable {
     }
 }
 
-/// A bin's definition. `plugins` holds LEAF plugins only (no parallel block), in the bin's order, and the
-/// channel picks of the cables inside the bin (@see ChannelPick: a pick is not a plugin, it has no card);
+/// A bin's definition. `plugins` holds the bin's chain in its order: leaf plugins and, since format 49,
+/// PARALLEL BLOCKS (`rack`) whose branches are series of the same (a cut of an object whose chain branches
+/// links the whole chain, branches included, @see EditViewModel+FXLinkAuto) — never a bin's block nor a
+/// send's marker — and the channel picks of the cables inside the bin (@see ChannelPick: a pick is not a plugin, it has no card);
 /// their ids are the DEFINITION ids, which the members' instances name through `linkGroupID`.
 struct FXLink: Identifiable, Codable, Equatable {
     let id: UUID
@@ -134,20 +136,59 @@ struct FXLink: Identifiable, Codable, Equatable {
 
     var color: Color { ObjekatPalette.plugin(colorIndex) }
 
-    /// A host's instance series for this definition: one instance per definition plugin, in the
-    /// definition's order. An `existing` instance answering to a definition plugin (through its
-    /// `linkGroupID`, or its `detachedLinkGroupID`) is REUSED — same id, same state, same colour —
-    /// which is what keeps a live AudioUnit, an open editor and the automation curves aimed at it
-    /// through any edit of the definition. Whatever answers to no definition plugin is dropped;
-    /// whatever has no instance yet is born from `stateForNew` (the live state of a sibling, or the
-    /// definition's own).
+    /// The definition's plugin LEAVES, at any depth (the branches of its parallel blocks included), the
+    /// cable picks and the racks themselves left out: what carries a state and a mirror.
+    var definitionLeaves: [ObjectPlugin] {
+        ObjectPlugin.allEntries(plugins).filter { !$0.isContainer }
+    }
+
+    /// Every entry of the definition, at any depth: its leaves, its picks and its parallel blocks.
+    var definitionEntries: [ObjectPlugin] { ObjectPlugin.allEntries(plugins) }
+
+    /// A host's instance series for this definition: one instance per definition entry, in the
+    /// definition's order and SHAPE — a parallel block of the definition (format 49) gives a parallel
+    /// block of instances, its branches the instance series of the definition's branches. An `existing`
+    /// instance answering to a definition entry (through its `linkGroupID`, or its `detachedLinkGroupID`),
+    /// at ANY depth of the old block, is REUSED — same id, same state, same colour — which is what keeps a
+    /// live AudioUnit, an open editor and the automation curves aimed at it through any edit of the
+    /// definition (a plugin moved into a branch keeps its instance). Whatever answers to no definition
+    /// entry is dropped; whatever has no instance yet is born from `stateForNew` (the live state of a
+    /// sibling, or the definition's own).
     ///
     /// `attached`: the instances join the definition's groups (`linkGroupID`), and take its per-plugin
-    /// on/off. Detached, they keep the memory of the group (`detachedLinkGroupID`) and their own on/off.
+    /// on/off (and, for a parallel block, its branch gains and mutes). Detached, they keep the memory of
+    /// the group (`detachedLinkGroupID`) and their own on/off.
     func instanceSeries(reusing existing: [ObjectPlugin], attached: Bool,
                         stateForNew: (ObjectPlugin) -> String?) -> [ObjectPlugin] {
-        plugins.map { d in
-            if var old = existing.first(where: { $0.effectiveLinkGroupID == d.id }) {
+        Self.instanceSeries(of: plugins, pool: ObjectPlugin.allEntries(existing),
+                            attached: attached, stateForNew: stateForNew)
+    }
+
+    private static func instanceSeries(of defs: [ObjectPlugin], pool: [ObjectPlugin], attached: Bool,
+                                       stateForNew: (ObjectPlugin) -> String?) -> [ObjectPlugin] {
+        defs.map { d in
+            if let drack = d.rack {
+                // A parallel block of the definition: the host's own carrier when it has one (its id is the
+                // engine's key of the branch gains), its branches rebuilt from the definition's.
+                var inst = pool.first(where: { $0.rack != nil && $0.effectiveLinkGroupID == d.id })
+                    ?? ObjectPlugin(id: UUID(), name: d.name, manufacturer: "", identifier: "", formatName: "",
+                                    isEnabled: d.isEnabled, rack: PluginRack(voices: []), monoFold: nil)
+                let isNew = inst.rack?.voices.isEmpty ?? true
+                inst.linkGroupID         = attached ? d.id : nil
+                inst.detachedLinkGroupID = attached ? nil : d.id
+                var r = inst.rack ?? PluginRack(voices: [])
+                r.voices = drack.voices.map {
+                    instanceSeries(of: $0, pool: pool, attached: attached, stateForNew: stateForNew)
+                }
+                if attached || isNew {
+                    inst.isEnabled = d.isEnabled
+                    r.wetDb = drack.wetDb
+                    r.voiceMutes = drack.voiceMutes
+                }
+                inst.rack = r
+                return inst
+            }
+            if var old = pool.first(where: { $0.rack == nil && $0.effectiveLinkGroupID == d.id }) {
                 old.linkGroupID         = attached ? d.id : nil
                 old.detachedLinkGroupID = attached ? nil : d.id
                 if attached { old.isEnabled = d.isEnabled; old.sidechain = d.sidechain }
@@ -252,6 +293,18 @@ extension ObjectPlugin {
         if let rack { return rack.voices }
         if let fxBlock { return [fxBlock.plugins] }
         return []
+    }
+
+    /// Every entry of a chain, at any depth, containers included (racks, blocks, picks, markers), in
+    /// reading order (a container before what it holds).
+    static func allEntries(_ plugins: [ObjectPlugin]) -> [ObjectPlugin] {
+        plugins.flatMap { [$0] + $0.childSeries.flatMap { allEntries($0) } }
+    }
+
+    /// The same chain with `f` applied to every entry, at any depth (a container AFTER its children).
+    static func mappingAllEntries(_ plugins: [ObjectPlugin],
+                                  _ f: (ObjectPlugin) -> ObjectPlugin) -> [ObjectPlugin] {
+        plugins.map { p in f(p.isContainer ? p.mappingChildSeries { mappingAllEntries($0, f) } : p) }
     }
 
     /// The same container with `transform` applied to each of its series. A plain plugin is returned

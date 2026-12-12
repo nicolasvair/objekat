@@ -127,12 +127,18 @@ extension EditViewModel {
     func synopticInsert(objectID: UUID, available: AvailablePlugin,
                         into location: SeriesLocation, at index: Int) {
         guard let plugins = chainPlugins(objectID) else { return }
-        // Dropped into an ATTACHED block, a new plugin joins the bin's DEFINITION (every member gets
-        // an instance); the editor opens on this host's own.
-        if case .block(let blockID) = location,
-           let block = Self.findBlock(blockID, in: plugins), let fb = block.fxBlock, !fb.isDetached {
+        // Dropped into an ATTACHED block — or into a branch of a parallel block of one (format 49) — a new
+        // plugin joins the bin's DEFINITION (every member gets an instance); the editor opens on this host's own.
+        let binTarget: (linkID: UUID, voice: (rackID: UUID, index: Int)?)? = {
+            if case .block(let blockID) = location,
+               let fb = Self.findBlock(blockID, in: plugins)?.fxBlock, !fb.isDetached { return (fb.linkID, nil) }
+            if let r = fxDefinitionRack(of: location, on: objectID) { return (r.linkID, (r.rackID, r.voiceIndex)) }
+            return nil
+        }()
+        if let binTarget {
             let template = makeObjectPlugin(available)
-            guard let defID = fxAddPlugin(linkID: fb.linkID, template: template, state: template.stateXML, at: index) else {
+            guard let defID = fxAddPlugin(linkID: binTarget.linkID, template: template, state: template.stateXML,
+                                          at: index, voice: binTarget.voice) else {
                 availablePlugins.removeAll { $0.identifier == available.identifier && $0.formatName == available.formatName }
                 return
             }
@@ -171,7 +177,7 @@ extension EditViewModel {
                         selection: Set<UUID>) -> [UUID]? {
         guard let plugins = chainPlugins(objectID),
               let series = Self.seriesEntries(location, in: plugins) else { return nil }
-        if case .block = location { return nil }   // inside a bin: the bin's order is the definition's
+        if Self.isInsideFXBlock(location, in: plugins) { return nil }   // inside a bin: the bin's order is the definition's
         let run = SynopticBranchRun.forPlus(at: index, in: Self.branchRunElements(series, selection: selection))
         return applyBranch(objectID: objectID, run: run, location: location, insertIndex: index, plugins: plugins)
     }
@@ -183,7 +189,7 @@ extension EditViewModel {
     func synopticBranch(objectID: UUID, pluginID: UUID, selection: Set<UUID>) -> [UUID]? {
         guard let plugins = chainPlugins(objectID),
               let (location, _) = Self.locate(pluginID, in: plugins) else { return nil }
-        if case .block = location { return nil }   // a bin's instance is not put in parallel on its own
+        if Self.isInsideFXBlock(location, in: plugins) { return nil }   // a bin's instance is not put in parallel on its own
         guard let series = Self.seriesEntries(location, in: plugins),
               let run = SynopticBranchRun.around(pluginID, in: Self.branchRunElements(series, selection: selection))
         else { return nil }
@@ -286,6 +292,11 @@ extension EditViewModel {
     /// Removes a branch from a parallel block (along with its gain). If the block falls below 2
     /// branches, it is inlined (back to a series).
     func removeVoice(objectID: UUID, blockID: UUID, voiceIndex: Int) {
+        // A parallel block of an ATTACHED bin (format 49): the branch goes out of the definition, for every member.
+        if let def = fxDefinition(ofInstance: blockID, on: objectID) {
+            fxRemoveVoice(linkID: def.linkID, rackID: def.definitionID, voiceIndex: voiceIndex)
+            return
+        }
         guard let plugins = chainPlugins(objectID) else { return }
         pushUndo()
         updateChainPlugins(objectID) { $0 = Self.removingVoice(blockID, voiceIndex, in: plugins) }
@@ -318,6 +329,8 @@ extension EditViewModel {
         }
         if case .block(let dst) = location, let block = Self.findBlock(dst, in: plugins),
            block.fxBlock?.isDetached == false { return false }
+        // Nor into a branch of a parallel block of an attached bin (its content is the definition's).
+        if fxDefinitionRack(of: location, on: objectID) != nil { return false }
         // The same series: removing upstream shifts the following indices → adjust the target.
         var target = index
         if srcLoc == location && srcIdx < index { target = index - 1 }
@@ -340,6 +353,7 @@ extension EditViewModel {
         // A copy does not land INSIDE an attached block: the instances are the bin's to decide.
         if case .block(let dst) = location, let block = Self.findBlock(dst, in: plugins),
            block.fxBlock?.isDetached == false { return false }
+        if fxDefinitionRack(of: location, on: objectID) != nil { return false }
         let live = engine?.getPluginStateXML(pluginID.uuidString)
         let stateXML = (live?.isEmpty == false) ? live : plug.stateXML
         let copy = ObjectPlugin(id: UUID(), name: plug.name, manufacturer: plug.manufacturer,
@@ -499,6 +513,11 @@ extension EditViewModel {
     /// The dB gain of a parallel block's branch: updates the model (`wetDb`) then the live gain
     /// plugin on the engine side (lightly, without recompiling → no glitch while dragging).
     func setVoiceGain(objectID: UUID, blockID: UUID, voiceIndex: Int, dB: Float) {
+        // A parallel block of an ATTACHED bin (format 49): the definition's gain, every member follows.
+        if let def = fxDefinition(ofInstance: blockID, on: objectID) {
+            fxSetVoice(linkID: def.linkID, rackID: def.definitionID, voiceIndex: voiceIndex, dB: dB)
+            return
+        }
         updateChainPlugins(objectID) { p in
             p = Self.settingVoiceGain(blockID, voiceIndex, dB, in: p)
         }
@@ -527,6 +546,10 @@ extension EditViewModel {
     /// The mute of branch `vi` of a parallel block: updates the model (`voiceMutes`) then pushes
     /// the EFFECTIVE gain (silence if muted, otherwise the gain set) to the live plugin on the engine side.
     func setVoiceMute(objectID: UUID, blockID: UUID, voiceIndex: Int, muted: Bool) {
+        if let def = fxDefinition(ofInstance: blockID, on: objectID) {
+            fxSetVoice(linkID: def.linkID, rackID: def.definitionID, voiceIndex: voiceIndex, muted: muted)
+            return
+        }
         updateChainPlugins(objectID) { p in
             p = Self.settingVoiceMute(blockID, voiceIndex, muted, in: p)
         }
