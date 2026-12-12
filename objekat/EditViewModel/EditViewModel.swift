@@ -40,6 +40,18 @@ enum UIPerf {
 final class EditViewModel {
     var items: [SoundObject] = [] {
         didSet {
+            // ONE open group per lane of a container, at EVERY door (a drop, a paste, an undo, a load —
+            // not only the unfold, @see collapseGroupsSharingLane): two open siblings on one lane lay
+            // their children on the same band of rows, and a child sticking out of its group's window
+            // is drawn on top of the neighbour's. The rewrite re-enters this didSet once, which does
+            // the rest of the work.
+            if !enforcingOneOpenGroupPerLane,
+               let fixed = Self.oneOpenGroupPerLane(items, previous: oldValue, keep: sessionStageIDs) {
+                enforcingOneOpenGroupPerLane = true
+                items = fixed
+                enforcingOneOpenGroupPerLane = false
+                return
+            }
             itemsWriteCount &+= 1
             if !bakeLaunchModelPrints.isEmpty { scheduleBakeContentWatch() }
             // Lazy and unconditional (batch or not): rebuilt by the next reader, never stale.
@@ -70,6 +82,9 @@ final class EditViewModel {
     /// `batchItemsMutation` costs one (`debug.crossfade_drag`, `perf.census`) — and a gesture that
     /// only previews, as every edge drag now does, costs none.
     @PerceptionIgnored var itemsWriteCount = 0
+    @PerceptionIgnored var enforcingOneOpenGroupPerLane = false
+    /// The last `commitMoveDrop` was taken back because it would have overwritten an open stage (Q2).
+    @PerceptionIgnored var lastDropRefusedBySession = false
     @PerceptionIgnored var laneEntriesRebuildCount = 0
     @PerceptionIgnored var undoPushCount = 0
     /// > 0 while a `singleUndoStep` runs (@see EditViewModel+UndoRedo).
