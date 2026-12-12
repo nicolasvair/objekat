@@ -179,7 +179,9 @@ extension EditViewModel {
         guard item.consolidateID != nil, item.isGroup else { return nil }
         for session in consolidateEditStack {
             if session.placementID == item.id, let closed = closedInstanceOfOpenStage(session) { return closed }
-            if let snapshot = session.mirrorSnapshots[item.id] { return snapshot }
+            if session.mirrorSnapshots[item.id] != nil {
+                return closedFormOfMirror(item.id, in: session) ?? session.mirrorSnapshots[item.id]
+            }
         }
         return nil
     }
@@ -200,7 +202,9 @@ extension EditViewModel {
         var replacements: [UUID: SoundObject] = [:]
         for session in consolidateEditStack {
             if let closed = closedInstanceOfOpenStage(session) { replacements[session.placementID] = closed }
-            for (id, snapshot) in session.mirrorSnapshots { replacements[id] = snapshot }
+            for (id, snapshot) in session.mirrorSnapshots {
+                replacements[id] = closedFormOfMirror(id, in: session) ?? snapshot
+            }
         }
         func fold(_ list: [SoundObject]) -> [SoundObject] {
             list.map { o in

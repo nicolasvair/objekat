@@ -677,6 +677,49 @@ extension EditViewModel {
         if willExpand { collapseGroupsSharingLane(with: id) }
     }
 
+    /// `list` with at most ONE group showing its children per lane of each container, or nil when it
+    /// already holds. The one kept: an open consolidated stage (`keep`), else the one that was NOT showing
+    /// its children in `previous` (the hand just opened it, or a drop just brought it), else the first.
+    /// Pure, O(N); `previous` is only walked when a conflict exists.
+    nonisolated static func oneOpenGroupPerLane(_ list: [SoundObject], previous: [SoundObject],
+                                                keep: Set<UUID>) -> [SoundObject]? {
+        func hasConflict(_ l: [SoundObject]) -> Bool {
+            var lanes = Set<Int>()
+            for o in l where o.showsChildrenInline {
+                if !lanes.insert(o.lane).inserted { return true }
+            }
+            return l.contains { o in
+                if case .group(let ch, _) = o.kind { return hasConflict(ch) }
+                return false
+            }
+        }
+        guard hasConflict(list) else { return nil }
+        var wasShowing = Set<UUID>()
+        func collect(_ l: [SoundObject]) {
+            for o in l {
+                if o.showsChildrenInline { wasShowing.insert(o.id) }
+                if case .group(let ch, _) = o.kind { collect(ch) }
+            }
+        }
+        collect(previous)
+        func fix(_ l: [SoundObject]) -> [SoundObject] {
+            var winner: [Int: UUID] = [:]
+            var rank: [Int: Int] = [:]
+            for o in l where o.showsChildrenInline {
+                let r = keep.contains(o.id) ? 2 : (wasShowing.contains(o.id) ? 0 : 1)
+                if winner[o.lane] == nil || r > rank[o.lane]! { winner[o.lane] = o.id; rank[o.lane] = r }
+            }
+            return l.map { o in
+                guard case .group(let ch, let e) = o.kind else { return o }
+                var n = o
+                let open = o.showsChildrenInline ? winner[o.lane] == o.id : e
+                n.kind = .group(children: fix(ch), isExpanded: open)
+                return n
+            }
+        }
+        return fix(list)
+    }
+
     /// Closes the open groups sharing `id`'s lane inside the same container
     /// (siblings in `items` at the first level, siblings of the same child list otherwise).
     private func collapseGroupsSharingLane(with id: UUID) {

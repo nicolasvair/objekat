@@ -1035,6 +1035,11 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 // Recensement du parallélisme exploitable (pistes du pool, plugins externes par piste et par
 // container racine, profondeur max des containers). Plan multi-cœur, étape 0.
 - (NSDictionary * _Nonnull)parallelismCensus;
+// DEBUG / tests : l'arbre RÉEL des clips du moteur, lu dans les pistes du pool puis dans chaque
+// ContainerClip — pas dans les tables. Une entrée par clip : id (clé objet, "" si inconnue), kind
+// (clip / midi / container), parent (id du container hôte, null à la racine), start / end (secondes
+// edit, coupe de tête RENDUE : le début vrai du modèle), track (index de piste du pool). Lecture seule.
+- (NSArray<NSDictionary*> * _Nonnull)debugEngineLayout;
 - (void)endBulkLoad;
 
 // Onglets : les plugins d'un projet démonté ENTRE begin et end partent en consigne au nom de

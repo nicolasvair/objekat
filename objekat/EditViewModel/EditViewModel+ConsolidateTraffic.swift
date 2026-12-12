@@ -135,10 +135,22 @@ extension EditViewModel {
         guard !traffic.isEmpty else { return }
         for id in traffic.exits where find(id: id) != nil { remove(id: id) }
         for entry in traffic.entries where find(id: entry.object.id) == nil {
-            if let parent = entry.parentID, find(id: parent)?.isGroup == true {
-                addChild(entry.object, toResolvedGroupID: parent)
+            // Its place may have been taken meanwhile (a lane inserted, a neighbour moved in): it goes
+            // back to the first lane from its own down that is FREE over its span — never on top of
+            // anybody, and never overwriting what the hand laid since.
+            var object = entry.object
+            let parentID = entry.parentID.flatMap { find(id: $0)?.isGroup == true ? $0 : nil }
+            let siblings: [SoundObject]
+            if let parentID, case .group(let kids, _) = find(id: parentID)?.kind { siblings = kids } else { siblings = items }
+            let lo = object.startTime, hi = object.startTime + object.duration
+            while siblings.contains(where: { $0.lane == object.lane
+                && min($0.startTime + $0.duration, hi) - max($0.startTime, lo) > 1e-9 }) {
+                object.lane += 1
+            }
+            if let parentID {
+                addChild(object, toResolvedGroupID: parentID)
             } else {
-                add(entry.object)
+                add(object)
             }
         }
         resyncAllSends()
