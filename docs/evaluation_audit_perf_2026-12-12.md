@@ -54,3 +54,37 @@ Build Debug et Release. Headless, chaque scénario sur une instance neuve : smok
 `midi_clipboard`, `automation_clipboard`, et pour l'item 5 (rendu audio réel) `export_preview` 83,
 `aux_solo` 45, `bridge_sends` 1774 OK / 1 FAILED (`B3 fold`, qui échoue à l'identique sur `main` : préexistant). `scenario_bridge_sends`
 exige `APP_LOG`, sinon il plante en U3 (défaut du scénario). Rien vu ni entendu à l'écran.
+
+## Item 5 — étude du patch moteur (2026-12-12, suite)
+
+Ce qui reste après le correctif app (ad3149ad) : chaque écriture d'une propriété d'un plugin appelle
+`Plugin::changed()`, puis `Edit::MirroredPluginUpdateTimer::pluginChanged`. Celui-ci :
+- ajoute le plugin à une liste en la parcourant d'abord (`addIfNotAlreadyThere`, linéaire) ; la liste
+  grandit d'un plugin par objet chargé, donc le coût total est quadratique ;
+- 500 ms plus tard, pour CHAQUE plugin de la liste, parcourt TOUS les plugins de l'Edit pour leur
+  envoyer une mise à jour « miroir » (plugins changés × plugins de l'Edit).
+
+Ce mécanisme de miroir est une fonction de Tracktion qu'Objekat n'utilise pas : aucun `masterPluginID`
+dans l'app ni dans les patchs. Profil Release (1200 objets, avec ad3149ad) : ~44 % de l'ouverture.
+
+Prototype (diff : notes de session, `proto_item5_mirror_timer.diff`, 2 changements dans `tracktion_Edit.cpp`) :
+1. un ensemble pour savoir si le plugin est déjà dans la liste (O(1)) ;
+2. pas de diffusion si aucun plugin de l'Edit n'est miroir.
+
+Mesure Release, 1200 objets, 2 passes A/B :
+
+| | main | app seul (ad3149ad) | app + patch moteur |
+|---|---|---|---|
+| 1re ouverture | 1 540 ms | 1 070 ms | **280 ms** |
+| 2e ouverture | 2 380 ms | 1 690 ms | **310 ms** |
+| collage de 1200 objets | 19 300 ms | 1 360 ms | 1 100 ms |
+
+Ce que ça implique :
+- un patch `0056` dans `engine-patches/3.5`, la publication du fork (`publish-engine-forks.sh`) et la
+  mise à jour du gitlink : la procédure habituelle des patchs moteur ;
+- risque faible : seule la fonction miroir est touchée, et elle n'est pas utilisée. Le point à surveiller :
+  un plugin détruit puis un autre créé à la même adresse avant le timer ne serait pas ajouté à la liste.
+  C'est sans effet tant qu'il n'y a aucun miroir, mais la version finale devrait l'éviter (par
+  exemple, sortie immédiate de `pluginChanged` quand aucun miroir n'existe) ;
+- tests : smoke, `scenario_families`, les scénarios de liens FX (qui ne passent pas par ce miroir),
+  et un rendu (`export_preview`).
