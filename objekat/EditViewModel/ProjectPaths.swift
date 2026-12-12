@@ -109,11 +109,18 @@ enum ProjectPaths {
         return n
     }
 
-    private static func rewritingLUTPaths(_ chain: [VideoEffect], _ transform: (String) -> String) -> [VideoEffect] {
+    static func rewritingLUTPaths(_ chain: [VideoEffect], _ transform: (String) -> String) -> [VideoEffect] {
         chain.map { e in
             var n = e.mappingChildSeries { rewritingLUTPaths($0, transform) }
             if let p = n.lut?.path { n.lut?.path = transform(p) }
             return n
         }
+    }
+
+    /// Every `.cube` path a sub-tree's image effects read (recursive over groups and blocks).
+    static func lutPaths(_ o: SoundObject) -> [String] {
+        var out = VideoEffect.leaves(o.videoEffects).compactMap { $0.lut?.path }
+        if case .group(let children, _) = o.kind { out += children.flatMap(lutPaths) }
+        return out
     }
 }

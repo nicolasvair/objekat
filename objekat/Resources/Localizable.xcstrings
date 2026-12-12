@@ -17350,19 +17350,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Save a Copy With Audio Files…"
+            "value": "Save a Copy With Its Files…"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Guardar una copia con los archivos de audio…"
+            "value": "Guardar una copia con sus archivos…"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enregistrer une copie avec fichiers audio…"
+            "value": "Enregistrer une copie avec ses fichiers…"
           }
         }
       }
@@ -21720,19 +21720,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Creates a self-contained folder holding the project and every audio file it needs (sources, consolidated objects), without the unused ones."
+            "value": "Creates a self-contained folder holding the project and every file it needs (sounds, videos, consolidated objects, LUTs), without the unused ones."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Crea una carpeta autónoma con el proyecto y todos los archivos de audio necesarios (fuentes, objetos consolidados), sin los archivos sin usar."
+            "value": "Crea una carpeta autónoma con el proyecto y todos los archivos necesarios (sonidos, vídeos, objetos consolidados, LUT), sin los archivos sin usar."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Crée un dossier autonome contenant le projet et tous les fichiers audio nécessaires (sources, objets consolidés), sans les fichiers inutilisés."
+            "value": "Crée un dossier autonome contenant le projet et tous les fichiers nécessaires (sons, vidéos, objets consolidés, LUT), sans les fichiers inutilisés."
           }
         }
       }
@@ -21789,19 +21789,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Save a copy with the audio files"
+            "value": "Save a copy with its files"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Guardar una copia con los archivos de audio"
+            "value": "Guardar una copia con sus archivos"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enregistrer une copie avec les fichiers audio"
+            "value": "Enregistrer une copie avec ses fichiers"
           }
         }
       }
@@ -21835,19 +21835,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copy created in “%1$@” (%2$d audio file)."
+            "value": "Copy created in “%1$@” (%2$d file)."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copia creada en «%1$@» (%2$d archivo de audio)."
+            "value": "Copia creada en «%1$@» (%2$d archivo)."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copie créée dans « %1$@ » (%2$d fichier audio)."
+            "value": "Copie créée dans « %1$@ » (%2$d fichier)."
           }
         }
       }
@@ -21858,19 +21858,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copy created in “%1$@” (%2$d audio files)."
+            "value": "Copy created in “%1$@” (%2$d files)."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copia creada en «%1$@» (%2$d archivos de audio)."
+            "value": "Copia creada en «%1$@» (%2$d archivos)."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copie créée dans « %1$@ » (%2$d fichiers audio)."
+            "value": "Copie créée dans « %1$@ » (%2$d fichiers)."
           }
         }
       }

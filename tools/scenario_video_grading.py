@@ -14,7 +14,7 @@
 
 Exit: 0 if every assertion passes, 1 otherwise.
 """
-import json, os, struct, sys, zlib
+import json, shutil, os, struct, sys, zlib
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from video_scenario_common import *  # noqa
@@ -228,5 +228,19 @@ with ObjekatClient(SOCK) as c:
     check("reopened: the group's curves are back", g["curves"]["blue"] == [[0.0, 0.2], [1.0, 1.0]], str(g))
     S("video.effect.set", {"id": grp, "effect": g["id"], "remove": True})
     check("reopened: the LUT still draws", frame(3.0, "reopen.png") == inverted)
+
+    # ---- Save a copy with its files: the video and the .cube travel ----
+    COPY = os.path.join(SCRATCH, "grading_copy")
+    shutil.rmtree(COPY, ignore_errors=True)
+    rep = S("project.save_copy", {"path": COPY}); idle()
+    check("copy: no error", not rep.get("errors"), str(rep))
+    check("copy: the .cube is in luts/", os.path.isfile(os.path.join(COPY, "luts", "invert.cube")),
+          str(os.listdir(COPY)))
+    src = os.listdir(os.path.join(COPY, "samples", "sources"))
+    check("copy: the video is in samples/sources/", "aac_mov.mov" in src, str(src))
+    with open(os.path.join(COPY, "grading_copy.objekat")) as fh:
+        cdoc = json.load(fh)
+    check("copy: its .cube path is relative", find_lut(cdoc.get("items", [])) == {"path": "luts/invert.cube"},
+          str(find_lut(cdoc.get("items", []))))
 
 sys.exit(K.finish())

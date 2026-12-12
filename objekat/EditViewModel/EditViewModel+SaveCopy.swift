@@ -1,8 +1,10 @@
 import AppKit
 
-// MARK: - Save a copy with audio files (a self-contained capsule)
+// MARK: - Save a copy with its files (a self-contained capsule)
 //
-// Creates a SELF-CONTAINED project folder holding the project + ALL the audio files it needs,
+// Creates a SELF-CONTAINED project folder holding the project + ALL the files it needs — sounds,
+// videos (a picture is an ordinary `.clip`, @see VideoFacet), consolidated waves, and the `.cube`
+// files of LUT effects (into `luts/`, the folder an import copies them to) —
 // and NOTHING more (the orphan waves piled up in samples/consolidate/ after a re-bake are
 // excluded). Used to send a "ready to open" copy to somebody else.
 //
@@ -218,6 +220,7 @@ extension EditViewModel {
         let sourcesDst  = samplesDst.appendingPathComponent("sources", isDirectory: true)
         let consolidateDst  = samplesDst.appendingPathComponent("consolidate", isDirectory: true)
         let waveformsDst = destFolder.appendingPathComponent("waveforms", isDirectory: true)
+        let lutsDst = destFolder.appendingPathComponent("luts", isDirectory: true)
 
         // 1) Discovery (transitive closure through the sidecars) — the closure itself is the pure
         //    unit `ProjectFileUsage.closure`, shared with the disk-usage gauge; only the sidecar
@@ -290,6 +293,24 @@ extension EditViewModel {
             addWaveformCopy(originalBasename: srcURL.lastPathComponent, destBasename: name)
         }
 
+        // 2b) LUT `.cube` files (format 49): those the items AND the sidecars read, into `luts/`.
+        var lutMap: [String: String] = [:]      // key = standardised source path
+        var usedLUTNames: Set<String> = []
+        let lutSources = Set((itemsFoldingOpenSessions(items) + Array(objectSidecars.values))
+            .flatMap(ProjectPaths.lutPaths)
+            .map { URL(fileURLWithPath: $0).standardizedFileURL.path })
+        for fp in lutSources.sorted() {
+            let srcURL = URL(fileURLWithPath: fp)
+            guard fm.fileExists(atPath: srcURL.path) else { missing.append(srcURL.lastPathComponent); continue }
+            let ext = srcURL.pathExtension, stem = srcURL.deletingPathExtension().lastPathComponent
+            var name = srcURL.lastPathComponent, i = 2
+            while usedLUTNames.contains(name) { name = "\(stem) \(i).\(ext)"; i += 1 }
+            usedLUTNames.insert(name)
+            let dstURL = lutsDst.appendingPathComponent(name)
+            lutMap[fp] = dstURL.path
+            fileCopies.append((srcURL, dstURL))
+        }
+
         // 3) Consolidated-object waves: copied from WHEREVER each is actually found (cas E1/E6 —
         //    samples/consolidate/, the legacy samples/objects/, or the Q3 fallback) into the
         //    capsule's samples/consolidate/. The copy is what normalises a mixed project.
@@ -325,6 +346,11 @@ extension EditViewModel {
                     n.kind = .group(children: children.map(rewrite), isExpanded: e)
                 case .aux, .midiClip:
                     break
+                }
+            }
+            if !n.videoEffects.isEmpty {
+                n.videoEffects = ProjectPaths.rewritingLUTPaths(n.videoEffects) {
+                    lutMap[URL(fileURLWithPath: $0).standardizedFileURL.path] ?? $0
                 }
             }
             return n
@@ -366,6 +392,7 @@ extension EditViewModel {
 
         // Folders to create (waveforms/ empty: a cache the recipient can regenerate).
         let dirsToCreate = [destFolder, samplesDst, sourcesDst, consolidateDst, waveformsDst]
+            + (lutMap.isEmpty ? [] : [lutsDst])
 
         // 7) File I/O in the background, then the report on the main thread.
         DispatchQueue.global(qos: .userInitiated).async {
