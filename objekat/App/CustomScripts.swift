@@ -363,27 +363,7 @@ final class CustomScripts {
 
     // MARK: Processes
 
-    @PerceptionIgnored private var signalSources: [DispatchSourceSignal] = []
-
-    /// SIGTERM / SIGINT to the app: the scripts are stopped first (one blocked on its serial port would not notice its
-    /// socket closing), then the signal does what it always did.
-    private func installSignalHandlers() {
-        guard signalSources.isEmpty else { return }
-        for sig in [SIGTERM, SIGINT] {
-            signal(sig, SIG_IGN)
-            let src = DispatchSource.makeSignalSource(signal: sig, queue: .main)
-            src.setEventHandler {
-                MainActor.assumeIsolated { CustomScripts.shared.stopAll() }
-                signal(sig, SIG_DFL)
-                raise(sig)
-            }
-            src.resume()
-            signalSources.append(src)
-        }
-    }
-
     private func launch(_ script: CustomScript, inputs: Set<String>) {
-        installSignalHandlers()
         guard let socketPath = CommandServer.shared.socketPath, CommandServer.shared.isRunning else {
             log(script.id, "[objekat] not launched: the command API is off")
             return
@@ -414,6 +394,7 @@ final class CustomScripts {
         }
         process.terminationHandler = { finished in
             let code = finished.terminationStatus
+            ChildReaper.shared.release(finished.processIdentifier)
             DispatchQueue.main.async {
                 pipe.fileHandleForReading.readabilityHandler = nil
                 MainActor.assumeIsolated { CustomScripts.shared.ended(token: token, code: code) }
@@ -427,6 +408,7 @@ final class CustomScripts {
             onFailure?(L("customScript.failed", script.displayName), L("extension.error.launchFailed", error.localizedDescription))
             return
         }
+        ChildReaper.shared.adopt(process.processIdentifier)    // dies with the app, even on a crash
         let session = Session(token: token, folder: folder, displayName: script.displayName, process: process, inputs: inputs)
         sessions[token] = session
         records[folder, default: Record()].launches += 1

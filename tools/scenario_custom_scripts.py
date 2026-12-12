@@ -19,6 +19,8 @@ OBJEKAT_EXTENSIONS_DIR, OBJEKAT_SERIAL_DIR) — never the user's.
   K  serial: launched with OBJEKAT_SERIAL_PORT when the port is there (and switched on), stopped when it goes
   L  custom_script.new from the template; the log keeps what a script prints
   Z  every script ends with the app
+  N  the app killed (-9): a custom script and an extension that ignore SIGTERM and never read their socket die anyway,
+     their grandchildren with them (the guardian, @see ChildReaper.swift)
 
 usage: scenario_custom_scripts.py /path/to/objekat.app
 """
@@ -432,6 +434,94 @@ def section_m(c):
     c.send("custom_script.set_devices", {"script": "probe", "devices": []})
 
 
+STUBBORN = r"""#!/usr/bin/env python3
+import json, os, signal, subprocess, sys, time
+signal.signal(signal.SIGTERM, signal.SIG_IGN)            # deaf to SIGTERM: only the guardian's SIGKILL ends it
+child = subprocess.Popen(["/bin/sleep", "300"])          # a grandchild, in the same process group
+with open(os.environ["TEST_LOG"], "a") as f:
+    f.write(json.dumps({"who": WHO, "what": "start", "pid": os.getpid(), "child": child.pid}) + "\n")
+while True:                                              # busy elsewhere: never reads its socket
+    time.sleep(0.2)
+"""
+
+
+def section_n():
+    """Its own app, killed with -9 at the end: nothing it launched may survive."""
+    section("N  the app killed (-9): nothing it launched survives")
+    work = tempfile.mkdtemp(prefix="objk-reaper-")
+    sdir, edir = os.path.join(work, "Custom Scripts"), os.path.join(work, "Extensions")
+    nlog = os.path.join(work, "n.log")
+    for d, name, who in ((sdir, "stubborn", "script"), (edir, "busy", "extension")):
+        f = os.path.join(d, name)
+        os.makedirs(f)
+        manifest = {"name": name, "executable": name + ".py"}
+        if who == "extension":
+            manifest["menu"] = [{"title": "Busy"}]
+        with open(os.path.join(f, "manifest.json"), "w") as m:
+            json.dump(manifest, m)
+        exe = os.path.join(f, name + ".py")
+        with open(exe, "w") as m:
+            m.write(STUBBORN.replace("WHO", repr(who)))
+        os.chmod(exe, 0o755)
+    sock = "/tmp/objk-reaper-%d.sock" % os.getpid()
+    if os.path.exists(sock):
+        os.remove(sock)
+    proc = subprocess.Popen([BIN, "--headless", "--api", "--no-recent", "--language=en", "--virtual-audio",
+                             "--virtual-midi", "--socket=" + sock], stdout=subprocess.DEVNULL,
+                            stderr=open(os.path.join(work, "app.err"), "w"),
+                            env=dict(os.environ, OBJ_SKIP_REAL_CARD="1", OBJEKAT_CUSTOM_SCRIPTS_DIR=sdir,
+                                     OBJEKAT_EXTENSIONS_DIR=edir, OBJEKAT_SERIAL_DIR=os.path.join(work, "serial"),
+                                     TEST_LOG=nlog))
+    pids = []
+    try:
+        for _ in range(160):
+            if os.path.exists(sock):
+                break
+            time.sleep(0.25)
+        with ObjekatClient(sock) as c:
+            c.send("app.set_dialog_policy", {"policy": "assume_yes"})
+            c.send("project.new")
+            c.send("custom_script.set_enabled", {"script": "stubborn", "enabled": True})
+            c.send("custom_script.set_devices", {"script": "stubborn", "devices": ["OBJ Virtual MIDI"]})
+            c.send("extension.run", {"script": "busy"})
+
+            def started():
+                try:
+                    return [json.loads(l) for l in open(nlog)]
+                except OSError:
+                    return []
+            wait_for(lambda: len(started()) >= 2)
+            lines = started()
+            check("N1 the custom script and the extension both run", sorted(l["who"] for l in lines) ==
+                  ["extension", "script"], lines)
+            for l in lines:
+                pids += [l["pid"], l["child"]]
+        guardian = subprocess.run(["pgrep", "-P", str(proc.pid), "sh"], capture_output=True, text=True).stdout.split()
+        check("N2 a guardian runs beside them", len(guardian) == 1, guardian)
+        os.kill(proc.pid, 9)
+        proc.wait(timeout=5)
+        t0 = time.time()
+        def alive():
+            return [p for p in pids if subprocess.run(["kill", "-0", str(p)], capture_output=True).returncode == 0]
+        while alive() and time.time() - t0 < 6:
+            time.sleep(0.2)
+        left = alive()
+        check("N3 all dead within 6 s of the kill, grandchildren included", not left and len(pids) == 4,
+              (pids, left, round(time.time() - t0, 1)))
+        check("N4 the guardian is gone too", not any(subprocess.run(["kill", "-0", g], capture_output=True)
+                                                    .returncode == 0 for g in guardian), guardian)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        for p in pids:                                   # whatever the result, the test leaves nothing behind
+            try:
+                os.kill(p, 9)
+            except OSError:
+                pass
+        if os.path.exists(sock):
+            os.remove(sock)
+
+
 def main():
     sock = "/tmp/objk-custom-%d.sock" % os.getpid()
     if os.path.exists(sock):
@@ -465,8 +555,16 @@ def main():
         if os.path.exists(sock):
             os.remove(sock)
     time.sleep(0.8)
-    alive = subprocess.run(["pgrep", "-f", SCRIPTS], capture_output=True, text=True).stdout.split()
+    alive = subprocess.run(["pgrep", "-f", WORK], capture_output=True, text=True).stdout.split()
     check("Z  every script ends with the app", not alive, alive)
+    for p in alive:                                      # never leave an orphan behind (incident 2026-12-11)
+        subprocess.run(["kill", "-9", p])
+    try:
+        section_n()
+    except Exception as e:  # noqa: BLE001
+        import traceback
+        traceback.print_exc()
+        FAILS.append("exception: %r" % (e,))
     print("\n%d/%d passed" % (TOTAL[0] - len(FAILS), TOTAL[0]))
     if FAILS:
         print("FAILURES:")
