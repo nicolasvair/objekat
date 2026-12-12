@@ -7,6 +7,9 @@
 
   * Curves: new = straight lines = the dry frame; a bent master changes it; amount 0 / disabled = dry;
     the points come back through `video.effect.list`; a bad channel is refused; one undo per set;
+  * Curves only touch the picture: inverted, the letterbox of a square frame stays black;
+  * the histogram (`video.effect.histogram`) is the picture ENTERING the effect: its own curve and the
+    effects after it leave it, an effect before it changes it, a group's curves see the picture's effects;
   * LUT: a new one opens on a look and changes the frame; every built-in look changes it, and differently;
     amount 0 = dry; an identity .cube stays (almost) dry, an inverting one does not; a 1D .cube is read;
     a broken .cube is refused; an imported file is COPIED into luts/ and saved RELATIVE, read back after a
@@ -134,6 +137,59 @@ with ObjekatClient(SOCK) as c:
     check("curves: disabled = dry", frame(3.0, "c_off.png") == dry)
     S("video.effect.set", {"id": pic, "effect": cv, "remove": True})
 
+    # ---- Curves: only the picture, never the black around it (retours 2026-12-12) ----
+    def square(name):
+        p = os.path.join(OUT, name)
+        S("video.render_frame", {"time": 3.0, "path": p, "width": 320, "height": 320})
+        with open(p, "rb") as fh:
+            return png_pixels(fh.read())
+    w, h, ch, sq_dry = square("sq_dry.png")
+    a = S("video.effect.add", {"id": pic, "kind": "curves", "curves": {"master": [[0, 1], [1, 0]]}})
+    inv_fx = a["effect"]
+    _, _, _, sq_inv = square("sq_inv.png")
+    def px(buf, x, y):
+        i = (y * w + x) * ch
+        return tuple(buf[i:i + 3])
+    corners = [px(sq_inv, x, y) for x, y in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1), (w // 2, 2), (w // 2, h - 3))]
+    check("curves inverted: the letterbox stays black %s" % (corners,), all(max(c) <= 2 for c in corners))
+    check("curves inverted: the picture itself is inverted",
+          abs(sum(px(sq_inv, w // 2, h // 2)) - (765 - sum(px(sq_dry, w // 2, h // 2)))) <= 30,
+          "%s vs %s" % (px(sq_inv, w // 2, h // 2), px(sq_dry, w // 2, h // 2)))
+    S("video.effect.set", {"id": pic, "effect": inv_fx, "values": {"amount": 0.5}})
+    _, _, _, sq_half = square("sq_half.png")
+    check("curves half mix: the letterbox stays black", max(px(sq_half, 0, 0)) <= 2, str(px(sq_half, 0, 0)))
+    S("video.effect.set", {"id": pic, "effect": inv_fx, "values": {"amount": 1.0}})
+
+    # ---- Histogram: the picture ENTERING the effect ----
+    def histo(fx, oid=None, t=3.0):
+        return S("video.effect.histogram", {"id": oid or pic, "effect": fx, "time": t})
+    hi = histo(inv_fx)
+    bins = hi.get("bins") or []
+    check("histogram: 256 bins summing to 1", len(bins) == 256 and abs(sum(bins) - 1) < 1e-6, str(hi)[:200])
+    S("video.effect.set", {"id": pic, "effect": inv_fx, "curves": {"master": [[0, 0], [1, 1]]}})
+    check("histogram: the effect's own curve does not change it", histo(inv_fx)["bins"] == bins)
+    S("video.effect.set", {"id": pic, "effect": inv_fx, "curves": {"master": [[0, 1], [1, 0]]}})
+    after = S("video.effect.add", {"id": pic, "kind": "lut"})["effect"]
+    S("video.effect.set", {"id": pic, "effect": after, "lut": "blackWhite"})
+    check("histogram: an effect AFTER it does not change it", histo(inv_fx)["bins"] == bins)
+    before = S("video.effect.add", {"id": pic, "kind": "lut", "index": 0})["effect"]
+    S("video.effect.set", {"id": pic, "effect": before, "lut": "contrast"})
+    hb = histo(inv_fx)["bins"]
+    check("histogram: an effect BEFORE it changes it", hb != bins)
+    mean = lambda b: sum(i * v for i, v in enumerate(b))
+    S("video.effect.set", {"id": pic, "effect": before, "remove": True})
+    S("video.effect.set", {"id": pic, "effect": after, "remove": True})
+    check("histogram: back as it was", histo(inv_fx)["bins"] == bins)
+    gfx = S("video.effect.add", {"id": grp, "kind": "curves"})["effect"]
+    check("histogram: a group's curves see the picture after ITS effects (the inverted one)",
+          abs(mean(histo(gfx, grp)["bins"]) - (255 - mean(bins))) < 3,
+          "%.1f vs %.1f" % (mean(histo(gfx, grp)["bins"]), 255 - mean(bins)))
+    S("video.effect.set", {"id": grp, "effect": gfx, "remove": True})
+    check("histogram: nothing at that instant → no bins", histo(inv_fx, t=500.0)["layers"] == 0)
+    check("histogram: an unknown effect is refused",
+          refused("video.effect.histogram", {"id": pic, "effect": "00000000-0000-0000-0000-000000000000"}))
+    S("video.effect.set", {"id": pic, "effect": inv_fx, "remove": True})
+
     # ---- LUT: the looks ----
     looks = S("video.effect.luts")["looks"]
     check("luts: eight looks offered", len(looks) == 8 and "tealOrange" in looks and "blackWhite" in looks, str(looks))
@@ -191,6 +247,9 @@ with ObjekatClient(SOCK) as c:
           os.path.realpath(e["lut"]["path"]) == os.path.realpath(os.path.join(PROJ, "luts", "identity 2.cube")), str(e["lut"]))
     S("video.effect.set", {"id": pic, "effect": lu, "lut": inv})
     inverted = frame(3.0, "cube_inv2.png")
+    _, _, _, sq_lut = square("sq_lut_inv.png")
+    check("cube inverting: the letterbox stays black", max(px(sq_lut, 0, 0)) <= 2 and max(px(sq_lut, w // 2, 2)) <= 2,
+          str(px(sq_lut, 0, 0)))
 
     # ---- Automation of the amount ----
     ref = "video:%s:amount" % lu

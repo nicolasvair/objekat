@@ -10,6 +10,8 @@ import UniformTypeIdentifiers
 // a double click on a point deletes it, a point is dragged, and a point under the hand lights up and says its
 // value — the same halo, the same badge. One undo per gesture. ⌥ + double click on the box puts the curve
 // shown back to the straight line (the band's ⌥ + double click straightens a segment).
+// Under the curve, in grey, the intensity histogram of the picture ENTERING the effect (the effects before
+// it applied), at the displayed position (@see VideoPlayerEngine.histogram, `video.effect.histogram`).
 
 struct VideoCurvesEditor: View {
     var viewModel: EditViewModel
@@ -20,6 +22,17 @@ struct VideoCurvesEditor: View {
     /// The point held by the drag (index in the curve shown), and whether its undo point was pushed.
     @State private var held: Int? = nil
     @State private var undoPushed = false
+    /// The curve as the gesture left it. The view's `effect` is a copy taken at the last redraw: a point
+    /// created by a double click is not in it until the next one, so the drag that follows read the OLD
+    /// list and moved the point AFTER the new one (the « double click shifts the next point » bug).
+    @State private var working: [VideoCurvePoint]? = nil
+    /// A press is under way (set at its first event, whatever that event's translation).
+    @State private var pressed = false
+    /// True while the drag gesture lives: a gesture CANCELLED (no `onEnded`) still resets the press.
+    @GestureState private var live = false
+    /// The histogram drawn under the curve (fractions per bin), nil while none is known.
+    @State private var histogram: [Double]? = nil
+    @State private var histogramAt: TimeInterval = 0
     @State private var hover: CGPoint? = nil
     @State private var lastDown: (at: TimeInterval, p: CGPoint)? = nil
 
@@ -29,7 +42,7 @@ struct VideoCurvesEditor: View {
     var body: some View { WithPerceptionTracking { content } }
 
     private var curves: VideoCurveSet { effect.curves ?? .identity }
-    private var points: [VideoCurvePoint] { curves[channel] }
+    private var points: [VideoCurvePoint] { working ?? curves[channel] }
 
     private static func color(_ c: VideoCurveSet.Channel) -> Color {
         switch c { case .master: return .primary; case .red: return .red
@@ -54,6 +67,64 @@ struct VideoCurvesEditor: View {
             }
             box
         }
+        .task(id: histogramKey) { await refreshHistogram(histogramKey) }
+    }
+
+    // MARK: Histogram
+
+    /// What the histogram depends on: the layers of the displayed instant, THIS effect's own settings left
+    /// out (the picture entering it does not change when its curve is bent — no recompute while dragging).
+    private var histogramKey: [VideoLayer] {
+        guard let session = CommandContext.shared.session else { return [] }
+        let t = session.displayedPosition
+        return VideoResolver.layers(at: t, in: viewModel.videoObjectIndex)
+            .filter { VideoEffect.leaves($0.effects).contains { $0.id == effect.id } }
+            .map { l in var l = l; l.effects = Self.neutral(l.effects, effect.id); return l }
+    }
+
+    private static func neutral(_ chain: [VideoEffect], _ id: UUID) -> [VideoEffect] {
+        chain.map { e in
+            var e = e
+            if e.id == id { e.curves = nil; e.values = [:] }
+            if var r = e.rack { r.voices = r.voices.map { neutral($0, id) }; e.rack = r }
+            return e
+        }
+    }
+
+    /// At most a few times a second (the playhead moves the key 20 times a second while playing): the
+    /// exact frame is decoded off the main thread.
+    private func refreshHistogram(_ key: [VideoLayer]) async {
+        guard !key.isEmpty, let session = CommandContext.shared.session,
+              let composer = session.videoPreview.composer else { histogram = nil; return }
+        let wait = 0.2 - (ProcessInfo.processInfo.systemUptime - histogramAt)
+        if wait > 0 {
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1e9))
+            if Task.isCancelled { return }
+        }
+        histogramAt = ProcessInfo.processInfo.systemUptime
+        // The real layers, this effect's settings back (only what comes BEFORE it is drawn).
+        let layers = VideoResolver.layers(at: session.displayedPosition, in: viewModel.videoObjectIndex)
+        let fx = effect.id
+        let h = await Task.detached(priority: .utility) {
+            VideoPlayerEngine.histogram(layers: layers, effectID: fx, composer: composer, bins: 128, maxSide: 192)
+        }.value
+        histogram = h
+    }
+
+    private func histogramPath(_ bins: [Double]) -> Path? {
+        guard bins.count >= 2 else { return nil }
+        // The peak without the two ends: a letterbox's black or a burnt sky would flatten the rest.
+        let inner = bins.dropFirst().dropLast()
+        let peak = max(inner.max() ?? 0, 1e-9)
+        var p = Path()
+        p.move(to: CGPoint(x: 0, y: side))
+        for (i, v) in bins.enumerated() {
+            let x = CGFloat(i) / CGFloat(bins.count - 1) * side
+            p.addLine(to: CGPoint(x: x, y: side - CGFloat(min(1, v / peak)) * side * 0.9))
+        }
+        p.addLine(to: CGPoint(x: side, y: side))
+        p.closeSubpath()
+        return p
     }
 
     // MARK: Drawing
@@ -74,9 +145,11 @@ struct VideoCurvesEditor: View {
         let set = curves
         let pts = points
         let hovered = hover.flatMap(hit)
+        let histo = histogram.flatMap(histogramPath)
         return Canvas { ctx, size in
             let r = CGRect(origin: .zero, size: size)
             ctx.fill(Path(r), with: .color(Color.black.opacity(0.25)))
+            if let histo { ctx.fill(histo, with: .color(Color.gray.opacity(0.35))) }
             var grid = Path()
             for i in 1..<4 {
                 let k = CGFloat(i) / 4 * side
@@ -125,12 +198,14 @@ struct VideoCurvesEditor: View {
             }
         }
         .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .local)
+            .updating($live) { _, s, _ in s = true }
             .onChanged { g in
-                if held == nil && g.translation == .zero { down(at: g.startLocation) }
+                if !pressed { pressed = true; down(at: g.startLocation) }
                 guard let i = held else { return }
                 move(i, to: g.location)
             }
-            .onEnded { _ in held = nil; undoPushed = false })
+            .onEnded { _ in endPress() })
+        .onChangeCompat(of: live) { if !live { endPress() } }
     }
 
     private func curvePath(_ pts: [VideoCurvePoint]) -> Path {
@@ -162,12 +237,14 @@ struct VideoCurvesEditor: View {
                 guard pts.count > 2 else { return }
                 viewModel.beginVideoEffectEdit()
                 pts.remove(at: i)
+                working = nil
                 viewModel.setVideoEffectCurve(effect.id, of: objectID, channel: channel, points: pts)
             } else {
                 let c = toCurve(q)
                 viewModel.beginVideoEffectEdit()
                 pts.append(c)
                 let sorted = VideoCurveMath.normalized(pts)
+                working = sorted
                 viewModel.setVideoEffectCurve(effect.id, of: objectID, channel: channel, points: sorted)
                 // The new point stays in the hand: the press that made it can drag it straight away.
                 held = sorted.firstIndex { abs($0.x - c.x) < 1e-6 }
@@ -178,6 +255,8 @@ struct VideoCurvesEditor: View {
         held = hit(q)
         undoPushed = false
     }
+
+    private func endPress() { held = nil; undoPushed = false; pressed = false; working = nil }
 
     /// The held point to `q`, kept between its neighbours (a point never passes another).
     private func move(_ i: Int, to q: CGPoint) {
@@ -190,6 +269,7 @@ struct VideoCurvesEditor: View {
         guard c != pts[i] else { return }
         if !undoPushed { viewModel.beginVideoEffectEdit(); undoPushed = true }
         pts[i] = c
+        working = pts
         viewModel.setVideoEffectCurve(effect.id, of: objectID, channel: channel, points: pts)
     }
 }

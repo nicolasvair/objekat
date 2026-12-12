@@ -425,4 +425,49 @@ nonisolated final class VideoPlayerEngine: @unchecked Sendable {
         let image = composer.renderStill(inputs, size: size)
         return (image, inputs.count)
     }
+
+    // MARK: The histogram an effect's editor shows
+
+    /// The intensity histogram of the picture ENTERING the effect `effectID` (@see
+    /// VideoEffectsRender.input(to:in:from:at:)), summed over every layer of the instant whose chain holds
+    /// it: `bins` counts of the encoded luma (Rec. 709 weights, sRGB values, what an eye reads and what
+    /// the curves bend), as fractions of the pixels. nil when no layer at that instant holds the effect.
+    /// Blocks like `renderStill`: away from the main thread.
+    static func histogram(layers: [VideoLayer], effectID: UUID, composer: VideoComposer, bins: Int = 256,
+                          maxSide: CGFloat = 256, timeout: Double = 8) -> [Double]? {
+        let n = max(2, bins)
+        var counts = [Double](repeating: 0, count: n)
+        var total = 0.0
+        var found = false
+        guard let encoded = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        for l in layers where VideoEffect.leaves(l.effects).contains(where: { $0.id == effectID }) {
+            let slot = VideoPlayerSlot(path: l.filePath)
+            defer { slot.invalidate() }
+            guard let f = slot.exactFrame(forSource: l.sourceTime, timeout: timeout) else { continue }
+            var img = CIImage(cvPixelBuffer: f.buffer).oriented(f.orientation)
+            let e = img.extent
+            guard e.width > 0, e.height > 0 else { continue }
+            // Small is enough for a histogram; the same orientation and origin as the composer's fit.
+            let k = min(1, maxSide / max(e.width, e.height))
+            img = img.transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY))
+                     .transformed(by: CGAffineTransform(scaleX: k, y: k))
+            guard let input = VideoEffectsRender.input(to: effectID, in: l.effects, from: img, at: l.time) else { continue }
+            found = true
+            let r = img.extent.integral
+            let w = Int(r.width), h = Int(r.height)
+            guard w > 0, h > 0 else { continue }
+            var px = [UInt8](repeating: 0, count: w * h * 4)
+            composer.context.render(input.cropped(to: r), toBitmap: &px, rowBytes: w * 4, bounds: r,
+                                    format: .RGBA8, colorSpace: encoded)
+            for i in stride(from: 0, to: px.count, by: 4) where px[i + 3] > 0 {
+                let a = Double(px[i + 3]) / 255
+                // Premultiplied out: the colour of the pixel, not its share of black.
+                let y = (0.2126 * Double(px[i]) + 0.7152 * Double(px[i + 1]) + 0.0722 * Double(px[i + 2])) / (255 * a)
+                counts[min(n - 1, max(0, Int((y * Double(n - 1)).rounded())))] += 1
+                total += 1
+            }
+        }
+        guard found else { return nil }
+        return total > 0 ? counts.map { $0 / total } : counts
+    }
 }
