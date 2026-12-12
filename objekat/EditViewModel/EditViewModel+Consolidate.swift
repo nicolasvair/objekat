@@ -30,6 +30,9 @@ struct ConsolidateEditSession: Identifiable {
     /// serves as the alignment reference on every re-mirroring — the current mirror is a group, it
     /// no longer has a sourceOffset or a speedRatio to question.
     var mirrorSnapshots: [UUID: SoundObject] = [:]
+    /// Where each mirror's content root started when the mirror was laid: a mirror MOVED since carries its
+    /// content with it, a mirror TRIMMED does not — the difference is how far its wave's zero travelled.
+    var mirrorRootStarts: [UUID: Double] = [:]
     /// The content's signature at the last mirror laid: laying an identical mirror again would cost an
     /// engine rebuild (hence a re-instantiation of plugins) for nothing.
     var lastMirrorSignature: Data?
@@ -1401,13 +1404,41 @@ extension EditViewModel {
         // What crossed the content's boundary, read while the stage is still there.
         let traffic = consolidateEditStack.last.map { Self.sessionTraffic(of: $0, in: items) } ?? SessionTraffic()
         var restored = originalPlacement
-        if keepingInstanceLevel, let defID,
-           case .clip(let wavePath, _, let waveLen, _, _) = originalPlacement.kind {
-            restored = closedInstance(ofStage: current, wavePath: wavePath, waveLength: waveLen,
-                                      oldWaveZero: oldWaveZero, delta: 0, defID: defID,
-                                      automationOpen: originalPlacement.automationOpen,
-                                      instanceSpeed: originalPlacement.speedRatio,
-                                      instanceReversed: originalPlacement.isReversed)
+        if let defID, case .clip(let wavePath, _, let waveLen, _, _) = originalPlacement.kind {
+            let now = closedInstance(ofStage: current, wavePath: wavePath, waveLength: waveLen,
+                                     oldWaveZero: oldWaveZero, delta: 0, defID: defID,
+                                     automationOpen: originalPlacement.automationOpen,
+                                     instanceSpeed: originalPlacement.speedRatio,
+                                     instanceReversed: originalPlacement.isReversed)
+            if keepingInstanceLevel {
+                restored = now
+            } else {
+                // A real cancel gives the CONTENT and the settings back, but the instance stays on the lane
+                // it holds NOW (decision Q3, 2026-12-12) — a lane inserted above it moved it, and its old lane
+                // may be somebody else's. Its window from the opening comes back too, unless a neighbour has
+                // taken that span meanwhile: then it keeps the window it has now, which overlaps nobody.
+                restored.lane = now.lane
+                let siblings: [SoundObject]
+                if let parent = parentGroup(for: placementID), case .group(let kids, _) = parent.kind {
+                    siblings = kids
+                } else {
+                    siblings = items
+                }
+                let lo = restored.startTime, hi = restored.startTime + restored.duration
+                // What left the content goes back into it below (restoreSessionTraffic): not a neighbour.
+                let leaving = Set(traffic.exits)
+                let taken = siblings.contains { $0.id != placementID && !leaving.contains($0.id) && $0.lane == restored.lane
+                    && min($0.startTime + $0.duration, hi) - max($0.startTime, lo) > 1e-9 }
+                if taken {
+                    restored.startTime = now.startTime
+                    restored.duration = now.duration
+                    if case .clip(let p, _, let l, let sr, let rev) = restored.kind,
+                       case .clip(_, let so, _, _, _) = now.kind {
+                        restored.kind = .clip(filePath: p, sourceOffset: so, fileDuration: l, speedRatio: sr, isReversed: rev)
+                    }
+                    Self.clampFades(&restored)
+                }
+            }
         }
         layBackClosedInstance(restored, replacing: current)
         // The other instances have already gone back to their baked clip (restoreLiveMirrors, at the head).
@@ -1421,7 +1452,11 @@ extension EditViewModel {
         // kept the INSTANCE's side leaves one point, the instance as it was opened, when that side did
         // move (otherwise its edits could no longer be undone).
         var before: EditSnapshot? = nil
-        if keepingInstanceLevel, restored != originalPlacement {
+        if keepingInstanceLevel, let depth = consolidateEditStack.last?.undoDepthAtOpen, depth < undoStack.count,
+           restored != originalPlacement || undoStack.count > depth + 1 {
+            // The state at opening, whole: the same rule as a commit's undo (@see snapshotWithSessionCancelled).
+            before = undoStack[depth]
+        } else if keepingInstanceLevel, restored != originalPlacement {
             let snap = currentSnapshot()
             before = EditSnapshot(items: Self.replacingSubtree(placementID, with: originalPlacement,
                                                                 in: snap.items),
@@ -1448,6 +1483,13 @@ extension EditViewModel {
     /// exactly "the consolidated object as it was before the commit", other instances and nested
     /// definitions included. nil if the session is inconsistent.
     private func snapshotWithSessionCancelled() -> EditSnapshot? {
+        // The state at OPENING, whole (decision Q3, 2026-12-12): the gestures made outside the content during
+        // the session lose their own points and fold into the closing's (@see closeSessionUndo), so undoing
+        // the closing undoes them too. Rebuilding "the instance as opened, in the world as it is NOW" put the
+        // instance back on a lane or a span its neighbours had taken meanwhile.
+        if let depth = consolidateEditStack.last?.undoDepthAtOpen, depth < undoStack.count {
+            return undoStack[depth]
+        }
         guard let placementID = editingPlacementID, let original = editingOriginalPlacement else { return nil }
         let snap = currentSnapshot()
         // What crossed the content's boundary goes back where it came from: the sounds that entered
@@ -1714,6 +1756,7 @@ extension EditViewModel {
               let engine, let live = find(id: contentID) else { return }
         guard !(consolidateDefinitions[defID]?.closeMode == .variant && consolidateHasOtherInstances(defID)) else { return }
 
+        absorbMirrorEdits()
         // An instance may have been born during the session (copy-and-paste of a linked instance): it
         // joins the mirroring, with its own starting snapshot.
         var snapshots = consolidateEditStack[consolidateEditStack.count - 1].mirrorSnapshots
@@ -1778,6 +1821,9 @@ extension EditViewModel {
 
         if let current = find(id: targetID) { removeFromEngine(current) }
         update(id: targetID) { $0 = mirror }
+        if case .group(let kids, _) = mirror.kind, let root = kids.first, let i = consolidateEditStack.indices.last {
+            consolidateEditStack[i].mirrorRootStarts[targetID] = root.startTime
+        }
         syncAdd(mirror)
         if let parent = parentGroup(for: targetID) {
             engine.assignObject(targetID.uuidString, toGroupFolder: parent.id.uuidString)
@@ -1787,11 +1833,47 @@ extension EditViewModel {
         syncSends(mirror)
     }
 
+    /// The CLOSED instance a live mirror stands for NOW: its snapshot (the official wave, speed, reverse),
+    /// with everything that is the instance's taken from the mirror as the hand left it — lane, position,
+    /// window, fades, FX, mix, sends, automation (decision Q1, 2026-12-12). nil = not a mirror, or gone.
+    /// Without it a mirror moved, trimmed or overwritten during the session jumped back at the next
+    /// re-mirroring, at the closing and in the saved file — onto whatever had taken its place.
+    func closedFormOfMirror(_ tid: UUID, in session: ConsolidateEditSession) -> SoundObject? {
+        guard let snap = session.mirrorSnapshots[tid], let mirror = find(id: tid), mirror.isGroup,
+              let defID = snap.consolidateID,
+              case .clip(let wavePath, _, let waveLen, _, _) = snap.kind else { return nil }
+        var travelled = 0.0
+        if case .group(let kids, _) = mirror.kind, let root = kids.first, let built = session.mirrorRootStarts[tid] {
+            travelled = root.startTime - built
+        }
+        return closedInstance(ofStage: mirror, wavePath: wavePath, waveLength: waveLen,
+                              oldWaveZero: snap.consolidateWaveZero + travelled, delta: 0, defID: defID,
+                              automationOpen: snap.automationOpen,
+                              instanceSpeed: snap.speedRatio, instanceReversed: snap.isReversed)
+    }
+
+    /// Takes the hand's edits of every live mirror of the CURRENT session into its snapshot (@see
+    /// closedFormOfMirror). Called before a mirror is laid again or given back.
+    private func absorbMirrorEdits() {
+        guard let i = consolidateEditStack.indices.last else { return }
+        let session = consolidateEditStack[i]
+        for tid in session.mirrorSnapshots.keys {
+            if let closed = closedFormOfMirror(tid, in: session) {
+                consolidateEditStack[i].mirrorSnapshots[tid] = closed
+                // The snapshot now holds the travel: the reference moves with it, or it would be counted twice.
+                if case .group(let kids, _) = find(id: tid)?.kind, let root = kids.first {
+                    consolidateEditStack[i].mirrorRootStarts[tid] = root.startTime
+                }
+            }
+        }
+    }
+
     /// Gives the mirrored instances back their baked clip from before the session (model + engine).
     /// Called at closing as at a cancel, BEFORE the undo point: without this, undoing a
     /// closing would resurrect N live copies of the content, orphans of any session.
     private func restoreLiveMirrors() {
         guard let engine, !consolidateEditStack.isEmpty else { return }
+        absorbMirrorEdits()
         let snapshots = consolidateEditStack[consolidateEditStack.count - 1].mirrorSnapshots
         guard !snapshots.isEmpty else { return }
 
