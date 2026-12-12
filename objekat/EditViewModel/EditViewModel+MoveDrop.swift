@@ -187,9 +187,10 @@ extension EditViewModel {
                                               lane: max(0, anchor.lane + dActual)))
                 }
                 for obj in copies { add(obj) }
-                for obj in copies where { if case .clip = obj.kind { return true }; return false }() {
-                    resolveOverlaps(for: obj.id)
-                }
+                // Every kind, as `altEjectFromGroup` and the paste do: a pose OVERWRITES wherever it
+                // lands. Filtered to clips, an ⌥-copied GROUP was laid over its neighbour of the same
+                // root lane, both intact and drawn on top of each other.
+                for obj in copies { resolveOverlaps(for: obj.id) }
                 selectedIDs = Set(copies.map(\.id))
             } else {
                 // The crossfades FOLLOW the objects that carry them (@see refitCrossfade).

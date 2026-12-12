@@ -300,6 +300,19 @@ extension CommandRegistry {
             return .object(out)
         }
 
+        register("debug.engine_layout",
+                 summary: """
+                 DEBUG. The engine's REAL tree of clips, read from the pool tracks and down every \
+                 ContainerClip (not from the bridge's tables): `entries` = [{id, kind (clip / midi / \
+                 container), parent (the hosting container's id, null at the root), start, end \
+                 (edit seconds, the head cut under zero given back: the model's true start), track}]. \
+                 An `id` of "" = a clip the bridge does not know. Reads only; call it after `wait_idle`.
+                 """,
+                 undo: .none) { _ in
+            let engine = try CommandContext.shared.requireEngine()
+            return .object(["entries": JSONValue.fromFoundation(engine.debugEngineLayout())])
+        }
+
         register("debug.move_snap",
                  summary: """
                  DEBUG. The SNAP of a plain move, with no mouse: the very function the drag handler \

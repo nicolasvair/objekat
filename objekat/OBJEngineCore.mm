@@ -3305,6 +3305,38 @@ static void objCensusContainer(te::ContainerClip& cc, int depth, OBJContainerCen
     }
 }
 
+- (NSArray<NSDictionary*>*)debugEngineLayout {
+    NSMutableArray* out = [NSMutableArray array];
+    if (!_edit) return out;
+    std::unordered_map<const te::Clip*, std::string> idOf;
+    for (auto& [k, c] : _clipMap)          if (c) idOf[c.get()] = k;
+    for (auto& [k, c] : _midiClipMap)      if (c) idOf[c.get()] = k;
+    for (auto& [k, c] : _containerClipMap) if (c) idOf[c] = k;
+    std::function<void(te::Clip*, const std::string*, int)> visit =
+        [&](te::Clip* clip, const std::string* parent, int track) {
+        if (!clip) return;
+        auto it = idOf.find(clip);
+        std::string key = it != idOf.end() ? it->second : std::string();
+        auto* cc = dynamic_cast<te::ContainerClip*>(clip);
+        const char* kind = cc ? "container" : (dynamic_cast<te::MidiClip*>(clip) ? "midi" : "clip");
+        const auto range = clip->getPosition().time;
+        const double cut = (!cc && !key.empty()) ? [self headCutForKey:key] : 0.0;
+        [out addObject:@{ @"id": [NSString stringWithUTF8String:key.c_str()],
+                          @"kind": [NSString stringWithUTF8String:kind],
+                          @"parent": parent ? (id)[NSString stringWithUTF8String:parent->c_str()] : (id)[NSNull null],
+                          @"start": @(range.getStart().inSeconds() - cut),
+                          @"end": @(range.getEnd().inSeconds()),
+                          @"track": @(track) }];
+        if (cc) for (auto* child : cc->getClips()) visit(child, &key, track);
+    };
+    for (size_t i = 0; i < _poolTracks.size(); ++i) {
+        auto& pt = _poolTracks[i];
+        if (!pt.track) continue;
+        for (auto* clip : pt.track->getClips()) visit(clip, nullptr, (int)i);
+    }
+    return out;
+}
+
 - (NSDictionary*)parallelismCensus {
     NSMutableDictionary* out = [NSMutableDictionary dictionary];
     if (!_edit) return out;
