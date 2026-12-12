@@ -669,7 +669,7 @@ extension CommandRegistry {
                                     "The card whose menu is used. Excludes 'series' / 'at'."),
                           ParamSpec("series", "string|object", required: false,
                                     "The '+''s series: \"root\" (default) or {\"voice\": <parallel block id>, "
-                                  + "\"index\": <branch>}. A bin's series refuses (no branch inside a bin)."),
+                                  + "\"index\": <branch>}, or {\"block\": <FX link block id>}: inside an attached bin the branch is made in its definition (every member)."),
                           ParamSpec("at", "int", required: false,
                                     "The '+''s index in that series, markers not counted (default: the tail '+').")],
                  undo: .handled) { p in

@@ -753,11 +753,27 @@ extension EditViewModel {
     /// already in a block; and a host without an attached block of this bin.
     @discardableResult
     func fxAdoptPlugins(hostID: UUID, pluginIDs: [UUID], linkID: UUID, at index: Int? = nil,
-                        undo: Bool = true) -> [UUID] {
-        guard engine != nil, fxLink(linkID) != nil, let chain = chainPlugins(hostID),
+                        voice: (rackID: UUID, index: Int)? = nil, undo: Bool = true) -> [UUID] {
+        guard engine != nil, let link = fxLink(linkID), let chain = chainPlugins(hostID),
               let block = Self.fxBlocks(in: chain).first(where: {
                   $0.fxBlock?.linkID == linkID && $0.fxBlock?.isDetached == false })
         else { return [] }
+        // Into a branch of a parallel block of the bin (format 49): the series of the definition, and this
+        // host's own branch of it (its parallel block names the definition's).
+        let defSeries: SeriesLocation
+        let hostSeries: SeriesLocation
+        if let voice {
+            guard let rack = link.definitionEntries.first(where: { $0.id == voice.rackID })?.rack,
+                  rack.voices.indices.contains(voice.index),
+                  let carrier = ObjectPlugin.allEntries(block.fxBlock?.plugins ?? []).first(where: {
+                      $0.rack != nil && $0.linkGroupID == voice.rackID })
+            else { return [] }
+            defSeries = .voice(blockID: voice.rackID, voiceIndex: voice.index)
+            hostSeries = .voice(blockID: carrier.id, voiceIndex: voice.index)
+        } else {
+            defSeries = .root
+            hostSeries = .block(blockID: block.id)
+        }
         let wanted = Set(pluginIDs)
         let leaves = Self.flattenLeaves(chain).filter { wanted.contains($0.id) }
         guard !leaves.isEmpty, leaves.count == wanted.count,
@@ -786,15 +802,17 @@ extension EditViewModel {
         updateChainPlugins(hostID) { c in
             var rest = Self.removingPlugins(wanted, from: c)
             let at = min(max(0, index ?? Int.max),
-                         ChannelPicks.visibleCount(Self.findBlock(block.id, in: rest)?.fxBlock?.plugins ?? []))
+                         ChannelPicks.visibleCount(Self.seriesEntries(hostSeries, in: rest) ?? []))
             for (k, inst) in instances.enumerated() {
-                rest = Self.inserting(inst, into: .block(blockID: block.id), at: at + k, plugins: rest)
+                rest = Self.inserting(inst, into: hostSeries, at: at + k, plugins: rest)
             }
             c = rest
         }
         updateFXLink(linkID) { l in
-            let at = min(max(0, index ?? Int.max), ChannelPicks.visibleCount(l.plugins))
-            l.plugins.insert(contentsOf: definition, at: ObjectPlugin.modelIndex(ofVisibleIndex: at, in: l.plugins))
+            let at = min(max(0, index ?? Int.max), ChannelPicks.visibleCount(Self.seriesEntries(defSeries, in: l.plugins) ?? []))
+            for (k, d) in definition.enumerated() {
+                l.plugins = Self.inserting(d, into: defSeries, at: at + k, plugins: l.plugins)
+            }
         }
         reconcileFXLinkMembers(linkID)
         return definition.map(\.id)
@@ -852,7 +870,7 @@ extension EditViewModel {
     /// Returns the definition plugins' ids.
     @discardableResult
     func fxAddPluginCopies(linkID: UUID, of plugins: [ObjectPlugin], at index: Int? = nil,
-                           undo: Bool = true) -> [UUID] {
+                           voice: (rackID: UUID, index: Int)? = nil, undo: Bool = true) -> [UUID] {
         guard engine != nil, fxLink(linkID) != nil, !plugins.isEmpty,
               !plugins.contains(where: { $0.isContainer }) else { return [] }
         if undo { pushUndo() }
@@ -864,7 +882,7 @@ extension EditViewModel {
                                         isEnabled: p.isEnabled,
                                         monoFold: p.monoFold).withTrims(of: p)
             if let d = fxAddPlugin(linkID: linkID, template: template, state: fxLiveState(of: p),
-                                   at: index.map { $0 + k }, undo: false) {
+                                   at: index.map { $0 + k }, voice: voice, undo: false) {
                 added.append(d)
             }
         }
@@ -1170,5 +1188,61 @@ extension EditViewModel {
         guard case .voice(let rackID, let vi) = location,
               let def = fxDefinition(ofInstance: rackID, on: hostID) else { return nil }
         return (def.linkID, def.definitionID, vi)
+    }
+
+    /// The bin and the series of its DEFINITION that the series `location` of an attached member stands for:
+    /// the block's own series → the definition's root; a branch of one of its parallel blocks → that branch
+    /// of the definition (format 49). nil for any other series (a plain one, a detached block's).
+    func fxDefinitionSeries(of location: SeriesLocation, on hostID: UUID)
+        -> (linkID: UUID, series: SeriesLocation)? {
+        if case .block(let blockID) = location, let chain = chainPlugins(hostID),
+           let fb = Self.findBlock(blockID, in: chain)?.fxBlock, !fb.isDetached { return (fb.linkID, .root) }
+        if let r = fxDefinitionRack(of: location, on: hostID) {
+            return (r.linkID, .voice(blockID: r.rackID, voiceIndex: r.voiceIndex))
+        }
+        return nil
+    }
+
+    /// Moves the definition entry `definitionID` to the series `series` of the definition, at the VIEW index
+    /// `index` read BEFORE it is taken out (the same branch, another branch, the root): a reorder of the bin,
+    /// every attached member following, their instances kept. A parallel block left with fewer than two
+    /// branches is not touched (branches go explicitly, never because they emptied). ONE undo point.
+    @discardableResult
+    func fxMoveEntry(linkID: UUID, definitionID: UUID, to series: SeriesLocation, at index: Int,
+                     undo: Bool = true) -> Bool {
+        guard let link = fxLink(linkID),
+              let entry = link.definitionEntries.first(where: { $0.id == definitionID }),
+              let (srcLoc, srcIdx) = Self.locate(definitionID, in: link.plugins),
+              Self.seriesEntries(series, in: link.plugins) != nil else { return false }
+        // A parallel block does not go inside itself.
+        if case .voice(let rackID, _) = series,
+           rackID == definitionID || ObjectPlugin.allEntries([entry]).contains(where: { $0.id == rackID }) { return false }
+        var target = index
+        if srcLoc == series && srcIdx < index { target = index - 1 }
+        if srcLoc == series && target == srcIdx { return false }   // no movement
+        if undo { pushUndo() }
+        refreshFXDefinitionStates(linkID)
+        updateFXLink(linkID) { l in
+            let rest = Self.removingEntries([definitionID], from: l.plugins)
+            let count = ChannelPicks.visibleCount(Self.seriesEntries(series, in: rest) ?? [])
+            l.plugins = Self.inserting(entry, into: series, at: min(max(0, target), count), plugins: rest)
+        }
+        reconcileFXLinkMembers(linkID)
+        return true
+    }
+
+    /// A parallel branch made INSIDE a bin, for every member (format 49): `run` names definition entries of
+    /// the definition's series `series` (@see branching). ONE undo point. false = refused, nothing changed.
+    @discardableResult
+    func fxBranch(linkID: UUID, run: [UUID], at series: SeriesLocation, insertIndex: Int,
+                  undo: Bool = true) -> Bool {
+        guard let link = fxLink(linkID),
+              let next = Self.branching(run: run, at: series, insertIndex: insertIndex, in: link.plugins)
+        else { return false }
+        if undo { pushUndo() }
+        refreshFXDefinitionStates(linkID)
+        updateFXLink(linkID) { $0.plugins = next }
+        reconcileFXLinkMembers(linkID)
+        return true
     }
 }

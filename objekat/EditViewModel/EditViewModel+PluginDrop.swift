@@ -216,18 +216,17 @@ extension EditViewModel {
         let sameHost = sourceID == targetID
 
         // Where the site lands, as far as bins are concerned.
-        enum BinSite { case outside, attached(UUID), detachedBlock, binBranch, unknown }
+        enum BinSite { case outside, attached(UUID), detachedBlock, unknown }
         let binSite: BinSite = {
-            // A branch of a parallel block that sits INSIDE a bin (format 49): its content is the definition's.
-            if case .series(let loc, _) = site, case .voice = loc, Self.isInsideFXBlock(loc, in: targetChain) {
-                return .binBranch
-            }
+            // A branch of a parallel block that sits INSIDE an attached bin (format 49) is the bin's, like its
+            // block's own series: what lands there lands in the definition, for every member.
+            if case .series(let loc, _) = site, case .voice = loc,
+               let r = fxDefinitionRack(of: loc, on: targetID) { return .attached(r.linkID) }
             guard case .series(.block(let blockID), _) = site else { return .outside }
             guard let b = Self.findBlock(blockID, in: targetChain), let fb = b.fxBlock else { return .unknown }
             return fb.isDetached ? .detachedBlock : .attached(fb.linkID)
         }()
         if case .unknown = binSite { return .refuse("unknown block at the drop site") }
-        if case .binBranch = binSite { return .refuse("a branch inside an FX link is not changed by a drag") }
 
         // A WHOLE BLOCK, grabbed by its header.
         if let block = Self.findBlock(payload.pluginID, in: sourceChain), let fb = block.fxBlock {
@@ -286,7 +285,7 @@ extension EditViewModel {
                 }
                 if alt { return .copy }
                 return .refuse("an FX link's plugin does not move to another host (⌥ copies it)")
-            case .unknown, .binBranch:
+            case .unknown:
                 return .refuse("unknown block at the drop site")
             }
         }
@@ -437,7 +436,8 @@ extension EditViewModel {
                                       mode: .move, undo: false)
                 if selectedPluginHostID == payload.sourceObjectID { clearPluginSelection() }
             }
-            let defs = fxAdoptPlugins(hostID: targetID, pluginIDs: ids, linkID: linkID, at: idx, undo: false)
+            let defs = fxAdoptPlugins(hostID: targetID, pluginIDs: ids, linkID: linkID, at: idx,
+                                      voice: binVoice(site, on: targetID), undo: false)
             // Within one host the instances kept their ids, so a selection still holds; from another host
             // the selection follows the moved plugins (new ids) into the bin.
             if !defs.isEmpty, payload.sourceObjectID != targetID {
@@ -449,12 +449,19 @@ extension EditViewModel {
             guard case .series(_, let idx) = site, let source = chainPlugins(payload.sourceObjectID) else { return false }
             let leaves = Self.flattenLeaves(source)
             let found = payload.ids.compactMap { id in leaves.first { $0.id == id } }
-            return !fxAddPluginCopies(linkID: linkID, of: found, at: idx).isEmpty
+            return !fxAddPluginCopies(linkID: linkID, of: found, at: idx, voice: binVoice(site, on: targetID)).isEmpty
 
         case .extractFromBin:
             guard case .series(let loc, let idx) = site else { return false }
             // The plugins keep their ids (they are plain now), so a selection of them still holds.
             return !fxExtractPlugins(hostID: targetID, pluginIDs: payload.ids, at: (loc, idx)).isEmpty
         }
+    }
+
+    /// The definition's branch a drop site stands for, when it is a branch of a parallel block of an attached
+    /// bin (format 49); nil for the bin's own series (and anything else).
+    private func binVoice(_ site: PluginDropSite, on hostID: UUID) -> (rackID: UUID, index: Int)? {
+        guard case .series(let loc, _) = site, let r = fxDefinitionRack(of: loc, on: hostID) else { return nil }
+        return (r.rackID, r.voiceIndex)
     }
 }

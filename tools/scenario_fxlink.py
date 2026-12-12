@@ -1050,8 +1050,117 @@ try:
         cmd("plugin.remove", host=P2, plugin=new2); idle()
         check("parallel: removing it from the other member removes it from both",
               len(rack_in_block(P1)["voices"][0]) == 1 and len(rack_in_block(P2)["voices"][0]) == 1)
-        check("parallel: no new branch is made INSIDE a bin on one member alone",
-              refused("plugin.branch", host=P1, series={"voice": r1["id"], "index": 0}, at=0) == "invalid_state")
+        # ── the structure of a bin's branches is the DEFINITION's too: branching, dragging, a cable's choice ──
+        def shape(host):
+            """The bin's block of `host` as nested lists of identifiers ('//' for a parallel block)."""
+            def walk(series):
+                out = []
+                for e in series:
+                    if e.get("is_rack"):
+                        out.append([walk(v) for v in e["voices"]])
+                    elif e.get("channel_pick") or e.get("is_channel_pick"):
+                        continue
+                    else:
+                        out.append(e.get("identifier") or e.get("name"))
+                return out
+            return walk(block_of(host)["plugins"])
+
+        def same_shape(label, expect):
+            a, b = shape(P1), shape(P2)
+            check(label, a == expect and b == expect, "P1=%s P2=%s" % (a, b))
+
+        cmd("plugin.deselect")
+        base = shape(P1)
+        check("parallel: (start of the branch gestures) both members alike", shape(P2) == base, str(base))
+        rk1 = rack_in_block(P1)["id"]
+        rv1 = rack_in_block(P1)["voices"][0][0]["id"]
+        eq1 = [p for p in block_of(P1)["plugins"] if not p.get("is_rack")]
+
+        made = cmd("plugin.branch", host=P1, plugin=rv1); idle()
+        same_shape("parallel: a branch made in a bin's branch is made on EVERY member",
+                   ["4bandEq", [[[["reverb"], []]], ["objGainStage"]], "4bandEq"])
+        check("parallel: ...the member's own reverb is kept (same id)",
+              rv1 in [x["id"] for x in made["branched"]] if isinstance(made["branched"][0], dict) else rv1 in made["branched"],
+              str(made.get("branched")))
+        cmd("edit.undo"); idle()
+        same_shape("parallel: ...one undo takes it back on both", base)
+
+        cmd("plugin.branch", host=P1, plugin=eq1[0]["id"]); idle()
+        same_shape("parallel: a branch made at the ROOT of a bin goes into the definition too",
+                   [[["4bandEq"], []], [["reverb"], ["objGainStage"]], "4bandEq"])
+        cmd("edit.undo"); idle()
+        same_shape("parallel: ...undone on both", base)
+
+        r = cmd("plugin.drop_at", **{"from": P1}, plugin=rv1, host=P1, series={"voice": rk1, "index": 1}, at=0); idle()
+        same_shape("parallel: a card dragged from one branch of the bin to another moves on EVERY member",
+                   ["4bandEq", [[], ["reverb", "objGainStage"]], "4bandEq"])
+        check("parallel: ...the drag answers a move and keeps the instance",
+              r["outcome"] == "move" and r["placed"] and rv1 in [e["id"] for e in rack_in_block(P1)["voices"][1]], str(r))
+        cmd("edit.undo"); idle()
+        same_shape("parallel: ...undone on both", base)
+
+        cmd("plugin.drop_at", **{"from": P1}, plugin=eq1[1]["id"], host=P1, series={"voice": rk1, "index": 1}, at=0); idle()
+        same_shape("parallel: a card of the bin's root dragged INTO one of its branches moves on every member",
+                   ["4bandEq", [["reverb"], ["4bandEq", "objGainStage"]]])
+        cmd("edit.undo"); idle()
+        same_shape("parallel: ...undone on both", base)
+
+        r = cmd("plugin.drop_at", **{"from": P1}, plugin=eq1[0]["id"], host=P1, series={"voice": rk1, "index": 0},
+                at=1, mode="copy"); idle()
+        same_shape("parallel: a ⌥-copy dropped into a bin's branch lands on every member",
+                   ["4bandEq", [["reverb", "4bandEq"], ["objGainStage"]], "4bandEq"])
+        check("parallel: ...as a copy into the bin", r["outcome"] == "copy_into_bin", str(r))
+        cmd("edit.undo"); idle()
+        same_shape("parallel: ...undone on both", base)
+
+        plain = add(P1, "reverb")
+        r = cmd("plugin.drop_at", **{"from": P1}, plugin=plain, host=P1, series={"voice": rk1, "index": 1}, at=1); idle()
+        same_shape("parallel: a PLAIN plugin dropped into a bin's branch joins the bin (every member)",
+                   ["4bandEq", [["reverb"], ["objGainStage", "reverb"]], "4bandEq"])
+        check("parallel: ...it left its place outside the bin, its id kept",
+              r["outcome"] == "adopt_into_bin" and not any(p["id"] == plain for p in chain(P1) if not p.get("is_fx_block"))
+              and plain in [e["id"] for e in rack_in_block(P1)["voices"][1]], str(r))
+        cmd("edit.undo"); idle()
+        cmd("edit.undo"); idle()
+        same_shape("parallel: ...undone (and the plain plugin's add too)", base)
+
+        r = cmd("plugin.drop_at", **{"from": P1}, plugin=rv1, host=P1, series="root", at=0); idle()
+        check("parallel: a card dragged OUT of a bin's branch leaves the bin: plain on this host, gone from the other",
+              r["outcome"] == "extract_from_bin" and chain(P1)[0]["id"] == rv1
+              and rack_in_block(P2)["voices"][0] == [], str(r))
+        cmd("edit.undo"); idle()
+        same_shape("parallel: ...undone on both", base)
+
+        # a cable's channel choice in a branch of a bin (a stereo source, so that the cable has a choice)
+        import struct, wave
+        st = os.path.join(TMP, "stereo_par.wav")
+        with wave.open(st, "wb") as w:
+            w.setnchannels(2); w.setsampwidth(2); w.setframerate(22050)
+            w.writeframes(b"".join(struct.pack("<hh", 3000, -3000) for _ in range(22050)))
+        S = cmd("object.add", path=st, lane=4, start=0)["id"]
+        add(S, "4bandEq"); rs = add(S, "reverb")
+        RS = cmd("plugin.branch", host=S, plugin=rs)["block"]
+        cmd("plugin.add_gain_stage", host=S, face="gain", series={"voice": RS, "index": 1}, gain_db=0)
+        cmd("object.split_at", ids=[S], seconds=0.5); idle()
+        S2 = [o for o in all_objects() if o not in (P1, P2, S)][0]
+        rS1, rS2 = rack_in_block(S)["id"], rack_in_block(S2)["id"]
+        rows = [c for c in cmd("chain.cables", host=S)["cables"] if c["series"] == "voice-%s-1" % rS1]
+        offered = rows[0]["offered"] if rows else []
+        check("parallel: a cable in a bin's branch offers a choice (stereo source)", "left" in offered, str(rows))
+        if "left" in offered:
+            r = cmd("chain.set_cable", host=S, series="voice-%s-1" % rS1, index=0, choice="left"); idle()
+            row2 = [c for c in cmd("chain.cables", host=S2)["cables"] if c["series"] == "voice-%s-1" % rS2]
+            check("parallel: a channel choice written in a bin's branch reaches every member",
+                  r["changed"] and r["instances"] == 2 and row2 and row2[0]["choice"] == "left", "%s %s" % (r, row2))
+            cmd("edit.undo"); idle()
+            row2 = [c for c in cmd("chain.cables", host=S2)["cables"] if c["series"] == "voice-%s-1" % rS2]
+            check("parallel: ...one undo takes it away on both", row2 and row2[0]["choice"] == "stereo", str(row2))
+        audit_clean("after the structure gestures in a bin's branches")
+        for l in cmd("fxlink.list")["links"]:
+            if any(m["host"] in (S, S2) for m in l["members"]):
+                cmd("fxlink.delete", link=l["id"])
+        cmd("object.remove", ids=[S, S2]); idle()
+        check("parallel: (the stereo fixture gone) one bin left", cmd("fxlink.list")["count"] == 1)
         cmd("plugin.set_voice", host=P1, block=r1["id"], voice=1, remove=True); idle()
         check("parallel: removing a branch inlines the block on EVERY member (instances kept)",
               [p["id"] for p in block_of(P1)["plugins"]] == [eqA, rvP, eqB]

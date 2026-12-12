@@ -177,8 +177,11 @@ extension EditViewModel {
                         selection: Set<UUID>) -> [UUID]? {
         guard let plugins = chainPlugins(objectID),
               let series = Self.seriesEntries(location, in: plugins) else { return nil }
-        if Self.isInsideFXBlock(location, in: plugins) { return nil }   // inside a bin: the bin's order is the definition's
         let run = SynopticBranchRun.forPlus(at: index, in: Self.branchRunElements(series, selection: selection))
+        // Inside a bin (its block or one of its branches, format 49): the branch is the DEFINITION's.
+        if Self.isInsideFXBlock(location, in: plugins) {
+            return fxBranchInBin(objectID: objectID, run: run, location: location, insertIndex: index)
+        }
         return applyBranch(objectID: objectID, run: run, location: location, insertIndex: index, plugins: plugins)
     }
 
@@ -189,11 +192,31 @@ extension EditViewModel {
     func synopticBranch(objectID: UUID, pluginID: UUID, selection: Set<UUID>) -> [UUID]? {
         guard let plugins = chainPlugins(objectID),
               let (location, _) = Self.locate(pluginID, in: plugins) else { return nil }
-        if Self.isInsideFXBlock(location, in: plugins) { return nil }   // a bin's instance is not put in parallel on its own
         guard let series = Self.seriesEntries(location, in: plugins),
               let run = SynopticBranchRun.around(pluginID, in: Self.branchRunElements(series, selection: selection))
         else { return nil }
+        if Self.isInsideFXBlock(location, in: plugins) {
+            return fxBranchInBin(objectID: objectID, run: run, location: location, insertIndex: 0)
+        }
         return applyBranch(objectID: objectID, run: run, location: location, insertIndex: 0, plugins: plugins)
+    }
+
+    /// A branch made in a series of an ATTACHED bin (its block, or a branch of one of its parallel blocks):
+    /// the run's instances name their definition entries, and the branch is made in the definition — every
+    /// member follows, their instances kept. A detached block's series is plain: the ordinary door.
+    private func fxBranchInBin(objectID: UUID, run: [UUID], location: SeriesLocation,
+                               insertIndex: Int) -> [UUID]? {
+        guard let plugins = chainPlugins(objectID) else { return nil }
+        guard let dst = fxDefinitionSeries(of: location, on: objectID) else {
+            return applyBranch(objectID: objectID, run: run, location: location, insertIndex: insertIndex,
+                               plugins: plugins)
+        }
+        var defRun: [UUID] = []
+        for id in run {
+            guard let def = fxDefinition(ofInstance: id, on: objectID), def.linkID == dst.linkID else { return nil }
+            defRun.append(def.definitionID)
+        }
+        return fxBranch(linkID: dst.linkID, run: defRun, at: dst.series, insertIndex: insertIndex) ? run : nil
     }
 
     /// The one door both gestures go through: one undo point, the tree, the engine.
@@ -320,12 +343,10 @@ extension EditViewModel {
         // for every member; and an instance does not leave its block, nor does a plugin enter one
         // from outside by this gesture (the drop of a plugin ON a bin adds to the definition — see
         // fxAddPlugin — and belongs to the timeline drag, not to a reorder).
+        // Its branches too (format 49): a move between the bin's series is a move in the definition.
         if let def = fxDefinition(ofInstance: pluginID, on: objectID) {
-            guard case .block(let dst) = location,
-                  let block = Self.findBlock(dst, in: plugins), block.fxBlock?.linkID == def.linkID else { return false }
-            var target = index
-            if srcLoc == location && srcIdx < index { target = index - 1 }
-            return fxMovePlugin(linkID: def.linkID, definitionID: def.definitionID, to: target)
+            guard let dst = fxDefinitionSeries(of: location, on: objectID), dst.linkID == def.linkID else { return false }
+            return fxMoveEntry(linkID: def.linkID, definitionID: def.definitionID, to: dst.series, at: index)
         }
         if case .block(let dst) = location, let block = Self.findBlock(dst, in: plugins),
            block.fxBlock?.isDetached == false { return false }
