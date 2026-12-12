@@ -113,5 +113,76 @@ check("pulling B's edge back gives the matter back (no hole)",
       abs(bB["startTime"] - 1.0) < 1e-6 and sorted((c["startTime"], c["duration"]) for c in children(gb)) == b_kids0,
       str((bB["startTime"], children(gb))))
 
+
+# ── 7 — a comment answers a time selection like an object ───────────────────────────────────
+def comments():
+    return cmd("comment.list")["comments"]
+
+
+def box(c):
+    return (round(c["start"], 6), round(c["duration"], 6))
+
+
+section("7a — grouping a time selection takes the comments in, cut at the bounds")
+cmd("project.new")
+cmd("object.add", path=BIP, lane=0, start=1.0)
+inside = cmd("comment.create", **{"from": 1.2, "to": 1.8, "lane": 0, "text": "in"})["comment"]
+half = cmd("comment.create", **{"from": 2.5, "to": 3.5, "lane": 0, "text": "half"})["comment"]
+other = cmd("comment.create", **{"from": 1.2, "to": 1.8, "lane": 3, "text": "other row"})["comment"]
+cmd("timesel.set", start=1.0, end=3.0, lanes=[0])
+r = cmd("timesel.group")
+g = next(o["id"] for o in cmd("project.get_state")["items"] if o.get("kind", {}).get("type") == "group")
+cs = {c["id"]: c for c in comments()}
+check("the comment wholly inside enters the new group", cs[inside]["parent"] == g, str(cs[inside]))
+check("the half comment is cut at the bound: its left piece in the group",
+      cs[half]["parent"] == g and box(cs[half]) == (2.5, 0.5), str(cs[half]))
+rest = [c for c in comments() if c["text"] == "half" and c["id"] != half]
+check("…its right piece stays on the timeline, same text", len(rest) == 1 and rest[0]["parent"] is None
+      and box(rest[0]) == (3.0, 0.5), str(rest))
+check("a comment on another row stays out", cs[other]["parent"] is None, str(cs[other]))
+cmd("edit.undo")
+check("one undo gives the comments back whole",
+      sorted(box(c) for c in comments() if c["text"] == "half") == [(2.5, 1.0)]
+      and all(c["parent"] is None for c in comments()), str(comments()))
+
+section("7b — deleting a time selection cuts the comments like objects")
+cmd("project.new")
+cmd("object.add", path=BIP, lane=0, start=0.0)
+whole = cmd("comment.create", **{"from": 2.2, "to": 2.8, "lane": 0, "text": "whole"})["comment"]
+tail = cmd("comment.create", **{"from": 1.0, "to": 2.5, "lane": 1, "text": "tail"})["comment"]
+head = cmd("comment.create", **{"from": 2.5, "to": 4.0, "lane": 2, "text": "head"})["comment"]
+round_ = cmd("comment.create", **{"from": 1.0, "to": 4.0, "lane": 3, "text": "round"})["comment"]
+cmd("timesel.set", start=2.0, end=3.0, lanes=[0, 1, 2, 3])
+cmd("timesel.delete")
+cs = {c["id"]: c for c in comments()}
+check("wholly inside: gone", whole not in cs)
+check("over the end: the end cropped", tail in cs and box(cs[tail]) == (1.0, 1.0), str(cs.get(tail)))
+check("over the start: the start cropped (it begins after the zone)",
+      head in cs and box(cs[head]) == (3.0, 1.0), str(cs.get(head)))
+pieces = sorted(box(c) for c in comments() if c["text"] == "round")
+check("round the zone: split in two", pieces == [(1.0, 1.0), (3.0, 1.0)], str(pieces))
+cmd("edit.undo")
+check("one undo gives them back", len(comments()) == 4, str(comments()))
+
+section("7c — copying / moving a zone takes the part of a comment inside it")
+cmd("project.new")
+cmd("object.add", path=BIP, lane=0, start=0.0)
+cc = cmd("comment.create", **{"from": 1.0, "to": 3.0, "lane": 1, "text": "long"})["comment"]
+cmd("timesel.set", start=2.0, end=4.0, lanes=[1])
+r = cmd("timesel.copy")
+cmd("timesel.set", start=6.0, end=6.5, lanes=[1])
+cmd("clipboard.paste")
+pasted = [c for c in comments() if c["id"] != cc]
+check("the copy takes only the part inside the zone", len(pasted) == 1 and abs(pasted[0]["duration"] - 1.0) < 1e-6,
+      str(pasted))
+cmd("project.new")
+cmd("object.add", path=BIP, lane=0, start=0.0)
+cc = cmd("comment.create", **{"from": 1.0, "to": 3.0, "lane": 1, "text": "long"})["comment"]
+cmd("timesel.set", start=2.0, end=4.0, lanes=[1])
+cmd("debug.timesel_translate", dt=2.0)
+pieces = sorted(box(c) for c in comments())
+check("moving the zone carries the part inside, the part outside stays",
+      pieces == [(1.0, 1.0), (4.0, 1.0)], str(pieces))
+
 print(f"\n{ok} OK, {ko} KO")
 sys.exit(1 if ko else 0)
