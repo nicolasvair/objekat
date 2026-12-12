@@ -11,8 +11,8 @@ import Perception
 /// on/off), then a chevron (fold / unfold), the name (the drag handle: it moves the whole block), the
 /// link badge (solid = follows the bin, hollow = detached; a click flips it), the ✕ and a thin level
 /// line under the name. The ✕ is a small menu rather than a delete, because a bin is shared: removing
-/// it from THIS object, leaving it while keeping the plugins, and dissolving it everywhere are three
-/// different gestures. The colour is the card's rim; there is no colour dot — "next colour" is in the
+/// it (plugins included) or dissolving it (plugins kept, plain), on THIS object or everywhere, are four
+/// different gestures — the two « everywhere » ask first. The colour is the card's rim; there is no colour dot — "next colour" is in the
 /// right-click menu.
 ///
 /// FOLDING (docs/plan_synoptic_rework.md §B.7): the chevron AND a double click anywhere on the header
@@ -114,10 +114,12 @@ struct FXBlockHeaderView: View {
                     .buttonStyle(.plain)
                     .help(link.isDetached ? L("fxlink.help.detached") : L("fxlink.help.attached"))
 
-                    // ✕ — a small menu: remove from this object / leave and keep the plugins / dissolve.
+                    // ✕ — a small menu: remove / dissolve, on this object or everywhere (the last two ask).
                     Menu {
                         Button(L("fxlink.menu.remove")) { actions.onFXRemove?(link.blockID) }
                         Button(L("fxlink.menu.release")) { actions.onFXRelease?(link.blockID) }
+                        Divider()
+                        Button(L("fxlink.menu.remove_all"), role: .destructive) { actions.onFXRemoveEverywhere?(link.blockID) }
                         Button(L("fxlink.menu.delete"), role: .destructive) { actions.onFXDelete?(link.blockID) }
                     } label: {
                         Image(systemName: "xmark")
@@ -233,6 +235,7 @@ struct FXBlockHeaderView: View {
         Divider()
         Button(L("fxlink.menu.release")) { actions.onFXRelease?(link.blockID) }
         Button(L("fxlink.menu.remove")) { actions.onFXRemove?(link.blockID) }
+        Button(L("fxlink.menu.remove_all"), role: .destructive) { actions.onFXRemoveEverywhere?(link.blockID) }
         Button(L("fxlink.menu.delete"), role: .destructive) { actions.onFXDelete?(link.blockID) }
     }
 

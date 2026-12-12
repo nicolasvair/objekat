@@ -660,6 +660,28 @@ extension EditViewModel {
         return true
     }
 
+    /// The hand's door onto `removeFXLinkEverywhere`: the ✕ menu's « Remove everywhere » takes the
+    /// plugins off every object sharing the link, so it says so first (the API stays silent).
+    func removeFXLinkEverywhereAsking(_ linkID: UUID) {
+        guard let link = fxLink(linkID) else { return }
+        guard confirm(L("fxlink.remove_all.confirm.title", link.name),
+                      L("fxlink.remove_all.confirm.info", fxLinkMembers(linkID).count),
+                      yes: L("fxlink.remove_all.confirm.button"), no: L("common.cancel")) else { return }
+        removeFXLinkEverywhere(linkID)
+    }
+
+    /// Removes the bin from every host: each block goes WITH its plugins (`removeFXBlock`), attached or
+    /// detached, and the registry entry goes. One undo point.
+    @discardableResult
+    func removeFXLinkEverywhere(_ linkID: UUID, undo: Bool = true) -> Bool {
+        guard fxLink(linkID) != nil else { return false }
+        if undo { pushUndo() }
+        for m in fxLinkMembers(linkID) { removeFXBlock(hostID: m.hostID, blockID: m.block.id, undo: false) }
+        fxLinks.removeAll { $0.id == linkID }
+        isDirty = true
+        return true
+    }
+
     /// Moves a block within its host's chain (or into a branch of a parallel block).
     @discardableResult
     func moveFXBlock(hostID: UUID, blockID: UUID, to location: SeriesLocation, at index: Int,

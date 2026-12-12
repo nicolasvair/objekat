@@ -205,6 +205,17 @@ extension CommandRegistry {
             return .object(["deleted": .string(link.id.uuidString)])
         }
 
+        register("fxlink.remove_everywhere",
+                 summary: "Removes an FX link from every member: each block goes WITH its plugins, and the "
+                        + "link is gone (the ✕ menu's « Remove everywhere », without its confirmation).",
+                 params: [ParamSpec("link", "uuid", "The link.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let link = try self.requireFXLink(p, in: vm)
+            vm.removeFXLinkEverywhere(link.id)
+            return .object(["removed": .string(link.id.uuidString)])
+        }
+
         register("fxlink.rename",
                  summary: "Renames an FX link (by hand: it stops following its object's name).",
                  params: [ParamSpec("link", "uuid", "The link."), ParamSpec("name", "string", "New name.")],
