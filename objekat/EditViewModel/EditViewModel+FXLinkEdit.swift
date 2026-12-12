@@ -91,7 +91,11 @@ extension EditViewModel {
     /// blocks of the same) — so a chain that branches goes into its bin WHOLE, branches included. A bin's
     /// block, a send's marker or a cable pick anywhere inside a parallel block keeps it out.
     static func isFXLinkEligible(_ p: ObjectPlugin) -> Bool {
-        if let rack = p.rack { return rack.voices.allSatisfy { $0.allSatisfy(isFXLinkEligible) } }
+        // A parallel block goes in WHOLE: its branches hold plugins, parallel blocks and the channel choices
+        // of their cables (a choice in a branch is the bin's, every member's) — never a send's marker nor a bin.
+        if let rack = p.rack {
+            return rack.voices.allSatisfy { $0.allSatisfy { $0.isChannelPick || isFXLinkEligible($0) } }
+        }
         return !p.isContainer
     }
 

@@ -57,6 +57,12 @@ extension EditViewModel {
                                  isEnabled: p.isEnabled,
                                  rack: PluginRack(voices: voices, wetDb: rack.wetDb, voiceMutes: rack.voiceMutes),
                                  colorIndex: p.colorIndex, monoFold: nil)
+            } else if p.isChannelPick {
+                // A channel choice on a cable of a branch: a choice of the definition (the choice IS the mode).
+                var q = p.copiedChannelPick()
+                q.linkGroupID = nil
+                q.detachedLinkGroupID = nil
+                d = q
             } else {
                 d = ObjectPlugin(id: UUID(), name: p.name, manufacturer: p.manufacturer,
                                  identifier: p.identifier, formatName: p.formatName,
@@ -94,6 +100,13 @@ extension EditViewModel {
                     q.detachedLinkGroupID = nil
                     q.isEnabled = d.isEnabled
                     q.rack = PluginRack(voices: voices, wetDb: drack.wetDb, voiceMutes: drack.voiceMutes)
+                    out.append(q)
+                } else if p.isChannelPick {
+                    // A channel choice of a branch: its instance names the definition's (an id of its own when copied).
+                    var q = fresh ? p.copiedChannelPick() : p
+                    q.linkGroupID = d.id
+                    q.detachedLinkGroupID = nil
+                    q.channelPick = d.channelPick
                     out.append(q)
                 } else if fresh {
                     out.append(ObjectPlugin(id: UUID(), name: p.name, manufacturer: p.manufacturer,

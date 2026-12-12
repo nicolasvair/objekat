@@ -1156,6 +1156,38 @@ try:
             row2 = [c for c in cmd("chain.cables", host=S2)["cables"] if c["series"] == "voice-%s-1" % rS2]
             check("parallel: ...one undo takes it away on both", row2 and row2[0]["choice"] == "stereo", str(row2))
         audit_clean("after the structure gestures in a bin's branches")
+
+        # a parallel block whose branch carries a channel CHOICE goes into the bin with it, at the cut
+        T = cmd("object.add", path=st, lane=6, start=0)["id"]
+        add(T, "4bandEq"); rt = add(T, "reverb")
+        RT = cmd("plugin.branch", host=T, plugin=rt)["block"]
+        cmd("plugin.add_gain_stage", host=T, face="gain", series={"voice": RT, "index": 1}, gain_db=0)
+        r = cmd("chain.set_cable", host=T, series="voice-%s-1" % RT, index=0, choice="left"); idle()
+        check("parallel: (a choice written in a plain branch)", r["changed"], str(r))
+        nb = cmd("fxlink.list")["count"]
+        cmd("object.split_at", ids=[T], seconds=0.5); idle()
+        T2 = [o for o in all_objects() if o not in (P1, P2, S, S2, T)][0]
+        check("parallel: a branch with a channel choice no longer keeps the block out of the bin: ONE new bin",
+              cmd("fxlink.list")["count"] == nb + 1 and len(chain(T)) == 1 and chain(T)[0].get("is_fx_block")
+              and len(chain(T2)) == 1 and chain(T2)[0].get("is_fx_block"), "%s | %s" % (chain(T), chain(T2)))
+        rT1, rT2 = rack_in_block(T)["id"], rack_in_block(T2)["id"]
+        c1 = [c for c in cmd("chain.cables", host=T)["cables"] if c["series"] == "voice-%s-1" % rT1]
+        c2 = [c for c in cmd("chain.cables", host=T2)["cables"] if c["series"] == "voice-%s-1" % rT2]
+        check("parallel: ...the choice is kept on the original and carried by the copy",
+              c1 and c1[0]["choice"] == "left" and c2 and c2[0]["choice"] == "left"
+              and c1[0]["pick"] != c2[0]["pick"], "%s | %s" % (c1, c2))
+        check("parallel: ...and the engine holds it on both", c1 and c1[0].get("engine_mode") == "left"
+              and c2 and c2[0].get("engine_mode") == "left", "%s | %s" % (c1, c2))
+        tl = next(l for l in cmd("fxlink.list")["links"] if any(m["host"] == T for m in l["members"]))
+        dv = cmd("fxlink.get", link=tl["id"])["plugins"][1]["voices"][1]
+        check("parallel: ...the choice is the definition's", any(e.get("channel_pick") for e in dv), str(dv))
+        cmd("chain.set_cable", host=T2, series="voice-%s-1" % rT2, index=0, choice="right"); idle()
+        c1 = [c for c in cmd("chain.cables", host=T)["cables"] if c["series"] == "voice-%s-1" % rT1]
+        check("parallel: ...changed on the copy, the original follows", c1 and c1[0]["choice"] == "right", str(c1))
+        audit_clean("after a cut of a branch carrying a channel choice")
+        cmd("fxlink.delete", link=tl["id"])
+        cmd("object.remove", ids=[T, T2]); idle()
+
         for l in cmd("fxlink.list")["links"]:
             if any(m["host"] in (S, S2) for m in l["members"]):
                 cmd("fxlink.delete", link=l["id"])
