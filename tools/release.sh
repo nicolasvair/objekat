@@ -98,27 +98,54 @@ echo
 ENTITLEMENTS="objekat/objekat.entitlements"
 mkdir -p "$OUT_DIR"
 
+# ------------------------------------------------------- one universal archive
+#
+# ONE archive for both architectures, then one thinned copy per architecture.
+# Archiving with ARCHS=x86_64 alone fails: ARCHS on the command line reaches
+# every target, the Swift macro plugin of swift-perception included, and that
+# plugin is a HOST tool that only builds for arm64 here (« None of the
+# architectures in ARCHS (x86_64) are valid », then « Build input file cannot be
+# found: …/PerceptionMacros »). With both architectures listed, the plugin builds
+# for the one it accepts and the app gets both slices.
+
+UNIVERSAL="$OUT_DIR/objekat-universal.xcarchive"
+rm -rf "$UNIVERSAL"
+
+echo "=== universal archive ====================================================="
+xcodebuild archive \
+  -project objekat.xcodeproj \
+  -scheme objekat \
+  -configuration Release \
+  -archivePath "$UNIVERSAL" \
+  -skipMacroValidation \
+  ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
+  MARKETING_VERSION="$VERSION" \
+  CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" \
+  | tail -5
+
+UNIVERSAL_APP="$UNIVERSAL/Products/Applications/objekat.app"
+[ -d "$UNIVERSAL_APP" ] || { echo "no app at $UNIVERSAL_APP" >&2; exit 1; }
+echo
+
 # ------------------------------------------------------------------ per arch
 
 for ARCH in arm64 x86_64; do
   echo "=== $ARCH ==============================================================="
 
-  ARCHIVE="$OUT_DIR/objekat-$ARCH.xcarchive"
-  rm -rf "$ARCHIVE"
+  WORK="$OUT_DIR/pack-$ARCH"
+  rm -rf "$WORK"; mkdir -p "$WORK"
+  ditto "$UNIVERSAL_APP" "$WORK/objekat.app"
+  APP="$WORK/objekat.app"
 
-  xcodebuild archive \
-    -project objekat.xcodeproj \
-    -scheme objekat \
-    -configuration Release \
-    -archivePath "$ARCHIVE" \
-    -skipMacroValidation \
-    ARCHS="$ARCH" ONLY_ACTIVE_ARCH=NO \
-    MARKETING_VERSION="$VERSION" \
-    CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" \
-    | tail -5
-
-  APP="$ARCHIVE/Products/Applications/objekat.app"
-  [ -d "$APP" ] || { echo "no app at $APP" >&2; exit 1; }
+  # Thin every fat Mach-O (the executable, frameworks, dylibs, plugins) to this
+  # architecture. The ad hoc signatures this breaks are all redone just below.
+  find "$APP" -type f -print0 | while IFS= read -r -d '' F; do
+    if lipo -archs "$F" 2>/dev/null | grep -q " "; then
+      lipo "$F" -thin "$ARCH" -output "$F.thin" && mv "$F.thin" "$F"
+    fi
+  done
+  [ "$(lipo -archs "$APP/Contents/MacOS/objekat")" = "$ARCH" ] \
+    || { echo "thinning to $ARCH failed" >&2; exit 1; }
 
   # Sign the nested code innermost-first, then the app itself. --deep is
   # deprecated for signing and gets the entitlements wrong on nested bundles.
