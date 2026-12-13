@@ -1143,6 +1143,7 @@ def main():
         fi = fixture_issues(r_snap)
         check("(r) the saved file: every instance reads like its definition (the definition followed)",
               not fi, "; ".join(fi[:3]))
+        cur_snap = r_snap      # (c) starts from r's file: its reference must be r's snapshot, not b's
 
     # ── (c) ────────────────────────────────────────────────────────────────────────────────────
     if "c" in CASES:
