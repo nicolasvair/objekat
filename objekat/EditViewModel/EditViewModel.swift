@@ -1621,7 +1621,13 @@ final class EditViewModel {
                 )
             }
         }
-        return result.sorted { $0.displayLane < $1.displayLane }
+        // Sorted by display lane, ties kept in build order (what the stable `sorted` on the entries
+        // gave). The KEYS are sorted, not the entries: a `LaneEntry` carries its whole `SoundObject`,
+        // and moving those through the sort was most of a rebuild (audit perf 2026-11-16, item 4).
+        let keys = result.map(\.displayLane)
+        if zip(keys, keys.dropFirst()).allSatisfy({ $0 <= $1 }) { return result }
+        let order = keys.indices.sorted { keys[$0] != keys[$1] ? keys[$0] < keys[$1] : $0 < $1 }
+        return order.map { result[$0] }
     }
 
     var snapEnabled: Bool = true
@@ -2153,6 +2159,9 @@ final class EditViewModel {
     /// (a binary chunk + XML + string copies) is not free, and the capture sweeps
     /// the WHOLE project on every undoable gesture. @see EditViewModel+UndoRedo.
     @PerceptionIgnored var pluginStateCaptureCount = 0
+    /// True only while `currentSnapshot` captures: plugin states are then read through the engine's
+    /// undo cache (audit perf, item 2). @see capturingPluginStates
+    @PerceptionIgnored var capturingForUndo = false
 
     // MARK: ARA (Melodyne) — session memory, see EditViewModel+ARA.swift
     /// The freshest archive known per object, as last read from (or handed to) the engine. The MODEL

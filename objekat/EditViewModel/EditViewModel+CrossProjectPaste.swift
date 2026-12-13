@@ -41,9 +41,13 @@ extension EditViewModel {
         var targets: [Placement] = []
         var maxAbsEnd = pasteTime
 
+        // Read once for the whole batch (@see paste()).
+        let openGroups = snapshot.filter(\.item.showsChildrenInline)
+        let baseLane = baseLaneMapper()
         for copy in result.clips {
             let targetDL = copy.lane
-            let spot = pastePlacement(targetDL: targetDL, anchorDL: pasteLane, snapshot: snapshot)
+            let spot = pastePlacement(targetDL: targetDL, anchorDL: pasteLane, snapshot: openGroups,
+                                      baseLane: baseLane)
             targets.append((copy, spot.groupID, spot.lane))
             maxAbsEnd = max(maxAbsEnd, copy.startTime + copy.duration)
         }

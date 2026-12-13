@@ -47,16 +47,35 @@ extension EditViewModel {
     /// lanes too low, because the piano roll's sub-lanes were not subtracted on the way back.
     /// `expandedSpan` unifies group + MIDI (see SoundObject.expandedSpan), exactly like
     /// `displayLane(for:)` and `buildLaneEntries`.
+    ///
+    /// One pass over `items` (the spans summed per lane, then a running prefix), not one pass per
+    /// candidate row: the old `reduce` per row made a paste K × rows × N (audit perf 2026-11-16,
+    /// item 1). Same arithmetic: extra(b) = Σ expandedSpan of the items whose lane < b.
     func baseLaneForDisplay(_ target: Int) -> Int {
-        var b = 0
-        while b < 512 {
-            let extra = items.reduce(0) { acc, item in
-                item.lane < b ? acc + item.expandedSpan : acc
-            }
-            if b + extra >= target { return b }
-            b += 1
+        baseLaneMapper()(target)
+    }
+
+    /// `baseLaneForDisplay` with its table read ONCE: for a caller converting many rows while
+    /// `items` does not move (a paste plans every target before laying anything down).
+    func baseLaneMapper() -> (Int) -> Int {
+        let rowLimit = 512
+        var below = 0                                        // lanes < 0 count for every b ≥ 0
+        var spanAt = [Int](repeating: 0, count: rowLimit)
+        for item in items {
+            let span = item.expandedSpan
+            guard span != 0 else { continue }
+            if item.lane < 0 { below += span } else if item.lane < rowLimit { spanAt[item.lane] += span }
         }
-        return b
+        return { target in
+            var extra = below
+            var b = 0
+            while b < rowLimit {
+                if b + extra >= target { return b }
+                extra += spanAt[b]                           // lane b now lies above row b + 1
+                b += 1
+            }
+            return b
+        }
     }
 
     /// Where ONE pasted item lands: the group that receives it (nil = top level) and its lane in
@@ -70,8 +89,12 @@ extension EditViewModel {
     /// legitimate sub-lanes: `childLaneCount` derives from the children, so the span grows by
     /// itself. An item whose own row falls inside a group NESTED in the target one still goes into
     /// that innermost group, as it always did. With no group under the anchor, nothing changes.
-    func pastePlacement(targetDL: Int, anchorDL: Int,
-                        snapshot: [LaneEntry]) -> (groupID: UUID?, lane: Int) {
+    ///
+    /// `baseLane`: a `baseLaneMapper()` the caller built once for a whole batch (default: built here).
+    /// Only the entries showing their children inline are read from `snapshot`, so a caller placing
+    /// many items may pass `snapshot.filter(\.item.showsChildrenInline)` once instead of the whole list.
+    func pastePlacement(targetDL: Int, anchorDL: Int, snapshot: [LaneEntry],
+                        baseLane: ((Int) -> Int)? = nil) -> (groupID: UUID?, lane: Int) {
         func innermost(_ dl: Int) -> LaneEntry? {
             snapshot
                 .filter { e in
@@ -83,7 +106,7 @@ extension EditViewModel {
         let own = innermost(targetDL)
         guard let anchorGroup = innermost(anchorDL) else {
             if let g = own { return (g.item.id, targetDL - (g.displayLane + 1)) }
-            return (nil, baseLaneForDisplay(targetDL))
+            return (nil, (baseLane ?? baseLaneMapper())(targetDL))
         }
         if let g = own, isSelfOrDescendant(g.item.id, of: anchorGroup.item.id) {
             return (g.item.id, targetDL - (g.displayLane + 1))
@@ -351,6 +374,9 @@ extension EditViewModel {
         // The origin → copy table of the WHOLE batch: an aux pasted at the same time as its senders
         // must receive from them, not stay plugged into the original aux (@see remappingSends).
         var idMap: [UUID: UUID] = [:]
+        // Read once for the whole batch: nothing is laid down before every target is planned.
+        let openGroups = snapshot.filter(\.item.showsChildrenInline)
+        let baseLane = baseLaneMapper()
 
         for src in cb.clips {
             let newAbsStart = src.startTime + pasteDt
@@ -359,7 +385,7 @@ extension EditViewModel {
             maxAbsEnd       = max(maxAbsEnd, newAbsStart + src.duration)
 
             let spot = pastePlacement(targetDL: targetDL, anchorDL: cb.originLane + laneShift,
-                                      snapshot: snapshot)
+                                      snapshot: openGroups, baseLane: baseLane)
             targets.append((copy, spot.groupID, spot.lane))
         }
 

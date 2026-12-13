@@ -640,7 +640,14 @@ Checked as still biting: `develop` still had the linear `std::find`.
   (`"t:st;t:st;…"`, read by `createNodeForAudioClip`, folded into the node's state hash), so a render clone carries it. The host
   keeps `speedRatio` at 1 under a curve and lays the offset itself (`-[OBJEngineCore setSpeedWarp:forID:]`, `updatePosition:`).
   Commit `e5b903a5698`, on top of 0054. **Published on the fork (11 December 2026): `objekat-patches-3.5` = `e5b903a5698`.**
-  The next free number is `0056`.
+- `0056` — **the mirrored-plugin timer stops being quadratic** (12 December 2026, perf audit item 5;
+  `tools/bench_audit_perf.py`). `Edit::MirroredPluginUpdateTimer::pluginChanged` ran a linear
+  `addIfNotAlreadyThere` on every property write of every plugin, over a list growing by one plugin per
+  object loaded or pasted, and its timer broadcast each queued plugin to every plugin of the Edit.
+  Objekat sets no mirror (`masterPluginID`). Membership is a hash set of item IDs (not addresses: a
+  plugin born where a deleted one lived is still queued), and nothing is broadcast when no plugin of the
+  Edit is mirrored. Release, 1200 objects: opening 1.07 s → 0.28 s. Commit `b8b1b91acfd`, on top of 0055. **Published on the fork (13 December
+  2026): `objekat-patches-3.5` = `objekat-perf-0056` = `b8b1b91acfd`.** The next free number is `0057`.
 
 **Not carried over:** the 3.2 series' `0002-wavenode-dynamic-offset-time-for-varispeed` (the
 `.patch` file no longer exists anywhere; the commit it carried survives only on the local engine

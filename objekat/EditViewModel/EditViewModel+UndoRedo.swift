@@ -142,6 +142,9 @@ extension EditViewModel {
         // freeze a group at odds with itself, and its undo would give that back.
         engine?.flushLinkedStateSync()
         pluginStateCaptureCount = 0
+        engine?.resetStateCacheCounters()
+        capturingForUndo = true
+        defer { capturingForUndo = false }
         let snapshot = EditSnapshot(items: itemsWithCapturedPluginStates(),
                                     stems: stemsWithCapturedPluginStates(),
                                     consolidateDefinitions: consolidateDefinitions,
@@ -154,8 +157,8 @@ extension EditViewModel {
                                     inputChains: inputChainsWithCapturedPluginStates())
         let ms = (CFAbsoluteTimeGetCurrent() - t0) * 1000
         if ms >= 1 {
-            NSLog("[PERF] snapshot: %d plugin state(s) re-read in %.0f ms",
-                  pluginStateCaptureCount, ms)
+            NSLog("[PERF] snapshot: %d plugin state(s), %d re-read, in %.0f ms",
+                  pluginStateCaptureCount, Int(engine?.stateCacheMisses ?? 0), ms)
         }
         return snapshot
     }

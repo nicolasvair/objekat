@@ -779,7 +779,12 @@ extension EditViewModel {
                 p = plug.mappingChildSeries { capturingPluginStates($0) }
             } else {
                 pluginStateCaptureCount += 1
-                if let xml = engine?.getPluginStateXML(plug.id.uuidString), !xml.isEmpty {
+                // The undo snapshot reads through the engine's cache (@see currentSnapshot);
+                // every other capture (save, copy, consolidation) reads the plugin itself.
+                let key = plug.id.uuidString
+                let read = capturingForUndo ? engine?.getPluginStateXMLForUndo(key)
+                                            : engine?.getPluginStateXML(key)
+                if let xml = read, !xml.isEmpty {
                     p.stateXML = xml
                 }
             }

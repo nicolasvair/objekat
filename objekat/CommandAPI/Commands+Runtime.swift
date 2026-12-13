@@ -175,6 +175,24 @@ extension CommandRegistry {
             ])
         }
 
+        register("perf.undo_state_cache",
+                 summary: """
+                 The undo snapshot's plugin-state cache (audit perf, item 2): `hits` / `misses` of the \
+                 LAST snapshot (a miss = a plugin state really re-read), and `enabled`. Pass `enabled` to \
+                 switch it (false = every snapshot re-reads every plugin, the old behaviour). Also \
+                 `OBJDisableUndoStateCache` in the user defaults, read at launch.
+                 """,
+                 params: [ParamSpec("enabled", "bool", required: false, "Switch the cache on or off.")],
+                 undo: .none) { p in
+            let engine = try CommandContext.shared.requireEngine()
+            if let on = try p.optionalBool("enabled") { engine.stateCacheEnabled = on }
+            return .object([
+                "enabled": .bool(engine.stateCacheEnabled),
+                "hits": .int(Int(engine.stateCacheHits)),
+                "misses": .int(Int(engine.stateCacheMisses)),
+            ])
+        }
+
         register("perf.census",
                  summary: """
                  Project census: objects by type, tracks, plugins, sends, notes — plus `regimes`, \

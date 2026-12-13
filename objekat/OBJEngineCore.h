@@ -527,6 +527,14 @@
 // state binaire externe), ou nil si le plugin est introuvable. À sauvegarder dans
 // le projet et à repasser à addPlugin:toObjectID:stateXML: à l'ouverture.
 - (NSString* _Nullable)getPluginStateXML:(NSString*)pluginKey;
+// The same state, for the UNDO snapshot only: answered from a per-plugin cache unless the plugin
+// may have changed since it was last read (a parameter moved, its tree moved, its editor is or was
+// open, the engine rewrote its state). Save, copy and consolidation keep the full read above.
+- (NSString* _Nullable)getPluginStateXMLForUndo:(NSString*)pluginKey NS_SWIFT_NAME(getPluginStateXMLForUndo(_:));
+@property (nonatomic) BOOL stateCacheEnabled;
+@property (nonatomic, readonly) int stateCacheHits;
+@property (nonatomic, readonly) int stateCacheMisses;
+- (void)resetStateCacheCounters;
 
 // A plugin's OWN programs (its factory presets) — an external instance only, loaded; [] for a
 // built-in, an instance still loading, or a plugin with no programs. `setPluginProgram:` lays one
