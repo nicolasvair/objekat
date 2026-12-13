@@ -646,8 +646,8 @@ Checked as still biting: `develop` still had the linear `std::find`.
   object loaded or pasted, and its timer broadcast each queued plugin to every plugin of the Edit.
   Objekat sets no mirror (`masterPluginID`). Membership is a hash set of item IDs (not addresses: a
   plugin born where a deleted one lived is still queued), and nothing is broadcast when no plugin of the
-  Edit is mirrored. Release, 1200 objects: opening 1.07 s → 0.28 s. **Local branch
-  `objekat-perf-0056` only — not published on the fork.** The next free number is `0057`.
+  Edit is mirrored. Release, 1200 objects: opening 1.07 s → 0.28 s. Commit `b8b1b91acfd`, on top of 0055. **Published on the fork (13 December
+  2026): `objekat-patches-3.5` = `objekat-perf-0056` = `b8b1b91acfd`.** The next free number is `0057`.
 
 **Not carried over:** the 3.2 series' `0002-wavenode-dynamic-offset-time-for-varispeed` (the
 `.patch` file no longer exists anywhere; the commit it carried survives only on the local engine
