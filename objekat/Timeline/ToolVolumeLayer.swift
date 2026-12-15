@@ -28,6 +28,9 @@ struct ToolVolumeLayer: View {
         ToolOverlayGeometry.volumeLabel(db: object.volume, compact: false)
     }
 
+    /// A MIDI clip with no instrument: the same pad, mute alone (@see ToolOverlayGeometry.volumeZone).
+    private var muteOnly: Bool { GroupInstrumentRule.isEmptyClip(object) }
+
     var body: some View {
         Color.clear
             .allowsHitTesting(false)
@@ -63,6 +66,9 @@ struct ToolVolumeLayer: View {
                                     }
                                     .frame(width: ToolOverlayGeometry.volumeMuteColumnWidth(padWidth: sw))
 
+                                    if muteOnly {
+                                        Spacer(minLength: 0)
+                                    } else {
                                     Rectangle().fill(Color.white.opacity(0.2))
                                         .frame(width: ToolOverlayGeometry.volumeDividerWidth)
 
@@ -95,6 +101,7 @@ struct ToolVolumeLayer: View {
                                         }
                                     }
                                     .frame(width: ToolOverlayGeometry.volumeDragColumnWidth(padWidth: sw))
+                                    }
                                 }
                                 .frame(width: sw)
                             }
@@ -123,7 +130,10 @@ struct ToolVolumeLayerMinimal: View {
     }
 
     private var level: some View {
-        Text(volumeLevelString)
+        // An object with no fader of its own says only its mute.
+        Text(GroupInstrumentRule.isEmptyClip(object)
+             ? (object.isMuted ? L("common.muteBadge") : "")
+             : volumeLevelString)
             .font(.system(size: 8, weight: .semibold, design: .monospaced))
             .foregroundStyle(object.isMuted ? Color.red.opacity(0.85) : Color.white.opacity(0.9))
             .lineLimit(1)

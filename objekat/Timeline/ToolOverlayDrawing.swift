@@ -334,7 +334,8 @@ func drawPanKnob(_ ctx: GraphicsContext, pan: Float, size: CGSize, at origin: CG
 /// The Volume tool's MINIMAL veil — what a selected or a narrow block shows: a 65 % veil, the red
 /// tint of a muted object and the level, centred on the visible `span` (centred on the block with
 /// none). The level is scaled down to fit, never below half.
-func drawVolumeVeilMinimal(_ ctx: GraphicsContext, size: CGSize, volume: Float, isMuted: Bool,
+func drawVolumeVeilMinimal(_ ctx: GraphicsContext, size: CGSize, volume: Float?, isMuted: Bool,
+                           muteLabel: String = "",
                            span: (x: Double, width: Double)? = nil,
                            cornerRadius: Double = ToolOverlayGeometry.cornerRadius) {
     let s = overlaySpan(span, size)
@@ -344,7 +345,10 @@ func drawVolumeVeilMinimal(_ ctx: GraphicsContext, size: CGSize, volume: Float, 
     if isMuted {
         c.fill(Path(whole), with: .color(.red.opacity(ToolOverlayGeometry.volumeMinimalMuteTintOpacity)))
     }
-    drawOverlayText(c, ToolOverlayGeometry.volumeLabel(db: volume, compact: true),
+    // No level for an object with no fader of its own (`volume` nil): the veil says only its mute.
+    guard let label = volume.map({ ToolOverlayGeometry.volumeLabel(db: $0, compact: true) })
+            ?? (isMuted ? muteLabel : nil) else { return }
+    drawOverlayText(c, label,
                     style: .volumeLevelMinimal,
                     color: isMuted ? Color.red.opacity(0.85) : Color.white.opacity(0.9),
                     at: CGPoint(x: s.x + s.width / 2, y: size.height / 2),
@@ -581,7 +585,7 @@ private func drawSendColumn(_ ctx: GraphicsContext, _ col: ToolOverlaySendColumn
 struct CanvasToolOverlay {
     enum Content {
         /// The Volume tool's minimal veil: a selected block, or a narrow one.
-        case volumeMinimal(volume: Float, isMuted: Bool)
+        case volumeMinimal(volume: Float?, isMuted: Bool, muteLabel: String)
         /// The Pan tool's panel: a selected block, or a narrow one.
         case pan(pan: Float)
         /// The Send tool's columns.
@@ -596,8 +600,9 @@ struct CanvasToolOverlay {
 /// the Pan and Send tools; a CLIP's is not drawn at all under the Volume tool, a group's is).
 func drawToolOverlay(_ ctx: GraphicsContext, _ overlay: CanvasToolOverlay, size: CGSize) {
     switch overlay.content {
-    case .volumeMinimal(let volume, let isMuted):
-        drawVolumeVeilMinimal(ctx, size: size, volume: volume, isMuted: isMuted, span: overlay.span)
+    case .volumeMinimal(let volume, let isMuted, let muteLabel):
+        drawVolumeVeilMinimal(ctx, size: size, volume: volume, isMuted: isMuted, muteLabel: muteLabel,
+                              span: overlay.span)
     case .pan(let pan):
         drawPanOverlay(ctx, size: size, pan: pan, span: overlay.span)
     case .sends(let columns, let leadingInset):

@@ -1552,7 +1552,9 @@ struct TimelineView: View {
             let snappedX = viewModel.snappedTimePure(max(0, pos.x / pixelsPerSecond)) * pixelsPerSecond - bx
             hoverStore.setCutHover(canCut ? TimelineHoverStore.CutHover(id: entry.item.id, localX: snappedX) : nil)
         case .toolVolume:
-            TimelineCursorKeeper.set(NSCursor.resizeUpDown)
+            // No level to drag on an empty MIDI clip (mute only).
+            let muteOnly = blockEntry(at: pos).map { GroupInstrumentRule.isEmptyClip($0.item) } == true
+            TimelineCursorKeeper.set(muteOnly ? NSCursor.arrow : NSCursor.resizeUpDown)
         case .toolPan:
             TimelineCursorKeeper.set(NSCursor.resizeUpDown)   // pan is set vertically (see handlePanDrag)
         case .toolFX:
@@ -1762,9 +1764,10 @@ struct TimelineView: View {
             return
         }
         let entry = blockEntry(at: pos)
-        // An empty MIDI clip has no volume nor pan of its own (plan 2.5): the Volume / Pan tools pass over it.
+        // An empty MIDI clip has no pan of its own (plan 2.5): the Pan tool passes over it. The Volume
+        // tool aims at it for its mute alone.
         let skips = entry.map { GroupInstrumentRule.isEmptyClip($0.item) } == true
-            && viewModel.activeTool != .toolStemAssign
+            && viewModel.activeTool == .toolPan
         let newID = skips ? nil : entry?.item.id
         if toolHoveredID != newID { toolHoveredID = newID }
     }
@@ -3152,7 +3155,8 @@ struct TimelineView: View {
     private func canvasToolOverlay(for entry: LaneEntry, tools: ToolPartitionContext) -> CanvasToolOverlay? {
         guard tools.tool != .none, tools.tool != .stem else { return nil }
         let item = entry.item
-        if GroupInstrumentRule.isEmptyClip(item), tools.tool == .volume || tools.tool == .pan { return nil }
+        let isEmptyClip = GroupInstrumentRule.isEmptyClip(item)
+        if isEmptyClip, tools.tool == .pan { return nil }
         let y = rulerHeight + Double(entry.displayLane) * laneStep
         guard y + blockHeight >= tools.rows.y0, y <= tools.rows.y1 else { return nil }
 
@@ -3169,7 +3173,8 @@ struct TimelineView: View {
         case .volume:
             let plan = ToolOverlayGeometry.volumePlan(blockWidth: w, isSelected: selected, isToolHovered: false)
             guard plan.showMinimal else { return nil }
-            return CanvasToolOverlay(content: .volumeMinimal(volume: item.volume, isMuted: item.isMuted),
+            return CanvasToolOverlay(content: .volumeMinimal(volume: isEmptyClip ? nil : item.volume, isMuted: item.isMuted,
+                                                            muteLabel: L("common.muteBadge")),
                                      span: span(exact: plan.needsExactSpan))
         case .pan:
             let plan = ToolOverlayGeometry.panPlan(blockWidth: w, isSelected: selected, isToolHovered: false)

@@ -51,6 +51,9 @@ enum ToolOverlayGeometryTest {
     check("100 px → drag", G.volumeZone(localX: 100, spanWidth: 100) == .drag)
     check("just past the span → nothing", G.volumeZone(localX: 100.001, spanWidth: 100) == nil)
     check("before the span → nothing", G.volumeZone(localX: -0.001, spanWidth: 100) == nil)
+    check("mute only: the mute column still answers", G.volumeZone(localX: 39, spanWidth: 100, muteOnly: true) == .mute)
+    check("mute only: the step column is dead", G.volumeZone(localX: 50, spanWidth: 100, muteOnly: true) == nil)
+    check("mute only: the drag column is dead", G.volumeZone(localX: 80, spanWidth: 100, muteOnly: true) == nil)
 
     // The same boundaries on widths (under the cap) where the products are not whole.
     for w in [37.0, 133.3, 199.9, 240.0] {
