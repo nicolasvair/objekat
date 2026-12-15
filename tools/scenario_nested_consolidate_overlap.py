@@ -727,12 +727,44 @@ def case_empty_zone():
     return bad + check_invariants()
 
 
+def case_delete_looping_head(cut_hi, fade_in, tag):
+    def run_case():
+        """A zone deleting the HEAD of a LOOPING group: the survivor is rotated onto its new edge
+        (IN = 0, its first repeat inside its window), keeps the fade-in the deletion owes it, and an
+        undo gives the group back."""
+        fresh(tag)
+        P = 1.0
+        lg = looping_group(0.0, P, 10.0)
+        if fade_in:
+            cmd("object.set_fade", id=lg, **{"in": fade_in}); settle()
+        before = signature()
+        cmd("timesel.set", start=0.0, end=cut_hi, lanes=[0])
+        cmd("timesel.delete"); settle()
+        bad = check_invariants()
+        left = [o for o in model() if kind_of(o) == "group"]
+        if len(left) != 1 or abs(left[0]["startTime"] - cut_hi) > EPS or abs(end_of(left[0]) - 10.0) > EPS:
+            bad.append("expected ONE group [%.2f, 10]: %s" % (cut_hi, [(o["startTime"], end_of(o)) for o in left]))
+        else:
+            bad += check_rotated(left[0]["id"], P, "survivor")
+            want = max(0.0, fade_in - cut_hi)
+            if abs(left[0].get("fadeIn", 0.0) - want) > EPS:
+                bad.append("fade-in %.3f, expected %.3f" % (left[0].get("fadeIn", 0.0), want))
+        cmd("edit.undo"); settle()
+        if signature() != before:
+            bad.append("undo does not give the looping group back whole")
+        return bad + ["after undo: " + b for b in check_invariants()]
+    return run_case
+
+
 CASES = [
     ("zone_over_groups", case_zone_over_groups, None),
     ("zone_over_looping_mid", case_zone_over_looping_group(2.3, 5.6, "zone_loop_mid"), None),
     ("zone_over_looping_boundary", case_zone_over_looping_group(3.0, 5.0, "zone_loop_boundary"), None),
     ("nested_looping_cut", case_nested_looping_group_cut, None),
     ("empty_zone", case_empty_zone, None),
+    ("delete_looping_head_mid", case_delete_looping_head(2.3, 0.0, "del_head_mid"), None),
+    ("delete_looping_head_boundary", case_delete_looping_head(3.0, 0.0, "del_head_boundary"), None),
+    ("delete_looping_head_fade", case_delete_looping_head(0.4, 1.5, "del_head_fade"), None),
     ("alt_copy_group_root", case_alt_copy_group_root, None),
     ("mirror_overwritten", case_mirror_overwritten, None),
     ("mirror_moved", case_mirror_moved, None),

@@ -732,6 +732,29 @@ extension EditViewModel {
                     }
                 }
 
+            } else if s >= lo && e > hi, porthole, let before = find(id: id),
+                      let rightID = _splitInternal(id: id, atTime: hi) {
+                // A LOOPING group whose HEAD goes: exactly the scissors' 'keep the right' at `hi`, so
+                // the survivor is the pattern ROTATED onto its new edge (IN = 0, everything editable
+                // from the edge, what lies outside IN/OUT kept just outside — @see
+                // loopedGroupRightHalf). Shifting by whole periods, which is what this did, left the
+                // content behind the new edge, out of reach. Like the scissors, the survivor is a new
+                // object (the split rebuilds both halves); its fade-in is the one the head deletion
+                // owes (@see fadeInAnchoredAtEnd), shape included.
+                noteMappingSplit(before: before, id: id, newID: rightID, keeping: .right)
+                remove(id: id)
+                forgetSolo([id])
+                let fi = EditViewModel.fadeInAnchoredAtEnd(oldStart: s, oldFadeIn: before.fadeIn,
+                                                           newStart: hi)
+                if fi > 0 {
+                    update(id: rightID) { o in
+                        o.fadeIn = fi
+                        o.fadeInCurve = before.fadeInCurve
+                        EditViewModel.clampFades(&o)
+                    }
+                    if let obj = find(id: rightID) { syncPosition(obj) }
+                }
+
             } else if s >= lo && e > hi {
                 let delta = hi - s
                 update(id: id) { obj in
