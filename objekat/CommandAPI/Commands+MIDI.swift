@@ -123,6 +123,22 @@ extension CommandRegistry {
             return .object(["id": .string(id.uuidString), "note": CommandAdapters.notePayload(after)])
         }
 
+        register("midi.set_notes_enabled",
+                 summary: "Disables or re-enables notes (kept, drawn greyed, never played nor rendered). One undo.",
+                 params: [ParamSpec("enabled", "bool", "false = disable, true = re-enable."),
+                          ParamSpec("note_ids", "array<uuid>", required: false,
+                                    "Target notes, any clip; default = current note selection.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let enabled = try p.bool("enabled")
+            let ids = p.raw["note_ids"] != nil ? Set(try p.uuids("note_ids")) : vm.selectedMidiNoteIDs
+            guard !ids.isEmpty else {
+                throw CommandError(code: .bad_params, message: "no note: note_ids empty and no note selection")
+            }
+            let changed = vm.setMidiNotesDisabled(ids, disabled: !enabled)
+            return .object(["changed": .int(changed), "enabled": .bool(enabled)])
+        }
+
         register("midi.transpose",
                  summary: "Transposes notes (default: the current note selection).",
                  params: [ParamSpec("semitones", "int", "Offset, in semitones."),

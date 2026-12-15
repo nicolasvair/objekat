@@ -460,11 +460,16 @@ struct MidiNote: Identifiable, Codable, Equatable {
     var startBeat: Double     // start, in beats from the start of the clip
     var lengthBeats: Double   // length, in beats
     var velocity: Int = 100   // 0…127
+    /// A DISABLED note (format 51): kept in the model, drawn greyed, never pushed to the engine —
+    /// so it is silent in playback, export and consolidation alike (@see `syncMidiNotes`, the one
+    /// door to the engine). Written only when true.
+    var disabled: Bool = false
 
-    enum CodingKeys: String, CodingKey { case id, pitch, startBeat, lengthBeats, velocity }
-    init(id: UUID = UUID(), pitch: Int, startBeat: Double, lengthBeats: Double, velocity: Int = 100) {
+    enum CodingKeys: String, CodingKey { case id, pitch, startBeat, lengthBeats, velocity, disabled }
+    init(id: UUID = UUID(), pitch: Int, startBeat: Double, lengthBeats: Double, velocity: Int = 100,
+         disabled: Bool = false) {
         self.id = id; self.pitch = pitch; self.startBeat = startBeat
-        self.lengthBeats = lengthBeats; self.velocity = velocity
+        self.lengthBeats = lengthBeats; self.velocity = velocity; self.disabled = disabled
     }
     init(from decoder: Decoder) throws {
         let c       = try decoder.container(keyedBy: CodingKeys.self)
@@ -473,6 +478,16 @@ struct MidiNote: Identifiable, Codable, Equatable {
         startBeat   = try c.decode(Double.self, forKey: .startBeat)
         lengthBeats = try c.decode(Double.self, forKey: .lengthBeats)
         velocity    = try c.decodeIfPresent(Int.self, forKey: .velocity) ?? 100
+        disabled    = try c.decodeIfPresent(Bool.self, forKey: .disabled) ?? false
+    }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(pitch, forKey: .pitch)
+        try c.encode(startBeat, forKey: .startBeat)
+        try c.encode(lengthBeats, forKey: .lengthBeats)
+        try c.encode(velocity, forKey: .velocity)
+        if disabled { try c.encode(true, forKey: .disabled) }
     }
 }
 

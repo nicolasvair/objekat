@@ -18,7 +18,7 @@ enum SessionSchema {
 
     /// Version of the session format. THIS is where it gets bumped, along with the text that
     /// describes it.
-    static let formatVersion = 50
+    static let formatVersion = 51
 
     /// One entry per line: JSON has no multi-line string, and an array stays readable in the raw
     /// file where one long string full of `\n` does not.
@@ -99,6 +99,8 @@ enum SessionSchema {
         "",
         "TIME — startTime, duration, fadeIn, fadeOut are in SECONDS. MIDI notes, on the other",
         "  hand, are in MUSICAL TIME (startBeat, lengthBeats): converted at the current tempo.",
+        "  A note may carry `disabled: true` (format 51): kept, drawn greyed, never played nor rendered;",
+        "  absent = enabled. A build before 51 ignores the key and plays the note.",
         "  Mixing the two up is this format's number one trap.",
         "lane — the model's row index. It is NOT the displayed row: an open group visually",
         "  shifts what follows without changing any `lane`.",

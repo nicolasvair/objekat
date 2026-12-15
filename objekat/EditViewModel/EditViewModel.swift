@@ -2744,7 +2744,9 @@ final class EditViewModel {
         // reopening the edge gives it back). It is not pushed: the engine has nothing to do with a
         // negative beat position, and the DAW convention has it that a note whose attack is
         // trimmed is not re-triggered at the edge (see `splitMidiNotes`).
-        let notes: [[String: Any]] = object.midiNotes.filter { $0.startBeat >= 0 }.map { n in
+        // A DISABLED note is not pushed either: kept in the model, silent everywhere the engine
+        // renders (playback, export, consolidation).
+        let notes: [[String: Any]] = object.midiNotes.filter { $0.startBeat >= 0 && !$0.disabled }.map { n in
             ["pitch": n.pitch, "start": n.startBeat, "length": n.lengthBeats, "velocity": n.velocity]
         }
         engine.setMidiNotes(notes, forID: object.id.uuidString)

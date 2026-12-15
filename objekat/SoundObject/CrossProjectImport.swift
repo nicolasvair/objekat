@@ -258,7 +258,8 @@ enum CrossProjectImport {
 
         func cloneNotes(_ notes: [MidiNote]) -> [MidiNote] {
             notes.map { n in
-                MidiNote(pitch: n.pitch, startBeat: n.startBeat, lengthBeats: n.lengthBeats, velocity: n.velocity)
+                MidiNote(pitch: n.pitch, startBeat: n.startBeat, lengthBeats: n.lengthBeats, velocity: n.velocity,
+                         disabled: n.disabled)
             }
         }
 

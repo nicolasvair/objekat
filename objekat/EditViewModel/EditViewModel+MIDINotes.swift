@@ -48,6 +48,54 @@ extension EditViewModel {
         return byClip
     }
 
+    // MARK: - Disable / enable
+
+    /// Disables (or re-enables) notes: a disabled note stays in the model, is drawn greyed and is
+    /// never pushed to the engine (@see `MidiNote.disabled`, `syncMidiNotes`). ONE undo point;
+    /// `noteIDs` may span several clips. Returns how many notes actually changed (0 = nothing done,
+    /// no undo point).
+    @discardableResult
+    func setMidiNotesDisabled(_ noteIDs: Set<UUID>, disabled: Bool) -> Int {
+        var byClip: [UUID: Set<UUID>] = [:]
+        forEachMidiClip { o in
+            let owned = Set(o.midiNotes.filter { noteIDs.contains($0.id) && $0.disabled != disabled }.map(\.id))
+            if !owned.isEmpty { byClip[o.id] = owned }
+        }
+        guard !byClip.isEmpty else { return 0 }
+        pushUndo()
+        var changed = 0
+        for (clipID, ids) in byClip {
+            update(id: clipID) { obj in
+                guard obj.isMIDI else { return }
+                var notes = obj.midiNotes
+                for i in notes.indices where ids.contains(notes[i].id) { notes[i].disabled = disabled }
+                obj.midiNotes = notes
+            }
+            changed += ids.count
+            if let obj = find(id: clipID) { syncMidiNotes(obj) }
+        }
+        isDirty = true
+        return changed
+    }
+
+    /// What a right click on a note acts upon: the whole note selection when it holds that note,
+    /// otherwise the note alone — which then BECOMES the selection, as a left click would make it
+    /// (the objects' own rule for a right click on a body).
+    func midiNotesForContextClick(_ noteID: UUID) -> Set<UUID> {
+        if selectedMidiNoteIDs.contains(noteID) { return selectedMidiNoteIDs }
+        selectedMidiNoteIDs = [noteID]
+        return [noteID]
+    }
+
+    /// The disabled state of a set of notes, wherever they live: (any enabled, any disabled).
+    func midiNotesDisabledState(_ noteIDs: Set<UUID>) -> (anyEnabled: Bool, anyDisabled: Bool) {
+        var on = false, off = false
+        forEachMidiClip { o in
+            for n in o.midiNotes where noteIDs.contains(n.id) { if n.disabled { off = true } else { on = true } }
+        }
+        return (on, off)
+    }
+
     // MARK: - Copy / paste
 
     /// Copies the selected notes (normalised from beat 0). The default paste target clip

@@ -420,7 +420,8 @@ extension CommandAdapters {
                  "pitch": .int(note.pitch),
                  "start_beat": .number(note.startBeat),
                  "length_beats": .number(note.lengthBeats),
-                 "velocity": .int(note.velocity)])
+                 "velocity": .int(note.velocity),
+                 "disabled": .bool(note.disabled)])
     }
 
     // MARK: Consolidated object bakes
