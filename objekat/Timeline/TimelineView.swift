@@ -404,6 +404,8 @@ struct TimelineView: View {
     /// a property of `hoverStore`: it is the one trigger the body legitimately has, and routing it
     /// through Observation measured ~25 % slower per hover on a heavy project (@see TimelineHoverStore).
     @State private var toolHoveredID: UUID? = nil
+    /// The object a click would solo or unsolo, while "s" is held (@see soloHoverVeil). nil = none.
+    @State private var soloHoveredID: UUID? = nil
     /// The object "Choose object" (the Sidechain strip) is aiming at, with its verdict read once
     /// per change of target — not per mouse move. nil = nothing aimed at, or the mode is off.
     @State private var sidechainPickHover: (id: UUID, refusal: String?)? = nil
@@ -1158,6 +1160,10 @@ struct TimelineView: View {
                 // Pure drawing: the canvas resolves its clicks (@see handleFXTap).
                 FXStripOverlayView(viewModel: viewModel, store: fxStripStore)
                     .zIndex(2.95)
+
+                // "s" held: what a click on the hovered object will do.
+                soloHoverVeil
+                    .zIndex(2.98)
             }
             .frame(width: totalDuration * pixelsPerSecond, height: canvasHeight, alignment: .topLeading)
             .contentShape(Rectangle())
@@ -1183,6 +1189,7 @@ struct TimelineView: View {
                         TimelineCursorKeeper.relinquish()
                         hoverState.position = nil
                         if toolHoveredID != nil { toolHoveredID = nil }
+                        if soloHoveredID != nil { soloHoveredID = nil }
                         if sidechainPickHover != nil { sidechainPickHover = nil }
                         fxStripStore.set(nil)
                         hoverStore.clearAll()
@@ -1327,6 +1334,10 @@ struct TimelineView: View {
         // moving and copying. The handler does reread ⌥ on every frame, but a frame only arrives at
         // the next pixel — so pressing without moving had no effect. The same remedy as the
         // automation band's for ⌘ (@see AutomationBandView).
+        // "s" pressed or released over a still pointer: no mouse move will say it.
+        .onChangeCompat(of: viewModel.soloKeyHeld) {
+            if let pos = hoverState.position { updateToolHover(at: pos) }
+        }
         .onChangeCompat(of: viewModel.optKeyHeld) { _, held in
             // Outside a drag, ⌥ changes what the next gesture WILL DO: the cursor has to say so at once
             // (the slip's ↔ over a time selection), without waiting for a movement.
@@ -1726,6 +1737,22 @@ struct TimelineView: View {
     // MARK: - Tool hover (Volume / Pan)
 
     private func updateToolHover(at pos: CGPoint) {
+        // "s" held: the click composes the listening whatever the tool (@see handleCanvasTap), so the
+        // solo veil replaces every tool's hover. Same hit test as the click, and its same BODY half.
+        var soloID: UUID?
+        if viewModel.soloKeyHeld, viewModel.routePick == nil,
+           !rulerBandContains(pos), !markerBandContains(pos),
+           !openPianoRollBandContains(pos), !openAutomationBandContains(pos),
+           let hit = soloHitTest(at: pos), hit.inBody {
+            soloID = hit.id
+        }
+        if soloHoveredID != soloID { soloHoveredID = soloID }
+        if viewModel.soloKeyHeld, viewModel.routePick == nil {
+            hoverStore.setHelpText(nil)
+            if toolHoveredID != nil { toolHoveredID = nil }
+            fxStripStore.set(nil)
+            return
+        }
         if viewModel.routePick != nil {
             let id = rulerBandContains(pos) ? nil : stemPaintHitTest(at: pos)
             if sidechainPickHover?.id != id {
@@ -4624,6 +4651,38 @@ struct TimelineView: View {
         return StemAssignTarget(number: n,
                                 name: stem.id == viewModel.mainStemID ? L("stem.main.name") : stem.name,
                                 color: stem.color)
+    }
+
+    // MARK: - Click-to-solo hover veil
+
+    /// Covers the hovered object with what the click will do while "s" is held — the Stem tool's veil
+    /// (`BlockHoverVeil`), one layer for every kind of block, infinite buses included. Hidden during a
+    /// drag: the block moves away from under it.
+    @ViewBuilder
+    private var soloHoverVeil: some View {
+        if viewModel.soloKeyHeld, let id = soloHoveredID,
+           moveDrag == nil, resizeDrag == nil, trimDrag == nil,
+           let e = viewModel.laneEntries.first(where: { $0.item.id == id }) {
+            let infinite = e.item.isInfiniteBus
+            let bx = infinite ? 0 : e.absStart * pixelsPerSecond
+            let bw = infinite ? totalDuration * pixelsPerSecond : max(e.item.duration * pixelsPerSecond, 2)
+            let soloed = viewModel.soloRootIDs.contains(id)
+            StickyScrollReader(anchor: scrollAnchor) { exactX in
+                let s = visibleSpan(blockX: bx, blockWidth: bw,
+                                    scrollOffsetX: exactX, viewportWidth: viewportWidth)
+                BlockHoverVeil(text: soloed ? L("timeline.solo.clickToRemove") : L("timeline.solo.clickToSolo"),
+                               span: (s.x - bx, s.width),
+                               cornerRadius: e.item.blockCornerRadius) {
+                    Image(systemName: "headphones")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(Color.yellow)
+                }
+            }
+            .frame(width: bw, height: blockHeight)
+            .offset(x: bx, y: rulerHeight + Double(e.displayLane) * laneStep)
+            .frame(width: totalDuration * pixelsPerSecond, height: canvasHeight, alignment: .topLeading)
+            .allowsHitTesting(false)
+        }
     }
 
     // MARK: - Selection info band

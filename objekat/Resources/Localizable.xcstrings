@@ -27740,6 +27740,52 @@
         }
       }
     },
+    "timeline.solo.clickToRemove": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click to remove from solo"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clic para quitar del solo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clic pour retirer du solo"
+          }
+        }
+      }
+    },
+    "timeline.solo.clickToSolo": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click to solo"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clic para solo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clic pour solo"
+          }
+        }
+      }
+    },
     "tool.aux.help": {
       "extractionState": "manual",
       "localizations": {
