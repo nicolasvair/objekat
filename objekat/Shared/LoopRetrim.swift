@@ -184,4 +184,63 @@ enum LoopRetrim {
                         loopStart: loopStart == 0 ? 0 : loopStart,
                         loopEnd: loopStart + period)
     }
+
+    // MARK: - The RIGHT half of a cut looping group: the pattern ROTATED onto its edge
+
+    /// Where the content of the right half of a looping group cut at `time` goes, so that the
+    /// half sounds exactly as before AND its content lies inside its own window, IN on its left
+    /// edge (IN = 0, OUT = P): the pattern is ROTATED at the phase `φ` the cut falls on.
+    ///
+    /// In the ORIGINAL group's frame (absolute times), with `inAbs` the IN point of the repeat
+    /// under way and `cutAbs = inAbs + φ` the material heard at the cut:
+    ///   • pre  `[…, inAbs[`        (before IN, never heard)   → just before the new IN  (`+φ`)
+    ///   • head `[inAbs, cutAbs[`   (the part of the repeat already played) → at the END of the new
+    ///     first repeat (`+P`) — where the loop's own wrap used to put it;
+    ///   • tail `[cutAbs, outAbs[`  (what is still to play) → ON the new edge (`+0`);
+    ///   • post `[outAbs, …[`       (after OUT, never heard) → just after the new OUT (`+φ`).
+    /// Each is then carried by `shift` (the porthole's whole periods). The content is cut at the
+    /// three bounds first (`cuts`), so no piece straddles two regions. `φ = 0` (a cut ON a repeat):
+    /// no cut, everything moves by `shift` — the plain porthole, already canonical.
+    ///
+    /// The bound the RIGHT half takes is local: `loopStart = 0`, `loopEnd = P`.
+    struct Rotation: Equatable {
+        var shift: Double
+        var phi: Double
+        var period: Double
+        var inAbs: Double
+        var cutAbs: Double
+        var outAbs: Double
+
+        static let eps = 1e-9
+
+        /// The bounds the content must be cut at (empty when `φ = 0`).
+        var cuts: [Double] { phi == 0 ? [] : [inAbs, cutAbs, outAbs] }
+
+        /// How far a piece (or a comment) STARTING at `s`, original frame, is carried.
+        func move(forStart s: Double) -> Double {
+            guard phi > 0 else { return shift }
+            if s < inAbs - Rotation.eps  { return shift + phi }      // pre
+            if s < cutAbs - Rotation.eps { return shift + period }   // head
+            if s < outAbs - Rotation.eps { return shift }            // tail
+            return shift + phi                                       // post
+        }
+    }
+
+    /// `nil` when the group does not loop usably (@see porthole).
+    nonisolated static func rotation(startTime: Double, loopStart a: Double, loopEnd b: Double,
+                                     at time: Double) -> Rotation? {
+        guard let p = porthole(startTime: startTime, loopStart: a, loopEnd: b,
+                               at: time, allowEarlier: false) else { return nil }
+        let period = b - a
+        var shift = p.shift
+        var phi = -p.loopStart
+        // A cut ON a repeat, within the float's noise: the next repeat, not a sliver of a rotation.
+        if phi < Rotation.eps { phi = 0 }
+        if period - phi < Rotation.eps { phi = 0; shift += period }
+        // The IN point of the repeat under way, ORIGINAL frame (before `shift`): after the shift it
+        // lies `φ` before the cut.
+        let inOrig = (time - phi) - shift
+        return Rotation(shift: shift, phi: phi, period: period,
+                        inAbs: inOrig, cutAbs: inOrig + phi, outAbs: inOrig + period)
+    }
 }
