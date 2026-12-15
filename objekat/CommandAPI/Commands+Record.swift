@@ -225,7 +225,8 @@ extension CommandRegistry {
                  switch, and stops when the inputs close, when the card changes or when the pair \
                  heard is taken apart. Answers like `input.list` (`monitored`). With `midi` (a MIDI input \
                  id) instead of `first`: hears the MIDI input through its instrument (`invalid_state` when it \
-                 has none or is not listed); answers like `input.list.midi_inputs`.
+                 has none or is not listed); answers like `input.list.midi_inputs`. A MIDI input is heard by default \
+                 as soon as it has an instrument (a card input is not): `on` false switches it off, for the session.
                  """,
                  params: [ParamSpec("first", "int", required: false, "First channel, 0-based."),
                           ParamSpec("count", "int", required: false, "1 (mono, default) or 2 (stereo pair)."),

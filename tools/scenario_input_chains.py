@@ -19,7 +19,7 @@ E9 (the model, through the public API: `input.host`, `plugin.*`, `input.set_inst
   M3  closed and not heard -> unmounted (states kept); heard -> mounted again
   M4  save / reopen: `inputChains` in the file, the chain back under the same host, mounted only when heard
   M5  undo of the FX added; a new project forgets the chains
-  M6  MIDI: instrument on an input (one undo point), refused without one, heard only when monitored, removed, undo
+  M6  MIDI: instrument on an input (one undo point), refused without one, heard by default, switched off and on, removed, undo
 
 E11 (a zone CREATED from an input takes a copy of what it carries; `rec.drop`, then `plugin.list` / `plugin.get_params`):
 
@@ -220,13 +220,21 @@ def e9(c, level, fxp, instp, dev):
     depth = c.send("perf.census")["undo_depth"]
     out = c.send("input.set_instrument", {"midi": dev, **instp})
     row = next(d for d in out["midi_inputs"] if d["id"] == dev)
-    check("M6 the instrument is set, host_id given, not heard", row["instrument"] == "DLSMusicDevice" and row["host_id"] and not row["heard"], row)
+    check("M6 the instrument is set, host_id given, heard at once", row["instrument"] == "DLSMusicDevice" and row["host_id"] and row["heard"], row)
+    check("M6 ... a card input is not heard by default", input_row()["monitored"] is False, input_row())
     check("M6 ... one undo point", c.send("perf.census")["undo_depth"] == depth + 1)
     mh = row["host_id"]
     check("M6 plugin.list on the MIDI host lists the instrument", [i["name"] for i in c.send("plugin.list", {"host": mh})["instruments"]] == ["DLSMusicDevice"])
+    out = c.send("input.monitor", {"midi": dev, "on": False})
+    row = next(d for d in out["midi_inputs"] if d["id"] == dev)
+    check("M6 switched off: not heard", row["heard"] is False, row)
+    c.send("input.host", {"midi": dev, "open": True})
+    c.send("input.host", {"midi": dev, "open": False})
+    row = next(d for d in c.send("input.list.midi_inputs")["midi_inputs"] if d["id"] == dev)
+    check("M6 ... it stays off when the chains are synced again", row["heard"] is False, row)
     out = c.send("input.monitor", {"midi": dev, "on": True})
     row = next(d for d in out["midi_inputs"] if d["id"] == dev)
-    check("M6 monitored: heard", row["heard"] is True, row)
+    check("M6 switched on: heard", row["heard"] is True, row)
     c.send("midi.virtual.send", {"events": [{"kind": "on", "note": 48, "velocity": 100}, {"kind": "off", "note": 48, "delay_ms": 300}]})
     time.sleep(2.0)
     level()
@@ -308,6 +316,15 @@ def e9(c, level, fxp, instp, dev):
     c.send("edit.undo", {})
     c.send("edit.undo", {})
     c.send("input.host", {"midi": dev, "open": False})
+    # reopened: an input with an instrument is heard by default (the listening is not in the file)
+    c.send("input.set_instrument", {"midi": dev, **instp})
+    c.send("project.save")
+    c.send("project.new")
+    c.send("project.open", {"path": os.path.join(tmp, "p", "p.objekat.json")})
+    time.sleep(1.0)
+    row = next(d for d in c.send("input.list.midi_inputs")["midi_inputs"] if d["id"] == dev)
+    check("M7 reopened: the input with an instrument is heard by default", row["heard"] is True, row)
+    c.send("project.new")
 
     # M8: the instrument slot by HOST id (what the synoptic's card speaks): instrument.set / instrument.remove on the host
     mh = c.send("input.host", {"midi": dev, "open": False})["host_id"]      # (the undos above forgot the old record)
@@ -348,6 +365,7 @@ def e9(c, level, fxp, instp, dev):
     check("M9 instrument + FX: the fx badge", strip("midi", id=dev)["badges"] == ["fx"], strip("midi", id=dev))
     rt = c.send("debug.rename_shortcut")
     check("M9 popup of a MIDI input open: R renames nothing", rt["target"] == "none", rt)
+    c.send("input.monitor", {"midi": dev, "on": False})
     r = c.send("input.strip", {"first": 0})
     check("M9 opening another popup closes the first one, and lets its chain go",
           r["open"]["kind"] == "audio" and r["host_id"] != mh9

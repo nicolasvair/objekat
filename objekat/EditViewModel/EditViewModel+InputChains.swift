@@ -113,14 +113,17 @@ extension EditViewModel {
         for ref in monitoredInputs {
             if let c = inputChains.audio[ref.key], !c.isEmpty { wanted.insert(c.hostID) }
         }
-        let heard = heardMidiDeviceIDs
-        for chain in inputChains.midi.values where chain.instrument != nil {
-            if let d = resolvedMidiInput(chain.input), heard.contains(d.id) { wanted.insert(chain.hostID) }
-        }
+        for chain in inputChains.midi.values where wantsListening(chain) { wanted.insert(chain.hostID) }
         // An editor open on one of its plugins holds a chain mounted: closing a popover must not take the window away.
         for host in mountedInputHosts where isInputHost(host) && hasOpenEditor(host) { wanted.insert(host) }
         wanted.formUnion(editorHeldInputHosts.values.filter { isInputHost($0) })
         return wanted
+    }
+
+    /// A MIDI input is heard by default as soon as it has an instrument (a card input is not): yes unless its
+    /// device is absent or its speaker was switched off.
+    private func wantsListening(_ chain: MidiInputChain) -> Bool {
+        chain.instrument != nil && !mutedMidiHosts.contains(chain.hostID) && resolvedMidiInput(chain.input) != nil
     }
 
     private func hasOpenEditor(_ host: UUID) -> Bool {
@@ -210,6 +213,13 @@ extension EditViewModel {
         // A chain forgotten by the model (an undo, a new project) leaves nothing mounted behind.
         for host in mountedInputHosts where !isInputHost(host) { unmountInputHost(host, capture: false) }
         for host in wanted { mountInputHost(host) }
+        // A host that was already mounted (its popup open, the recording just over) is switched on here.
+        let heard = heardMidiDeviceIDs
+        for chain in inputChains.midi.values where wantsListening(chain) {
+            if let d = resolvedMidiInput(chain.input), !heard.contains(d.id) {
+                _ = engine?.setMidiInputMonitor(true, device: d.id)
+            }
+        }
     }
 
     /// Registers `host` with the engine and compiles its chain once its input is live. A host whose input is absent
@@ -250,8 +260,8 @@ extension EditViewModel {
                 if !chain.plugins.isEmpty { compileRack(objectID: host) }
                 if chain.instrument != nil || !chain.plugins.isEmpty { compiledInputHosts.insert(host) }
             }
-            // The instrument arrived after the monitor was asked: the engine re-reads its switch.
-            if heardMidiDeviceIDs.contains(device.id) { _ = engine.setMidiInputMonitor(true, device: device.id) }
+            // The instrument is there now: the engine takes (or re-reads) the switch.
+            if wantsListening(chain) { _ = engine.setMidiInputMonitor(true, device: device.id) }
         }
     }
 
@@ -465,6 +475,7 @@ extension EditViewModel {
         guard let was = inputChains.midi[key], was.instrument != nil else { return }
         let host = was.hostID
         engine?.setMidiInputMonitor(false, device: resolvedMidiInput(was.input)?.id ?? was.input.id)
+        mutedMidiHosts.remove(host)                 // the next instrument is heard like a first one
         if mountedInputHosts.contains(host) { unmountInputHost(host, capture: true) }   // the FX keep their live states
         guard var chain = inputChains.midi[key] else { return }
         chain.instrument = nil
@@ -505,9 +516,13 @@ extension EditViewModel {
             guard let key = midiChainKey(for: device), let chain = inputChains.midi[key], chain.instrument != nil else {
                 return "this MIDI input has no instrument"
             }
+            mutedMidiHosts.remove(chain.hostID)
             mountInputHost(chain.hostID)                        // the instrument must be there for the engine to accept
             if let why = engine.setMidiInputMonitor(true, device: device.id) { return why }
         } else {
+            if let key = midiChainKey(for: device), let chain = inputChains.midi[key] {
+                mutedMidiHosts.insert(chain.hostID)
+            }
             _ = engine.setMidiInputMonitor(false, device: device.id)
         }
         syncInputChains()

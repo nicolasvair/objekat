@@ -17,7 +17,7 @@ import UniformTypeIdentifiers
 ///
 /// A MIDI input can carry ONE instrument and effects behind it (docs/plan_groupes_midi.md): they live in its popup, the
 /// synoptic of its chain, instrument slot first like a MIDI object's. The speaker hears the input through it (greyed while
-/// there is no instrument) — and it is the ONLY way to hear it live: arming a recording zone on the input is not
+/// there is no instrument; ON by default once there is one, unlike a card input's) — and it is the ONLY way to hear it live: arming a recording zone on the input is not
 /// listening (the zone's capture track plays nothing), the zone's own instrument plays the takes the zone holds. A chain
 /// whose device is absent stays as a greyed rectangle, instrument kept.
 ///
