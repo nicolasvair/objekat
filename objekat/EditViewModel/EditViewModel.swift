@@ -1704,6 +1704,9 @@ final class EditViewModel {
     @PerceptionIgnored var inputHostDevice: [UUID: String] = [:]
     /// Hosts held mounted although nothing is heard through them: an editor or a popover is open, or a script asked.
     var openInputHosts: Set<UUID> = []
+    /// The MIDI hosts whose speaker a person switched OFF. A MIDI input with an instrument is heard by default, so
+    /// only the refusals are kept. SESSION state, not in the project file.
+    @PerceptionIgnored var mutedMidiHosts: Set<UUID> = []
     /// What the zones of the LAST `dropRecordSources` took from their input, by zone id (E11; read by `rec.drop`).
     @PerceptionIgnored var lastDropInheritance: [UUID: InheritedInput] = [:]
     /// The editors asked for on a plugin of an input host (plugin → host): the host stays mounted until that editor closes.
