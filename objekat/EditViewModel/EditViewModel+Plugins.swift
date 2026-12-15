@@ -585,7 +585,8 @@ extension EditViewModel {
         let targetInputKey = inputChains.midiKey(ofHost: targetObjectID)
         if targetInputKey == nil {
             guard let target = find(id: targetObjectID), target.isMIDI || target.isGroup else { return }
-            if refusesInstrument(on: targetObjectID) { return }
+            if refusesInstrument(on: targetObjectID,
+                                 moving: copy ? nil : (pluginID: pluginID, from: sourceObjectID)) { return }
         }
         let live = engine.getPluginStateXML(pluginID.uuidString)
         let stateXML = (live?.isEmpty == false) ? live : inst.stateXML
