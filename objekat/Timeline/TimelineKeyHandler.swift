@@ -304,7 +304,8 @@ extension TimelineView {
                 // drawing, the click and the drag read (@see ToolOverlayGeometry.volumeZone).
                 let span = visibleSpan(blockX: bx, blockWidth: bw,
                                        scrollOffsetX: scrollOffsetX, viewportWidth: viewportWidth)
-                guard ToolOverlayGeometry.volumeZone(localX: pos.x - span.x, spanWidth: span.width) == .drag
+                guard ToolOverlayGeometry.volumeZone(localX: pos.x - span.x, spanWidth: span.width,
+                                                     muteOnly: GroupInstrumentRule.isEmptyClip(item)) == .drag
                 else { return event }
 
                 // ⇧ = fine: one notch is a tenth of a dB (@see FineAdjust). A mouse's ⇧ + wheel

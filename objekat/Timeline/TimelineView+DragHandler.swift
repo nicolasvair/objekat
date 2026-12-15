@@ -2037,14 +2037,15 @@ extension TimelineView {
                 }
             }
 
-            // An empty MIDI clip has no volume of its own (a host plays it, plan 2.5): nothing to grab.
-            guard let item = hitItem, !GroupInstrumentRule.isEmptyClip(item) else { return }
+            guard let item = hitItem else { return }
             let bx = hitAbsStart * pixelsPerSecond
             let bw = max(item.duration * pixelsPerSecond, 2)
             // The drag zone (the right 40 % of the pad centred in the visible portion) — aligned on the rendering.
             let span = visibleSpan(blockX: bx, blockWidth: bw,
                                    scrollOffsetX: scrollOffsetX, viewportWidth: viewportWidth)
-            guard ToolOverlayGeometry.volumeZone(localX: p.x - span.x, spanWidth: span.width) == .drag
+            // An empty MIDI clip has no volume of its own (a host plays it, plan 2.5): no drag zone.
+            guard ToolOverlayGeometry.volumeZone(localX: p.x - span.x, spanWidth: span.width,
+                                                 muteOnly: GroupInstrumentRule.isEmptyClip(item)) == .drag
             else { return }
 
             // The same logic as the volume scroll: we act on the whole selection

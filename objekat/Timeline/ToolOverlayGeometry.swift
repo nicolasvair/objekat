@@ -59,11 +59,15 @@ enum ToolOverlayGeometry {
 
     /// The zone under `localX` (px from the visible span's left edge), `spanWidth` being the span's
     /// width — or nil OUTSIDE the pad (the veil's margins answer nothing).
-    static func volumeZone(localX: Double, spanWidth: Double) -> VolumeZone? {
+    ///
+    /// `muteOnly`: an object with no fader of its own (a MIDI clip with no instrument, played by a host
+    /// group, @see GroupInstrumentRule.isEmptyClip) keeps the pad but only its mute answers.
+    static func volumeZone(localX: Double, spanWidth: Double, muteOnly: Bool = false) -> VolumeZone? {
         let pad = volumePad(spanWidth: spanWidth)
         let x = localX - pad.x
         if x < 0 || x > pad.width { return nil }
         if x < pad.width * volumeMuteFraction { return .mute }
+        if muteOnly { return nil }
         if x < pad.width * volumeDragStart { return .step }
         return .drag
     }

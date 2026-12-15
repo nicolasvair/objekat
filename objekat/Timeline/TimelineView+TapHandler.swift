@@ -388,7 +388,8 @@ extension TimelineView {
 
         // Outside the pad (the veil's margins around the controls) the click selects and nothing more:
         // the visible zone is the clickable one.
-        guard let zone = ToolOverlayGeometry.volumeZone(localX: localX, spanWidth: span.width) else { return }
+        guard let zone = ToolOverlayGeometry.volumeZone(localX: localX, spanWidth: span.width,
+                                                        muteOnly: GroupInstrumentRule.isEmptyClip(clip)) else { return }
         if zone == .mute {
             viewModel.edit { viewModel.toggleMuteSelected() }
             return
@@ -447,7 +448,8 @@ extension TimelineView {
                                blockWidth: max(e.item.duration * pixelsPerSecond, 2),
                                scrollOffsetX: scrollOffsetX, viewportWidth: viewportWidth)
         let localX = point.x - span.x
-        switch ToolOverlayGeometry.volumeZone(localX: localX, spanWidth: span.width) {
+        switch ToolOverlayGeometry.volumeZone(localX: localX, spanWidth: span.width,
+                                              muteOnly: GroupInstrumentRule.isEmptyClip(e.item)) {
         case .mute?: return L("help.mute.zone")
         case .step?: return L("help.volume.clickZone")
         case .drag?: return L("help.volume.dragZone")

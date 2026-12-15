@@ -78,7 +78,7 @@ struct DrawingSmoke {
             drawToolOverlay(c, CanvasToolOverlay(content: .sends(columns: Array(cols.prefix(2)), leadingInset: 0), span: nil), size: s)
         }
         r("overlay-volume", w: 120, h: 40) { c, s in
-            drawToolOverlay(c, CanvasToolOverlay(content: .volumeMinimal(volume: -3, isMuted: true), span: (x: 10, width: 100)), size: s)
+            drawToolOverlay(c, CanvasToolOverlay(content: .volumeMinimal(volume: -3, isMuted: true, muteLabel: "MUTE"), span: (x: 10, width: 100)), size: s)
         }
         r("overlay-pan", w: 120, h: 80) { c, s in
             drawToolOverlay(c, CanvasToolOverlay(content: .pan(pan: 0.3), span: nil), size: s)
