@@ -209,7 +209,9 @@ extension EditViewModel {
             guard let target = find(id: targetID), target.isMIDI || target.isGroup else {
                 return .refuse("the target has no instrument slot")
             }
-            if let why = instrumentRefusal(on: targetID) { return .refuse(Self.refusalText(why)) }
+            // A MOVE is judged on the tree as it will be (the instance gone from its source): group → own child and back.
+            let moved = alt ? nil : (pluginID: payload.pluginID, from: sourceID)
+            if let why = instrumentRefusal(on: targetID, moving: moved) { return .refuse(Self.refusalText(why)) }
             return alt ? .copy : .move
         }
         guard let sourceChain = chainPlugins(sourceID) else { return .refuse("unknown source host") }

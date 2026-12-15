@@ -63,16 +63,24 @@ extension EditViewModel {
     }
 
     /// Would putting an instrument on `objectID` (a group, or a MIDI clip) break the rule? Refuses (and says so) if it would.
-    func refusesInstrument(on objectID: UUID) -> Bool {
-        refuseGroupInstrument(instrumentRefusal(on: objectID))
+    func refusesInstrument(on objectID: UUID, moving moved: (pluginID: UUID, from: UUID)? = nil) -> Bool {
+        refuseGroupInstrument(instrumentRefusal(on: objectID, moving: moved))
     }
 
     /// The same question as a SILENT read (nothing is announced, nothing recorded): the cursor of a drag asks it on every
     /// mouse movement, the door asks the loud one (`refusesInstrument`) when it acts. nil = an instrument can go there —
     /// or the object is not one that takes any (a bus, an audio clip: `pluginDropOutcome` refuses those on its own).
-    func instrumentRefusal(on objectID: UUID) -> GroupInstrumentRefusal? {
-        guard let object = find(id: objectID) else { return nil }
-        let ancestors = ancestorChain(of: objectID)
+    ///
+    /// `moving`: the instrument is MOVED here from `from` (not copied) — the rule judges the tree as it will be after the
+    /// move, that instance gone from its source. Without it, an instrument could not go from a group down to its own child
+    /// (the group still carries it) nor from a child up to its group (the child still carries it).
+    func instrumentRefusal(on objectID: UUID, moving moved: (pluginID: UUID, from: UUID)? = nil) -> GroupInstrumentRefusal? {
+        guard var object = find(id: objectID) else { return nil }
+        var ancestors = ancestorChain(of: objectID)
+        if let moved {
+            object = Self.removingInstrument(moved.pluginID, of: moved.from, in: object)
+            ancestors = ancestors.map { Self.removingInstrument(moved.pluginID, of: moved.from, in: $0) }
+        }
         if object.isGroup {
             return GroupInstrumentRule.refusal(puttingInstrumentOn: object, ancestors: ancestors)
         }
@@ -81,6 +89,16 @@ extension EditViewModel {
             return .childWithInstrument
         }
         return nil
+    }
+
+    /// `object` (and its subtree) with the instrument `pluginID` taken off the object `sourceID`, wherever that one sits.
+    private static func removingInstrument(_ pluginID: UUID, of sourceID: UUID, in object: SoundObject) -> SoundObject {
+        var o = object
+        if o.id == sourceID { o.instruments.removeAll { $0.id == pluginID } }
+        if case .group(let children, let expanded) = o.kind {
+            o.kind = .group(children: children.map { removingInstrument(pluginID, of: sourceID, in: $0) }, isExpanded: expanded)
+        }
+        return o
     }
 
     /// Would an AUDIO recording source on the zone `groupID` break the rule?

@@ -30,6 +30,10 @@ Cases:
   D18 the same with the option key (copy), from another group audioChild
   D15 reparent a consolidated instance                 consolidatedChild
   D16 an instrument group dropped into a plain group is fine (the rule only bites below an instrument)
+  D19 DRAG the group's instrument onto its own empty clip (move): accepted, one undo point, undo gives it back
+  D20 the same with the option key (copy): refused, a second instrument on the chain
+  D21 DRAG the group's instrument onto its own sub-group (move): accepted
+  D22 the other way: the child's instrument dragged UP onto its group (move): accepted
 
     ./scenario_group_instrument_doors.py /path/to/objekat.app
 
@@ -254,6 +258,48 @@ def main():
             ok = False
             print("      %s %s" % (e.code, e.message))
         check("D16 an instrument group goes into a plain group", ok)
+        c.send("edit.undo")
+
+        print("\n── instrument dragged between a group and its child ──")
+        e = midi_clip(app, 0, 4, 20)
+        e2 = midi_clip(app, 0, 4, 21)
+        sg = make_group(app, [e2])
+        g = make_group(app, [e, sg])
+        c.send("group.expand", {"id": g, "expanded": True})
+        c.send("instrument.set", {"id": g, **app.inst})
+
+        def insts(oid):
+            return [i["id"] for i in c.send("instrument.list", {"id": oid})["instruments"]]
+
+        def drop(src, dst, mode="move"):
+            return c.send("plugin.drop", {"from": src, "plugin": insts(src)[0], "to": dst, "mode": mode})
+
+        depth = app._depth()
+        r = drop(g, e)
+        check("D19 group -> own empty clip: placed", r.get("placed") is True, "%r" % r)
+        check("D19 ... the group lost it, the clip has it", insts(g) == [] and len(insts(e)) == 1)
+        check("D19 ... as ONE undo point", app._depth() == depth + 1, "%s -> %s" % (depth, app._depth()))
+        c.send("edit.undo")
+        check("D19 ... undo gives it back to the group", len(insts(g)) == 1 and insts(e) == [])
+
+        before = app.state()
+        r = drop(g, e, "copy")
+        check("D20 copy group -> own empty clip: refused", r.get("placed") is False and r.get("refused") is True,
+              "%r" % r)
+        check("D20 ... model unchanged", app.state() == before)
+
+        r = drop(g, sg)
+        check("D21 group -> own sub-group: placed", r.get("placed") is True and insts(g) == [] and len(insts(sg)) == 1,
+              "%r" % r)
+        c.send("edit.undo")
+        check("D21 ... undo gives it back", len(insts(g)) == 1 and insts(sg) == [])
+
+        drop(g, e)
+        r = drop(e, g)
+        check("D22 child -> its group: placed", r.get("placed") is True and len(insts(g)) == 1 and insts(e) == [],
+              "%r" % r)
+        c.send("edit.undo")
+        check("D22 ... undo puts it back on the child", insts(g) == [] and len(insts(e)) == 1)
         c.send("edit.undo")
 
         print("\n── consolidated instance ──")
