@@ -86,8 +86,10 @@ extension EditViewModel {
     /// already confirmed, ⏎ unconfirms it — and removes it from the temporary layer too, otherwise the removal
     /// would only be heard on releasing "s".
     func toggleSoloForCurrentSelection() {
+        // An EMPTY layer ("s" held, everything clicked out → silence) is read as such, and nothing is
+        // frozen: falling back on the selection would confirm what one has just taken out.
         let roots: Set<UUID>
-        if let temp = tempSoloRoots, !temp.isEmpty { roots = temp }
+        if let temp = tempSoloRoots        { roots = temp }
         else if let sel = timeSelection            { roots = objectIDs(onLanes: sel.lanes) }
         else                                       { roots = selectedIDs }
         guard !roots.isEmpty else { return }
@@ -195,6 +197,9 @@ extension EditViewModel {
     /// otherwise it joins the temporary layer. With no layer armed (no selection at the moment of the "s"), the
     /// first click brings one into being.
     ///
+    /// Taking the last object out while "s" is held does NOT leave the solo: the layer stays, EMPTY, and
+    /// nothing is heard until the next click or the release of "s" (@see settleHeldLayer).
+    ///
     /// Three cases do not go out on a click, for want of existing in a layer of their own: an object
     /// audible because its STEM is soloed, or because an ANCESTOR GROUP is — the stem must then be
     /// un-soloed (s+N) or the group; and an AUX opened by an audible sender, which is
@@ -202,31 +207,25 @@ extension EditViewModel {
     func toggleHeldSolo(objectID id: UUID) {
         if soloedIDs.contains(id) {
             soloedIDs.remove(id)
-            if var temp = tempSoloRoots, temp.contains(id) {
-                temp.remove(id)
-                tempSoloRoots = temp.isEmpty ? nil : temp
-                if tempSoloRoots == nil { heldSoloActive = false }
-            }
-            refreshSolo()
-            return
-        }
-
-        let hadLayer = tempSoloRoots != nil
-        var roots = tempSoloRoots ?? []
-        if roots.contains(id) { roots.remove(id) } else { roots.insert(id) }
-
-        if roots.isEmpty {
-            tempSoloRoots  = nil
-            heldSoloActive = false
+            var temp = tempSoloRoots ?? []
+            temp.remove(id)
+            settleHeldLayer(temp)
         } else {
-            tempSoloRoots = roots
-            // A layer born of the click → it belongs to the hold of "s" (HUD + lifted on
-            // release). If a layer already existed, its owner is left alone — but that owner
-            // can now only ever be the held "s" itself: since the audition (⇧+space) was
-            // removed, a click-born layer has no other possible master.
-            if !hadLayer { heldSoloActive = true }
+            var roots = tempSoloRoots ?? []
+            if roots.contains(id) { roots.remove(id) } else { roots.insert(id) }
+            settleHeldLayer(roots)
         }
         refreshSolo()
+    }
+
+    /// Lays down the temporary layer a click has just composed. While "s" is held, an EMPTY layer is
+    /// kept — the mode stays on and, with nothing confirmed, the result is silence. A layer born of
+    /// the click belongs to the hold of "s" (HUD + lifted on release): since the audition (⇧+space)
+    /// was removed, it has no other possible master.
+    private func settleHeldLayer(_ roots: Set<UUID>) {
+        let kept = !roots.isEmpty || soloKeyHeld
+        tempSoloRoots  = kept ? roots : nil
+        heldSoloActive = kept
     }
 
     // MARK: Solo across a cut

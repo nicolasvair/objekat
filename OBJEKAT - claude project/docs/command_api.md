@@ -883,7 +883,7 @@ That is end-of-process noise, with no effect on the result.
 | `tool.*` | the timeline's active tool: `tool.set` arms selection / cut / volume / pan / aux / stem, LOCKED as ⇧ + the key does (a script holds no key), `tool.get` reads it |
 | `group.*` | create, dissolve, open/close, bring in, take out |
 | `stem.*` | list, create, delete, rename, recolour, **reorder**, assign, gain, mute, routing to the Main, level |
-| `solo.*` | the confirmed solo: read, set / unset objects, clear — and which windows a direct solo holds open |
+| `solo.*` | the confirmed solo: read, set / unset objects, clear — and which windows a direct solo holds open; the held "s" key (hold, click, release) |
 | `plugin.*` / `instrument.*` | catalogue, chain, add, remove, bypass, move, copy, link, unlink, parameters, **a selection of several cards** |
 | `fxlink.*` | **FX links**: a named bin of plugins several objects or buses share — create, edit the definition, output section, attach / detach / reattach / release |
 | `aux.*` / `send.*` | create an auxiliary, lay and set sends |
@@ -2669,9 +2669,14 @@ inside the removed span goes, one after it slides back).
 the inspector's solo button does, one object at a time through the same door; `ids` defaults to the
 selection. `solo.clear` is Esc: every solo off, confirmed and temporary. `solo.get` reads the state
 without changing it. The three answer the same object: `active`, `confirmed`, `stems`, `temporary`
-(`null` unless the "s" key is being held — a script holds no key, so it can read that layer but
-never lay it), `audible` (the closure the dimming reads) and `opened_windows`. Undo policy `none`:
+(`null` unless the "s" key is being held), `audible` (the closure the dimming reads) and `opened_windows`. Undo policy `none`:
 a solo is a listening state, outside the undo and never saved.
+
+`solo.hold`, `solo.click {id}` and `solo.release` are the hand's gesture: "s" pressed, a click on an
+object's body while it is held, "s" released. A click brings the object into or out of the
+listening; taking the **last** one out keeps the mode on with an empty layer (`temporary: []`,
+`active: true`), so nothing is heard until the next click or the release. `solo.click` without a
+hold answers `invalid_state`. A script that holds must release (or `solo.clear`).
 
 `opened_windows` is the half of the rule no fader shows. A group's window cuts its content, and a
 child can hang past it (a window is a frame over absolute positions, not a crop of the children).

@@ -3,9 +3,10 @@ import Foundation
 // MARK: - Solo (the listening filter)
 
 /// The `solo.*` family — the CONFIRMED solo layer, which is what the inspector's solo button
-/// writes (@see EditViewModel.toggleSoloHold). The temporary layer is not reachable from here, and
-/// on purpose: it belongs to the "s" key being HELD, and a script holds no key — a layer laid with
-/// nothing to release it would outlive the command that made it (@see EditViewModel+Solo).
+/// writes (@see EditViewModel.toggleSoloHold), and the temporary one of the HELD "s" key through
+/// `solo.hold` / `solo.click` / `solo.release`, the three moments of the hand's gesture. They exist
+/// so that the gesture can be asserted with no screen; a script that holds must release (or
+/// `solo.clear`), nothing else lifting that layer.
 ///
 /// Before this family nothing headless could put a solo on at all, so nothing about solo could be
 /// asserted with no screen — neither what it silences nor, above all, what it lets through. The
@@ -62,10 +63,48 @@ extension CommandRegistry {
             return self.soloJSON(vm)
         }
 
+        register("solo.hold",
+                 summary: "Presses and holds the \"s\" key: opens the click-to-solo mode and lays the "
+                        + "temporary layer from the selection. Release with solo.release.",
+                 undo: .none) { _ in
+            let vm = try CommandContext.shared.requireViewModel()
+            vm.soloKeyHeld = true
+            vm.beginHeldSolo()
+            return self.soloJSON(vm)
+        }
+
+        register("solo.click",
+                 summary: "A click on an object's body while \"s\" is held: brings it into or out of "
+                        + "the listening. Taking the last one out leaves silence.",
+                 params: [ParamSpec("id", "uuid", required: true, "The object clicked.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            guard vm.soloKeyHeld else {
+                throw CommandError(code: .invalid_state,
+                                   message: "\"s\" is not held (solo.hold first)")
+            }
+            let id = try p.uuid("id")
+            guard vm.find(id: id) != nil else {
+                throw CommandError(code: .not_found, message: "no object \(id.uuidString)")
+            }
+            vm.toggleHeldSolo(objectID: id)
+            return self.soloJSON(vm)
+        }
+
+        register("solo.release",
+                 summary: "Releases the \"s\" key: lifts the temporary layer, the confirmed solo stays.",
+                 undo: .none) { _ in
+            let vm = try CommandContext.shared.requireViewModel()
+            vm.soloKeyHeld = false
+            vm.endHeldSolo()
+            return self.soloJSON(vm)
+        }
+
         register("solo.clear",
                  summary: "Turns every solo off, confirmed and temporary (what Esc does).",
                  undo: .none) { _ in
             let vm = try CommandContext.shared.requireViewModel()
+            vm.soloKeyHeld = false
             vm.clearAllSolo()
             return self.soloJSON(vm)
         }
