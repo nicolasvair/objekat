@@ -49,6 +49,8 @@ struct DrawingSmoke {
         let span: (x: Double, width: Double)? = (x: 20, width: 160)
         r("volfull", w: 200, h: 60) { c, s in drawVolumeVeilFull(c, size: s, volume: -3, isMuted: false, muteLabel: "M") }
         r("volfull-muted", w: 200, h: 60) { c, s in drawVolumeVeilFull(c, size: s, volume: -96, isMuted: true, muteLabel: "MUTE", span: span) }
+        r("volfull-large", w: 600, h: 120) { c, s in drawVolumeVeilFull(c, size: s, volume: -12.5, isMuted: true, muteLabel: "MUTE") }
+        r("volfull-muteonly", w: 600, h: 120) { c, s in drawVolumeVeilFull(c, size: s, volume: 0, isMuted: true, muteLabel: "MUTE", muteOnly: true) }
         r("volmin", w: 120, h: 40) { c, s in drawVolumeVeilMinimal(c, size: s, volume: 6, isMuted: false) }
         r("volmin-narrow", w: 40, h: 40) { c, s in drawVolumeVeilMinimal(c, size: s, volume: -96, isMuted: true) }
         r("pan", w: 120, h: 80) { c, s in drawPanOverlay(c, size: s, pan: -0.4) }

@@ -31,6 +31,16 @@ struct ToolVolumeLayer: View {
     /// A MIDI clip with no instrument: the same pad, mute alone (@see ToolOverlayGeometry.volumeZone).
     private var muteOnly: Bool { GroupInstrumentRule.isEmptyClip(object) }
 
+    private func muteBadge(scale k: Double) -> some View {
+        VStack(spacing: 1) {
+            Image(systemName: object.isMuted ? "speaker.slash.fill" : "speaker.wave.2")
+                .font(.system(size: 9 * k))
+            Text(object.isMuted ? L("common.muteBadge") : "M")
+                .font(.system(size: 8 * k, weight: .bold))
+        }
+        .foregroundStyle(object.isMuted ? Color.red : Color.white.opacity(0.6))
+    }
+
     var body: some View {
         Color.clear
             .allowsHitTesting(false)
@@ -44,31 +54,34 @@ struct ToolVolumeLayer: View {
                             let spanX = span?.x ?? 0
                             let spanW = span?.width ?? geo.size.width
                             // The controls sit in a PAD of at most 240 px, centred in the visible
-                            // span (@see ToolOverlayGeometry.volumePad) — the veil stays whole.
+                            // span; their zones reach the span's edges (@see ToolOverlayGeometry.volumeZone).
                             let pad = ToolOverlayGeometry.volumePad(spanWidth: spanW)
-                            let sx = spanX + pad.x
                             let sw = pad.width
-                            ZStack(alignment: .topLeading) {
+                            let k = ToolOverlayGeometry.volumeIsLarge(spanWidth: spanW, blockHeight: geo.size.height)
+                                ? ToolOverlayGeometry.volumeLargeScale : 1
+                            if muteOnly {
+                                // One zone, the whole visible span: the mute centred in it.
+                                ZStack {
+                                    if object.isMuted {
+                                        Color.red.opacity(ToolOverlayGeometry.volumeMuteTintOpacity)
+                                    }
+                                    muteBadge(scale: k)
+                                }
+                                .frame(width: spanW, height: geo.size.height)
+                                .offset(x: spanX)
+                            } else {
                                 if object.isMuted {
+                                    // Up to the first divider, from the span's left edge.
                                     Color.red.opacity(ToolOverlayGeometry.volumeMuteTintOpacity)
-                                        .frame(width: ToolOverlayGeometry.volumeMuteColumnWidth(padWidth: sw))
+                                        .frame(width: pad.x + ToolOverlayGeometry.volumeDividerWidth
+                                               + ToolOverlayGeometry.volumeMuteColumnWidth(padWidth: sw))
+                                        .offset(x: spanX)
                                 }
                                 HStack(spacing: 0) {
-                                    // — Mute (40%) —
-                                    ZStack {
-                                        VStack(spacing: 1) {
-                                            Image(systemName: object.isMuted ? "speaker.slash.fill" : "speaker.wave.2")
-                                                .font(.system(size: 9))
-                                            Text(object.isMuted ? L("common.muteBadge") : "M")
-                                                .font(.system(size: 8, weight: .bold))
-                                        }
-                                        .foregroundStyle(object.isMuted ? Color.red : Color.white.opacity(0.6))
-                                    }
-                                    .frame(width: ToolOverlayGeometry.volumeMuteColumnWidth(padWidth: sw))
+                                    // — Mute —
+                                    muteBadge(scale: k)
+                                        .frame(width: ToolOverlayGeometry.volumeMuteColumnWidth(padWidth: sw))
 
-                                    if muteOnly {
-                                        Spacer(minLength: 0)
-                                    } else {
                                     Rectangle().fill(Color.white.opacity(0.2))
                                         .frame(width: ToolOverlayGeometry.volumeDividerWidth)
 
@@ -89,24 +102,20 @@ struct ToolVolumeLayer: View {
                                     Rectangle().fill(Color.white.opacity(0.2))
                                         .frame(width: ToolOverlayGeometry.volumeDividerWidth)
 
-                                    // — Drag (40%) —
-                                    ZStack {
-                                        VStack(spacing: 2) {
-                                            Text(volumeLevelString)
-                                                .font(.system(size: 9, weight: .semibold, design: .monospaced))
-                                                .foregroundStyle(object.isMuted ? Color.red.opacity(0.8) : Color.white)
-                                            Image(systemName: "arrow.up.arrow.down")
-                                                .font(.system(size: 7))
-                                                .foregroundStyle(Color.white.opacity(0.4))
-                                        }
+                                    // — Drag —
+                                    VStack(spacing: 2) {
+                                        Text(volumeLevelString)
+                                            .font(.system(size: 9 * k, weight: .semibold, design: .monospaced))
+                                            .foregroundStyle(object.isMuted ? Color.red.opacity(0.8) : Color.white)
+                                        Image(systemName: "arrow.up.arrow.down")
+                                            .font(.system(size: 7 * k))
+                                            .foregroundStyle(Color.white.opacity(0.4))
                                     }
                                     .frame(width: ToolOverlayGeometry.volumeDragColumnWidth(padWidth: sw))
-                                    }
                                 }
-                                .frame(width: sw)
+                                .frame(width: sw, height: geo.size.height)
+                                .offset(x: spanX + pad.x)
                             }
-                            .frame(width: sw, height: geo.size.height, alignment: .topLeading)
-                            .offset(x: sx)
                         }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 4))
@@ -129,12 +138,13 @@ struct ToolVolumeLayerMinimal: View {
         ToolOverlayGeometry.volumeLabel(db: object.volume, compact: true)
     }
 
-    private var level: some View {
+    private func level(large: Bool) -> some View {
         // An object with no fader of its own says only its mute.
         Text(GroupInstrumentRule.isEmptyClip(object)
              ? (object.isMuted ? L("common.muteBadge") : "")
              : volumeLevelString)
-            .font(.system(size: 8, weight: .semibold, design: .monospaced))
+            .font(.system(size: large ? 8 * ToolOverlayGeometry.volumeLargeScale : 8,
+                          weight: .semibold, design: .monospaced))
             .foregroundStyle(object.isMuted ? Color.red.opacity(0.85) : Color.white.opacity(0.9))
             .lineLimit(1)
             .minimumScaleFactor(0.5)
@@ -145,10 +155,11 @@ struct ToolVolumeLayerMinimal: View {
         ZStack(alignment: .leading) {
             Color.black.opacity(ToolOverlayGeometry.volumeMinimalVeilOpacity)
             if object.isMuted { Color.red.opacity(ToolOverlayGeometry.volumeMinimalMuteTintOpacity) }
-            if let span {
-                level.frame(width: span.width).offset(x: span.x)
-            } else {
-                level.frame(maxWidth: .infinity)
+            GeometryReader { geo in
+                let w = span?.width ?? geo.size.width
+                level(large: ToolOverlayGeometry.volumeMinimalIsLarge(spanWidth: w, blockHeight: geo.size.height))
+                    .frame(width: w, height: geo.size.height)
+                    .offset(x: span?.x ?? 0)
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 4))

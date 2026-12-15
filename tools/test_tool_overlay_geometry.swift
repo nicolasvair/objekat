@@ -36,8 +36,8 @@ enum ToolOverlayGeometryTest {
     check("50 px is not narrow (the rule is strictly under 50)", !G.isNarrow(blockWidth: 50))
     check("2 px (the minimum block) is narrow", G.isNarrow(blockWidth: 2))
 
-    // MARK: - Volume zones: a pad (at most 240 px) centred in the visible span; inside it
-    //         0…0.4 mute, 0.4…0.6 step, 0.6…1 drag; nil outside
+    // MARK: - Volume zones: over the visible span; the borders at 0.4 / 0.6 of a pad (at most
+    //         240 px) centred in it, the outer zones reaching the span's edges
 
     // A 100 px span (under the cap: the pad IS the span) makes every boundary a whole number.
     check("0 px → mute", G.volumeZone(localX: 0, spanWidth: 100) == .mute)
@@ -52,8 +52,9 @@ enum ToolOverlayGeometryTest {
     check("just past the span → nothing", G.volumeZone(localX: 100.001, spanWidth: 100) == nil)
     check("before the span → nothing", G.volumeZone(localX: -0.001, spanWidth: 100) == nil)
     check("mute only: the mute column still answers", G.volumeZone(localX: 39, spanWidth: 100, muteOnly: true) == .mute)
-    check("mute only: the step column is dead", G.volumeZone(localX: 50, spanWidth: 100, muteOnly: true) == nil)
-    check("mute only: the drag column is dead", G.volumeZone(localX: 80, spanWidth: 100, muteOnly: true) == nil)
+    check("mute only: the middle mutes too", G.volumeZone(localX: 50, spanWidth: 100, muteOnly: true) == .mute)
+    check("mute only: the right mutes too", G.volumeZone(localX: 100, spanWidth: 100, muteOnly: true) == .mute)
+    check("mute only: nothing outside the span", G.volumeZone(localX: 100.001, spanWidth: 100, muteOnly: true) == nil)
 
     // The same boundaries on widths (under the cap) where the products are not whole.
     for w in [37.0, 133.3, 199.9, 240.0] {
@@ -89,8 +90,8 @@ enum ToolOverlayGeometryTest {
 
     // A 1000 px span: the pad runs 380…620 → mute 380…476, step 476…524, drag 524…620.
     let wide = 1000.0
-    check("wide: the left margin answers nothing", G.volumeZone(localX: 0, spanWidth: wide) == nil)
-    check("wide: just before the pad answers nothing", G.volumeZone(localX: 379.999, spanWidth: wide) == nil)
+    check("wide: the left margin mutes", G.volumeZone(localX: 0, spanWidth: wide) == .mute)
+    check("wide: just before the pad mutes", G.volumeZone(localX: 379.999, spanWidth: wide) == .mute)
     check("wide: the pad's first pixel is mute", G.volumeZone(localX: 380, spanWidth: wide) == .mute)
     check("wide: 475.999 is still mute", G.volumeZone(localX: 475.999, spanWidth: wide) == .mute)
     check("wide: 476 (380 + 0.4 × 240) is the step's first pixel",
@@ -99,8 +100,9 @@ enum ToolOverlayGeometryTest {
     check("wide: 524 (380 + 0.6 × 240) is the drag's first pixel",
           G.volumeZone(localX: 524, spanWidth: wide) == .drag)
     check("wide: the pad's last pixel is drag", G.volumeZone(localX: 620, spanWidth: wide) == .drag)
-    check("wide: just past the pad answers nothing", G.volumeZone(localX: 620.001, spanWidth: wide) == nil)
-    check("wide: the right margin answers nothing", G.volumeZone(localX: 999, spanWidth: wide) == nil)
+    check("wide: just past the pad is still drag", G.volumeZone(localX: 620.001, spanWidth: wide) == .drag)
+    check("wide: the span's last pixel is drag", G.volumeZone(localX: wide, spanWidth: wide) == .drag)
+    check("wide: past the span → nothing", G.volumeZone(localX: wide + 0.001, spanWidth: wide) == nil)
 
     // The zones are the pad's, so the drawing (columns from `volumePad`) and the hit-test agree
     // on a whole pad of any span width: the mute column ends where the step zone begins.
@@ -110,12 +112,19 @@ enum ToolOverlayGeometryTest {
         let mw = G.volumeMuteColumnWidth(padWidth: pad.width)
         if G.volumeZone(localX: pad.x + mw - 0.001, spanWidth: w) != .mute { padAgree = false }
         if G.volumeZone(localX: pad.x + mw, spanWidth: w) != .step { padAgree = false }
-        if G.volumeZone(localX: pad.x - 0.001, spanWidth: w) != nil { padAgree = false }
-        if G.volumeZone(localX: pad.x + pad.width + 0.001, spanWidth: w) != nil { padAgree = false }
+        if G.volumeZone(localX: pad.x - 0.001, spanWidth: w) != (pad.x > 0 ? .mute : nil) { padAgree = false }
+        if G.volumeZone(localX: pad.x + pad.width + 0.001, spanWidth: w) != (pad.x > 0 ? .drag : nil) { padAgree = false }
     }
     check("the pad's edges and the mute column's edge are the zones' edges at any width", padAgree)
 
     // The ± zone: top half raises, bottom half lowers.
+    check("large: a tall block with a roomy pad", G.volumeIsLarge(spanWidth: 160, blockHeight: 48))
+    check("large: not on a short block", !G.volumeIsLarge(spanWidth: 600, blockHeight: 47))
+    check("large: not on a narrow pad", !G.volumeIsLarge(spanWidth: 159, blockHeight: 120))
+    check("large minimal: height and width", G.volumeMinimalIsLarge(spanWidth: 60, blockHeight: 48)
+          && !G.volumeMinimalIsLarge(spanWidth: 59, blockHeight: 48)
+          && !G.volumeMinimalIsLarge(spanWidth: 60, blockHeight: 47))
+
     check("± zone, top of the block → +1", G.volumeStepDirection(localY: 0, blockHeight: 80) == 1)
     check("± zone, just above the middle → +1", G.volumeStepDirection(localY: 39.9, blockHeight: 80) == 1)
     check("± zone, the middle itself → −1", G.volumeStepDirection(localY: 40, blockHeight: 80) == -1)

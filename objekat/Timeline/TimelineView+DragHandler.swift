@@ -2040,7 +2040,7 @@ extension TimelineView {
             guard let item = hitItem else { return }
             let bx = hitAbsStart * pixelsPerSecond
             let bw = max(item.duration * pixelsPerSecond, 2)
-            // The drag zone (the right 40 % of the pad centred in the visible portion) — aligned on the rendering.
+            // The drag zone (right of the pad's second divider, to the visible edge) — aligned on the rendering.
             let span = visibleSpan(blockX: bx, blockWidth: bw,
                                    scrollOffsetX: scrollOffsetX, viewportWidth: viewportWidth)
             // An empty MIDI clip has no volume of its own (a host plays it, plan 2.5): no drag zone.
