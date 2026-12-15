@@ -205,3 +205,20 @@ private func addItem(_ menu: NSMenu, _ proxies: inout [MenuActionProxy],
     item.target = p
     menu.addItem(item)
 }
+
+/// The right click on a NOTE of a piano roll: disable / re-enable, on the note selection when it
+/// holds the note, else on the note alone (@see EditViewModel.midiNotesForContextClick). Both
+/// entries show for a mixed selection.
+@MainActor
+func buildMidiNoteMenu(vm: EditViewModel, proxies: inout [MenuActionProxy], noteID: UUID) -> NSMenu {
+    let menu = NSMenu()
+    let ids = vm.midiNotesForContextClick(noteID)
+    let state = vm.midiNotesDisabledState(ids)
+    if state.anyEnabled {
+        addItem(menu, &proxies, L("menu.context.midiNote.disable")) { vm.setMidiNotesDisabled(ids, disabled: true) }
+    }
+    if state.anyDisabled {
+        addItem(menu, &proxies, L("menu.context.midiNote.enable")) { vm.setMidiNotesDisabled(ids, disabled: false) }
+    }
+    return menu
+}

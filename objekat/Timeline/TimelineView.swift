@@ -2664,6 +2664,25 @@ struct TimelineView: View {
         return false
     }
 
+    /// The note under a point (CONTENT coordinates) of an open piano roll, if any: (clip, note).
+    /// Asked by the right click, which the AppKit monitor sees before the roll's own view. The
+    /// geometry is the roll's (`PianoRollView.noteHit`), built with the same parameters as the
+    /// overlay so that the two can never disagree about which note is under the hand.
+    func pianoRollNoteHit(at point: CGPoint) -> (clipID: UUID, noteID: UUID)? {
+        for e in viewModel.laneEntries where e.item.showsPianoRollInline {
+            let x = e.absStart * pixelsPerSecond
+            let y = rulerHeight + Double(e.displayLane + 1) * laneStep
+            let roll = PianoRollView(viewModel: viewModel, object: e.item,
+                                     pixelsPerSecond: pixelsPerSecond,
+                                     secPerBeat: 60.0 / viewModel.tempo,
+                                     bandHeight: Double(SoundObject.pianoRollLaneSpan) * laneStep)
+            if let n = roll.noteHit(atLocal: CGPoint(x: point.x - x, y: point.y - y)) {
+                return (e.item.id, n.id)
+            }
+        }
+        return nil
+    }
+
     /// True if the point (in CONTENT coordinates) falls inside the time ruler's band.
     /// The ruler is a sticky header (`.offset(y: scrollOffsetY)`): in content coordinates it
     /// occupies `[scrollOffsetY, scrollOffsetY + rulerHeight]`, and not `[0, rulerHeight]` —

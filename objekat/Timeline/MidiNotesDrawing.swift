@@ -31,7 +31,11 @@ protocol MidiNoteLike {
     var startBeat: Double { get }
     var lengthBeats: Double { get }
     var velocity: Int { get }
+    /// A disabled note (@see MidiNote.disabled) is drawn greyed. Defaults to false.
+    var disabled: Bool { get }
 }
+
+extension MidiNoteLike { var disabled: Bool { false } }
 
 extension MidiNote: MidiNoteLike {}
 
@@ -49,6 +53,8 @@ enum MidiNotesDrawing {
         let velocity: Int
         let muted: Bool
         let dim: Bool
+        /// Disabled notes: one grey batch, whatever their velocity.
+        var disabled = false
     }
 
     /// The vertical layout every note of a block shares.
@@ -207,15 +213,40 @@ enum MidiNotesDrawing {
                                         color: Color, muted: Bool, dim: Bool) {
         // The corner radius is the rich view's: min(2, h / 2).
         var local: [Int: Path] = [:]
-        forEachNote(notes: notes, secPerBeat: secPerBeat, pixelsPerSecond: pixelsPerSecond,
-                    xOffset: xOffset, size: size, loopRange: loopRange, visibleX: visibleX) { rect, velocity in
+        var greyed = Path()
+        func put(_ rect: CGRect, into path: inout Path) {
             let r = rect.offsetBy(dx: origin.x, dy: origin.y)
-            local[velocity, default: Path()].addRoundedRect(
+            path.addRoundedRect(
                 in: r, cornerSize: CGSize(width: min(2, r.height / 2), height: min(2, r.height / 2)))
+        }
+        if notes.contains(where: \.disabled) {
+            // ONE layout over every note (disabled ones included), then two passes, so that greying
+            // a note never moves the others' rows.
+            guard let lay = layout(notes: notes, secPerBeat: secPerBeat, pixelsPerSecond: pixelsPerSecond,
+                                   xOffset: xOffset, size: size, loopRange: loopRange) else { return }
+            forEachNote(notes: notes.filter { !$0.disabled }, layout: lay, secPerBeat: secPerBeat,
+                        pixelsPerSecond: pixelsPerSecond, xOffset: xOffset, size: size,
+                        loopRange: loopRange, visibleX: visibleX) { rect, velocity in
+                put(rect, into: &local[velocity, default: Path()])
+            }
+            forEachNote(notes: notes.filter(\.disabled), layout: lay, secPerBeat: secPerBeat,
+                        pixelsPerSecond: pixelsPerSecond, xOffset: xOffset, size: size,
+                        loopRange: loopRange, visibleX: visibleX) { rect, _ in
+                put(rect, into: &greyed)
+            }
+        } else {
+            forEachNote(notes: notes, secPerBeat: secPerBeat, pixelsPerSecond: pixelsPerSecond,
+                        xOffset: xOffset, size: size, loopRange: loopRange, visibleX: visibleX) { rect, velocity in
+                put(rect, into: &local[velocity, default: Path()])
+            }
         }
         for (velocity, path) in local {
             batches[FillKey(color: color, velocity: velocity, muted: muted, dim: dim), default: Path()]
                 .addPath(path)
+        }
+        if !greyed.isEmpty {
+            batches[FillKey(color: .gray, velocity: 0, muted: muted, dim: dim, disabled: true), default: Path()]
+                .addPath(greyed)
         }
     }
 
@@ -226,7 +257,8 @@ enum MidiNotesDrawing {
         dimmed.opacity = 0.25
         for (key, path) in batches {
             let shading = GraphicsContext.Shading.color(
-                key.color.opacity(opacity(velocity: key.velocity, muted: key.muted)))
+                key.disabled ? Color.gray.opacity(0.35)
+                             : key.color.opacity(opacity(velocity: key.velocity, muted: key.muted)))
             if key.dim { dimmed.fill(path, with: shading) } else { ctx.fill(path, with: shading) }
         }
     }

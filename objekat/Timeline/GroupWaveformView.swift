@@ -423,7 +423,8 @@ enum GroupWaveformDrawing {
         var batches: [MidiNotesDrawing.FillKey: Path] = [:]
         for inst in instances {
             let clip = inst.clip
-            let notes = clip.midiNotes
+            // A group's composite draws what PLAYS: a disabled note is left out (its own block greys it).
+            let notes = clip.midiNotes.filter { !$0.disabled }
             guard !notes.isEmpty else { continue }
             let xOffset = (clip.startTime - groupStartTime + inst.shift) * pixelsPerSecond
             let winLo = inst.winLo * pixelsPerSecond

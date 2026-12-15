@@ -1402,6 +1402,23 @@ extension TimelineView {
                 return nil
             }
 
+            // A NOTE of an open piano roll: its own menu (disable / re-enable), on the note or on
+            // the note selection holding it. Asked before everything laid over the lanes: the roll
+            // owns its band, and a note one can see must answer the right click.
+            let noteHit: (clipID: UUID, noteID: UUID)? = MainActor.assumeIsolated {
+                self.openPianoRollBandContains(pos) ? self.pianoRollNoteHit(at: pos) : nil
+            }
+            if let noteHit {
+                let menu: NSMenu = MainActor.assumeIsolated {
+                    buildMidiNoteMenu(vm: vm, proxies: &proxies, noteID: noteHit.noteID)
+                }
+                if let window = NSApp.keyWindow {
+                    let screenPt = window.convertPoint(toScreen: event.locationInWindow)
+                    menu.popUp(positioning: nil, at: screenPt, in: nil)
+                }
+                return nil
+            }
+
             // An annotation laid over the LANES: a comment, or a marker carried by an object.
             // Asked BEFORE the object's menu, exactly as the left click is (@see handleCanvasTap),
             // and for the same reason: these are drawn ON TOP of the blocks, and a mark one can see

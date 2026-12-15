@@ -343,6 +343,14 @@ struct PianoRollView: View {
         }
     }
 
+    /// The note under a point of the NOTE AREA (the view's own top-left frame), for the right click
+    /// the timeline's AppKit monitor receives before this view does (@see TimelineView.pianoRollNoteHit).
+    /// The same hit-test as the left click.
+    func noteHit(atLocal p: CGPoint) -> MidiNote? {
+        guard p.y >= 0, p.y < noteAreaHeight else { return nil }
+        return note(at: p)
+    }
+
     private enum Zone { case left, right, body }
 
     /// The snapshots of the notes a gesture affects, as spans in beats (@see PianoRollResize).
@@ -439,6 +447,8 @@ struct PianoRollView: View {
     }
 
     private func noteColor(_ n: MidiNote) -> Color {
+        // A DISABLED note: greyed, whatever its velocity — it is kept, not heard.
+        if n.disabled { return Color.gray.opacity(0.35) }
         let v = Double(n.velocity) / 127.0
         return Color.accentColor.opacity(0.40 + 0.55 * v)
     }

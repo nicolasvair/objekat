@@ -72,7 +72,7 @@ extension EditViewModel {
     static func freshNoteIDs(_ notes: [MidiNote]) -> [MidiNote] {
         notes.map { n in
             MidiNote(pitch: n.pitch, startBeat: n.startBeat,
-                     lengthBeats: n.lengthBeats, velocity: n.velocity)
+                     lengthBeats: n.lengthBeats, velocity: n.velocity, disabled: n.disabled)
         }
     }
 

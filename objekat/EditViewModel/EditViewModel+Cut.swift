@@ -41,7 +41,8 @@ extension EditViewModel {
                 right.append(MidiNote(pitch: n.pitch,
                                       startBeat: n.startBeat - splitBeat,
                                       lengthBeats: n.lengthBeats,
-                                      velocity: n.velocity))
+                                      velocity: n.velocity,
+                                      disabled: n.disabled))
             }
         }
         return (left, right)
