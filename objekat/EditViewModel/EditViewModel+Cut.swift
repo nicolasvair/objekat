@@ -540,12 +540,39 @@ extension EditViewModel {
                               idMap: inout [UUID: UUID])
         -> (children: [SoundObject], comments: [TimelineComment], loopStart: Double, loopEnd: Double)? {
 
-        guard let rebased = portholeRebased(group, at: splitTime) else { return nil }
-        let copies = children.map { makeCopy($0, startTime: $0.startTime + rebased.shift,
-                                             lane: $0.lane, idMap: &idMap) }
+        guard group.loopEnabled, group.canLoop,
+              let a = group.loopRangeStart, let b = group.loopRangeEnd,
+              let rot = LoopRetrim.rotation(startTime: group.startTime, loopStart: a, loopEnd: b,
+                                            at: splitTime)
+        else { return nil }
+
+        // ROTATED, not merely shifted (user's decision, 2026-12-15): with the content only carried by
+        // whole periods, IN/OUT came out ≤ 0 and the right half's material lay BEHIND its own left
+        // edge — out of reach until one trimmed the block back. The pattern is cut at the phase the
+        // cut falls on, the part already played goes to the end of the first repeat, and the half
+        // starts on IN = 0: it sounds the same and everything is editable from its edge
+        // (@see LoopRetrim.rotation). What lies outside IN/OUT travels along, kept just outside.
+        // The pieces are cut from the ORIGINALS (their live plugin states), then copied; the
+        // throwaway map: those pieces never live anywhere, only their copies do.
+        var pieces = children
+        for bound in rot.cuts {
+            var scratch: [UUID: UUID] = [:]
+            pieces = pieces.flatMap { piece -> [SoundObject] in
+                let s = piece.startTime, e = s + piece.duration
+                guard s < bound - LoopRetrim.Rotation.eps, e > bound + LoopRetrim.Rotation.eps
+                else { return [piece] }
+                let (l, r) = splitSubtree(piece, at: bound, rightIDMap: &scratch)
+                return [l, r].compactMap { $0 }
+            }
+        }
+        let copies = pieces.map { makeCopy($0, startTime: $0.startTime + rot.move(forStart: $0.startTime),
+                                           lane: $0.lane, idMap: &idMap) }
         // The group's own comments sit on its content like the children do: the right half gets a
-        // COPY of them (fresh ids), shifted by the same amount, the originals staying on the left.
-        return (copies, group.copiedComments(shiftedBy: rebased.shift), rebased.loopStart, rebased.loopEnd)
+        // COPY of them (fresh ids), carried with the material they start on, the originals staying left.
+        let notes = group.comments.flatMap { c in
+            [c].shiftedInTime(by: rot.move(forStart: c.startTime)).withFreshIDs
+        }
+        return (copies, notes, 0, rot.period)
     }
 
     /// What keeps the phase of a looping group whose left edge comes to lie at `time`: how far its

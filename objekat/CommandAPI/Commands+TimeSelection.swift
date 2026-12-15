@@ -615,8 +615,12 @@ extension CommandRegistry {
             }
             let before = Set(vm.laneEntries.map(\.item.id))
             vm.createGroupFromTimeSelection(selection)
-            guard let groupID = vm.laneEntries.map(\.item.id)
-                .first(where: { !before.contains($0) && vm.find(id: $0)?.isGroup == true }) else {
+            // The new group is left alone selected. Read from the selection, not from "the first new
+            // group": a group the zone cuts gives new groups too (its right-hand pieces).
+            let created = vm.selectedIDs.count == 1 ? vm.selectedIDs.first : nil
+            guard let groupID = created.flatMap({ id in
+                (!before.contains(id) && vm.find(id: id)?.isGroup == true) ? id : nil
+            }) else {
                 throw CommandError(code: .invalid_state, message: "no group created")
             }
             return .object(["id": .string(groupID.uuidString)])

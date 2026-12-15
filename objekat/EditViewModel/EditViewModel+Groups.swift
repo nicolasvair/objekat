@@ -264,14 +264,17 @@ extension EditViewModel {
         }
 
         // sel.lanes = display lanes. The TOP-LEVEL objects (audio clips, MIDI clips,
-        // auxes — not groups) whose display lane is in the selection are grouped: an open group
+        // auxes AND groups) whose display lane is in the selection are grouped: an open group
         // shifts the display lanes of the items below it, so comparing obj.lane (a base
         // lane) to sel.lanes would be wrong. An object overlapping a bound is split first
-        // (audio, MIDI note-aware, aux); only the part entirely inside the selection comes in.
+        // (audio, MIDI note-aware, aux, a group cut like the scissors cut it — a LOOPING one
+        // rotated, @see loopedGroupRightHalf); only the part entirely inside the selection comes in.
+        // Groups used to be left out: a zone laid over groups only gave an EMPTY group, born on top
+        // of them (bug "group écrase objets", 2026-12-15).
         func topLevelClipIDsInSelection() -> [UUID] {
             laneEntries.compactMap { e in
                 guard e.parentID == nil,
-                      e.item.isClip || e.item.isMIDI || e.item.isAux,
+                      e.item.isClip || e.item.isMIDI || e.item.isAux || e.item.isGroup,
                       sel.lanes.contains(e.displayLane) else { return nil }
                 return e.item.id
             }
@@ -282,6 +285,16 @@ extension EditViewModel {
         // the object they came from — questioning the original objects comes to the same thing.
         let candidates = topLevelClipIDsInSelection().compactMap { find(id: $0) }
             .filter { $0.startTime < t2 && $0.startTime + $0.duration > t1 }
+        // The stage of an open consolidated object is never cut nor regrouped (E7).
+        if refusedBySession(.regroup, ids: Set(candidates.map(\.id))) { return }
+        // An EMPTY group stays a wanted gesture (a container laid on a free zone), but never on top
+        // of something: when the zone takes nothing (all it touches is an infinite bus, which has no
+        // edge to cut at), a group that would cover it is refused, with a beep, before anything moves.
+        if !candidates.contains(where: { !$0.isInfiniteBus }),
+           emptyGroupWouldOverlap(lane: baseLaneForDisplay(sel.lanes.min() ?? 0), lo: t1, hi: t2, among: items) {
+            NSSound.beep()
+            return
+        }
         guard case .stem(let groupStem) = stemForNewGroup(from: candidates) else { return }
 
         pushUndo()
@@ -355,10 +368,20 @@ extension EditViewModel {
         func childIDsInSelection() -> [UUID] {
             laneEntries.compactMap { e in
                 guard e.parentID == parentID,
-                      e.item.isClip || e.item.isMIDI || e.item.isAux,
+                      e.item.isClip || e.item.isMIDI || e.item.isAux || e.item.isGroup,
                       sel.lanes.contains(e.displayLane) else { return nil }
                 return e.item.id
             }
+        }
+
+        // The top level's refusal of an empty group that would cover something (@see there).
+        let fallbackLane = max(0, (sel.lanes.min() ?? 0) - (container.displayLane + 1))
+        let touched = childIDsInSelection().compactMap { find(id: $0) }
+            .filter { $0.startTime < t2 && $0.startTime + $0.duration > t1 && !$0.isInfiniteBus }
+        if touched.isEmpty, case .group(let siblings, _) = container.item.kind,
+           emptyGroupWouldOverlap(lane: fallbackLane, lo: t1, hi: t2, among: siblings) {
+            NSSound.beep()
+            return
         }
 
         pushUndo()
@@ -383,8 +406,8 @@ extension EditViewModel {
         })
 
         // A selection with no child at all: the sub-group is born all the same (empty), on the top lane of
-        // the selection brought back into the parent's coordinates — the same stance as at the top level.
-        let fallbackLane = max(0, (sel.lanes.min() ?? 0) - (container.displayLane + 1))
+        // the selection brought back into the parent's coordinates — the same stance as at the top level,
+        // (the refusal when it would cover something is decided before the undo point, above).
         let memberLanes = Set(insideIDs.compactMap { find(id: $0)?.lane })
         guard let newID = makeSubgroup(from: insideIDs, in: parentID,
                                        bounds: t1...t2, fallbackLane: fallbackLane) else { return }
@@ -392,6 +415,17 @@ extension EditViewModel {
         selectedIDs   = [newID]
         timeSelection = nil
         isDirty       = true
+    }
+
+    /// True if an empty group laid on `lane` over `[lo, hi]` would overlap one of `siblings` — an
+    /// infinite bus covering its whole lane.
+    private func emptyGroupWouldOverlap(lane: Int, lo: Double, hi: Double,
+                                        among siblings: [SoundObject]) -> Bool {
+        siblings.contains { o in
+            guard o.lane == lane else { return false }
+            if o.isInfiniteBus { return true }
+            return o.startTime < hi - 1e-9 && o.startTime + o.duration > lo + 1e-9
+        }
     }
 
     func createGroup(from ids: Set<UUID>) {

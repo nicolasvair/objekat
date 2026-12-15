@@ -580,7 +580,159 @@ def case_sibling_groups_shared_rows():
     return check_invariants()
 
 
+# ── ⌘G on a zone over GROUPS, and the rotation of a cut looping group (2026-12-15) ──────────
+
+def find_obj(i, items=None):
+    for o, _, _ in walk(model() if items is None else items):
+        if o["id"] == i:
+            return o
+    return None
+
+
+def signature():
+    """What the undo must give back: every object's id, parent, lane and window."""
+    return sorted((o["id"], p or "", o["lane"], round(o["startTime"], 6), round(o["duration"], 6))
+                  for o, p, _ in walk(model()))
+
+
+def zone_group(start, end, lanes):
+    cmd("timesel.set", start=start, end=end, lanes=lanes)
+    return cmd("timesel.group")["id"]
+
+
+def check_rotated(g, P, label):
+    """A cut looping group's right piece: IN = 0, OUT = P on its own edge, and the material of its
+    first repeat INSIDE its window (not behind the edge)."""
+    bad = []
+    o = find_obj(g)
+    if o is None:
+        return ["%s: %s missing" % (label, g[:8])]
+    a, b = o.get("loopRangeStart"), o.get("loopRangeEnd")
+    if a is None or abs(a) > EPS or abs(b - P) > EPS:
+        bad.append("%s: IN/OUT %s/%s, expected 0/%.3f" % (label, a, b, P))
+    s = o["startTime"]
+    kids = children(o)
+    covered = sum(max(0.0, min(end_of(c), s + P) - max(c["startTime"], s)) for c in kids if c["lane"] == 0)
+    if covered < min(P, o["duration"]) - 1e-3:
+        bad.append("%s: only %.3f s of the first repeat [%.3f, %.3f] lies inside the window" % (label, covered, s, s + P))
+    return bad
+
+
+def looping_group(start, P, dur, lane=0):
+    """A group holding one clip [start, start + 4] on its lane 0, looping on [0, P], `dur` long."""
+    g = group_of([add(lane, start, 4.0)])
+    cmd("object.set_duration", id=g, duration=dur)
+    cmd("object.set_loop", id=g, enabled=True)
+    cmd("object.set_loop_range", id=g, start=0.0, end=P)
+    settle()
+    return g
+
+
+def case_zone_over_groups():
+    """The reported bug: ⌘G on a zone whose lane holds only GROUPS gave an EMPTY group laid on top."""
+    fresh("zone_over_groups")
+    ga = group_of([add(0, 0.0, 2.0)])
+    gb = group_of([add(0, 2.0, 1.0)])
+    cmd("object.move", id=gb, lane=0, start=2.0)
+    group_of([add(1, 0.0, 3.0)])
+    settle()
+    before = signature()
+    g = zone_group(0.5, 2.5, [0]); settle()
+    bad = check_invariants()
+    new = find_obj(g)
+    if new is None or not children(new):
+        bad.append("the zone's group is EMPTY: %s" % (new and children(new)))
+    elif not all(kind_of(c) == "group" for c in children(new)):
+        bad.append("the zone's group does not hold the groups' pieces")
+    cmd("edit.undo"); settle()
+    if signature() != before:
+        bad.append("undo does not give the groups back whole")
+    return bad + ["after undo: " + b for b in check_invariants()]
+
+
+def case_zone_over_looping_group(cut_lo, cut_hi, tag):
+    def run_case():
+        """A zone over a LOOPING group: the zone's piece and the piece after it are rotated onto their
+        edge (IN = 0), and an undo gives the group back."""
+        fresh(tag)
+        P = 1.0
+        lg = looping_group(0.0, P, 10.0)
+        before = signature()
+        g = zone_group(cut_lo, cut_hi, [0]); settle()
+        bad = check_invariants()
+        kids = children(find_obj(g) or {})
+        if len(kids) != 1:
+            bad.append("the zone's group holds %d pieces, expected 1" % len(kids))
+        else:
+            bad += check_rotated(kids[0]["id"], P, "zone piece")
+        after = [o for o in model() if o["id"] not in (g, lg) and kind_of(o) == "group"
+                 and abs(o["startTime"] - cut_hi) < EPS]
+        if len(after) != 1:
+            bad.append("no piece after the zone")
+        else:
+            bad += check_rotated(after[0]["id"], P, "piece after the zone")
+        left = find_obj(lg)
+        if left is None or abs(end_of(left) - cut_lo) > EPS or abs(left.get("loopRangeStart", 0)) > EPS:
+            bad.append("the piece before the zone changed: %s" % left)
+        cmd("edit.undo"); settle()
+        if signature() != before:
+            bad.append("undo does not give the looping group back whole")
+        return bad + ["after undo: " + b for b in check_invariants()]
+    return run_case
+
+
+def case_nested_looping_group_cut():
+    """A LOOPING group inside a group, cut with the scissors through its parent: rotated too."""
+    fresh("nested_looping_cut")
+    P = 1.0
+    inner = looping_group(0.0, P, 6.0)
+    outer = group_of([inner])
+    settle()
+    before = signature()
+    cmd("object.split_at", ids=[outer], seconds=2.3); settle()
+    bad = check_invariants()
+    right = [o for o in model() if o["id"] != outer and abs(o["startTime"] - 2.3) < EPS]
+    if len(right) != 1 or len(children(right[0])) != 1:
+        bad.append("no right half of the outer group holding the inner one: %s" % right)
+    else:
+        bad += check_rotated(children(right[0])[0]["id"], P, "inner right half")
+    cmd("edit.undo"); settle()
+    if signature() != before:
+        bad.append("undo does not give the nested group back whole")
+    return bad
+
+
+def case_empty_zone():
+    """An EMPTY zone still makes an (empty) group — wanted; but never over an infinite bus."""
+    fresh("empty_zone")
+    add(0, 0.0, 1.0)
+    settle()
+    g = zone_group(3.0, 4.0, [0]); settle()
+    bad = check_invariants()
+    if find_obj(g) is None:
+        bad.append("an empty zone gave no group")
+    bus = group_of([add(3, 0.0, 1.0)])
+    lane = cmd("object.set_infinite", id=bus, on=True).get("lane")
+    settle()
+    row = [e for e in entries() if e["id"] == bus][0]["display_lane"]
+    n = len(list(walk(model())))
+    cmd("timesel.set", start=5.0, end=6.0, lanes=[row])
+    try:
+        cmd("timesel.group")
+        bad.append("an empty group was laid over the infinite bus (lane %s)" % lane)
+    except ObjekatError:
+        pass
+    if len(list(walk(model()))) != n:
+        bad.append("the refusal changed the project")
+    return bad + check_invariants()
+
+
 CASES = [
+    ("zone_over_groups", case_zone_over_groups, None),
+    ("zone_over_looping_mid", case_zone_over_looping_group(2.3, 5.6, "zone_loop_mid"), None),
+    ("zone_over_looping_boundary", case_zone_over_looping_group(3.0, 5.0, "zone_loop_boundary"), None),
+    ("nested_looping_cut", case_nested_looping_group_cut, None),
+    ("empty_zone", case_empty_zone, None),
     ("alt_copy_group_root", case_alt_copy_group_root, None),
     ("mirror_overwritten", case_mirror_overwritten, None),
     ("mirror_moved", case_mirror_moved, None),

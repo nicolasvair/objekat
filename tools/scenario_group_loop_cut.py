@@ -51,6 +51,7 @@ SR = 48000
 FILE_SECONDS = 8.0
 EPS = 2e-3     # the null test: well under one step of the pattern, far above the 24-bit noise
 EDGE = 0.003   # what is left out either side of a seam between two pieces
+SEAM_MAX = 32  # the longest run of residual read as a clip seam's declick (@see same)
 fails = []
 count = 0
 
@@ -155,7 +156,20 @@ with ObjekatClient(SOCK) as c:
         keep = np.ones(n, dtype=bool)
         for s in (0, n, *seams):
             keep[max(0, s - e):min(n, s + e)] = False
-        d = np.abs(after[:n] - before[:n])[keep]
+        # The right half of a cut is ROTATED (2026-12-15, @see LoopRetrim.rotation): its content is
+        # cut at the pattern's phase, so it carries clip SEAMS inside the pattern — and every seam
+        # between two clips cut from one file costs the engine ~19 samples of declick, the same as
+        # any scissors cut of a clip inside a looping group (measured on main: identical clusters).
+        # So a residual confined to SHORT isolated clusters (≤ SEAM_MAX samples) is a seam, not an
+        # error; a phase slip leaves a residual everywhere and still fails, its delay measured.
+        raw = np.abs(after[:n] - before[:n])
+        hot = np.nonzero((raw >= EPS) & keep)[0]
+        if len(hot):
+            runs = np.split(hot, np.nonzero(np.diff(hot) > 1)[0] + 1)
+            for r in runs:
+                if r[-1] - r[0] + 1 <= SEAM_MAX:
+                    keep[r[0]:r[-1] + 1] = False
+        d = raw[keep]
         peak = float(d.max()) if len(d) else 0.0
         loud = float(np.abs(before[:n][keep]).max()) if len(d) else 0.0
         note = "residual %.5f" % peak
