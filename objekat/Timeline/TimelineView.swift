@@ -995,6 +995,12 @@ struct TimelineView: View {
                                       laneStep: laneStep, blockHeight: blockHeight)
                         .allowsHitTesting(false)
                         .zIndex(2.565)
+                    OpenZoneIconsLayer(store: hoverStore, viewModel: viewModel,
+                                       span: { openZoneSpan(for: $0) },
+                                       rulerHeight: rulerHeight, laneStep: laneStep,
+                                       blockHeight: blockHeight)
+                        .allowsHitTesting(false)
+                        .zIndex(2.566)
                 }
 
                 // The out-of-range masks of OPEN objects (the zones before/after the played range, inside
@@ -1549,6 +1555,8 @@ struct TimelineView: View {
         }
         // The editing zones are only revealed under the selection tool.
         if viewModel.activeTool != .toolSelection { hoverStore.setEditZoneHover(nil) }
+        hoverStore.setOpenZoneHover(viewModel.activeTool == .toolSelection
+            ? openZoneAim(at: pos).map { .init(id: $0.id, zone: $0.zone) } : nil)
         switch viewModel.activeTool {
         case .toolCut:
             guard let entry = blockEntry(at: pos)

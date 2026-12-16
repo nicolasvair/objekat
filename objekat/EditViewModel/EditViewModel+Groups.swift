@@ -659,6 +659,32 @@ extension EditViewModel {
         automationOpen ? .closeGroupAndAutomation : .toggleContent
     }
 
+    /// Whether the thirds of a double click mean anything on this object (@see OpenZone): it has a
+    /// content to open AND curves. An audio clip or an aux has only its curves.
+    func hasOpenZones(_ object: SoundObject) -> Bool {
+        object.isGroup || object.isMIDI || object.isConsolidateInstance || editingPlacementID == object.id
+    }
+
+    /// The double click of a group or a MIDI clip, by zone. `nil` / `.current` = the usual one.
+    /// Each zone reopened closes what it opened.
+    func openByDoubleClick(id: UUID, zone: OpenZone?) {
+        guard let object = find(id: id) else { return }
+        switch zone {
+        case .automation:
+            toggleAutomation(id: id)
+        case .objects:
+            let showingContent = !object.automationOpen
+                && (object.isMIDI ? object.pianoRollOpen : isGroupExpanded(id))
+            if showingContent {
+                if object.isMIDI { togglePianoRoll(id: id) } else { toggleGroupExpansion(id: id) }
+            } else {
+                applyAutomationSelector(.objects, id: id)
+            }
+        case .current, nil:
+            if object.isMIDI { togglePianoRoll(id: id) } else { doubleClickGroup(id: id) }
+        }
+    }
+
     /// The group's double click (@see TimelineView+TapHandler). `toggleGroupExpansion` itself is
     /// left alone: the hem, the list and the API rely on its "band first, content second" order.
     func doubleClickGroup(id: UUID) {

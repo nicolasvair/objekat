@@ -40,6 +40,8 @@ final class TimelineHoverStore {
 
     /// The block aimed at under the selection tool, and the zone of it (it reveals the six zones).
     private(set) var editZoneHover: EditZoneHover?
+    /// The object whose opening thirds the pointer is over (@see OpenZone): its two icons.
+    private(set) var openZoneHover: OpenZoneHover?
     /// The cut position under the Cut tool.
     private(set) var cutHover: CutHover?
     /// The tooltip of the tool zone under the pointer (@see `TimelineView.toolZoneHelp`).
@@ -47,6 +49,15 @@ final class TimelineHoverStore {
 
     func setEditZoneHover(_ hover: EditZoneHover?) {
         if editZoneHover != hover { editZoneHover = hover }
+    }
+
+    struct OpenZoneHover: Equatable {
+        let id: UUID
+        let zone: OpenZone
+    }
+
+    func setOpenZoneHover(_ hover: OpenZoneHover?) {
+        if openZoneHover != hover { openZoneHover = hover }
     }
 
     func setCutHover(_ hover: CutHover?) {
@@ -60,6 +71,7 @@ final class TimelineHoverStore {
     /// Puts the veil and the cut line out (the pointer is over something that is not a block: the
     /// ruler, a band, a comment, a drop in progress…).
     func clearZoneAndCut() {
+        setOpenZoneHover(nil)
         setEditZoneHover(nil)
         setCutHover(nil)
     }

@@ -422,6 +422,18 @@ extension TimelineView {
     ///
     func toolZoneHelp(at point: CGPoint) -> String? {
         let tool = viewModel.activeTool
+        // Selection tool: only the two side thirds of a double click say something, and not over
+        // the handles and fades, which have their own gesture.
+        if tool == .toolSelection {
+            guard point.y > rulerHeight, let aim = openZoneAim(at: point) else { return nil }
+            if let zone = selectionZoneHover(at: point)?.hover.zone,
+               zone != .move, zone != .timeSelect, infiniteBusBandHit(at: point) == nil { return nil }
+            switch aim.zone {
+            case .objects:    return L("help.openZone.content")
+            case .automation: return L("help.openZone.automation")
+            case .current:    return nil
+            }
+        }
         guard tool == .toolVolume || tool == .toolPan || tool == .toolCut,
               point.y > rulerHeight else { return nil }
         guard let e = blockEntry(at: point) else { return nil }
