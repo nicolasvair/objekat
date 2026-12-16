@@ -369,7 +369,9 @@ extension CommandRegistry {
                         + "lane — `lane` (the display row) and `time` are then required. `shift`, "
                         + "`cmd` (⌘) and `option` (⌥, with `double`) are the modifiers held. "
                         + "`double` is a double click (open/close a consolidated object, a piano "
-                        + "roll, an automation band, unfold a group). On time (the upper half, or an "
+                        + "roll, an automation band, unfold a group). `open_zone` is the third of "
+                        + "the block the double click lands in (objects | current | automation), "
+                        + "read on a group, a MIDI clip and a consolidated object only. On time (the upper half, or an "
                         + "empty lane) a plain click lays the caret and ⇧ / ⌘ trace or grow a time "
                         + "selection; on the BODY ⇧ extends the object selection over the "
                         + "rectangle lanes × time and ⌘ toggles the object (the cursor following "
@@ -391,11 +393,13 @@ extension CommandRegistry {
                                     "⌥ held (default false); only read with `double`."),
                           ParamSpec("double", "bool", required: false,
                                     "A double click (default false)."),
+                          ParamSpec("open_zone", "string", required: false,
+                                    "objects | current | automation (default current); with `double`."),
                           ParamSpec("snap", "bool", required: false,
                                     "Snap the instant to the grid as the hand would (default false).")],
                  undo: .none) { p in
             let vm = try CommandContext.shared.requireViewModel()
-            let hit: LaneClickHit
+            var hit: LaneClickHit
             if let id = try p.optionalUUID("id") {
                 guard let e = vm.laneEntries.first(where: { $0.item.id == id }) else {
                     throw CommandError(code: .not_found, message: "unknown or hidden object: \(id.uuidString)")
@@ -413,6 +417,12 @@ extension CommandRegistry {
             } else {
                 hit = LaneClickHit(entry: nil, zone: nil, lane: max(0, try p.int("lane")),
                                    time: max(0, try p.double("time")))
+            }
+            if let raw = try p.optionalString("open_zone") {
+                guard let zone = OpenZone(rawValue: raw) else {
+                    throw CommandError(code: .bad_params, message: "'open_zone': objects, current or automation")
+                }
+                hit.openZone = zone
             }
             let shift = try p.bool("shift", or: false)
             let cmd = try p.bool("cmd", or: false)

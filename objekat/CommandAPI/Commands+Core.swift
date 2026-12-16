@@ -1240,6 +1240,9 @@ enum CommandAdapters {
             "lane": .int(item.lane),
             "display_lane": .int(entry.displayLane),
             "expanded_span": .int(item.expandedSpan),
+            "automation_open": .bool(item.automationOpen),
+            // The content unfolded in the timeline: a group's children, a MIDI clip's piano roll.
+            "content_open": .bool(item.pianoRollOpen || (item.isGroup && vm.isGroupExpanded(item.id))),
             "depth": .int(entry.depth),
             "start": .number(entry.absStart),
             "duration": .number(item.duration),
