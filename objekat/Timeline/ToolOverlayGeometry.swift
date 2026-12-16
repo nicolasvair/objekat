@@ -29,14 +29,13 @@ enum ToolOverlayGeometry {
 
     static func isNarrow(blockWidth: Double) -> Bool { blockWidth < narrowBlockWidth }
 
-    // MARK: - Volume: three zones in a PAD, centred in the block's VISIBLE span
+    // MARK: - Volume: three zones over the block's VISIBLE span, the controls in a centred PAD
 
-    /// The three zones (mute / ± / level) live in a PAD at most `volumePadMaxWidth` wide, CENTRED in
-    /// the block's visible span (@see `visibleSpan`): a very wide clip does not stretch its controls
-    /// across the screen, and what one can see is what answers — the pad's pixels are the zones'
-    /// pixels, for the drawing, the click, the drag, the wheel and the help alike. The veil stays
-    /// the whole block's. A visible span narrower than the cap IS the pad (nothing changes there:
-    /// a narrow clip, a block cut by the viewport).
+    /// The controls (mute / ± / level and their two dividers) live in a PAD at most
+    /// `volumePadMaxWidth` wide, CENTRED in the block's visible span (@see `visibleSpan`): a very
+    /// wide clip does not stretch them across the screen. The ZONES do reach the span's edges:
+    /// everything left of the first divider mutes, everything right of the second one is the level
+    /// (wheel, drag, double click) — what the dividers show is what answers.
     static let volumePadMaxWidth: Double = 240
 
     /// The pad inside a visible span of `spanWidth`, `x` being local to the span's left edge.
@@ -45,8 +44,8 @@ enum ToolOverlayGeometry {
         return ((max(0, spanWidth) - w) / 2, w)
     }
 
-    /// The zones are fractions of the PAD's width, left to right:
-    /// mute 0…0.4, ± 1 dB 0.4…0.6, level drag 0.6…1.
+    /// The dividers are at these fractions of the PAD's width, left to right:
+    /// mute up to 0.4, ± 1 dB 0.4…0.6, level from 0.6.
     static let volumeMuteFraction: Double = 0.4
     static let volumeStepFraction: Double = 0.2
     static let volumeDragFraction: Double = 0.4
@@ -58,18 +57,32 @@ enum ToolOverlayGeometry {
     enum VolumeZone: Equatable { case mute, step, drag }
 
     /// The zone under `localX` (px from the visible span's left edge), `spanWidth` being the span's
-    /// width — or nil OUTSIDE the pad (the veil's margins answer nothing).
+    /// width — or nil outside the span.
     ///
     /// `muteOnly`: an object with no fader of its own (a MIDI clip with no instrument, played by a host
-    /// group, @see GroupInstrumentRule.isEmptyClip) keeps the pad but only its mute answers.
+    /// group, @see GroupInstrumentRule.isEmptyClip) is one mute zone, the whole span.
     static func volumeZone(localX: Double, spanWidth: Double, muteOnly: Bool = false) -> VolumeZone? {
+        if localX < 0 || localX > spanWidth { return nil }
+        if muteOnly { return .mute }
         let pad = volumePad(spanWidth: spanWidth)
         let x = localX - pad.x
-        if x < 0 || x > pad.width { return nil }
         if x < pad.width * volumeMuteFraction { return .mute }
-        if muteOnly { return nil }
         if x < pad.width * volumeDragStart { return .step }
         return .drag
+    }
+
+    // MARK: - Volume: larger icons and texts where there is room
+
+    /// The mute's and the level's icons and texts grow by this where the block has the room.
+    static let volumeLargeScale: Double = 1.2
+
+    static func volumeIsLarge(spanWidth: Double, blockHeight: Double) -> Bool {
+        blockHeight >= 48 && volumePad(spanWidth: spanWidth).width >= 160
+    }
+
+    /// The same for the minimal veil, which only carries the level.
+    static func volumeMinimalIsLarge(spanWidth: Double, blockHeight: Double) -> Bool {
+        blockHeight >= 48 && spanWidth >= 60
     }
 
     /// The ± zone is split in two halves by the block's HEIGHT: the top one raises (+1), the bottom

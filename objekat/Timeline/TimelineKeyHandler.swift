@@ -288,7 +288,7 @@ extension TimelineView {
                 if vm.automationLineWheelReadout != nil { vm.automationLineWheelReadout = nil }
             }
 
-            // MARK: Volume scroll (deltaY, the level zone: the pad's right 40 %)
+            // MARK: Volume scroll (deltaY, the level zone: right of the pad's second divider)
             if vm.activeTool == .toolVolume {
                 guard let entry = vm.laneEntries.first(where: { e in
                     let bx = e.absStart * pps
@@ -300,7 +300,7 @@ extension TimelineView {
                 let item = entry.item
                 let bx   = entry.absStart * pps
                 let bw   = max(item.duration * pps, 2)
-                // The level zone of the pad centred in the block's VISIBLE span — the very zone the
+                // The level zone, out to the block's VISIBLE right edge — the very zone the
                 // drawing, the click and the drag read (@see ToolOverlayGeometry.volumeZone).
                 let span = visibleSpan(blockX: bx, blockWidth: bw,
                                        scrollOffsetX: scrollOffsetX, viewportWidth: viewportWidth)

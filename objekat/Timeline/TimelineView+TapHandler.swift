@@ -386,8 +386,7 @@ extension TimelineView {
         let localX = point.x - span.x
         let localY = point.y - hitByY
 
-        // Outside the pad (the veil's margins around the controls) the click selects and nothing more:
-        // the visible zone is the clickable one.
+        // The zones are the ones the dividers show, out to the visible span's edges.
         guard let zone = ToolOverlayGeometry.volumeZone(localX: localX, spanWidth: span.width,
                                                         muteOnly: GroupInstrumentRule.isEmptyClip(clip)) else { return }
         if zone == .mute {
@@ -413,9 +412,9 @@ extension TimelineView {
     // MARK: - Tooltip of the hovered tool zone
 
     /// What the zone under the pointer says, or nil if there is nothing to say. The Volume tool's
-    /// three zones are the SAME as `handleVolumeTap`'s and the drag's (0…40 % mute,
-    /// 40…60 % ± 1 dB, 60…100 % level, of a pad of at most 240 px centred in the visible span, and
-    /// nothing outside it) — hence sharing `visibleSpan`.
+    /// three zones are the SAME as `handleVolumeTap`'s and the drag's (the borders at 40 % and 60 %
+    /// of a pad of at most 240 px centred in the visible span, the outer zones reaching its edges)
+    /// — hence sharing `visibleSpan`.
     ///
     /// Resolved geometrically, like everything else: no sublayer of the timeline is hit-testable
     /// (everything is `allowsHitTesting(false)`), so a `.help` laid on a block layer would never

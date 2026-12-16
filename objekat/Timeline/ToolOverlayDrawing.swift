@@ -35,6 +35,9 @@ enum ToolOverlayTextStyle: Hashable {
     case volumeLevelFull        // 9 semibold monospaced
     case volumeLevelMinimal     // 8 semibold monospaced
     case muteBadge              // 8 bold
+    case volumeLevelFullLarge   // the same three, × ToolOverlayGeometry.volumeLargeScale
+    case volumeLevelMinimalLarge
+    case muteBadgeLarge
     case stepGlyph              // 12 medium
     case panLabel               // 9 semibold monospaced
     case stemLabel              // 9 semibold
@@ -46,6 +49,12 @@ enum ToolOverlayTextStyle: Hashable {
         case .volumeLevelFull:    return .system(size: 9, weight: .semibold, design: .monospaced)
         case .volumeLevelMinimal: return .system(size: 8, weight: .semibold, design: .monospaced)
         case .muteBadge:          return .system(size: 8, weight: .bold)
+        case .volumeLevelFullLarge:
+            return .system(size: 9 * ToolOverlayGeometry.volumeLargeScale, weight: .semibold, design: .monospaced)
+        case .volumeLevelMinimalLarge:
+            return .system(size: 8 * ToolOverlayGeometry.volumeLargeScale, weight: .semibold, design: .monospaced)
+        case .muteBadgeLarge:
+            return .system(size: 8 * ToolOverlayGeometry.volumeLargeScale, weight: .bold)
         case .stepGlyph:          return .system(size: 12, weight: .medium)
         case .panLabel:           return .system(size: 9, weight: .semibold, design: .monospaced)
         case .stemLabel:          return .system(size: 9, weight: .semibold)
@@ -349,17 +358,20 @@ func drawVolumeVeilMinimal(_ ctx: GraphicsContext, size: CGSize, volume: Float?,
     guard let label = volume.map({ ToolOverlayGeometry.volumeLabel(db: $0, compact: true) })
             ?? (isMuted ? muteLabel : nil) else { return }
     drawOverlayText(c, label,
-                    style: .volumeLevelMinimal,
+                    style: ToolOverlayGeometry.volumeMinimalIsLarge(spanWidth: s.width, blockHeight: size.height)
+                        ? .volumeLevelMinimalLarge : .volumeLevelMinimal,
                     color: isMuted ? Color.red.opacity(0.85) : Color.white.opacity(0.9),
                     at: CGPoint(x: s.x + s.width / 2, y: size.height / 2),
                     maxWidth: s.width - 4, minScale: 0.5)
 }
 
-/// The Volume tool's FULL veil — the hovered block: an 80 % veil and three zones in a pad of at most
-/// 240 px centred in the visible `span`, mute (40 %), ± 1 dB (20 %) and level (40 %), the red tint
-/// over the mute zone when the object is muted. The zones are `ToolOverlayGeometry.volumeZone`'s, which the gestures read.
+/// The Volume tool's FULL veil — the hovered block: an 80 % veil, mute / ± 1 dB / level in a pad of
+/// at most 240 px centred in the visible `span`, the red tint over the whole mute zone when the
+/// object is muted. The zones are `ToolOverlayGeometry.volumeZone`'s, which the gestures read:
+/// the dividers are their borders, the outer two reaching the span's edges. `muteOnly`: one zone,
+/// the mute centred in the span.
 func drawVolumeVeilFull(_ ctx: GraphicsContext, size: CGSize, volume: Float, isMuted: Bool,
-                        muteLabel: String,
+                        muteLabel: String, muteOnly: Bool = false,
                         span: (x: Double, width: Double)? = nil,
                         cornerRadius: Double = ToolOverlayGeometry.cornerRadius) {
     let s = overlaySpan(span, size)
@@ -378,9 +390,15 @@ func drawVolumeVeilFull(_ ctx: GraphicsContext, size: CGSize, volume: Float, isM
     let div = ToolOverlayGeometry.volumeDividerWidth
     let h = size.height
 
-    // The mute zone's red tint, over the mute column's 40 %.
+    let large = ToolOverlayGeometry.volumeIsLarge(spanWidth: s.width, blockHeight: h)
+    let k = large ? ToolOverlayGeometry.volumeLargeScale : 1
+    let muteStyle: ToolOverlayTextStyle = large ? .muteBadgeLarge : .muteBadge
+    let levelStyle: ToolOverlayTextStyle = large ? .volumeLevelFullLarge : .volumeLevelFull
+
+    // The mute zone's red tint: from the span's left edge to the first divider.
     if isMuted {
-        c.fill(Path(CGRect(x: padX, y: 0, width: mw, height: h)),
+        let tintW = muteOnly ? s.width : pad.x + div + mw
+        c.fill(Path(CGRect(x: s.x, y: 0, width: tintW, height: h)),
                with: .color(.red.opacity(ToolOverlayGeometry.volumeMuteTintOpacity)))
     }
 
@@ -389,21 +407,22 @@ func drawVolumeVeilFull(_ ctx: GraphicsContext, size: CGSize, volume: Float, isM
     var x = padX + (sw - (mw + div + stepW + div + dragW)) / 2
     let divider = Color.white.opacity(0.2)
 
-    // — Mute (40 %) —
+    // — Mute —
     let muteColor: Color = isMuted ? .red : .white.opacity(0.6)
     do {
         // The icon above the badge, the pair centred (VStack, spacing 1).
         let iconName = isMuted ? "speaker.slash.fill" : "speaker.wave.2"
-        let iconH = ToolOverlayResolveCache.shared.symbol(iconName, in: c).size.height * (9 / symbolBaseSize)
-        let badge = ToolOverlayResolveCache.shared.text(muteLabel, style: .muteBadge, in: c)
+        let iconH = ToolOverlayResolveCache.shared.symbol(iconName, in: c).size.height * (9 * k / symbolBaseSize)
+        let badge = ToolOverlayResolveCache.shared.text(muteLabel, style: muteStyle, in: c)
             .measure(in: CGSize(width: 10_000, height: 10_000))
         let top = (h - (iconH + 1 + badge.height)) / 2
-        let mid = x + mw / 2
-        drawOverlaySymbol(c, iconName, pointSize: 9, color: muteColor,
+        let mid = muteOnly ? s.x + s.width / 2 : x + mw / 2
+        drawOverlaySymbol(c, iconName, pointSize: 9 * k, color: muteColor,
                           at: CGPoint(x: mid, y: top + iconH / 2))
-        drawOverlayText(c, muteLabel, style: .muteBadge, color: muteColor,
+        drawOverlayText(c, muteLabel, style: muteStyle, color: muteColor,
                         at: CGPoint(x: mid, y: top + iconH + 1 + badge.height / 2))
     }
+    if muteOnly { return }
     x += mw
     c.fill(Path(CGRect(x: x, y: 0, width: div, height: h)), with: .color(divider))
     x += div
@@ -421,15 +440,15 @@ func drawVolumeVeilFull(_ ctx: GraphicsContext, size: CGSize, volume: Float, isM
     // — Drag (40 %) —: the level over a ↕ glyph, the pair centred (VStack, spacing 2).
     let levelColor: Color = isMuted ? Color.red.opacity(0.8) : .white
     let level = ToolOverlayResolveCache.shared
-        .text(ToolOverlayGeometry.volumeLabel(db: volume, compact: false), style: .volumeLevelFull, in: c)
+        .text(ToolOverlayGeometry.volumeLabel(db: volume, compact: false), style: levelStyle, in: c)
         .measure(in: CGSize(width: 10_000, height: 10_000))
-    let arrowH = ToolOverlayResolveCache.shared.symbol("arrow.up.arrow.down", in: c).size.height * (7 / symbolBaseSize)
+    let arrowH = ToolOverlayResolveCache.shared.symbol("arrow.up.arrow.down", in: c).size.height * (7 * k / symbolBaseSize)
     let top = (h - (level.height + 2 + arrowH)) / 2
     let mid = x + dragW / 2
     drawOverlayText(c, ToolOverlayGeometry.volumeLabel(db: volume, compact: false),
-                    style: .volumeLevelFull, color: levelColor,
+                    style: levelStyle, color: levelColor,
                     at: CGPoint(x: mid, y: top + level.height / 2))
-    drawOverlaySymbol(c, "arrow.up.arrow.down", pointSize: 7, color: .white.opacity(0.4),
+    drawOverlaySymbol(c, "arrow.up.arrow.down", pointSize: 7 * k, color: .white.opacity(0.4),
                       at: CGPoint(x: mid, y: top + level.height + 2 + arrowH / 2))
 }
 
