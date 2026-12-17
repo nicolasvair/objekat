@@ -232,6 +232,7 @@ extension AppShortcutCatalog {
         add("edit.paste", .char("v"), .with(cmd), "shortcut.edit.paste", "edit")
         add("edit.selectAll", .char("a"), .with(cmd), "shortcut.edit.selectAll", "edit")
         add("edit.duplicate", .char("d"), .with(cmd), "shortcut.edit.duplicate", "edit")
+        add("edit.duplicateTime", .char("d"), .exact([cmd, opt]), "shortcut.edit.duplicateTime", "edit")
         add("edit.group", .char("g"), .with(cmd), "shortcut.edit.group", "edit")
         add("edit.rename", .char("r"), .with(cmd), "shortcut.edit.rename", "edit")
         add("edit.escape", .keyCode(escape), .any, "shortcut.edit.escape", "edit")

@@ -304,6 +304,18 @@ extension CommandRegistry {
       + "Absent = the session's policy (`mapping.set_cut_policy`, default 'left' — the interface would ask). A cut that keeps "
       + "one side asks nothing: the mappings follow the survivor. The answer says what was done (`mapping_*`).")
 
+    /// "Réunir" (@see EditViewModel+TimeJoin): join the groups a zone gesture would cut, or keep them cut.
+    static let joinGroupsSpec = ParamSpec(
+        "join_groups", "bool", required: false,
+        "true = the groups the zone would cut are JOINED (not cut: the gesture happens inside them, their window "
+      + "grows or shrinks, no FX link); false = cut as before. Absent = the interface asks; headless, journalled and "
+      + "answered false.")
+
+    static func joinGroups(from p: CommandParams) throws -> Bool? {
+        guard p.raw["join_groups"] != nil else { return nil }
+        return try p.bool("join_groups")
+    }
+
     static func mappingOnCut(from p: CommandParams) throws -> MappingCutChoice? {
         guard p.raw["mapping_on_cut"] != nil else { return nil }
         let name = try p.string("mapping_on_cut")

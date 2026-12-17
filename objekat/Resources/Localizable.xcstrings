@@ -16976,6 +16976,52 @@
         }
       }
     },
+    "menu.context.time.delete": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete time"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eliminar tiempo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer du temps"
+          }
+        }
+      }
+    },
+    "menu.context.time.duplicate": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duplicate time zone"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duplicar zona temporal"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dupliquer zone temporelle"
+          }
+        }
+      }
+    },
     "menu.context.time.insert": {
       "extractionState": "manual",
       "localizations": {
@@ -22933,6 +22979,29 @@
         }
       }
     },
+    "shortcut.edit.duplicateTime": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duplicate time zone (⌥⌘D)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duplicar zona temporal (⌥⌘D)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dupliquer zone temporelle (⌥⌘D)"
+          }
+        }
+      }
+    },
     "shortcut.edit.escape": {
       "extractionState": "manual",
       "localizations": {
@@ -27736,6 +27805,98 @@
           "stringUnit": {
             "state": "translated",
             "value": "Impossible de changer d'onglet : une vidéo est en cours d'import."
+          }
+        }
+      }
+    },
+    "timejoin.question.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The zone crosses: %@.\n\nJoin: the groups are not cut, the edit happens inside them and they get longer or shorter.\nKeep cut: each group is split into pieces."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La zona atraviesa: %@.\n\nUnir: los grupos no se cortan, la edición se hace dentro y se alargan o acortan.\nMantener cortados: cada grupo se divide en trozos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La zone traverse : %@.\n\nRéunir : les groupes ne sont pas coupés, l’opération se fait dedans et ils s’allongent ou raccourcissent.\nGarder coupés : chaque groupe est coupé en morceaux."
+          }
+        }
+      }
+    },
+    "timejoin.question.join": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Join"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unir"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réunir"
+          }
+        }
+      }
+    },
+    "timejoin.question.keepCut": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep cut"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantener cortados"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Garder coupés"
+          }
+        }
+      }
+    },
+    "timejoin.question.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Join the groups after the cut?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Unir los grupos tras el corte?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réunir les groupes après la coupe ?"
           }
         }
       }

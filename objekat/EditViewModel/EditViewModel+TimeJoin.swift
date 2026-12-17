@@ -1,0 +1,229 @@
+import AppKit
+import Foundation
+
+// MARK: - "Réunir": the zone gestures that open, close or double time without cutting the groups
+//
+// Insert time, delete time (⌥⌫) and duplicate time zone (⌥⌘D) cut, by default, a group the zone
+// crosses: two groups come out, and the right one carries a COPY of the plugins (an automatic FX
+// link). When at least one group would be cut, the user is asked whether to JOIN instead — and
+// joining is not "cut, then heal": the group is simply NOT cut. The gesture goes INSIDE it, on all
+// its rows, and its window follows:
+//
+//  • insert time at t: inside the group, what straddles t is cut (a clip, a group that cannot be
+//    joined), what is at or after t slides forward, and the window grows by the blank;
+//  • delete time [lo, hi]: inside the group the span is hollowed (`_cutGroupChildren`, which never
+//    splits a sub-group), what follows comes back onto lo, and the window shrinks;
+//  • duplicate time zone: the blank is opened inside the group at the zone's end, then the group's
+//    own content of the zone is copied into it (the group gets no copy of itself).
+//
+// Recursively: a sub-group straddling the instant is joined in turn. The group keeps its id, its
+// plugins and its sends: no FX link is made for it. Refused (always cut, as before): a looping
+// group (a porthole), a consolidated instance, an infinite bus, the stage of an open consolidated
+// object, a group being baked.
+//
+// Pushes no undo of its own: the gestures that call it own the transaction.
+
+extension EditViewModel {
+
+    /// Two instants closer than this are the same one.
+    static let joinEps: Double = 1e-6
+
+    /// Can this group be joined rather than cut?
+    func isJoinableGroup(_ g: SoundObject) -> Bool {
+        g.isGroup && !g.isInfiniteBus && g.consolidateID == nil && !isLoopedGroupPorthole(g)
+            && !isSessionScaffold(g.id) && !isBaking(g.id)
+    }
+
+    /// The joinable groups among the units of the scope that a cut at `t` would divide.
+    func joinCandidates(at t: Double, container: UUID?, rows: Set<RippleRow>) -> [UUID] {
+        insertionUnits(container: container, rows: rows).units.filter {
+            isJoinableGroup($0) && $0.startTime < t - Self.joinEps
+                && $0.startTime + $0.duration > t + Self.joinEps
+        }.map(\.id)
+    }
+
+    /// The joinable groups a ripple delete of [lo, hi] would split in TWO (a group whose window
+    /// only loses its head or its tail is trimmed, not divided: nothing to join).
+    func joinCandidates(removing lo: Double, _ hi: Double, container: UUID?,
+                        rows: Set<RippleRow>) -> [UUID] {
+        insertionUnits(container: container, rows: rows).units.filter {
+            isJoinableGroup($0) && $0.startTime < lo - Self.joinEps
+                && $0.startTime + $0.duration > hi + Self.joinEps
+        }.map(\.id)
+    }
+
+    // MARK: - The question
+
+    /// Join or keep cut? `override` (the API) answers without asking; with no candidate there is
+    /// nothing to ask (false). nil = the user cancelled. With nobody to ask (headless), the question
+    /// is journalled and answered "keep cut" — what the gestures did before the question existed.
+    func settleJoinGroups(candidates: [UUID], override: Bool?) -> Bool? {
+        guard !candidates.isEmpty else { return false }
+        if let override { return override }
+        let title = L("timejoin.question.title")
+        let names = candidates.compactMap { find(id: $0)?.displayName }
+        let info = String(format: L("timejoin.question.info"), names.joined(separator: ", "))
+        guard dialogPolicy == .ask, hasInterface else {
+            recordDialog(title, info, answer: "keep_cut", kind: "time_join",
+                         objects: candidates.map(\.uuidString))
+            return false
+        }
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = info
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: L("timejoin.question.join"))
+        alert.addButton(withTitle: L("timejoin.question.keepCut"))
+        let cancel = alert.addButton(withTitle: L("common.cancel"))
+        cancel.keyEquivalent = "\u{1b}"
+        Diag.log(.dlg, "question affichée : \(Diag.truncated(title, 80)) — \(Diag.truncated(info, 200))")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:  Diag.log(.dlg, "réponse : réunir"); return true
+        case .alertSecondButtonReturn: Diag.log(.dlg, "réponse : garder coupés"); return false
+        default:                       Diag.log(.dlg, "réponse : annuler"); return nil
+        }
+    }
+
+    // MARK: - Insert time inside a group
+
+    /// Opens a blank of `length` at `t` INSIDE the group `gid` (which straddles `t`), and grows its
+    /// window by as much. Returns the groups joined (this one and the sub-groups joined in turn).
+    @discardableResult
+    func joinInsertTime(group gid: UUID, at t: Double, length: Double) -> Set<UUID> {
+        guard let g = find(id: gid), case .group(let children, _) = g.kind else { return [] }
+        var joined: Set<UUID> = [gid]
+        insertInside(children, at: t, length: length, joined: &joined)
+        // The group's comments are absolute: one at or after `t` slides (the START rule).
+        let notes = g.comments.insertingTime(at: t, length: length)
+        if notes != g.comments { update(id: gid) { $0.comments = notes } }
+        growContainer(gid, at: t, length: length)
+        return joined
+    }
+
+    /// The children's share of an insertion inside a joined group (read as VALUES, acted on by id).
+    private func insertInside(_ children: [SoundObject], at t: Double, length: Double,
+                              joined: inout Set<UUID>) {
+        let eps = Self.joinEps
+        var movers: [UUID] = []
+        for c in children {
+            if c.isInfiniteBus {
+                // No edge to move: its curves take the blank, its finite children are children.
+                let blanked = c.automation.insertingTime(at: t - c.startTime, length: length)
+                if blanked != c.automation {
+                    update(id: c.id) { $0.automation = blanked }
+                    if let o = find(id: c.id) { pushAutomation(o) }
+                }
+                if case .group(let ch, _) = c.kind { insertInside(ch, at: t, length: length, joined: &joined) }
+                continue
+            }
+            let s = c.startTime, e = s + c.duration
+            if s >= t - eps {
+                movers.append(c.id)
+            } else if e > t + eps {
+                if isJoinableGroup(c) {
+                    joined.formUnion(joinInsertTime(group: c.id, at: t, length: length))
+                } else if !cuttableIDs([c.id]).isEmpty {
+                    // Cut there; the right half (laid at `t`) slides.
+                    let pieces = cutCore(ids: [c.id], atTime: t, keeping: nil, windowOnly: false)
+                    movers.append(contentsOf: pieces.filter { $0 != c.id && (find(id: $0)?.startTime ?? -1) >= t - eps })
+                }
+            }
+        }
+        batchItemsMutation {
+            for id in movers {
+                update(id: id) { o in
+                    o.startTime += length
+                    o.shiftContent(by: length)
+                }
+            }
+        }
+        for id in movers { if let o = find(id: id) { syncPosition(o) } }
+    }
+
+    // MARK: - Delete time inside a group
+
+    /// Takes [lo, hi] out of the group `gid` (which straddles the whole span) and closes the gap
+    /// inside it; its window shrinks by the hole.
+    func joinRemoveTime(group gid: UUID, lo: Double, hi: Double) {
+        guard find(id: gid) != nil else { return }
+        // The hollowing, at every depth — a sub-group covering the span keeps its window, with a
+        // silent hole in it, which `closeHole` then closes.
+        _cutGroupChildren(groupID: gid, cutLo: lo, cutHi: hi)
+        closeHole(group: gid, lo: lo, hi: hi)
+    }
+
+    /// Slides back what follows the hole inside `gid`, recursively for the sub-groups spanning it,
+    /// splices the group's comments and shrinks its window.
+    private func closeHole(group gid: UUID, lo: Double, hi: Double) {
+        guard let g = find(id: gid), case .group(let children, _) = g.kind else { return }
+        let eps = Self.joinEps, hole = hi - lo
+        var movers: [UUID] = []
+        for c in children {
+            let s = c.startTime, e = s + c.duration
+            if c.isInfiniteBus {
+                let spliced = c.automation.splicedInTime(removing: lo - s, to: hi - s)
+                if spliced != c.automation {
+                    update(id: c.id) { $0.automation = spliced }
+                    if let o = find(id: c.id) { pushAutomation(o) }
+                }
+                continue
+            }
+            if s >= hi - eps {
+                movers.append(c.id)
+            } else if c.isGroup, s < lo + eps, e > hi - eps {
+                closeHole(group: c.id, lo: lo, hi: hi)
+            }
+        }
+        batchItemsMutation {
+            for id in movers {
+                update(id: id) { o in
+                    o.startTime -= hole
+                    o.shiftContent(by: -hole)
+                }
+            }
+        }
+        for id in movers { if let o = find(id: id) { syncPosition(o) } }
+        let notes = g.comments.splicedInTime(removing: lo, to: hi)
+        if notes != g.comments { update(id: gid) { $0.comments = notes } }
+        rippleShrinkContainer(gid, lo: lo, hi: hi)
+        if let o = find(id: gid) { syncPosition(o) }
+    }
+
+    // MARK: - Duplicate the zone inside a group
+
+    /// After `joinInsertTime(at: hi)`, copies the group's own content of [lo, hi] into the blank
+    /// [hi, hi + (hi - lo)] — recursively into the sub-groups that were joined there too. Returns
+    /// the ids of the copies laid down.
+    @discardableResult
+    func joinCopyZone(group gid: UUID, lo: Double, hi: Double, joined: Set<UUID>) -> [UUID] {
+        guard let g = find(id: gid), case .group = g.kind else { return [] }
+        let length = hi - lo
+        let a = max(lo, g.startTime)
+        guard hi - a > Self.joinEps else { return [] }
+        // Plugin states captured over the whole sub-tree, as a fragment does (@see makeTimeSelectionFragmentsCapturing).
+        guard case .group(let children, _) = withCapturedPluginStates(g).kind else { return [] }
+        var placed: [UUID] = []
+        var idMap: [UUID: UUID] = [:]
+        var copies: [SoundObject] = []
+        for c in children {
+            if joined.contains(c.id) {
+                placed += joinCopyZone(group: c.id, lo: lo, hi: hi, joined: joined)
+                continue
+            }
+            guard !c.isInfiniteBus else { continue }
+            copies += windowedSubtree([c], from: a, to: hi, idMap: &idMap)
+        }
+        for var copy in copies.map({ Self.remappingSends($0, using: idMap) }) {
+            copy.startTime += length
+            copy.shiftContent(by: length)
+            addChild(copy, toGroupID: gid)
+            placed.append(copy.id)
+        }
+        // The group's free comments of the zone, copied into the blank under fresh ids.
+        let notes = g.comments.inSpan(a, hi).withFreshIDs.shiftedInTime(by: length)
+        if !notes.isEmpty, let now = find(id: gid) {
+            update(id: gid) { $0.comments = now.comments + notes }
+        }
+        return placed
+    }
+}

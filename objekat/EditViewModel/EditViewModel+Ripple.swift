@@ -235,7 +235,7 @@ extension EditViewModel {
     /// `carveTimeRange`, whose matter-removing work this reuses whole.
     @discardableResult
     func rippleRemoveTimeRange(lo: Double, hi: Double, container: UUID?, rows: Set<RippleRow>,
-                               skipTimelineComments: Bool = false) -> Bool {
+                               skipTimelineComments: Bool = false, joinGroups: Bool = false) -> Bool {
         let hole = hi - lo
         guard hole > 0.001 else { return false }
         // A ripple at the root (or in a stage) slides what follows the hole IN TIME — stages and
@@ -263,7 +263,12 @@ extension EditViewModel {
             coversScope = !rippleHasUnselectedCommentRow(container: container, rows: rows)
         }
 
-        let carved = onLanes.isEmpty ? false : carveTimeRange(lo: lo, hi: hi, lanes: onLanes)
+        // "Réunir": the joinable groups the hole would split in two are left out of the carve, and
+        // the hole is taken out INSIDE them instead (@see EditViewModel+TimeJoin).
+        let joining = joinGroups ? Set(joinCandidates(removing: lo, hi, container: container, rows: rows)) : []
+        let carved = onLanes.isEmpty ? false
+            : carveTimeRange(lo: lo, hi: hi, lanes: onLanes, excluding: joining)
+        for gid in joining { joinRemoveTime(group: gid, lo: lo, hi: hi) }
 
         // The FREE comments of the scope (the container's own, the timeline's, the groups' that no
         // taken unit carries): the passage taken out of their time takes them by the START rule —
@@ -292,7 +297,7 @@ extension EditViewModel {
         }
         collect(rippleDirectChildren(of: container), parent: container)
 
-        guard carved || !toShift.isEmpty || notesMoved else { return false }
+        guard carved || !joining.isEmpty || !toShift.isEmpty || notesMoved else { return false }
 
         batchItemsMutation {
             for id in toShift {
@@ -326,7 +331,7 @@ extension EditViewModel {
     /// Shrinks the scope's own window by what the hole took from it, so that the gap is really
     /// closed rather than turned into silence at the end of the group. Nothing OUTSIDE moves: the
     /// group's neighbours and its parent keep their positions, only the group's end comes back.
-    private func rippleShrinkContainer(_ id: UUID, lo: Double, hi: Double) {
+    func rippleShrinkContainer(_ id: UUID, lo: Double, hi: Double) {
         guard let obj = find(id: id) else { return }
         let s = obj.startTime, e = s + obj.duration
         let ns = Self.rippleMap(s, removing: lo, hi)
@@ -370,27 +375,31 @@ extension EditViewModel {
     /// lanes: the marks of the band follow (@see `rippleMarkerLanes`). The same range covering
     /// every lane but traced in the timeline leaves them where they are — the rubber band names
     /// lanes, the ruler names the timeline itself.
-    func rippleDeleteTimeSelection(mappingOnCut: MappingCutChoice? = nil) {
+    func rippleDeleteTimeSelection(mappingOnCut: MappingCutChoice? = nil, joinGroups: Bool? = nil) {
         guard let sel = timeSelection else { return }
         let lo = sel.timeRange.lowerBound
         let hi = sel.timeRange.upperBound
         let container = rippleContainerID(forLanes: sel.lanes)
         let rows = rippleRows(forLanes: sel.lanes)
+        // Join the groups the hole would split, or keep them cut — asked first, when there is one.
+        guard let join = settleJoinGroups(candidates: joinCandidates(removing: lo, hi, container: container, rows: rows),
+                                          override: joinGroups) else { return }
         // The ripple hollows out every row of its scope: an object straddling the passage is cut in two, and a mapping aimed
         // at it asks which piece it goes with — once, before anything is touched (@see EditViewModel+MappingCut).
         mappingCutGesture(bothSurvive: rippleSplitCandidates(lo: lo, hi: hi, container: container, rows: rows),
                           override: mappingOnCut) {
-            rippleDeleteTimeSelectionAsked(lo: lo, hi: hi, container: container, rows: rows)
+            rippleDeleteTimeSelectionAsked(lo: lo, hi: hi, container: container, rows: rows, join: join)
         }
     }
 
-    private func rippleDeleteTimeSelectionAsked(lo: Double, hi: Double, container: UUID?, rows: Set<RippleRow>) {
+    private func rippleDeleteTimeSelectionAsked(lo: Double, hi: Double, container: UUID?, rows: Set<RippleRow>,
+                                                join: Bool) {
         // Read BEFORE anything writes `timeSelection` (its didSet drops the ruler origin). The
         // band's marks live on the TIMELINE: a ripple scoped inside a group never moves them.
         let marksFollow = timeSelectionFromRuler && container == nil
         pushUndo()
         let rippled = rippleRemoveTimeRange(lo: lo, hi: hi, container: container, rows: rows,
-                                            skipTimelineComments: marksFollow)
+                                            skipTimelineComments: marksFollow, joinGroups: join)
         // The marks move even when no object did (a ruler range over an empty stretch with only
         // marks after it is still time being removed). The timeline's comments are laid beside the
         // same material as the band's marks and travel with them.

@@ -925,6 +925,13 @@ extension TimelineView {
                     cheat.schedule(.tool(.toolAux), in: vm)
                     return nil
                 case "d":
+                    // ⌥⌘D over a time selection: the zone doubled, what follows pushed further
+                    // (@see duplicateTimeSelectionInserting). Without a zone, ⌥ is ignored: ⌘D.
+                    if flags.contains(.command), flags.contains(.option), vm.timeSelection != nil,
+                       !vm.pluginSurfaceHasKeyboard, !vm.sendSurfaceHasKeyboard {
+                        DispatchQueue.main.async { vm.duplicateTimeSelectionInserting() }  // internal undo step
+                        return nil
+                    }
                     if flags.contains(.command) {
                         DispatchQueue.main.async {
                             if vm.pluginSurfaceHasKeyboard {

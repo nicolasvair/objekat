@@ -49,6 +49,16 @@ func buildMarkerBandMenu(vm: EditViewModel,
             addItem(menu, &proxies, L("menu.context.time.insert")) {
                 vm.insertTimeAtTimeSelection()
             }
+            // Its mirror, ⌥⌫ in the menu: the passage goes and what follows closes up.
+            addItem(menu, &proxies, L("menu.context.time.delete"),
+                    key: "\u{8}", modifiers: .option) {
+                vm.rippleDeleteTimeSelection()
+            }
+            // The zone doubled, what follows pushed further (⌥⌘D).
+            addItem(menu, &proxies, L("menu.context.time.duplicate"),
+                    key: "d", modifiers: [.command, .option]) {
+                vm.duplicateTimeSelectionInserting()
+            }
         }
     }
 
@@ -198,10 +208,13 @@ func addCommentItem(menu: NSMenu, proxies: inout [MenuActionProxy],
 
 @MainActor
 private func addItem(_ menu: NSMenu, _ proxies: inout [MenuActionProxy],
-                     _ title: String, _ action: @escaping @MainActor () -> Void) {
+                     _ title: String, key: String = "", modifiers: NSEvent.ModifierFlags = [],
+                     _ action: @escaping @MainActor () -> Void) {
     let p = MenuActionProxy { Task { @MainActor in action() } }
     proxies.append(p)
-    let item = NSMenuItem(title: title, action: #selector(MenuActionProxy.run), keyEquivalent: "")
+    // `key` only SHOWS the timeline's shortcut beside the entry (the timeline's key handler owns it).
+    let item = NSMenuItem(title: title, action: #selector(MenuActionProxy.run), keyEquivalent: key)
+    item.keyEquivalentModifierMask = modifiers
     item.target = p
     menu.addItem(item)
 }

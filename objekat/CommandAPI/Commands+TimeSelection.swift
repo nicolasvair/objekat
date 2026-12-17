@@ -568,7 +568,7 @@ extension CommandRegistry {
                         + "(`timesel.set from_ruler`) also ripples the marker band: marks after the "
                         + "range slide back, points inside it go, regions lose the overlap "
                         + "(`markers_follow`). An object that mappings are aimed at and the passage cuts in two asks, or takes `mapping_on_cut`.",
-                 params: [CommandRegistry.mappingOnCutSpec],
+                 params: [CommandRegistry.mappingOnCutSpec, CommandRegistry.joinGroupsSpec],
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             guard let sel = vm.timeSelection else {
@@ -578,7 +578,7 @@ extension CommandRegistry {
             let marksFollow = vm.timeSelectionFromRuler && container == nil
             let before = vm.laneEntries.count
             let onCut = try CommandRegistry.mappingOnCut(from: p)
-            vm.rippleDeleteTimeSelection(mappingOnCut: onCut)
+            vm.rippleDeleteTimeSelection(mappingOnCut: onCut, joinGroups: try CommandRegistry.joinGroups(from: p))
             var answer: [String: JSONValue] = ["objects_before": .int(before),
                                                "objects_after": .int(vm.laneEntries.count),
                                                "markers_follow": .bool(marksFollow),
@@ -601,19 +601,39 @@ extension CommandRegistry {
                         + "nothing else selected. `invalid_state` if there is no selection, if it "
                         + "is refused (a consolidated object open for editing, a looping container) "
                         + "or if nothing moved.",
-                 undo: .handled) { _ in
+                 params: [CommandRegistry.joinGroupsSpec],
+                 undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             guard let sel = vm.timeSelection else {
                 throw CommandError(code: .invalid_state, message: "no time selection")
             }
-            guard let report = vm.insertTimeAtTimeSelection() else {
+            guard let report = vm.insertTimeAtTimeSelection(joinGroups: try CommandRegistry.joinGroups(from: p)) else {
                 throw CommandError(code: .invalid_state, message: "nothing to insert time into")
             }
             return .object(["inserted": .number(sel.timeRange.upperBound - sel.timeRange.lowerBound),
                             "cut_count": .int(report.outcome.cut),
                             "shifted_count": .int(report.outcome.shifted),
                             "markers_follow": .bool(report.marksFollow),
+                            "joined": .array(report.outcome.joined.map { .string($0.uuidString) }),
                             "container": report.container.map { .string($0.uuidString) } ?? .null])
+        }
+
+        register("timesel.duplicate_time",
+                 summary: "Duplicate time zone (⌥⌘D): the zone is copied right after itself and "
+                        + "everything after it is pushed further by its length — insert time at the "
+                        + "zone's end, then ⌘D into the blank, one undo step. The copy is left "
+                        + "selected (the ruler's if the zone was). `invalid_state` if there is no "
+                        + "selection, if it is refused or if nothing changed.",
+                 params: [CommandRegistry.joinGroupsSpec],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            guard let sel = vm.timeSelection else {
+                throw CommandError(code: .invalid_state, message: "no time selection")
+            }
+            guard vm.duplicateTimeSelectionInserting(joinGroups: try CommandRegistry.joinGroups(from: p)) else {
+                throw CommandError(code: .invalid_state, message: "nothing to duplicate")
+            }
+            return .object(["duplicated": .number(sel.timeRange.upperBound - sel.timeRange.lowerBound)])
         }
 
         register("timesel.group",

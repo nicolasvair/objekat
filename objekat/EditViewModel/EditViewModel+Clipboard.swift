@@ -448,7 +448,10 @@ extension EditViewModel {
     /// The same fragments, and the groups they took WHOLE: what such a group carries (its comments
     /// included) is in its fragment, so the zone's FREE comments are the ones no taken group holds
     /// (@see timeSelectionComments).
-    func makeTimeSelectionFragmentsCapturing(lo: Double, hi: Double, lanes: Set<Int>)
+    /// `skipping`: groups that give NO fragment (nor their content): a duplicate that joins them
+    /// copies inside them instead (@see EditViewModel+TimeJoin). They count as captured.
+    func makeTimeSelectionFragmentsCapturing(lo: Double, hi: Double, lanes: Set<Int>,
+                                             skipping: Set<UUID> = [])
         -> (fragments: [SoundObject], captured: Set<UUID>) {
         var capturedGroupIDs: Set<UUID> = []
         var fragments: [SoundObject] = []
@@ -475,6 +478,7 @@ extension EditViewModel {
                 ancestor = parentGroup(for: a.id)
             }
             if coveredByAncestor { continue }
+            if skipping.contains(entry.item.id) { capturedGroupIDs.insert(entry.item.id); continue }
 
             let fragStart = max(s, lo)
             let fragEnd   = min(e, hi)
@@ -689,8 +693,10 @@ extension EditViewModel {
     /// definition), so a time selection can neither shorten, split nor remove it. Its finite
     /// children, when the selection covers them, are carved like any object.
     @discardableResult
-    func carveTimeRange(lo: Double, hi: Double, lanes: Set<Int>) -> Bool {
-        let affected = carveAffectedEntries(lo: lo, hi: hi, lanes: lanes)
+    func carveTimeRange(lo: Double, hi: Double, lanes: Set<Int>, excluding: Set<UUID> = []) -> Bool {
+        // `excluding`: groups the caller takes the span out of itself (joined, @see EditViewModel+TimeJoin) —
+        // removed AFTER the ancestor filter, so their content is left alone too.
+        let affected = carveAffectedEntries(lo: lo, hi: hi, lanes: lanes).filter { !excluding.contains($0.item.id) }
         guard !affected.isEmpty else { return false }
 
         for entry in affected {
@@ -1271,14 +1277,16 @@ extension EditViewModel {
         return Set(placed.map(\.id))
     }
 
-    func duplicateSelected() {
+    /// `joinedGroups`: over a time selection, groups left out of the copy (@see duplicateTimeSelectionInserting).
+    func duplicateSelected(joinedGroups: Set<UUID> = []) {
         if let sel = timeSelection {
             // ── The time-selection branch ─────────────────────────────────────────
             let lo  = sel.timeRange.lowerBound
             let hi  = sel.timeRange.upperBound
             let dur = hi - lo
 
-            let (fragments, captured) = makeTimeSelectionFragmentsCapturing(lo: lo, hi: hi, lanes: sel.lanes)
+            let (fragments, captured) = makeTimeSelectionFragmentsCapturing(lo: lo, hi: hi, lanes: sel.lanes,
+                                                                            skipping: joinedGroups)
             // The zone's free comments are copied with it, `dur` further: the same rule as the
             // fragments (their rows kept, laid where the eye would put them).
             let notes = Self.clipboardComments(
