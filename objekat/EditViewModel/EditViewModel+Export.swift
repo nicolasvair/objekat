@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import UniformTypeIdentifiers
 
 // EXPORT — rendering the full mix into a file (File ▸ Export…, ⌘E).
@@ -80,7 +81,7 @@ extension EditViewModel {
     /// batch): the one the window's settings freeze. A queue element renders from a frozen copy and is
     /// not this — the window opens on fresh settings over it.
     var liveExportIsRendering: Bool {
-        if let job = exportJob, job.isRunning, !job.rendersFromSnapshot { return true }
+        if let job = exportJob, job.isRunning, job.queueItemID == nil { return true }
         if let batch = exportBatch, batch.isActive, batch.queueItemID == nil { return true }
         return false
     }
@@ -138,11 +139,16 @@ extension EditViewModel {
     /// through `export.status.panel_open`, exactly as `export.panel` always was.
     func reopenExportPanel() {
         guard let job = exportJob else { return }
-        if job.rendersFromSnapshot {
+        if job.queueItemID != nil {
             presentExportPanelOnFreshSettings()
             return
         }
-        if !job.isRunning {
+        if job.launchToken != projectLoadToken {
+            // Launched from ANOTHER document (a tab switch since): the job stays on show — greyed while
+            // it runs, its result afterwards — but what the window offers to export next is the project
+            // in front, never the scope, folder and name of the one the render came from.
+            exportSettings = makeExportSettings()
+        } else if !job.isRunning {
             var s = job.settings
             s.explicitRange = nil
             exportSettings = s
@@ -199,13 +205,13 @@ extension EditViewModel {
 
     private func positive(_ v: Double?) -> Double? { v.flatMap { $0 > 0 ? $0 : nil } }
 
-    /// The range the window opens on. The rule that always was — the IN/OUT zone if one is laid,
-    /// otherwise the whole project — gives way to what the project last used, when that still means
-    /// something: a stored "regions" with no region, or a stored "in-out" with no zone, opens on the
-    /// whole project (no marker is ever laid to honour a memory), and an unknown value is ignored.
+    /// The range the window opens on: the whole project, unless THIS project last used something else that
+    /// still means something. A stored "regions" with no region, or a stored "in-out" with no zone, opens
+    /// on the whole project (no marker is ever laid to honour a memory), and an unknown value is ignored.
+    /// A zone alone decides nothing: IN/OUT is also the playback loop, and a loop left on from working on
+    /// a passage used to export that passage instead of the piece.
     private func openingRangeMode(_ stored: String?) -> ExportSettings.TimeRangeMode {
-        let usual: ExportSettings.TimeRangeMode = loopRegion != nil ? .inOut : .wholeProject
-        guard let raw = stored, let mode = ExportSettings.TimeRangeMode(rawValue: raw) else { return usual }
+        guard let raw = stored, let mode = ExportSettings.TimeRangeMode(rawValue: raw) else { return .wholeProject }
         switch mode {
         case .wholeProject: return .wholeProject
         case .inOut:        return loopRegion != nil ? .inOut : .wholeProject
@@ -386,15 +392,18 @@ extension EditViewModel {
     ///   - confirmedOverwrite: the overwrite question has already been asked — a regions batch asks
     ///     ONCE for all its files, not once per region.
     ///   - source: where the render takes the project from. `.live` is the project in front, cloned (or
-    ///     rendered) now; `.snapshot` is a copy FROZEN earlier by the export queue (@see
-    ///     EditViewModel+ExportQueue): nothing of the live document is read, the range and the name are
-    ///     imposed, and the interface is left alone (no panel closing, no playback stop, no automation
-    ///     hold lifted — the project in front is not the one being rendered).
-    ///   - queueItemID: the queue element this render is, if any.
+    ///     rendered) now; `.snapshot` is a copy FROZEN earlier, by the export queue (@see
+    ///     EditViewModel+ExportQueue) or at the launch of a regions batch in the background (@see
+    ///     runRegionsExport): nothing of the live document is read, the range and the name are imposed,
+    ///     no playback is stopped and no automation hold lifted — the project in front may not be the one
+    ///     being rendered.
+    ///   - queueItemID: the queue element this render is, if any. Only THAT leaves the window alone: a
+    ///     batch launched by hand closes it like any other background render.
     func runExport(_ settings: ExportSettings, persistingPreferences: Bool = true,
                    confirmedOverwrite: Bool = false, source: ExportRenderSource = .live,
                    queueItemID: UUID? = nil) {
         let fromSnapshot = source.isSnapshot
+        let fromQueue = queueItemID != nil
         let settings = fromSnapshot ? settings : resolvingLaunchName(settings)
         guard engine != nil else { return }
         guard exportJob?.isRunning != true else { return }
@@ -423,12 +432,13 @@ extension EditViewModel {
             return
         }
 
-        // A video export reads the PICTURE of the live project, frozen here with the range: a copy frozen
-        // earlier by the queue has no picture index of its own, and a project with no picture has nothing
-        // to show.
+        // A video export reads the PICTURE of the live project, frozen here with the range. A copy frozen
+        // earlier has no picture index of its own: a regions batch froze it beside the copy
+        // (`exportBatchVideoFrame`), the queue takes no video. A project with no picture has nothing to show.
         var videoFrame: VideoExportFrame? = nil
         if settings.format.isVideo {
-            guard !fromSnapshot, let frame = videoExportFrame else {
+            let frozen = fromQueue ? nil : (fromSnapshot ? exportBatchVideoFrame : videoExportFrame)
+            guard let frame = frozen else {
                 refuse(L("export.error.noPicture.title"), L("export.error.noPicture.info"))
                 return
             }
@@ -468,8 +478,8 @@ extension EditViewModel {
         // A background render launched FROM the panel closes it here, and the sheet then slides
         // away over ~0.25 s — an animation the clone below would freeze half-way, a sheet stuck
         // across the window until the render starts. @see the deferral further down.
-        let panelClosingNow = !fromSnapshot && exportPanelPresented && settings.renderInBackground
-        if !fromSnapshot { exportPanelPresented = exportPanelPresented && !settings.renderInBackground }
+        let panelClosingNow = !fromQueue && exportPanelPresented && settings.renderInBackground
+        if !fromQueue { exportPanelPresented = exportPanelPresented && !settings.renderInBackground }
         // A direct render: the engine is going to suspend playback (it renders the live project). It is
         // asked of the view BEFORE, so that the interface's transport agrees with what
         // the engine is about to do.
@@ -493,7 +503,10 @@ extension EditViewModel {
                               projectName: fromSnapshot ? source.projectName : projectName,
                               renderedRange: range,
                               queueItemID: queueItemID,
-                              rendersFromSnapshot: fromSnapshot)
+                              rendersFromSnapshot: fromSnapshot,
+                              launchToken: exportBatch?.isActive == true ? (exportBatch?.launchToken ?? projectLoadToken)
+                                                                         : projectLoadToken)
+        logExportStart(source: source, range: range, settings: settings)
         startExportProgressPolling()
 
         // MP3 goes through a FLOATING-POINT wave (32 bits): it is an intermediate, no reason
@@ -514,7 +527,7 @@ extension EditViewModel {
         // the same freeze).
         // The same wait for the FIRST element of the queue under an open window: the column has just
         // made its appearance, and the clone of its frozen copy would catch the sheet half-way.
-        let queueColumnJustOpened = fromSnapshot && exportPanelPresented && exportQueue.items.count == 1
+        let queueColumnJustOpened = fromQueue && exportPanelPresented && exportQueue.items.count == 1
         let launchDelay = (panelClosingNow || queueColumnJustOpened) ? 0.4 : 0.08
         DispatchQueue.main.asyncAfter(deadline: .now() + launchDelay) { [weak self] in
             self?.beginExportRender(source: source, range: range, settings: settings,
@@ -773,6 +786,7 @@ extension EditViewModel {
             finishExportWithFailure(L("export.error.move", error.localizedDescription))
             return
         }
+        logExportEnd(written: destination)
         exportJob?.phase = .finished
         exportJob?.progress = 1
         // The temporary wave has just become the file that was asked for: the listening follows
@@ -787,10 +801,43 @@ extension EditViewModel {
         if !inBatch { exportQueueRenderDidEnd(failure: nil, cancelled: false) }
     }
 
+    /// The diagnostic journal's two lines of a render (@see Diag): what was asked, and how long the file
+    /// written REALLY is, re-read from the disk — an export cut short says so by itself.
+    private func logExportStart(source: ExportRenderSource, range: ClosedRange<Double>, settings: ExportSettings) {
+        let from = exportJob?.queueItemID != nil ? "file"
+            : source.isSnapshot ? "copie figée" : settings.renderInBackground ? "copie" : "direct"
+        let region = exportBatch.flatMap { $0.isActive ? " région \($0.current + 1)/\($0.total)" : nil } ?? ""
+        Diag.log(.export, "export début « \(settings.destinationURL.lastPathComponent) » "
+                 + "projet=« \(exportJob?.projectName ?? "") » portée=\(settings.rangeMode.rawValue)\(region) "
+                 + String(format: "plage=%.3f–%.3f s (%.3f s) ", range.lowerBound, range.upperBound,
+                          range.upperBound - range.lowerBound)
+                 // Of the project in front: a frozen copy may come from another one.
+                 + (source.isSnapshot ? "" : String(format: "contenu=%.3f s ", projectContentEnd))
+                 + "arrière-plan=\(settings.renderInBackground ? "oui" : "non") source=\(from)")
+    }
+
+    private func logExportEnd(written url: URL) {
+        guard Diag.isEnabled, let expected = exportJob?.renderedDuration else { return }
+        DispatchQueue.global(qos: .utility).async {
+            let seconds = (try? AVAudioFile(forReading: url)).map { Double($0.length) / $0.fileFormat.sampleRate }
+            let name = url.lastPathComponent
+            guard let seconds else {
+                Diag.log(.export, "export fin « \(name) » : ok, durée illisible " + String(format: "(demandée %.3f s)", expected))
+                return
+            }
+            // An MP3 carries its encoder's padding: a tenth of a second is not a hole.
+            let off = abs(seconds - expected) > 0.1
+            Diag.log(.export, "export fin « \(name) » : ok, "
+                     + String(format: "durée=%.3f s (demandée %.3f s)", seconds, expected) + (off ? " ⚠️ ÉCART" : ""))
+        }
+    }
+
     private func finishExportWithFailure(_ message: String) {
         let wasCancelled = exportCancelFlag?.isCancelled == true || message == "Cancelled"
         let inBatch = exportBatch?.isActive == true
         exportCancelFlag = nil
+        Diag.log(.export, "export fin « \(exportJob?.destination.lastPathComponent ?? "?") » : "
+                 + (wasCancelled ? "annulé" : "ÉCHEC — \(message)"))
         // The partial wave is about to be deleted: nothing left to listen to.
         exportAudition.forget()
         exportJob?.phase = .failed(wasCancelled ? L("export.error.cancelledShort") : message)

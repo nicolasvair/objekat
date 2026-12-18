@@ -16,7 +16,7 @@ import Perception
 // right (`ExportQueueColumn`): the render of the element under way at its head, then the list of the
 // elements. Which buttons are alive, what is greyed and which render a Cancel stops is decided by
 // `ExportPanelButtons` (pure, tabulated and tested) — this file only reads its answer. The one thing
-// to keep in mind: only a render launched BY HAND from this window (`!rendersFromSnapshot`, the "live"
+// to keep in mind: only a render launched BY HAND from this window (`queueItemID == nil`, the "live"
 // job) is described by the settings and freezes them. A queue element renders from a frozen copy: the
 // window goes on editing the NEXT export while it runs, and every read below that looks at "the job"
 // to decide what the settings show filters on that.
@@ -74,7 +74,7 @@ struct ExportPanelView: View {
     private var job: ExportJob? { viewModel.exportJob }
     /// The render launched BY HAND from this window — the only one the settings describe and freeze. A
     /// queue element's render is its own business.
-    private var liveJob: ExportJob? { job.flatMap { $0.rendersFromSnapshot ? nil : $0 } }
+    private var liveJob: ExportJob? { job.flatMap { $0.queueItemID == nil ? $0 : nil } }
     /// The regions batch launched by hand (a queue element's batch carries its `queueItemID`).
     private var liveBatch: ExportBatch? {
         viewModel.exportBatch.flatMap { $0.queueItemID == nil ? $0 : nil }

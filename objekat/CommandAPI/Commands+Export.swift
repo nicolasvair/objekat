@@ -185,6 +185,7 @@ extension CommandRegistry {
                         + "render keeps the panel, a background one closes it. It is a STATE, "
                         + "not a fact about the screen: with no interface (`--headless`) "
                         + "`export.panel` sets it all the same, and no window ever appears. "
+                        + "`panel_settings` (panel open): scope, folder and name it offers to export next. "
                         + "`panel_visible` is the reality: `panel_open` AND a window able to "
                         + "show it, so it is always false headless. `loudness` is what "
                         + "the render has measured so far (ITU-R BS.1770-4 / EBU R128): "
@@ -209,6 +210,12 @@ extension CommandRegistry {
             }
             payload["panel_open"] = .bool(vm.exportPanelPresented)
             payload["panel_visible"] = .bool(vm.exportPanelPresented && vm.hasInterface)
+            if vm.exportPanelPresented {
+                let s = vm.exportSettings
+                payload["panel_settings"] = .object(["scope": .string(s.rangeMode.rawValue),
+                                                     "folder": .string(s.folder.path),
+                                                     "name": .string(s.name)])
+            }
             // A regions export: which region of how many, and what became of each.
             if let batch = vm.exportBatch {
                 payload["batch"] = CommandAdapters.exportBatchPayload(batch, currentProgress: job.progress)

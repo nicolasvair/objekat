@@ -25,7 +25,7 @@ import CoreGraphics
 ///   the queue is paused, an element finishing     editable   canRun     off (help) the element
 ///   the queue is about to start its next element  editable   canRun     off (help) —
 ///
-/// "Live" means a render launched BY HAND from the window (`rendersFromSnapshot == false`): it reads
+/// "Live" means a render launched BY HAND from the window (`queueItemID == nil`): it reads
 /// the project in front, so the settings it was handed must not move under it. A queue element renders
 /// from a frozen copy, and the window goes on describing the NEXT export, freely.
 enum ExportPanelButtons {

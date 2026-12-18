@@ -35,12 +35,15 @@ struct ExportBatch: Equatable {
     /// Index of the region being rendered, or `targets.count` once the batch is over.
     var current: Int = 0
     var cancelRequested: Bool = false
-    /// Where every region takes the project from. A batch of the export queue renders each region from
-    /// the frozen copy taken when it was added (`.snapshot`, one range of it per region); one launched by
-    /// hand clones the project in front, region by region (`.live`).
+    /// Where every region takes the project from. A batch of the export queue, or one launched by hand in
+    /// the background, renders each region from one frozen copy (`.snapshot`, one range of it per region),
+    /// taken when it was added or launched; a DIRECT one reads the project in front (`.live`).
     var source: ExportRenderSource = .live
     /// The queue element this batch is, if any.
     var queueItemID: UUID? = nil
+    /// `projectLoadToken` at the launch (@see ExportJob.launchToken): the later regions may start while
+    /// another tab is in front.
+    var launchToken: Int = 0
 
     init(targets: [Target], settings: ExportSettings) {
         self.targets = targets

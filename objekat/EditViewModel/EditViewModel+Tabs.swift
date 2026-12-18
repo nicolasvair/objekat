@@ -54,16 +54,11 @@ extension EditViewModel {
         // Only a DIRECT render (it reads the live Edit) and the clone being made (`.preparing`)
         // need the document in front to stay put. @see ExportJob.pinsActiveDocument
         if exportJob?.pinsActiveDocument == true || liveExportBatchIsActive {
-            // A regions batch pins the document for its whole length, a render on a copy included:
-            // every region clones the live Edit afresh (`launchNextBatchRegion` → `runExport` →
-            // `exportMixToFileAsync` copies `_edit`, i.e. whichever document is in front THEN).
-            // Switching between two regions would render the next ones from the wrong project.
-            // @see EditViewModel+ExportRegions
+            // A DIRECT regions batch pins the document for its whole length, the gaps between two regions
+            // included. One in the background renders from a copy frozen once at the launch and pins
+            // nothing. @see EditViewModel+ExportRegions, runRegionsExport
             // The sentence must say WHICH case it is: "only a direct export blocks this" read over a
-            // background render (a regions batch, or the clone being made) contradicts itself.
-            if liveExportBatchIsActive, exportBatch?.settings.renderInBackground == true {
-                return "tabs.switch.refused.exportRegions"
-            }
+            // background render whose clone is being made contradicts itself.
             if let job = exportJob, job.isRunning, job.settings.renderInBackground {
                 return "tabs.switch.refused.exportPreparing"
             }
@@ -100,8 +95,8 @@ extension EditViewModel {
         return "tabs.switch.refused.export"
     }
 
-    /// A regions batch launched from the project in front is under way. One of the export QUEUE renders from
-    /// copies frozen when it was added — each region clones its own frozen tree — so it pins nothing.
+    /// A regions batch reading the project in front is under way (a DIRECT one). One of the export QUEUE, or
+    /// one in the background, renders from a copy frozen beforehand, so it pins nothing.
     var liveExportBatchIsActive: Bool {
         guard let b = exportBatch, b.isActive else { return false }
         return !b.source.isSnapshot
