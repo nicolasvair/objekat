@@ -470,6 +470,9 @@ extension EditViewModel {
             let s = entry.absStart
             let e = s + entry.item.duration
             guard s < hi && e > lo else { continue }
+            // A bound a few ulp past an edge is not matter: the neighbour only TOUCHES the zone
+            // (@see SliverFloor — the 18 December 2026 invisible, audible kicks).
+            guard !SliverFloor.merelyTouches(s: s, e: e, lo: lo, hi: hi) else { continue }
             // Excluded if ANY ancestor has already been captured (the recursive group fragment).
             var ancestor = parentGroup(for: entry.item.id)
             var coveredByAncestor = false
@@ -711,11 +714,15 @@ extension EditViewModel {
             // Without this, a selection laid in a repeat (the common case: it falls after the
             // content) emptied the group.
             let porthole = isLoopedGroupPorthole(entry.item)
+            // An edge within the float's noise of a bound counts as ON it: a piece of ~1e-16 s
+            // kept on either side would be an invisible object (@see SliverFloor).
+            let headIn = s >= lo - SliverFloor.duration
+            let tailIn = e <= hi + SliverFloor.duration
 
-            if s >= lo && e <= hi {
+            if headIn && tailIn {
                 remove(id: id)
 
-            } else if s < lo && e <= hi {
+            } else if !headIn && tailIn {
                 // The END goes, and the object keeps its fade-out: the curve's START stays where
                 // it is and the fade ends earlier with the edge (@see fadeOutAnchoredAtStart).
                 // Clearing it, which is what this did, made the passage after the selection stop
@@ -738,7 +745,7 @@ extension EditViewModel {
                     }
                 }
 
-            } else if s >= lo && e > hi, porthole, let before = find(id: id),
+            } else if headIn && !tailIn, porthole, let before = find(id: id),
                       let rightID = _splitInternal(id: id, atTime: hi) {
                 // A LOOPING group whose HEAD goes: exactly the scissors' 'keep the right' at `hi`, so
                 // the survivor is the pattern ROTATED onto its new edge (IN = 0, everything editable
@@ -761,7 +768,7 @@ extension EditViewModel {
                     if let obj = find(id: rightID) { syncPosition(obj) }
                 }
 
-            } else if s >= lo && e > hi {
+            } else if headIn && !tailIn {
                 let delta = hi - s
                 update(id: id) { obj in
                     let rebased = porthole ? portholeRebased(obj, at: hi) : nil
@@ -866,6 +873,7 @@ extension EditViewModel {
             return lanes.contains(e.displayLane)
                 && e.absStart < hi
                 && e.absStart + e.item.duration > lo
+                && !SliverFloor.merelyTouches(s: e.absStart, e: e.absStart + e.item.duration, lo: lo, hi: hi)
         }.sorted { $0.depth < $1.depth }
         let affectedGroupIDs = Set(affectedAll.compactMap { e -> UUID? in
             guard case .group = e.item.kind else { return nil }
@@ -899,20 +907,24 @@ extension EditViewModel {
             let absStart = child.startTime
             let absEnd   = absStart + child.duration
 
-            // Outside the cut range: unchanged
-            if absEnd <= cutLo || absStart >= cutHi {
+            // Outside the cut range — or merely touching it (@see SliverFloor): unchanged
+            if absEnd <= cutLo || absStart >= cutHi
+                || SliverFloor.merelyTouches(s: absStart, e: absEnd, lo: cutLo, hi: cutHi) {
                 updated.append(child)
                 continue
             }
+            // An edge within the float's noise of a bound counts as ON it (no sliver kept).
+            let headIn = absStart >= cutLo - SliverFloor.duration
+            let tailIn = absEnd   <= cutHi + SliverFloor.duration
 
             switch child.kind {
             case .clip(let fp, let so, let fd, let sr, let rev):
-                if absStart >= cutLo && absEnd <= cutHi {
+                if headIn && tailIn {
                     // entirely inside the range: deleted
                     engine?.removeSoundObject(withID: child.id.uuidString)
                     selectedIDs.remove(child.id)
 
-                } else if absStart < cutLo && absEnd <= cutHi {
+                } else if !headIn && tailIn {
                     // overlaps cutLo: truncate the end at cutLo
                     var c = child
                     c.duration = cutLo - absStart
@@ -926,7 +938,7 @@ extension EditViewModel {
                     pushAutomation(c)   // the start is unchanged, but the curve follows the geometry pushed
                     updated.append(c)
 
-                } else if absStart >= cutLo && absEnd > cutHi {
+                } else if headIn && !tailIn {
                     // overlaps cutHi: truncate the start at cutHi
                     let delta = cutHi - absStart
                     var c = child
@@ -1002,11 +1014,11 @@ extension EditViewModel {
                 // Note-aware, the same rules as audio clips: truncating moves/truncates the
                 // notes (otherwise they SLIDE, notes being relative to the start of the clip);
                 // covering the whole range = a left + right split.
-                if absStart >= cutLo && absEnd <= cutHi {
+                if headIn && tailIn {
                     removeFromEngine(child)
                     selectedIDs.remove(child.id)
 
-                } else if absStart < cutLo && absEnd <= cutHi {
+                } else if !headIn && tailIn {
                     // overlaps cutLo: truncate the end at cutLo (notes cut at the bound)
                     var c = child
                     let keepBeat = beatsFromSeconds(cutLo - absStart)
@@ -1019,7 +1031,7 @@ extension EditViewModel {
                     needsMidiResync.append(c.id)
                     updated.append(c)
 
-                } else if absStart >= cutLo && absEnd > cutHi {
+                } else if headIn && !tailIn {
                     // overlaps cutHi: truncate the start at cutHi (notes rebased)
                     var c = child
                     let dropBeat = beatsFromSeconds(cutHi - absStart)
@@ -1076,15 +1088,15 @@ extension EditViewModel {
                 }
 
             case .aux:
-                if absStart >= cutLo && absEnd <= cutHi {
+                if headIn && tailIn {
                     removeFromEngine(child)   // entirely inside the range → deleted
                     selectedIDs.remove(child.id)
                 } else {
                     // truncates the window; the internal hole stays silent through track gating.
                     var c = child
-                    if absStart < cutLo && absEnd <= cutHi {
+                    if !headIn && tailIn {
                         c.duration = cutLo - absStart
-                    } else if absStart >= cutLo && absEnd > cutHi {
+                    } else if headIn && !tailIn {
                         c.startTime  = cutHi
                         c.duration   = absEnd - cutHi
                         c.automation = child.automation.shiftedInTime(by: -(cutHi - absStart))
@@ -1095,7 +1107,7 @@ extension EditViewModel {
                 }
 
             case .group:
-                if absStart >= cutLo && absEnd <= cutHi {
+                if headIn && tailIn {
                     // a sub-group entirely inside the range: deleted completely (recursively)
                     removeFromEngine(child)
                     selectedIDs.remove(child.id)
@@ -1104,9 +1116,9 @@ extension EditViewModel {
                     // then adjust its bounds if they encroach.
                     _cutGroupChildren(groupID: child.id, cutLo: cutLo, cutHi: cutHi)
                     var c = find(id: child.id) ?? child
-                    if absStart < cutLo && absEnd <= cutHi {
+                    if !headIn && tailIn {
                         c.duration = cutLo - absStart
-                    } else if absStart >= cutLo && absEnd > cutHi {
+                    } else if headIn && !tailIn {
                         c.startTime  = cutHi
                         c.duration   = absEnd - cutHi
                         c.automation = c.automation.shiftedInTime(by: -(cutHi - absStart))
@@ -1151,8 +1163,9 @@ extension EditViewModel {
                         !done.contains(e.item.id)
                             && !e.item.isInfiniteBus     // no edge to split at (@see `cut`)
                             && sel.lanes.contains(e.displayLane)
-                            && e.absStart < t
-                            && e.absStart + e.item.duration > t
+                            // A bound within the float's noise of an edge cuts nothing (@see SliverFloor).
+                            && e.absStart < t - SliverFloor.duration
+                            && e.absStart + e.item.duration > t + SliverFloor.duration
                     }
                     .sorted { $0.depth < $1.depth }
                 guard let e = candidates.first else { break }
@@ -1164,8 +1177,8 @@ extension EditViewModel {
         let insideAll = laneEntries.filter { e in
             sel.lanes.contains(e.displayLane)
                 && !isSessionScaffold(e.item.id)      // E7: the stage does not move in time
-                && e.absStart >= lo
-                && e.absStart + e.item.duration <= hi
+                && e.absStart >= lo - SliverFloor.duration
+                && e.absStart + e.item.duration <= hi + SliverFloor.duration
         }
         let insideIDs = Set(insideAll.map(\.item.id))
         return insideAll.filter { e in

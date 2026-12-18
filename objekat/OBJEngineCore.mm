@@ -4074,7 +4074,15 @@ static void configureFreshClip(const te::WaveAudioClip::Ptr& clip, const te::Cli
         return;
     }
 
-    double clipDuration = (data.duration > 0) ? data.duration : fileLength;
+    // A clip of NO length is no clip at all. It used to fall back on the whole file — so a
+    // degenerate object (0 s in the model, invisible on the timeline) was heard in full: the
+    // 18 December 2026 "stacked kicks". The model is the authority on the window; a zero there
+    // plays nothing, like a missing file (@see SliverFloor on the Swift side).
+    if (!(data.duration > 0)) {
+        NSLog(@"[OBJ] addSoundObject: zero-length window, nothing created: %@", uuid);
+        return;
+    }
+    double clipDuration = data.duration;
     std::string key([uuid UTF8String]);
 
     // Le clip se pose sur la piste de son compartiment (créée à la demande), ou dans le
