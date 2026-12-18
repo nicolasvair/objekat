@@ -5246,6 +5246,52 @@
         }
       }
     },
+    "editor.lock.off.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lock this window: Esc and F + H leave it on screen, and it reopens here with the project"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloquear esta ventana: Esc y F + H la dejan en pantalla, y se reabre aquí con el proyecto"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verrouiller cette fenêtre : Échap et F + H la laissent à l’écran, et elle rouvre ici avec le projet"
+          }
+        }
+      }
+    },
+    "editor.lock.on.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unlock this window"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desbloquear esta ventana"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déverrouiller cette fenêtre"
+          }
+        }
+      }
+    },
     "expert.match.error.signal": {
       "extractionState": "manual",
       "localizations": {

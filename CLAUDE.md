@@ -3766,6 +3766,17 @@ too recent and unguarded; it does NOT see the four traps below, which are silent
   back from another tab offers THAT tab's settings. The journal has a `RENDU` category (5 letters at most): scope and
   range at the start, the file's real length at the end, `ÉCART` when they differ.
   Test: `tools/scenario_export_background.py` (Debug build). **Not seen on screen**; the video batch not exercised.
+- **Locked editor windows** (18 December 2026, branch `feat/plugin-window-lock`, session format 52). A padlock beside
+  the close button of every editor window (native, built-in, ARA, image effect: ONE view, `EditorLockButton`). Esc and
+  f + H pass over a locked window; with only locked ones open, Esc deselects. `ProjectDocument.editorLocks` = editor id
+  → top-left corner + `open`, beside the plugins (a copy is not locked), outside the undo. Pure rules in
+  `Shared/EditorWindowLock.swift`, the rest in `EditViewModel+EditorLocks`. The place follows the hand
+  (`NSWindow.didMoveNotification`, one observer) WITHOUT marking the project modified; locking and unlocking do. Screen
+  gone: the nearest one, the stored place kept until the hand moves the window. Open ones reopen at their place after a
+  load or a tab return (`lockedEditorsHeldOpen` carries "open" while no window exists, headless included). A batch
+  opens them at their place, the mosaic lays the others. A window with no remembered place is born centred on the screen
+  one CLICKED on (it was always the main one). Tests: `tools/test_editor_window_lock.swift`,
+  `tools/scenario_editor_locks.py`. **Left to see on screen**: the padlock, two screens, unplugging one, the reopening.
 
 ---
 

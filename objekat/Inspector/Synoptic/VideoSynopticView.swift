@@ -188,13 +188,17 @@ enum VideoEffectEditorWindow {
         panel.isReleasedWhenClosed = false
         panel.contentView = NSHostingView(rootView: VideoEffectEditorView(
             viewModel: viewModel, objectID: objectID, effectID: effectID))
-        panel.center()
+        panel.addTitlebarAccessoryViewController(EditorLockButton.accessory(viewModel: viewModel, editor: effectID))
+        viewModel.noteEditorBirthScreen(effectID)
+        panel.setFrameOrigin(viewModel.lockedEditorOrigin(effectID, size: panel.frame.size)
+                             ?? viewModel.editorBirthOrigin(effectID, size: panel.frame.size))
         NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: panel,
                                                queue: .main) { _ in
             MainActor.assumeIsolated { _ = panels.removeValue(forKey: effectID) }
         }
         panels[effectID] = panel
         panel.makeKeyAndOrderFront(nil)
+        viewModel.lockedEditorDidAppear(effectID)
     }
 
     static func close(effectID: UUID) {
@@ -202,10 +206,12 @@ enum VideoEffectEditorWindow {
     }
 
     /// Every effect window — a bare Esc closes them with the plugin editors (@see closeAllPluginEditors).
-    static var isAnyOpen: Bool { !panels.isEmpty }
+    static var openIDs: [UUID] { Array(panels.keys) }
 
-    static func closeAll() {
-        for p in Array(panels.values) { p.close() }
+    static func window(_ effectID: UUID) -> NSWindow? { panels[effectID] }
+
+    static func closeAll(except kept: Set<UUID> = []) {
+        for (id, p) in panels where !kept.contains(id) { p.close() }
     }
 }
 

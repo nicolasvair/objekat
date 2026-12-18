@@ -18,7 +18,7 @@ enum SessionSchema {
 
     /// Version of the session format. THIS is where it gets bumped, along with the text that
     /// describes it.
-    static let formatVersion = 51
+    static let formatVersion = 52
 
     /// One entry per line: JSON has no multi-line string, and an array stays readable in the raw
     /// file where one long string full of `\n` does not.
@@ -376,6 +376,10 @@ enum SessionSchema {
         "  not written. Sequences are never edited. A single-pass recording has none.",
         "osc (format 46, optional) — the project's OSC: { enabled, listenPort, replyPort }. Listening on UDP listenPort",
         "  while enabled; the LEDs / values sent back go to the last sender, on replyPort. Absent = off, 8000 / 9000.",
+        "editorLocks (format 52, optional) — the LOCKED editor windows (Esc and f + H pass over them), by the id of the",
+        "  plugin, of the ARA source or of the image effect: { id: { x, y, open } } — the window's top-left corner in macOS",
+        "  screen coordinates (y up), and whether it was open at the save: if so it reopens there with the project.",
+        "  A copy of a plugin is not locked. Outside the undo history.",
         "customScripts (format 48, optional) — the project's custom scripts (folder « Custom Scripts »), by script folder:",
         "  { folder: { enabled, controls: { name: source }, devices: [ { id, name } ], oscPrefixes: [ \"/a\", \"/b/*\" ] } }.",
         "  A named control is bound to a source (as in controlMappings); a whole device / an OSC prefix hands the script",

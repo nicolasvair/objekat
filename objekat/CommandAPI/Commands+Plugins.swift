@@ -13,6 +13,17 @@ import CryptoKit
 /// would only lead to a crash. Parameters are set through `plugin.set_param`.
 extension CommandRegistry {
 
+    private static func editorLocksJSON(_ vm: EditViewModel) -> JSONValue {
+        let known = vm.lockableEditors()
+        return .object(["locks": .array(vm.editorLocks.sorted { $0.key.uuidString < $1.key.uuidString }.map { id, lock in
+            .object(["editor": .string(id.uuidString),
+                     "kind": known[id].map { .string($0.kind) } ?? .null,
+                     "host": known[id].map { .string($0.host.uuidString) } ?? .null,
+                     "x": .number(lock.x), "y": .number(lock.y),
+                     "open": .bool(vm.isLockedEditorOpen(id))])
+        })])
+    }
+
     func registerPluginCommands() {
 
         register("plugin.list_available",
@@ -83,6 +94,44 @@ extension CommandRegistry {
                     .map { CommandAdapters.pluginPayload($0, bridgeStatus: status) })
             }
             return .object(payload)
+        }
+
+        register("plugin.editor_locks",
+                 summary: "The LOCKED editor windows: `editor` (the id of the plugin, ARA source or image effect), `kind` "
+                        + "(plugin, ara, image; null = it no longer exists and is not saved), `host`, `x`, `y` (top-left "
+                        + "corner, macOS screen coordinates) and `open` (it reopens with the project).") { _ in
+            let vm = try CommandContext.shared.requireViewModel()
+            return Self.editorLocksJSON(vm)
+        }
+
+        register("plugin.editor_lock",
+                 summary: "Locks or unlocks an editor window, as its padlock does: Esc and f + H pass over it and it keeps its "
+                        + "place. Opens no window. Outside the undo. Answers like plugin.editor_locks.",
+                 params: [ParamSpec("editor", "uuid", "The plugin, ARA source plugin or image effect."),
+                          ParamSpec("locked", "bool", "Lock or unlock."),
+                          ParamSpec("x", "double", required: false, "Left edge; needed to lock when the window is not open."),
+                          ParamSpec("y", "double", required: false, "TOP edge (y up); likewise."),
+                          ParamSpec("open", "bool", required: false,
+                                    "Whether it reopens with the project, when no window is open (default true).")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("editor")
+            guard try p.bool("locked") else {
+                vm.unlockEditor(id)
+                return Self.editorLocksJSON(vm)
+            }
+            guard vm.lockableEditors()[id] != nil else {
+                throw CommandError(code: .not_found, message: "unknown editor: \(id.uuidString)")
+            }
+            let frame = vm.editorWindow(id)?.frame
+            guard let x = try p.optionalDouble("x") ?? frame.map({ Double($0.minX) }),
+                  let y = try p.optionalDouble("y") ?? frame.map({ Double($0.maxY) }) else {
+                throw CommandError(code: .bad_params, message: "x and y are needed: the window is not open")
+            }
+            vm.lockEditor(id, topLeft: CGPoint(x: x, y: y))
+            if frame == nil, try p.bool("open", or: true) { vm.lockedEditorsHeldOpen.insert(id) }
+            else { vm.lockedEditorsHeldOpen.remove(id) }
+            return Self.editorLocksJSON(vm)
         }
 
         register("plugin.sidechain_sources",

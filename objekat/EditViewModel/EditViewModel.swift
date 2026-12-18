@@ -612,7 +612,7 @@ final class EditViewModel {
                 let id = UUID(uuidString: key)
                 DispatchQueue.main.async {
                     guard let self else { return }
-                    if isOpen { self.openEditorPluginID = id; if let id { self.placeTiledEditor(id) } }
+                    if isOpen { self.openEditorPluginID = id; if let id { self.placeTiledEditor(id); self.lockedEditorDidAppear(id) } }
                     else if self.openEditorPluginID == id { self.openEditorPluginID = nil }
                     // An editor window that closes by itself (the ✕ button) goes back through
                     // no Swift call: it is here, and nowhere else, that the parameter-touch
@@ -688,6 +688,20 @@ final class EditViewModel {
     /// coordinates. Outside observation (nothing draws it) and outside the document (it is the
     /// working session's layout, not the project's), gone with the process. @see EditViewModel+EditorFrames.
     @PerceptionIgnored var editorTopLefts: [UUID: CGPoint] = [:]
+
+    /// The LOCKED editor windows (format 52), by plugin / ARA source / image effect id: where each one lives.
+    /// Outside the undo. @see EditViewModel+EditorLocks.
+    var editorLocks: [UUID: EditorWindowLock] = [:]
+    /// The locked editors that count as open although no window says so: closed by a tab switch, or read
+    /// open in the file and not back yet (never back with `--headless`).
+    @PerceptionIgnored var lockedEditorsHeldOpen: Set<UUID> = []
+    /// Where the app itself just laid a locked window: that move is not the hand's.
+    @PerceptionIgnored var editorPlacedTopLefts: [UUID: CGPoint] = [:]
+    /// The locked editors reopening with the project: they must not take the keyboard from the timeline.
+    @PerceptionIgnored var lockedEditorsReopening: Set<UUID> = []
+    /// The screen each editor was asked for from (a native window is born later, once its instance is loaded).
+    @PerceptionIgnored var editorBirthAreas: [UUID: CGRect] = [:]
+    @PerceptionIgnored var editorMoveObservers: [NSObjectProtocol] = []
 
     /// The names and ranges of the automatable parameters, by plugin (@see pluginParamInfos). A PURE cache:
     /// outside observation, because it fills lazily FROM the rendering — an automation

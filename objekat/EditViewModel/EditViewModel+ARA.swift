@@ -365,6 +365,7 @@ extension EditViewModel {
     func openARAEditor(objectID: UUID) -> Bool {
         guard hasInterface, let engine, let src = find(id: objectID)?.araSource,
               araSynced.contains(objectID), araSyncFailures[objectID] == nil else { return false }
+        noteEditorBirthScreen(src.plugin.id)
         engine.openARAEditor(forObjectID: objectID.uuidString, sourceKey: src.plugin.id.uuidString,
                              colorHex: ObjekatPalette.pluginHex(src.plugin.colorIndex))
         return true

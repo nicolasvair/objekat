@@ -849,6 +849,10 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 // the window is created; its `frame.size.width` is the width it takes. nil = none.
 - (void)setPluginEditorTitleAccessoryProvider:(NSView* _Nullable (^ _Nullable)(NSString* _Nonnull pluginKey))provider;
 
+// A view Swift lays just beside the close button of every native editor window, ARA ones included (the padlock);
+// its `frame.size` is the size it takes. nil = none.
+- (void)setPluginEditorLockViewProvider:(NSView* _Nullable (^ _Nullable)(NSString* _Nonnull pluginKey))provider;
+
 // Where a native editor window REOPENS. Asked once the window exists, with its size in points: return
 // YES and fill `origin` (AppKit coordinates, the window frame's origin) to put it there, NO to leave it
 // where the engine placed it (centred, cascaded below the editors already open). nil = never asked.
@@ -879,11 +883,12 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 // Bascule « masquer / montrer tous les éditeurs » (F tenu + Échap, @see EditViewModel
 // `togglePluginEditorsVisibility`). Un éditeur masqué reste OUVERT (isPluginEditorOpen le dit
 // toujours) : seule sa fenêtre est retirée de l'écran.
-- (BOOL)isAnyPluginEditorVisible;
-// Un éditeur natif (plugin ou ARA) est-il ouvert, même masqué ? (Échap : fermer d'abord, désélectionner ensuite.)
-- (BOOL)isAnyPluginEditorOpen;
-// Masque tous les éditeurs natifs visibles ; rend les clés (ObjectPlugin.id.uuidString) de ceux-là.
-- (NSArray<NSString*>* _Nonnull)hideVisiblePluginEditors;
+// Les clés des éditeurs natifs (plugin ou ARA) visibles à l'écran, et celles des éditeurs ouverts, même masqués.
+// L'app y retire les fenêtres verrouillées avant de masquer ou de fermer.
+- (NSArray<NSString*>* _Nonnull)visiblePluginEditorKeys;
+- (NSArray<NSString*>* _Nonnull)openPluginEditorKeys;
+// Masque ces éditeurs-là.
+- (void)hidePluginEditors:(NSArray<NSString*>* _Nonnull)keys;
 // Ré-affiche ceux de ces éditeurs qui sont encore ouverts, sans leur donner le focus clavier.
 - (void)showPluginEditors:(NSArray<NSString*>* _Nonnull)keys;
 

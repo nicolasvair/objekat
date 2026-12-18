@@ -126,22 +126,27 @@ extension EditViewModel {
     /// stems' bus chains (INC 2, not covered by `allPluginRefs()`, @see `Stem.plugins`), because a
     /// bus's FX editor is exactly as capable of outliving the engine state it points at as an
     /// object's.
-    func closeAllPluginEditors() {
+    ///
+    /// `sparingLocked`: what a bare Esc asks — the locked windows stay. Without it the document is leaving:
+    /// the locked windows go too, and stay OPEN as far as the document is concerned (they come back with it).
+    func closeAllPluginEditors(sparingLocked: Bool = false) {
+        if !sparingLocked { holdOpenLockedEditors() }
+        func spared(_ id: UUID) -> Bool { sparingLocked && isEditorLocked(id) }
         // An ARA source's editor (Melodyne) belongs to the object's clip, not to a plugin-list: it is
         // not in `allPluginRefs()`. Closing one that is not open is a no-op.
-        for o in araObjects() { closeARAEditor(objectID: o.id) }
-        for ref in allPluginRefs() {
+        for o in araObjects() where !(o.araSource.map { spared($0.plugin.id) } ?? false) { closeARAEditor(objectID: o.id) }
+        for ref in allPluginRefs() where !spared(ref.plugin.id) {
             if isPluginEditorOpen(plug: ref.plugin) { closePluginEditor(plug: ref.plugin) }
         }
         for stem in stems {
-            for plug in Self.flattenLeaves(stem.plugins) {
+            for plug in Self.flattenLeaves(stem.plugins) where !spared(plug.id) {
                 if isPluginEditorOpen(plug: plug) { closePluginEditor(plug: plug) }
             }
         }
         // The inputs' chains (E9): an FX on a card input, an instrument on a MIDI input.
-        for plug in inputChains.allPlugins where isPluginEditorOpen(plug: plug) { closePluginEditor(plug: plug) }
+        for plug in inputChains.allPlugins where !spared(plug.id) && isPluginEditorOpen(plug: plug) { closePluginEditor(plug: plug) }
         // The image effects' windows: plugin editors of the picture, closed with the sound's.
-        VideoEffectEditorWindow.closeAll()
+        VideoEffectEditorWindow.closeAll(except: sparingLocked ? Set(editorLocks.keys) : [])
     }
 
     // MARK: - Park / restore
