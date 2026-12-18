@@ -1137,6 +1137,8 @@ final class EditViewModel {
     var groupsFoldedFromAutomation: Set<UUID> = []
     /// @see EditViewModel+ExportRegions
     var exportBatch: ExportBatch? = nil
+    /// The picture of a VIDEO regions batch in the background, frozen with its copy of the project.
+    @PerceptionIgnored var exportBatchVideoFrame: VideoExportFrame? = nil
     /// The EXPORT QUEUE (@see EditViewModel+ExportQueue): exports prepared now, each from a copy of its
     /// project FROZEN at the moment it was added, rendered one after the other. It lives on the view-model,
     /// not in a document: it outlives tab switches, and it is never saved — a relaunch starts empty.

@@ -26,7 +26,7 @@ nonisolated enum DiagStore {
 
     /// Réécrit quand la version du texte change : un dossier de journaux doit s'expliquer seul à celui
     /// (Claude) qui l'ouvre sans rien savoir de l'app.
-    private static let readmeStamp = "<!-- objekat-diag-readme 3 -->"
+    private static let readmeStamp = "<!-- objekat-diag-readme 4 -->"
 
     static func writeReadmeIfNeeded(_ root: URL) {
         let url = root.appendingPathComponent("README.md")
@@ -47,7 +47,8 @@ nonisolated enum DiagStore {
 
         Une ligne : `HH:MM:SS.mmm +secondes CAT   message` (`+secondes` depuis le début de session).
         Catégories : PROJ, KEY, MENU, MOUSE, EDIT (point d'annulation : fonction, fichier:ligne),
-        UNDO, API (`nom {paramètres}` à l'appel, `nom → ok|erreur … durée` au retour), TRANS, PLUG,
+        UNDO, API (`nom {paramètres}` à l'appel, `nom → ok|erreur … durée` au retour), TRANS, RENDU
+        (export, début : portée et plage ; fin : durée réelle du fichier), PLUG,
         AUDIO, TE (moteur), DLG, ISSUE (problème signalé), CRASH, EXIT.
         Session finie sur `CRASH` : plantée ; sur `EXIT` : fin normale (ou SIGTERM/SIGINT) ; sur
         autre chose : tuée sans prévenir.

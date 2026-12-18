@@ -137,7 +137,7 @@ struct ExportSettings: Equatable {
 // MARK: - Where a render takes the project from
 
 /// What a render is made OF. `.live` is the project in front of the hand — cloned (or rendered) at the
-/// moment the render starts. `.snapshot` is a copy FROZEN earlier by the export queue
+/// moment the render starts. `.snapshot` is a copy FROZEN earlier by the export queue, or at the launch of a regions batch in the background
 /// (`OBJEngineCore.freezeExportSnapshot…`): the render starts from that copy alone, whatever became of the
 /// project since (edited, closed, replaced by another tab). One frozen copy can hold several ranges (a
 /// batch of regions): `rangeIndex` says which one this render is.
@@ -211,9 +211,13 @@ struct ExportJob: Equatable {
     var batchResult: String? = nil
     /// The export queue's element this render belongs to (nil for an export launched by hand).
     var queueItemID: UUID? = nil
-    /// True when the render is made from a copy frozen by the queue: it reads nothing of the project in
-    /// front, so it neither pins it nor suspends the engine's sync.
+    /// True when the render is made from a copy frozen by the queue, or by a regions batch in the
+    /// background: it reads nothing of the project in front, so it neither pins it nor suspends the
+    /// engine's sync. Whether it belongs to the queue is `queueItemID`'s to say.
     var rendersFromSnapshot: Bool = false
+    /// `EditViewModel.projectLoadToken` at the launch: another value now means the document in front is no
+    /// longer the one this render came from. @see EditViewModel.reopenExportPanel
+    var launchToken: Int = 0
 
     var isRunning: Bool { phase == .preparing || phase == .rendering || phase == .encoding || phase == .video }
 

@@ -3755,6 +3755,18 @@ too recent and unguarded; it does NOT see the four traps below, which are silent
   the veil on a comment across a group's window, the snap feel, the object trim cropping the selected comments (no
   preview).
 
+- **A regions export in the background pins nothing; the window opens on the whole project** (18 December 2026,
+  branch `fix/export-background`). `runRegionsExport` with `renderInBackground` freezes the project ONCE at the launch
+  (`freezeExportSnapshot`, every region's range in one copy, released by `finishExportBatch`) and the batch's `source`
+  is that `.snapshot`: tabs, New and Open are free, an edit during region 1 does not reach region 2. A DIRECT batch
+  still reads the live Edit and pins it. So `rendersFromSnapshot` no longer means "of the queue": that is
+  `queueItemID != nil`. A video batch freezes its picture beside the copy (`exportBatchVideoFrame`).
+  `openingRangeMode`: a loop zone alone no longer opens the window on IN-OUT (it exported the loop instead of the
+  piece); only a stored "in-out" does. `launchToken` (= `projectLoadToken`) on the job and the batch: the window brought
+  back from another tab offers THAT tab's settings. The journal has a `RENDU` category (5 letters at most): scope and
+  range at the start, the file's real length at the end, `ÉCART` when they differ.
+  Test: `tools/scenario_export_background.py` (Debug build). **Not seen on screen**; the video batch not exercised.
+
 ---
 
 ## History — where the current model comes from

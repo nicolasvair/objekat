@@ -257,6 +257,23 @@ extension EditViewModel {
             if !ok { return }
         }
 
+        // In the background: the project is frozen ONCE, here, every region's range in the same copy — what
+        // the queue does. Each region then renders from that copy, so the batch pins nothing: tabs can be
+        // switched, and an edit made during region 1 does not slip into region 2. A DIRECT batch reads the
+        // project in front from end to end, and goes on pinning it.
+        if settings.renderInBackground, let engine {
+            syncBridge(force: true)                 // the copy is taken of the engine: bring it up to the model
+            releaseControlAutomationOverrides()     // an export renders the automation (@see runExport)
+            let ranges = targets.map { [NSNumber(value: $0.start), NSNumber(value: $0.end)] }
+            guard let id = engine.freezeExportSnapshot(forRanges: ranges) else {
+                exportAlert(L("export.phase.failed"), L("export.error.renderFailed"))
+                return
+            }
+            batch.source = .snapshot(id: id, projectName: projectName, rangeIndex: 0)
+            exportBatchVideoFrame = settings.format.isVideo ? videoExportFrame : nil
+        }
+        batch.launchToken = projectLoadToken
+
         if persistingPreferences { persistExportPreferences(settings) }
         batch.settings.regionIDs = nil
         exportBatch = batch
@@ -285,7 +302,8 @@ extension EditViewModel {
             exportBatch = batch
             exportQueueRefusal = nil
 
-            // A batch of the queue renders from its frozen copy, one range of it per region.
+            // A batch of the queue, or one in the background, renders from its frozen copy, one range of it
+            // per region.
             let source = batch.source.snapshotRange(i)
             runExport(s, persistingPreferences: false, confirmedOverwrite: true,
                       source: source, queueItemID: batch.queueItemID)
@@ -334,6 +352,11 @@ extension EditViewModel {
     /// The batch is over: one sentence for the whole, and the job takes its colour.
     private func finishExportBatch() {
         guard let batch = exportBatch else { return }
+        // A copy frozen by the queue is the queue's to release (@see finishExportQueueItem).
+        if batch.queueItemID == nil, case .snapshot(let id, _, _) = batch.source {
+            engine?.releaseExportSnapshot(id)
+            exportBatchVideoFrame = nil
+        }
         let folderName = batch.settings.folder.lastPathComponent
         let done = batch.doneCount, failed = batch.failedCount
         let summary: String

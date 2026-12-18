@@ -43,6 +43,7 @@ nonisolated enum Diag {
         case edit = "EDIT"      // point d'annulation posé (pushUndo) : qui, où
         case undo = "UNDO"      // annuler / rétablir
         case api = "API"        // commande de l'API
+        case export = "RENDU"   // rendu d'export (5 lettres au plus) : début (portée, plage), fin (durée réelle du fichier)
         case trans = "TRANS"    // lecture / arrêt / enregistrement
         case plug = "PLUG"      // plugins : ajout, éditeur, chargement d'état
         case audio = "AUDIO"    // carte son
