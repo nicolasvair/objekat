@@ -334,7 +334,10 @@ extension EditViewModel {
         })
 
         let insideIDs = Set(inside.map(\.id))
-        for clip in inside { engine?.removeSoundObject(withID: clip.id.uuidString) }
+        // `removeFromEngine`, not `removeSoundObject`: a group taken in leaves with its DESCENDANTS.
+        // Removing its container alone kept them in the engine's maps, dead, and the `syncAdd` below
+        // ran into them — a crash as soon as a cut group held another group (18 December 2026).
+        for member in inside { removeFromEngine(member) }
         items.removeAll { insideIDs.contains($0.id) }
         selectedIDs.subtract(insideIDs)
 
