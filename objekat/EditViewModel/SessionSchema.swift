@@ -18,7 +18,7 @@ enum SessionSchema {
 
     /// Version of the session format. THIS is where it gets bumped, along with the text that
     /// describes it.
-    static let formatVersion = 51
+    static let formatVersion = 52
 
     /// One entry per line: JSON has no multi-line string, and an array stays readable in the raw
     /// file where one long string full of `\n` does not.
@@ -54,6 +54,9 @@ enum SessionSchema {
         "  faded, contrast, bleach, vintage) or a .cube file (3D or 1D), copied into luts/ at import and then",
         "  RELATIVE like a sound. Applied on sRGB-encoded values; amount = the mix with the dry picture. A build",
         "  before 49 cannot read these two kinds and drops the object's whole image chain.",
+        "  Since format 52: vignette (light, size, softness, blur) — the corners darkened (light < 0.5) or",
+        "  whitened (> 0.5), and blurred, inside an ellipse of the picture's shape. A build before 52 drops the",
+        "  object's whole image chain.",
         "video (format 39) — on a CLIP only: the PICTURE of an imported video file. { pixelSize: { width, height },",
         "  nominalFPS }. The clip's `filePath` is the MOVIE (an .mp4 or .mov, referenced where it is: never",
         "  copied into the project), its window and `sourceOffset` are the picture's own. Such a clip makes no",

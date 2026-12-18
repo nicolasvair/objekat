@@ -371,7 +371,7 @@ nonisolated enum VideoResolver {
 
 nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifiable {
     nonisolated enum Kind: String, Codable, CaseIterable, Sendable {
-        case glitch, blur, color, pixelate, threshold, mirror, grain, curves, lut
+        case glitch, blur, color, pixelate, threshold, mirror, grain, curves, lut, vignette
 
         /// The localisation key of its name.
         var labelKey: String { "video.fx.\(rawValue)" }
@@ -395,6 +395,8 @@ nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifi
             // is the mix with the dry picture, automated like any other.
             case .curves:    return [p("amount", 1)]
             case .lut:       return [p("amount", 1)]
+            // `light` is centred where it does nothing: below, the corners go black; above, white.
+            case .vignette:  return [p("light", 0.2), p("size", 0.4), p("softness", 0.5), p("blur", 0)]
             }
         }
 
@@ -466,6 +468,8 @@ nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifi
             return value("amount") > 0.001 && !(curves ?? .identity).isIdentity
         case .lut:
             return value("amount") > 0.001 && !(lut?.isEmpty ?? true)
+        case .vignette:
+            return value("size") > 0.001 && (abs(value("light") - 0.5) > 0.001 || value("blur") > 0.001)
         default:
             return value("amount") > 0.001
         }
