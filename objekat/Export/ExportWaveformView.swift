@@ -170,7 +170,7 @@ struct ExportWaveformView: View {
                    with: .color(.white.opacity(0.35)), lineWidth: 1)
 
         let resolved = ctx.resolve(Text(verbatim: label)
-            .font(.system(size: 9, weight: .medium, design: .monospaced))
+            .font(.system(size: 9, weight: .medium).monospacedDigit())
             .foregroundColor(.white))
         let box = resolved.measure(in: CGSize(width: 400, height: 40))
         // On the side of the line that has room, never past the band's edges.

@@ -105,7 +105,7 @@ struct ToolVolumeLayer: View {
                                     // — Drag —
                                     VStack(spacing: 2) {
                                         Text(volumeLevelString)
-                                            .font(.system(size: 9 * k, weight: .semibold, design: .monospaced))
+                                            .font(.system(size: 9 * k, weight: .semibold).monospacedDigit())
                                             .foregroundStyle(object.isMuted ? Color.red.opacity(0.8) : Color.white)
                                         Image(systemName: "arrow.up.arrow.down")
                                             .font(.system(size: 7 * k))
@@ -144,7 +144,7 @@ struct ToolVolumeLayerMinimal: View {
              ? (object.isMuted ? L("common.muteBadge") : "")
              : volumeLevelString)
             .font(.system(size: large ? 8 * ToolOverlayGeometry.volumeLargeScale : 8,
-                          weight: .semibold, design: .monospaced))
+                          weight: .semibold).monospacedDigit())
             .foregroundStyle(object.isMuted ? Color.red.opacity(0.85) : Color.white.opacity(0.9))
             .lineLimit(1)
             .minimumScaleFactor(0.5)

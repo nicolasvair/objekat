@@ -245,7 +245,7 @@ struct CheatsheetPanel: View {
                                 ForEach(section.rows) { row in
                                     GridRow {
                                         Text(row.keys)
-                                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                            .font(.system(size: 10, weight: .semibold).monospacedDigit())
                                             .gridColumnAlignment(.trailing)
                                         Text(row.label)
                                             .font(.system(size: 10))
@@ -259,7 +259,7 @@ struct CheatsheetPanel: View {
                                 ForEach(section.rows) { row in
                                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                                         Text(row.keys)
-                                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                            .font(.system(size: 10, weight: .semibold).monospacedDigit())
                                             .frame(width: 96, alignment: .trailing)
                                         Text(row.label)
                                             .font(.system(size: 10))

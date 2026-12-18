@@ -201,7 +201,7 @@ enum TimelineCursors {
 
         let cx = size.width / 2
         let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedSystemFont(ofSize: 15, weight: .semibold),
+            .font: NSFont.systemFont(ofSize: 15, weight: .semibold),
             .foregroundColor: NSColor.black
         ]
         let str = NSAttributedString(string: open ? "[" : "]", attributes: attrs)
@@ -229,7 +229,7 @@ enum TimelineCursors {
         // arrows sit just below it.
         let cx = size.width / 2
         let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedSystemFont(ofSize: 15, weight: .semibold),
+            .font: NSFont.systemFont(ofSize: 15, weight: .semibold),
             .foregroundColor: NSColor.black
         ]
         let str = NSAttributedString(string: open ? "[" : "]", attributes: attrs)

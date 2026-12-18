@@ -374,7 +374,7 @@ struct ObjectInspectorView: View {
         TextField(text: $multiBaseBPMText) { Text(verbatim: uniformBaseBPM == nil && snap.anyBaseBPM ? "≠" : "—") }
             .frame(width: max(22, CGFloat(max(2, multiBaseBPMText.count)) * 6.2 + 6))
             .multilineTextAlignment(.center)
-            .font(.system(size: 10, design: .monospaced))
+            .font(.system(size: 10).monospacedDigit())
             .textFieldStyle(.plain)
             .padding(.horizontal, 3).padding(.vertical, 2)
             .background(RoundedRectangle(cornerRadius: 4).fill(Color.secondary.opacity(0.18)))

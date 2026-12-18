@@ -24,6 +24,8 @@ struct ObjectMarkersOverlay: View {
     /// majority (a fade handle and a traced range still live there) while leaving a few pixels of
     /// slack under the name, which is what a hand aiming at a 6 px pennant needs.
     static let grabStripHeight: Double = 14
+    private static let tagHeight: Double = 13
+    private static let tagPadding: Double = 4
 
     /// What a GESTURE UNDER WAY does to a block, in canvas px, so the marks travel with the matter
     /// they name. It is the very preview the block is drawn with, read from the one place that
@@ -120,33 +122,40 @@ struct ObjectMarkersOverlay: View {
                     // A hue asked for outright is honoured (@see Marker.colorIndex).
                     let own = m.colorIndex.map(ObjectColorPalette.color(at:)) ?? Color.white
                     let tint = sel ? Color.accentColor : own
-                    let alpha = sel ? 1.0 : 0.75
 
                     // A hairline through the whole block, so the marker names an instant in the
-                    // MATTER and not merely a spot on its rim.
+                    // MATTER and not merely a spot on its rim. Edged dark: it reads over a light
+                    // block as well as over a dark one.
                     var line = Path()
                     line.move(to: CGPoint(x: x, y: by))
                     line.addLine(to: CGPoint(x: x, y: by + blockHeight))
-                    context.stroke(line, with: .color(tint.opacity(sel ? 0.95 : 0.5)),
-                                   lineWidth: sel ? 1.5 : 1)
+                    context.stroke(line, with: .color(.black.opacity(0.55)), lineWidth: sel ? 3.5 : 3)
+                    context.stroke(line, with: .color(tint), lineWidth: sel ? 1.5 : 1)
 
-                    var tab = Path()
-                    tab.move(to: CGPoint(x: x, y: by))
-                    tab.addLine(to: CGPoint(x: x + 5, y: by))
-                    tab.addLine(to: CGPoint(x: x, y: by + 6))
-                    tab.closeSubpath()
-                    context.fill(tab, with: .color(tint.opacity(alpha)))
-
-                    guard renamingID != m.id else { continue }
+                    // The name sits on a solid tag of the mark's colour; a mark with no name (or no
+                    // room for one) keeps a small pennant.
                     let wall = min(edgesPx.first { $0 > x + 0.5 } ?? blockEndPx, blockEndPx)
-                    guard let label = fittedMarkerLabel(m.name, size: 8,
-                                                        weight: sel ? .bold : .medium,
-                                                        maxWidth: wall - (x + 7) - 2,
-                                                        context: context)
-                    else { continue }
-                    context.draw(label
-                                    .foregroundColor(sel ? Color.accentColor : Color.black.opacity(0.65)),
-                                 at: CGPoint(x: x + 7, y: by + 5), anchor: .leading)
+                    let label = renamingID == m.id ? nil
+                        : fittedMarkerLabel(m.name, size: 9, weight: sel ? .bold : .semibold,
+                                            maxWidth: wall - x - Self.tagPadding * 2 - 1,
+                                            context: context)
+                    guard let label else {
+                        var tab = Path()
+                        tab.move(to: CGPoint(x: x, y: by))
+                        tab.addLine(to: CGPoint(x: x + 6, y: by))
+                        tab.addLine(to: CGPoint(x: x, y: by + 7))
+                        tab.closeSubpath()
+                        context.fill(tab, with: .color(tint))
+                        continue
+                    }
+                    let text = context.resolve(label.foregroundColor(sel ? Color.white : Color.black))
+                    let textWidth = text.measure(in: CGSize(width: .greatestFiniteMagnitude,
+                                                            height: Self.tagHeight * 2)).width
+                    let tag = CGRect(x: x - 0.5, y: by,
+                                     width: textWidth + Self.tagPadding * 2, height: Self.tagHeight)
+                    context.fill(Path(roundedRect: tag, cornerRadius: 2.5), with: .color(tint))
+                    context.draw(text, at: CGPoint(x: x + Self.tagPadding, y: by + Self.tagHeight / 2),
+                                 anchor: .leading)
                 }
             }
         }

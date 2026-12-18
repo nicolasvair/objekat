@@ -49,37 +49,6 @@ extension TimelineView {
             entry: entry,
             zone: entry.map { _ in ContextMenuPlan.BlockZone.zone(localY: point.y - topY, blockHeight: bh) },
             lane: entry?.displayLane ?? max(0, Int((point.y - rulerH) / step)),
-            time: max(0, point.x / pps),
-            openZone: entry.flatMap { openZone(for: $0, atX: point.x) })
-    }
-
-    /// The block's VISIBLE part, in canvas px: what the opening thirds cut up. An infinite bus is
-    /// its whole lane.
-    func openZoneSpan(for entry: LaneEntry) -> (x: Double, width: Double) {
-        let infinite = entry.item.isInfiniteBus
-        return visibleSpan(blockX: infinite ? 0 : entry.absStart * pixelsPerSecond,
-                           blockWidth: infinite ? contentWidth
-                                                : max(entry.item.duration * pixelsPerSecond, 2),
-                           scrollOffsetX: scrollOffsetX, viewportWidth: viewportWidth)
-    }
-
-    func openZone(for entry: LaneEntry, atX x: Double) -> OpenZone? {
-        let span = openZoneSpan(for: entry)
-        return OpenZone.resolve(localX: x - span.x, spanWidth: span.width)
-    }
-
-    /// The object and zone under the pointer when a double click there would read the zone: the
-    /// hover icons and their tooltip. A group only answers on its lower half (@see handleLaneClick).
-    func openZoneAim(at pos: CGPoint) -> (id: UUID, zone: OpenZone)? {
-        let entry = infiniteBusBandHit(at: pos).flatMap { viewModel.laneEntry(forID: $0.id) }
-            ?? blockEntry(at: pos)
-        guard let entry, viewModel.hasOpenZones(entry.item) else { return nil }
-        let by = rulerHeight + Double(entry.displayLane) * laneStep
-        let needsBody = entry.item.isGroup && !entry.item.isConsolidateInstance
-            && viewModel.editingPlacementID != entry.item.id
-        if needsBody, ContextMenuPlan.BlockZone.zone(localY: pos.y - by, blockHeight: blockHeight) != .body {
-            return nil
-        }
-        return openZone(for: entry, atX: pos.x).map { (entry.item.id, $0) }
+            time: max(0, point.x / pps))
     }
 }

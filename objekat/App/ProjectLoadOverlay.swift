@@ -97,7 +97,7 @@ struct ProjectLoadOverlay: View {
                 .progressViewStyle(.linear)
 
             Text(statusLabel)
-                .font(.system(size: 11, design: .monospaced))
+                .font(.system(size: 11).monospacedDigit())
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.middle)

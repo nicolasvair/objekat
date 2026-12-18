@@ -162,7 +162,7 @@ struct SynopticCardView: View {
         .overlay(alignment: .topLeading) {
             if isARA {
                 Text(verbatim: "ARA")
-                    .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                    .font(.system(size: 9, weight: .semibold).monospacedDigit())
                     .foregroundStyle(plugin.color)
                     .padding(.horizontal, 5)
                     .frame(height: 13)

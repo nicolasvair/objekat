@@ -78,6 +78,8 @@ struct TimelineView: View {
     // tool controls to the block's visible portion (see visibleSpan).
     @State var viewportWidth: CGFloat = 800
     @State private var viewportHeight: CGFloat = 400
+    /// Where the panels carrying buttons sit, for the help stack to keep off them.
+    @State private var buttonHUDFrame: CGRect = .zero
     @State private var scrollPosition = ScrollPositionCompat()
     @State private var scrollAnchor = TimelineScrollAnchor()
     @State private var currentSelectionCursor: Double = 0
@@ -995,12 +997,6 @@ struct TimelineView: View {
                                       laneStep: laneStep, blockHeight: blockHeight)
                         .allowsHitTesting(false)
                         .zIndex(2.565)
-                    OpenZoneIconsLayer(store: hoverStore, viewModel: viewModel,
-                                       span: { openZoneSpan(for: $0) },
-                                       rulerHeight: rulerHeight, laneStep: laneStep,
-                                       blockHeight: blockHeight)
-                        .allowsHitTesting(false)
-                        .zIndex(2.566)
                 }
 
                 // The out-of-range masks of OPEN objects (the zones before/after the played range, inside
@@ -1256,20 +1252,28 @@ struct TimelineView: View {
         // scrolls off with the content stops naming anything. @see MarkerLaneHeaderView
         .overlay(alignment: .topLeading) { markerLaneHeaders }
         .overlay(alignment: .bottomTrailing) { toolIndicator }
-        // The cheat sheet and the HUD share the bottom of the view, stacked: the shortcut list reads
-        // above the status bands, without hiding the centre of the timeline.
-        .overlay(alignment: .bottom) {
-            VStack(spacing: 6) {
+        // The cheat sheet and the HUD share one stack, at the bottom of the view unless it would
+        // cover the pointer or what is being edited (@see HUDPlacement).
+        .overlay {
+            HUDPlacementLayer(topInset: CGFloat(rulerHeight),
+                              avoid: { editedZoneRects() + [buttonHUDFrame] }) {
                 cheatsheetOverlay
                 fileDropHintOverlay
                 pluginDropHUD
                 moveDragHUD
                 fadeDragHUD
+                sidechainPickHUD
+                selectionInfoHUD
+            }
+        }
+        // The panels that carry buttons move off the edited zone only: they have to be reachable.
+        .overlay {
+            HUDPlacementLayer(topInset: CGFloat(rulerHeight), dodgesPointer: false,
+                              avoid: { editedZoneRects() },
+                              onFrame: { buttonHUDFrame = $0 }) {
                 heldSoloHUD
                 soloHUD
                 stemAssignHUD
-                sidechainPickHUD
-                selectionInfoHUD
             }
         }
         .onAppear {
@@ -1556,8 +1560,6 @@ struct TimelineView: View {
         }
         // The editing zones are only revealed under the selection tool.
         if viewModel.activeTool != .toolSelection { hoverStore.setEditZoneHover(nil) }
-        hoverStore.setOpenZoneHover(viewModel.activeTool == .toolSelection
-            ? openZoneAim(at: pos).map { .init(id: $0.id, zone: $0.zone) } : nil)
         switch viewModel.activeTool {
         case .toolCut:
             guard let entry = blockEntry(at: pos)
@@ -4294,7 +4296,7 @@ struct TimelineView: View {
                               on: Bool, locked: Bool) -> some View {
         HStack(spacing: 4) {
             Text(glyph)
-                .font(.system(size: 11, weight: .bold, design: .rounded))
+                .font(.system(size: 11, weight: .bold))
             Text(label)
                 .font(.system(size: 10))
             if locked {
@@ -4379,6 +4381,33 @@ struct TimelineView: View {
         }
     }
 
+    /// What is being edited, in viewport coordinates: the time selection and the selected blocks
+    /// (their open rows included).
+    private func editedZoneRects() -> [CGRect] {
+        let pps = pixelsPerSecond
+        let view = CGRect(x: 0, y: 0, width: viewportWidth, height: viewportHeight)
+        func rect(x: Double, width: Double, lane: Int, height: Double) -> CGRect {
+            CGRect(x: x - Double(scrollOffsetX),
+                   y: rulerHeight + Double(lane) * laneStep - Double(scrollOffsetY),
+                   width: width, height: height)
+        }
+        var rects: [CGRect] = []
+        if let ts = viewModel.timeSelection, let top = ts.lanes.min(), let bottom = ts.lanes.max() {
+            rects.append(rect(x: ts.timeRange.lowerBound * pps,
+                              width: (ts.timeRange.upperBound - ts.timeRange.lowerBound) * pps,
+                              lane: top,
+                              height: Double(bottom - top) * laneStep + blockHeight))
+        }
+        if !viewModel.selectedIDs.isEmpty {
+            for e in viewModel.laneEntries where viewModel.selectedIDs.contains(e.item.id) {
+                rects.append(rect(x: e.absStart * pps, width: e.item.duration * pps,
+                                  lane: e.displayLane,
+                                  height: Double(e.item.expandedSpan) * laneStep + blockHeight))
+            }
+        }
+        return rects.map { $0.intersection(view) }.filter { !$0.isNull }
+    }
+
     /// The cheat sheet (a tool key or a modifier held) — see ShortcutCheatsheet.
     @ViewBuilder
     private var cheatsheetOverlay: some View {
@@ -4436,7 +4465,7 @@ struct TimelineView: View {
             HStack(spacing: 4) {
                 if mode == .sequential {
                     Text(verbatim: "⌥")
-                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .font(.system(size: 9, weight: .bold).monospacedDigit())
                         .foregroundStyle(active ? Color.accentColor : .secondary)
                 }
                 Text(mode.title)
@@ -4514,7 +4543,7 @@ struct TimelineView: View {
     private var toolIndicator: some View {
         HStack(spacing: 4) {
             Image(systemName: toolIcon).font(.system(size: 10))
-            Text(toolKey).font(.system(size: 10, weight: .bold, design: .monospaced))
+            Text(toolKey).font(.system(size: 10, weight: .bold).monospacedDigit())
         }
         .foregroundStyle(.secondary)
         .padding(.horizontal, 7).padding(.vertical, 4)
@@ -4743,7 +4772,7 @@ struct TimelineView: View {
                 Text(L("hud.selection.title")).font(.system(size: 11, weight: .bold))
                 // Its own format (`24s 500ms`), not the crossfade HUD's shared one.
                 Text(SelectionDurationText.string(d, minutes: { L("duration.minutes", $0) }))
-                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                    .font(.system(size: 10, weight: .medium).monospacedDigit())
                 if sr > 0, d < 1 {
                     Text(verbatim: "·").font(.system(size: 10)).foregroundStyle(.secondary)
                     Text(L("hud.selection.samples", Self.selectionSamplesString(d, sampleRate: sr), AudioStatusText.shortRate(sr)))
@@ -5389,7 +5418,7 @@ private struct HUDButton: View {
             HStack(spacing: 4) {
                 Text(title).font(.system(size: 10, weight: .semibold))
                 Text(shortcut)
-                    .font(.system(size: 9, weight: .medium, design: .rounded))
+                    .font(.system(size: 9, weight: .medium))
                     .opacity(0.65)
             }
             .padding(.horizontal, 8)

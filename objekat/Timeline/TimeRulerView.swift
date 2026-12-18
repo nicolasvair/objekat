@@ -108,7 +108,7 @@ struct TimeRulerView: View {
                         let isMajorBar = bar % majorMult == 0
                         if showBarLabel && isMajorBar {
                             let label = Text(verbatim: "\(bar + 1)")
-                                .font(.system(size: 8, design: .monospaced))
+                                .font(.system(size: 8).monospacedDigit())
                                 .foregroundColor(.secondary)
                             context.draw(label, at: CGPoint(x: barX + 3, y: height * 0.55), anchor: .topLeading)
                         }
@@ -133,7 +133,7 @@ struct TimeRulerView: View {
                                 timeStr = "0s"
                             }
                             let timeLabel = Text(timeStr)
-                                .font(.system(size: 9, design: .monospaced))
+                                .font(.system(size: 9).monospacedDigit())
                                 .foregroundColor(Color.secondary.opacity(0.5))
                             context.draw(timeLabel, at: CGPoint(x: barX + 3, y: height * 0.05), anchor: .topLeading)
                         }
@@ -248,7 +248,7 @@ struct TimeRulerView: View {
                         labelStr = "\(Int((t * 1000).rounded()))ms"
                     }
                     let label = Text(labelStr)
-                        .font(.system(size: 9, design: .monospaced))
+                        .font(.system(size: 9).monospacedDigit())
                         .foregroundColor(isBpm ? Color.secondary.opacity(0.5) : Color.secondary)
                     context.draw(label, at: CGPoint(x: x + 3, y: height * 0.05), anchor: .topLeading)
                 }
@@ -310,7 +310,7 @@ struct TimeRulerView: View {
 
         // The 'I' / 'O' label
         let label = Text(verbatim: isIn ? "I" : "O")
-            .font(.system(size: 7, weight: .bold, design: .monospaced))
+            .font(.system(size: 7, weight: .bold).monospacedDigit())
             .foregroundColor(color)
         let labelX = isIn ? x + flagW + 2 : x - flagW - 2
         context.draw(label, at: CGPoint(x: labelX, y: flagH * 0.25),

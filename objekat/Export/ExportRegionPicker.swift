@@ -137,7 +137,7 @@ struct ExportRegionPicker: View {
                 .frame(width: 8, height: 8)
 
             Text(verbatim: fileName ?? "")
-                .font(.system(size: 11, design: .monospaced))
+                .font(.system(size: 11).monospacedDigit())
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .help(fileName ?? "")
@@ -152,7 +152,7 @@ struct ExportRegionPicker: View {
             Spacer(minLength: 4)
 
             Text(verbatim: ExportTimecode.string(e.duration))
-                .font(.system(size: 10, design: .monospaced))
+                .font(.system(size: 10).monospacedDigit())
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .fixedSize()

@@ -62,7 +62,7 @@ struct VideoEffectPickerSheet: View {
                                 }
                                 Spacer(minLength: 4)
                                 Text(L("video.fx.mode.image"))
-                                    .font(.system(size: 9, design: .monospaced)).foregroundStyle(.tertiary)
+                                    .font(.system(size: 9).monospacedDigit()).foregroundStyle(.tertiary)
                             }
                         }
                     }

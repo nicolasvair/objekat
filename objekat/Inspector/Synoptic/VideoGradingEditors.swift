@@ -177,7 +177,7 @@ struct VideoCurvesEditor: View {
             if let i = held ?? hovered, pts.indices.contains(i) {
                 let p = pts[i]
                 let text = Text(verbatim: "\(Int((p.x * 255).rounded())) → \(Int((p.y * 255).rounded()))")
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(.system(size: 10).monospacedDigit())
                 let resolved = ctx.resolve(text)
                 let s = resolved.measure(in: size)
                 let q = toView(p)

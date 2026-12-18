@@ -81,7 +81,7 @@ struct ExportProgressBar: View {
                         progressBar(for: job)
                         if !job.isIndeterminate {
                             Text(verbatim: "\(Int(job.progress * 100)) %")
-                                .font(.system(size: 11, design: .monospaced))
+                                .font(.system(size: 11).monospacedDigit())
                                 .foregroundStyle(.secondary)
                                 .frame(width: 42, alignment: .trailing)
                         }

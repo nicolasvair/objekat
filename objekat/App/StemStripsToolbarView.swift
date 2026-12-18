@@ -408,13 +408,13 @@ private struct StemStripButton: View {
                 // The number IS the label here, so it takes the name's weight and its strike-through
                 // rather than the secondary grey of a shortcut reminder.
                 Text(verbatim: "\(displayIndex)")
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .font(.system(size: 10, weight: .bold).monospacedDigit())
                     .strikethrough(stem.muted, color: .secondary)
                     .lineLimit(1)
             } else {
                 if let number {
                     Text(verbatim: "\(number)")
-                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .font(.system(size: 9, weight: .bold).monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
                 Text(isMain ? L("stem.main.name") : stem.name)
@@ -488,7 +488,7 @@ private struct StemFXPopover: View {
             HStack(spacing: 6) {
                 if let number {
                     Text(verbatim: "\(number)")
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .font(.system(size: 10, weight: .bold).monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
 

@@ -72,7 +72,7 @@ struct ExtensionControlsForm: View {
                     Spacer(minLength: 8)
                     if let fraction {
                         Text(verbatim: "\(Int((fraction * 100).rounded())) %")
-                            .font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
+                            .font(.system(.caption).monospacedDigit()).foregroundStyle(.secondary)
                     }
                 }
                 if let fraction {
@@ -137,7 +137,7 @@ struct ExtensionControlsForm: View {
                        in: c.min...c.max, step: c.step)
                     .disabled(!enabled)
                 Text(verbatim: format(values[c.id]?.doubleValue ?? c.min, c))
-                    .font(.system(.caption, design: .monospaced))
+                    .font(.system(.caption).monospacedDigit())
                     .frame(width: 64, alignment: .trailing)
                     .foregroundStyle(enabled ? .primary : .secondary)
             }

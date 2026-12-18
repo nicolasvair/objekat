@@ -48,6 +48,13 @@ if [ "$CURRENT" != "$N" ]; then
 fi
 echo "note: build number: CFBundleVersion = $N"
 
+# Date and time of this build, shown next to the number in the About panel.
+D=$(date '+%d/%m/%Y %H:%M')
+if ! /usr/libexec/PlistBuddy -c "Set :OBJBuildDate $D" "$PLIST" 2>/dev/null \
+   && ! /usr/libexec/PlistBuddy -c "Add :OBJBuildDate string $D" "$PLIST" 2>/dev/null; then
+    echo "warning: build number: could not write OBJBuildDate into $PLIST"
+fi
+
 # Re-seal only if there was a signature and the edit broke it.
 if [ -d "$APP/Contents/_CodeSignature" ] && [ "${CODE_SIGNING_ALLOWED:-YES}" != "NO" ] \
    && ! /usr/bin/codesign --verify --strict "$APP" >/dev/null 2>&1; then

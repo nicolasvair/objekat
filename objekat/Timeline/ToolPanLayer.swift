@@ -36,7 +36,7 @@ struct ToolPanLayer: View {
                                     .frame(width: knobSize(sw, geo.size.height),
                                            height: knobSize(sw, geo.size.height))
                                 Text(panString)
-                                    .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                                    .font(.system(size: 9, weight: .semibold).monospacedDigit())
                                     .foregroundStyle(.white)
                             }
                         }

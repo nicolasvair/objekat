@@ -53,7 +53,7 @@ struct BuiltInPluginEditorView: View {
                     .frame(width: 44, alignment: .leading)
                 Spacer()
                 Text(formatValue(p))
-                    .font(.caption.monospaced()).foregroundStyle(.secondary)
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     .frame(width: 60, alignment: .trailing)
             }
             Slider(
