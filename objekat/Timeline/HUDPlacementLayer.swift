@@ -58,7 +58,10 @@ struct HUDPlacementLayer<Content: View>: View {
             matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .scrollWheel,
                        .flagsChanged, .keyDown]) { event in
             if let window = event.window, let content = window.contentView {
-                let p = content.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+                // A mouse event carries its own position; keys and wheel ask the window.
+                let isMouse = [.mouseMoved, .leftMouseDragged, .rightMouseDragged].contains(event.type)
+                let p = content.convert(isMouse ? event.locationInWindow
+                                                : window.mouseLocationOutsideOfEventStream, from: nil)
                 pointer = content.isFlipped ? p : CGPoint(x: p.x, y: content.bounds.height - p.y)
             }
             return event
