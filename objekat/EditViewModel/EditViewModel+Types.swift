@@ -23,6 +23,9 @@ struct ProjectDocument: Codable {
     /// nobody should have to turn the snap off again on every open. nil/absent (an older file, and
     /// the app's own start) ⇒ ON, which is where a fresh project begins.
     var snapEnabled: Bool?
+    /// Whether time was LOCKED (moves vertical only, @see EditViewModel.timeLocked) as the project
+    /// was left. A project's setting, like the snap. Written only when on; absent ⇒ off.
+    var timeLocked: Bool?
     /// The registry of the consolidated objects referenced by `SoundObject.consolidateID` in
     /// `items`. nil/absent ⇒ none.
     var consolidateDefinitions: [ConsolidateDefinition]?
@@ -77,7 +80,7 @@ struct ProjectDocument: Codable {
     enum CodingKeys: String, CodingKey {
         case schemaNote = "_readme"
         case version, items, stems, tempo, timeSigNumerator, timeSigDenominator
-        case gridMode, snapEnabled, viewport, leftPanel, markerLanes, comments, fxLinks, canvasSettings, recordInputs, inputChains, midiSequences, controlMappings, exportPrefs, osc, customScripts
+        case gridMode, snapEnabled, timeLocked, viewport, leftPanel, markerLanes, comments, fxLinks, canvasSettings, recordInputs, inputChains, midiSequences, controlMappings, exportPrefs, osc, customScripts
         // The Swift identifier is "consolidated" (@see plan_consolidate.md); the JSON key stays
         // "objectDefinitions" — every session on disk already carries the registry under that
         // key (cas E7: rename the code, never the key).
@@ -90,6 +93,7 @@ struct ProjectDocument: Codable {
          timeSigDenominator: Int? = nil,
          gridMode: GridMode? = nil,
          snapEnabled: Bool? = nil,
+         timeLocked: Bool? = nil,
          consolidateDefinitions: [ConsolidateDefinition]? = nil,
          viewport: ViewportState? = nil,
          leftPanel: LeftPanelState? = nil,
@@ -112,6 +116,7 @@ struct ProjectDocument: Codable {
         self.timeSigDenominator = timeSigDenominator
         self.gridMode = gridMode
         self.snapEnabled = snapEnabled
+        self.timeLocked = timeLocked
         self.consolidateDefinitions = consolidateDefinitions
         self.viewport = viewport
         self.leftPanel = leftPanel

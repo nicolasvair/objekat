@@ -1308,7 +1308,13 @@ extension TimelineView {
         let excl       = Set(state.anchors.keys).union(state.carriedComments.map(\.id))
 
         var dt: Double
-        if let anchor = state.timeSelectionAnchor {
+        if viewModel.timeLocked {
+            // Time locked (the toolbar's padlock): the hand's horizontal travel is read by nobody —
+            // the move is vertical only (row, into/out of a group, a gap), like an infinite bus's.
+            // No snap, hence no guide.
+            dt = 0
+            viewModel.snapGuide = nil
+        } else if let anchor = state.timeSelectionAnchor {
             // A carried time selection: it is the RANGE that snaps — its start above all, which is
             // where the caret sits — and ONLY the range: the grabbed object's edges are no
             // reference (@see SelectionMoveSnap). Without ⌥ the scraps the cut leaves at the two

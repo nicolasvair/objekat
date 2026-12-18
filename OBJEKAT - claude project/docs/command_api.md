@@ -2060,6 +2060,13 @@ grid reopens off the grid, without anyone having to turn the snap off again on e
 with no `snapEnabled` key — anything written before format 13 — opens WITH the snap, which is also
 where the app and a fresh project start. Read it back from `project.get_state`, field `snapEnabled`.
 
+**The time lock** (`project.set_time_lock {locked}`, the toolbar's padlock) is its neighbour: locked,
+a MOVE changes rows only — the drag, a carried time selection, `debug.move_drop` /
+`debug.timesel_translate` keep every start (entering / leaving a group and ⌥ copies included), and
+`object.move` with a different `start` answers `invalid_state`. Trims, fades, cuts, insert / delete
+time and paste are untouched. Saved with the file as `timeLocked` (written only when on); a fresh
+project and a file without the key are unlocked.
+
 What the snap LANDS ON, besides the grid: the two edges of every top-level object, and the **marks**
 — a marker's instant, a region's two bounds, and the marks an object carries, converted into edit
 time. A mark names an instant in the piece; an edge one has to eyeball onto it is a mark doing half

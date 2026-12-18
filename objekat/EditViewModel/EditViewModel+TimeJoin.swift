@@ -16,7 +16,11 @@ import Foundation
 //  • duplicate time zone: the blank is opened inside the group at the zone's end, then the group's
 //    own content of the zone is copied into it (the group gets no copy of itself).
 //
-// Recursively: a sub-group straddling the instant is joined in turn. The group keeps its id, its
+// An AUX is joined the same way (2026-12-18): it has no content, so joining it is its WINDOW
+// alone — it grows by the blank (`growContainer`), shrinks by the hole (`rippleShrinkContainer`),
+// and a duplicated zone gives no copy of it, it just plays on. Its sends are untouched: same aux.
+//
+// Recursively: a sub-group (or an aux) straddling the instant is joined in turn. The group keeps its id, its
 // plugins and its sends: no FX link is made for it. Refused (always cut, as before): a looping
 // group (a porthole), a consolidated instance, an infinite bus, the stage of an open consolidated
 // object, a group being baked.
@@ -28,16 +32,17 @@ extension EditViewModel {
     /// Two instants closer than this are the same one.
     static let joinEps: Double = 1e-6
 
-    /// Can this group be joined rather than cut?
-    func isJoinableGroup(_ g: SoundObject) -> Bool {
-        g.isGroup && !g.isInfiniteBus && g.consolidateID == nil && !isLoopedGroupPorthole(g)
+    /// Can this object be joined rather than cut? A group, or an aux (a window and nothing in it).
+    func isJoinable(_ g: SoundObject) -> Bool {
+        if g.isAux { return !g.isInfiniteBus && !isSessionScaffold(g.id) }
+        return g.isGroup && !g.isInfiniteBus && g.consolidateID == nil && !isLoopedGroupPorthole(g)
             && !isSessionScaffold(g.id) && !isBaking(g.id)
     }
 
     /// The joinable groups among the units of the scope that a cut at `t` would divide.
     func joinCandidates(at t: Double, container: UUID?, rows: Set<RippleRow>) -> [UUID] {
         insertionUnits(container: container, rows: rows).units.filter {
-            isJoinableGroup($0) && $0.startTime < t - Self.joinEps
+            isJoinable($0) && $0.startTime < t - Self.joinEps
                 && $0.startTime + $0.duration > t + Self.joinEps
         }.map(\.id)
     }
@@ -47,7 +52,7 @@ extension EditViewModel {
     func joinCandidates(removing lo: Double, _ hi: Double, container: UUID?,
                         rows: Set<RippleRow>) -> [UUID] {
         insertionUnits(container: container, rows: rows).units.filter {
-            isJoinableGroup($0) && $0.startTime < lo - Self.joinEps
+            isJoinable($0) && $0.startTime < lo - Self.joinEps
                 && $0.startTime + $0.duration > hi + Self.joinEps
         }.map(\.id)
     }
@@ -90,6 +95,11 @@ extension EditViewModel {
     /// window by as much. Returns the groups joined (this one and the sub-groups joined in turn).
     @discardableResult
     func joinInsertTime(group gid: UUID, at t: Double, length: Double) -> Set<UUID> {
+        // An aux: its window alone takes the blank (its curves and marks too, @see growContainer).
+        if let a = find(id: gid), a.isAux {
+            growContainer(gid, at: t, length: length)
+            return [gid]
+        }
         guard let g = find(id: gid), case .group(let children, _) = g.kind else { return [] }
         var joined: Set<UUID> = [gid]
         insertInside(children, at: t, length: length, joined: &joined)
@@ -120,7 +130,7 @@ extension EditViewModel {
             if s >= t - eps {
                 movers.append(c.id)
             } else if e > t + eps {
-                if isJoinableGroup(c) {
+                if isJoinable(c) {
                     joined.formUnion(joinInsertTime(group: c.id, at: t, length: length))
                 } else if !cuttableIDs([c.id]).isEmpty {
                     // Cut there; the right half (laid at `t`) slides.
@@ -145,7 +155,9 @@ extension EditViewModel {
     /// Takes [lo, hi] out of the group `gid` (which straddles the whole span) and closes the gap
     /// inside it; its window shrinks by the hole.
     func joinRemoveTime(group gid: UUID, lo: Double, hi: Double) {
-        guard find(id: gid) != nil else { return }
+        guard let obj = find(id: gid) else { return }
+        // An aux: its window shrinks by the hole, its curves lose the same slice.
+        if obj.isAux { rippleShrinkContainer(gid, lo: lo, hi: hi); return }
         // The hollowing, at every depth — a sub-group covering the span keeps its window, with a
         // silent hole in it, which `closeHole` then closes.
         _cutGroupChildren(groupID: gid, cutLo: lo, cutHi: hi)
@@ -172,6 +184,10 @@ extension EditViewModel {
                 movers.append(c.id)
             } else if c.isGroup, s < lo + eps, e > hi - eps {
                 closeHole(group: c.id, lo: lo, hi: hi)
+            } else if c.isAux, isJoinable(c), s < lo + eps, e > hi - eps {
+                // The hollowing leaves an aux spanning the hole whole (@see _cutGroupChildren):
+                // joined, its window closes up with the rest.
+                rippleShrinkContainer(c.id, lo: lo, hi: hi)
             }
         }
         batchItemsMutation {

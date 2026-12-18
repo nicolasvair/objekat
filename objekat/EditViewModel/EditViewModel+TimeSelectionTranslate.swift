@@ -112,7 +112,8 @@ extension EditViewModel {
     /// The release of a zone translate by `dt` seconds and `dl` display rows: the zone's own range
     /// follows. Returns the ids of the comments now at the target (the copies' under ⌥).
     @discardableResult
-    func commitTimeSelectionTranslate(_ plan: TimeSelectionTranslatePlan, dt: Double, dl: Int) -> [UUID] {
+    func commitTimeSelectionTranslate(_ plan: TimeSelectionTranslatePlan, dt rawDt: Double, dl: Int) -> [UUID] {
+        let dt = timeLocked ? 0 : rawDt   // @see timeLocked
         var laid: [UUID] = []
         let before = Set(allComments.map(\.comment.id))
         if plan.isAltCopy {
