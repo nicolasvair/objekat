@@ -127,6 +127,7 @@ nonisolated enum VideoEffectsRender {
         case .grain:     return grain(img, e, tick: tick(e, at: t))
         case .curves:    return curves(img, e)
         case .lut:       return lut(img, e)
+        case .vignette:  return vignette(img, e)
         }
     }
 
@@ -212,6 +213,52 @@ nonisolated enum VideoEffectsRender {
             .cropped(to: f)
         let laid = grey.applyingFilter("CIOverlayBlendMode", parameters: [kCIInputBackgroundImageKey: input])
         return blend(laid.cropped(to: f), over: input, amount: v(e, "amount") * 0.6)
+    }
+
+    // MARK: Vignette
+
+    /// The corners darkened (`light` under 0.5) or whitened (over), and blurred (`blur`) — one mask for both.
+    private static func vignette(_ input: CIImage, _ e: VideoEffect) -> CIImage {
+        let f = input.extent
+        guard v(e, "size") > 0.001, let mask = cornerMask(f, size: v(e, "size"), softness: v(e, "softness"))
+        else { return input }
+        var out = input
+        // Up to 6 % of the shorter side, as the blur effect.
+        let radius = v(e, "blur") * 0.06 * min(f.width, f.height)
+        if radius >= 0.5 {
+            out = out.clampedToExtent()
+                .applyingFilter("CIMaskedVariableBlur", parameters: ["inputMask": mask.clampedToExtent(),
+                                                                     kCIInputRadiusKey: radius])
+                .cropped(to: f)
+        }
+        let light = (v(e, "light") - 0.5) * 2
+        if abs(light) > 0.002 {
+            let c: CGFloat = light > 0 ? 1 : 0
+            let veil = scaled(mask, by: abs(light))
+            out = CIImage(color: CIColor(red: c, green: c, blue: c)).cropped(to: f)
+                .applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: out,
+                                                                "inputMaskImage": veil])
+        }
+        return out.cropped(to: f)
+    }
+
+    /// Grey mask, 0 in the middle, 1 in the corners. An ellipse of the picture's own shape: at distance 1 it
+    /// touches the middle of the edges, at √2 the corners. `size` brings its start in from the corners,
+    /// `softness` widens the ramp that leads to full strength there.
+    private static func cornerMask(_ f: CGRect, size: Double, softness: Double) -> CIImage? {
+        let corner = 2.0.squareRoot()
+        let start = corner - 1.1 * size
+        let end = start + 0.02 + (corner - start) * softness
+        // Drawn as a circle on a square of side 2000, then stretched onto the picture.
+        let unit = 1000.0
+        guard let gradient = CIFilter(name: "CIRadialGradient", parameters: [
+            kCIInputCenterKey: CIVector(x: 0, y: 0),
+            "inputRadius0": start * unit, "inputRadius1": end * unit,
+            "inputColor0": CIColor(red: 0, green: 0, blue: 0),
+            "inputColor1": CIColor(red: 1, green: 1, blue: 1)])?.outputImage else { return nil }
+        let toFrame = CGAffineTransform(translationX: f.midX, y: f.midY)
+            .scaledBy(x: f.width / (2 * unit), y: f.height / (2 * unit))
+        return gradient.transformed(by: toFrame).cropped(to: f)
     }
 
     // MARK: Curves, LUT

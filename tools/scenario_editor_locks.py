@@ -55,7 +55,7 @@ limiter, comp, free = plugin(main), plugin(main), plugin(obj)
 path = os.path.join(WORK, "a.objekat")
 c.send("project.save_as", {"path": path})
 check("no lock: no key in the file", "editorLocks" not in doc(path))
-check("format 52", doc(path)["version"] == 52, doc(path)["version"])
+check("format 53", doc(path)["version"] == 53, doc(path)["version"])
 
 # Locking.
 c.send("plugin.editor_lock", {"editor": limiter, "locked": True, "x": 2900.5, "y": 900})
