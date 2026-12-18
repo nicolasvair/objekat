@@ -1631,6 +1631,12 @@ final class EditViewModel {
     }
 
     var snapEnabled: Bool = true
+    /// Time locked (the toolbar's padlock): a MOVE no longer travels in time — the drag, a carried
+    /// time selection and their script doors (`debug.move_drop`, `object.move`'s `start`) keep the
+    /// objects' starts, only their row changes (entering / leaving a group included). Every other
+    /// gesture on time (trim, fades, cut, insert / delete time, paste) is untouched. The PROJECT's
+    /// setting like the snap: saved with the file, off in a fresh project (@see ProjectDocument.timeLocked).
+    var timeLocked: Bool = false
     /// The MIDI sequences the takes of a recording made through a loop look through (format 37, @see
     /// `MidiSequenceWindow`). IMMUTABLE once recorded, outside the undo (a snapshot's clip may name a sequence the
     /// live model no longer uses: it stays here until the project closes). Replaced on every load; the file keeps

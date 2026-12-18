@@ -169,6 +169,18 @@ struct TransportView: View {
                 // content's (@see densityProbe).
                 .fixedSize()
 
+            // Time lock, beside the snap: the other switch on how a move travels in time. A
+            // padlock and no word, the same button style (@see EditViewModel.timeLocked).
+            Toggle(isOn: $viewModel.timeLocked) {
+                Image(systemName: viewModel.timeLocked ? "lock.fill" : "lock.open")
+                    .font(.system(size: 10, weight: .medium))
+                    .frame(width: 12)
+            }
+                .toggleStyle(.button)
+                .controlSize(.small)
+                .help(L("transport.timeLock.help"))
+                .fixedSize()
+
             Picker(noLabel, selection: $viewModel.gridMode) {
                 Text(L("transport.grid.time")).tag(GridMode.time)
                 Text(L("transport.grid.bpm")).tag(GridMode.bpm)

@@ -261,6 +261,7 @@ extension EditViewModel {
                         timeSigDenominator: timeSigDenominator,
                         gridMode: gridMode,
                         snapEnabled: snapEnabled,
+                        timeLocked: timeLocked ? true : nil,
                         consolidateDefinitions: defs.isEmpty ? nil : defs,
                         viewport: currentViewport,
                         leftPanel: currentLeftPanel,
@@ -484,6 +485,7 @@ extension EditViewModel {
         isRestoringTransport = false
         gridMode = .time
         snapEnabled = true          // a fresh project is on the grid — @see ProjectDocument.snapEnabled
+        timeLocked = false          // and free in time — @see ProjectDocument.timeLocked
         projectURL = nil
         projectName = L("project.untitled")
         isDirty = false

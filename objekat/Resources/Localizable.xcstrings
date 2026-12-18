@@ -27815,19 +27815,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The zone crosses: %@.\n\nJoin: the groups are not cut, the edit happens inside them and they get longer or shorter.\nKeep cut: each group is split into pieces."
+            "value": "The zone crosses: %@.\n\nJoin: the groups and auxes are not cut, the edit happens inside them and they get longer or shorter.\nKeep cut: each one is split into pieces."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "La zona atraviesa: %@.\n\nUnir: los grupos no se cortan, la edición se hace dentro y se alargan o acortan.\nMantener cortados: cada grupo se divide en trozos."
+            "value": "La zona atraviesa: %@.\n\nUnir: los grupos y los aux no se cortan, la edición se hace dentro y se alargan o acortan.\nMantener cortados: cada uno se divide en trozos."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "La zone traverse : %@.\n\nRéunir : les groupes ne sont pas coupés, l’opération se fait dedans et ils s’allongent ou raccourcissent.\nGarder coupés : chaque groupe est coupé en morceaux."
+            "value": "La zone traverse : %@.\n\nRéunir : les groupes et les aux ne sont pas coupés, l’opération se fait dedans et ils s’allongent ou raccourcissent.\nGarder coupés : chacun est coupé en morceaux."
           }
         }
       }
@@ -27884,19 +27884,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Join the groups after the cut?"
+            "value": "Join after the cut?"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "¿Unir los grupos tras el corte?"
+            "value": "¿Unir tras el corte?"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Réunir les groupes après la coupe ?"
+            "value": "Réunir après la coupe ?"
           }
         }
       }
@@ -28656,6 +28656,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Snap sur grille temporelle"
+          }
+        }
+      }
+    },
+    "transport.timeLock.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lock time: objects only move vertically (row, into or out of a group)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloquear el tiempo: los objetos solo se mueven en vertical (fila, entrar o salir de un grupo)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verrouiller le temps : les objets ne se déplacent plus que verticalement (ligne, entrer ou sortir d’un groupe)"
           }
         }
       }

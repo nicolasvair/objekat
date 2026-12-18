@@ -282,6 +282,8 @@ enum SessionSchema {
         "snapEnabled — whether the snap was on when the project was saved. It belongs to the",
         "  PROJECT and not to the app: a session built off the grid reopens off the grid. Absent =",
         "  on, which is where the app and a fresh project start.",
+        "timeLocked — true when time was locked (the toolbar's padlock: a move changes rows only,",
+        "  never the start). The project's setting, like the snap. Absent = off.",
         "",
         "canvasSettings — what a script's editor window keeps IN THE PROJECT, under the key it remembers by:",
         "  { <key>: { monitorDB } }. monitorDB is the editor's LISTENING level, -20…+20 dB (absent = 0): it",

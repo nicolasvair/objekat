@@ -402,6 +402,22 @@ extension CommandRegistry {
             return .object(["snap": .bool(vm.snapEnabled)])
         }
 
+        register("project.set_time_lock",
+                 summary: "Locks or frees time (the toolbar's padlock): locked, a move changes rows "
+                        + "only (into / out of a group included) and keeps every start — the drag, a "
+                        + "carried time selection, debug.move_drop; object.move with a 'start' is "
+                        + "refused (invalid_state). Trims, fades, cuts, insert / delete time and paste "
+                        + "are untouched. The PROJECT's setting like the snap: saved with the file "
+                        + "(field 'timeLocked', written only when on), off in a fresh project.",
+                 params: [ParamSpec("locked", "bool", "true = moves are vertical only.")],
+                 // Not undoable: no more than the interface's toggle is (the snap's rule).
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            vm.timeLocked = try p.bool("locked")
+            vm.isDirty = true
+            return .object(["locked": .bool(vm.timeLocked)])
+        }
+
         register("project.set_tempo",
                  summary: "Sets the project's tempo (BPM), exactly as the transport's BPM field does: "
                         + "clamped to [20, 300] and rounded as the field rounds it, UNDOABLE (one step, "
@@ -762,6 +778,10 @@ extension CommandRegistry {
                 throw CommandError(code: .bad_params, message: "'lane' or 'start' required")
             }
             let snap = try p.bool("snap", or: false)
+            // Time locked: a new start is the one thing this command cannot give (@see timeLocked).
+            if let start, vm.timeLocked, abs(start - current.startTime) > 1e-9 {
+                throw CommandError(code: .invalid_state, message: "time is locked: only the lane can move")
+            }
             if start != nil, let why = vm.sessionRefusal(.moveInTime, ids: [id]) {
                 throw CommandError(code: .invalid_state, message: why)
             }

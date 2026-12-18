@@ -40,7 +40,9 @@ extension EditViewModel {
         // stateless form is weaker than that, so it changes nothing there; it is what holds the
         // rule for a release that comes without a drag (`debug.move_drop`). Every primitive below
         // takes `dt` as it is.
-        let dt = ZeroFloor.clampedDelta(startsAt: rawAnchors.values.map(\.start), proposedDelta: rawDt)
+        // Time locked: the release keeps every start whatever travel it is handed (@see timeLocked).
+        let dt = timeLocked ? 0
+            : ZeroFloor.clampedDelta(startsAt: rawAnchors.values.map(\.start), proposedDelta: rawDt)
 
         // An insertion hands the primitives the selection brought to RANKS (0, 1, 2… without
         // holes) and the base lane `plan.lane + rank(grabbed)`: every one of them places an anchor
