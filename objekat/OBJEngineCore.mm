@@ -1096,6 +1096,8 @@ static NSView* (^gPluginEditorAccessoryProvider)(NSString*) = nil;
 // La vue posée à DROITE de la barre de titre d'un éditeur natif (le menu des presets, @see
 // -setPluginEditorTitleAccessoryProvider:). Même régime : un seul fournisseur, l'app.
 static NSView* (^gPluginEditorTitleAccessoryProvider)(NSString*) = nil;
+// La vue posée à côté de la croix (le cadenas, @see -setPluginEditorLockViewProvider:). Même régime.
+static NSView* (^gPluginEditorLockViewProvider)(NSString*) = nil;
 // Où une fenêtre d'éditeur ROUVRE (@see -setPluginEditorPlacementProvider:) et où elle s'est
 // fermée (@see -setPluginEditorFrameRecorder:). Même régime : un seul destinataire, l'app.
 static BOOL (^gPluginEditorPlacementProvider)(NSString*, NSSize, NSPoint*) = nil;
@@ -1132,10 +1134,29 @@ struct OBJPluginEditorWindow : public juce::DocumentWindow {
     std::unique_ptr<juce::NSViewComponent> titleAccessory;
     int titleAccessoryWidth = 0;
 
+    // Le cadenas, juste à côté de la croix.
+    std::unique_ptr<juce::NSViewComponent> lockAccessory;
+    juce::Point<int> lockAccessorySize;
+
+    void setLockView(NSView* view) {
+        if (!view) return;
+        lockAccessorySize = { (int) view.frame.size.width, (int) view.frame.size.height };
+        lockAccessory = std::make_unique<juce::NSViewComponent>();
+        Component::addAndMakeVisible(*lockAccessory);
+        lockAccessory->setView(view);
+        resized();
+    }
+
     void resized() override {
         juce::DocumentWindow::resized();
-        if (!titleAccessory) return;
         auto bar = getTitleBarArea();
+        if (lockAccessory) {
+            auto* close = getCloseButton();
+            const int h = juce::jmin(bar.getHeight(), lockAccessorySize.y);
+            lockAccessory->setBounds(close ? close->getRight() : bar.getX() + 4,
+                                     bar.getY() + (bar.getHeight() - h) / 2, lockAccessorySize.x, h);
+        }
+        if (!titleAccessory) return;
         const int h = juce::jmin(bar.getHeight() - 2, 22);
         const int w = juce::jmin(titleAccessoryWidth, juce::jmax(0, bar.getWidth() / 2 - 8));
         titleAccessory->setBounds(bar.getRight() - w - 6, bar.getY() + (bar.getHeight() - h) / 2, w, h);
@@ -1194,6 +1215,7 @@ struct OBJPluginEditorWindow : public juce::DocumentWindow {
             }
         }
         if (titleAccessory) titleAccessory->setView(nullptr);
+        if (lockAccessory) lockAccessory->setView(nullptr);
         // Le LookAndFeel dédié se détruit avant le sous-objet Component (ordre C++ : membres
         // avant bases) — le détacher ici évite que Component ne garde un pointeur pendouillant
         // pendant sa propre destruction.
@@ -3064,6 +3086,11 @@ static BOOL gOBJAudioDisabled = NO;
     gPluginEditorTitleAccessoryProvider = [provider copy];
 }
 
+- (void)setPluginEditorLockViewProvider:(NSView* (^)(NSString*))provider {
+    if (gPluginEditorLockViewProvider) [gPluginEditorLockViewProvider release];
+    gPluginEditorLockViewProvider = [provider copy];
+}
+
 - (void)setPluginEditorPlacementProvider:(BOOL (^)(NSString*, NSSize, NSPoint*))provider {
     if (gPluginEditorPlacementProvider) [gPluginEditorPlacementProvider release];
     gPluginEditorPlacementProvider = [provider copy];
@@ -3091,30 +3118,26 @@ static BOOL gOBJAudioDisabled = NO;
 // au passage en arrière-plan, mais DÉCIDÉ par la main et sur une liste à part : les deux ne
 // s'écrasent pas (une fenêtre masquée ici n'est plus visible, donc le passage en arrière-plan ne la
 // retient pas, et le retour ne la rétablit pas).
-- (BOOL)isAnyPluginEditorVisible {
-    for (auto& kv : _editorWindows) {
-        auto* win = kv.second.get();
-        if (win && win->isVisible()) return YES;
-    }
-    return NO;
-}
-
-- (BOOL)isAnyPluginEditorOpen {
-    for (auto& kv : _editorWindows)
-        if (kv.second) return YES;
-    return NO;
-}
-
-- (NSArray<NSString*>* _Nonnull)hideVisiblePluginEditors {
+- (NSArray<NSString*>* _Nonnull)visiblePluginEditorKeys {
     NSMutableArray<NSString*>* keys = [NSMutableArray array];
-    for (auto& kv : _editorWindows) {
-        auto* win = kv.second.get();
-        if (win && win->isVisible()) {
+    for (auto& kv : _editorWindows)
+        if (kv.second && kv.second->isVisible())
             [keys addObject:[NSString stringWithUTF8String:kv.first.c_str()]];
-            win->setVisible(false);
-        }
-    }
     return keys;
+}
+
+- (NSArray<NSString*>* _Nonnull)openPluginEditorKeys {
+    NSMutableArray<NSString*>* keys = [NSMutableArray array];
+    for (auto& kv : _editorWindows)
+        if (kv.second) [keys addObject:[NSString stringWithUTF8String:kv.first.c_str()]];
+    return keys;
+}
+
+- (void)hidePluginEditors:(NSArray<NSString*>* _Nonnull)keys {
+    for (NSString* key in keys) {
+        auto it = _editorWindows.find(std::string([key UTF8String]));
+        if (it != _editorWindows.end() && it->second) it->second->setVisible(false);
+    }
 }
 
 // Seuls les éditeurs encore OUVERTS reviennent : un éditeur fermé entre-temps ne ressuscite pas.
@@ -10985,6 +11008,7 @@ static bool objPrepareForEditor(te::ExternalPlugin& ext, te::Engine& engine) {
         if (engineRef.onEditorVisibilityChanged) engineRef.onEditorVisibilityChanged(nsKey, NO);
     }, floating, accent);
     win->editorKey = pk;
+    if (gPluginEditorLockViewProvider) win->setLockView(gPluginEditorLockViewProvider(pluginKey));
     // Une fenêtre qui a déjà été ouverte rouvre OÙ ELLE ÉTAIT, sur le même écran (l'app rend un
     // cadre ramené dans une zone visible, et dit non pendant la pose d'une mosaïque : c'est elle
     // qui place alors, @see EditorTiling). Placée tout de suite, dans le tour de boucle qui la

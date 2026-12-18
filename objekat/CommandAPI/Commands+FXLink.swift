@@ -295,11 +295,17 @@ extension CommandRegistry {
                         + "editor INSTEAD of deselecting (the next Esc deselects). Answers "
                         + "`had_solo` (before the press) and `closed_editors`.",
                  params: [ParamSpec("windows_open", "bool", required: false,
-                                    "Pretend a plugin window is open or not (headless opens none); absent = the real state.")],
+                                    "Pretend a plugin window is open or not (headless opens none); absent = the real state."),
+                          ParamSpec("open_editors", "array", required: false,
+                                    "Pretend the editors of these plugins (uuids) are the ones open: the locked ones do not count. Ignored with `windows_open`.")],
                  undo: .none) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let hadSolo = vm.hasAnySolo
-            let windowsOpen = try p.optionalBool("windows_open")
+            var windowsOpen = try p.optionalBool("windows_open")
+            if windowsOpen == nil, p.raw["open_editors"] != nil {
+                windowsOpen = !EditorLockRules.concerned(try p.uuids("open_editors"),
+                                                         locked: Set(vm.editorLocks.keys)).isEmpty
+            }
             let closed = vm.performBareEscape(windowsOpen: windowsOpen)
             return .object(["had_solo": .bool(hadSolo), "closed_editors": .bool(closed)])
         }

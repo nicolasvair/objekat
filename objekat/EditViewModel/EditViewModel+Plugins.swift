@@ -721,6 +721,7 @@ extension EditViewModel {
         Diag.log(.plug, "ouverture de l'éditeur plugin=\(Diag.short(pluginID)) sur \(Diag.short(objectID))")
         let colorIndex = leafPlugins(objectID: objectID).first(where: { $0.id == pluginID })?.colorIndex ?? 0
         nativeEditorHosts[pluginID] = objectID
+        noteEditorBirthScreen(pluginID)
         engine.openPluginEditor(pluginID.uuidString, colorHex: ObjekatPalette.pluginHex(colorIndex))
         // The opening is ASYNCHRONOUS (the engine waits for the instance to be loaded); arming
         // the listening straight away is risk-free — it returns by itself if the plugin is not
@@ -782,12 +783,14 @@ extension EditViewModel {
     /// With `--headless` there is no window, hence nothing to do (@see hasInterface).
     func togglePluginEditorsVisibility() {
         guard hasInterface else { return }
-        let visibleBuiltIn = builtInEditorWindows.filter { $0.value.window?.isVisible == true }
-        let anyVisible = !visibleBuiltIn.isEmpty || (engine?.isAnyPluginEditorVisible() ?? false)
-        if anyVisible {
+        // A locked window is not concerned: it neither goes nor counts (@see EditorLockRules).
+        let visibleBuiltIn = builtInEditorWindows.filter { $0.value.window?.isVisible == true && !isEditorLocked($0.key) }
+        let visibleNative = unlockedEditorKeys(engine?.visiblePluginEditorKeys() ?? [])
+        if !visibleBuiltIn.isEmpty || !visibleNative.isEmpty {
             chordHiddenBuiltInEditors = Array(visibleBuiltIn.keys)
             for controller in visibleBuiltIn.values { controller.window?.orderOut(nil) }
-            chordHiddenNativeEditors = engine?.hideVisiblePluginEditors() ?? []
+            engine?.hidePluginEditors(visibleNative)
+            chordHiddenNativeEditors = visibleNative
         } else {
             for id in chordHiddenBuiltInEditors {
                 builtInEditorWindows[id]?.window?.orderFront(nil)
@@ -805,14 +808,13 @@ extension EditViewModel {
     /// A bare Esc with no solo: CLOSES every plugin editor (not a hide — f + H is the hide), the ones
     /// f + H had put away included, which are still open underneath.
     /// Is any plugin window open — native, ARA, built-in or image effect, the ones f + H put away
-    /// included? What `closeAllPluginEditors` would close.
+    /// included — the LOCKED ones left out? What an Esc would close.
     var isAnyPluginWindowOpen: Bool {
-        !builtInEditorWindows.isEmpty || (engine?.isAnyPluginEditorOpen() ?? false)
-            || VideoEffectEditorWindow.isAnyOpen
+        !EditorLockRules.concerned(openEditorIDs, locked: Set(editorLocks.keys)).isEmpty
     }
 
     func closePluginEditorsFromEscape() {
-        closeAllPluginEditors()
+        closeAllPluginEditors(sparingLocked: true)
         chordHiddenBuiltInEditors = []
         chordHiddenNativeEditors = []
     }
@@ -890,15 +892,9 @@ extension EditViewModel {
                 // takes precedence — @see rememberedEditorOrigin).
                 window.setFrameOrigin(remembered)
             } else {
-                // Every other built-in window is born at the same place: one that would land exactly
-                // on top of another already open (several editors opened at once — a multiple
-                // selection) is shifted down and right until it shows its own title bar.
-                let taken = builtInEditorWindows.values.compactMap { $0.window?.frame.origin }
-                var origin = window.frame.origin
-                while taken.contains(where: { abs($0.x - origin.x) < 2 && abs($0.y - origin.y) < 2 }) {
-                    origin.x += 24; origin.y -= 24
-                }
-                window.setFrameOrigin(origin)
+                // Its first time: centred on the screen one clicked on, shifted off the editors already open.
+                noteEditorBirthScreen(plug.id)
+                window.setFrameOrigin(editorBirthOrigin(plug.id, size: window.frame.size))
             }
         }
         controller.showWindow(nil)
@@ -907,6 +903,7 @@ extension EditViewModel {
         openEditorPluginID = plug.id
         beginPluginParamTouchWatch(plug.id)
         placeTiledEditor(plug.id)
+        lockedEditorDidAppear(plug.id)
     }
 
     /// Opens the editors of several plugins at once (a double click on a multiple selection),
@@ -916,9 +913,10 @@ extension EditViewModel {
     /// An editor already open joins the arrangement too.
     func openPluginEditors(objectID: UUID, plugs: [ObjectPlugin]) {
         guard hasInterface, !plugs.isEmpty else { return }
-        let screen = (NSApp.keyWindow ?? NSApp.mainWindow)?.screen ?? NSScreen.main
-        if let area = screen?.visibleFrame {
-            editorTiling = EditorTiling(area: area, order: plugs.map(\.id))
+        // The locked ones go to their own place: the mosaic lays the others.
+        let tiled = EditorLockRules.concerned(plugs.map(\.id), locked: Set(editorLocks.keys))
+        if let area = Self.clickedScreenArea(), !tiled.isEmpty {
+            editorTiling = EditorTiling(area: area, order: tiled)
         }
         for p in plugs {
             holdInputHost(objectID, forEditorOf: p.id)

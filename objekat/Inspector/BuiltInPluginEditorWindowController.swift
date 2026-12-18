@@ -50,6 +50,8 @@ final class BuiltInPluginEditorWindowController: NSWindowController, NSWindowDel
         presets.view = menu
         presets.layoutAttribute = .trailing
         window.addTitlebarAccessoryViewController(presets)
+        // The padlock, beside the close button (the JUCE window lays the same one).
+        window.addTitlebarAccessoryViewController(EditorLockButton.accessory(viewModel: viewModel, editor: plug.id))
 
         super.init(window: window)
         window.delegate = self

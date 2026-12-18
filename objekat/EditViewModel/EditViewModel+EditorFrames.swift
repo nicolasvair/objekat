@@ -12,8 +12,8 @@ import AppKit
 /// What is remembered is the window's TOP-LEFT corner, in screen coordinates: the screen follows
 /// from it, and a corner survives an editor whose size changed (@see `EditorFramePlacement`). The
 /// memory lives as long as the process — it is a matter of the working session's layout, not of
-/// the project's file — and is keyed by the plugin's id, so a plugin that is back (a tab returned
-/// to) finds its place, and an unknown one is simply centred as before.
+/// the project's file, except for a LOCKED window (@see EditViewModel+EditorLocks) — and is keyed by the plugin's id, so a plugin that is back (a tab returned
+/// to) finds its place, and an unknown one is centred on the screen one clicked on.
 ///
 /// **Interplay with the mosaic** (@see `EditorTiling`): editors opened TOGETHER are laid by the
 /// mosaic, and the mosaic wins — a plugin of the batch under way is not restored from memory (the
@@ -34,7 +34,9 @@ extension EditViewModel {
     /// screen that is there now; nil when it has no place to go back to (never opened, headless) or
     /// when the mosaic is about to place it.
     func rememberedEditorOrigin(pluginID: UUID, size: CGSize) -> CGPoint? {
-        guard hasInterface, let topLeft = editorTopLefts[pluginID] else { return nil }
+        guard hasInterface else { return nil }
+        if let locked = lockedEditorOrigin(pluginID, size: size) { return locked }   // never in a mosaic
+        guard let topLeft = editorTopLefts[pluginID] else { return nil }
         if let tiling = editorTiling, tiling.pending.contains(pluginID),
            ProcessInfo.processInfo.systemUptime - tiling.startedAt <= EditorTiling.batchLifetime {
             return nil
@@ -46,10 +48,11 @@ extension EditViewModel {
 
     /// Hands the engine the two doors of the memory (called when the engine is attached).
     func wireEditorFrameMemory() {
+        wireEditorLocks()
         engine?.setPluginEditorPlacementProvider { [weak self] key, size, origin in
             MainActor.assumeIsolated {
                 guard let self, let id = UUID(uuidString: key),
-                      let o = self.rememberedEditorOrigin(pluginID: id, size: size) else { return false }
+                      let o = self.editorOrigin(id, size: size) else { return false }
                 origin.pointee = o
                 return true
             }
