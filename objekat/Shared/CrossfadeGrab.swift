@@ -26,7 +26,7 @@ enum CrossfadeGrab {
     /// One end of an object's fade, as the block's own carve-up names it (@see ClipEditZone).
     enum FadeEdge { case fadeIn, fadeOut }
 
-    struct Pair: Hashable {
+    nonisolated struct Pair: Hashable {
         let left: UUID
         let right: UUID
     }
@@ -99,7 +99,20 @@ enum CrossfadeGrab {
                           grabbed: Pair,
                           selected: Set<UUID>,
                           heldFade: FadeEdge? = nil,
+                          selectedPairs: Set<Pair> = [],
                           partners: (UUID) -> (left: UUID?, right: UUID?))
+        -> Set<Pair> {
+        // The crossfades SELECTED as such (⌘ / ⇧ on zones, or made together by one gesture): one of
+        // them grabbed drives them all, by the same part — the objects' "grab one of the selection,
+        // drive the selection". A crossfade grabbed outside them goes alone on this account.
+        let fromPairs = selectedPairs.contains(grabbed) ? selectedPairs.subtracting([grabbed]) : []
+        return fromPairs.union(objectFollowers(part: part, grabbed: grabbed, selected: selected,
+                                               heldFade: heldFade, partners: partners))
+    }
+
+    private static func objectFollowers(part: CrossfadePart, grabbed: Pair, selected: Set<UUID>,
+                                        heldFade: FadeEdge?,
+                                        partners: (UUID) -> (left: UUID?, right: UUID?))
         -> Set<Pair> {
         /// Which side of each selected object follows: its crossfade on the left (where it is the
         /// RIGHT-hand object), on the right, or both.

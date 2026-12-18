@@ -366,6 +366,7 @@ extension TimelineView {
         let others = CrossfadeGrab.followers(
             part: hit.part, grabbed: grabbedPair, selected: viewModel.selectedIDs,
             heldFade: hit.heldFade,
+            selectedPairs: viewModel.liveSelectedCrossfades,
             partners: { id in
                 let c = viewModel.crossfadePartners(of: id)
                 return (c?.left, c?.right)
@@ -387,7 +388,13 @@ extension TimelineView {
         // The bottom triangle is the zone taken AS an object: taking hold of it selects it, which
         // is what gives ⌫ something to delete. The two objects leave the selection — a crossfade
         // is not them, it is what they share.
-        if hit.part == .move { viewModel.selectCrossfade(left: z.leftID, right: z.rightID) }
+        // A zone already among the selected ones keeps the selection (they all go with it, above);
+        // ⌘ / ⇧ held at the grab add it, as a click would.
+        if hit.part == .move, !viewModel.liveSelectedCrossfades.contains(grabbedPair) {
+            let flags = NSEvent.modifierFlags
+            viewModel.selectCrossfade(left: z.leftID, right: z.rightID,
+                                      toggle: flags.contains(.command), extend: flags.contains(.shift))
+        }
         let state = CrossfadeDragState(
             tracks: tracks, grabbedIndex: grabbedIndex, part: hit.part,
             viaEdgeBand: hit.viaEdgeBand,
@@ -408,7 +415,7 @@ extension TimelineView {
         viewModel.edit {
             viewModel.closeCrossfade(leftID: hit.zone.leftID, rightID: hit.zone.rightID)
         }
-        viewModel.selectedCrossfade = nil
+        viewModel.selectedCrossfades.remove(CrossfadeGrab.Pair(left: hit.zone.leftID, right: hit.zone.rightID))
         return true
     }
 

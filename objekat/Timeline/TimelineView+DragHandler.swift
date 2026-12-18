@@ -1155,18 +1155,22 @@ extension TimelineView {
                     // made: the hand let go of a fade and what is there now is a zone, so the zone
                     // is what the eye should find under the cursor — cerned, blue, and ready for
                     // the ⌫ that undoes it. Otherwise the newborn thing had to be clicked before
-                    // it would admit to existing. The pair is the GRABBED object's: a multiple
-                    // selection may spill several fades at once, and only one of them is the one
-                    // the hand was on.
-                    if let n = state.seamNeighbours[state.grabbedID] {
-                        let pair = state.side == .out ? (state.grabbedID, n) : (n, state.grabbedID)
+                    // it would admit to existing. ALL of them: a multiple selection (several lanes)
+                    // spills several fades at once, and each one that became a crossfade is
+                    // selected — the hand made them together, they are held together (18 December
+                    // 2026; it used to be only the grabbed object's, the others left unselected).
+                    var made = Set<CrossfadeGrab.Pair>()
+                    for id in state.ids {
+                        guard let n = state.seamNeighbours[id] else { continue }
+                        let pair = state.side == .out ? (id, n) : (n, id)
                         if let z = viewModel.crossfadeZone(leftID: pair.0, rightID: pair.1) {
                             // The zone's own ordering, not the gesture's: the overlay recognises a
                             // selected pair by (left, right) and a pair named backwards is a pair
                             // it will never light up.
-                            viewModel.selectCrossfade(left: z.leftID, right: z.rightID)
+                            made.insert(CrossfadeGrab.Pair(left: z.leftID, right: z.rightID))
                         }
                     }
+                    if !made.isEmpty { viewModel.selectCrossfades(made) }
                 }
                 fadeDrag = nil
             } else {
@@ -2473,6 +2477,22 @@ extension TimelineView {
     /// The handles are capped like a clip's (@see handleWidth), with one difference that matters:
     /// a comment can be made very short, and a wide handle on a narrow one would leave no body to
     /// grab. Hence a quarter of it capped at 10 px, under which the two ends give way to the move.
+    /// The cursor of a comment's edge: an OBJECT's edge cursor (the `[` / `]` bracket and the arrows
+    /// of where it can still go), not the system ↔ it used to wear — one vocabulary for every edge,
+    /// and an image of another size than the open hand of the body, which the screen would
+    /// otherwise not redraw (@see TimelineCursors.button). The room is the crop's own (@see
+    /// CommentCrop.limits), over the comments the edge would take: every selected one when it is
+    /// one of several, itself otherwise — the drag's rule.
+    func commentEdgeCursor(id: UUID, part: CommentDragState.Part) -> NSCursor {
+        let ids = viewModel.selectedCommentIDs.contains(id) && viewModel.selectedCommentIDs.count > 1
+            ? viewModel.selectedCommentIDs : [id]
+        let boxes = viewModel.commentCropAnchors(ids).map(\.box)
+        let left = part == .resizeLeft
+        let lim = CommentCrop.limits(boxes, edge: left ? .start : .end)
+        let eps = max(0.001, 0.5 / max(pixelsPerSecond, EditViewModel.minPixelsPerSecond))
+        return TimelineCursors.edge(open: left, canLeft: -lim.lo > eps, canRight: lim.hi > eps)
+    }
+
     func commentZone(at point: CGPoint) -> (id: UUID, part: CommentDragState.Part)? {
         guard pixelsPerSecond > 0 else { return nil }
         for p in viewModel.visibleComments.reversed() {  // the last laid is the one on top
@@ -2568,7 +2588,16 @@ extension TimelineView {
         guard var st = commentDrag, st.part != .move else { commentDrag = nil; return }
         defer {
             commentDrag = phase == .ended ? nil : st
-            if phase == .ended { viewModel.snapGuide = nil }
+            if phase == .ended {
+                viewModel.snapGuide = nil
+                // Released over a neighbour: the cropped ones win, the other is cut back (one undo, the
+                // gesture's — @see resolveCommentOverlaps).
+                if st.didPushUndo {
+                    let ids = st.group.contains(where: { $0.id == st.id }) && st.group.count > 1
+                        ? st.group.map(\.id) : [st.id]
+                    viewModel.resolveCommentOverlaps(ids)
+                }
+            }
         }
 
         let dt = Double(value.translation.width) / pixelsPerSecond
@@ -2599,6 +2628,9 @@ extension TimelineView {
         // (the minimum width is a wall — @see pinSnapGuide).
         let applied = CommentCrop.clamped(wanted, anchors.map(\.box), edge: edge)
         viewModel.pinSnapGuide(to: edge == .start ? st.originStart + applied : originEnd + applied)
+        // The object's edge cursor, kept live: its arrows go out at the stops (0, the minimum length).
+        let lim = CommentCrop.limits(anchors.map(\.box), edge: edge)
+        setEdgeCursor(open: edge == .start, room: (applied - lim.lo, lim.hi - applied))
 
         if !st.didPushUndo { viewModel.pushUndo(); st.didPushUndo = true }
         viewModel.cropComments(anchors, edge: edge, dt: applied, pushesUndo: false)

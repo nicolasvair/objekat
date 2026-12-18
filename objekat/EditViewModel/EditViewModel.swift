@@ -148,6 +148,11 @@ final class EditViewModel {
                 }
             }
             if !selectedIDs.isEmpty && selectedMarkerLaneID != nil { selectedMarkerLaneID = nil }
+            // The crossfades go the same way as the comments: kept by a gesture that asked for the
+            // mix (⌘ / ⇧ on an object), dropped by a plain write, which means "replace everything".
+            if !selectedIDs.isEmpty && !keepsCommentSelection && !selectedCrossfades.isEmpty {
+                selectedCrossfades = []
+            }
             if !araSynced.isEmpty { notifyARASelectionIfNeeded() }
         }
     }
@@ -167,12 +172,18 @@ final class EditViewModel {
         return body()
     }
 
-    /// The crossfade selected, if any: the pair whose shared zone the click landed in. Its own
-    /// slot rather than a place in `selectedIDs`, because a crossfade is not an object — it is
-    /// the zone two objects have in common, and putting either of them in the selection would
-    /// arm every command that acts on objects (move, delete, bake) against the wrong thing.
-    /// Exclusive with `selectedIDs`: selecting one clears the other (@see selectCrossfade).
-    var selectedCrossfade: (left: UUID, right: UUID)? = nil
+    /// The crossfades selected: the pairs whose shared zone was clicked (⌘ toggles, ⇧ extends, as
+    /// on objects), or that a gesture has just made. Their own slot rather than a place in
+    /// `selectedIDs`, because a crossfade is not an object — it is the zone two objects have in
+    /// common, and putting either of them in the selection would arm every command that acts on
+    /// objects (move, bake) against the wrong thing. A plain click on one replaces everything; a
+    /// ⌘ / ⇧ click on one keeps the OBJECTS, and a ⌘ / ⇧ click on an object keeps the crossfades
+    /// (the mix, 18 December 2026 — ⌫ then deletes the objects and closes the crossfades in one
+    /// undo). A plain write of `selectedIDs` clears them (@see its didSet). @see selectCrossfade.
+    ///
+    /// A pair may outlive its zone (an undo, a move that pulled the two apart): readers go through
+    /// `liveSelectedCrossfades`, which keeps only the pairs that are still crossfades.
+    var selectedCrossfades: Set<CrossfadeGrab.Pair> = []
     /// The rows of the marker band: named points and regions, on showable/hideable layers. Purely
     /// visual — nothing here reaches the engine, and no gesture on them touches what is heard.
     /// See EditViewModel+Markers and `MarkerLane`.
@@ -206,7 +217,7 @@ final class EditViewModel {
     var missingPaths: [String: MissingReason] = [:]
     /// The marks selected — markers and regions of the band, markers carried by objects, comments —
     /// in the order they were picked. Its own slot rather than a place in `selectedIDs`, exactly
-    /// like `selectedCrossfade` and for the same reason. Exclusive with the two others (@see
+    /// like `selectedCrossfades` and for the same reason. Exclusive with the two others (@see
     /// selectAnnotations).
     ///
     /// A LIST and not a set so that the order of picking survives (the first is what ⌘R and the

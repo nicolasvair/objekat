@@ -381,9 +381,9 @@ enum TimeLadder {
 /// What is selected among the things that are NOT consolidated objects: a marker or a region on a row of
 /// the band, a marker carried by an object, a comment.
 ///
-/// ONE slot for the three, on the model of `selectedCrossfade` and for the same reason: putting
+/// ONE slot for the three, on the model of `selectedCrossfades` and for the same reason: putting
 /// them in `selectedIDs` would arm every command that acts on objects (move, delete, bake, group)
-/// against something that has no sound. Exclusive with `selectedIDs` AND with `selectedCrossfade`
+/// against something that has no sound. Exclusive with `selectedIDs` AND with `selectedCrossfades`
 /// — selecting one clears the others (@see selectAnnotation) — which is what lets ⌫ and ⌘R gain
 /// exactly ONE branch each instead of three.
 ///

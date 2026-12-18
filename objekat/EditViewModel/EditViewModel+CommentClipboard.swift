@@ -62,7 +62,9 @@ extension EditViewModel {
     func layCommentPlan(_ plan: [PlannedComment]) -> [UUID] {
         for p in plan { attachComment(p.comment, to: p.parent) }
         if !plan.isEmpty { isDirty = true }
-        return plan.map(\.comment.id)
+        let ids = plan.map(\.comment.id)
+        resolveCommentOverlaps(ids)        // pasted over another: it wins (@see resolveCommentOverlaps)
+        return ids
     }
 
     /// Selects what a paste, a duplicate or a copy-drag has just laid down: the objects, and the

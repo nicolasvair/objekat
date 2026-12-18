@@ -44,6 +44,9 @@ extension EditViewModel {
             _ = mutateComment(id: a.id) { $0.startTime = b.start; $0.duration = b.duration }
         }
         isDirty = true
+        // A one-shot crop (the API) settles at once; a gesture settles on release (@see handleCommentDrag),
+        // never frame by frame — a neighbour cut by a passing frame would not come back.
+        if pushesUndo { resolveCommentOverlaps(live.map(\.id)) }
         return applied
     }
 
@@ -63,6 +66,7 @@ extension EditViewModel {
         for id in objects.keys { resolveOverlaps(for: id) }
         if !comments.isEmpty {
             cropComments(comments, edge: left ? .start : .end, dt: d, pushesUndo: false)
+            resolveCommentOverlaps(comments.map(\.id))
         }
     }
 }

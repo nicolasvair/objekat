@@ -682,14 +682,12 @@ extension TimelineView {
                     // API runs too (@see performDeleteKeyOnAnnotations).
                     let option = flags.contains(.option)
                     DispatchQueue.main.async { vm.performDeleteKeyOnAnnotations(option: option) }  // internal undo push
-                } else if let xf = vm.selectedCrossfade {
-                    // A selected CROSSFADE: ⌫ takes the zone, not the two objects. The pair comes
-                    // back onto the middle of the zone and each loses its fade — the two are cut
-                    // clean at the point where they were handing over.
-                    DispatchQueue.main.async {
-                        vm.edit { vm.closeCrossfade(leftID: xf.left, rightID: xf.right) }
-                        vm.selectedCrossfade = nil
-                    }
+                } else if !vm.liveSelectedCrossfades.isEmpty {
+                    // Selected CROSSFADES: ⌫ takes the zones, not their objects. Each pair comes
+                    // back onto the middle of its zone and each loses its fade — the two are cut
+                    // clean at the point where they were handing over. The objects selected WITH
+                    // them (⌘ / ⇧, the mix) are deleted in the same undo.
+                    DispatchQueue.main.async { vm.deleteSelectedCrossfadesAndObjects() }
                 } else if vm.timeSelection != nil {
                     // ⌥ = RIPPLE: the passage goes AND the time it took goes with it, the scope
                     // closing up behind. Bounded by the container — inside a group, only that
