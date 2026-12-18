@@ -203,6 +203,8 @@ extension EditViewModel {
             }
         }
         if !out.isEmpty { isDirty = true }
+        // Laid where it was carried: it wins over what lay there (@see resolveCommentOverlaps).
+        resolveCommentOverlaps(out)
         return out
     }
 

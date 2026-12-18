@@ -1531,7 +1531,8 @@ struct TimelineView: View {
         // A COMMENT: the ends crop, the body moves — the cursor says which, exactly as it does on a
         // clip. Asked before the blocks, like the click and the drag.
         if viewModel.activeTool == .toolSelection, let z = commentZone(at: pos) {
-            TimelineCursorKeeper.set(z.part == .move ? NSCursor.openHand : NSCursor.resizeLeftRight)
+            TimelineCursorKeeper.set(z.part == .move ? NSCursor.openHand
+                                     : commentEdgeCursor(id: z.id, part: z.part))
             hoverStore.clearZoneAndCut()
             return
         }

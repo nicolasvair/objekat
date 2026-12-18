@@ -55,9 +55,9 @@ extension EditViewModel {
     }
 
     func select(_ id: UUID?, additive: Bool = false) {
-        // Any selection of OBJECTS puts a selected crossfade out: the two are exclusive, and
-        // there is exactly one place that says so rather than one per call site.
-        selectedCrossfade = nil
+        // A plain selection of an OBJECT puts the selected crossfades out; an additive one keeps
+        // them (the mix, @see selectedCrossfades). One place says so rather than one per call site.
+        if !additive { selectedCrossfades = [] }
         guard let id else { clearSelection(); return }
         if additive {
             if selectedIDs.contains(id) { selectedIDs.remove(id) }
@@ -69,7 +69,7 @@ extension EditViewModel {
     }
 
     func selectIDs(_ ids: Set<UUID>) {
-        selectedCrossfade = nil
+        selectedCrossfades = []
         selectedIDs = ids
         if ids.count == 1 { listRevealToken += 1 }
     }
@@ -194,7 +194,7 @@ extension EditViewModel {
             return false
         }
         if !addsOnlyComments { selectedIDs = [] }
-        selectedCrossfade = nil
+        selectedCrossfades = []
         timeSelection = nil
         selectedMidiNoteIDs = []
         clearAutomationPointSelection()
@@ -216,20 +216,91 @@ extension EditViewModel {
         if selectedMarkerLaneID != id { selectedMarkerLaneID = id }
     }
 
-    /// Selects a crossfade — the zone, not its two objects. Exclusive with the object selection,
-    /// so ⌫ can mean "this crossfade" without ever meaning "these two objects" as well.
-    func selectCrossfade(left: UUID, right: UUID) {
+    /// Selects a crossfade — the zone, not its two objects — by the objects' own rule:
+    ///  • plain: it alone, everything else let go of;
+    ///  • ⌘ (`toggle`): it goes into or out of the crossfades selected, the OBJECTS staying;
+    ///  • ⇧ (`extend`): every crossfade on screen inside the rectangle of display lanes × time that
+    ///    the crossfades already selected and this one span is added, the objects staying. Nothing
+    ///    selected yet: the plain selection. (The rectangle is the crossfades', not the objects':
+    ///    ⇧ on a crossfade adds crossfades, ⇧ on an object adds objects.)
+    /// ⌫ then closes every selected crossfade, and deletes the objects held with them, in one undo.
+    func selectCrossfade(left: UUID, right: UUID, toggle: Bool = false, extend: Bool = false) {
+        let pair = CrossfadeGrab.Pair(left: left, right: right)
+        let live = liveSelectedCrossfades
+        if (toggle || extend) && !live.isEmpty {
+            timeSelection = nil
+            selectedMidiNoteIDs = []
+            selectedAnnotations = []
+            clearAutomationPointSelection()
+            selectedMarkerLaneID = nil
+            if toggle {
+                var next = live
+                if next.contains(pair) { next.remove(pair) } else { next.insert(pair) }
+                selectedCrossfades = next
+            } else {
+                selectedCrossfades = live.union(crossfadesSpanning(live.union([pair])))
+            }
+            return
+        }
+        if (toggle || extend) && !selectedIDs.isEmpty {
+            // The first crossfade added to a selection of objects: the objects stay (the comments
+            // do not — ⌫ reads them first and would leave the crossfade alone).
+            selectedAnnotations = []
+            selectedCrossfades = [pair]
+            return
+        }
+        selectCrossfades([pair])
+    }
+
+    /// Selects exactly these crossfades and nothing else (the plain click, a gesture that has just
+    /// made several at once).
+    func selectCrossfades(_ pairs: Set<CrossfadeGrab.Pair>) {
         selectedIDs = []
         timeSelection = nil
         selectedMidiNoteIDs = []
         selectedAnnotations = []
         clearAutomationPointSelection()
         selectedMarkerLaneID = nil
-        selectedCrossfade = (left, right)
+        selectedCrossfades = pairs
+    }
+
+    /// The selected pairs that are still crossfades — what ⌫, the drag and the overlay act on. A pair
+    /// can outlive its zone (an undo, a move that pulled the two apart), and closing a pair that is no
+    /// longer one would butt-join two objects that have nothing to do with each other.
+    var liveSelectedCrossfades: Set<CrossfadeGrab.Pair> {
+        guard !selectedCrossfades.isEmpty else { return [] }
+        return selectedCrossfades.filter { crossfadeZone(leftID: $0.left, rightID: $0.right) != nil }
+    }
+
+    /// Every crossfade SHOWN (on a row, at any depth) that meets the rectangle — display lanes ×
+    /// absolute time — these pairs span. The ⇧ of `selectCrossfade`.
+    func crossfadesSpanning(_ pairs: Set<CrossfadeGrab.Pair>) -> Set<CrossfadeGrab.Pair> {
+        let shown = visibleCrossfadeZones()
+        let boxes = shown.filter { pairs.contains(CrossfadeGrab.Pair(left: $0.leftID, right: $0.rightID)) }
+        guard let t0 = boxes.map(\.start).min(), let t1 = boxes.map(\.end).max(),
+              let l0 = boxes.map(\.lane).min(), let l1 = boxes.map(\.lane).max() else { return [] }
+        return Set(shown.filter { $0.lane >= l0 && $0.lane <= l1 && $0.end > t0 && $0.start < t1 }
+            .map { CrossfadeGrab.Pair(left: $0.leftID, right: $0.rightID) })
+    }
+
+    /// ⌫ on selected crossfades: each one closes (@see closeCrossfade) and the objects held with
+    /// them are deleted, all in ONE undo. A crossfade one of whose objects goes is not closed first —
+    /// it goes with the object.
+    func deleteSelectedCrossfadesAndObjects() {
+        let pairs = liveSelectedCrossfades
+        let doomed = effectiveSelectedIDs
+        edit {
+            for p in pairs.sorted(by: { $0.left.uuidString < $1.left.uuidString })
+            where !doomed.contains(p.left) && !doomed.contains(p.right) {
+                closeCrossfade(leftID: p.left, rightID: p.right)
+            }
+            if !selectedIDs.isEmpty { removeSelected() }
+        }
+        selectedCrossfades = []
     }
 
     func clearSelection() {
-        selectedCrossfade = nil
+        selectedCrossfades = []
         selectedIDs = []
         // An empty click lets go of what the inspector was showing on its own as well: the click on the
         // time half of an object, which also comes through here, names it again right after.

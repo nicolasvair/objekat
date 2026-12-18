@@ -92,6 +92,15 @@ extension CommandRegistry {
             }
         }
 
+        func crossfadeSelectionPayload(_ vm: EditViewModel) -> JSONValue {
+            let pairs = vm.liveSelectedCrossfades.sorted { ($0.left.uuidString, $0.right.uuidString)
+                                                         < ($1.left.uuidString, $1.right.uuidString) }
+            return .object(["count": .int(pairs.count),
+                            "crossfades": .array(pairs.map { .object(["left": .string($0.left.uuidString),
+                                                                       "right": .string($0.right.uuidString)]) }),
+                            "object_ids": .array(vm.selectedIDs.map { .string($0.uuidString) })])
+        }
+
         func zonePayload(_ z: EditViewModel.CrossfadeZone) -> JSONValue {
             .object(["left": .string(z.leftID.uuidString),
                      "right": .string(z.rightID.uuidString),
@@ -207,6 +216,46 @@ extension CommandRegistry {
             let zones = vm.allCrossfadeZones()
             return .object(["count": .int(zones.count),
                             "crossfades": .array(zones.map(zonePayload))])
+        }
+
+        register("crossfade.select",
+                 summary: "Selects a crossfade the way a click on its body does: plain = it alone; "
+                        + "`toggle` (⌘) = in or out of the crossfades selected, the objects staying; "
+                        + "`extend` (⇧) = every crossfade shown in the rectangle the selected ones and "
+                        + "this one span. Answers `crossfade.selection`.",
+                 params: [ParamSpec("left", "uuid", required: false, "Left-hand object."),
+                          ParamSpec("right", "uuid", required: false, "Right-hand object."),
+                          ParamSpec("at", "number", required: false, "Failing a pair: the seam's time."),
+                          ParamSpec("lane", "int", required: false, "With `at`: the lane (default 0)."),
+                          ParamSpec("container", "uuid", required: false, "With `at`: search inside this group."),
+                          ParamSpec("toggle", "bool", required: false, "⌘ (default false)."),
+                          ParamSpec("extend", "bool", required: false, "⇧ (default false).")]) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let pair = try resolvePair(p, vm)
+            guard let z = vm.crossfadeZone(leftID: pair.left, rightID: pair.right) else {
+                throw CommandError(code: .not_found, message: "no crossfade between these two")
+            }
+            vm.selectCrossfade(left: z.leftID, right: z.rightID,
+                               toggle: try p.bool("toggle", or: false), extend: try p.bool("extend", or: false))
+            return crossfadeSelectionPayload(vm)
+        }
+
+        register("crossfade.selection",
+                 summary: "The crossfades selected (the pairs that are still crossfades), and the objects "
+                        + "selected with them.") { _ in
+            let vm = try CommandContext.shared.requireViewModel()
+            return crossfadeSelectionPayload(vm)
+        }
+
+        register("crossfade.delete_selected",
+                 summary: "What ⌫ does to selected crossfades: each one closes, and the objects selected "
+                        + "with them are deleted, in ONE undo.",
+                 undo: .handled) { _ in
+            let vm = try CommandContext.shared.requireViewModel()
+            let n = vm.liveSelectedCrossfades.count
+            guard n > 0 else { throw CommandError(code: .invalid_state, message: "no crossfade selected") }
+            vm.deleteSelectedCrossfadesAndObjects()
+            return .object(["closed": .int(n)])
         }
 
         #if DEBUG

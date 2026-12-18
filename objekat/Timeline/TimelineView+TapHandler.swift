@@ -259,7 +259,10 @@ extension TimelineView {
         // other three parts fall through: they are gestures, and a click that merely lands on one
         // has asked for nothing.
         if let hit = crossfadeHit(at: point), hit.part == .move {
-            viewModel.selectCrossfade(left: hit.zone.leftID, right: hit.zone.rightID)
+            // ⌘ toggles, ⇧ extends — the objects' rule (@see selectCrossfade).
+            let flags = NSEvent.modifierFlags
+            viewModel.selectCrossfade(left: hit.zone.leftID, right: hit.zone.rightID,
+                                      toggle: flags.contains(.command), extend: flags.contains(.shift))
             return
         }
 

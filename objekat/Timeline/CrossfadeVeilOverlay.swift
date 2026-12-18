@@ -127,7 +127,7 @@ extension TimelineView {
         let rows = LaneCulling.rows(y0: win.y0, y1: win.y1, rulerHeight: rulerHeight,
                                     laneStep: laneStep, count: Int.max)
         let zones = displayedCrossfadeZones(lanes: rows, from: cols.x0 / pps, to: cols.x1 / pps)
-        let sel = viewModel.selectedCrossfade
+        let sel = viewModel.selectedCrossfades
         // A crossfade drag draws the curves of ITS copies (the model holds the objects as they were
         // when the hand came down).
         let shadow = crossfadeDrag?.shadow
@@ -143,7 +143,7 @@ extension TimelineView {
                 x: x, y: y, width: w, height: blockHeight,
                 outCurve: (shadow?.objects[z.leftID] ?? viewModel.find(id: z.leftID))?.fadeOutCurve ?? .linear,
                 inCurve:  (shadow?.objects[z.rightID] ?? viewModel.find(id: z.rightID))?.fadeInCurve ?? .linear,
-                isSelected: sel?.left == z.leftID && sel?.right == z.rightID))
+                isSelected: !sel.isEmpty && sel.contains(CrossfadeGrab.Pair(left: z.leftID, right: z.rightID))))
         }
         // The zone a fade being pulled onto its neighbour is ABOUT to open. Without it the gesture
         // is mute until release — one pulls a fade out past an edge and nothing on screen says a

@@ -537,6 +537,7 @@ extension EditViewModel {
         let start = max(0, lo)
         let c = TimelineComment(startTime: start, duration: hi - start, lane: max(0, lane), text: text)
         attachComment(c, to: parent)
+        resolveCommentOverlaps([c.id])     // laid over another: it wins, the other is cut back
         isDirty = true
         return c.id
     }

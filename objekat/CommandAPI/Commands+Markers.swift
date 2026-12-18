@@ -698,6 +698,7 @@ extension CommandRegistry {
                                  parent: parent) else {
                 throw CommandError(code: .not_found, message: "unknown comment: \(id.uuidString)")
             }
+            vm.resolveCommentOverlaps([id])   // as the hand's move: laid over another, it wins
             return .object(["comment": .string(id.uuidString)])
         }
 

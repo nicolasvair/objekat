@@ -309,9 +309,7 @@ extension EditViewModel {
         forgetSolo(report.absorbedPieceIDs + report.goneChildIDs)
         selectedIDs = Set(report.mergedIDs)
         let vanished = Set(report.absorbedPieceIDs + report.goneChildIDs)
-        if let xf = selectedCrossfade, vanished.contains(xf.left) || vanished.contains(xf.right) {
-            selectedCrossfade = nil
-        }
+        selectedCrossfades = selectedCrossfades.filter { !vanished.contains($0.left) && !vanished.contains($0.right) }
         pruneAnnotationSelection()
         isDirty = true
         return .success(report)

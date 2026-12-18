@@ -152,6 +152,21 @@ enum CrossfadeGrabTest {
           CrossfadeGrab.followers(part: .sideEnd, grabbed: ab, selected: [a, c], heldFade: nil,
                                   partners: partners) == [cd])
 
+    // MARK: - Crossfades selected AS SUCH (⌘ / ⇧ on zones, 18 December 2026)
+
+    check("a selected crossfade grabbed drives the other selected ones, no object selected",
+          CrossfadeGrab.followers(part: .move, grabbed: ab, selected: [], selectedPairs: [ab, cd],
+                                  partners: partners) == [cd])
+    check("the same for every part (a side)",
+          CrossfadeGrab.followers(part: .sideStart, grabbed: ab, selected: [], selectedPairs: [ab, bc, cd],
+                                  partners: partners) == [bc, cd])
+    check("a crossfade grabbed OUTSIDE the selected ones goes alone",
+          CrossfadeGrab.followers(part: .move, grabbed: bc, selected: [], selectedPairs: [ab, cd],
+                                  partners: partners).isEmpty)
+    check("selected pairs and selected objects add up (the mix)",
+          CrossfadeGrab.followers(part: .move, grabbed: ab, selected: [a, d], selectedPairs: [ab, bc],
+                                  partners: partners) == [bc, cd])
+
     // MARK: - Where a zone goes for one travel
 
     // The zone from 4.0 to 5.0 (width 1.0), centre 4.5.

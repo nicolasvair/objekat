@@ -206,9 +206,7 @@ extension EditViewModel {
         // And a crossfade zone naming one of the cut objects: the zone it named may no longer
         // exist (cut through, or one member gone), and ⌫ must not aim at it regardless
         // (@see TimelineKeyHandler).
-        if let xf = selectedCrossfade, ids.contains(xf.left) || ids.contains(xf.right) {
-            selectedCrossfade = nil
-        }
+        selectedCrossfades = selectedCrossfades.filter { !ids.contains($0.left) && !ids.contains($0.right) }
         isDirty = true
         return result
     }

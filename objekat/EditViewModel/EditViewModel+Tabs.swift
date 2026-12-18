@@ -249,7 +249,7 @@ extension EditViewModel {
         selectedPluginIDs = []
         selectedPluginHostID = nil
         clearSendSelection()
-        selectedCrossfade = nil
+        selectedCrossfades = []
         renamingID = nil
         clearInputsAndStemTransientState()
         pluginParamValues = [:]

@@ -163,7 +163,7 @@ extension EditViewModel {
             if !isPlaying { seekEngineUnlessRecording(to: t) }
             onMoveCursor(t)
         }
-        selectedCrossfade = nil
+        // The crossfades selected stay: ⌘ ADDS (@see selectedCrossfades).
         let prevMin = earliestSelectedStart() ?? Double.infinity
         if selectedIDs.contains(id) {
             selectedIDs.remove(id)
@@ -201,7 +201,7 @@ extension EditViewModel {
         let selected = selectedFootprints
         guard !selected.isEmpty else {
             if target.isComment { applySelection(ids: [], comments: [target.id]) }
-            else { select(target.id, additive: false) }
+            else { select(target.id, additive: true) }   // additive: selected crossfades stay (the mix)
             let t = max(0, target.absStart)
             if !isPlaying { seekEngineUnlessRecording(to: t) }
             onMoveCursor(t)
