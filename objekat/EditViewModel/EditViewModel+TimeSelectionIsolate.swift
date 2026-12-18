@@ -30,6 +30,8 @@ extension EditViewModel {
                 && !e.item.isInfiniteBus
                 && e.absStart < t2
                 && e.absStart + e.item.duration > t1
+                // Touching a bound within the float's noise is not crossing (@see SliverFloor).
+                && !SliverFloor.merelyTouches(s: e.absStart, e: e.absStart + e.item.duration, lo: t1, hi: t2)
         }
         return withoutDescendantsOfThemselves(crossing, in: entries)
     }
