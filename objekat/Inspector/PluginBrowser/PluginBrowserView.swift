@@ -551,7 +551,7 @@ struct PluginBrowserView: View {
     /// Content + `onTapGesture`, like the tabs: the search field keeps the keyboard.
     private func formatChip(_ label: String, on: Bool, toggle: @escaping () -> Void) -> some View {
         Text(verbatim: label)
-            .font(.system(size: 10, weight: on ? .semibold : .regular, design: .monospaced))
+            .font(.system(size: 10, weight: on ? .semibold : .regular).monospacedDigit())
             .foregroundStyle(on ? Color.primary : Color.secondary.opacity(0.6))
             .padding(.horizontal, 7)
             .frame(height: 22)
@@ -703,7 +703,7 @@ struct PluginBrowserView: View {
                 Spacer(minLength: 4)
                 categoryDots(plugin)
                 Text(verbatim: "ARA")
-                    .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                    .font(.system(size: 9, weight: .semibold).monospacedDigit())
                     .foregroundStyle(refusal == nil ? Color.accentColor : Color.secondary.opacity(0.5))
             }
         }
@@ -725,7 +725,7 @@ struct PluginBrowserView: View {
         // Above the right-click layer, over the badge alone: the badge's own tooltip.
         .overlay(alignment: .trailing) {
             Text(plugin.formatLabel)
-                .font(.system(size: 9, design: .monospaced))
+                .font(.system(size: 9).monospacedDigit())
                 .padding(.vertical, 6).padding(.horizontal, 8)
                 .hidden()
                 .help(formatFullName(plugin.formatName))
@@ -924,7 +924,7 @@ struct PluginBrowserRowLabel: View {
                 }
             }
             Text(plugin.formatLabel)
-                .font(.system(size: 9, design: .monospaced))
+                .font(.system(size: 9).monospacedDigit())
                 .foregroundStyle(.tertiary)
         }
     }

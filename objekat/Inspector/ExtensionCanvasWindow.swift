@@ -352,7 +352,7 @@ struct ExtensionCanvasView: View {
             // The playhead's time: read at 10 Hz, never observed — the transport is a clock.
             SwiftUI.TimelineView(.periodic(from: .now, by: 0.1)) { context in WithPerceptionTracking {
                 Text(verbatim: CanvasFormat.time(store.position(of: canvasID, at: context.date), decimals: 1))
-                    .font(.system(.body, design: .monospaced))
+                    .font(.system(.body).monospacedDigit())
                     .foregroundStyle(.secondary)
             } }
         }
@@ -374,7 +374,7 @@ struct ExtensionCanvasView: View {
                 .controlSize(.mini)
                 .frame(width: 110)
             Text(verbatim: CanvasFormat.signedDB(db))
-                .font(.system(.caption, design: .monospaced))
+                .font(.system(.caption).monospacedDigit())
                 .foregroundStyle(db == 0 ? .secondary : .primary)
                 .frame(width: 52, alignment: .trailing)
                 .onTapGesture(count: 2) { try? store.setMonitor(canvasID, db: 0) }
@@ -533,7 +533,7 @@ struct ExtensionCanvasView: View {
             Spacer(minLength: 0)
             if let c = store.canvases[canvasID] { monitorControl(c) }
         }
-        .font(.system(.caption, design: .monospaced))
+        .font(.system(.caption).monospacedDigit())
         .foregroundStyle(.secondary)
         .padding(.horizontal, 10)
         .padding(.vertical, 4)

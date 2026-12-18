@@ -230,7 +230,7 @@ struct CustomScriptsSheet: View {
             if open {
                 ScrollView {
                     Text(lines.suffix(200).joined(separator: "\n"))
-                        .font(.system(.caption, design: .monospaced))
+                        .font(.system(.caption).monospacedDigit())
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }

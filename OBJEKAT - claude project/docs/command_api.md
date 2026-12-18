@@ -1939,10 +1939,9 @@ the zone captures): `timesel.copy` / `timesel.cut` answer `comments`, `timesel.d
 `comments_before` / `comments_after`. `object.duplicate` without `ids` is ⌘D on that selection (comments alone, objects and comments, or a
 time selection) and answers `comment_ids`. A plain click on an object lets go of the comments.
 
-**Opening zones** — `selection.click {double: true, open_zone}` says which third of the block's visible
-part the double click lands in (`objects` | `current` | `automation`, default `current`). Read on a group,
-a MIDI clip and a consolidated object only; an audio clip or an aux ignores it. `object.get` /
-`object.list` answer `content_open` and `automation_open`. `tools/scenario_open_zones.py`.
+**Double click** — `selection.click {double: true}` opens or closes what the block showed last; with
+`option: true` it goes to the automation band. `object.get` / `object.list` answer `content_open` and
+`automation_open`. `tools/scenario_double_click_open.py`.
 
 **Comments behave like objects** (Lot I; a comment is never in `selectedIDs`, it is a `comment_ids` list
 beside `ids` in the selection payloads — `selection.get`, `selection.all`, `timesel.set {select_objects}`,

@@ -300,6 +300,19 @@ struct ObjekatMenus {
         // or the transport is disabled for the span of a load — `isLoadingProject` reads
         // `viewModel.loadState`, an `@Observable` property, so the menu regreys itself with no
         // extra plumbing.
+        // The standard About panel, the build's date and time next to its number
+        // (`OBJBuildDate`, @see tools/scripts/set-build-number.sh).
+        CommandGroup(replacing: .appInfo) {
+            Button(L("menu.app.about")) {
+                let info = Bundle.main.infoDictionary
+                var options: [NSApplication.AboutPanelOptionKey: Any] = [:]
+                if let number = info?["CFBundleVersion"] as? String,
+                   let date = info?["OBJBuildDate"] as? String {
+                    options[.version] = "\(number) — \(date)"
+                }
+                NSApp.orderFrontStandardAboutPanel(options: options)
+            }
+        }
         CommandGroup(replacing: .newItem) {
             Button(L("menu.file.newProject")) { viewModel.newProject() }
                 .keyboardShortcut("n", modifiers: [.command])
@@ -415,9 +428,12 @@ struct ObjekatMenus {
         }
         // No View menu, no Help menu: emptied here, their top-level items taken off by MainMenuCleanup
         // (AppKit lays "Enter Full Screen" and the help search back on its own otherwise).
-        CommandGroup(replacing: .toolbar) {}
-        CommandGroup(replacing: .sidebar) {}
-        CommandGroup(replacing: .help) {}
+        // Grouped: the commands builder takes ten entries at most.
+        Group {
+            CommandGroup(replacing: .toolbar) {}
+            CommandGroup(replacing: .sidebar) {}
+            CommandGroup(replacing: .help) {}
+        }
         // Tabs (INC 1): grouped with the Window menu's own arrangement entries
         // (Minimise/Zoom/Bring All to Front), which is where a list of open "things" belongs.
         CommandGroup(after: .windowArrangement) {

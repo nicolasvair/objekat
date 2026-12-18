@@ -1359,7 +1359,7 @@ private struct SoundLibraryRowView: View {
                 .opacity(node.peaks.isEmpty ? 0 : 1)
 
             Text(formatDuration(node.duration))
-                .font(.system(size: 10, design: .monospaced))
+                .font(.system(size: 10).monospacedDigit())
                 .foregroundStyle(.tertiary)
                 .frame(width: 36, alignment: .trailing)
         }
@@ -1599,7 +1599,7 @@ private struct SoundLibraryMiniPlayerView: View {
                 .fill(color.opacity(0.9))
                 .frame(width: 1.5, height: height)
             Text(label)
-                .font(.system(size: 8, weight: .bold, design: .monospaced))
+                .font(.system(size: 8, weight: .bold).monospacedDigit())
                 .foregroundStyle(color)
                 .offset(x: 3, y: 2)
         }
@@ -1612,10 +1612,10 @@ private struct SoundLibraryMiniPlayerView: View {
     private func iosLabel(_ l: String, time: Double, color: Color) -> some View {
         HStack(spacing: 2) {
             Text(l)
-                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                .font(.system(size: 9, weight: .bold).monospacedDigit())
                 .foregroundStyle(color)
             Text(formatSecs(time))
-                .font(.system(size: 9, design: .monospaced))
+                .font(.system(size: 9).monospacedDigit())
                 .foregroundStyle(.secondary)
         }
     }

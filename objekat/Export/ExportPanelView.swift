@@ -357,10 +357,10 @@ struct ExportPanelView: View {
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                     Text(durationLabel)
-                        .font(.system(size: 11, design: .monospaced))
+                        .font(.system(size: 11).monospacedDigit())
                     if let bars = durationInBars {
                         Text(verbatim: "(\(bars))")
-                            .font(.system(size: 10, design: .monospaced))
+                            .font(.system(size: 10).monospacedDigit())
                             .foregroundStyle(.tertiary)
                     }
                     if range == nil {
@@ -404,12 +404,12 @@ struct ExportPanelView: View {
                            commit: @escaping (Double) -> Void) -> some View {
         HStack(spacing: 4) {
             Text(label)
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .font(.system(size: 10, weight: .semibold).monospacedDigit())
                 .foregroundStyle(.secondary)
             TextField(noLabel, text: text)
                 .frame(width: 84)
                 .multilineTextAlignment(.trailing)
-                .font(.system(size: 11, design: .monospaced))
+                .font(.system(size: 11).monospacedDigit())
                 .textFieldStyle(.roundedBorder)
                 .focused($focusedField, equals: field)
                 .onSubmit {
@@ -543,7 +543,7 @@ struct ExportPanelView: View {
                 // A path never asks for its own length: min/ideal 0 and a lowered priority, so a
                 // long folder cannot widen the sheet — it is cut from the head instead.
                 Text(verbatim: shownFolderPath)
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(.system(size: 10).monospacedDigit())
                     .lineLimit(1)
                     .truncationMode(.head)
                     .foregroundStyle(.primary)
@@ -617,7 +617,7 @@ struct ExportPanelView: View {
                                     controller: templateController, onChange: setTemplate)
                     .frame(height: 22)
                 Text(verbatim: ".\(settings.format.fileExtension)")
-                    .font(.system(size: 11, design: .monospaced))
+                    .font(.system(size: 11).monospacedDigit())
                     .foregroundStyle(.secondary)
             }
 
@@ -636,7 +636,7 @@ struct ExportPanelView: View {
                 ForEach(ExportTemplateEditing.chipKeys(regionsScope: regionsMode), id: \.rawValue) { key in
                     Button { templateController.insert(key.label) } label: {
                         Text(verbatim: key.label)
-                            .font(.system(size: 10, design: .monospaced))
+                            .font(.system(size: 10).monospacedDigit())
                             .lineLimit(1)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
@@ -652,7 +652,7 @@ struct ExportPanelView: View {
 
             if let line = preview.line {
                 Text(verbatim: line)
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(.system(size: 10).monospacedDigit())
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)

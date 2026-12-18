@@ -50,7 +50,7 @@ struct TransportView: View {
         bpmText = TempoText.display(viewModel.tempo)
     }
 
-    private static let bpmFont = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+    private static let bpmFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
     private static let bpmCharWidth: CGFloat = ("0" as NSString).size(withAttributes: [.font: bpmFont]).width
 
     /// Width follows the content: `decimals` up to 4 places can widen the field well past the
@@ -126,7 +126,7 @@ struct TransportView: View {
             )
 
             PlayheadTimeText(position: displayedPosition, format: Self.formatPosition)
-                .font(.system(size: 11, design: .monospaced))
+                .font(.system(size: 11).monospacedDigit())
                 .foregroundStyle(.secondary)
                 // Its own width past 9:59 (a minute digit more), the old one as a floor so the
                 // bar does not breathe below it.
@@ -137,7 +137,7 @@ struct TransportView: View {
             // beside it is what one reads while working, the length of the project one can see.
             if density < .noTotalTime {
                 Text(verbatim: "/ \(formatPosition(totalDuration))")
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(.system(size: 10).monospacedDigit())
                     .foregroundStyle(.tertiary)
                     .fixedSize()
                     .frame(minWidth: 60, alignment: .leading)
@@ -192,7 +192,7 @@ struct TransportView: View {
                 TextField(noLabel, text: $bpmText)
                     .frame(width: bpmFieldWidth(for: bpmText))
                     .multilineTextAlignment(.trailing)
-                    .font(.system(size: 11, design: .monospaced))
+                    .font(.system(size: 11).monospacedDigit())
                     .textFieldStyle(.plain)
                     .padding(.horizontal, 4)
                     .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 3))
@@ -241,7 +241,7 @@ struct TransportView: View {
                 }
             } label: {
                 Text(verbatim: "\(viewModel.timeSigNumerator)/\(viewModel.timeSigDenominator)")
-                    .font(.system(size: 11, design: .monospaced))
+                    .font(.system(size: 11).monospacedDigit())
                     .frame(width: 28)
             }
             .menuStyle(.borderlessButton)

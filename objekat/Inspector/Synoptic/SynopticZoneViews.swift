@@ -321,7 +321,7 @@ struct AudioFileZoneView: View {
     /// `onKeyPress` ever sees them.
     @State private var baseCommandArrowMonitor: Any?
 
-    private static let baseBpmFont = NSFont.monospacedSystemFont(ofSize: 10, weight: .regular)
+    private static let baseBpmFont = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular)
     private static let baseBpmCharWidth: CGFloat =
         ("0" as NSString).size(withAttributes: [.font: baseBpmFont]).width
 
@@ -537,7 +537,7 @@ struct AudioFileZoneView: View {
 
             TextField(text: $bpmBaseText) { Text(verbatim: "—") }
                 .frame(width: baseBpmFieldWidth(for: bpmBaseText)).multilineTextAlignment(.center)
-                .font(.system(size: 10, design: .monospaced))
+                .font(.system(size: 10).monospacedDigit())
                 .textFieldStyle(.plain)
                 .padding(.horizontal, 3).padding(.vertical, 2)
                 .background(RoundedRectangle(cornerRadius: 4).fill(Color.secondary.opacity(0.18)))

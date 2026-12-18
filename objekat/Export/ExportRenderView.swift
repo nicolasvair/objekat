@@ -73,7 +73,7 @@ struct ExportRenderView: View {
                         }
                         if !job.isIndeterminate {
                             Text(verbatim: "\(Int(job.progress * 100)) %")
-                                .font(.system(size: 11, design: .monospaced))
+                                .font(.system(size: 11).monospacedDigit())
                                 .foregroundStyle(.secondary)
                                 .frame(width: 42, alignment: .trailing)
                         }
@@ -127,7 +127,7 @@ struct ExportRenderView: View {
         let a = viewModel.exportLoudness
         HStack(spacing: 8) {
             Text(verbatim: Self.loudnessSummary(a))
-                .font(.system(size: 10, design: .monospaced))
+                .font(.system(size: 10).monospacedDigit())
                 .foregroundStyle(a.blockCount > 0 ? .primary : .secondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -143,7 +143,7 @@ struct ExportRenderView: View {
 
     private func legendLetter(_ letter: String, _ color: Color) -> some View {
         Text(verbatim: letter)
-            .font(.system(size: 9, weight: .semibold, design: .monospaced))
+            .font(.system(size: 9, weight: .semibold).monospacedDigit())
             .foregroundStyle(color)
     }
 

@@ -102,7 +102,7 @@ struct ToolSendLayer: View {
                         .lineLimit(1)
                         .padding(.horizontal, 2)
                     Text(levelString(row.level))
-                        .font(.system(size: 12, weight: .bold, design: .monospaced))
+                        .font(.system(size: 12, weight: .bold).monospacedDigit())
                         .foregroundStyle(routed ? Color.red.opacity(0.95) : .white.opacity(0.6))
                         .opacity(row.automated ? 0.35 : 1)
                 }

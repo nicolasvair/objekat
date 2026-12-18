@@ -20,9 +20,6 @@ struct LaneClickHit {
     /// click lays something down; the right click compares it as the drag compares a range's
     /// bounds).
     let time: Double
-    /// The third of the block's visible part the point is in (@see OpenZone); nil when the block
-    /// is too narrow. Only read by a double click on an object that has zones.
-    var openZone: OpenZone? = nil
 }
 
 extension EditViewModel {
@@ -69,10 +66,6 @@ extension EditViewModel {
             return
         }
 
-        // The thirds of the block (left = content, right = automation) — objects without a content
-        // to open ignore them, and nil keeps the usual double click.
-        let openZone = hasOpenZones(item) ? hit.openZone : nil
-
         // A consolidated object TAKES PRIORITY (a design decision): a double click = OPEN the
         // object; a double click again on the open object = CLOSE (a new bake). With priority over
         // unfolding a group / the MIDI piano roll. The children keep their double click once the
@@ -80,21 +73,12 @@ extension EditViewModel {
         if isDoubleTap {
             if editingPlacementID == item.id {
                 timeSelection = nil
-                if openZone == .automation { toggleAutomation(id: item.id) } else { closeConsolidate() }
+                closeConsolidate()
                 return
             }
             if item.isConsolidateInstance {
                 timeSelection = nil
-                if openZone == .automation {
-                    toggleAutomation(id: item.id)
-                } else {
-                    openConsolidate(viaPlacementID: item.id)
-                    // Asked for the content: a band left open on the instance would hide it.
-                    if openZone == .objects, editingPlacementID == item.id,
-                       find(id: item.id)?.automationOpen == true {
-                        setAutomationOpen(id: item.id, false)
-                    }
-                }
+                openConsolidate(viaPlacementID: item.id)
                 return
             }
         }
@@ -102,7 +86,7 @@ extension EditViewModel {
         // A double click on a MIDI clip → opens/closes its inline piano roll, from either half.
         if item.isMIDI && isDoubleTap {
             timeSelection = nil
-            openByDoubleClick(id: item.id, zone: openZone)
+            togglePianoRoll(id: item.id)
             return
         }
 
@@ -135,7 +119,7 @@ extension EditViewModel {
         timeSelection = nil
         defer { if hadTimeSelection, selectedIDs.contains(item.id) { requestInspector() } }
         if item.isGroup, isDoubleTap {
-            openByDoubleClick(id: item.id, zone: openZone)
+            doubleClickGroup(id: item.id)
         } else if cmd {
             // ⇧ and ⌘ ADD: the comments already selected stay (a mixed selection, @see withMixedSelection).
             withMixedSelection { toggleSelection(of: entry, isPlaying: isPlaying, onMoveCursor: onMoveCursor) }

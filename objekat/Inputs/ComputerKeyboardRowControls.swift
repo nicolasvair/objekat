@@ -60,7 +60,7 @@ struct ComputerKeyboardRowControls: View {
                 .help(L("inputs.keyboard.octave.down.help", octaveDownKeyText))
 
                 Text(verbatim: viewModel.computerKeyboardOctaveName)
-                    .font(.system(size: 9, design: .monospaced))
+                    .font(.system(size: 9).monospacedDigit())
                     .frame(minWidth: 22)
 
                 Button { step(1) } label: {

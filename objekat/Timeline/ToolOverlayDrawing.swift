@@ -46,20 +46,20 @@ enum ToolOverlayTextStyle: Hashable {
 
     var font: Font {
         switch self {
-        case .volumeLevelFull:    return .system(size: 9, weight: .semibold, design: .monospaced)
-        case .volumeLevelMinimal: return .system(size: 8, weight: .semibold, design: .monospaced)
+        case .volumeLevelFull:    return .system(size: 9, weight: .semibold).monospacedDigit()
+        case .volumeLevelMinimal: return .system(size: 8, weight: .semibold).monospacedDigit()
         case .muteBadge:          return .system(size: 8, weight: .bold)
         case .volumeLevelFullLarge:
-            return .system(size: 9 * ToolOverlayGeometry.volumeLargeScale, weight: .semibold, design: .monospaced)
+            return .system(size: 9 * ToolOverlayGeometry.volumeLargeScale, weight: .semibold).monospacedDigit()
         case .volumeLevelMinimalLarge:
-            return .system(size: 8 * ToolOverlayGeometry.volumeLargeScale, weight: .semibold, design: .monospaced)
+            return .system(size: 8 * ToolOverlayGeometry.volumeLargeScale, weight: .semibold).monospacedDigit()
         case .muteBadgeLarge:
             return .system(size: 8 * ToolOverlayGeometry.volumeLargeScale, weight: .bold)
         case .stepGlyph:          return .system(size: 12, weight: .medium)
-        case .panLabel:           return .system(size: 9, weight: .semibold, design: .monospaced)
+        case .panLabel:           return .system(size: 9, weight: .semibold).monospacedDigit()
         case .stemLabel:          return .system(size: 9, weight: .semibold)
         case .sendLabel:          return .system(size: 9, weight: .medium)
-        case .sendLevel:          return .system(size: 12, weight: .bold, design: .monospaced)
+        case .sendLevel:          return .system(size: 12, weight: .bold).monospacedDigit()
         }
     }
 }
