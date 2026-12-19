@@ -40,7 +40,9 @@ extension EditViewModel {
         var noted = 0
         /// Groups joined rather than cut ("Réunir"), sub-groups included (@see EditViewModel+TimeJoin).
         var joined: Set<UUID> = []
-        var changed: Bool { cut > 0 || shifted > 0 || blanked > 0 || noted > 0 || !joined.isEmpty }
+        /// The container's window went on although nothing stood after the blank.
+        var grown = false
+        var changed: Bool { grown || cut > 0 || shifted > 0 || blanked > 0 || noted > 0 || !joined.isEmpty }
     }
 
     // MARK: - The primitive
@@ -63,7 +65,7 @@ extension EditViewModel {
     /// short form (the API wants the figures).
     func rippleInsertTime(at lo: Double, length: Double, container: UUID?,
                           rows: Set<RippleRow>, skipTimelineComments: Bool = false,
-                          joinGroups: Bool = false) -> InsertTimeOutcome {
+                          joinGroups: Bool = false, zoneStart: Double? = nil) -> InsertTimeOutcome {
         var outcome = InsertTimeOutcome()
         guard length > 0.001 else { return outcome }
         if insertTimeRefused(container: container) { return outcome }
@@ -89,7 +91,8 @@ extension EditViewModel {
             $0.startTime < lo - 1e-6 && $0.startTime + $0.duration > lo + 1e-6
         }.map(\.id)
         // "Réunir": the joinable groups among them are not cut, the blank opens inside them.
-        let joining = joinGroups ? Set(joinCandidates(at: lo, container: container, rows: rows)) : []
+        let joining = joinGroups
+            ? Set(joinCandidates(at: lo, container: container, rows: rows, zoneStart: zoneStart)) : []
         let toCut = cuttableIDs(straddling.filter { !joining.contains($0) })
         if !toCut.isEmpty {
             let pieces = cutCore(ids: toCut, atTime: lo, keeping: nil, windowOnly: false)
@@ -126,12 +129,19 @@ extension EditViewModel {
             [c].insertingTime(at: lo, length: length).first
         }
 
-        for gid in joining { outcome.joined.formUnion(joinInsertTime(group: gid, at: lo, length: length)) }
+        for gid in joining {
+            outcome.joined.formUnion(joinInsertTime(group: gid, at: lo, length: length, zoneStart: zoneStart))
+        }
 
         // 3. The infinite buses on a selected row: no edge to move, but the curves are time.
         for id in after.blankedBuses where insertBlank(inAutomationOf: id, at: lo, length: length) {
             outcome.blanked += 1
         }
+
+        // A duplicated zone that ends WITH the container: nothing stands after it to slide, but the copy
+        // needs the room all the same (@see blankOpensInside).
+        if let container, coversScope, zoneStart != nil, let g = find(id: container), !g.isInfiniteBus,
+           abs(g.startTime + g.duration - lo) <= Self.joinEps { outcome.grown = true }
 
         // Nothing moved, nothing was cut, no curve took a blank: no edit, so the container's window
         // does not grow either.
@@ -139,7 +149,9 @@ extension EditViewModel {
 
         // The window only grows when EVERY row of the container took part: otherwise the rows left
         // alone are untouched and their extent is what the window still describes.
-        if let container, coversScope { growContainer(container, at: lo, length: length) }
+        if let container, coversScope {
+            growContainer(container, at: lo, length: length, endIncluded: outcome.grown)
+        }
         return outcome
     }
 
@@ -223,7 +235,10 @@ extension EditViewModel {
     ///    armed loop are mapped in absolute terms, so they stay opposite the same material (a
     ///    LOOPING container is refused upstream).
     ///  • An infinite container has no window: only its automation takes the blank.
-    func growContainer(_ id: UUID, at lo: Double, length: Double) {
+    ///
+    /// `endIncluded`: an end exactly at `lo` goes on too (a duplicated zone that ends with the
+    /// container, @see blankOpensInside).
+    func growContainer(_ id: UUID, at lo: Double, length: Double, endIncluded: Bool = false) {
         guard let obj = find(id: id) else { return }
         if obj.isInfiniteBus {
             insertBlank(inAutomationOf: id, at: lo, length: length)
@@ -239,7 +254,7 @@ extension EditViewModel {
                 o.markers    = o.markers.insertingTime(at: at, length: length)
                 if let a = o.loopRangeStart, a >= at { o.loopRangeStart = a + length }
                 if let b = o.loopRangeEnd,   b >  at { o.loopRangeEnd   = b + length }
-                if e > lo { o.duration += length }
+                if e > lo || (endIncluded && e >= lo - Self.joinEps) { o.duration += length }
             }
         }
         if let updated = find(id: id) { syncPosition(updated) }
@@ -262,9 +277,10 @@ extension EditViewModel {
     ///
     /// Returns what was done, `nil` if nothing was (then no undo step was kept).
     /// `joinGroups`: join the groups the blank would cut (@see EditViewModel+TimeJoin); nil = ask
-    /// when there is one.
+    /// when there is one. `zoneStart`: the blank serves the duplication of the zone that starts there
+    /// and ends where the blank opens (@see blankOpensInside).
     @discardableResult
-    func insertTimeAtTimeSelection(joinGroups: Bool? = nil) -> InsertTimeReport? {
+    func insertTimeAtTimeSelection(joinGroups: Bool? = nil, zoneStart: Double? = nil) -> InsertTimeReport? {
         guard let sel = timeSelection else { return nil }
         let lo = sel.timeRange.lowerBound
         let length = sel.timeRange.upperBound - lo
@@ -276,7 +292,8 @@ extension EditViewModel {
         let fromRuler = timeSelectionFromRuler
         let marksFollow = fromRuler && container == nil
         if insertTimeRefused(container: container) { return nil }
-        guard let join = settleJoinGroups(candidates: joinCandidates(at: lo, container: container, rows: rows),
+        guard let join = settleJoinGroups(candidates: joinCandidates(at: lo, container: container, rows: rows,
+                                                                     zoneStart: zoneStart),
                                           override: joinGroups) else { return nil }
 
         // While playing, the cut is HEARD at once and the graph rebuilt at the end (@see `cut`).
@@ -284,7 +301,8 @@ extension EditViewModel {
         defer { engine?.endPlaybackEdit() }
         pushUndo()
         let outcome = rippleInsertTime(at: lo, length: length, container: container, rows: rows,
-                                       skipTimelineComments: marksFollow, joinGroups: join)
+                                       skipTimelineComments: marksFollow, joinGroups: join,
+                                       zoneStart: zoneStart)
         var marksMoved = false
         if marksFollow {
             let band  = insertMarkerLanes(at: lo, length: length)
@@ -309,7 +327,7 @@ extension EditViewModel {
         return InsertTimeReport(outcome: outcome, marksFollow: marksFollow, container: container)
     }
 
-    /// "Duplicate time zone" (⌥⌘D, and the ruler's menu): the zone is played twice in a row, what
+    /// "Duplicate time" (⌥⌘D, and the ruler's menu): the zone is played twice in a row, what
     /// came after it pushed further by its length — ⌘D that LENGTHENS instead of covering.
     ///
     /// The two existing bricks, chained as ONE undo step: insert time at the END of the zone (the
@@ -317,6 +335,8 @@ extension EditViewModel {
     /// infinite buses, marks / comments / loop when traced in the ruler), then ⌘D of the zone into
     /// that blank (@see `duplicateSelected`). The marks of the band INSIDE the zone are not copied
     /// (⌘D does not copy them either); the zone's free comments are.
+    ///
+    /// An infinite bus is never copied: the content of an infinite group is doubled inside it.
     ///
     /// Afterwards the selection is the COPY, still the ruler's if it was: a second ⌥⌘D doubles on.
     /// Returns false (and beeps, no undo step) when there is nothing to do or the scope refuses.
@@ -329,9 +349,10 @@ extension EditViewModel {
         let fromRuler = timeSelectionFromRuler
         let container = rippleContainerID(forLanes: sel.lanes)
         if insertTimeRefused(container: container) { return false }
-        // The groups the zone's END crosses: joined, the copy lands INSIDE them (@see EditViewModel+TimeJoin).
+        // The groups the zone's END crosses, or that end with it: joined, the copy lands INSIDE them (@see EditViewModel+TimeJoin).
         guard let join = settleJoinGroups(candidates: joinCandidates(at: hi, container: container,
-                                                                     rows: rippleRows(forLanes: sel.lanes)),
+                                                                     rows: rippleRows(forLanes: sel.lanes),
+                                                                     zoneStart: lo),
                                           override: joinGroups) else { return false }
         func select(_ range: ClosedRange<Double>) {
             let s = TimeSelection(timeRange: range, lanes: sel.lanes)
@@ -343,7 +364,7 @@ extension EditViewModel {
         let opened: Bool = singleUndoStep {
             // 1. The blank, right behind the zone (nothing after it: no blank, the copy still lands).
             select(hi...(hi + length))
-            let report = insertTimeAtTimeSelection(joinGroups: join)
+            let report = insertTimeAtTimeSelection(joinGroups: join, zoneStart: lo)
             let joined = report?.outcome.joined ?? []
             // 2. The zone into it — the joined groups give no copy of themselves, their own content
             //    of the zone is copied inside them.

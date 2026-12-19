@@ -366,10 +366,17 @@ struct MarkerBandDragState {
 ///
 /// The row under the hand is the DISPLAY row, like every other vertical gesture in the canvas, and
 /// it is converted back to a base lane at the drop. `accepted` is recomputed on every frame from
-/// the model's own rule (@see EditViewModel.infiniteBusLanding) so that the preview shows the
+/// the model's own rule (@see EditViewModel.infiniteBlockLanding) so that the preview shows the
 /// refusal while the hand can still do something about it.
+///
+/// Everything selected at the top level goes with it, by the same number of rows
+/// (@see EditViewModel.infiniteBlockIDs).
 struct InfiniteBusDragState {
     let id: UUID
+    /// What travels: the grabbed bus and the rest of the selection.
+    let ids: Set<UUID>
+    /// The free comments of the timeline selected beside them.
+    let notes: Set<UUID>
     let originDisplayLane: Int
     var targetDisplayLane: Int
     var accepted: Bool = false
@@ -757,7 +764,10 @@ extension TimelineView {
                 }
                 if !viewModel.selectedIDs.contains(inf.id) { viewModel.selectIDs([inf.id]) }
                 let dl = hitEntry?.displayLane ?? displayLane(for: inf.lane)
-                infiniteBusDrag = InfiniteBusDragState(id: inf.id, originDisplayLane: dl,
+                infiniteBusDrag = InfiniteBusDragState(id: inf.id,
+                                                       ids: viewModel.infiniteBlockIDs(grabbed: inf.id),
+                                                       notes: Set(viewModel.selectedCommentIDs),
+                                                       originDisplayLane: dl,
                                                        targetDisplayLane: dl)
                 handleInfiniteBusDrag(value, phase: phase)
                 return
@@ -1609,7 +1619,7 @@ extension TimelineView {
     /// empty rectangle was drawn at the target row — a preview one had to read rather than
     /// recognise, and the only gesture of the canvas that worked that way.
     func infiniteBusPreviewDY(for id: UUID) -> Double {
-        guard let bd = infiniteBusDrag, bd.id == id else { return 0 }
+        guard let bd = infiniteBusDrag, bd.ids.contains(id) else { return 0 }
         return Double(bd.targetDisplayLane - bd.originDisplayLane) * laneStep
     }
 
@@ -1618,11 +1628,16 @@ extension TimelineView {
     /// down on somebody's matter would cover it whole, so the refusal has to be visible while the
     /// hand can still go elsewhere. It is said ON the band, which is where the eye already is.
     func infiniteBusDragRefused(_ id: UUID) -> Bool {
-        guard let bd = infiniteBusDrag, bd.id == id else { return false }
+        guard let bd = infiniteBusDrag, bd.ids.contains(id) else { return false }
         return bd.travelled && !bd.accepted
     }
 
     func previewOffset(for object: SoundObject) -> (dx: Double, dy: Double)? {
+        // A finite object carried along with an infinite bus: the same rows, no time (the bus itself is
+        // drawn by `infiniteBusPreviewDY`).
+        if infiniteBusDrag?.ids.contains(object.id) == true, !object.isInfiniteBus {
+            return (0, infiniteBusPreviewDY(for: object.id))
+        }
         guard let md = moveDrag, md.ids.contains(object.id) else { return nil }
         if md.isAltCopy { return nil }
         return (md.dt * pixelsPerSecond, moveDragDY(md))
@@ -1650,7 +1665,7 @@ extension TimelineView {
     /// would be one more thing to keep in step. Empty while nothing is being dragged, which is
     /// what keeps the overlay's Canvas from being redrawn for nothing.
     var objectMarkerPreviews: [UUID: ObjectMarkersOverlay.Preview] {
-        guard moveDrag != nil || trimDrag != nil || resizeDrag != nil || fadeDrag != nil
+        guard moveDrag != nil || trimDrag != nil || resizeDrag != nil || fadeDrag != nil || infiniteBusDrag != nil
                 || crossfadeDrag?.shadow != nil
         else { return [:] }
         var out: [UUID: ObjectMarkersOverlay.Preview] = [:]
@@ -1671,6 +1686,14 @@ extension TimelineView {
     /// does not take it, by design (@see TimelineComment).
     var commentPreviewOffsets: [UUID: CGSize] {
         var out: [UUID: CGSize] = [:]
+        if let bd = infiniteBusDrag {
+            let size = CGSize(width: 0, height: infiniteBusPreviewDY(for: bd.id))
+            for p in viewModel.visibleComments {
+                let carried = p.parentID.map { bd.ids.contains($0) } ?? bd.notes.contains(p.id)
+                if carried { out[p.id] = size }
+            }
+            return out
+        }
         guard let md = moveDrag else { return out }
         for p in viewModel.visibleComments {
             guard let pid = p.parentID, let g = viewModel.find(id: pid),
@@ -1936,6 +1959,7 @@ extension TimelineView {
     /// block is asked, which is what keeps a scroll's frame free of it.
     var hasPreviewGesture: Bool {
         if let md = moveDrag, !md.isAltCopy { return true }
+        if let bd = infiniteBusDrag, bd.ids.count > 1 { return true }
         // A crossfade drag previews its objects from the gesture's copies, once it has asked for
         // something (before that nothing differs from the model).
         if crossfadeDrag?.shadow != nil { return true }
@@ -2578,9 +2602,9 @@ extension TimelineView {
     func handleInfiniteBusDrag(_ value: CanvasDrag, phase: DragPhase) {
         guard var state = infiniteBusDrag else { return }
         let dl = Int((Double(value.translation.height) / laneStep).rounded())
-        state.targetDisplayLane = max(0, state.originDisplayLane + dl)
-        let targetLane = viewModel.baseLaneForDisplay(state.targetDisplayLane)
-        state.accepted = viewModel.infiniteBusLanding(id: state.id, toLane: targetLane) != nil
+        let travel = viewModel.infiniteBlockTravel(grabbed: state.id, ids: state.ids, dl: dl)
+        state.targetDisplayLane = state.originDisplayLane + travel.display
+        state.accepted = viewModel.infiniteBlockLanding(ids: state.ids, by: travel.base) != nil
 
         guard phase == .ended else { infiniteBusDrag = state; return }
         infiniteBusDrag = nil
@@ -2588,7 +2612,7 @@ extension TimelineView {
         viewModel.pushUndo()
         // Refused after all (the model is the authority, not the preview): the point just pushed
         // would be an undo that undoes nothing.
-        if viewModel.moveInfiniteBus(id: state.id, toLane: targetLane) == nil {
+        if !viewModel.moveInfiniteBlock(ids: state.ids, by: travel.base, notes: state.notes) {
             _ = viewModel.undoStack.popLast()
         }
     }

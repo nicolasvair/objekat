@@ -238,6 +238,7 @@ extension TimelineView {
     /// and neither do their zones.
     var reshapingDragIDs: Set<UUID>? {
         if let md = moveDrag, !md.isAltCopy, md.dt != 0 || md.dl != 0 { return md.ids }
+        if let bd = infiniteBusDrag, bd.travelled { return bd.ids }
         if let td = trimDrag,   td.dStart != 0 { return td.ids }
         if let rd = resizeDrag, rd.dDur   != 0 { return rd.ids }
         return nil
@@ -253,6 +254,9 @@ extension TimelineView {
         if let md = moveDrag, !md.isAltCopy, md.ids.contains(id) {
             p.start += md.dt
             p.lane   = max(0, p.lane + md.dl)
+        }
+        if let bd = infiniteBusDrag, bd.ids.contains(id) {
+            p.lane += bd.targetDisplayLane - bd.originDisplayLane
         }
         // A trim pins the END and moves the start; a resize pins the start and moves the end. Both
         // of them shift an edge, which is all a zone is made of.

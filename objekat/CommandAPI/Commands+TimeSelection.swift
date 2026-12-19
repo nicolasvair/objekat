@@ -609,7 +609,7 @@ extension CommandRegistry {
         }
 
         register("timesel.duplicate_time",
-                 summary: "Duplicate time zone (⌥⌘D): the zone is copied right after itself and "
+                 summary: "Duplicate time (⌥⌘D): the zone is copied right after itself and "
                         + "everything after it is pushed further by its length — insert time at the "
                         + "zone's end, then ⌘D into the blank, one undo step. The copy is left "
                         + "selected (the ruler's if the zone was). `invalid_state` if there is no "

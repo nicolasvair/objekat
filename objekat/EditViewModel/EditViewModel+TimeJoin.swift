@@ -39,11 +39,24 @@ extension EditViewModel {
             && !isSessionScaffold(g.id) && !isBaking(g.id)
     }
 
-    /// The joinable groups among the units of the scope that a cut at `t` would divide.
-    func joinCandidates(at t: Double, container: UUID?, rows: Set<RippleRow>) -> [UUID] {
+    /// Does a blank opened at `t` open INSIDE `o`? When `o` straddles `t` — and, for a duplicated
+    /// zone starting at `zoneStart`, when `o` covers the whole zone and ends exactly ON its end: the
+    /// zone is then a passage of `o` like any other, and playing it twice lengthens `o` just the
+    /// same (19 December 2026 — it used to lay a second group / aux against the first).
+    static func blankOpensInside(_ o: SoundObject, at t: Double, zoneStart: Double?) -> Bool {
+        let s = o.startTime, e = s + o.duration
+        guard s < t - joinEps else { return false }
+        if e > t + joinEps { return true }
+        guard let zoneStart else { return false }
+        return s <= zoneStart + joinEps && e >= t - joinEps
+    }
+
+    /// The joinable groups among the units of the scope that a cut at `t` would divide, plus, for a
+    /// duplicated zone (`zoneStart`), those that end with it (@see blankOpensInside).
+    func joinCandidates(at t: Double, container: UUID?, rows: Set<RippleRow>,
+                        zoneStart: Double? = nil) -> [UUID] {
         insertionUnits(container: container, rows: rows).units.filter {
-            isJoinable($0) && $0.startTime < t - Self.joinEps
-                && $0.startTime + $0.duration > t + Self.joinEps
+            isJoinable($0) && Self.blankOpensInside($0, at: t, zoneStart: zoneStart)
         }.map(\.id)
     }
 
@@ -91,27 +104,27 @@ extension EditViewModel {
 
     // MARK: - Insert time inside a group
 
-    /// Opens a blank of `length` at `t` INSIDE the group `gid` (which straddles `t`), and grows its
-    /// window by as much. Returns the groups joined (this one and the sub-groups joined in turn).
+    /// Opens a blank of `length` at `t` INSIDE the group `gid` (which straddles `t`, or ends there
+    /// when a zone starting at `zoneStart` is being duplicated), and grows its window by as much. Returns the groups joined (this one and the sub-groups joined in turn).
     @discardableResult
-    func joinInsertTime(group gid: UUID, at t: Double, length: Double) -> Set<UUID> {
+    func joinInsertTime(group gid: UUID, at t: Double, length: Double, zoneStart: Double? = nil) -> Set<UUID> {
         // An aux: its window alone takes the blank (its curves and marks too, @see growContainer).
         if let a = find(id: gid), a.isAux {
-            growContainer(gid, at: t, length: length)
+            growContainer(gid, at: t, length: length, endIncluded: zoneStart != nil)
             return [gid]
         }
         guard let g = find(id: gid), case .group(let children, _) = g.kind else { return [] }
         var joined: Set<UUID> = [gid]
-        insertInside(children, at: t, length: length, joined: &joined)
+        insertInside(children, at: t, length: length, zoneStart: zoneStart, joined: &joined)
         // The group's comments are absolute: one at or after `t` slides (the START rule).
         let notes = g.comments.insertingTime(at: t, length: length)
         if notes != g.comments { update(id: gid) { $0.comments = notes } }
-        growContainer(gid, at: t, length: length)
+        growContainer(gid, at: t, length: length, endIncluded: zoneStart != nil)
         return joined
     }
 
     /// The children's share of an insertion inside a joined group (read as VALUES, acted on by id).
-    private func insertInside(_ children: [SoundObject], at t: Double, length: Double,
+    private func insertInside(_ children: [SoundObject], at t: Double, length: Double, zoneStart: Double?,
                               joined: inout Set<UUID>) {
         let eps = Self.joinEps
         var movers: [UUID] = []
@@ -123,16 +136,16 @@ extension EditViewModel {
                     update(id: c.id) { $0.automation = blanked }
                     if let o = find(id: c.id) { pushAutomation(o) }
                 }
-                if case .group(let ch, _) = c.kind { insertInside(ch, at: t, length: length, joined: &joined) }
+                if case .group(let ch, _) = c.kind { insertInside(ch, at: t, length: length, zoneStart: zoneStart, joined: &joined) }
                 continue
             }
             let s = c.startTime, e = s + c.duration
             if s >= t - eps {
                 movers.append(c.id)
+            } else if isJoinable(c), Self.blankOpensInside(c, at: t, zoneStart: zoneStart) {
+                joined.formUnion(joinInsertTime(group: c.id, at: t, length: length, zoneStart: zoneStart))
             } else if e > t + eps {
-                if isJoinable(c) {
-                    joined.formUnion(joinInsertTime(group: c.id, at: t, length: length))
-                } else if !cuttableIDs([c.id]).isEmpty {
+                if !cuttableIDs([c.id]).isEmpty {
                     // Cut there; the right half (laid at `t`) slides.
                     let pieces = cutCore(ids: [c.id], atTime: t, keeping: nil, windowOnly: false)
                     movers.append(contentsOf: pieces.filter { $0 != c.id && (find(id: $0)?.startTime ?? -1) >= t - eps })
@@ -209,19 +222,21 @@ extension EditViewModel {
 
     /// After `joinInsertTime(at: hi)`, copies the group's own content of [lo, hi] into the blank
     /// [hi, hi + (hi - lo)] — recursively into the sub-groups that were joined there too. Returns
-    /// the ids of the copies laid down.
+    /// the ids of the copies laid down. An INFINITE group is served the same way (it gives no copy of
+    /// itself, @see duplicateSelected); `skipping` = children the caller copies inside on its own.
     @discardableResult
-    func joinCopyZone(group gid: UUID, lo: Double, hi: Double, joined: Set<UUID>) -> [UUID] {
+    func joinCopyZone(group gid: UUID, lo: Double, hi: Double, joined: Set<UUID>,
+                      skipping: Set<UUID> = []) -> [UUID] {
         guard let g = find(id: gid), case .group = g.kind else { return [] }
         let length = hi - lo
-        let a = max(lo, g.startTime)
+        let a = g.isInfiniteBus ? lo : max(lo, g.startTime)   // an infinite bus has no window
         guard hi - a > Self.joinEps else { return [] }
         // Plugin states captured over the whole sub-tree, as a fragment does (@see makeTimeSelectionFragmentsCapturing).
         guard case .group(let children, _) = withCapturedPluginStates(g).kind else { return [] }
         var placed: [UUID] = []
         var idMap: [UUID: UUID] = [:]
         var copies: [SoundObject] = []
-        for c in children {
+        for c in children where !skipping.contains(c.id) {
             if joined.contains(c.id) {
                 placed += joinCopyZone(group: c.id, lo: lo, hi: hi, joined: joined)
                 continue

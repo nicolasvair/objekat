@@ -123,7 +123,8 @@ extension EditViewModel {
         func walk(_ children: [SoundObject], parent: UUID?) {
             for c in children {
                 guard case .group(let ch, _) = c.kind else { continue }
-                if rows.contains(RippleRow(parent: parent, lane: c.lane)) { continue }
+                // An infinite group is never carried as a unit: its comments are reached by their rows.
+                if rows.contains(RippleRow(parent: parent, lane: c.lane)), !c.isInfiniteBus { continue }
                 out.append(c.id)
                 walk(ch, parent: c.id)
             }
@@ -144,10 +145,13 @@ extension EditViewModel {
         for owner in rippleCommentOwners(container: container, rows: rows) {
             if owner == nil && skipTimeline { continue }
             let list = owner.map { find(id: $0)?.comments ?? [] } ?? comments
+            // A FOLDED infinite group shows no row of its own: its row answers for its comments, as
+            // it does for its children (@see insertionUnits).
+            let byBusRow = owner.map { isFoldedInfiniteGroup($0, onRows: rows) } ?? false
             var out: [TimelineComment] = []
             var touched = 0
             for c in list {
-                guard rows.contains(RippleRow(parent: owner, lane: c.lane)) else { out.append(c); continue }
+                guard byBusRow || rows.contains(RippleRow(parent: owner, lane: c.lane)) else { out.append(c); continue }
                 let t = transform(c)
                 if t != c { touched += 1 }
                 if let t { out.append(t) }
@@ -268,6 +272,12 @@ extension EditViewModel {
         let joining = joinGroups ? Set(joinCandidates(removing: lo, hi, container: container, rows: rows)) : []
         let carved = onLanes.isEmpty ? false
             : carveTimeRange(lo: lo, hi: hi, lanes: onLanes, excluding: joining)
+        // The infinite groups on a selected row: never carved themselves, but what they hold loses the
+        // passage and closes up like the rest (the mirror of the insertion, which slides it).
+        let buses = insertionUnits(container: container, rows: rows).blankedBuses
+            .filter { find(id: $0)?.isGroup == true }
+        var busChanged = false
+        for id in buses where rippleInfiniteGroup(id, lo: lo, hi: hi, joining: joining) { busChanged = true }
         for gid in joining { joinRemoveTime(group: gid, lo: lo, hi: hi) }
 
         // The FREE comments of the scope (the container's own, the timeline's, the groups' that no
@@ -285,7 +295,16 @@ extension EditViewModel {
         // `hi`), and those are precisely the ones that have to slide.
         var toShift: [UUID] = []
         func collect(_ children: [SoundObject], parent: UUID?) {
-            for c in children where !c.isInfiniteBus {
+            for c in children {
+                if c.isInfiniteBus {
+                    // Never slid, its finite children are — by their rows, or by its own when folded.
+                    guard case .group(let ch, _) = c.kind else { continue }
+                    if c.showsChildrenInline { collect(ch, parent: c.id) }
+                    else if rows.contains(RippleRow(parent: parent, lane: c.lane)) {
+                        toShift += ch.filter { !$0.isInfiniteBus && $0.startTime >= hi - 1e-6 }.map(\.id)
+                    }
+                    continue
+                }
                 if rows.contains(RippleRow(parent: parent, lane: c.lane)) {
                     // A unit: its row is selected, so it goes whole, everything under it too.
                     if c.startTime >= hi - 1e-6 { toShift.append(c.id) }
@@ -297,7 +316,7 @@ extension EditViewModel {
         }
         collect(rippleDirectChildren(of: container), parent: container)
 
-        guard carved || !joining.isEmpty || !toShift.isEmpty || notesMoved else { return false }
+        guard carved || busChanged || !joining.isEmpty || !toShift.isEmpty || notesMoved else { return false }
 
         batchItemsMutation {
             for id in toShift {
@@ -317,6 +336,41 @@ extension EditViewModel {
         // The window only comes back when EVERY lane of the container went through the ripple:
         // otherwise the lanes left alone still run to the old end.
         if let container, coversScope { rippleShrinkContainer(container, lo: lo, hi: hi) }
+        return true
+    }
+
+    /// True for a folded infinite group whose own row is among `rows`.
+    private func isFoldedInfiniteGroup(_ id: UUID, onRows rows: Set<RippleRow>) -> Bool {
+        guard let g = find(id: id), g.isGroup, g.isInfiniteBus, !g.showsChildrenInline else { return false }
+        return rows.contains(RippleRow(parent: parentGroup(for: id)?.id, lane: g.lane))
+    }
+
+    /// An infinite group's share of a ripple: its curves lose the passage and, when it is FOLDED (its
+    /// children have no row for `carveTimeRange` to reach), so does its content — by the very rules of
+    /// the carve: a sub-group or an aux spanning the hole is split, unless it is `joining` (the caller
+    /// closes it up itself). Slides nothing: `rippleRemoveTimeRange` does. True if anything changed.
+    private func rippleInfiniteGroup(_ id: UUID, lo: Double, hi: Double, joining: Set<UUID>) -> Bool {
+        guard let g = find(id: id), case .group(let children, _) = g.kind else { return false }
+        var changed = false
+        let spliced = g.automation.splicedInTime(removing: lo - g.startTime, to: hi - g.startTime)
+        if spliced != g.automation {
+            update(id: id) { $0.automation = spliced }
+            if let o = find(id: id) { pushAutomation(o) }
+            changed = true
+        }
+        guard !g.showsChildrenInline else { return changed }
+        let met = children.filter { c in
+            !c.isInfiniteBus && !joining.contains(c.id)
+                && c.startTime < hi - 1e-6 && c.startTime + c.duration > lo + 1e-6
+        }
+        guard !met.isEmpty else { return changed }
+        let spanning = met.filter { c in
+            (c.isGroup || c.isAux) && c.startTime < lo - 1e-6 && c.startTime + c.duration > hi + 1e-6
+        }
+        if !spanning.isEmpty {
+            _ = cutCore(ids: cuttableIDs(spanning.map(\.id)), atTime: lo, keeping: nil, windowOnly: false)
+        }
+        _cutGroupChildren(groupID: id, cutLo: lo, cutHi: hi)
         return true
     }
 
