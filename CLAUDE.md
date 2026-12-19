@@ -3771,11 +3771,15 @@ too recent and unguarded; it does NOT see the four traps below, which are silent
   ⌘C, ⌥ drag): its stored window is a leftover and used to make a second bus whenever the zone met it. The content of
   an infinite group is copied INSIDE it — open, by its rows; folded, by `duplicateSelected` (`joinCopyZone`), for ⌥⌘D
   and ⌘D only: ⌘C and the ⌥ drag of a zone do not see a folded infinite group's content. Delete time closes up the
-  inside of an infinite group too (`rippleInfiniteGroup`). **Join on an exact edge**: duplicating a zone that a group /
+  inside of an infinite group too, and shortens an infinite bus's curves (`rippleInfiniteBus`). **Join on an exact edge**: duplicating a zone that a group /
   aux covers and ends WITH offers to join, and lengthens it (`blankOpensInside`, `zoneStart`); INSERT time at an
   object's end still leaves it alone. **Several infinite buses move as one block**: grabbing one carries every
   top-level selected object, rows only (`infiniteBlockIDs` / `infiniteBlockLanding` / `moveInfiniteBlock`, the single
   bus's rule now included); the buses met take the rows left; refused whole if an infinite bus would cover matter.
+  **The stored window of an infinite bus never counts**: carried with a clip it changes rows but not time
+  (`timedStarts`), a zone carried without ⌥ leaves it, ⌥⌫ on objects takes no span from it, `_resolveTopLevel` ignores
+  it both ways (a clip dropped on its row used to cut it in two). After a change of row it gets a row of its own below
+  what it meets (`giveInfiniteBusesOwnRow`, the paste's rule).
   Test: `tools/scenario_duplicate_time_infinite.py`. **Left to see on screen**: the drag, its refusal, the question.
 
 - **Locked editor windows** (18 December 2026, branch `feat/plugin-window-lock`, session format 52). A padlock beside

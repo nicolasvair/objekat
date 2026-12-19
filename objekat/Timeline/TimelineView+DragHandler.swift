@@ -1640,7 +1640,8 @@ extension TimelineView {
         }
         guard let md = moveDrag, md.ids.contains(object.id) else { return nil }
         if md.isAltCopy { return nil }
-        return (md.dt * pixelsPerSecond, moveDragDY(md))
+        // An infinite bus carried along changes rows, never time (@see commitMoveDrop).
+        return (object.isInfiniteBus ? 0 : md.dt * pixelsPerSecond, moveDragDY(md))
     }
 
     /// The vertical travel of the blocks of a move, in pixels. ON a lane: the rows the hand went
@@ -1722,7 +1723,7 @@ extension TimelineView {
 
     /// The starts a move's floor at 0 reads: the objects' and the comments carried with them.
     func carriedStarts(_ state: MoveDragState) -> [UUID: Double] {
-        state.anchors.mapValues(\.start)
+        viewModel.timedStarts(state.anchors)
             .merging(state.carriedComments.map { ($0.id, $0.startTime) }) { a, _ in a }
     }
 

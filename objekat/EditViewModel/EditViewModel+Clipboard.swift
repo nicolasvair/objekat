@@ -1182,6 +1182,7 @@ extension EditViewModel {
 
         let insideAll = laneEntries.filter { e in
             sel.lanes.contains(e.displayLane)
+                && !e.item.isInfiniteBus              // its stored window is hidden: a zone never holds it
                 && !isSessionScaffold(e.item.id)      // E7: the stage does not move in time
                 && e.absStart >= lo - SliverFloor.duration
                 && e.absStart + e.item.duration <= hi + SliverFloor.duration
@@ -1268,6 +1269,7 @@ extension EditViewModel {
             }
 
             for obj in placed { resolveOverlaps(for: obj.id) }
+            if dl != 0 { giveInfiniteBusesOwnRow(metBy: Set(placed.map(\.id))) }
             applyCommentCarry(noteCarry, dt: dt, copying: false)
             selectedIDs = Set(placed.map(\.id))
             isDirty = true

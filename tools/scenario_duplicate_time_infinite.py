@@ -10,6 +10,8 @@ A. a zone never copies an infinite bus (duplicate time, ⌘D, ⌘C/⌘V); an inf
 B. delete time closes up the inside of an infinite group, folded or open.
 C. a group / aux that covers the zone and ends exactly with it can be joined: it lengthens.
 D. several infinite buses (and what is selected with them) change rows as one block.
+E. the hidden window of an infinite bus never counts: carried with a clip it stays in time, a zone
+   does not carry it, nothing overwrites it, and delete time shortens its curves.
 """
 import math, os, struct, sys, tempfile, wave
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
@@ -176,5 +178,51 @@ with ObjekatClient(SOCK) as c:
     check("D one bus alone: the swap, as before", lanes(x, y) == [1, 0], lanes(x, y))
     cmd("project.set_time_lock", locked=True); r = drag(x, 1, (x, y))
     check("D time locked: rows still move", lanes(x, y) == [2, 1], (r, lanes(x, y)))
+
+    # ── E. the hidden window never counts ───────────────────────────────────────────────────
+    def mix(clips=((4, 0),), row=1):
+        cmd("project.new"); x = cmd("aux.create", start=2.0, end=9.0, lane=row)["id"]; inf(x)
+        ks = [add(s, 2, l) for s, l in clips]; idle(); return x, ks
+    def at(*ids): o = objs(); return [(round(o[i]["start"], 4), round(o[i]["duration"], 4), o[i]["lane"]) if i in o else None for i in ids]
+    x, (k,) = mix(); cmd("debug.move_drop", id=k, ids=[x], dt=3.0, dl=0)
+    check("E clip + aux dragged: only the clip moves in time", at(k, x) == [(7, 2, 0), (2, 7, 1)], at(k, x))
+    cmd("edit.undo"); check("E … one undo", at(k, x) == [(4, 2, 0), (2, 7, 1)], at(k, x))
+    cmd("debug.move_drop", id=k, ids=[x], dt=-9.0, dl=0)
+    check("E the aux does not hold the clip back before 0", at(k, x) == [(0, 2, 0), (2, 7, 1)], at(k, x))
+    x, (k, m) = mix(((4, 0), (5, 2))); cmd("debug.move_drop", id=k, ids=[x], dt=1.0, dl=1)
+    check("E the aux landing on a clip's row: own row, the clip intact",
+          at(k, x, m) == [(5, 2, 1), (2, 7, 3), (5, 2, 2)], at(k, x, m))
+    cmd("edit.undo"); check("E … one undo", at(k, x, m) == [(4, 2, 0), (2, 7, 1), (5, 2, 2)], at(k, x, m))
+    x, (k,) = mix(); cmd("debug.move_drop", id=k, dt=0.0, dl=1)
+    check("E a clip dropped on the aux's row: the aux whole, on its own row",
+          at(k, x) == [(4, 2, 1), (2, 7, 2)] and len(olist()) == 2, olist())
+    g0 = add(1, 2, 5); g = cmd("group.create", ids=[g0])["id"]; inf(g); cmd("group.expand", id=g, expanded=True)
+    cmd("debug.move_drop", id=k, ids=[g], dt=2.0, dl=0)
+    check("E an infinite group carried along: its content stays in time", at(g0)[0][:2] == (1, 2) and at(k)[0][0] == 6, olist())
+
+    x, (k,) = mix(); cmd("timesel.set", start=1.0, end=10.0, lanes=[0, 1]); cmd("debug.timesel_translate", dt=3.0)
+    check("E zone carried: the aux stays", at(k, x) == [(7, 2, 0), (2, 7, 1)], at(k, x))
+    cmd("edit.undo"); cmd("timesel.set", start=1.0, end=10.0, lanes=[0, 1]); cmd("debug.timesel_translate", dt=0.0, dl=1)
+    check("E zone carried onto the aux's row: the aux whole, below", at(k, x) == [(4, 2, 1), (2, 7, 2)], at(k, x))
+    cmd("edit.undo"); check("E … one undo", at(k, x) == [(4, 2, 0), (2, 7, 1)], at(k, x))
+    a, b, g = group_fixture(True); rows = sorted({o["display_lane"] for o in olist()})
+    cmd("timesel.set", start=0.0, end=14.0, lanes=rows); cmd("debug.timesel_translate", dt=3.0)
+    check("E zone over an OPEN infinite group: its content moves, not the bus",
+          spans("clip", g) == [(6, 8), (15, 16)], olist())
+
+    def curve(i): return [(round(q["t"], 3), round(q["v"], 3)) for l in cmd("automation.list", id=i)["lanes"] for q in l["points"]]
+    def auto(i): cmd("automation.set_points", id=i, param="volume", points=[{"t": t, "v": v} for t, v in ((0, 0), (10, -10), (20, 0))])
+    x, (k,) = mix(); auto(x); zone(4, 8); cmd("timesel.ripple_delete")
+    check("E delete time shortens the aux's curve", curve(x) == [(0, 0), (2, -6), (6, -10), (16, 0)], curve(x))
+    cmd("edit.undo"); check("E … one undo", curve(x) == [(0, 0), (10, -10), (20, 0)], curve(x))
+    zone(5, 7); cmd("timesel.insert_time"); zone(5, 7); cmd("timesel.ripple_delete")
+    check("E insert then delete time: the aux's curve is back in place",
+          curve(x)[0] == (0, 0) and curve(x)[-2:] == [(10, -10), (20, 0)], curve(x))
+    x, (k, m) = mix(((4, 0), (12, 0))); auto(x); cmd("selection.set", ids=[k, x]); cmd("object.ripple_delete")
+    check("E ⌥⌫ on clip + aux: the clip's span only", spans("clip") == [(10, 12)] and curve(x)[-1] == (18, 0), (olist(), curve(x)))
+    x, (k,) = mix(); auto(x); cmd("selection.set", ids=[x])
+    try: cmd("object.ripple_delete"); refused = False
+    except Exception: refused = True
+    check("E ⌥⌫ on the aux alone: refused, nothing touched", refused and curve(x)[-1] == (20, 0) and at(k) == [(4, 2, 0)], olist())
 
 print("\n%d failure(s)" % len(fails)); sys.exit(1 if fails else 0)

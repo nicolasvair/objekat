@@ -272,12 +272,11 @@ extension EditViewModel {
         let joining = joinGroups ? Set(joinCandidates(removing: lo, hi, container: container, rows: rows)) : []
         let carved = onLanes.isEmpty ? false
             : carveTimeRange(lo: lo, hi: hi, lanes: onLanes, excluding: joining)
-        // The infinite groups on a selected row: never carved themselves, but what they hold loses the
-        // passage and closes up like the rest (the mirror of the insertion, which slides it).
+        // The infinite buses on a selected row: never carved themselves, but their curves — and what a
+        // group holds — lose the passage and close up like the rest (the mirror of the insertion).
         let buses = insertionUnits(container: container, rows: rows).blankedBuses
-            .filter { find(id: $0)?.isGroup == true }
         var busChanged = false
-        for id in buses where rippleInfiniteGroup(id, lo: lo, hi: hi, joining: joining) { busChanged = true }
+        for id in buses where rippleInfiniteBus(id, lo: lo, hi: hi, joining: joining) { busChanged = true }
         for gid in joining { joinRemoveTime(group: gid, lo: lo, hi: hi) }
 
         // The FREE comments of the scope (the container's own, the timeline's, the groups' that no
@@ -345,12 +344,12 @@ extension EditViewModel {
         return rows.contains(RippleRow(parent: parentGroup(for: id)?.id, lane: g.lane))
     }
 
-    /// An infinite group's share of a ripple: its curves lose the passage and, when it is FOLDED (its
+    /// An infinite bus's share of a ripple: its curves lose the passage and, for a FOLDED group (its
     /// children have no row for `carveTimeRange` to reach), so does its content — by the very rules of
     /// the carve: a sub-group or an aux spanning the hole is split, unless it is `joining` (the caller
     /// closes it up itself). Slides nothing: `rippleRemoveTimeRange` does. True if anything changed.
-    private func rippleInfiniteGroup(_ id: UUID, lo: Double, hi: Double, joining: Set<UUID>) -> Bool {
-        guard let g = find(id: id), case .group(let children, _) = g.kind else { return false }
+    private func rippleInfiniteBus(_ id: UUID, lo: Double, hi: Double, joining: Set<UUID>) -> Bool {
+        guard let g = find(id: id) else { return false }
         var changed = false
         let spliced = g.automation.splicedInTime(removing: lo - g.startTime, to: hi - g.startTime)
         if spliced != g.automation {
@@ -358,7 +357,7 @@ extension EditViewModel {
             if let o = find(id: id) { pushAutomation(o) }
             changed = true
         }
-        guard !g.showsChildrenInline else { return changed }
+        guard case .group(let children, _) = g.kind, !g.showsChildrenInline else { return changed }
         let met = children.filter { c in
             !c.isInfiniteBus && !joining.contains(c.id)
                 && c.startTime < hi - 1e-6 && c.startTime + c.duration > lo + 1e-6
@@ -571,6 +570,10 @@ extension EditViewModel {
         // The selected comments a selected group does not already carry (`lane` = their DISPLAY row).
         let free = selectedCommentIDs.isEmpty ? [] : selectedFreeCommentsForCopy(copiedObjectIDs: effectiveSelectedIDs)
         let freeIDs = Set(free.map(\.id))
+        // An infinite bus has no span to take out (the window it stores is hidden); its row still
+        // counts, so its curves lose what the others' spans take.
+        let spans = remaining.filter { find(id: $0)?.isInfiniteBus != true }
+        guard !spans.isEmpty || !free.isEmpty else { return false }
         let container = rippleScope(touching: { remaining.contains($0.item.id) },
                                     touchingComments: { freeIDs.contains($0.id) })
         // The rows the SELECTED objects and comments sit on, read once: they go one by one and the
@@ -580,7 +583,7 @@ extension EditViewModel {
         // An object of another row straddling one of the spans is cut in two by the ripple, and a mapping aimed at it asks
         // which piece it goes with — once for the whole gesture, read on the geometry as it is NOW (the spans are
         // taken one by one afterwards, but only what comes AFTER a gap ever moves).
-        var straddled = remaining.compactMap { find(id: $0) }.reduce(into: Set<UUID>()) { acc, o in
+        var straddled = spans.compactMap { find(id: $0) }.reduce(into: Set<UUID>()) { acc, o in
             acc.formUnion(rippleSplitCandidates(lo: o.startTime, hi: o.startTime + o.duration,
                                                 container: container, rows: rows))
         }
@@ -588,7 +591,7 @@ extension EditViewModel {
             straddled.formUnion(rippleSplitCandidates(lo: c.startTime, hi: c.endTime, container: container, rows: rows))
         }
         return mappingCutGesture(bothSurvive: straddled, override: mappingOnCut) {
-            rippleDeleteSelectedObjectsAsked(remaining, comments: freeIDs, container: container, rows: rows)
+            rippleDeleteSelectedObjectsAsked(spans, comments: freeIDs, container: container, rows: rows)
         } ?? false
     }
 

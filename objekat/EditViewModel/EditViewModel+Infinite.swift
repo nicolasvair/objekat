@@ -187,6 +187,24 @@ extension EditViewModel {
         return landing.lane
     }
 
+    /// After a move that changed rows: every infinite bus now sharing its row with one of `ids` — or
+    /// being one of them and landed on others — gets a row of its own just below, as after a paste
+    /// (@see sanitizeInfiniteConflicts). No undo of its own.
+    func giveInfiniteBusesOwnRow(metBy ids: Set<UUID>) {
+        let rows = Set(items.filter { ids.contains($0.id) }.map(\.lane))
+        let buses = items.filter { $0.isInfiniteBus && rows.contains($0.lane) }.map(\.id)
+        guard !buses.isEmpty else { return }
+        let before = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0.lane) })
+        for id in buses { moveInfiniteBusToOwnLane(id: id) }
+        // The lane only reaches the engine through `syncPosition` (@see moveInfiniteBlock).
+        for o in items where before[o.id] != o.lane { syncPosition(o) }
+    }
+
+    /// The starts of `anchors` a horizontal travel acts on: an infinite bus has none.
+    func timedStarts(_ anchors: [UUID: (start: Double, lane: Int)]) -> [UUID: Double] {
+        anchors.filter { find(id: $0.key)?.isInfiniteBus != true }.mapValues(\.start)
+    }
+
     /// Toggles infinite (context menu / inspector).
     func toggleObjectInfinite(id: UUID) {
         guard let obj = find(id: id) else { return }

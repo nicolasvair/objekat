@@ -70,7 +70,7 @@ extension EditViewModel {
 
         // A move. Nothing to do when the zone covers no object AND starts no comment.
         let overlapsObject = laneEntries.contains { e in
-            sel.lanes.contains(e.displayLane) && e.absStart < t2 && e.absStart + e.item.duration > t1
+            sel.lanes.contains(e.displayLane) && !e.item.isInfiniteBus && e.absStart < t2 && e.absStart + e.item.duration > t1
         }
         let startsComment = !timeSelectionOverlappingComments(lo: t1, hi: t2, lanes: sel.lanes,
                                                               capturedGroupIDs: []).isEmpty
