@@ -208,6 +208,16 @@ extension TimelineView {
             // on the lanes, where a click has always meant 'select this', not 'go there'.
             let flags = NSEvent.modifierFlags
             let shift = flags.contains(.shift), cmd = flags.contains(.command)
+            // The upper half of a COMMENT is time, as an object's: the click lays the cursor and the
+            // caret, ⇧ / ⌘ make a range — the lane's own click. (A double click renames from anywhere.)
+            if !isDoubleTap, let z = commentZone(at: point), z.part == nil {
+                let probe = lanePointProbe(at: point, rulerHeight: rulerHeight)
+                viewModel.handleLaneClick(LaneClickHit(entry: nil, zone: nil, lane: probe.lane, time: probe.time),
+                                          shift: shift, cmd: cmd, option: flags.contains(.option),
+                                          isDoubleTap: false, isPlaying: isPlaying,
+                                          onMoveCursor: { onMoveCursor($0) })
+                return
+            }
             viewModel.handleMarkBandClick(hit: hit, shift: shift, cmd: cmd)
             if isDoubleTap, !shift, !cmd, viewModel.selectedAnnotations == [hit] {
                 viewModel.renamingID = hit.markerID
@@ -272,8 +282,8 @@ extension TimelineView {
         // it (16 September, on the reading that "a click landing on a gesture is not an order")
         // took away the one thing a click means everywhere else on the canvas, over a strip of
         // pixels nothing announces as special. The gesture is safe without that: the fade drag is
-        // a `DragGesture(minimumDistance: 3)` and `onTapGesture` fires only when the hand did NOT
-        // travel that far — so PULLING a fade never moves the cursor, and only a hand that
+        // a `DragGesture(minimumDistance: 3)` and the click a short drag sends along with it is
+        // swallowed (@see ClickAfterDrag) — so PULLING a fade never moves the cursor, and only a hand that
         // changed nothing gets the plain click's answer. The crossfade's parts above are a
         // different case and keep their return: they carry a SELECTION of their own.
 
