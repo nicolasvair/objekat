@@ -531,7 +531,7 @@ extension EditViewModel {
                 let lenBeat = beatsFromSeconds(fragEnd - fragStart)
                 let subNotes = Self.splitMidiNotes(
                     Self.splitMidiNotes(notes, atBeat: loBeat).right, atBeat: lenBeat).left
-                fragments.append(entry.item.derivedCopy(
+                var frag = entry.item.derivedCopy(
                     startTime: fragStart, duration: fragEnd - fragStart,
                     lane: entry.displayLane,
                     fadeIn:  fragStart == s ? entry.item.fadeIn  : 0,
@@ -545,7 +545,9 @@ extension EditViewModel {
                     markers: fragMarkers,
                     araSource: .some(copiedARASource(of: entry.item)),
                     kind: .midiClip(notes: subNotes, lengthBeats: max(0.01, lenBeat))
-                ))
+                )
+                frag.midiExpressions = MidiExpressions.window(entry.item.midiExpressions, offsetBeats: loBeat, lengthBeats: lenBeat)
+                fragments.append(frag)
 
             case .aux:
                 fragments.append(entry.item.derivedCopy(
@@ -1027,6 +1029,7 @@ extension EditViewModel {
                     c.kind = .midiClip(notes: Self.splitMidiNotes(notes, atBeat: keepBeat).left,
                                        lengthBeats: max(0.01, min(lengthBeats, keepBeat)))
                     c.midiSequence = nil     // a rebuilt clip: a classic one
+                    c.midiExpressions = MidiExpressions.split(child.midiExpressions, atBeat: keepBeat).left
                     needsPosResync.append(c.id)
                     needsMidiResync.append(c.id)
                     updated.append(c)
@@ -1043,6 +1046,7 @@ extension EditViewModel {
                     c.kind = .midiClip(notes: Self.splitMidiNotes(notes, atBeat: dropBeat).right,
                                        lengthBeats: max(0.01, lengthBeats - dropBeat))
                     c.midiSequence = nil
+                    c.midiExpressions = MidiExpressions.split(child.midiExpressions, atBeat: dropBeat).right
                     needsPosResync.append(c.id)
                     needsMidiResync.append(c.id)
                     updated.append(c)
@@ -1062,11 +1066,12 @@ extension EditViewModel {
                     left.kind = .midiClip(notes: Self.splitMidiNotes(notes, atBeat: loBeat).left,
                                           lengthBeats: max(0.01, min(lengthBeats, loBeat)))
                     left.midiSequence = nil
+                    left.midiExpressions = MidiExpressions.split(child.midiExpressions, atBeat: loBeat).left
                     needsPosResync.append(left.id)
                     needsMidiResync.append(left.id)
                     updated.append(left)
 
-                    let right = child.derivedCopy(
+                    var right = child.derivedCopy(
                         startTime: cutHi, duration: absEnd - cutHi, lane: child.lane,
                         fadeIn: 0, fadeOut: child.fadeOut,
                         fadeInCurve: Self.freshCutCurve,
@@ -1078,6 +1083,7 @@ extension EditViewModel {
                         araSource: .some(copiedARASource(of: child)),
                         kind: .midiClip(notes: Self.splitMidiNotes(notes, atBeat: hiBeat).right,
                                         lengthBeats: max(0.01, lengthBeats - hiBeat)))
+                    right.midiExpressions = MidiExpressions.split(child.midiExpressions, atBeat: hiBeat).right
                     engineAddMidiClip(right)
                     engine?.assignObject(right.id.uuidString, toGroupFolder: groupID.uuidString)
                     engine?.updateFade(in: 0, fadeOut: right.fadeOut, forID: right.id.uuidString)

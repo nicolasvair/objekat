@@ -18,7 +18,7 @@
 //         ../objekat/SoundObject/AutomationCurveShape.swift \
 //         ../objekat/SoundObject/Marker.swift \
 //         ../objekat/SoundObject/GroupComments.swift \
-//         ../objekat/SoundObject/MidiSequenceWindow.swift \
+//         ../objekat/SoundObject/MidiExpressions.swift ../objekat/SoundObject/MidiSequenceWindow.swift \
 //         ../objekat/Shared/LoopRetrim.swift \
 //         ../objekat/App/LaunchArguments.swift \
 //         ../objekat/SoundObject/ChannelMode.swift \

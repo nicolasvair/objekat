@@ -166,6 +166,76 @@ extension CommandRegistry {
             return .object(["transposed": .int(count), "semitones": .int(delta)])
         }
 
+        // MARK: expressions (controllers, pitch bend, pressures, @see MidiExpressions)
+
+        func expressionKind(_ p: CommandParams) throws -> MidiExpressionKind {
+            let code = try p.string("kind")
+            guard let k = MidiExpressionKind(code: code) else {
+                throw CommandError(code: .bad_params, message: "'kind' is bend, pressure, cc0…cc127 or poly0…poly127, not \(code)")
+            }
+            return k
+        }
+
+        register("midi.expressions",
+                 summary: "The expressions of a MIDI clip: `[{kind, points: [[beat, value], …]}]` — beats from the clip's "
+                        + "start (negative = behind a trimmed edge), a value holds until the next point. `kind`: bend "
+                        + "(0…16383, 8192 = centre), pressure, cc<n>, poly<pitch> (0…127). `shown` = the one the piano roll "
+                        + "shows under its notes, null = none.",
+                 params: [ParamSpec("id", "uuid", "Target MIDI clip.")]) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let clip = try CommandAdapters.requireMIDI(try p.uuid("id"), in: vm)
+            return .object(["id": .string(clip.id.uuidString),
+                            "shown": .stringOrNull(vm.shownMidiExpression(of: clip)?.code),
+                            "expressions": .array(clip.midiExpressions.map(CommandAdapters.expressionPayload))])
+        }
+
+        register("midi.set_expression",
+                 summary: "Replaces the points of one expression of a MIDI clip (empty = removes it). A take of a recording "
+                        + "through a loop becomes a classic clip, as an edit of its notes does. Answers like `midi.expressions`.",
+                 params: [ParamSpec("id", "uuid", "Target MIDI clip."),
+                          ParamSpec("kind", "string", "bend, pressure, cc<n> or poly<pitch>."),
+                          ParamSpec("points", "array<array>", "[[beat, value], …]; values are clamped to the kind's range.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id")
+            _ = try CommandAdapters.requireMIDI(id, in: vm)
+            let kind = try expressionKind(p)
+            let points = try (p.raw["points"]?.arrayValue ?? []).map { e -> MidiExpressionPoint in
+                guard let a = e.arrayValue, a.count == 2, let b = a[0].doubleValue, let v = a[1].doubleValue, b.isFinite, v.isFinite else {
+                    throw CommandError(code: .bad_params, message: "each point is [beat, value]")
+                }
+                return .init(beat: b, value: Int(v.clamped(to: 0...16383)))
+            }
+            vm.pushUndo()
+            vm.setMidiExpressionPoints(points, kind: kind, inClip: id)
+            return .object(["id": .string(id.uuidString),
+                            "expressions": .array((vm.find(id: id)?.midiExpressions ?? []).map(CommandAdapters.expressionPayload))])
+        }
+
+        register("midi.select_expression",
+                 summary: "Selects a passage of an expression in a MIDI clip's OPEN piano roll, as tracing it does: the band "
+                        + "shows that kind, the notes are let go of, and `edit.copy` / `edit.cut` / `edit.delete` / `edit.paste` "
+                        + "act on it. `from` = `to` selects the point there.",
+                 params: [ParamSpec("id", "uuid", "Target MIDI clip."),
+                          ParamSpec("kind", "string", "bend, pressure, cc<n> or poly<pitch>."),
+                          ParamSpec("from", "number", "Start, in beats from the clip."),
+                          ParamSpec("to", "number", "End, in beats from the clip.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id")
+            _ = try CommandAdapters.requireMIDI(id, in: vm)
+            let kind = try expressionKind(p)
+            let a = try p.double("from"), b = try p.double("to")
+            vm.select(id, additive: false)
+            vm.showMidiExpression(kind, inClip: id)
+            vm.selectMidiExpression(.init(clipID: id, kind: kind, from: min(a, b), to: max(a, b)))
+            guard vm.liveMidiExpressionRange != nil else {
+                vm.selectMidiExpression(nil)
+                throw CommandError(code: .invalid_state, message: "the piano roll of \(id.uuidString) is not open on screen")
+            }
+            return CommandAdapters.selectionPayload(vm)
+        }
+
         // MARK: the piano roll as a surface of the keyboard (notes' clipboard, @see EditViewModel+MIDINotes)
 
         register("midi.piano_roll",

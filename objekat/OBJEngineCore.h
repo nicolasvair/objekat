@@ -96,13 +96,15 @@
 //   sont ignorés, `data.lane` non. L'instrument et les FX s'ajoutent ensuite via setInstrument /
 //   compileUserRack.
 // setMidiNotes : remplace les notes du clip MIDI. Chaque dict : @{@"pitch":@int (0-127),
-//   @"start":@double, @"length":@double (en BEATS), @"velocity":@int (0-127)}.
+//   @"start":@double, @"length":@double (en BEATS), @"velocity":@int (0-127)}. `expressions` : les
+//   contrôleurs du clip, un dict par type : @{@"type":@int (CC 0-127, 0x1004 pression d'une note,
+//   0x1005 bend, 0x1007 pression), @"note":@int (0x1004), @"points":@[beat, valeur, beat, valeur…]}.
 // setInstrument : insère l'instrument virtuel en TÊTE de la chaîne du container (index 0).
 //   pluginInfo : @{@"identifier":…, @"format":…, @"name":…, @"pluginKey":… (id d'instance)}.
 //   Remplace l'instrument courant. Retourne le pluginKey enregistré (éditeur/params) ou nil.
 // removeInstrumentForObjectID : retire l'instrument (index 0) s'il existe.
 - (void)addMidiClip:(OBJSoundObjectData*)data withID:(NSString*)uuid;
-- (void)setMidiNotes:(NSArray<NSDictionary*>*)notes forID:(NSString*)uuid;
+- (void)setMidiNotes:(NSArray<NSDictionary*>*)notes expressions:(NSArray<NSDictionary*>*)expressions forID:(NSString*)uuid;
 // setMidiLoop : le motif de notes entre [startBeats, endBeats] (BEATS — le clip MIDI convertit
 // lui-même via le tempo de l'édit) se répète tant que la fenêtre de l'objet le dépasse.
 // `enabled=NO` désactive. @see [[loop-item-plan]]
@@ -1227,7 +1229,7 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 /// card). Each take is `{first, count, path, origin, length, sampleRate}`: the file, the timeline instant
 /// of its first sample and its length in seconds. The clips the engine made are already gone from the
 /// hidden tracks; the files stay. A MIDI zone's take is `{zone, device, origin, length, notes: [{pitch,
-/// start, end, velocity}], sustain: [{time, down}]}` — seconds on the timeline (sustain = CC64 events); a zone where nothing was played has an empty `notes`.
+/// start, end, velocity}], expressions: [{kind, time, value}]}` — seconds on the timeline (kind = `MidiExpressionKind.code`); a zone where nothing was played has an empty `notes`.
 @property (nonatomic, copy, nullable) void (^onRecordingFinished)(NSArray<NSDictionary<NSString*, id>*>* _Nonnull takes);
 /// The PASSES of the recording that just finished (engine patch 0050, docs/plan_enregistrement_audio.md "Rec en boucle"):
 /// the journal of the recording clock, one `{clock, timeline}` per discontinuity of the head (seconds; the first is the

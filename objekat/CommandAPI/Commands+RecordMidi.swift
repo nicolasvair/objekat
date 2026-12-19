@@ -79,9 +79,10 @@ extension CommandRegistry {
         register("midi.virtual.send",
                  summary: """
                  Plays events into the virtual MIDI input (`--virtual-midi`; the real devices are never touched). \
-                 `events`: [{kind: "on"|"off"|"cc", note, velocity?, channel?, delay_ms?}] — each event is sent \
+                 `events`: [{kind: "on"|"off"|"cc"|"bend"|"pressure"|"poly", note, velocity?, channel?, delay_ms?}] — each event is sent \
                  `delay_ms` (default 0) from now, so a whole phrase can be scheduled in one call. For "cc", `note` \
-                 is the controller number (64 = sustain pedal) and `velocity` its value. What goes to the virtual \
+                 is the controller number (64 = sustain pedal) and `velocity` its value; "bend" (0…16383, 8192 = centre) \
+                 and "pressure" take their value in `velocity`, "poly" the pitch in `note`. What goes to the virtual \
                  device also reaches "All MIDI Ins", as a physical device's would. `device` (a MIDI input id) \
                  sends to another device instead. Answers `midi.virtual.status`.
                  """,
@@ -95,10 +96,10 @@ extension CommandRegistry {
             }
             var events: [[String: Any]] = []
             for (k, e) in try p.array("events").enumerated() {
-                guard let kind = e["kind"]?.stringValue, ["on", "off", "cc"].contains(kind),
+                guard let kind = e["kind"]?.stringValue, ["on", "off", "cc", "bend", "pressure", "poly"].contains(kind),
                       let note = e["note"]?.intValue else {
                     throw CommandError(code: .bad_params,
-                                       message: "events[\(k)]: needs kind 'on', 'off' or 'cc' and an integer 'note'")
+                                       message: "events[\(k)]: needs kind 'on', 'off', 'cc', 'bend', 'pressure' or 'poly' and an integer 'note'")
                 }
                 var d: [String: Any] = ["kind": kind, "note": note]
                 if let v = e["velocity"]?.intValue { d["velocity"] = v }

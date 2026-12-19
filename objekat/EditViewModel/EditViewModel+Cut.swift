@@ -384,6 +384,8 @@ extension EditViewModel {
                 MidiSequenceWindow.split(ref: $0, original: notes, left: leftNotes, right: rightNotes, atBeat: splitBeat)
             }
             lc.midiSequence = seqRefs?.left
+            let expr = MidiExpressions.split(child.midiExpressions, atBeat: splitBeat)
+            lc.midiExpressions = expr.left
             var rc = child.derivedCopy(
                 startTime: splitTime, duration: childEnd - splitTime, lane: child.lane,
                 fadeIn: 0, fadeOut: child.fadeOut,
@@ -397,6 +399,7 @@ extension EditViewModel {
                 kind: .midiClip(notes: rightNotes,
                                 lengthBeats: max(0.01, lengthBeats - splitBeat)))
             rc.midiSequence = seqRefs?.right
+            rc.midiExpressions = expr.right
             rightIDMap[child.id] = rc.id
             return (lc, rc)
 
@@ -948,6 +951,8 @@ extension EditViewModel {
                 MidiSequenceWindow.split(ref: $0, original: notes, left: leftNotes, right: rightNotes, atBeat: splitBeat)
             }
             left.midiSequence = seqRefs?.left
+            let expr = MidiExpressions.split(original.midiExpressions, atBeat: splitBeat)
+            left.midiExpressions = expr.left
 
             let rightID = UUID()
             var right = original.derivedCopy(
@@ -963,6 +968,7 @@ extension EditViewModel {
                 kind: .midiClip(notes: rightNotes,
                                 lengthBeats: max(0.01, lengthBeats - splitBeat)))
             right.midiSequence = seqRefs?.right
+            right.midiExpressions = expr.right
 
             // Model: replace the original with `left`, insert `right` just after.
             if let parent {

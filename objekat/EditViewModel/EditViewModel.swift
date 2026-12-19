@@ -259,8 +259,15 @@ final class EditViewModel {
     /// The MIDI notes selected in the open piano rolls (ids of `MidiNote`, unique across every
     /// clip). Independent of `selectedIDs` (which carries the clips/groups).
     var selectedMidiNoteIDs: Set<UUID> = [] {
-        didSet { if !selectedMidiNoteIDs.isEmpty && selectedMarkerLaneID != nil { selectedMarkerLaneID = nil } }
+        didSet {
+            if !selectedMidiNoteIDs.isEmpty && selectedMarkerLaneID != nil { selectedMarkerLaneID = nil }
+            // Whatever selects notes, or lets go of them, lets go of the passage of expression: one thing under ⌫.
+            if midiExpressionRange != nil { midiExpressionRange = nil }
+        }
     }
+    /// The passage of an expression selected in a piano roll (@see EditViewModel+MidiExpressions). Read through
+    /// `liveMidiExpressionRange`, written through `selectMidiExpression`.
+    var midiExpressionRange: MidiExpressionRange? = nil
     /// The automation points selected in the open bands. EXCLUSIVE with `selectedMidiNoteIDs`: ⌫
     /// must have exactly one thing in front of it (@see setAutomationPointSelection).
     ///
@@ -1458,6 +1465,11 @@ final class EditViewModel {
     /// The scroll offset (an index into the sorted list of the pitches in use) in crop mode, per
     /// clip. Driven by oct +/- when crop is active. Bounded on reading. Pure UI, not persisted.
     var pianoRollCropOffsetByClip: [UUID: Int] = [:]
+    /// The expression each piano roll shows under its notes (`MidiExpressionKind.code`; "" = hidden; absent = the first the
+    /// clip holds). Pure UI, not persisted. @see `shownMidiExpression`.
+    var midiExpressionShownByClip: [UUID: String] = [:]
+    /// The pencil of the expression bands: a drag draws instead of selecting. Global, not persisted.
+    var midiExpressionPencil = false
 
     var seekRequest: Double? = nil
     var cursorPosition: Double = 0
@@ -2340,7 +2352,7 @@ final class EditViewModel {
             syncPosition(obj)
             if cropped { engine?.updateFade(in: obj.fadeIn, fadeOut: obj.fadeOut, forID: id.uuidString) }
         case .group:    syncGroupWindow(obj)
-        case .midiClip: syncMidiLoop(obj)
+        case .midiClip: syncMidiLoop(obj); if !obj.midiExpressions.isEmpty { syncMidiNotes(obj) }
         case .aux:      break
         }
         isDirty = true
@@ -2355,7 +2367,7 @@ final class EditViewModel {
         switch obj.kind {
         case .clip:     syncPosition(obj)
         case .group:    syncGroupWindow(obj)
-        case .midiClip: syncMidiLoop(obj)
+        case .midiClip: syncMidiLoop(obj); if !obj.midiExpressions.isEmpty { syncMidiNotes(obj) }
         case .aux:      break
         }
         isDirty = true
@@ -2788,7 +2800,22 @@ final class EditViewModel {
         let notes: [[String: Any]] = object.midiNotes.filter { $0.startBeat >= 0 && !$0.disabled }.map { n in
             ["pitch": n.pitch, "start": n.startBeat, "length": n.lengthBeats, "velocity": n.velocity]
         }
-        engine.setMidiNotes(notes, forID: object.id.uuidString)
+        // The expressions over what the engine plays of the clip: its window, or the pattern its loop repeats.
+        var stretch = (from: 0.0, to: beatsFromSeconds(object.duration))
+        if object.loopEnabled, let s = object.loopRangeStart, let e = object.loopRangeEnd, e > s {
+            stretch = (beatsFromSeconds(s), beatsFromSeconds(e))
+        }
+        let expressions: [[String: Any]] = MidiExpressions.played(object.midiExpressions, from: stretch.from, to: stretch.to).map { l in
+            var d: [String: Any] = ["points": l.points.flatMap { [$0.beat, Double($0.value)] }]
+            switch l.kind {
+            case .controller(let n): d["type"] = n
+            case .pitchBend: d["type"] = 0x1005
+            case .channelPressure: d["type"] = 0x1007
+            case .polyPressure(let p): d["type"] = 0x1004; d["note"] = p
+            }
+            return d
+        }
+        engine.setMidiNotes(notes, expressions: expressions, forID: object.id.uuidString)
     }
 
     /// Adds an `.aux` object to the engine: a ContainerClip marked as an aux bus + fader + FX. Like

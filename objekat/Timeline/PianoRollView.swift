@@ -36,8 +36,14 @@ struct PianoRollView: View {
     /// The fixed height of the control band (oct / crop / zoom) at the bottom of the piano roll.
     private let controlStripHeight: Double = 20
 
-    /// The height reserved for drawing the notes (the band minus the control band).
-    private var noteAreaHeight: Double { max(rowHeight, bandHeight - controlStripHeight) }
+    /// The expression shown under the notes (@see MidiExpressionBand), and the height it takes: nothing when there is none.
+    private var expressionKind: MidiExpressionKind? { viewModel.shownMidiExpression(of: object) }
+    private var expressionHeight: Double {
+        expressionKind == nil ? 0 : (bandHeight * 0.32).clamped(to: 26...90)
+    }
+
+    /// The height reserved for drawing the notes (the band minus the expression and the control band).
+    private var noteAreaHeight: Double { max(rowHeight, bandHeight - controlStripHeight - expressionHeight) }
 
     // The height PER NOTE: a GLOBAL state set by zoom +/-, DECOUPLED from the band's height. The
     // number of visible rows follows from it (the taller the band through ⌥R/⌥T, the more
@@ -155,6 +161,10 @@ struct PianoRollView: View {
         VStack(spacing: 0) {
             noteArea
                 .frame(width: width, height: noteAreaHeight, alignment: .topLeading)
+            if let kind = expressionKind {
+                MidiExpressionBand(viewModel: viewModel, object: object, kind: kind, pixelsPerSecond: pixelsPerSecond,
+                                   secPerBeat: secPerBeat, width: width, height: expressionHeight, onSeekToTime: onSeekToTime)
+            }
             controlStrip
                 .frame(width: width, height: controlStripHeight)
         }
@@ -278,6 +288,8 @@ struct PianoRollView: View {
                 stripButton("plus")  { viewModel.pianoRollZoom(+1) }
             }
 
+            expressionControls
+
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 6)
@@ -286,6 +298,35 @@ struct PianoRollView: View {
         .overlay(alignment: .top) {
             Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 0.5)
         }
+    }
+
+    /// Which expression the band shows (the clip's own first), and its pencil.
+    private var expressionControls: some View {
+        HStack(spacing: 2) {
+            Menu {
+                let held = object.midiExpressions.map(\.kind)
+                ForEach(held, id: \.code) { k in expressionItem(k) }
+                if !held.isEmpty { Divider() }
+                ForEach(EditViewModel.usualMidiExpressions.filter { !held.contains($0) }, id: \.code) { k in expressionItem(k) }
+                Divider()
+                Button(L("pianoRoll.expression.hide")) { viewModel.showMidiExpression(nil, inClip: object.id) }
+                    .disabled(expressionKind == nil)
+            } label: {
+                Text(expressionKind.map(EditViewModel.midiExpressionName) ?? L("pianoRoll.expression"))
+                    .font(.system(size: 9)).foregroundColor(.white.opacity(0.85))
+            }
+            .menuStyle(.borderlessButton)
+            .controlSize(.mini)
+            .fixedSize()
+            if expressionKind != nil {
+                stripButton(viewModel.midiExpressionPencil ? "pencil.circle.fill" : "pencil") { viewModel.midiExpressionPencil.toggle() }
+                    .help(L("pianoRoll.expression.pencil"))
+            }
+        }
+    }
+
+    private func expressionItem(_ k: MidiExpressionKind) -> some View {
+        Button(EditViewModel.midiExpressionName(k)) { viewModel.showMidiExpression(k, inClip: object.id) }
     }
 
     private func stripButton(_ systemName: String, _ action: @escaping () -> Void) -> some View {

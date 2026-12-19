@@ -20,7 +20,7 @@
 //         ../objekat/SoundObject/FadeCurve.swift \
 //         ../objekat/Inspector/Synoptic/SynopticWidthFlow.swift \
 //         ../objekat/SoundObject/RecordInputs.swift \
-//         ../objekat/SoundObject/MidiSequenceWindow.swift \
+//         ../objekat/SoundObject/MidiExpressions.swift ../objekat/SoundObject/MidiSequenceWindow.swift \
 //         ../objekat/SoundObject/Marker.swift \
 //         ../objekat/Video/VideoFacet.swift \
 //         ../objekat/Shared/BridgeScope.swift \

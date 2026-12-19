@@ -2890,7 +2890,7 @@ What has landed since mid-August, in order:
   handles, newest on top, in mute/add mode like audio takes, one undo, and always EMPTY clips (played by the zone's
   instrument). Rules: sustain (CC
   64) is folded into note durations, other CC and pitch bend are ignored, no quantisation, a capture without note
-  makes no take, a take outside the window is the whole capture (`MidiTakePlanner`, pure). Notes are timed against the
+  makes no take (an EMPTY take since 19 December 2026), a take outside the window is the whole capture (`MidiTakePlanner`, pure). Notes are timed against the
   sound HEARD (output latency compensated, MIDI rescan suspended during a take). Headless: `--virtual-midi` creates a virtual device; commands `input.list.midi_inputs`,
   `input.levels.midi_activity`, `midi.virtual.status`, `midi.virtual.send`; `rec.assign`/`rec.drop` accept `midi`,
   `rec.status` reports `zones[].source`/`midi_input`/`instrument` and `last_takes[].source`/`notes`. Tests:
@@ -3064,6 +3064,16 @@ a second one elsewhere. The most exposed points:
   `tools/scenario_record_loop_midi_playover.py`. TRAP: the old probes put the instrument on the ZONE and never opened the input's
   monitoring, so they could not hear it; and the DLS rings ~1.8 s after a note-off, a window of silence must start well after.
   **The next free patch number is `0052`.**
+- **Recording feedback of 19 December 2026 (branch `feat/rec-midi-expressions`, NOT merged, session format 54).** Details and
+  decisions: `docs/plan_enregistrement_audio.md` §7. (1) The record button ends the recording ONLY, playback and loop go on
+  (`stopRecordingOnly`; `rec.stop {keep_playing}`). (2) An open zone with NO child shows the finished passes of a loop too
+  (`recordGhostLanes`, transient). (3) Disarming a zone while it records suspends it, re-arming resumes: one take per armed stretch, one LANE
+  per pass (`RecordArming` pure, cut at the stop; `armedGroupIDs.didSet` is the one door). Nothing armed = the recording waits
+  (`rec.status.waiting`). (4) A MIDI recording always gives a take, even empty. (5) **MIDI expressions** (`MidiExpressions` pure,
+  `SoundObject.midiExpressions`): bend, controllers, pressures, stored beside the notes, a value HOLDS until the next point. **Any site that
+  rebuilds a clip's notes must cut or shift its expressions too** (`MidiExpressions.split` / `shifted` / `window` / `joined`); an edit goes
+  through `setMidiExpressions`, which detaches a loop take. The engine gets them in `syncMidiNotes` with the value in force at the
+  edge and a return to rest at the end. The sustain pedal is no longer folded into new takes' notes. Not seen on screen.
 - **Recording through a loop, audio and MIDI (3-4 November 2026, branch `main`, engine patch `0050` LOCAL, session format 37,
   nothing pushed).** Commits E1..E8 (`7928b677` is E1); plan, decisions and deviations: `docs/plan_enregistrement_audio.md` §6;
   decisions: `architecture_decisions.md`; API: `command_api.md` (`rec.status`, `rec.stop`, "MIDI takes through a loop").

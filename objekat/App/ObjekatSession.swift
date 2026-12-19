@@ -137,11 +137,13 @@ final class ObjekatSession {
                               let e = (n["end"] as? NSNumber)?.doubleValue else { return nil }
                         return .init(pitch: p, start: s, end: e, velocity: (n["velocity"] as? NSNumber)?.intValue ?? 100)
                     }
-                    let pedal = (d["sustain"] as? [[String: Any]] ?? []).compactMap { e -> MidiTakePlanner.Pedal? in
-                        guard let t = (e["time"] as? NSNumber)?.doubleValue else { return nil }
-                        return .init(time: t, down: (e["down"] as? NSNumber)?.boolValue ?? false)
+                    let expressions = (d["expressions"] as? [[String: Any]] ?? []).compactMap { e -> MidiExpressions.Raw? in
+                        guard let code = e["kind"] as? String, let kind = MidiExpressionKind(code: code),
+                              let t = (e["time"] as? NSNumber)?.doubleValue, let v = (e["value"] as? NSNumber)?.intValue
+                        else { return nil }
+                        return .init(kind: kind, time: t, value: v)
                     }
-                    return RecordedMidi(zone: zone, origin: origin, length: length, notes: notes, pedal: pedal)
+                    return RecordedMidi(zone: zone, origin: origin, length: length, notes: notes, expressions: expressions)
                 }
                 let journal = self.engine.lastRecordJournal.compactMap { d -> RecordLoopPlanner.JournalPoint? in
                     guard let c = (d["clock"] as? NSNumber)?.doubleValue, let t = (d["timeline"] as? NSNumber)?.doubleValue

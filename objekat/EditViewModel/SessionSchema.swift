@@ -18,7 +18,7 @@ enum SessionSchema {
 
     /// Version of the session format. THIS is where it gets bumped, along with the text that
     /// describes it.
-    static let formatVersion = 53
+    static let formatVersion = 54
 
     /// One entry per line: JSON has no multi-line string, and an array stays readable in the raw
     /// file where one long string full of `\n` does not.
@@ -369,7 +369,7 @@ enum SessionSchema {
         "  format 35 build ignores the meaning (it keeps the instrument for the armed zone only).",
         "midiSequences + midiSequence (format 37, both optional: a build that does not know them ignores them and",
         "  reads every take as a classic clip) — a MIDI recording made THROUGH A LOOP is one continuous capture, the way",
-        "  an audio one is one file: `midiSequences` is the document's list of those captures, { id, notes }, the",
+        "  an audio one is one file: `midiSequences` is the document's list of those captures, { id, notes, expressions? }, the",
         "  notes in beats from the capture's origin (same fields as a midiClip's). A TAKE is an ordinary `midiClip`",
         "  that also carries `midiSequence`: { id, offsetBeats } — the sequence it looks through, and where its beat 0",
         "  is on it. Its `notes` hold ONLY its window (the sequence's notes that begin in",
@@ -377,6 +377,13 @@ enum SessionSchema {
         "  the clip plays from its own notes and needs the sequence only to REVEAL more when an edge is pulled out. The",
         "  first edit of the notes drops `midiSequence` (the clip becomes a classic one); a sequence no clip names is",
         "  not written. Sequences are never edited. A single-pass recording has none.",
+        "midiExpressions (format 54, optional) — on a `midiClip` object, beside its notes: what the keyboard sent besides",
+        "  them, one entry per kind, [ { kind, points } ]. kind: \"bend\" (value 0-16383, 8192 = centre), \"pressure\"",
+        "  (channel), \"poly<pitch>\" (aftertouch of one pitch), \"cc<n>\" (a controller; all 0-127). points is FLAT:",
+        "  [ beat, value, beat, value… ], beats from the clip's start like a note's; a value HOLDS until the next point;",
+        "  a negative beat lies behind a trimmed edge (kept, and its value still in force). The sustain pedal is \"cc64\"",
+        "  since this format: before, a take had it folded into the length of its notes. `midiSequences` carry the",
+        "  capture's under `expressions`, same shape. A build that does not know them plays the notes alone.",
         "osc (format 46, optional) — the project's OSC: { enabled, listenPort, replyPort }. Listening on UDP listenPort",
         "  while enabled; the LEDs / values sent back go to the last sender, on replyPort. Absent = off, 8000 / 9000.",
         "editorLocks (format 52, optional) — the LOCKED editor windows (Esc and f + H pass over them), by the id of the",

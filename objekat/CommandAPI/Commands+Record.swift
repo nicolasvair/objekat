@@ -682,6 +682,7 @@ extension CommandRegistry {
                                      "source": .string(t.path.isEmpty ? "midi" : "audio"),
                                      "pass": .int(t.pass), "passes": .int(t.passes), "partial": .bool(t.partial),
                                      "audible": .bool(t.audible),
+                                     "expressions": .array((vm.find(id: t.object)?.midiExpressions ?? []).map(CommandAdapters.expressionPayload)),
                                      "notes": t.path.isEmpty ? Self.takeNotesJSON(vm, t.object) : .array([])])
                         })])
     }

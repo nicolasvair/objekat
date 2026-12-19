@@ -369,6 +369,8 @@ extension EditViewModel {
         probe.colorIndex    = new.colorIndex
         probe.colorHex      = new.colorHex
         probe.pianoRollOpen = new.pianoRollOpen
+        // Pushed with the notes (`pushPatch` → `syncMidiNotes`).
+        probe.midiExpressions = new.midiExpressions
         // `automationOpen` is purely visual (like `pianoRollOpen`): opening/closing a band
         // must not rebuild the object on the engine side. `automation` (the points) has become
         // so too: a curve is pushed to the engine WHOLESALE (`pushAutomation`), so an

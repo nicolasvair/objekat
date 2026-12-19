@@ -194,6 +194,8 @@ extension EditViewModel {
         // used to leave the old length behind. Nothing on the engine side reads it (`syncMidiNotes` pushes notes).
         obj.kind = .midiClip(notes: hit.notes, lengthBeats: max(1.0, beatsFromSeconds(obj.duration)))
         obj.midiSequence = hit.ref
+        obj.midiExpressions = MidiExpressions.window(midiSequences[ref.id]?.expressions ?? [],
+                                                     offsetBeats: hit.ref.offsetBeats, lengthBeats: beatsFromSeconds(obj.duration))
         return true
     }
 
@@ -221,7 +223,8 @@ extension EditViewModel {
                 engine?.updateFade(in: obj.fadeIn, fadeOut: obj.fadeOut, forID: id.uuidString)
             }
             // A take's window resolved again: the engine's MidiList follows.
-            if obj.midiSequence != nil { syncMidiNotes(obj) }
+            // So do the expressions of any clip, which come to rest at its end.
+            if obj.midiSequence != nil || !obj.midiExpressions.isEmpty { syncMidiNotes(obj) }
         }
         isDirty = true
     }
@@ -306,6 +309,7 @@ extension EditViewModel {
                                         return m
                                      },
                                      lengthBeats: max(0.01, lengthBeats - dBeats))
+                obj.midiExpressions = MidiExpressions.shifted(obj.midiExpressions, by: dBeats)
             }
         }
     }

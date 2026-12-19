@@ -653,6 +653,18 @@ struct SoundObject: Identifiable, Codable, Equatable {
     /// holds the same notes, `CrossProjectImport` drops it (the sequence lives in the origin project).
     var midiSequence: MidiSequenceRef? = nil
 
+    /// The expressions of a MIDI clip (controllers, pitch bend, pressures), beside its notes — session format 54
+    /// (@see `MidiExpressions`). Written through `setMidiExpressions` by an edit, which detaches a take like an edit of
+    /// its notes does. Empty on everything else.
+    var midiExpressions: [MidiExpressionLane] = []
+
+    /// An EDIT of the expressions: a take of a recording through a loop becomes a classic clip.
+    mutating func setMidiExpressions(_ lanes: [MidiExpressionLane]) {
+        guard isMIDI else { return }
+        midiExpressions = lanes.filter { !$0.points.isEmpty }.sorted { $0.kind < $1.kind }
+        midiSequence = nil
+    }
+
     /// `midiSequence` while it still holds: the clip has not been edited, nor rebuilt by a site that does not
     /// know about sequences, since it was resolved. The one reading the writer and the trim doors go through.
     var liveMidiSequence: MidiSequenceRef? {
@@ -1487,6 +1499,8 @@ struct SoundObject: Identifiable, Codable, Equatable {
         derived.recordInput = recordInput
         derived.recordMidiInput = recordMidiInput
         derived.recordTakeMode = recordTakeMode
+        // The expressions travel with the clip; a caller that cuts it gives each piece its own (@see MidiExpressions.split).
+        if case .midiClip = kind { derived.midiExpressions = midiExpressions }
         // A copy that holds the SAME notes keeps looking through the same window (a paste, a duplicate); one
         // whose notes the caller has cut or rebuilt does not — it is a classic clip unless the caller says
         // otherwise (@see `MidiSequenceWindow.split`).
@@ -1530,7 +1544,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
         case isMuted, stemID, plugins, instruments, label, colorIndex, colorHex, sends, baseBPM, kind
         case chainInGainDb, chainOutGainDb, pianoRollOpen
         case isInfinite, automation, automationOpen, automationTouch, loopEnabled
-        case loopRangeStart, loopRangeEnd, markers, comments, fileSize, channelMode, araSource, recordInput, recordTakeMode, recordMidiInput, zoneInstruments, midiSequence, video, videoEffects
+        case loopRangeStart, loopRangeEnd, markers, comments, fileSize, channelMode, araSource, recordInput, recordTakeMode, recordMidiInput, zoneInstruments, midiSequence, midiExpressions, video, videoEffects
         // The Swift identifier is "consolidated" (@see plan_consolidate.md); the JSON key stays
         // "definitionID" — a data contract, not a name a reader sees, and every session on disk
         // already carries it under that key (cas E7: rename the code, never the key).
@@ -1592,6 +1606,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
         // Written only while it holds (a clip edited, or rebuilt by a site that does not know about
         // sequences, is a classic clip in the file — which is why no migration is needed).
         try c.encodeIfPresent(liveMidiSequence, forKey: .midiSequence)
+        if isMIDI, !midiExpressions.isEmpty { try c.encode(midiExpressions, forKey: .midiExpressions) }
         try c.encode(kind, forKey: .kind)
     }
 
@@ -1662,5 +1677,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
            let ref = try? c.decodeIfPresent(MidiSequenceRef.self, forKey: .midiSequence) {
             midiSequence = ref.signed(notes)
         }
+        // Expressions this build cannot read read as none: the notes are still there.
+        midiExpressions = ((try? c.decodeIfPresent([MidiExpressionLane].self, forKey: .midiExpressions)) ?? nil) ?? []
     }
 }
