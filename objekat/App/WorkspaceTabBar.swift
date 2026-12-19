@@ -55,7 +55,8 @@ struct WorkspaceTabBar: View {
                         // under the hand, and an animation there would make it lag the pointer.
                         .animation(isDragged ? nil : Animation.easeOut(duration: 0.15), value: offset)
                         .zIndex(isDragged ? 1 : 0)
-                        .gesture(tabDragGesture(for: tab))
+                        // High priority, or the capsule's tap takes a short drag over (@see ClickAfterDrag).
+                        .highPriorityGesture(tabDragGesture(for: tab))
                 } }
 
                 Button {
@@ -82,12 +83,12 @@ struct WorkspaceTabBar: View {
 
     // MARK: - Reordering the strip by drag
 
-    /// `minimumDistance: 4` is what keeps the click: a hand that does not travel never starts the
+    /// The minimum distance is what keeps the click: a hand that does not travel never starts the
     /// drag, so the capsule's tap (select) and its ✕ (close) answer exactly as before. The
     /// translation is read in the STRIP's coordinate space, which the dragged tab's own offset
     /// does not move — read in the tab's local space it would chase itself.
     private func tabDragGesture(for tab: WorkspaceTab) -> some Gesture {
-        DragGesture(minimumDistance: 4, coordinateSpace: .named(Self.coordinateSpaceName))
+        DragGesture(minimumDistance: ClickAfterDrag.shakyClickPx, coordinateSpace: .named(Self.coordinateSpaceName))
             .onChanged { value in
                 if drag?.id != tab.id {
                     let order = workspace.tabs.map(\.id)

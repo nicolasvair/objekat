@@ -8,6 +8,12 @@ import Foundation
 /// same mouse-up). That click then did what a plain click does: a trim, a move or a fade of SEVERAL
 /// objects ended with only the one under the hand selected.
 ///
+/// It depends on how the two gestures are laid on the view (same measures):
+///   • `.simultaneousGesture(drag)`: BOTH fire — what this type is for (the canvas);
+///   • `.gesture(drag)` over a child's tap: the tap fires INSTEAD, the short drag is lost (the project
+///     tabs, the stem strips and the colour tabs until then);
+///   • `.highPriorityGesture(drag)`: the drag alone — the one to use wherever the view allows it.
+///
 /// The drag says what it was, the tap asks whether it is that drag's own.
 /// A reference and not observed state: written during a drag, read by nothing on screen.
 final class ClickAfterDrag {
