@@ -99,7 +99,7 @@ struct PluginBrowserView: View {
     /// The colour tab on screen (nil on any other page). Mirrored here, in the view's own state, for the ⌘R
     /// monitor below: a monitor outlives the renders that made it and must not read the derived pages.
     @State private var shownCategoryTab: Int? = nil
-    @State private var renameKeyMonitor: Any? = nil
+    @State private var browserKeyMonitor: Any? = nil
     /// The colour tab being dragged along the bar: its place in the row, the hand's travel, and the tabs' frames
     /// FROZEN at the first move (@see TabReorder — the neighbours slide aside while it is judged).
     @State private var colourDrag: ColourTabDrag? = nil
@@ -242,9 +242,16 @@ struct PluginBrowserView: View {
             // ⌘R on a colour tab names it. The timeline's key monitor lets every key through while the
             // browser is open (@see TimelineKeyHandler, `pluginBrowserOpen`), so ⌘R has to be answered here.
             shownCategoryTab = categoryTab(of: currentPage)
-            renameKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-                guard Self.isRenameShortcut(event), event.window?.sheetParent != nil,
-                      renamingCategory == nil, let tab = shownCategoryTab else { return event }
+            // Esc is answered here too, as the Cancel button: left to AppKit, it can reach the popover the
+            // sheet hangs from (an input's, a stem's) and close THAT under it — the popover's dimmed
+            // veil then stays, with no browser left to lift it.
+            browserKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                guard event.window?.sheetParent != nil, renamingCategory == nil else { return event }
+                if event.keyCode == 53 {
+                    dismiss()
+                    return nil
+                }
+                guard Self.isRenameShortcut(event), let tab = shownCategoryTab else { return event }
                 renamingCategory = tab
                 return nil
             }
@@ -253,8 +260,8 @@ struct PluginBrowserView: View {
         .onDisappear {
             if let outsideClickMonitor { NSEvent.removeMonitor(outsideClickMonitor) }
             outsideClickMonitor = nil
-            if let renameKeyMonitor { NSEvent.removeMonitor(renameKeyMonitor) }
-            renameKeyMonitor = nil
+            if let browserKeyMonitor { NSEvent.removeMonitor(browserKeyMonitor) }
+            browserKeyMonitor = nil
             viewModel.setPluginEditorsFloating(true)
             viewModel.pluginBrowserOpen = false
         }
