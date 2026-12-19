@@ -2334,7 +2334,7 @@ final class EditViewModel {
             syncPosition(obj)
             if cropped { engine?.updateFade(in: obj.fadeIn, fadeOut: obj.fadeOut, forID: id.uuidString) }
         case .group:    syncGroupWindow(obj)
-        case .midiClip: syncMidiLoop(obj)
+        case .midiClip: syncMidiNotes(obj); syncMidiLoop(obj)   // the pattern's frame depends on the bounds
         case .aux:      break
         }
         isDirty = true
@@ -2349,7 +2349,7 @@ final class EditViewModel {
         switch obj.kind {
         case .clip:     syncPosition(obj)
         case .group:    syncGroupWindow(obj)
-        case .midiClip: syncMidiLoop(obj)
+        case .midiClip: syncMidiNotes(obj); syncMidiLoop(obj)   // the pattern's frame depends on the bounds
         case .aux:      break
         }
         isDirty = true
@@ -2357,14 +2357,18 @@ final class EditViewModel {
 
     /// Pushes the MIDI loop to the engine, the IN/OUT bounds converted SECONDS → BEATS through the current
     /// tempo (`te::MidiClip` loops in beats, @see OBJEngineCore.mm setMidiLoop:).
-    private func syncMidiLoop(_ obj: SoundObject) {
+    ///
+    /// An IN BEFORE the left edge (what a trim or a cut leaves, the pattern staying anchored) cannot be given as it
+    /// is, the engine's range starting at 0 at the least: the pattern is handed over in its own frame, with the
+    /// PHASE it is at on the left edge (@see MidiContentWindow.engineLoop; `syncMidiNotes` lifts the notes alike).
+    func syncMidiLoop(_ obj: SoundObject) {
         guard case .midiClip = obj.kind else { return }
         guard obj.loopEnabled, let s = obj.loopRangeStart, let e = obj.loopRangeEnd, e > s else {
-            engine?.setMidiLoop(false, startBeats: 0, endBeats: 0, forID: obj.id.uuidString)
+            engine?.setMidiLoop(false, startBeats: 0, endBeats: 0, phaseBeats: 0, forID: obj.id.uuidString)
             return
         }
-        let secPerBeat = 60.0 / tempo
-        engine?.setMidiLoop(true, startBeats: s / secPerBeat, endBeats: e / secPerBeat,
+        let w = MidiContentWindow.engineLoop(loopIn: beatsFromSeconds(s), loopOut: beatsFromSeconds(e))
+        engine?.setMidiLoop(true, startBeats: w.start, endBeats: w.end, phaseBeats: w.phase,
                             forID: obj.id.uuidString)
     }
 
@@ -2776,10 +2780,20 @@ final class EditViewModel {
         // `startBeat < 0` = a note masked by the left trim (it still lives in the model,
         // reopening the edge gives it back). It is not pushed: the engine has nothing to do with a
         // negative beat position, and the DAW convention has it that a note whose attack is
-        // trimmed is not re-triggered at the edge (see `splitMidiNotes`).
+        // trimmed is not re-triggered at the edge. Nor is one lying on the clip's very END (within the
+        // float's noise): it belongs to what follows, and a rounding would let a blip of it through.
         // A DISABLED note is not pushed either: kept in the model, silent everywhere the engine
         // renders (playback, export, consolidation).
-        let notes: [[String: Any]] = object.midiNotes.filter { $0.startBeat >= 0 && !$0.disabled }.map { n in
+        // A LOOPING clip: the pattern in its own frame (@see syncMidiLoop), whatever its window shows.
+        let playing: [MidiNote]
+        if let r = object.loopMarkerLocalRange {
+            playing = MidiContentWindow.patternNotes(object.midiNotes, loopIn: beatsFromSeconds(r.start),
+                                                     loopOut: beatsFromSeconds(r.end))
+        } else {
+            let end = beatsFromSeconds(object.duration)
+            playing = object.midiNotes.filter { $0.startBeat >= 0 && abs($0.startBeat - end) > 1e-6 }
+        }
+        let notes: [[String: Any]] = playing.filter { !$0.disabled }.map { n in
             ["pitch": n.pitch, "start": n.startBeat, "length": n.lengthBeats, "velocity": n.velocity]
         }
         engine.setMidiNotes(notes, forID: object.id.uuidString)
@@ -2896,6 +2910,9 @@ final class EditViewModel {
             engine?.updatePosition(object.startTime, duration: object.duration,
                                    sourceOffset: 0, loopEnabled: false,
                                    loopRangeStart: 0, loopRangeEnd: 0, forID: object.id.uuidString)
+            // Its loop with it: the bounds follow the left edge (a trim, a cut, an undo), and the phase
+            // is laid on the offset the position has just written.
+            syncMidiLoop(object)
             // And its lane moves it to another carrying track, like an audio clip (a no-op if it is
             // the child of a group: it then lives in the group's container).
             engine?.setLane(object.lane, forID: object.id.uuidString)

@@ -135,20 +135,4 @@ enum MidiSequenceWindow {
         let notes = notes(of: sequence.notes, offsetBeats: moved.offsetBeats, lengthBeats: lengthBeats, clipID: clipID)
         return (notes, moved.signed(notes))
     }
-
-    /// The references of the two halves of a take cut at `splitBeat` (clip beats), given the notes each half got
-    /// (`left` keeps the notes that begin before the cut, `right` the others, rebased).
-    ///
-    ///   - the RIGHT half looks through the same sequence from `offsetBeats + splitBeat` on: always valid;
-    ///   - the LEFT half keeps the offset, and stays valid only if the cut did not shorten a note (a note
-    ///     straddling the cut is truncated on the left, which the sequence does not know): then it is a classic
-    ///     clip.
-    /// nil on both when `ref` no longer holds for `original`.
-    static func split(ref: MidiSequenceRef, original: [MidiNote], left: [MidiNote], right: [MidiNote],
-                      atBeat splitBeat: Double) -> (left: MidiSequenceRef?, right: MidiSequenceRef?) {
-        guard ref.matches(original) else { return (nil, nil) }
-        let wholeLeft = original.filter { $0.startBeat < splitBeat }
-        let leftRef: MidiSequenceRef? = signature(left) == signature(wholeLeft) ? ref.signed(left) : nil
-        return (leftRef, ref.shifted(by: splitBeat).signed(right))
-    }
 }

@@ -196,8 +196,7 @@ extension EditViewModel {
             }
         }
 
-        // 'Join' — two or more groups on the scope: the pieces of a group that was cut come back
-        // as one (greyed, with the reason, when they cannot).
+        // 'Join' — two or more objects on the scope that can follow each other become one (greyed, with the reason, when they cannot).
         if let heal = healMenuEntry(scope: scope, targetIDs: targetIDs) { out.append(heal) }
 
         guard let item else { return out }

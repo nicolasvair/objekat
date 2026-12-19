@@ -188,9 +188,9 @@ struct SoundBlockView: View {
                 // A MIDI clip: no audio file → a small note preview (instead of the waveform).
                 MidiNotesPreview(notes: previewMidiNotes ?? object.midiNotes, secPerBeat: secPerBeat,
                                  pixelsPerSecond: pixelsPerSecond,
-                                 xOffset: previewMidiNotes == nil ? -previewTrimDX : 0, color: stemColor,
+                                 xOffset: previewMidiNotes == nil ? geo.midiContentDX : 0, color: stemColor,
                                  isMuted: object.isMuted,
-                                 loopRange: previewLoopRange)
+                                 loopRange: geo.effectiveLoopRange)
                     .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
                     .allowsHitTesting(false)
             } else if object.isPicture {

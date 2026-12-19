@@ -34,11 +34,11 @@ func check(_ label: String, _ ok: Bool, _ detail: String = "") {
 func near(_ a: Double, _ b: Double, _ eps: Double = 1e-9) -> Bool { abs(a - b) < eps }
 
 func rects(_ notes: [MidiNote], spb: Double = 0.5, pps: Double = 100, xOffset: Double = 0,
-           size: CGSize, loop: (start: Double, end: Double)? = nil,
+           originX: Double = 0, size: CGSize, loop: (start: Double, end: Double)? = nil,
            visible: ClosedRange<Double>? = nil) -> [(CGRect, Int)] {
     var out: [(CGRect, Int)] = []
     MidiNotesDrawing.forEachNote(notes: notes, secPerBeat: spb, pixelsPerSecond: pps, xOffset: xOffset,
-                                 size: size, loopRange: loop, visibleX: visible) { out.append(($0, $1)) }
+                                 originX: originX, size: size, loopRange: loop, visibleX: visible) { out.append(($0, $1)) }
     return out
 }
 
@@ -114,10 +114,18 @@ enum MidiNotesDrawingTest {
     let shifted = [MidiNote(pitch: 60, startBeat: 1, lengthBeats: 0.5)]
     let rs = rects(shifted, size: size, loop: (0.5, 1.5))
     check("the IN point is the block's left edge", rs.first.map { near($0.0.minX, 0) } ?? false, "\(rs.map { $0.0.minX })")
-    // A note before the IN point only plays on the repeats that bring it into the block.
+    // A note outside [IN, OUT[ is not in the pattern: it is never heard, never drawn.
     let early = [MidiNote(pitch: 60, startBeat: 0, lengthBeats: 0.5)]
     let re2 = rects(early, size: size, loop: (0.5, 1.5))
-    check("a note before IN first shows on the second repeat", re2.first.map { near($0.0.minX, 50) } ?? false, "\(re2.map { $0.0.minX })")
+    check("a note before IN is not drawn", re2.isEmpty, "\(re2.map { $0.0.minX })")
+    let late = [MidiNote(pitch: 60, startBeat: 0, lengthBeats: 0.5), MidiNote(pitch: 64, startBeat: 2, lengthBeats: 0.5)]
+    check("a note on OUT is not drawn", rects(late, size: size, loop: (0, 1)).count == 4)
+    // An IN BEHIND the left edge (a trim, a cut): the pattern is already running there. Period 100 px, IN at
+    // −30 px, a note on IN: 70, 170, 270, 370 (the cycle under way began before the block).
+    let behind = [MidiNote(pitch: 60, startBeat: -0.6, lengthBeats: 0.2)]
+    let rb = rects(behind, size: size, loop: (-0.3, 0.7))
+    check("an IN behind the edge keeps its phase", rb.map { $0.0.minX }.elementsEqual([70, 170, 270, 370], by: { near($0, $1) }),
+          "\(rb.map { $0.0.minX })")
     // The window picks the same repeats the full pass would.
     let full = rects(loopNote, size: wide, loop: (0, 1))
     let win = rects(loopNote, size: wide, loop: (0, 1), visible: 1000...1250)
@@ -138,11 +146,11 @@ enum MidiNotesDrawingTest {
     check("…widened to minSpan and re-centred the same way",
           MidiNotesDrawing.layout(pitchRange: 60...62, size: size) == l2)
     func rectsOn(_ notes: [MidiNote], _ layout: MidiNotesDrawing.Layout, xOffset: Double = 0,
-                 size: CGSize, loop: (start: Double, end: Double)? = nil,
+                 originX: Double = 0, size: CGSize, loop: (start: Double, end: Double)? = nil,
                  visible: ClosedRange<Double>? = nil) -> [(CGRect, Int)] {
         var out: [(CGRect, Int)] = []
         MidiNotesDrawing.forEachNote(notes: notes, layout: layout, secPerBeat: 0.5, pixelsPerSecond: 100,
-                                     xOffset: xOffset, size: size, loopRange: loop,
+                                     xOffset: xOffset, originX: originX, size: size, loopRange: loop,
                                      visibleX: visible) { out.append(($0, $1)) }
         return out
     }
@@ -161,15 +169,15 @@ enum MidiNotesDrawingTest {
     check("one pitch, one y, across two clips",
           near(rectsOn(other, group, size: size)[0].0.minY, onGroup[0].0.minY))
     // A clip laid at an offset far to the left of the block: its looped repeats still reach the block.
-    let far = rectsOn(loopNote, group, xOffset: -10_000, size: size, loop: (0, 1))
+    let far = rectsOn(loopNote, group, originX: -10_000, size: size, loop: (0, 1))
     check("a looped clip starting far left still repeats into the block", far.count == 4, "\(far.count)")
     check("…on the same grid of periods", far.first.map { near($0.0.minX, 0) } ?? false)
     // The window skips whole repeats too.
-    let farWin = rectsOn(loopNote, group, xOffset: -10_000, size: size, loop: (0, 1), visible: 150...250)
+    let farWin = rectsOn(loopNote, group, originX: -10_000, size: size, loop: (0, 1), visible: 150...250)
     check("…and a window picks the repeat that reaches it", farWin.count == 1 && near(farWin[0].0.minX, 200),
           "\(farWin.map { $0.0.minX })")
     // A clip that starts after the block's right edge draws nothing.
-    check("an offset past the right edge draws nothing", rectsOn(three, group, xOffset: 500, size: size).isEmpty)
+    check("an offset past the right edge draws nothing", rectsOn(three, group, originX: 500, size: size).isEmpty)
 
     // MARK: - Degenerate inputs
     check("no notes → no layout", MidiNotesDrawing.layout(notes: [MidiNote](), secPerBeat: 0.5, pixelsPerSecond: 100, size: size) == nil)

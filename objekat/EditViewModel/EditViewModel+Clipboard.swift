@@ -522,16 +522,12 @@ extension EditViewModel {
                 }
                 fragments.append(frag)
 
-            case .midiClip(let notes, _):
-                // A note-aware fragment (the same semantics as audio clips): the fragment
-                // carries EXACTLY the notes of the selection, rebased on its start — pasting the
-                // fragment replays what was heard in the selection (the notes are relative
-                // to the start of the clip: keeping them intact made them slide on pasting).
-                let loBeat  = beatsFromSeconds(fragStart - s)
-                let lenBeat = beatsFromSeconds(fragEnd - fragStart)
-                let subNotes = Self.splitMidiNotes(
-                    Self.splitMidiNotes(notes, atBeat: loBeat).right, atBeat: lenBeat).left
-                fragments.append(entry.item.derivedCopy(
+            case .midiClip:
+                // The same semantics as audio clips: the fragment is the same matter seen through a
+                // shorter window — it plays the selection, and pulling its edges out gives the rest
+                // of the clip back (@see midiPiece).
+                let piece = midiPiece(of: entry.item, from: fragStart - s, to: fragEnd - s, freshIDs: true)
+                var frag = entry.item.derivedCopy(
                     startTime: fragStart, duration: fragEnd - fragStart,
                     lane: entry.displayLane,
                     fadeIn:  fragStart == s ? entry.item.fadeIn  : 0,
@@ -544,8 +540,10 @@ extension EditViewModel {
                     automation: fragAutomation,
                     markers: fragMarkers,
                     araSource: .some(copiedARASource(of: entry.item)),
-                    kind: .midiClip(notes: subNotes, lengthBeats: max(0.01, lenBeat))
-                ))
+                    kind: .midiClip(notes: piece.notes, lengthBeats: piece.lengthBeats)
+                )
+                adopt(piece, in: &frag)
+                fragments.append(frag)
 
             case .aux:
                 fragments.append(entry.item.derivedCopy(
@@ -739,6 +737,7 @@ extension EditViewModel {
                 if let obj = find(id: id) {
                     syncPosition(obj)
                     if obj.isClip || obj.isMIDI {
+                        if obj.isMIDI { syncMidiNotes(obj) }
                         engine?.updateFade(in: obj.fadeIn, fadeOut: obj.fadeOut, forID: id.uuidString)
                     } else if case .group = obj.kind, !porthole {
                         _cutGroupChildren(groupID: id, cutLo: lo, cutHi: e)
@@ -783,7 +782,10 @@ extension EditViewModel {
                     // follow the new left edge (@see loopAnchoredRetrim) — read before the start moves.
                     let loopWindow = loopAnchoredRetrim(obj, newStart: obj.startTime + delta)
                     obj.startTime    += delta
-                    if let loopWindow { adopt(loopWindow, in: &obj) }
+                    // A MIDI clip has no source offset: its notes are relative to its start, so they
+                    // are laid in the new frame (and a looping one's bounds with them).
+                    if obj.isMIDI { adopt(midiPiece(of: obj, from: delta, freshIDs: false), in: &obj) }
+                    else if let loopWindow { adopt(loopWindow, in: &obj) }
                     else { obj.sourceOffset += delta * obj.speedRatio }  // timeline delta → source = delta×speed
                     obj.duration      = e - hi
                     obj.fadeIn        = fi
@@ -805,6 +807,7 @@ extension EditViewModel {
                 if let obj = find(id: id) {
                     syncPosition(obj)
                     if obj.isClip || obj.isMIDI {
+                        if obj.isMIDI { syncMidiNotes(obj) }
                         // What the model kept, not a zero: the fade-in survives the cut, shortened.
                         engine?.updateFade(in: obj.fadeIn, fadeOut: obj.fadeOut, forID: id.uuidString)
                     } else if case .group = obj.kind, !porthole {
@@ -841,7 +844,8 @@ extension EditViewModel {
                 update(id: id) { $0.duration = lo - s; $0.fadeOut = 0; EditViewModel.clampFades(&$0) }
                 if let obj = find(id: id) {
                     syncPosition(obj)
-                    if case .clip = obj.kind {
+                    if obj.isClip || obj.isMIDI {
+                        if obj.isMIDI { syncMidiNotes(obj) }
                         engine?.updateFade(in: obj.fadeIn, fadeOut: 0, forID: id.uuidString)
                     } else if case .group = obj.kind, !porthole {
                         // A porthole: `_splitInternal` has already laid the right half in phase,
@@ -1010,10 +1014,10 @@ extension EditViewModel {
                     updated.append(right)
                 }
 
-            case .midiClip(let notes, let lengthBeats):
-                // Note-aware, the same rules as audio clips: truncating moves/truncates the
-                // notes (otherwise they SLIDE, notes being relative to the start of the clip);
-                // covering the whole range = a left + right split.
+            case .midiClip:
+                // The same rules as audio clips: the notes are relative to the start of the clip, so
+                // a head that goes shifts them; what falls outside a piece is masked, not removed
+                // (@see midiPiece). Covering the whole range = a left + right split.
                 if headIn && tailIn {
                     removeFromEngine(child)
                     selectedIDs.remove(child.id)
@@ -1021,12 +1025,9 @@ extension EditViewModel {
                 } else if !headIn && tailIn {
                     // overlaps cutLo: truncate the end at cutLo (notes cut at the bound)
                     var c = child
-                    let keepBeat = beatsFromSeconds(cutLo - absStart)
                     c.duration = cutLo - absStart
                     c.fadeOut  = 0
-                    c.kind = .midiClip(notes: Self.splitMidiNotes(notes, atBeat: keepBeat).left,
-                                       lengthBeats: max(0.01, min(lengthBeats, keepBeat)))
-                    c.midiSequence = nil     // a rebuilt clip: a classic one
+                    adopt(midiPiece(of: child, from: 0, to: cutLo - absStart, freshIDs: false), in: &c)
                     needsPosResync.append(c.id)
                     needsMidiResync.append(c.id)
                     updated.append(c)
@@ -1034,23 +1035,18 @@ extension EditViewModel {
                 } else if headIn && !tailIn {
                     // overlaps cutHi: truncate the start at cutHi (notes rebased)
                     var c = child
-                    let dropBeat = beatsFromSeconds(cutHi - absStart)
                     c.startTime  = cutHi
                     c.duration   = absEnd - cutHi
                     c.fadeIn     = 0
                     c.automation = child.automation.shiftedInTime(by: -(cutHi - absStart))
                     c.markers    = child.markers.shiftedInTime(by: -(cutHi - absStart))
-                    c.kind = .midiClip(notes: Self.splitMidiNotes(notes, atBeat: dropBeat).right,
-                                       lengthBeats: max(0.01, lengthBeats - dropBeat))
-                    c.midiSequence = nil
+                    adopt(midiPiece(of: child, from: cutHi - absStart, freshIDs: false), in: &c)
                     needsPosResync.append(c.id)
                     needsMidiResync.append(c.id)
                     updated.append(c)
 
                 } else {
                     // covers the whole range: a left + right split (like an audio clip)
-                    let loBeat = beatsFromSeconds(cutLo - absStart)
-                    let hiBeat = beatsFromSeconds(cutHi - absStart)
                     let (autoL, autoR) = child.automation.splitInTime(at: cutLo - absStart)
                     let (markL, markR) = child.markers.splitInTime(at: cutLo - absStart)
                     var left = child
@@ -1059,14 +1055,13 @@ extension EditViewModel {
                     left.fadeOutCurve = Self.freshCutCurve   // @see freshCutCurve
                     left.automation = autoL
                     left.markers    = markL
-                    left.kind = .midiClip(notes: Self.splitMidiNotes(notes, atBeat: loBeat).left,
-                                          lengthBeats: max(0.01, min(lengthBeats, loBeat)))
-                    left.midiSequence = nil
+                    adopt(midiPiece(of: child, from: 0, to: cutLo - absStart, freshIDs: false), in: &left)
                     needsPosResync.append(left.id)
                     needsMidiResync.append(left.id)
                     updated.append(left)
 
-                    let right = child.derivedCopy(
+                    let rightPiece = midiPiece(of: child, from: cutHi - absStart, freshIDs: true)
+                    var right = child.derivedCopy(
                         startTime: cutHi, duration: absEnd - cutHi, lane: child.lane,
                         fadeIn: 0, fadeOut: child.fadeOut,
                         fadeInCurve: Self.freshCutCurve,
@@ -1076,8 +1071,8 @@ extension EditViewModel {
                         automation: autoR.shiftedInTime(by: -(cutHi - cutLo)),
                         markers: markR.shiftedInTime(by: -(cutHi - cutLo)),
                         araSource: .some(copiedARASource(of: child)),
-                        kind: .midiClip(notes: Self.splitMidiNotes(notes, atBeat: hiBeat).right,
-                                        lengthBeats: max(0.01, lengthBeats - hiBeat)))
+                        kind: .midiClip(notes: rightPiece.notes, lengthBeats: rightPiece.lengthBeats))
+                    adopt(rightPiece, in: &right)
                     engineAddMidiClip(right)
                     engine?.assignObject(right.id.uuidString, toGroupFolder: groupID.uuidString)
                     engine?.updateFade(in: 0, fadeOut: right.fadeOut, forID: right.id.uuidString)

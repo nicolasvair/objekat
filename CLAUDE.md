@@ -3777,6 +3777,19 @@ too recent and unguarded; it does NOT see the four traps below, which are silent
   opens them at their place, the mosaic lays the others. A window with no remembered place is born centred on the screen
   one CLICKED on (it was always the main one). Tests: `tools/test_editor_window_lock.swift`,
   `tools/scenario_editor_locks.py`. **Left to see on screen**: the padlock, two screens, unplugging one, the reopening.
+- **A MIDI clip is a window on all its notes; "Réunir" joins any kind** (19 December 2026, branch
+  `feat/midi-join-trim`, session format unchanged). Every piece made of a MIDI clip (cut, zone copy / hole / carve, deep
+  group cut, trim) goes through ONE function, `EditViewModel.midiPiece` (`EditViewModel+MidiWindow`, pure rules in
+  `SoundObject/MidiContentWindow`): ALL the notes shifted into its frame, those outside `[0, length[` masked — pulling an
+  edge out gives them back. Anything new carried by a MIDI clip (a CC, a pitch bend) must be shifted and joined THERE. A take of a
+  recording through a loop keeps its window on the shared sequence; whatever makes it stop following it (a note edit, a loop, a paste
+  into another project) first absorbs the whole capture (`absorbingMidiSequence`). ⌘A in the roll takes the shown notes only.
+  **Looping MIDI clip**: the pattern stays anchored when the head moves, so IN may be negative; the engine range starts at 0
+  at the least, hence `engineLoop` lifts notes and bounds and gives a PHASE, laid on the clip's offset (`_midiLoopPhaseMap`,
+  `offsetOfMidiClipForKey:`). `disableLooping` rewrites length and offset: the position is put back after it.
+  **Réunir** (`EditViewModel+GroupHeal`, its header has the rules): groups, MIDI, auxes, continuous audio; gaps stay silent;
+  the left one's settings win; a curve only the right one had is kept. Tests: `tools/scenario_midi_join_trim.py`,
+  `tools/test_midi_content_window.swift`. **Left to see on screen**: the menu and its tooltips, a looping MIDI clip under the trim hand.
 
 ---
 

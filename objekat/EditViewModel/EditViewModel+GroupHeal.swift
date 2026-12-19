@@ -1,22 +1,27 @@
 import Foundation
 
-// MARK: - Réunir (heal) — the pieces of a cut group become ONE group again
+// MARK: - Réunir (join): several objects that follow each other on a lane become ONE
 //
-// The counterpart of the Cut tool on a group. The Cut tool now cuts a group's WINDOW only (its
-// children stay whole in both halves, the right half carrying independent copies); a deep cut
-// (zone deletion, isolation, the API's default) distributes the children instead. Either way,
-// "group / edit / separate, then repair" needs a way back: that is this file.
+// Groups first (the counterpart of the Cut tool: "group / edit / separate, then repair"), then MIDI clips,
+// auxes and audio clips, by the same gesture and the same rules.
 //
 // THE RULES
 //
-//   • Input: ≥ 2 groups, same parent, same lane, JOINTIVE (the end of one is the start of the next,
-//     to 10 µs). Chains of more than two pieces are healed in one go. A looping group, an infinite
-//     bus, a consolidated instance, the stage of an open consolidated object or a group being
-//     baked refuses the whole heal (the entry is greyed, with the reason as its tooltip).
-//   • Result: ONE group. Its window is the union; it keeps the id, the name, the settings, the
-//     plugins and the sends of the LEFT piece; the fade-in is the left's, the fade-out the
-//     right-most one's, none at the junctions. The group's own curves are joined (a curve only the
-//     right piece carried is dropped: the left one rules).
+//   • Input: ≥ 2 objects of ONE kind, same parent, same lane, following each other. A GAP between them is fine,
+//     it stays a silence inside the result; something else lying in it is not. Overlapping is refused,
+//     except for notes, which mix. Audio clips only when they are one source, continuous and touching:
+//     one clip reads one stretch of one file, it cannot hold a silence. More than two are joined
+//     in one go. A looping object, an infinite bus, a consolidated instance, an ARA source, the stage of an
+//     open consolidated object or a bake refuses the whole (the entry is greyed, its tooltip says why).
+//   • Result: ONE object. Its window is the union; it keeps the id, the name, the settings, the
+//     plugins and the sends of the LEFT one, whatever the right one's are; the fade-in is the left's, the
+//     fade-out the last one's, none at the junctions. The curves are joined end to end; one that only the
+//     right one carried is kept, held at the left one's own setting until then (@see healChainedAutomation).
+//   • Notes: what an outer edge masks stays masked there, what the junction masked goes (@see MidiContentWindow).
+//   • What aimed at the right one (a send to an aux, a sidechain key) aims at the survivor.
+//
+// INSIDE TWO GROUPS
+//
 //   • The CHILDREN of both pieces are first CROPPED to their own piece at the junction (and only
 //     there — the outer edges keep whatever overflow they had): a child that a window-only cut
 //     duplicated therefore reappears as its two halves, and a child that is wholly outside its
@@ -27,7 +32,7 @@ import Foundation
 //         (the source offset is in SOURCE seconds — speed is taken into account, and the reverse
 //         case has its own relation), same speed and direction, same gain/pan/mute/stem, equivalent
 //         plugins and sends, compatible curves; the junction fades go;
-//       - MIDI clips: notes concatenated if same instrument and equivalent settings;
+//       - MIDI clips: one clip if same instrument and equivalent settings;
 //       - auxes: glued under the same conditions as a clip (the senders that aimed at the right
 //         one are re-aimed at the left, project-wide);
 //       - anything else stays side by side, which is exactly what it sounded like before.
@@ -39,24 +44,33 @@ import Foundation
 // and the engine are only touched by `performGroupHeal`, which does what case 3 of `_splitInternal`
 // does (capture the plugin states, remove the pieces from the engine, put the merged group back).
 
-/// Why a heal is refused.
+/// Why a join is refused.
 enum GroupHealRefusal: Error, Equatable {
-    /// Fewer than two groups concerned.
+    /// Fewer than two objects concerned.
     case needTwo
-    /// The groups do not share a parent.
+    /// The objects do not share a parent.
     case differentParents
-    /// A gap, an overlap, another lane, or a group left alone.
+    /// Another lane, an overlap (notes aside), or an object left alone.
     case notJointive
-    /// A looping group, an infinite bus, a consolidated instance, an open session's stage, a bake.
+    /// Objects of different kinds on one lane.
+    case mixedKinds
+    /// Something else lies on the lane between the two.
+    case obstructed
+    /// Two sounds that are not the same source, continuous: one audio clip cannot hold both.
+    case audioNotContinuous
+    /// A looping object, an infinite bus, a consolidated instance, an open session's stage, a bake, an ARA source.
     case special
 
     /// The sentence the command API answers with (machine contract, English).
     var message: String {
         switch self {
-        case .needTwo:          return "at least two groups are needed to join"
-        case .differentParents: return "the groups do not share the same parent"
-        case .notJointive:      return "the groups are not jointive (same lane, end of one = start of the next)"
-        case .special:          return "a looping group, an infinite bus, a consolidated object, an open session or a render under way prevents the join"
+        case .needTwo:            return "at least two objects are needed to join"
+        case .differentParents:   return "the objects do not share the same parent"
+        case .notJointive:        return "the objects cannot be joined (they must follow each other on one lane, without overlapping)"
+        case .mixedKinds:         return "objects of different kinds cannot be joined"
+        case .obstructed:         return "another object lies between them on the lane"
+        case .audioNotContinuous: return "audio clips join only when they are one source, continuous and touching"
+        case .special:            return "a looping object, an infinite bus, a consolidated group, an open session, an ARA source or a render under way prevents the join"
         }
     }
 
@@ -65,6 +79,9 @@ enum GroupHealRefusal: Error, Equatable {
         switch self {
         case .needTwo, .notJointive: return "menu.context.healGroups.refused.notJointive"
         case .differentParents:      return "menu.context.healGroups.refused.parents"
+        case .mixedKinds:            return "menu.context.healGroups.refused.mixed"
+        case .obstructed:            return "menu.context.healGroups.refused.obstructed"
+        case .audioNotContinuous:    return "menu.context.healGroups.refused.audio"
         case .special:               return "menu.context.healGroups.refused.special"
         }
     }
@@ -106,66 +123,104 @@ extension EditViewModel {
 
     // MARK: - Planning (what the menu asks)
 
-    /// Can these objects be healed, and into which chains? `ids` may hold anything — only the
-    /// groups count. `zone`: the time selection's range; a junction counts only if the range
-    /// COVERS it (and a group of the range that has no partner is simply not concerned); without
-    /// one (a selection of objects) every group selected must belong to a chain.
+    /// Can these objects be joined, and into which chains? `zone`: the time selection's range; a junction
+    /// (the gap between the two included) counts only if the range COVERS it, and an object of the range that
+    /// has no partner is simply not concerned; without one (a selection of objects) every object must belong
+    /// to a chain. Two objects follow each other when they are of the same kind, on the same lane of the same
+    /// parent, with nothing else between them: a GAP is allowed (it stays a silence), an overlap is not —
+    /// except for notes, which mix. Audio clips join only when they are one source, continuous.
     ///
     /// Pure read of the model — nothing is touched.
     func planGroupHeal(ids: [UUID], zone: ClosedRange<Double>? = nil) -> Result<GroupHealPlan, GroupHealRefusal> {
+        struct Row: Hashable { let parent: UUID?; let lane: Int }
         var seen = Set<UUID>()
-        var groups: [SoundObject] = []
+        var rows: [Row: [SoundObject]] = [:]
+        var parents = Set<UUID?>()
         for id in ids {
-            guard seen.insert(id).inserted, let o = find(id: id), o.isGroup else { continue }
-            groups.append(o)
+            guard seen.insert(id).inserted, let o = find(id: id) else { continue }
+            let parent = parentGroup(for: id)?.id
+            parents.insert(parent)
+            rows[Row(parent: parent, lane: o.lane), default: []].append(o)
         }
-        guard groups.count >= 2 else { return .failure(.needTwo) }
-        for g in groups {
-            if g.isInfiniteBus || g.consolidateID != nil || isLoopedGroupPorthole(g)
-                || isSessionScaffold(g.id) || isBaking(g.id) {
-                return .failure(.special)
-            }
+        guard rows.values.reduce(0, { $0 + $1.count }) >= 2 else { return .failure(.needTwo) }
+        if zone == nil {
+            if rows.values.contains(where: { $0.contains(where: healIsSpecial) }) { return .failure(.special) }
+            guard parents.count == 1 else { return .failure(.differentParents) }
         }
-        let parents = Set(groups.map { parentGroup(for: $0.id)?.id })
-        guard parents.count == 1 else { return .failure(.differentParents) }
 
-        let eps = Self.healEps
         var chains: [[SoundObject]] = []
         var strays = 0
-        for (_, members) in Dictionary(grouping: groups, by: \.lane) {
+        var why: GroupHealRefusal? = nil
+        for (row, members) in rows {
             let sorted = members.sorted { $0.startTime < $1.startTime }
+            let siblings = row.parent.flatMap { find(id: $0) }.map { Self.healChildren(of: $0) } ?? items
             var run: [SoundObject] = [sorted[0]]
+            var runEnd = sorted[0].startTime + sorted[0].duration
             for g in sorted.dropFirst() {
-                let prev = run[run.count - 1]
-                let junction = prev.startTime + prev.duration
-                let touching = abs(junction - g.startTime) <= eps
-                let covered = zone.map { $0.lowerBound < junction && junction < $0.upperBound } ?? true
-                if touching && covered {
-                    run.append(g)
-                } else {
+                let end = g.startTime + g.duration
+                if let refusal = healPairRefusal(run[run.count - 1], g, junction: runEnd, zone: zone, siblings: siblings) {
+                    why = why ?? refusal
                     if run.count >= 2 { chains.append(run) } else { strays += 1 }
                     run = [g]
+                    runEnd = end
+                } else {
+                    run.append(g)
+                    runEnd = max(runEnd, end)
                 }
             }
             if run.count >= 2 { chains.append(run) } else { strays += 1 }
         }
-        guard !chains.isEmpty else { return .failure(.notJointive) }
-        if zone == nil && strays > 0 { return .failure(.notJointive) }
+        guard !chains.isEmpty else {
+            return .failure(why ?? (parents.count > 1 ? .differentParents : .notJointive))
+        }
+        if zone == nil && strays > 0 { return .failure(why ?? .notJointive) }
 
         // A looping or consolidated group straddling a junction cannot be cropped: refuse now,
         // rather than half way through.
         for chain in chains {
             for k in 0..<(chain.count - 1) {
-                let junction = chain[k + 1].startTime
-                for piece in [chain[k], chain[k + 1]] {
-                    if Self.healChildren(of: piece).contains(where: { healStraddlerBlocks($0, at: junction) }) {
-                        return .failure(.special)
-                    }
+                let l = chain[k], r = chain[k + 1]
+                if Self.healChildren(of: l).contains(where: { healStraddlerBlocks($0, at: l.startTime + l.duration) })
+                    || Self.healChildren(of: r).contains(where: { healStraddlerBlocks($0, at: r.startTime) }) {
+                    return .failure(.special)
                 }
             }
         }
         chains.sort { ($0[0].lane, $0[0].startTime) < ($1[0].lane, $1[0].startTime) }
         return .success(GroupHealPlan(chains: chains.map { $0.map(\.id) }))
+    }
+
+    /// An object no join can take, whatever lies beside it.
+    private func healIsSpecial(_ o: SoundObject) -> Bool {
+        if o.isInfiniteBus || isSessionScaffold(o.id) || isBaking(o.id) || o.araSource != nil { return true }
+        if o.isGroup { return o.consolidateID != nil || isLoopedGroupPorthole(o) }
+        return o.loopEnabled
+    }
+
+    /// Why `r` cannot follow `l` in one object (nil = it can). `junction`: where what has been joined so far
+    /// ends (`l`'s own end, or further when notes overlap).
+    private func healPairRefusal(_ l: SoundObject, _ r: SoundObject, junction: Double,
+                                 zone: ClosedRange<Double>?, siblings: [SoundObject]) -> GroupHealRefusal? {
+        let eps = Self.healEps
+        if healIsSpecial(l) || healIsSpecial(r) { return .special }
+        if let zone, !(zone.lowerBound < min(junction, r.startTime) && max(junction, r.startTime) < zone.upperBound) {
+            return .notJointive
+        }
+        switch (l.kind, r.kind) {
+        case (.group, .group), (.aux, .aux): break
+        case (.midiClip, .midiClip):         break
+        case (.clip, .clip):
+            guard l.isPicture == r.isPicture else { return .mixedKinds }
+            guard Self.healContinuousOffset(l, r) != nil else { return .audioNotContinuous }
+        default:
+            return .mixedKinds
+        }
+        if r.startTime < junction - eps, !l.isMIDI { return .notJointive }
+        let between = siblings.contains {
+            $0.id != l.id && $0.id != r.id && $0.lane == l.lane && !$0.isInfiniteBus
+                && $0.startTime < r.startTime - eps && $0.startTime + $0.duration > junction + eps
+        }
+        return between ? .obstructed : nil
     }
 
     /// True if `obj` straddles `junction` and could not be cropped there (a looping or consolidated
@@ -193,7 +248,7 @@ extension EditViewModel {
 
     // MARK: - Doors
 
-    /// Heals the groups among the selection (the menu's `.objects` scope, `group.heal`).
+    /// Joins the objects of a selection (the menu's `.objects` scope, `group.heal`).
     @discardableResult
     func healGroups(ids: [UUID]) -> Result<GroupHealReport, GroupHealRefusal> {
         switch planGroupHeal(ids: ids) {
@@ -202,7 +257,7 @@ extension EditViewModel {
         }
     }
 
-    /// Heals the groups the time selection crosses whose junction it covers (the menu's `.zone`
+    /// Joins the objects the time selection crosses whose junction it covers (the menu's `.zone`
     /// scope, `timesel.heal`).
     @discardableResult
     func healGroups(inZone sel: TimeSelection) -> Result<GroupHealReport, GroupHealRefusal> {
@@ -213,15 +268,10 @@ extension EditViewModel {
         }
     }
 
-    /// The object menu's entry, or nil when the scope holds fewer than two groups (nothing to
+    /// The object menu's entry, or nil when the scope holds fewer than two objects (nothing to
     /// join, nothing to say). Greyed, with the reason as its tooltip, when they cannot be joined.
     func healMenuEntry(scope: ObjectActionScope, targetIDs: [UUID]) -> ObjectMenuEntry? {
-        var groups = 0
-        var seen = Set<UUID>()
-        for id in targetIDs where seen.insert(id).inserted {
-            if find(id: id)?.isGroup == true { groups += 1 }
-        }
-        guard groups >= 2 else { return nil }
+        guard Set(targetIDs).filter({ find(id: $0) != nil }).count >= 2 else { return nil }
         let zone: ClosedRange<Double>?
         if case .zone(let sel) = scope { zone = sel.timeRange } else { zone = nil }
         switch planGroupHeal(ids: targetIDs, zone: zone) {
@@ -261,13 +311,13 @@ extension EditViewModel {
             var merged = pieces[0]
             do {
                 for k in 1..<pieces.count {
-                    merged = try healPairValues(merged, pieces[k], ctx: &ctx)
+                    merged = try healPair(merged, pieces[k], ctx: &ctx)
                 }
             } catch {
                 refusal = (error as? GroupHealRefusal) ?? .special
                 continue
             }
-            merged = Self.remappingSends(merged, using: ctx.idMap)
+            merged = Self.healRetargeted(merged, ctx.idMap)
 
             // The pieces leave the engine, then the model; the merged group takes their place.
             for p in live { removeFromEngine(p) }
@@ -302,7 +352,9 @@ extension EditViewModel {
         // What outside the groups aimed at an object that was glued into a neighbour (a send to an
         // aux, a sidechain key, a curve on a send) now aims at the survivor.
         if !projectMap.isEmpty {
-            items = items.map { Self.remappingSends($0, using: projectMap) }
+            let before = items
+            items = items.map { Self.healRetargeted($0, projectMap) }
+            healRecompileSenders(from: before, to: items)
         }
         resyncAllSends()
         inheritSolo(soloPairs)
@@ -315,21 +367,73 @@ extension EditViewModel {
         return .success(report)
     }
 
+    /// `obj` (sub-tree included) with whatever aimed at an object of `map` aimed at its survivor. A sender fed
+    /// BOTH halves of an aux (what cutting an aux makes it do): it keeps one send, not two to the same aux.
+    static func healRetargeted(_ obj: SoundObject, _ map: [UUID: UUID]) -> SoundObject {
+        guard !map.isEmpty else { return obj }
+        func sends(_ o: SoundObject) -> SoundObject {
+            var o = o
+            for old in o.sends.map(\.auxID) {
+                guard let new = map[old] else { continue }
+                o = o.sends.contains { $0.auxID == new } ? o.removingSends([old])
+                                                         : o.retargetingSend(from: old, to: new)
+            }
+            if case .group(let children, let isExpanded) = o.kind {
+                o.kind = .group(children: children.map(sends), isExpanded: isExpanded)
+            }
+            return o
+        }
+        return remappingSends(sends(obj), using: map)
+    }
+
+    /// The chains whose send markers, or whose sends' own plugins, a join has just changed are compiled again
+    /// (the sends themselves follow with the bridge sync).
+    private func healRecompileSenders(from before: [SoundObject], to after: [SoundObject]) {
+        for (a, b) in zip(before, after) where a != b {
+            if a.sends.map(\.plugins) != b.sends.map(\.plugins) { compileRack(objectID: b.id) }
+            else if ObjectPlugin.sendMarkerPlaces(in: a.plugins) != ObjectPlugin.sendMarkerPlaces(in: b.plugins) {
+                recompileForSendMarker(b.id)
+            }
+            healRecompileSenders(from: Self.healChildren(of: a), to: Self.healChildren(of: b))
+        }
+    }
+
+    // MARK: - Joining two objects (values)
+
+    /// ONE object out of `l` then `r`, of the same kind (the plan has checked what can follow what). The LEFT
+    /// one gives its identity and its settings, whatever the right one's are.
+    func healPair(_ l: SoundObject, _ r: SoundObject, ctx: inout GroupHealContext) throws -> SoundObject {
+        let merged: SoundObject?
+        switch (l.kind, r.kind) {
+        case (.group, .group):       return try healPairValues(l, r, ctx: &ctx)
+        case (.midiClip, .midiClip): merged = healJoinMidi(l, r, map: ctx.idMap)
+        case (.aux, .aux):           merged = healJoinAux(l, r, map: ctx.idMap)
+        case (.clip, .clip):         merged = healJoinClip(l, r, map: ctx.idMap)
+        default:                     merged = nil
+        }
+        guard let merged else { throw GroupHealRefusal.special }
+        ctx.idMap[r.id] = l.id          // a send, a key that named the right one names the survivor
+        return merged
+    }
+
     // MARK: - Healing two groups (values)
 
     /// ONE group out of `l` and `r`, consecutive pieces of the same lane (`r` starts where `l`
-    /// ends). Neither is modified; nothing is touched in the model or the engine.
+    /// ends, or later: the gap between them holds nothing). Neither is modified; nothing is touched
+    /// in the model or the engine.
     func healPairValues(_ l: SoundObject, _ r: SoundObject, ctx: inout GroupHealContext) throws -> SoundObject {
         guard case .group(let lch, let lexp) = l.kind, case .group(let rch, let rexp) = r.kind else {
             throw GroupHealRefusal.special
         }
         let eps = Self.healEps
         let junction = r.startTime
+        let leftEnd = l.startTime + l.duration
+        let touching = abs(junction - leftEnd) <= eps
 
         // 1. Each piece's children are cropped to the piece, at the junction only.
         var left: [SoundObject] = []
         for c in lch {
-            if let kept = try healCropped(c, lo: nil, hi: junction) { left.append(kept) } else { ctx.gone.append(c.id) }
+            if let kept = try healCropped(c, lo: nil, hi: touching ? junction : leftEnd) { left.append(kept) } else { ctx.gone.append(c.id) }
         }
         var right: [SoundObject] = []
         for c in rch {
@@ -358,7 +462,7 @@ extension EditViewModel {
                     ctx.glued += 1
                     continue
                 }
-                guard abs(rObj.startTime - junction) <= eps else { continue }
+                guard touching, abs(rObj.startTime - junction) <= eps else { continue }
 
                 for li in left.indices {
                     let lObj = left[li]
@@ -398,17 +502,8 @@ extension EditViewModel {
         for ri in right.indices where !consumed.contains(ri) { children.append(right[ri]) }
 
         // 3. The group itself: the LEFT piece's identity, the union of the windows.
-        let leftDuration = junction - l.startTime
         var m = l
-        m.duration = (r.startTime + r.duration) - l.startTime
-        m.fadeIn = min(l.fadeIn, m.duration)
-        m.fadeOut = min(r.fadeOut, m.duration)
-        m.fadeOutCurve = r.fadeOutCurve
-        let remap = Self.healPluginRemap(from: r, to: l)
-        m.automation = Self.healJoinedAutomation(l.automation, r.automation, leftDuration: leftDuration,
-                                                 pluginRemap: remap, auxMap: ctx.idMap, strict: false)
-            ?? l.automation
-        m.markers = Self.healJoinedMarkers(l.markers, r.markers, leftDuration: leftDuration)
+        healExtend(&m, by: r, automation: healChainedAutomation(l, r, auxMap: ctx.idMap))
         // The notes of the two pieces, in ABSOLUTE time: a deep cut shared them out by the START
         // rule (the two lists never hold the same note), a window-only cut gave each half ALL of
         // them (the right half with fresh ids). Both come back together here: a note both halves
@@ -472,11 +567,8 @@ extension EditViewModel {
         switch o.kind {
         case .clip:
             n.sourceOffset = splitSourceOffsets(of: o, at: t).left
-        case .midiClip(let notes, let lengthBeats):
-            let splitBeat = beatsFromSeconds(rel)
-            n.kind = .midiClip(notes: Self.splitMidiNotes(notes, atBeat: splitBeat).left,
-                               lengthBeats: max(0.01, min(lengthBeats, splitBeat)))
-            n.midiSequence = nil     // a rebuilt clip: a classic one (the sequence's window is not followed here)
+        case .midiClip:
+            adopt(midiPiece(of: o, from: 0, to: rel, freshIDs: false), in: &n)
         case .aux, .group:
             break   // a window: its content (a group's children) is not cut here
         }
@@ -500,11 +592,8 @@ extension EditViewModel {
         switch o.kind {
         case .clip:
             n.sourceOffset = splitSourceOffsets(of: o, at: t).right
-        case .midiClip(let notes, let lengthBeats):
-            let splitBeat = beatsFromSeconds(rel)
-            n.kind = .midiClip(notes: Self.splitMidiNotes(notes, atBeat: splitBeat).right,
-                               lengthBeats: max(0.01, lengthBeats - splitBeat))
-            n.midiSequence = nil
+        case .midiClip:
+            adopt(midiPiece(of: o, from: rel, freshIDs: false), in: &n)
         case .aux, .group:
             break
         }
@@ -512,53 +601,76 @@ extension EditViewModel {
     }
 
     // MARK: - Gluing two neighbours into one
+    //
+    // `healGlue…`: two children of a healed group, joined only when nothing can be heard of it (the same
+    // settings on both sides, touching). `healJoin…`: the gesture itself, where the left one's settings rule.
 
-    /// ONE audio clip out of `a` then `b`, or nil if they are not the same matter, continuous.
-    func healGlueClip(_ a: SoundObject, _ b: SoundObject, map: [UUID: UUID]) -> SoundObject? {
+    /// The source offset of the ONE audio clip `a` then `b` would make, nil if they are not the same matter,
+    /// touching and continuous.
+    static func healContinuousOffset(_ a: SoundObject, _ b: SoundObject) -> Double? {
         guard case .clip(let fa, let soa, let fda, let sra, let ra) = a.kind,
               case .clip(let fb, let sob, let fdb, let srb, let rb) = b.kind,
               fa == fb, ra == rb, abs(sra - srb) < 1e-9, abs(fda - fdb) < 1e-6,
-              a.lane == b.lane,
-              abs((a.startTime + a.duration) - b.startTime) <= Self.healEps,
-              Self.healMixEquivalent(a, b, map) else { return nil }
+              a.lane == b.lane, a.consolidateID == b.consolidateID,
+              !a.hasSpeedCurve, !b.hasSpeedCurve,
+              abs((a.startTime + a.duration) - b.startTime) <= healEps else { return nil }
         // The source offset is in SOURCE seconds: a piece of `d` timeline seconds consumes
         // `d × speed` of the file. Forward: the right one starts where the left one stops. In
         // reverse the roles of the two edges swap (@see WaveformShaping.retrimmedSourceOffset).
-        let mergedOffset: Double
-        if !ra {
-            guard abs(sob - (soa + a.duration * sra)) <= Self.healSourceEps else { return nil }
-            mergedOffset = soa
-        } else {
-            guard abs(soa - (sob + b.duration * sra)) <= Self.healSourceEps else { return nil }
-            mergedOffset = sob
-        }
-        guard let auto = Self.healJoinedAutomation(a.automation, b.automation, leftDuration: a.duration,
-                                                   pluginRemap: Self.healPluginRemap(from: b, to: a),
-                                                   auxMap: map, strict: true) else { return nil }
+        if !ra { return abs(sob - (soa + a.duration * sra)) <= healSourceEps ? soa : nil }
+        return abs(soa - (sob + b.duration * sra)) <= healSourceEps ? sob : nil
+    }
+
+    /// ONE audio clip out of `a` then `b`, or nil if they are not the same matter, continuous.
+    func healGlueClip(_ a: SoundObject, _ b: SoundObject, map: [UUID: UUID]) -> SoundObject? {
+        guard let offset = Self.healContinuousOffset(a, b), Self.healMixEquivalent(a, b, map),
+              let auto = healStrictAutomation(a, b, map: map) else { return nil }
         var m = a
         healExtend(&m, by: b, automation: auto)
-        m.sourceOffset = mergedOffset
+        m.sourceOffset = offset
         return m
     }
 
-    /// ONE MIDI clip out of `a` then `b`: the notes concatenated, if the instrument and the
-    /// settings are the same.
-    func healGlueMidi(_ a: SoundObject, _ b: SoundObject, map: [UUID: UUID]) -> SoundObject? {
-        guard case .midiClip(let na, let la) = a.kind,
-              case .midiClip(let nb, let lb) = b.kind,
-              a.lane == b.lane,
-              abs((a.startTime + a.duration) - b.startTime) <= Self.healEps,
-              Self.healMixEquivalent(a, b, map) else { return nil }
-        let beatsA = beatsFromSeconds(a.duration)
-        // A clip whose content is shorter than its window leaves a silence the join would eat.
-        guard la >= beatsA - 1e-6 else { return nil }
-        guard let auto = Self.healJoinedAutomation(a.automation, b.automation, leftDuration: a.duration,
-                                                   pluginRemap: Self.healPluginRemap(from: b, to: a),
-                                                   auxMap: map, strict: true) else { return nil }
+    private func healJoinClip(_ a: SoundObject, _ b: SoundObject, map: [UUID: UUID]) -> SoundObject? {
+        guard let offset = Self.healContinuousOffset(a, b) else { return nil }
         var m = a
-        healExtend(&m, by: b, automation: auto)
-        let shifted = nb.map { n -> MidiNote in var q = n; q.startBeat += beatsA; return q }
-        m.kind = .midiClip(notes: na + shifted, lengthBeats: beatsA + lb)
+        healExtend(&m, by: b, automation: healChainedAutomation(a, b, auxMap: map))
+        m.sourceOffset = offset
+        return m
+    }
+
+    /// ONE MIDI clip out of `a` then `b`: if the instrument and the settings are the same.
+    func healGlueMidi(_ a: SoundObject, _ b: SoundObject, map: [UUID: UUID]) -> SoundObject? {
+        guard a.isMIDI, b.isMIDI, a.lane == b.lane,
+              abs((a.startTime + a.duration) - b.startTime) <= Self.healEps,
+              Self.healMixEquivalent(a, b, map),
+              let auto = healStrictAutomation(a, b, map: map) else { return nil }
+        return healMidiContent(a, b, automation: auto)
+    }
+
+    private func healJoinMidi(_ a: SoundObject, _ b: SoundObject, map: [UUID: UUID]) -> SoundObject? {
+        healMidiContent(a, b, automation: healChainedAutomation(a, b, auxMap: map))
+    }
+
+    /// `a` stretched over `b`, its notes and `b`'s in one clip (@see MidiContentWindow.joined): what is masked at
+    /// the two outer ends stays there, what is masked at the junction goes, a note a cut went through is whole.
+    private func healMidiContent(_ a: SoundObject, _ b: SoundObject, automation: [AutomationLane]) -> SoundObject {
+        let offset = beatsFromSeconds(b.startTime - a.startTime)
+        let lengthA = beatsFromSeconds(a.duration)
+        var m = a
+        healExtend(&m, by: b, automation: automation)
+        // Two windows on ONE sequence that follow each other: one longer window on it.
+        if let ra = a.liveMidiSequence, let rb = b.liveMidiSequence, ra.id == rb.id,
+           abs(offset - lengthA) < 1e-4, abs(ra.offsetBeats + offset - rb.offsetBeats) < 1e-4 {
+            let notes = a.midiNotes.filter { $0.startBeat < lengthA - MidiContentWindow.epsilon }
+                      + MidiContentWindow.rebased(b.midiNotes, by: -offset)
+            m.kind = .midiClip(notes: notes, lengthBeats: offset + b.midiLengthBeats)
+            m.midiSequence = ra.signed(notes)
+            return m
+        }
+        let x = absorbingMidiSequence(a), y = absorbingMidiSequence(b)
+        m.kind = .midiClip(notes: MidiContentWindow.joined(x.midiNotes, lengthA: lengthA, y.midiNotes, offsetB: offset),
+                           lengthBeats: max(a.midiLengthBeats, offset + b.midiLengthBeats))
         m.midiSequence = nil
         return m
     }
@@ -568,12 +680,16 @@ extension EditViewModel {
         guard a.isAux, b.isAux, !a.isInfinite, !b.isInfinite,
               a.lane == b.lane,
               abs((a.startTime + a.duration) - b.startTime) <= Self.healEps,
-              Self.healMixEquivalent(a, b, map) else { return nil }
-        guard let auto = Self.healJoinedAutomation(a.automation, b.automation, leftDuration: a.duration,
-                                                   pluginRemap: Self.healPluginRemap(from: b, to: a),
-                                                   auxMap: map, strict: true) else { return nil }
+              Self.healMixEquivalent(a, b, map),
+              let auto = healStrictAutomation(a, b, map: map) else { return nil }
         var m = a
         healExtend(&m, by: b, automation: auto)
+        return m
+    }
+
+    private func healJoinAux(_ a: SoundObject, _ b: SoundObject, map: [UUID: UUID]) -> SoundObject? {
+        var m = a
+        healExtend(&m, by: b, automation: healChainedAutomation(a, b, auxMap: map))
         return m
     }
 
@@ -581,11 +697,19 @@ extension EditViewModel {
     /// fade-in stays the left's and the fade-out becomes the right's — the junction keeps none.
     private func healExtend(_ m: inout SoundObject, by b: SoundObject, automation: [AutomationLane]) {
         let leftDuration = m.duration
-        m.duration = (b.startTime + b.duration) - m.startTime
-        m.fadeOut = b.fadeOut
-        m.fadeOutCurve = b.fadeOutCurve
+        let offset = b.startTime - m.startTime
+        // Notes may overlap: the one that ends last gives the end and its fade.
+        if offset + b.duration >= leftDuration {
+            m.duration = offset + b.duration
+            m.fadeOut = b.fadeOut
+            m.fadeOutCurve = b.fadeOutCurve
+        }
+        m.fadeIn = min(m.fadeIn, m.duration)
+        m.fadeOut = min(m.fadeOut, m.duration)
         m.automation = automation
-        m.markers = Self.healJoinedMarkers(m.markers, b.markers, leftDuration: leftDuration)
+        // A mark hidden behind the edge that goes was not shown: it does not come to light.
+        m.markers = Self.healJoinedMarkers(m.markers.filter { $0.time <= leftDuration + 1e-6 },
+                                           b.markers.filter { $0.endTime >= -1e-6 }, leftDuration: offset)
     }
 
     // MARK: - Equivalence (pure)
@@ -683,42 +807,106 @@ extension EditViewModel {
 
     // MARK: - Joining curves and marks (pure)
 
-    /// The curves of `l` (a piece ending at `leftDuration`, relative time) and of `r` (rebased on
-    /// its own start) as the curves of ONE object. The left curve's points at or after the
-    /// junction are replaced by the right one's (a cut leaves its interpolated point on both
-    /// sides). `r`'s parameters are carried over onto `l`'s plugins through `pluginRemap` and onto
-    /// its auxes through `auxMap`.
-    ///
-    /// `strict`: nil if the two do not curve the same parameters (the clips are then left side by
-    /// side — a curve that exists on one side only would change what the other side sounds like).
-    /// Not strict (a group's own curves): the left piece rules — a parameter only the right one
-    /// curves is dropped.
-    static func healJoinedAutomation(_ l: [AutomationLane], _ r: [AutomationLane], leftDuration: Double,
-                                     pluginRemap: [UUID: UUID], auxMap: [UUID: UUID],
-                                     strict: Bool) -> [AutomationLane]? {
-        var rr: [AutomationLane] = []
-        for lane in r where !lane.points.isEmpty {
-            guard let ref = SoundObject.remapping(lane.param, with: pluginRemap) else {
-                if strict { return nil }
-                continue
-            }
-            rr.append(AutomationLane(param: ref.remappingAux(using: auxMap), points: lane.points))
+    /// How wide a jump between two joined curves is drawn: two points cannot share an instant.
+    static let healStep: Double = 0.001
+
+    /// One curve out of `l`'s (a piece `leftDuration` long) and `r`'s, laid `offset` later — each as it was
+    /// heard: the left one up to its end, the right one from its start, whatever lay behind those edges gone.
+    /// When they meet (a cut leaves its interpolated point on both sides) the junction keeps one point;
+    /// otherwise the left one HOLDS its last value until the right one starts.
+    static func healChained(_ l: AutomationLane, _ r: AutomationLane, leftDuration: Double,
+                            offset: Double) -> [AutomationPoint] {
+        let end = min(leftDuration, offset)
+        let tail = r.split(at: 0).right.shifted(by: offset).sortedPoints
+        let head = l.split(at: end).left.sortedPoints
+        guard let vr = tail.first?.v else { return head }
+        let vl = AutomationCurveMath.value(at: end, in: l.sortedPoints, default: l.param.neutralValue)
+        // What the left one had BEFORE its own start (masked by a trim) is kept, as on any outer edge.
+        let masked = l.sortedPoints.filter { $0.t < 0 && $0.t < end }
+        let before = head.filter { $0.t < offset - 1e-9 }
+        let kept = before.first.map { f in masked.filter { $0.t < f.t } + before } ?? before
+        if offset - leftDuration <= healEps, abs(vl - vr) <= 1e-4 { return kept + tail }
+        return kept.filter { $0.t < offset - healStep } + [AutomationPoint(t: offset - healStep, v: vl)] + tail
+    }
+
+    /// The curves of two pieces about to be glued in silence: nil if the two do not curve the same parameters
+    /// (the clips are then left side by side — a curve that exists on one side only would change what the
+    /// other side sounds like). `r`'s parameters are carried over onto `l`'s plugins by position (their chains
+    /// are equivalent) and onto its auxes through `map`.
+    private func healStrictAutomation(_ a: SoundObject, _ b: SoundObject, map: [UUID: UUID]) -> [AutomationLane]? {
+        let remap = Self.healPluginRemap(from: b, to: a)
+        var right: [ParamRef: AutomationLane] = [:]
+        for lane in b.automation where !lane.points.isEmpty {
+            guard let ref = SoundObject.remapping(lane.param, with: remap) else { return nil }
+            right[ref.remappingAux(using: map)] = lane
         }
-        var out: [AutomationLane] = []
-        var used = Set<ParamRef>()
-        for lane in l {
-            if let m = rr.first(where: { $0.param == lane.param }) {
-                used.insert(lane.param)
-                let head = lane.sortedPoints.filter { $0.t < leftDuration - 1e-9 }
-                let tail = m.shifted(by: leftDuration).sortedPoints
-                out.append(AutomationLane(param: lane.param, points: head + tail))
-            } else {
-                if strict && !lane.points.isEmpty { return nil }
-                out.append(lane)
-            }
+        let left = a.automation.filter { !$0.points.isEmpty }
+        guard Set(left.map(\.param)) == Set(right.keys) else { return nil }
+        return left.map { lane in
+            AutomationLane(param: lane.param,
+                           points: Self.healChained(lane, right[lane.param]!, leftDuration: a.duration,
+                                                    offset: b.startTime - a.startTime))
         }
-        if strict && rr.contains(where: { !used.contains($0.param) }) { return nil }
+    }
+
+    /// The curves of `l` then `r` in ONE object, where the left one's settings rule. Nothing is lost for being on
+    /// one side only: a parameter only `l` curves holds its last value over `r`; one only `r` curves is held
+    /// at `l`'s own setting until `r` starts. A curve goes only when `l` has nothing it could drive (no such
+    /// plugin, no send to that aux).
+    private func healChainedAutomation(_ l: SoundObject, _ r: SoundObject, auxMap: [UUID: UUID]) -> [AutomationLane] {
+        let remap = Self.healPluginMatch(from: r, to: l)
+        let offset = r.startTime - l.startTime
+        var right: [(param: ParamRef, lane: AutomationLane)] = []
+        for lane in r.automation where !lane.points.isEmpty {
+            guard let ref = SoundObject.remapping(lane.param, with: remap)?.remappingAux(using: auxMap),
+                  !right.contains(where: { $0.param == ref }) else { continue }
+            if case .send(let aux) = ref, !l.sends.contains(where: { (auxMap[$0.auxID] ?? $0.auxID) == aux }) { continue }
+            if case .videoEffect(let effect, _) = ref, VideoEffectChain.find(effect, in: l.videoEffects) == nil { continue }
+            right.append((ref, lane))
+        }
+        var out: [AutomationLane] = l.automation.map { lane in
+            guard !lane.points.isEmpty else { return lane }
+            guard let k = right.firstIndex(where: { $0.param == lane.param }) else {
+                return lane.points.contains { $0.t > l.duration } ? lane.split(at: l.duration).left : lane
+            }
+            let r = right.remove(at: k)
+            return AutomationLane(param: lane.param,
+                                  points: Self.healChained(lane, r.lane, leftDuration: l.duration, offset: offset))
+        }
+        for (ref, lane) in right {
+            let start = lane.split(at: 0).right.sortedPoints.first?.v ?? ref.neutralValue
+            let held = healStaticValue(ref, on: l) ?? start
+            let flat = AutomationLane(param: ref, points: [AutomationPoint(t: 0, v: held)])
+            let points = Self.healChained(flat, lane, leftDuration: l.duration, offset: offset)
+            if let i = out.firstIndex(where: { $0.param == ref }) { out[i].points = points }
+            else { out.append(AutomationLane(param: ref, points: points)) }
+        }
         return out
+    }
+
+    /// A parameter's own setting on `o`, whatever kind it is (nil: nothing can say).
+    private func healStaticValue(_ ref: ParamRef, on o: SoundObject) -> Float? {
+        if case .send(let aux) = ref { return o.sends.first { $0.auxID == aux }?.levelDb }
+        if let v = automationStaticValue(ref, on: o) { return v }
+        guard case .plugin(let key, let paramID) = ref else { return nil }
+        return pluginCurrentValue(pluginKey: key, paramID: paramID)
+    }
+
+    /// The plugin ids of `b` → those of `a`, for two chains that may DIFFER: the first plugin of the same
+    /// identity not taken yet, in reading order, in the same root (chain, instruments, sends).
+    static func healPluginMatch(from b: SoundObject, to a: SoundObject) -> [UUID: UUID] {
+        var match: [UUID: UUID] = [:]
+        let roots = [(b.plugins, a.plugins), (b.instruments, a.instruments),
+                     (b.sends.flatMap(\.plugins), a.sends.flatMap(\.plugins))]
+        for (from, to) in roots {
+            var free = SoundObject.pluginLeaves(to)
+            for p in SoundObject.pluginLeaves(from) {
+                guard let i = free.firstIndex(where: { $0.identifier == p.identifier && $0.formatName == p.formatName })
+                else { continue }
+                match[p.id] = free.remove(at: i).id
+            }
+        }
+        return match
     }
 
     /// The marks of `l` and of `r` (rebased on its own start) as the marks of ONE object. A region

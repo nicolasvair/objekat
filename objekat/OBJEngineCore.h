@@ -106,7 +106,9 @@
 // setMidiLoop : le motif de notes entre [startBeats, endBeats] (BEATS — le clip MIDI convertit
 // lui-même via le tempo de l'édit) se répète tant que la fenêtre de l'objet le dépasse.
 // `enabled=NO` désactive. @see [[loop-item-plan]]
-- (void)setMidiLoop:(BOOL)enabled startBeats:(double)startBeats endBeats:(double)endBeats forID:(NSString*)uuid;
+// `phaseBeats` : où en est le motif au bord gauche du clip (0 = il y joue IN).
+- (void)setMidiLoop:(BOOL)enabled startBeats:(double)startBeats endBeats:(double)endBeats
+         phaseBeats:(double)phaseBeats forID:(NSString*)uuid;
 // setMidiClipMuted : mute NATIF du te::MidiClip (propriété `mute` du clip, lue en temps réel par le
 // graphe — LiveClipLevel). Distinct du fader ObjGain que le modèle pilote pour un clip à instrument.
 // Un clip MIDI sans instrument propre ne peut pas être coupé au fader (rien à atténuer : il ne produit

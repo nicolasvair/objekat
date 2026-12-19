@@ -647,11 +647,10 @@ extension CommandRegistry {
         }
 
         register("timesel.heal",
-                 summary: "Joins the pieces of a cut group that the time selection straddles: the "
-                        + "groups the range crosses on its lanes, jointive (end of one = start of the "
-                        + "next, same lane, same parent), whose JUNCTION the range covers, become ONE "
-                        + "group (@see `group.heal`). Refused with `invalid_state` if nothing there can "
-                        + "be joined.",
+                 summary: "Joins the objects the time selection straddles: those the range crosses on "
+                        + "its lanes whose JUNCTION (the whole gap between two, if there is one) the range "
+                        + "covers, by the rules of `group.heal`. What has no partner there is left alone. "
+                        + "Refused with `invalid_state` if nothing there can be joined.",
                  undo: .handled) { _ in
             let vm = try CommandContext.shared.requireViewModel()
             guard let sel = vm.timeSelection else {

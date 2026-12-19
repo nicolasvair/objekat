@@ -3,8 +3,7 @@
 // that began before, or begins after, is not in it); the window edges (inclusive start, exclusive end); a resolve
 // after an edge moved reveals / hides notes and is reversible; the notes' ids are deterministic and never shared
 // by two takes; the signature ignores ids and sees any other change (so a rebuilt clip degrades to a classic one);
-// a cut gives the right half the window from `offset + split` on and the left half only when no note was
-// shortened; the reference round-trips through JSON WITHOUT its signature.
+// a cut's two halves both go on looking through the sequence; the reference round-trips through JSON WITHOUT its signature.
 //
 // `MidiNote` is stood in for here (the real one lives in SoundObject.swift, which drags the model along): same
 // fields, same initialiser, Codable.
@@ -43,22 +42,6 @@ typealias W = MidiSequenceWindow
 func note(_ pitch: Int, _ s: Double, _ l: Double = 0.5, _ v: Int = 100) -> MidiNote {
     MidiNote(pitch: pitch, startBeat: s, lengthBeats: l, velocity: v)
 }
-
-/// The cut as the view model makes it (EditViewModel.splitMidiNotes), reproduced.
-func splitNotes(_ notes: [MidiNote], at b: Double) -> (left: [MidiNote], right: [MidiNote]) {
-    var l: [MidiNote] = [], r: [MidiNote] = []
-    for n in notes {
-        if n.startBeat < b {
-            var ln = n
-            ln.lengthBeats = min(n.lengthBeats, max(0.01, b - n.startBeat))
-            l.append(ln)
-        } else {
-            r.append(MidiNote(pitch: n.pitch, startBeat: n.startBeat - b, lengthBeats: n.lengthBeats, velocity: n.velocity))
-        }
-    }
-    return (l, r)
-}
-
 
 @main
 struct Main {
@@ -183,44 +166,18 @@ struct Main {
             check("another sequence does not resolve", W.resolved(ref: ref0, current: notes0, sequence: stranger, shiftedByBeats: 0, lengthBeats: 5, clipID: clipA) == nil)
         }
 
-        // MARK: cut
+        // MARK: cut (what EditViewModel.midiPiece makes: each half its window, the reference moved with it)
 
         do {
-            // Take over [2,6): notes 62..65 (length 0.5 each), cut at 2 beats (no note straddles).
             let notes0 = W.notes(of: seqNotes, offsetBeats: 2, lengthBeats: 4, clipID: clipA)
             let ref0 = MidiSequenceRef(id: seq.id, offsetBeats: 2).signed(notes0)
-            let (l, r) = splitNotes(notes0, at: 2)
-            let refs = W.split(ref: ref0, original: notes0, left: l, right: r, atBeat: 2)
-            check("cut, nothing straddling: both halves keep a reference", refs.left != nil && refs.right != nil)
-            check("cut: the left half keeps the offset", near(refs.left?.offsetBeats ?? -1, 2))
-            check("cut: the right half looks from offset + split", near(refs.right?.offsetBeats ?? -1, 4))
-            check("cut: each ref matches the notes its half holds", refs.left?.matches(l) == true && refs.right?.matches(r) == true)
-            // The right half resolves, afterwards, to what it holds (pulling its end out reveals the following notes).
-            let rr = W.resolved(ref: refs.right!, current: r, sequence: seq, shiftedByBeats: 0, lengthBeats: 4, clipID: clipB)
-            check("cut: the right half resolves to its own notes and the ones after", rr?.notes.map(\.pitch) == [64, 65, 66, 67])
-            // ... and the left half can be pulled out to the right: it reveals what the cut hid.
-            let lr = W.resolved(ref: refs.left!, current: l, sequence: seq, shiftedByBeats: 0, lengthBeats: 4, clipID: clipA)
+            let l = notes0.filter { $0.startBeat < 2 }
+            let r = notes0.filter { $0.startBeat >= 2 }.map { note($0.pitch, $0.startBeat - 2, $0.lengthBeats, $0.velocity) }
+            let refL = ref0.signed(l), refR = ref0.shifted(by: 2).signed(r)
+            let rr = W.resolved(ref: refR, current: r, sequence: seq, shiftedByBeats: -2, lengthBeats: 6, clipID: clipB)
+            check("cut: the right half, opened both ways, shows what surrounds it", rr?.notes.map(\.pitch) == [62, 63, 64, 65, 66, 67])
+            let lr = W.resolved(ref: refL, current: l, sequence: seq, shiftedByBeats: 0, lengthBeats: 4, clipID: clipA)
             check("cut: the left half can reveal what the cut hid", lr?.notes.map(\.pitch) == [62, 63, 64, 65])
-        }
-        do {
-            // A long note straddles the cut: the left half's note is shortened -> the left half detaches, the right stays.
-            let held = MidiSequence(id: UUID(), notes: [note(60, 0, 3), note(62, 2), note(64, 3)])
-            let notes0 = W.notes(of: held.notes, offsetBeats: 0, lengthBeats: 4, clipID: clipA)
-            let ref0 = MidiSequenceRef(id: held.id, offsetBeats: 0).signed(notes0)
-            let (l, r) = splitNotes(notes0, at: 2.5)
-            let refs = W.split(ref: ref0, original: notes0, left: l, right: r, atBeat: 2.5)
-            check("cut through a note: the left half detaches", refs.left == nil)
-            check("cut through a note: the right half keeps its reference", refs.right != nil && near(refs.right!.offsetBeats, 2.5))
-            check("cut through a note: the straddler is not in the right half", !r.contains { $0.pitch == 60 })
-        }
-        do {
-            // A stale ref gives nothing.
-            let notes0 = W.notes(of: seqNotes, offsetBeats: 2, lengthBeats: 4, clipID: clipA)
-            let ref0 = MidiSequenceRef(id: seq.id, offsetBeats: 2).signed(notes0)
-            var edited = notes0; edited.removeFirst()
-            let (l, r) = splitNotes(edited, at: 2)
-            let refs = W.split(ref: ref0, original: edited, left: l, right: r, atBeat: 2)
-            check("cut of an edited clip: no reference on either half", refs.left == nil && refs.right == nil)
         }
 
         // MARK: coding

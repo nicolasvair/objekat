@@ -1497,23 +1497,32 @@ stay whole in both halves and the right half carries independent copies of them 
 The command keeps the deep cut (the children distributed, as for a zone deletion) unless
 `window_only` is true — it is the way a script reproduces the tool.
 
-### Joining a cut group (`group.heal`, `timesel.heal`, menu entry `heal_groups`)
+### Joining objects ("Réunir": `group.heal`, `timesel.heal`, menu entry `heal_groups`)
 
-The way back from a cut. `group.heal {ids}` joins groups that are **jointive** (same parent, same
-lane, the end of one = the start of the next to 10 µs; a chain of more than two is joined whole)
-into ONE group: the left piece's id, name, settings, plugins and sends; the window is the union;
-the fade-in is the left's and the fade-out the right-most's (none at a junction). The children of
-both pieces are first cropped to their own piece at the junction (the outer overflow is kept), then
-what touches is joined: sub-groups recursively, audio clips and auxes (same file, source offset
-continuous *taking the speed into account*, same mix and equivalent plugins), MIDI clips (same
-instrument, notes concatenated); what cannot be joined stays side by side. After a window-only cut
-the original comes back exactly (same child ids, nothing left to glue). `timesel.heal` takes the
-groups the time selection crosses and joins only the junctions the range *covers*. Refused with
-`invalid_state` (and no undo point left): fewer than two groups, different parents, a gap or an
-overlap, a looping group, an infinite bus, a consolidated object, an open session's stage, a
-render under way. ONE undo point. Answer: `merged`, `absorbed`, `removed_children`, `glued`.
+`group.heal {ids}` makes ONE object out of two or more of the same kind — groups, MIDI clips, finite
+auxes, audio clips — that follow each other on one lane of one parent.
+
+- **A gap is fine**, it stays a silence inside the result; another object lying in it is refused. An
+  overlap is refused, except for MIDI clips, whose notes mix.
+- **Audio clips** join only when they are one source, continuous (*the speed taken into account*) and
+  touching: one clip cannot hold a silence nor two files.
+- **The LEFT one's settings win**: id, name, instrument, plugins, sends, gain. The window is the union, the
+  fade-in the left's, the fade-out the last one's, none at a junction. What aimed at the right one (a send,
+  a sidechain key) aims at the survivor; a sender that fed both halves of an aux keeps one send.
+- **Curves** are joined end to end. One only the right one carried is kept, held at the left one's own
+  setting until then; it is dropped only when the left one has nothing it could drive (no such plugin, no send
+  to that aux).
+- **Notes** masked behind the two outer edges stay masked; those masked at a junction go; a note a cut went
+  through is whole again.
+- **Groups**: the children of both are first cropped to their own piece at the junction, then what touches there
+  with the same settings is joined too. After a window-only cut the original comes back exactly.
+
+`timesel.heal` takes the objects the time selection crosses and joins only the junctions (the whole gap
+included) the range *covers*. Refused with `invalid_state` (no undo point left): fewer than two objects, different
+parents, lanes or kinds, a looping object, an infinite bus, a consolidated group, an ARA source, an open
+session's stage, a render under way. ONE undo point. Answer: `merged`, `absorbed`, `removed_children`, `glued`.
 `selection.context_action heal_groups` is the menu entry (greyed, with its reason, when refused).
-`tools/scenario_group_heal.py` drives all of it.
+Driven by `tools/scenario_group_heal.py` and `tools/scenario_midi_join_trim.py`.
 
 ### The channel choice of a stereo clip (`object.set_channel_mode`)
 

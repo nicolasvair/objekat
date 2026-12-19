@@ -67,8 +67,8 @@ extension EditViewModel {
     /// a `MidiNote.id` names a note ACROSS THE WHOLE PROJECT (`selectedMidiNoteIDs` is
     /// global, and transposing / deleting / duplicating notes resolves the selection by sweeping
     /// EVERY clip — see `selectedMidiNotesByClip`). Two clips carrying the same id means
-    /// a note edited in both at once. The same requirement as `splitMidiNotes` for the
-    /// right-hand half of a cut.
+    /// a note edited in both at once. The same requirement for the
+    /// right-hand half of a cut (@see midiPiece).
     static func freshNoteIDs(_ notes: [MidiNote]) -> [MidiNote] {
         notes.map { n in
             MidiNote(pitch: n.pitch, startBeat: n.startBeat,
@@ -82,6 +82,7 @@ extension EditViewModel {
         pushUndo()
         update(id: id) { obj in
             guard obj.isMIDI else { return }
+            obj = absorbingMidiSequence(obj)
             var notes = obj.midiNotes
             notes.append(MidiNote(pitch: pitch.clamped(to: 0...127),
                                   startBeat: max(0, startBeat),
@@ -104,6 +105,7 @@ extension EditViewModel {
         pushUndo()
         update(id: id) { obj in
             guard obj.isMIDI else { return }
+            obj = absorbingMidiSequence(obj)
             obj.midiNotes.removeAll { noteIDs.contains($0.id) }
         }
         selectedMidiNoteIDs.subtract(noteIDs)
@@ -132,6 +134,7 @@ extension EditViewModel {
         for (clipID, noteIDs) in byClip {
             update(id: clipID) { obj in
                 guard obj.isMIDI else { return }
+                obj = absorbingMidiSequence(obj)
                 obj.midiNotes.removeAll { noteIDs.contains($0.id) }
             }
             if let obj = find(id: clipID) { syncMidiNotes(obj) }
@@ -159,6 +162,7 @@ extension EditViewModel {
     func updateMidiNotes(inObject id: UUID, _ transform: (inout [MidiNote]) -> Void) {
         update(id: id) { obj in
             guard obj.isMIDI else { return }
+            obj = absorbingMidiSequence(obj)
             var notes = obj.midiNotes
             transform(&notes)
             // A guard over the WHOLE list, hence over notes the gesture never touched:
