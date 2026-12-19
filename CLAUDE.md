@@ -2889,7 +2889,7 @@ What has landed since mid-August, in order:
   instrument into each take that this paragraph first described are gone.** Takes are `.midiClip` children with
   handles, newest on top, in mute/add mode like audio takes, one undo, and always EMPTY clips (played by the zone's
   instrument). Rules: sustain (CC
-  64) is folded into note durations, other CC and pitch bend are ignored, no quantisation, a capture without note
+  64), other CC, pitch bend and pressures are kept beside the notes since 19 December 2026 (before: folded / ignored), no quantisation, a capture without note
   makes no take (an EMPTY take since 19 December 2026), a take outside the window is the whole capture (`MidiTakePlanner`, pure). Notes are timed against the
   sound HEARD (output latency compensated, MIDI rescan suspended during a take). Headless: `--virtual-midi` creates a virtual device; commands `input.list.midi_inputs`,
   `input.levels.midi_activity`, `midi.virtual.status`, `midi.virtual.send`; `rec.assign`/`rec.drop` accept `midi`,

@@ -171,6 +171,7 @@ def record_midi(c, vid):
     insts = c.send("plugin.list_available", {"instruments_only": True})["plugins"]
     dls = next(p for p in insts if p["name"] == "DLSMusicDevice")
     c.send("instrument.set", {"id": gid, "identifier": dls["identifier"], "format": dls["format"]})
+    d0 = undo_depth(c)                  # the zone and its instrument are their own points
     c.send("rec.arm", {"group": gid, "on": True})
     c.send("debug.transport_loop", {"start": 1.0, "end": 2.0, "enabled": True})
     c.send("transport.seek", {"seconds": 0.5})
@@ -185,7 +186,7 @@ def record_midi(c, vid):
     st = c.send("rec.stop")
     c.send("rec.arm", {"group": gid, "on": False})
     c.send("debug.transport_loop", {"enabled": False})
-    return gid, sorted(st["last_takes"], key=lambda t: t["pass"])
+    return gid, sorted(st["last_takes"], key=lambda t: t["pass"]), d0
 
 
 try:
@@ -243,8 +244,7 @@ try:
         new_project(c, "u5")
         c.send("input.enable")
         vid = c.send("midi.virtual.status")["device_id"]
-        d0 = undo_depth(c)
-        gid, takes = record_midi(c, vid)
+        gid, takes, d0 = record_midi(c, vid)
         n = len(takes)
         steps = min(n, 16)
         check("MIDI: several takes: %d" % n, n >= 3, n)

@@ -369,7 +369,7 @@ def run(stock):
                 c.send("transport.seek", {"seconds": 1.0})
                 d0 = c.send("perf.census")["undo_depth"]
                 c.send("rec.start")
-                time.sleep(0.5)
+                wait_pos(c, 2.3)                    # inside the zone (it starts at 2.0), before the loop
                 lane_of = lambda: next(k["lane"] for k in kids(c, z) if k["id"] == old_id)
                 check("at the press the previous take is one lane down", lane_of() == 1, lane_of())
                 c.send("group.expand", {"id": z, "expanded": True})
