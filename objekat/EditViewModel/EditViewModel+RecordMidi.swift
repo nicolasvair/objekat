@@ -163,16 +163,15 @@ extension EditViewModel {
     private var recordingBPM: Double { engine?.getTempo() ?? 120 }
 
     /// The take a MIDI zone receives, as a model object: the notes in beats relative to the take's start
-    /// (handles negative). An EMPTY clip: the instrument stays on the zone and plays the take. nil when there
-    /// is no note (no take).
-    func midiTakeObject(from midi: RecordedMidi, zone: SoundObject, plan: RecordTakePlanner.Plan) -> SoundObject? {
+    /// (handles negative). A clip with no instrument of its own: the zone's plays the take. Nothing played = a clip with
+    /// no note, still a take.
+    func midiTakeObject(from midi: RecordedMidi, zone: SoundObject, plan: RecordTakePlanner.Plan) -> SoundObject {
         let bpm = recordingBPM
-        guard let notes = MidiTakePlanner.notes(midi.notes, pedal: midi.pedal, takeStart: plan.take.start,
-                                                captureEnd: midi.origin + midi.length, bpm: bpm) else { return nil }
+        let notes = MidiTakePlanner.notes(midi.notes, pedal: midi.pedal, takeStart: plan.take.start,
+                                          captureEnd: midi.origin + midi.length, bpm: bpm) ?? []
         let lengthBeats = max(1.0, plan.take.duration * bpm / 60.0)
-        var take = SoundObject(id: UUID(), startTime: plan.take.start, duration: plan.take.duration,
-                               lane: plan.take.lane, kind: .midiClip(notes: notes, lengthBeats: lengthBeats))
-        return take
+        return SoundObject(id: UUID(), startTime: plan.take.start, duration: plan.take.duration,
+                           lane: plan.take.lane, kind: .midiClip(notes: notes, lengthBeats: lengthBeats))
     }
 }
 
@@ -183,14 +182,14 @@ extension EditViewModel {
     /// keyboard played during the whole capture, `MidiTakePlanner.notes` taken ONCE (the sustain pedal folded once,
     /// over the capture), in beats from the capture's origin. A take is an ordinary empty-instrument `.midiClip`
     /// whose notes are only its window of the sequence (`MidiSequenceWindow`); the window resolves again when its
-    /// edges move. nil when nothing was played (no take at all, like a linear recording). The caller registers the
+    /// edges move. nil when no pass gives a take; a pass where nothing was played is a clip with no note. The caller registers the
     /// sequence (`midiSequences`) when it keeps the takes.
     func midiLoopTakes(from midi: RecordedMidi, plan: RecordLoopPlanner.Plan)
         -> (sequence: MidiSequence, objects: [SoundObject])? {
         let bpm = recordingBPM
-        guard !plan.takes.isEmpty,
-              let notes = MidiTakePlanner.notes(midi.notes, pedal: midi.pedal, takeStart: midi.origin,
-                                                captureEnd: midi.origin + midi.length, bpm: bpm) else { return nil }
+        guard !plan.takes.isEmpty else { return nil }
+        let notes = MidiTakePlanner.notes(midi.notes, pedal: midi.pedal, takeStart: midi.origin,
+                                          captureEnd: midi.origin + midi.length, bpm: bpm) ?? []
         let sequence = MidiSequence(id: UUID(), notes: notes)
         let perSecond = bpm / 60
         let objects = plan.takes.map { t -> SoundObject in

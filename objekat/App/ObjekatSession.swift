@@ -67,6 +67,8 @@ final class ObjekatSession {
     /// The playhead's refresh rate. Unchanged (50 ms).
     private static let playheadInterval: TimeInterval = 0.05
     private var playheadTimer: Timer?
+    /// True while `stopRecordingOnly` collects the takes: the end of the recording is not the end of playback.
+    @PerceptionIgnored private var punchingOut = false
 
     /// The picture preview (plan-video V1). Built on first use; under `--headless` only the commands
     /// reach it, nothing starts it.
@@ -147,7 +149,7 @@ final class ObjekatSession {
                     return .init(clock: c, timeline: t)
                 }
                 self.viewModel.completeRecording(files: files, midi: midi, journal: journal)
-                if self.isPlaying { self.stop() }
+                if self.isPlaying, !self.punchingOut { self.stop() }
             }
         }
         // A card the inputs depended on is gone: the engine already closed them (and ended a running take, whose
@@ -356,9 +358,22 @@ final class ObjekatSession {
         return nil
     }
 
-    /// The record button and ⌘⇧R: stops a recording, or starts one when a zone is armed (and tells why not).
+    /// Ends the recording WITHOUT stopping playback (a punch-out): the takes land in their zones, the head goes on and the
+    /// loop is handed back to the ordinary rule (`syncTracktionLoop`). Space and Stop end both.
+    func stopRecordingOnly() {
+        guard viewModel.isRecording else { return }
+        Diag.log(.trans, "rec arrêté, la lecture continue")
+        punchingOut = true
+        engine.stopRecordingKeepingPlayback()
+        punchingOut = false
+        // Whatever the engine made of it, nothing may be left recording.
+        guard !viewModel.isRecording else { stop(); return }
+        syncTracktionLoop()
+    }
+
+    /// The record button and ⌘⇧R: ends a recording (playback goes on), or starts one when a zone is armed (and tells why not).
     func toggleRecording() {
-        if viewModel.isRecording { stop(); return }
+        if viewModel.isRecording { stopRecordingOnly(); return }
         guard viewModel.canRecord else { return }
         if let why = startRecording() { viewModel.notify(L("transport.record.failed"), RecordFailure.localized(why)) }
     }

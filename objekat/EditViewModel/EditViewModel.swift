@@ -1749,7 +1749,11 @@ final class EditViewModel {
     /// Read through `armedRecordZones`, which keeps only the ones still able to record
     /// (@see EditViewModel+RecordZones).
     var armedGroupIDs: Set<UUID> = [] {
-        didSet { if armedGroupIDs != oldValue { syncArmedInputs(); syncMidiZones() } }   // the engine readies their tracks
+        didSet {
+            guard armedGroupIDs != oldValue else { return }
+            syncArmedInputs(); syncMidiZones()   // the engine readies their tracks
+            noteArmingWhileRecording()           // under a recording: the zones stop / resume taking
+        }
     }
     /// A recording is under way (session state, like the arming). It pins the document: no tab switch,
     /// no New / Open until it ends (@see `tabSwitchBlocker`, `exportPinsActiveDocument`).
@@ -1782,10 +1786,12 @@ final class EditViewModel {
     /// zone's previous takes one lane further down and leave a ghost of the pass behind. Session state, never saved.
     @PerceptionIgnored var recordingTimer: Timer? = nil
     /// The finished passes of each zone that crossed its window, as spans of the timeline (the ghosts the overlay draws).
-    @PerceptionIgnored var recordingDoneSpans: [UUID: [RecordProgress.Span]] = [:]
-    /// How many laps the tick has already handled, and where the pass that ran at the last tick began.
+    /// One entry per pass; several spans when the zone was disarmed during it.
+    @PerceptionIgnored var recordingDoneSpans: [UUID: [[RecordProgress.Span]]] = [:]
+    /// Over which stretches of the recording clock each recording zone was armed (@see RecordArming).
+    @PerceptionIgnored var recordingArming: [UUID: RecordArming] = [:]
+    /// How many laps the tick has already handled.
     @PerceptionIgnored var recordingSeenLaps = 0
-    @PerceptionIgnored var recordingPassStart: Double? = nil
     /// What each recording zone has shown of itself so far (L11): the notes played on its MIDI input / the loudness of
     /// its audio input over time, fed by the same tick at 30 Hz (@see `RecordLiveCapture`). A picture, not the
     /// recording. Not observed: the overlay is the only reader and redraws on `recordingLiveRevision`.

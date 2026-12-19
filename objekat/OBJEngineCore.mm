@@ -1708,6 +1708,10 @@ struct OBJRecordListener : public te::TransportControl::Listener {
         double         origin = 0.0;     // timeline instant of the file's first sample
     };
     std::vector<Capture> captures;
+    /// The targets that ended with no clip: Tracktion makes none for a MIDI input that received nothing.
+    std::vector<te::EditItemID> empties;
+    /// Where the recording clock was when the first target ended, seconds (negative: no clock).
+    double clockAtEnd = -1.0;
     std::function<void()> onStopped;
     te::Edit* edit = nullptr;            // for the trace only
 
@@ -1719,12 +1723,16 @@ struct OBJRecordListener : public te::TransportControl::Listener {
               objRecMs(), (unsigned long long) target.getRawID(), (int) transportRecording(), transportPosition());
     }
     void recordingAboutToStop(te::InputDeviceInstance&, te::EditItemID target) override {
+        if (clockAtEnd < 0.0 && edit != nullptr)
+            if (auto* epc = edit->getCurrentPlaybackContext(); epc != nullptr && epc->isRecordClockActive())
+                clockAtEnd = epc->getUnloopedPosition().inSeconds();
         NSLog(@"[REC] +%.1f ms aboutToStop target=%llu transport.isRecording=%d pos=%.3f",
               objRecMs(), (unsigned long long) target.getRawID(), (int) transportRecording(), transportPosition());
     }
     void recordingFinished(te::InputDeviceInstance&, te::EditItemID target,
                            const juce::ReferenceCountedArray<te::Clip>& clips) override {
         int n = 0;
+        if (clips.isEmpty()) empties.push_back(target);
         for (auto* c : clips) {
             // A MIDI take: the clip holds the notes, -finishRecording reads them before it goes.
             if (auto* mc = dynamic_cast<te::MidiClip*>(c)) {
@@ -13752,9 +13760,21 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
             const auto journal = epc->getRecordJournal();
             if (! journal.empty())
                 return @{ @"start": @((double) journal.back().timelineSample / epc->getSampleRate()),
+                          @"clock": @((double) journal.back().clockSample / epc->getSampleRate()),
                           @"laps": @((NSInteger) journal.size() - 1) };
         }
     return nil;
+}
+
+- (NSArray<NSDictionary<NSString*, NSNumber*>*>*)recordJournalNow {
+    NSMutableArray* all = [NSMutableArray array];
+    if (_edit && _recordListener)
+        if (auto* epc = _edit->getCurrentPlaybackContext()) {
+            const double sr = epc->getSampleRate();
+            for (auto& p : epc->getRecordJournal())
+                [all addObject:@{ @"clock": @((double) p.clockSample / sr), @"timeline": @((double) p.timelineSample / sr) }];
+        }
+    return all;
 }
 
 - (BOOL)isRecordingNow { return _recordingActive; }
@@ -13904,6 +13924,13 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
     return nil;
 }
 
+- (void)stopRecordingKeepingPlayback {
+    if (!_edit || !_recordingActive) return;
+    // Synchronous, like -stop: Tracktion closes the files and hands the clips over inside the call.
+    _edit->getTransport().stopRecording(false);
+    if (_recordingActive) [self finishRecording];
+}
+
 - (void)stopRecordingIfActive {
     if (_recordingActive) [self stop];
 }
@@ -13952,7 +13979,6 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
                                         @"end": @(tempo.toTime(b1).inSeconds()),
                                         @"velocity": @(n->getVelocity()) }];
                 }
-                if (notes.count == 0) continue;
                 // The sustain pedal (CC64): folded into the note durations by the model (MidiTakePlanner).
                 NSMutableArray* sustain = [NSMutableArray array];
                 for (auto* ev : mc->getSequence().getControllerEvents())
@@ -13979,6 +14005,21 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
                                 @"path": [NSString stringWithUTF8String:path.toRawUTF8()],
                                 @"origin": @(cap.origin), @"length": @(length),
                                 @"sampleRate": @(af.getSampleRate()) }];
+        }
+
+    // A MIDI zone where nothing was played is a take all the same, empty: Tracktion made no clip, the clock says its length.
+    if (listener && listener->clockAtEnd > 0.0 && _edit)
+        if (auto* epc = _edit->getCurrentPlaybackContext()) {
+            const auto journal = epc->getRecordJournal();
+            const double origin = journal.empty() ? 0.0 : (double) journal.front().clockSample / epc->getSampleRate();
+            if (!journal.empty() && listener->clockAtEnd > origin)
+                for (auto& target : listener->empties)
+                    for (auto& kv : _midiZoneTracks)
+                        if (kv.second.track == target)
+                            [takes addObject:@{ @"zone": [NSString stringWithUTF8String:kv.first.c_str()],
+                                                @"device": [NSString stringWithUTF8String:kv.second.deviceID.c_str()],
+                                                @"origin": @(origin), @"length": @(listener->clockAtEnd - origin),
+                                                @"notes": @[], @"sustain": @[] }];
         }
 
     // The journal of the passes (engine patch 0050): where the timeline was, from where the recording clock started.

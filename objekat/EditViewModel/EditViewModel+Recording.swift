@@ -25,6 +25,10 @@ import AppKit
 // `completeRecording` takes it into account (it reads the lanes with the shift off, and moves the children by the
 // difference); a recording that gives nothing gives it back.
 //
+// DISARMING DURING THE RECORDING: the engine goes on capturing, the zone stops taking (`RecordArming`): the red block
+// stops growing, and re-arming starts another one. At the end the zone gets one take per stretch it was armed over. With
+// nothing armed any more the recording waits: the record button ends it, re-arming resumes.
+//
 // What lives here is the session's side of that: which zones a recording was started for (frozen at the
 // press — arming may move meanwhile), and the model work at the start and at the end. The engine side is
 // `OBJEngineCore.startRecordingInputs:` / `onRecordingFinished`; the transport side is `ObjekatSession`.
@@ -82,9 +86,11 @@ struct RecordProgressBlock: Equatable, Identifiable {
     let end: Double
     var current = true
     var pass = 0
+    /// Which stretch of the pass (a zone disarmed and re-armed during it shows several blocks on the same lane).
+    var piece = 0
 
     /// One zone shows several blocks through a loop: the current one and its ghosts.
-    var id: String { current ? "\(group.uuidString)-now" : "\(group.uuidString)-\(pass)" }
+    var id: String { (current ? "\(group.uuidString)-now" : "\(group.uuidString)-\(pass)") + "-\(piece)" }
 }
 
 /// What `beginRecording` did to the model, so that `completeRecording` can finish or undo it: the previous
@@ -164,6 +170,21 @@ extension EditViewModel {
 
     // MARK: Starting
 
+    /// The armed set changed under a recording: each recording zone stops, or resumes, taking at the head's instant. A zone
+    /// that was not armed at the press is not part of this recording: it waits for the next one. Called by the `didSet` of
+    /// `armedGroupIDs`, the one door (a click on the [ o ], Esc, `rec.arm`, an input that went away).
+    func noteArmingWhileRecording() {
+        guard isRecording, let engine else { return }
+        let head = engine.currentPlaybackPosition()
+        let pass = engine.recordPassNow()
+        // The head's instant on the recording clock; before the clock is anchored the two are the same line.
+        let clock = (pass?["clock"]?.doubleValue ?? 0) + head - (pass?["start"]?.doubleValue ?? 0)
+        for zone in recordingZones {
+            recordingArming[zone.id]?.set(armedGroupIDs.contains(zone.id), at: clock)
+        }
+        recordingLiveRevision &+= 1
+    }
+
     /// Starts recording the armed zones' inputs, from `startTime` (the instant of the press on the
     /// timeline). The transport is the session's business (it positions the playhead before this and
     /// marks itself playing after): this talks to the engine, and mutes the previous takes of the zones
@@ -223,7 +244,11 @@ extension EditViewModel {
             let window = recordWindow(of: group)
             // The head is going to walk through the window: the take will land on the top lane, which is left empty
             // from now on (lanes inside a group are model-only: no engine call). A zone with nothing to push, or that
-            // the head cannot reach, keeps its lanes (and a lap never moves them either: no point to put them back from).
+            // the head cannot reach, keeps its lanes. An EMPTY zone has nothing to push and no point to pay for it: it only
+            // keeps its rows open for the passes of a loop (`recordGhostLanes`).
+            if children.isEmpty, reach.lowerBound < window.end, reach.upperBound > window.start {
+                log.laneShiftByZone[zone.id] = 1
+            }
             if !children.isEmpty, reach.lowerBound < window.end, reach.upperBound > window.start {
                 if log.undoDepthAfterPush == nil { pushUndo(); log.undoDepthAfterPush = undoStack.count }
                 updateMany(Set(children.map(\.id))) { $0.lane += 1 }
@@ -251,8 +276,8 @@ extension EditViewModel {
         recordingMuteLog = log
         lastRecordingTakes = []
         recordingDoneSpans = [:]
+        recordingArming = Dictionary(uniqueKeysWithValues: zones.map { ($0.id, RecordArming()) })
         recordingSeenLaps = 0
-        recordingPassStart = startTime
         recordingLive = Dictionary(uniqueKeysWithValues: zones.map { ($0.id, RecordLiveCapture()) })
         recordingLiveRevision = 0
         isRecording = true
@@ -273,10 +298,16 @@ extension EditViewModel {
         for zone in recordingZones {
             guard let group = find(id: zone.id), case .group(let children, _) = group.kind else { continue }
             let window = recordWindow(of: group)
-            // Same rule as the press: nothing to push, or a zone already pushed (the press or an earlier edit), is left alone.
+            // Same rule as the press: a zone already pushed (the press or an earlier edit) is left alone, an empty one only
+            // gets its entry in the log.
+            if children.isEmpty, log.laneShiftByZone[zone.id] == nil,
+               reach.lowerBound < window.end, reach.upperBound > window.start {
+                log.laneShiftByZone[zone.id] = 1
+                changed = true
+            }
             if !children.isEmpty, log.laneShiftByZone[zone.id] == nil,
                reach.lowerBound < window.end, reach.upperBound > window.start {
-                if log.undoDepthAfterPush == nil { log.wasDirty = isDirty; pushUndo(); log.undoDepthAfterPush = undoStack.count }
+                if log.undoDepthAfterPush == nil { log.wasDirty = isDirty; pushRecordingUndo(); log.undoDepthAfterPush = undoStack.count }
                 updateMany(Set(children.map(\.id))) { $0.lane += 1 }
                 log.laneShiftByZone[zone.id] = 1
                 changed = true
@@ -286,12 +317,20 @@ extension EditViewModel {
                                                      children: takePlannerChildren(children), startPosition: head,
                                                      loop: loopModeEnabled ? loopRegion : nil, mutesPrevious: true)
             guard !ids.isEmpty else { continue }
-            if log.undoDepthAfterPush == nil { log.wasDirty = isDirty; pushUndo(); log.undoDepthAfterPush = undoStack.count }
+            if log.undoDepthAfterPush == nil { log.wasDirty = isDirty; pushRecordingUndo(); log.undoDepthAfterPush = undoStack.count }
             setMuted(ids, true)
             log.mutedByZone[zone.id, default: []] += ids
             changed = true
         }
         if changed { recordingMuteLog = log }
+    }
+
+    /// `pushUndo` in the middle of a recording: the point must not hold the rows kept open for the ghosts.
+    private func pushRecordingUndo() {
+        let held = recordingZones.compactMap { z in find(id: z.id).map { ($0.id, $0.recordGhostLanes) } }.filter { $0.1 != 0 }
+        for (id, _) in held { update(id: id) { $0.recordGhostLanes = 0 } }
+        pushUndo()
+        for (id, rows) in held { update(id: id) { $0.recordGhostLanes = rows } }
     }
 
     /// Mutes or unmutes objects, in the model and in the engine.
@@ -373,8 +412,6 @@ extension EditViewModel {
         if let pass = engine.recordPassNow(),
            let laps = pass["laps"]?.intValue, let currentStart = pass["start"]?.doubleValue {
             if laps > recordingSeenLaps {
-                // The pass that just ended began at the last tick's pass start; the ones after it (several laps in one tick)
-                // began at the loop's start, which is where the current pass began.
                 let loopEnd = loopRegion?.upperBound
                 if let ended = loopEnd {
                     // What was played before the jump belongs to the pass that ended; dated from the loop's end.
@@ -388,19 +425,24 @@ extension EditViewModel {
                         }
                     }
                 }
-                for lap in recordingSeenLaps..<laps {
-                    let began = lap == recordingSeenLaps ? (recordingPassStart ?? currentStart) : currentStart
+                let journal = engine.recordJournalNow()
+                for lap in recordingSeenLaps..<laps where lap + 1 < journal.count {
+                    let began = journal[lap]["timeline"]?.doubleValue ?? currentStart
+                    let clock = (from: journal[lap]["clock"]?.doubleValue ?? 0, to: journal[lap + 1]["clock"]?.doubleValue ?? 0)
                     for zone in recordingZones {
                         var kept = false
-                        if let ended = loopEnd, ended > began,
-                           recordingMuteLog.laneShiftByZone[zone.id] != nil,
-                           let group = find(id: zone.id), case .group = group.kind {
+                        if recordingMuteLog.laneShiftByZone[zone.id] != nil,
+                           let group = find(id: zone.id), case .group(let children, _) = group.kind {
                             let window = recordWindow(of: group)
-                            if let span = RecordProgress.span(recordStart: began, head: ended,
-                                                              windowStart: window.start, windowEnd: window.end) {
+                            let spans = armedSpans(of: zone.id, began: began, from: clock.from, to: clock.to, window: window)
+                            if !spans.isEmpty {
                                 shiftChildLanes(of: zone.id, by: 1)
                                 recordingMuteLog.laneShiftByZone[zone.id, default: 0] += 1
-                                recordingDoneSpans[zone.id, default: []].append(span)
+                                recordingDoneSpans[zone.id, default: []].append(spans)
+                                if children.isEmpty {     // no child to push: the rows are held open
+                                    let rows = (recordingDoneSpans[zone.id]?.count ?? 0) + 1
+                                    update(id: zone.id) { $0.recordGhostLanes = rows }
+                                }
                                 kept = true
                             }
                         }
@@ -410,7 +452,6 @@ extension EditViewModel {
                 }
                 recordingSeenLaps = laps
             }
-            recordingPassStart = currentStart
         }
 
         for zone in recordingZones {
@@ -436,6 +477,16 @@ extension EditViewModel {
         return block.pass < capture.done.count ? capture.done[block.pass] : nil
     }
 
+    /// What a pass that began at `began` on the timeline, and ran over `[from, to)` of the recording clock, gives a zone: the
+    /// stretches it was armed over, inside its window.
+    private func armedSpans(of zoneID: UUID, began: Double, from: Double, to: Double,
+                            window: (start: Double, end: Double)) -> [RecordProgress.Span] {
+        (recordingArming[zoneID] ?? RecordArming()).parts(from: from, to: to).compactMap { p in
+            RecordProgress.span(recordStart: began + (p.start - from), head: began + (p.end - from),
+                                windowStart: window.start, windowEnd: window.end)
+        }
+    }
+
     // MARK: Drawing the take in progress
 
     /// The red blocks of the zones being recorded, with the playhead at `head`: per zone the CURRENT pass, from the press
@@ -450,6 +501,7 @@ extension EditViewModel {
         let now = engine?.recordPassNow()
         let from = now?["start"]?.doubleValue ?? pressed
         let lap = now?["laps"]?.intValue ?? 0
+        let clock = now?["clock"]?.doubleValue ?? from
         return recordingZones.flatMap { zone -> [RecordProgressBlock] in
             guard let e = laneEntry(forID: zone.id), case .group(let children, _) = e.item.kind else { return [] }
             let window = recordWindow(of: e.item)
@@ -459,21 +511,23 @@ extension EditViewModel {
             var out: [RecordProgressBlock] = []
             let done = recordingDoneSpans[zone.id] ?? []
             if opens {
-                for (i, s) in done.enumerated() {
+                for (i, spans) in done.enumerated() {
                     let lane = RecordProgress.ghostLane(top: top, finished: done.count, pass: i)
                     guard RecordProgress.isReserved(lane: lane, reservedRows: e.item.childLaneCount) else { continue }
-                    out.append(RecordProgressBlock(
-                        group: zone.id,
-                        displayLane: RecordProgress.displayLane(groupDisplayLane: e.displayLane, opensInline: true,
-                                                                takeLane: lane),
-                        start: s.start, end: s.end, current: false, pass: i))
+                    for (n, s) in spans.enumerated() {
+                        out.append(RecordProgressBlock(
+                            group: zone.id,
+                            displayLane: RecordProgress.displayLane(groupDisplayLane: e.displayLane, opensInline: true,
+                                                                    takeLane: lane),
+                            start: s.start, end: s.end, current: false, pass: i, piece: n))
+                    }
                 }
             }
-            if let span = RecordProgress.span(recordStart: from, head: head,
-                                              windowStart: window.start, windowEnd: window.end) {
+            let spans = armedSpans(of: zone.id, began: from, from: clock, to: clock + max(0, head - from), window: window)
+            for (n, span) in spans.enumerated() {
                 let lane = RecordProgress.displayLane(groupDisplayLane: e.displayLane, opensInline: opens, takeLane: top)
                 out.append(RecordProgressBlock(group: zone.id, displayLane: lane, start: span.start, end: span.end,
-                                               current: true, pass: lap))
+                                               current: true, pass: lap, piece: n))
             }
             return out
         }
@@ -500,7 +554,9 @@ extension EditViewModel {
         recordingDoneSpans = [:]
         recordingLive = [:]
         recordingSeenLaps = 0
-        recordingPassStart = nil
+        let arming = recordingArming
+        recordingArming = [:]
+        for zone in zones where (find(id: zone.id)?.recordGhostLanes ?? 0) != 0 { update(id: zone.id) { $0.recordGhostLanes = 0 } }
         isRecording = false
         recordingZones = []
         recordingStartTime = nil
@@ -524,6 +580,7 @@ extension EditViewModel {
                 continue
             }
             let window = recordWindow(of: group)
+            let armed = arming[zone.id] ?? RecordArming()
             let kids = takePlannerChildren(children, laneShift: shift)
 
             // What this zone receives: one or several takes (one per pass through a loop), each with the lane, the
@@ -535,11 +592,12 @@ extension EditViewModel {
             var newSequence: MidiSequence? = nil     // a MIDI recording through a loop: what its takes look through
             if let file {
                 // A recording is a succession of passes (one when nothing looped): the engine's journal says which.
-                let segments = RecordLoopPlanner.segments(journal: journal, origin: file.origin, length: file.length)
+                let passes = RecordLoopPlanner.segments(journal: journal, origin: file.origin, length: file.length)
+                let segments = armed.cut(passes, origin: file.origin)
                 let plan = RecordLoopPlanner.plan(windowStart: window.start, windowEnd: window.end, children: kids,
                                                   segments: segments, mutesPrevious: zone.mode.mutesPrevious,
                                                   mutedAtStart: Set(early))
-                passCount = segments.count
+                passCount = passes.count
                 path = file.path
                 for t in plan.takes {
                     var o = SoundObject(id: UUID(), startTime: t.start, duration: t.duration, lane: t.lane,
@@ -551,15 +609,17 @@ extension EditViewModel {
                 }
                 muteIDs = plan.mutedIDs; unmuteIDs = plan.unmuteIDs; shiftIDs = plan.shiftIDs
             } else if let capture,
-                      case let segments = RecordLoopPlanner.segments(journal: journal, origin: capture.origin,
-                                                                     length: capture.length),
-                      segments.count > 1 {
-                // Recorded through a loop: one take per pass, all looking through ONE sequence of the whole capture.
+                      case let passes = RecordLoopPlanner.segments(journal: journal, origin: capture.origin,
+                                                                   length: capture.length),
+                      passes.count > 1 || !armed.isWhole {
+                // Recorded through a loop, or disarmed on the way: one take per pass and per armed stretch, all looking
+                // through ONE sequence of the whole capture.
+                let segments = armed.cut(passes, origin: capture.origin)
                 let plan = RecordLoopPlanner.plan(windowStart: window.start, windowEnd: window.end, children: kids,
                                                   segments: segments, mutesPrevious: zone.mode.mutesPrevious,
                                                   mutedAtStart: Set(early))
                 if let made = midiLoopTakes(from: capture, plan: plan) {
-                    passCount = segments.count
+                    passCount = passes.count
                     newSequence = made.sequence
                     for (o, t) in zip(made.objects, plan.takes) {
                         madeTakes.append(MadeTake(object: o, take: t, notes: o.midiNotes.count))
@@ -571,16 +631,12 @@ extension EditViewModel {
                     windowStart: window.start, windowEnd: window.end, children: kids,
                     capture: .init(origin: capture.origin, length: capture.length),
                     mutesPrevious: zone.mode.mutesPrevious, mutedAtStart: Set(early))
-                // A MIDI take is made BEFORE the undo point is pushed: no note, no take (the mutes are given back).
-                if let m = midiTakeObject(from: capture, zone: group, plan: plan) {
-                    var n = 0
-                    if case .midiClip(let notes, _) = m.kind { n = notes.count }
-                    let t = RecordLoopPlanner.Take(start: plan.take.start, duration: plan.take.duration,
-                                                   sourceOffset: plan.take.sourceOffset, lane: plan.take.lane,
-                                                   outsideWindow: plan.take.outsideWindow, audible: true, pass: 0)
-                    madeTakes.append(MadeTake(object: m, take: t, notes: n))
-                    muteIDs = plan.mutedIDs; unmuteIDs = plan.unmuteIDs; shiftIDs = plan.shiftIDs
-                }
+                let m = midiTakeObject(from: capture, zone: group, plan: plan)
+                let t = RecordLoopPlanner.Take(start: plan.take.start, duration: plan.take.duration,
+                                               sourceOffset: plan.take.sourceOffset, lane: plan.take.lane,
+                                               outsideWindow: plan.take.outsideWindow, audible: true, pass: 0)
+                madeTakes.append(MadeTake(object: m, take: t, notes: m.midiNotes.count))
+                muteIDs = plan.mutedIDs; unmuteIDs = plan.unmuteIDs; shiftIDs = plan.shiftIDs
             }
             if madeTakes.isEmpty {
                 if !early.isEmpty { setMuted(early, false) }
@@ -602,16 +658,16 @@ extension EditViewModel {
 
         // PHASE 2 — applying them. One point for the whole recording, unless a zone got several takes (a loop) and
         // none of them lies outside its window: then one point per pass.
-        let byPasses = work.contains { $0.takes.count > 1 } && !work.contains { $0.takes.contains { $0.take.outsideWindow } }
+        let byPasses = work.contains { $0.passes.count > 1 } && !work.contains { $0.takes.contains { $0.take.outsideWindow } }
         if !byPasses {
             for w in work {
                 if !pushed { pushUndo(); pushed = true }   // BEFORE the first change
                 if let seq = w.newSequence { midiSequences[seq.id] = seq }   // immutable, outside the undo
                 setMuted(w.muteIDs.filter { id in !w.early.contains(id) }, true)   // those muted at the start are
                 setMuted(w.unmuteIDs, false)
-                // The newest on top: the previous takes go down by one lane per take, the takes take the top lanes.
+                // The newest on top: the previous takes go down by one lane per pass, the takes take the top lanes.
                 // They are already `laneShift` lanes down (the press and the laps): only the difference is left.
-                let down = w.takes.count - w.laneShift
+                let down = w.passes.count - w.laneShift
                 if down != 0 { updateMany(Set(w.shiftIDs)) { $0.lane += down } }
                 for m in w.takes {                    // oldest first: the newest is the last one added
                     addChild(m.object, toGroupID: w.zoneID)
@@ -647,19 +703,22 @@ extension EditViewModel {
     /// audible, the zone's previous children pushed down by as many lanes as takes); the next step moves what is
     /// already there (lanes, audibility) and adds its own takes. The final state is the plan's, to the lane.
     ///
+    /// A pass may hold several takes (the zone was disarmed during it): they share the pass's lane and audibility.
+    ///
     /// The lanes are never re-read from the model between two steps: each zone's progress is counted here
     /// (`placed`), and the deltas computed from the layouts alone.
     private func layDownByPasses(_ work: [ZoneTakes], alreadyPushed: Bool) {
         var pushed = alreadyPushed
         let steps = RecordLoopPlanner.passSteps(passes: work.flatMap { $0.takes.map { $0.take.pass } })
-        var placed: [UUID: Int] = [:]                  // how many takes of each zone are in the model
+        var placed: [UUID: Int] = [:]                  // how many passes of each zone are in the model
         var childShift: [UUID: Int] = [:]              // how far down each zone's previous children are
         for (si, step) in steps.enumerated() {
             guard let cutoff = step.max() else { continue }
             // The point holds the state of the step before (or, for the first step, the one of the start).
             if si == 0 { if !pushed { pushUndo(); pushed = true } } else { pushUndo() }
             for w in work {
-                let count = w.takes.filter { $0.take.pass <= cutoff }.count    // the passes ascend: a prefix
+                let ranks = w.passes
+                let count = ranks.filter { $0 <= cutoff }.count    // the passes ascend: a prefix
                 let prior = placed[w.zoneID] ?? 0
                 guard count > prior else { continue }
                 if prior == 0 {
@@ -673,8 +732,9 @@ extension EditViewModel {
                                                          mutesPrevious: w.mode.mutesPrevious)
                 // The takes already there move down / change audibility with the new one on top…
                 var newLanes: [UUID: Int] = [:]
-                for n in 0..<prior {
-                    let id = w.takes[n].object.id
+                for m in w.takes {
+                    guard let n = ranks.firstIndex(of: m.take.pass), n < prior else { continue }
+                    let id = m.object.id
                     if was[n].lane != now[n].lane { newLanes[id] = now[n].lane }
                     if was[n].audible != now[n].audible { setMuted([id], !now[n].audible) }
                 }
@@ -686,8 +746,9 @@ extension EditViewModel {
                 if down != 0 { updateMany(Set(w.shiftIDs)) { $0.lane += down } }
                 childShift[w.zoneID] = count
                 // …and the step's own takes arrive, oldest first.
-                for n in prior..<count {
-                    var o = w.takes[n].object
+                for m in w.takes {
+                    guard let n = ranks.firstIndex(of: m.take.pass), n >= prior, n < count else { continue }
+                    var o = m.object
                     o.lane = now[n].lane
                     o.isMuted = !now[n].audible
                     addChild(o, toGroupID: w.zoneID)
@@ -724,4 +785,6 @@ private struct ZoneTakes {
     let baseLane: Int
     /// How many lanes the previous children were pushed down by while the recording ran.
     let laneShift: Int
+    /// The passes that gave at least one take, oldest first: one lane each.
+    var passes: [Int] { Array(Set(takes.map(\.take.pass))).sorted() }
 }

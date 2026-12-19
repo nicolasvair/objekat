@@ -446,7 +446,9 @@ extension CommandRegistry {
 
         register("rec.arm",
                  summary: """
-                 Arms (`on` true) or disarms a recording zone. Arming is SESSION state: not saved, not in the \
+                 Arms (`on` true) or disarms a recording zone. DURING a recording, a zone it was started for stops taking, \
+                 and takes again when re-armed (one take per armed stretch, laid at the end); a zone not armed at the start \
+                 waits for the next recording. Arming is SESSION state: not saved, not in the \
                  undo, forgotten by a new project or an opening. Refused (`invalid_state`) when the group has \
                  no input, when its input is not on the card (or the inputs are closed — `input.enable`) \
                  and for a group that cannot record. Several zones can be armed, on the same input too. \
@@ -483,7 +485,7 @@ extension CommandRegistry {
         register("rec.disarm_all",
                  summary: """
                  Disarms every recording zone at once, as Esc does in the timeline. Session state like `rec.arm`; \
-                 allowed while recording (the take in progress finishes, the next one starts with nothing armed). \
+                 allowed while recording (every zone stops taking, the recording waits: re-arming resumes it). \
                  Answers the same status as `rec.status`; a second call answers the same.
                  """,
                  undo: .none) { _ in
@@ -554,17 +556,19 @@ extension CommandRegistry {
 
         register("rec.stop",
                  summary: """
-                 Ends the recording (and playback). Each armed zone receives its take; the answer is `rec.status`, whose `last_takes` lists them \
+                 Ends the recording, and playback with it unless `keep_playing` (the record button, ⌘⇧R and a mapped record \
+                 control: the head goes on, the loop too). Each armed zone receives its take; the answer is `rec.status`, whose `last_takes` lists them \
                  (`group`, `object`, `path`, `start`, `duration`, `source_offset`, `lane`, `outside_window`, \
                  `muted` = the previous takes muted). All of it is ONE undo point. `invalid_state` when not \
                  recording.
                  """,
-                 undo: .handled) { _ in
+                 params: [ParamSpec("keep_playing", "bool", required: false, "Only the recording ends (default false).")],
+                 undo: .handled) { p in
             let session = try CommandContext.shared.requireSession()
             guard session.viewModel.isRecording else {
                 throw CommandError(code: .invalid_state, message: "not recording")
             }
-            session.stop()
+            if try p.optionalBool("keep_playing") ?? false { session.stopRecordingOnly() } else { session.stop() }
             return Self.recordStatusJSON(session.viewModel)
         }
     }
@@ -652,6 +656,8 @@ extension CommandRegistry {
                         "can_record": .bool(vm.canRecord),
                         "project_saved": .bool(vm.projectURL != nil),
                         "recording": .bool(vm.isRecording),
+                        // Recording, and no zone of it armed any more: it waits for a re-arm.
+                        "waiting": .bool(vm.isRecording && !vm.recordingArming.values.contains { $0.isArmed }),
                         "recording_start": vm.recordingStartTime.map { .number($0) } ?? .null,
                         // Recording through a loop (engine patch 0050): how many times the head has jumped back since the
                         // press (the passes so far are lap + 1), and where the pass that runs began. 0 / null otherwise.

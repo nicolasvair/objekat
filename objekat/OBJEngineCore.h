@@ -1213,6 +1213,9 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 /// (`-setMidiZones:`), a MIDI take is its notes, in absolute seconds (see `onRecordingFinished`). Stopped: records from the transport position, playing: punches in at the current
 /// position. nil on success, otherwise why not (nothing is left half-started).
 - (NSString* _Nullable)startRecordingInputs:(NSArray<NSDictionary<NSString*, id>*>* _Nonnull)inputs;
+/// Ends the recording and lets the transport roll on (a punch-out): the head does not move, the takes are delivered
+/// through `onRecordingFinished` before this returns. Nothing when no recording runs. `-stop` ends both.
+- (void)stopRecordingKeepingPlayback;
 - (BOOL)isRecordingNow;
 /// TEST HOOK (`rec.start debug_stall_ms`): the next `startRecordingInputs:` keeps the main thread busy that many
 /// milliseconds once the take has started, before giving the run loop back — a main thread that is late for the
@@ -1224,7 +1227,7 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 /// card). Each take is `{first, count, path, origin, length, sampleRate}`: the file, the timeline instant
 /// of its first sample and its length in seconds. The clips the engine made are already gone from the
 /// hidden tracks; the files stay. A MIDI zone's take is `{zone, device, origin, length, notes: [{pitch,
-/// start, end, velocity}], sustain: [{time, down}]}` — seconds on the timeline (sustain = CC64 events); a zone that played no note has none.
+/// start, end, velocity}], sustain: [{time, down}]}` — seconds on the timeline (sustain = CC64 events); a zone where nothing was played has an empty `notes`.
 @property (nonatomic, copy, nullable) void (^onRecordingFinished)(NSArray<NSDictionary<NSString*, id>*>* _Nonnull takes);
 /// The PASSES of the recording that just finished (engine patch 0050, docs/plan_enregistrement_audio.md "Rec en boucle"):
 /// the journal of the recording clock, one `{clock, timeline}` per discontinuity of the head (seconds; the first is the
@@ -1235,7 +1238,11 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 /// The CURRENT pass of the recording that runs, read LIVE from the journal: `start` = where it began on the timeline (seconds; the
 /// red block of a recording through a loop grows from there), `laps` = how many times the head has jumped since the anchor (0 = still
 /// the first pass). nil when no recording runs or the clock is not anchored yet.
+/// `clock` = the instant of the recording clock it began at.
 - (NSDictionary<NSString*, NSNumber*>* _Nullable)recordPassNow;
+/// The journal of the recording that runs, read LIVE: the same `{clock, timeline}` points as `lastRecordJournal`. Empty when
+/// nothing records.
+- (NSArray<NSDictionary<NSString*, NSNumber*>*>* _Nonnull)recordJournalNow;
 
 // MIDI INPUTS (rec3-midi). Tracktion's own MIDI devices — physical ones, the "All MIDI Ins" virtual one
 // (`all_midi_in`) and, under `--virtual-midi`, "OBJ Virtual MIDI". Independent of the audio inputs: they

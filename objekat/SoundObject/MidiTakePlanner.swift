@@ -14,7 +14,7 @@ import Foundation
 //     not kept, and no other controller (CC, pitch bend) is: they are ignored;
 //   - `shift` moves everything in time (a fixed correction, seconds; the engine already applies the output
 //     latency, so the planner's own is 0);
-//   - a recording with no note gives NO take (nil).
+//   - a recording with no note answers nil: the caller makes a clip with no note of it.
 //
 // A plain Foundation unit with no model behind it (tools/test_midi_take_planner.swift).
 

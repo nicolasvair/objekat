@@ -642,6 +642,9 @@ struct SoundObject: Identifiable, Codable, Equatable {
     /// (`RecordTakeMode.stored`). TOP LEVEL and carried like `recordInput`: `derivedCopy` keeps it
     /// (a duplicate of a zone keeps its way of taking), `CrossProjectImport` clears the INPUT, not this.
     var recordTakeMode: RecordTakeMode? = nil
+    /// TRANSIENT, never written: the rows an EMPTY zone keeps open while it records through a loop, for the passes
+    /// already finished (a zone with takes gets them from its children, which go down). 0 outside a recording.
+    var recordGhostLanes: Int = 0
     /// The window of a MIDI take on the shared sequence of a recording made through a loop — session format 37
     /// (@see `MidiSequenceWindow`). nil = a classic clip, which is nearly every clip. TOP LEVEL, on a `.midiClip`
     /// only. The clip's notes hold only its window; the window resolves again when its edges move; the first
@@ -1098,7 +1101,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
     // Group accessors
     var childLaneCount: Int {
         guard case .group(let children, let isExpanded) = kind else { return 0 }
-        let base = max(1, SoundObject.occupiedLanes(children))
+        let base = max(1, recordGhostLanes, SoundObject.occupiedLanes(children))
         return isExpanded ? base + 1 : base
     }
 

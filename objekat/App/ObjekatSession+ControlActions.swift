@@ -63,7 +63,7 @@ extension ObjekatSession {
             return .done
 
         case .transportRecord:
-            if vm.isRecording { stop(); return .done }
+            if vm.isRecording { stopRecordingOnly(); return .done }
             guard !vm.isLoadingProject else { return .refused("loading") }
             guard vm.canRecord else { return .refused("no_armed_zone") }
             if let why = startRecording() {

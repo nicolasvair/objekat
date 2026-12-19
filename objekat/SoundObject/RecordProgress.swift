@@ -20,7 +20,7 @@ import Foundation
 //   - THE GHOSTS: through a loop, each finished pass that crossed the window leaves its span behind, on the lane
 //     it will have at the stop — the final layout, built as it grows: with `L` passes finished, the current one
 //     is on the top lane, pass `i` on `top + L - i` (`ghostLane`). A ghost is drawn only on a row the open zone
-//     reserves (`isReserved`): a zone with nothing to push down shows the current pass alone.
+//     reserves (`isReserved`): a zone with nothing to push down reserves them itself (`SoundObject.recordGhostLanes`).
 //
 // A plain Foundation unit with no model behind it, compiled and asserted alone
 // (tools/test_record_progress.swift).
