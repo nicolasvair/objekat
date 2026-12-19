@@ -636,6 +636,11 @@ struct SynopticBoundView: View {
         .onChangeCompat(of: meteredIDs) { _, ids in registerMeters(ids) }
         .onReceive(poll) { _ in refreshStates(); refreshReceived() }
         .onReceive(vuPoll) { _ in refreshLevels() }
+        // A popover that closes under its picker (an input's, a stem's: Esc, a click outside, a tab
+        // switch…) does not take the sheet with it: it stays attached, veil and all, and reopens dimmed.
+        // Clearing the one state that presents it is what lets AppKit end it, even after the fact.
+        .onChangeCompat(of: viewModel.openInputStrip) { _, _ in activeSheet = nil }
+        .onChangeCompat(of: viewModel.openStemPopoverID) { _, _ in activeSheet = nil }
         .sheet(item: $activeSheet) { kind in WithPerceptionTracking {
             switch kind {
             case .insert(let location, let index, let category):
