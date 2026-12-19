@@ -126,7 +126,7 @@ struct TransportView: View {
             )
 
             PlayheadTimeText(position: displayedPosition, format: Self.formatPosition)
-                .font(.system(size: 11).monospacedDigit())
+                .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(.secondary)
                 // Its own width past 9:59 (a minute digit more), the old one as a floor so the
                 // bar does not breathe below it.
@@ -137,7 +137,7 @@ struct TransportView: View {
             // beside it is what one reads while working, the length of the project one can see.
             if density < .noTotalTime {
                 Text(verbatim: "/ \(formatPosition(totalDuration))")
-                    .font(.system(size: 10).monospacedDigit())
+                    .font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(.tertiary)
                     .fixedSize()
                     .frame(minWidth: 60, alignment: .leading)
