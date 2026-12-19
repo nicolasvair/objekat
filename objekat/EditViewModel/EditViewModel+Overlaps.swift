@@ -130,6 +130,8 @@ extension EditViewModel {
     }
 
     private func _resolveTopLevel(new: SoundObject) {
+        // The window an infinite bus stores is hidden: it neither overwrites nor is overwritten.
+        guard !new.isInfiniteBus else { return }
         let ns = new.startTime
         let ne = ns + new.duration
         let minDur = 0.05
@@ -144,7 +146,7 @@ extension EditViewModel {
         var toAdd:    [SoundObject]    = []
         var groupOps: [GroupOverlapOp] = []
 
-        for ex in items where ex.id != new.id && ex.lane == new.lane {
+        for ex in items where ex.id != new.id && ex.lane == new.lane && !ex.isInfiniteBus {
             let es = ex.startTime
             let ee = es + ex.duration
             guard ne > es && ns < ee else { continue }

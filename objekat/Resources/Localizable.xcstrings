@@ -17074,19 +17074,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Duplicate time zone"
+            "value": "Duplicate time"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Duplicar zona temporal"
+            "value": "Duplicar tiempo"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dupliquer zone temporelle"
+            "value": "Dupliquer temps"
           }
         }
       }
@@ -23054,19 +23054,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Duplicate time zone (⌥⌘D)"
+            "value": "Duplicate time (⌥⌘D)"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Duplicar zona temporal (⌥⌘D)"
+            "value": "Duplicar tiempo (⌥⌘D)"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dupliquer zone temporelle (⌥⌘D)"
+            "value": "Dupliquer temps (⌥⌘D)"
           }
         }
       }

@@ -176,6 +176,27 @@ extension CommandRegistry {
         }
 
         #if DEBUG
+        register("debug.move_infinite_block",
+                 summary: "DEBUG. The RELEASE of the drag of an infinite bus, with no mouse: the bus `id` and "
+                        + "everything selected at the top level go `dl` DISPLAY rows down, never in time. "
+                        + "`moved: false` = refused (an infinite bus would cover matter) or nothing to do: "
+                        + "nothing touched, no undo point. Not present in Release builds.",
+                 params: [ParamSpec("id", "uuid", required: true, "The infinite bus held."),
+                          ParamSpec("dl", "int", required: true, "Vertical travel, in DISPLAY rows.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id")
+            guard vm.find(id: id)?.isInfiniteBus == true else {
+                throw CommandError(code: .invalid_state, message: "not an infinite bus: \(id.uuidString)")
+            }
+            let ids = vm.infiniteBlockIDs(grabbed: id)
+            let travel = vm.infiniteBlockTravel(grabbed: id, ids: ids, dl: try p.int("dl"))
+            vm.pushUndo()
+            let moved = vm.moveInfiniteBlock(ids: ids, by: travel.base, notes: Set(vm.selectedCommentIDs))
+            if !moved { _ = vm.undoStack.popLast() }
+            return .object(["moved": .bool(moved), "display": .int(travel.display), "base": .int(travel.base)])
+        }
+
         register("debug.move_drop",
                  summary: """
                  DEBUG. The RELEASE of a move, with no mouse: the very function the drag handler \

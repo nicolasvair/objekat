@@ -41,8 +41,14 @@ extension EditViewModel {
         // rule for a release that comes without a drag (`debug.move_drop`). Every primitive below
         // takes `dt` as it is.
         // Time locked: the release keeps every start whatever travel it is handed (@see timeLocked).
-        let dt = timeLocked ? 0
-            : ZeroFloor.clampedDelta(startsAt: rawAnchors.values.map(\.start), proposedDelta: rawDt)
+        // An infinite bus carried along changes rows, never time: it neither holds the others at 0 nor
+        // lets its hidden start slide — its anchor is set back by `dt`, which every primitive adds.
+        let timed = timedStarts(rawAnchors)
+        let dt = timeLocked || timed.isEmpty ? 0
+            : ZeroFloor.clampedDelta(startsAt: Array(timed.values), proposedDelta: rawDt)
+        let rawAnchors = rawAnchors.reduce(into: rawAnchors) { out, kv in
+            if timed[kv.key] == nil { out[kv.key]?.start -= dt }
+        }
 
         // An insertion hands the primitives the selection brought to RANKS (0, 1, 2… without
         // holes) and the base lane `plan.lane + rank(grabbed)`: every one of them places an anchor
@@ -227,6 +233,7 @@ extension EditViewModel {
                     }
                 }
                 for id in anchors.keys { resolveOverlaps(for: id) }
+                if dActual != 0 || plan != nil { giveInfiniteBusesOwnRow(metBy: ids) }
             }
         }
         return decision
@@ -260,7 +267,7 @@ extension EditViewModel {
                              insertionRow: Int? = nil) -> SelectionMoveOutcome {
         // The floor at 0 over everything that travels, objects and comments alike (@see ZeroFloor).
         let dt = ZeroFloor.clampedDelta(
-            startsAt: anchors.values.map(\.start) + carried.map(\.startTime), proposedDelta: rawDt)
+            startsAt: timedStarts(anchors).values + carried.map(\.startTime), proposedDelta: rawDt)
 
         // The comments' placement is read BEFORE the objects move (the rows shift under them).
         let insertPlan = insertionRow.flatMap {

@@ -458,6 +458,12 @@ extension EditViewModel {
 
         for rawEntry in laneEntries {
             guard lanes.contains(rawEntry.displayLane) else { continue }
+            // An infinite bus gives NO fragment: it spans the whole project, so a zone is never a
+            // passage OF it (its stored window is a leftover nobody sees — reading it made a second
+            // bus, on a row of its own, whenever the zone happened to meet it). Not captured either:
+            // its children shown on the zone's rows are fragments of their own. A FOLDED infinite
+            // group shows none: `duplicateSelected` copies its content inside it.
+            if rawEntry.item.isInfiniteBus { continue }
             // An open stage / a mirror is a CLOSED instance for whatever leaves the session: it
             // becomes a clip here (a fragment of it), and its content below is skipped.
             var entry = rawEntry
@@ -1171,6 +1177,7 @@ extension EditViewModel {
 
         let insideAll = laneEntries.filter { e in
             sel.lanes.contains(e.displayLane)
+                && !e.item.isInfiniteBus              // its stored window is hidden: a zone never holds it
                 && !isSessionScaffold(e.item.id)      // E7: the stage does not move in time
                 && e.absStart >= lo - SliverFloor.duration
                 && e.absStart + e.item.duration <= hi + SliverFloor.duration
@@ -1257,6 +1264,7 @@ extension EditViewModel {
             }
 
             for obj in placed { resolveOverlaps(for: obj.id) }
+            if dl != 0 { giveInfiniteBusesOwnRow(metBy: Set(placed.map(\.id))) }
             applyCommentCarry(noteCarry, dt: dt, copying: false)
             selectedIDs = Set(placed.map(\.id))
             isDirty = true
@@ -1299,7 +1307,20 @@ extension EditViewModel {
             // fragments (their rows kept, laid where the eye would put them).
             let notes = Self.clipboardComments(
                 timeSelectionCommentParts(lo: lo, hi: hi, lanes: sel.lanes, capturedGroupIDs: captured))
-            guard !fragments.isEmpty || !notes.isEmpty else { return }
+            // The folded infinite groups of the zone give no copy of themselves: their own content
+            // of the zone is doubled INSIDE them.
+            let foldedBuses = laneEntries.filter {
+                sel.lanes.contains($0.displayLane) && $0.item.isGroup && $0.item.isInfiniteBus
+                    && !$0.item.showsChildrenInline
+            }.map(\.item.id)
+            var inside: [UUID] = []
+            for gid in foldedBuses {
+                let notesBefore = Set(find(id: gid)?.comments.map(\.id) ?? [])
+                inside += joinCopyZone(group: gid, lo: lo, hi: hi, joined: joinedGroups, skipping: joinedGroups)
+                resolveCommentOverlaps((find(id: gid)?.comments ?? []).map(\.id).filter { !notesBefore.contains($0) })
+            }
+            for id in inside { resolveOverlaps(for: id) }
+            guard !fragments.isEmpty || !notes.isEmpty || !inside.isEmpty else { return }
 
             let snapshot = laneEntries
             let notePlan = planCommentPaste(notes, dt: dur, laneShift: 0,
@@ -1328,7 +1349,7 @@ extension EditViewModel {
             sanitizeInfiniteConflicts(newlyPlaced: placed.map(\.id))
             for obj in placed { resolveOverlaps(for: obj.id) }
             layCommentPlan(notePlan)
-            selectedIDs = Set(placed.map(\.id))
+            selectedIDs = Set(placed.map(\.id)).union(inside)
             seekRequest = hi + dur
             timeSelection = TimeSelection(timeRange: hi...(hi + dur), lanes: sel.lanes)
 
