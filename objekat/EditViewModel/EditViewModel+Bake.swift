@@ -202,7 +202,9 @@ extension EditViewModel {
             // NOTES also have a project identity (selection / editing resolved by id
             // across every clip): two sub-trees taken from the same sidecar must carry
             // distinct notes. @see EditViewModel.freshNoteIDs
-            if case .midiClip(let notes, let len) = o.kind {
+            // A take keeps the capture it was looking at, when this project still holds it.
+            let classic = absorbingMidiSequence(o)
+            if case .midiClip(let notes, let len) = classic.kind {
                 n.kind = .midiClip(notes: Self.freshNoteIDs(notes), lengthBeats: len)
                 n.midiSequence = nil     // taken from a sidecar: the sequence it named is not this project's to follow
             }

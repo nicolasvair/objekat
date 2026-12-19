@@ -181,6 +181,9 @@ extension EditViewModel {
     @discardableResult
     func resolveMidiSequenceWindow(of obj: inout SoundObject, startShiftBeats: Double) -> Bool {
         guard obj.midiSequence != nil else { return false }
+        // A LOOPING take: its window is a porthole onto a pattern, not a stretch of the capture. It becomes
+        // a classic clip holding all of it, or the window closing would take the pattern away.
+        if obj.loopMarkerLocalRange != nil { obj = absorbingMidiSequence(obj) }
         guard case .midiClip(let notes, _) = obj.kind,
               let ref = obj.midiSequence,
               let hit = MidiSequenceWindow.resolved(ref: ref, current: notes, sequence: midiSequences[ref.id],
@@ -204,7 +207,8 @@ extension EditViewModel {
     /// start (the caller draws them with no offset). nil when the clip is not a live take (a classic clip keeps
     /// the notes it has; a reference whose notes were edited since is dead, @see `SoundObject.liveMidiSequence`).
     func previewMidiWindowNotes(of obj: SoundObject, startShiftSeconds: Double, duration: Double) -> [MidiNote]? {
-        guard let ref = obj.liveMidiSequence, case .midiClip(let notes, _) = obj.kind,
+        guard obj.loopMarkerLocalRange == nil,     // a looping take is a pattern, its window resolves nothing
+              let ref = obj.liveMidiSequence, case .midiClip(let notes, _) = obj.kind,
               let hit = MidiSequenceWindow.resolved(ref: ref, current: notes, sequence: midiSequences[ref.id],
                                                     shiftedByBeats: beatsFromSeconds(startShiftSeconds),
                                                     lengthBeats: beatsFromSeconds(max(0.01, duration)),
@@ -220,8 +224,9 @@ extension EditViewModel {
             if obj.isClip || obj.isMIDI {   // the same ObjWindowFade chain on the engine side
                 engine?.updateFade(in: obj.fadeIn, fadeOut: obj.fadeOut, forID: id.uuidString)
             }
-            // A take's window resolved again: the engine's MidiList follows.
-            if obj.midiSequence != nil { syncMidiNotes(obj) }
+            // The engine's MidiList follows the window: a take's resolved again, and a note lying exactly
+            // on the old end is pushed only now (@see syncMidiNotes).
+            if obj.isMIDI { syncMidiNotes(obj) }
         }
         isDirty = true
     }
@@ -287,7 +292,7 @@ extension EditViewModel {
                                 speedRatio: sr, warp: warpBefore, isReversed: rev),
                              fileDuration: fd, speedRatio: sr, isReversed: rev)
         }
-        if case .midiClip(let notes, let lengthBeats) = obj.kind {
+        if obj.isMIDI {
             // The same gesture as for an audio clip, in beats: the edge moves, the CONTENT does
             // not. The notes keep their absolute place, so their position relative to the start
             // of the clip recedes by `delta`. Without this they followed the edge — the trim
@@ -296,16 +301,11 @@ extension EditViewModel {
             // Notes left behind the new edge are KEPT (a negative startBeat), exactly like the
             // matter outside the bounds of an audio clip: the clip masks them, pulling the edge
             // back to the left gives them again. A non-destructive trim.
-            let dBeats = beatsFromSeconds(delta)
             // A take of a recording through a loop resolves its window on the shared sequence instead
             // (the notes it reveals are the capture's, not a rebasing of what the clip holds).
-            if !resolveMidiSequenceWindow(of: &obj, startShiftBeats: dBeats) {
-                obj.kind = .midiClip(notes: notes.map { n in
-                                        var m = n
-                                        m.startBeat -= dBeats
-                                        return m
-                                     },
-                                     lengthBeats: max(0.01, lengthBeats - dBeats))
+            // A LOOPING clip keeps its pattern anchored, its bounds following the edge (@see midiPiece).
+            if !resolveMidiSequenceWindow(of: &obj, startShiftBeats: beatsFromSeconds(delta)) {
+                adopt(midiPiece(of: obj, from: delta, freshIDs: false), in: &obj)
             }
         }
     }

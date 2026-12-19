@@ -11,8 +11,8 @@ import SwiftUI
 //    weigh on the vertical scale), plus one semitone of margin at each end, at least `minSpan`
 //    semitones, re-centred if the span was widened;
 //  - the notes are drawn in the central 80 % of the height, one row per semitone;
-//  - looping: the [IN, OUT] slice repeats from the block's LEFT edge, as the waveform and the
-//    engine fold it.
+//  - looping: the [IN, OUT[ slice ALONE repeats, from the block's LEFT edge (an IN inside the block), or
+//    from where IN lies before it (a trim, a cut: the pattern stays anchored), as the engine folds it.
 //
 // WHAT THE CANVAS ADDS (and the rich view does not need):
 //  - the range is measured over the WHOLE clip, never over what is on screen — a note scrolled out
@@ -71,23 +71,32 @@ enum MidiNotesDrawing {
     private struct Frame {
         let pxPerBeat: Double
         let xOffset: Double
+        /// Where the CLIP begins in the block (0 = the block is the clip; a group lays its children).
+        let originX: Double
         let width: Double
         /// nil = the clip does not loop.
         let periodPx: Double?
         let loopShiftPx: Double
+        /// The slice that repeats, px in the clip's frame.
+        let sliceIn: Double
+        let sliceOut: Double
         let maxK: Int
 
-        init(secPerBeat: Double, pixelsPerSecond: Double, xOffset: Double, width: Double,
+        init(secPerBeat: Double, pixelsPerSecond: Double, xOffset: Double, originX: Double, width: Double,
              loopRange: (start: Double, end: Double)?) {
             pxPerBeat = secPerBeat * pixelsPerSecond
             self.xOffset = xOffset
+            self.originX = originX
             self.width = width
             let period = loopRange.map { $0.end - $0.start }
             let p = (period.map { $0 > 0.001 } ?? false) ? period! * pixelsPerSecond : nil
             // A period under half a pixel is not drawn folded (the original's own threshold).
             periodPx = (p ?? 0) > 0.5 ? p : nil
-            // The pattern's offset: the block's left edge plays the part of the IN point.
-            loopShiftPx = (p != nil ? (loopRange?.start ?? 0) : 0) * pixelsPerSecond
+            // The pattern's offset: the block's left edge plays the part of an IN point lying inside the
+            // block; one lying before it is already running there.
+            loopShiftPx = (p != nil ? max(0, loopRange?.start ?? 0) : 0) * pixelsPerSecond
+            sliceIn = (loopRange?.start ?? 0) * pixelsPerSecond
+            sliceOut = (loopRange?.end ?? 0) * pixelsPerSecond
             if let periodPx {
                 maxK = min(MidiNotesDrawing.maxLoopRepeats, Int((width / periodPx).rounded(.up)) + 1)
             } else {
@@ -97,8 +106,15 @@ enum MidiNotesDrawing {
 
         /// The x of a note's first attack (k = 0).
         func baseX(_ startBeat: Double) -> Double {
-            if periodPx != nil { return startBeat * pxPerBeat + xOffset - loopShiftPx }
-            return startBeat * pxPerBeat + xOffset
+            if periodPx != nil { return originX + startBeat * pxPerBeat + xOffset - loopShiftPx }
+            return originX + startBeat * pxPerBeat + xOffset
+        }
+
+        /// Looping: whether the note BEGINS in the slice that repeats (any note when it does not loop).
+        func repeats(_ startBeat: Double) -> Bool {
+            guard periodPx != nil else { return true }
+            let x = startBeat * pxPerBeat + xOffset
+            return x >= sliceIn - 1e-6 && x < sliceOut - 1e-6
         }
 
         /// Whether any attack of a note whose first one falls at `base` lands inside the block.
@@ -111,13 +127,13 @@ enum MidiNotesDrawing {
 
     /// The layout of a block, or nil if it plays no note at all (nothing to draw).
     static func layout<N: MidiNoteLike>(notes: [N], secPerBeat: Double, pixelsPerSecond: Double,
-                                        xOffset: Double = 0, size: CGSize,
+                                        xOffset: Double = 0, originX: Double = 0, size: CGSize,
                                         loopRange: (start: Double, end: Double)? = nil) -> Layout? {
         guard secPerBeat > 0, size.width > 0, !notes.isEmpty else { return nil }
         let f = Frame(secPerBeat: secPerBeat, pixelsPerSecond: pixelsPerSecond,
-                      xOffset: xOffset, width: size.width, loopRange: loopRange)
+                      xOffset: xOffset, originX: originX, width: size.width, loopRange: loopRange)
         var minPitch = Int.max, maxPitch = Int.min
-        for n in notes where f.plays(base: f.baseX(n.startBeat)) {
+        for n in notes where f.repeats(n.startBeat) && f.plays(base: f.baseX(n.startBeat)) {
             if n.pitch < minPitch { minPitch = n.pitch }
             if n.pitch > maxPitch { maxPitch = n.pitch }
         }
@@ -146,29 +162,29 @@ enum MidiNotesDrawing {
     /// coordinates, bounded to `visibleX` (nil = no bound). A note is skipped when the whole of it
     /// lies outside the window; the window is judged on the note's CLAMPED extent.
     static func forEachNote<N: MidiNoteLike>(notes: [N], secPerBeat: Double, pixelsPerSecond: Double,
-                                             xOffset: Double = 0, size: CGSize,
+                                             xOffset: Double = 0, originX: Double = 0, size: CGSize,
                                              loopRange: (start: Double, end: Double)? = nil,
                                              visibleX: ClosedRange<Double>? = nil,
                                              _ emit: (CGRect, Int) -> Void) {
         guard let lay = layout(notes: notes, secPerBeat: secPerBeat, pixelsPerSecond: pixelsPerSecond,
-                               xOffset: xOffset, size: size, loopRange: loopRange) else { return }
+                               xOffset: xOffset, originX: originX, size: size, loopRange: loopRange) else { return }
         forEachNote(notes: notes, layout: lay, secPerBeat: secPerBeat, pixelsPerSecond: pixelsPerSecond,
-                    xOffset: xOffset, size: size, loopRange: loopRange, visibleX: visibleX, emit)
+                    xOffset: xOffset, originX: originX, size: size, loopRange: loopRange, visibleX: visibleX, emit)
     }
 
     /// The same, over a layout the caller already holds (@see `layout(pitchRange:size:)`): the
     /// notes are placed on `layout`'s rows whatever pitches `notes` itself spans.
     static func forEachNote<N: MidiNoteLike>(notes: [N], layout lay: Layout,
                                              secPerBeat: Double, pixelsPerSecond: Double,
-                                             xOffset: Double = 0, size: CGSize,
+                                             xOffset: Double = 0, originX: Double = 0, size: CGSize,
                                              loopRange: (start: Double, end: Double)? = nil,
                                              visibleX: ClosedRange<Double>? = nil,
                                              _ emit: (CGRect, Int) -> Void) {
         guard secPerBeat > 0, size.width > 0 else { return }
         let f = Frame(secPerBeat: secPerBeat, pixelsPerSecond: pixelsPerSecond,
-                      xOffset: xOffset, width: size.width, loopRange: loopRange)
+                      xOffset: xOffset, originX: originX, width: size.width, loopRange: loopRange)
         let h = lay.noteH
-        for n in notes {
+        for n in notes where f.repeats(n.startBeat) {
             let base = f.baseX(n.startBeat)
             let w = max(1.5, n.lengthBeats * f.pxPerBeat)
             let y = lay.marginY + Double(lay.top - n.pitch) * lay.rowH
@@ -207,7 +223,7 @@ enum MidiNotesDrawing {
     /// the destination's coordinates).
     static func append<N: MidiNoteLike>(to batches: inout [FillKey: Path], origin: CGPoint,
                                         notes: [N], secPerBeat: Double, pixelsPerSecond: Double,
-                                        xOffset: Double = 0, size: CGSize,
+                                        xOffset: Double = 0, originX: Double = 0, size: CGSize,
                                         loopRange: (start: Double, end: Double)? = nil,
                                         visibleX: ClosedRange<Double>? = nil,
                                         color: Color, muted: Bool, dim: Bool) {

@@ -67,6 +67,7 @@ extension EditViewModel {
         for (clipID, ids) in byClip {
             update(id: clipID) { obj in
                 guard obj.isMIDI else { return }
+                obj = absorbingMidiSequence(obj)
                 var notes = obj.midiNotes
                 for i in notes.indices where ids.contains(notes[i].id) { notes[i].disabled = disabled }
                 obj.midiNotes = notes
@@ -187,6 +188,7 @@ extension EditViewModel {
         var newIDs: Set<UUID> = []
         update(id: targetID) { obj in
             guard obj.isMIDI else { return }
+            obj = absorbingMidiSequence(obj)
             for n in cb.notes {
                 var c = n
                 c.id = UUID()
@@ -224,6 +226,7 @@ extension EditViewModel {
         for (clipID, noteIDs) in byClip {
             update(id: clipID) { obj in
                 guard obj.isMIDI else { return }
+                obj = absorbingMidiSequence(obj)
                 for i in obj.midiNotes.indices where noteIDs.contains(obj.midiNotes[i].id) {
                     obj.midiNotes[i].pitch = (obj.midiNotes[i].pitch + delta).clamped(to: 0...127)
                 }
@@ -328,6 +331,7 @@ extension EditViewModel {
         for (clipID, ids) in byClip {
             update(id: clipID) { obj in
                 guard obj.isMIDI else { return }
+                obj = absorbingMidiSequence(obj)
                 let originals = obj.midiNotes.filter { ids.contains($0.id) }
                 for o in originals {
                     var c = o
@@ -357,6 +361,7 @@ extension EditViewModel {
         var newNotes: [MidiNote] = []
         update(id: id) { obj in
             guard obj.isMIDI else { return }
+            obj = absorbingMidiSequence(obj)
             for o in obj.midiNotes where noteIDs.contains(o.id) {
                 var c = o
                 c.id = UUID()

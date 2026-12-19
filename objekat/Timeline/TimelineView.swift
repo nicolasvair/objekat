@@ -3061,6 +3061,8 @@ struct TimelineView: View {
         var loopMarkers: (start: Double, end: Double)?
         /// The left edge's travel in whole px (a MIDI clip's notes stay anchored in absolute terms).
         var trimDX: Double
+        /// Where a MIDI clip's notes are drawn from (@see BlockPreviewGeometry.midiContentDX).
+        var midiContentDX: Double = 0
         var w: Double { rect.width }
     }
 
@@ -3468,7 +3470,7 @@ struct TimelineView: View {
                             fadeIn: g.effectiveFadeIn, fadeOut: g.effectiveFadeOut,
                             curveIn: g.effectiveFadeInCurve, curveOut: g.effectiveFadeOutCurve,
                             loopRange: g.effectiveLoopRange, loopMarkers: g.loopMarkerRange,
-                            trimDX: g.trimDX)
+                            trimDX: g.trimDX, midiContentDX: g.midiContentDX)
                     }
                     return CanvasBlockLook(
                         rect: rectFor(entry), sourceOffset: item.sourceOffset, duration: item.duration,
@@ -3729,7 +3731,7 @@ struct TimelineView: View {
                         // A take of a recording through a loop under an edge's gesture draws the window it is
                         // going to have (already rebased on the new start: no offset); any other clip its own notes.
                         var shownNotes = item.midiNotes
-                        var notesOffset = -blockLook.trimDX
+                        var notesOffset = blockLook.midiContentDX
                         if item.midiSequence != nil,
                            blockLook.trimDX != 0 || blockLook.duration != item.duration,
                            let window = viewModel.previewMidiWindowNotes(

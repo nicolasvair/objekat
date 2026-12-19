@@ -53,8 +53,8 @@ nonisolated struct BlockPreviewGeometry {
     /// The loop bounds being dragged (or the stored ones), seconds local to the block. nil = no loop.
     var previewLoopRange: (start: Double, end: Double)? = nil
     /// True for an AUDIO clip whose loop is on: its IN/OUT bounds are local seconds over a FILE, so a
-    /// left trim re-anchors them (@see `loopTrimWindow`). A MIDI clip loops in beats and a group has
-    /// no file: neither is concerned, whatever their `previewLoopRange`.
+    /// left trim re-anchors them (@see `loopTrimWindow`). True for a looping MIDI clip too: no file (offset 0,
+    /// speed 1), but the same anchoring, its notes standing for the matter. Not for a group.
     var anchorsLoopOnTrim: Bool = false
     /// While a loop marker is DRAGGED: the shift (seconds) between the bounds stored and the ones
     /// shown, frozen at the start of the gesture so that the marker follows the hand (@see
@@ -147,6 +147,14 @@ nonisolated struct BlockPreviewGeometry {
     /// How far the CHILDREN of a looping group are laid, in seconds, while its left edge is being
     /// trimmed (0 outside a trim): the composite is drawn with them there, as the model will hold them.
     var groupContentShift: Double { groupLoopTrim?.shift ?? 0 }
+
+    /// Where a MIDI clip's notes are drawn from while its left edge is being trimmed, px: they stay on the
+    /// timeline (−trimDX), and a LOOPING clip's stay on its pattern, whose bounds follow the edge
+    /// (@see EditViewModel.midiPiece, which writes the same on release).
+    var midiContentDX: Double {
+        guard let w = loopTrimWindow, let r = previewLoopRange else { return -trimDX }
+        return (w.loopStart - r.start) * pixelsPerSecond
+    }
 
     /// The loop bounds on screen, seconds local to the block as it is NOW: the dragged / stored ones,
     /// re-anchored on the edge during a left trim.

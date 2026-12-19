@@ -2607,6 +2607,8 @@ struct OBJExportSnapshot {
     // MÊME clé) dont ce clip est l'unique enfant : c'est le container qui porte la chaîne,
     // instrument compris. @see addMidiClip:withID:
     std::unordered_map<std::string, te::MidiClip::Ptr>        _midiClipMap;
+    // clipID → où en est le motif (beats) au bord gauche d'un clip MIDI qui boucle. @see setMidiLoop:
+    std::unordered_map<std::string, double>                   _midiLoopPhaseMap;
     // clipID → instrument virtuel en tête de chaîne (slot index 0 du container, hors RackType)
     std::unordered_map<std::string, te::Plugin::Ptr>          _instrumentMap;
 
@@ -3600,6 +3602,7 @@ static void objCensusContainer(te::ContainerClip& cc, int depth, OBJContainerCen
     _channelModeMap.clear();
     _clipMap.clear();
     _midiClipMap.clear();
+    _midiLoopPhaseMap.clear();
     _instrumentMap.clear();
     _bridgeTapMap.clear();
     _bridgeSendMap.clear();
@@ -4313,16 +4316,43 @@ static void configureFreshClip(const te::WaveAudioClip::Ptr& clip, const te::Cli
 // de lien avec _groupLoopRangeMap/refreshContainerSpanForKey (réservés aux GROUPES). La fenêtre
 // elle-même (ce qui est audible du motif bouclé) reste posée par ObjWindowFade, inchangée ici.
 // @see [[loop-item-plan]]
-- (void)setMidiLoop:(BOOL)enabled startBeats:(double)startBeats endBeats:(double)endBeats forID:(NSString*)uuid {
-    auto it = _midiClipMap.find(std::string([uuid UTF8String]));
+// PHASE : le bord gauche du clip peut tomber au milieu d'un cycle (un rognage, une coupe : le motif
+// reste ancré). LoopingMidiNode lit `loopStart + fmod(position dans le clip + offset, période)` :
+// l'offset du clip EST la phase, ajoutée à la coupe de tête (@see offsetOfMidiClipForKey:).
+- (void)setMidiLoop:(BOOL)enabled startBeats:(double)startBeats endBeats:(double)endBeats
+         phaseBeats:(double)phaseBeats forID:(NSString*)uuid {
+    std::string key([uuid UTF8String]);
+    auto it = _midiClipMap.find(key);
     if (it == _midiClipMap.end()) return;
+    auto& clip = it->second;
     if (enabled && endBeats > startBeats) {
-        it->second->setLoopRangeBeats(te::BeatRange(
+        if (phaseBeats > 0.0) _midiLoopPhaseMap[key] = phaseBeats;
+        else                  _midiLoopPhaseMap.erase(key);
+        clip->setLoopRangeBeats(te::BeatRange(
             te::BeatPosition::fromBeats(startBeats),
             te::BeatPosition::fromBeats(endBeats)));
     } else {
-        it->second->disableLooping();
+        _midiLoopPhaseMap.erase(key);
+        if (!clip->isLooping()) return;
+        // `disableLooping` raccourcit le clip à UNE période et réécrit son offset : la fenêtre est
+        // celle du modèle, elle se remet telle quelle.
+        const auto pos = clip->getPosition();
+        clip->disableLooping();
+        clip->setPosition(pos);
     }
+    clip->setOffset([self offsetOfMidiClipForKey:key]);
+}
+
+// L'offset d'un clip MIDI : ce qu'il a sous le zéro de la timeline, plus la phase de sa boucle (en
+// beats, convertie au tempo du début du clip, comme le moteur la relit : `getOffsetInBeats`).
+- (te::TimeDuration)offsetOfMidiClipForKey:(const std::string&)key {
+    double secs = [self headCutForKey:key];
+    auto phase = _midiLoopPhaseMap.find(key);
+    auto clip  = _midiClipMap.find(key);
+    if (phase != _midiLoopPhaseMap.end() && clip != _midiClipMap.end() && clip->second && _edit)
+        secs += phase->second
+              / _edit->tempoSequence.getBeatsPerSecondAt(clip->second->getPosition().getStart());
+    return te::TimeDuration::fromSeconds(secs);
 }
 
 // Mute natif d'un clip MIDI (voir le commentaire du .h). `Clip::setMuted` écrit la propriété `mute`
@@ -4636,6 +4666,7 @@ static void configureFreshClip(const te::WaveAudioClip::Ptr& clip, const te::Cli
 - (void)forgetObjectBookkeeping:(const std::string&)key {
     _clipMap.erase(key);
     _midiClipMap.erase(key);
+    _midiLoopPhaseMap.erase(key);
     _instrumentMap.erase(key);
     _containerClipMap.erase(key);
     _groupBoundsMap.erase(key);
@@ -4980,7 +5011,8 @@ static bool moveClipToOwner(te::Clip& clip, te::ClipOwner& dest) {
         // RELATIVEMENT au début du clip (LoopingMidiNode prend `getOffsetInBeats()`), donc un
         // début clampé les décalerait toutes en avant de la coupe. L'offset joue ici le rôle que
         // l'offset source joue pour l'audio ; il est en secondes, converti en beats par le tempo.
-        clip->setOffset(te::TimeDuration::fromSeconds(headCut));
+        // S'y ajoute la phase de la boucle, quand il boucle. @see setMidiLoop:
+        clip->setOffset([self offsetOfMidiClipForKey:key]);
     }
 
     // La fenêtre de fade (post-plugins) suit la position/durée du clip, déjà ramenées au-dessus

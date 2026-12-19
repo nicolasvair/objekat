@@ -169,7 +169,9 @@ final class Workspace {
         // the copy outright.
         let folder = vm.projectFolder ?? URL(fileURLWithPath: NSTemporaryDirectory())
         let clipboard = CrossProjectImport.Clipboard(
-            clips: cb.clips,
+            // A take of a recording through a loop leaves with the whole capture it was looking at: the
+            // sequence stays behind (@see CrossProjectImport).
+            clips: cb.clips.map { vm.absorbingMidiSequences($0) },
             comments: cb.comments,
             consolidateDefinitions: vm.consolidateDefinitions,
             fxLinks: Dictionary(uniqueKeysWithValues:

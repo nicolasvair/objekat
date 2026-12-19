@@ -1486,7 +1486,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
         derived.recordTakeMode = recordTakeMode
         // A copy that holds the SAME notes keeps looking through the same window (a paste, a duplicate); one
         // whose notes the caller has cut or rebuilt does not — it is a classic clip unless the caller says
-        // otherwise (@see `MidiSequenceWindow.split`).
+        // otherwise (@see `EditViewModel.midiPiece`).
         if let ref = liveMidiSequence, case .midiClip(let notes, _) = kind, ref.matches(notes) {
             derived.midiSequence = ref
         }

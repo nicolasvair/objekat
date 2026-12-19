@@ -16493,117 +16493,186 @@
         }
       }
     },
-    "menu.context.healGroups": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Join groups"
+    "menu.context.healGroups" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Join"
           }
         },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unir los grupos"
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unir"
           }
         },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Réunir les groupes"
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réunir"
           }
         }
       }
     },
-    "menu.context.healGroups.help": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Joins the pieces of a cut group back into a single group."
+    "menu.context.healGroups.help" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Joins these objects into one, with the settings of the left one. A gap stays silent."
           }
         },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Une las partes de un grupo cortado en un solo grupo."
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une estos objetos en uno solo, con los ajustes del de la izquierda. Un hueco queda en silencio."
           }
         },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Réunit les morceaux d'un groupe coupé en un seul groupe."
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réunit ces objets en un seul, avec les réglages de celui de gauche. Un écart reste un silence."
           }
         }
       }
     },
-    "menu.context.healGroups.refused.notJointive": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The groups do not touch (same lane, the end of one = the start of the next)."
+    "menu.context.healGroups.refused.audio" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Two sounds join only if they follow each other in the same file. Group them instead."
           }
         },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Los grupos no se tocan (mismo carril, el final de uno = el inicio del siguiente)."
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dos sonidos solo se unen si se siguen en el mismo archivo. Agrúpelos en su lugar."
           }
         },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Les groupes ne se touchent pas (même lane, la fin de l'un = le début du suivant)."
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deux sons ne se réunissent que s'ils se suivent dans le même fichier. Groupez-les plutôt."
           }
         }
       }
     },
-    "menu.context.healGroups.refused.parents": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The groups do not share the same parent."
+    "menu.context.healGroups.refused.mixed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only objects of the same kind can be joined."
           }
         },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Los grupos no tienen el mismo padre."
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo se pueden unir objetos del mismo tipo."
           }
         },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Les groupes n'ont pas le même parent."
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seuls des objets de même type peuvent être réunis."
           }
         }
       }
     },
-    "menu.context.healGroups.refused.special": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Not possible with a looping group, an infinite bus, a consolidated object or a render under way."
+    "menu.context.healGroups.refused.notJointive" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The objects must follow each other on the same lane, without overlapping."
           }
         },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Imposible con un grupo en bucle, un bus infinito, un objeto consolidado o un renderizado en curso."
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los objetos deben seguirse en el mismo carril, sin superponerse."
           }
         },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impossible avec un groupe en boucle, un bus infini, un objet consolidé ou un rendu en cours."
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les objets doivent se suivre sur la même lane, sans se superposer."
+          }
+        }
+      }
+    },
+    "menu.context.healGroups.refused.obstructed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another object lies between them."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hay otro objeto entre los dos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un autre objet se trouve entre les deux."
+          }
+        }
+      }
+    },
+    "menu.context.healGroups.refused.parents" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The objects do not share the same parent."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los objetos no tienen el mismo padre."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les objets n'ont pas le même parent."
+          }
+        }
+      }
+    },
+    "menu.context.healGroups.refused.special" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not possible with a looping object, an infinite bus, a consolidated group, an ARA source or a render under way."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imposible con un objeto en bucle, un bus infinito, un grupo consolidado, una fuente ARA o un renderizado en curso."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible avec un objet en boucle, un bus infini, un groupe consolidé, une source ARA ou un rendu en cours."
           }
         }
       }

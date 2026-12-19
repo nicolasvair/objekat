@@ -40,7 +40,7 @@ extension EditViewModel {
         // A list that holds the keyboard and selects its own rows (the Inputs tab) takes it first.
         if KeyboardClaim.shared.performSelectAll() { return }
         if let cid = focusedMidiClipID, let clip = find(id: cid), clip.showsPianoRollInline {
-            selectedMidiNoteIDs = Set(clip.midiNotes.map(\.id))
+            selectedMidiNoteIDs = shownMidiNoteIDs(of: clip)   // never a note masked behind an edge
         } else {
             selectAll()
         }

@@ -390,13 +390,17 @@ enum GroupWaveformDrawing {
     /// scale for the whole group — two takes of one zone read against the same rows — and measured
     /// over what the group HOLDS and not over what is on screen, or the notes would breathe as one
     /// scrolls (the rule `MidiNotesDrawing` states for a single clip's range).
-    private static func midiPitchRange(_ objs: [SoundObject]) -> ClosedRange<Int>? {
+    /// A note MASKED behind its clip's edge weighs nothing, like a note its loop does not repeat.
+    private static func midiPitchRange(_ objs: [SoundObject], secPerBeat: Double) -> ClosedRange<Int>? {
         var lo = Int.max, hi = Int.min
         func walk(_ list: [SoundObject]) {
             for o in list where !o.isMuted {
                 switch o.kind {
                 case .midiClip(let notes, _):
-                    for n in notes {
+                    let loop = o.loopMarkerLocalRange
+                    let lo0 = (loop?.start ?? 0) / secPerBeat - 1e-6
+                    let hi0 = (loop?.end ?? o.duration) / secPerBeat - 1e-6
+                    for n in notes where n.startBeat >= lo0 && n.startBeat < hi0 {
                         if n.pitch < lo { lo = n.pitch }
                         if n.pitch > hi { hi = n.pitch }
                     }
@@ -418,7 +422,7 @@ enum GroupWaveformDrawing {
                                       pixelsPerSecond: Double, secPerBeat: Double,
                                       visStart: Int, visEnd: Int, color: Color, muted: Bool) {
         guard !instances.isEmpty, secPerBeat > 0, pixelsPerSecond > 0,
-              let range = midiPitchRange(children) else { return }
+              let range = midiPitchRange(children, secPerBeat: secPerBeat) else { return }
         let lay = MidiNotesDrawing.layout(pitchRange: range, size: size)
         var batches: [MidiNotesDrawing.FillKey: Path] = [:]
         for inst in instances {
@@ -426,13 +430,13 @@ enum GroupWaveformDrawing {
             // A group's composite draws what PLAYS: a disabled note is left out (its own block greys it).
             let notes = clip.midiNotes.filter { !$0.disabled }
             guard !notes.isEmpty else { continue }
-            let xOffset = (clip.startTime - groupStartTime + inst.shift) * pixelsPerSecond
+            let originX = (clip.startTime - groupStartTime + inst.shift) * pixelsPerSecond
             let winLo = inst.winLo * pixelsPerSecond
             let winHi = inst.winHi * pixelsPerSecond
             var local: [Int: Path] = [:]
             MidiNotesDrawing.forEachNote(
                 notes: notes, layout: lay, secPerBeat: secPerBeat, pixelsPerSecond: pixelsPerSecond,
-                xOffset: xOffset, size: size, loopRange: clip.loopMarkerLocalRange,
+                originX: originX, size: size, loopRange: clip.loopMarkerLocalRange,
                 visibleX: Double(visStart)...Double(visEnd)) { rect, velocity in
                 // The attack must fall inside the window (a note whose attack is cut away is not
                 // played), and the body stops at the window's end.

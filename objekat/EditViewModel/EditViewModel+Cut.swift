@@ -21,33 +21,6 @@ extension EditViewModel {
                                                       speedRatio: sr, warp: w, isReversed: rev))
     }
 
-    // MARK: - Splitting the MIDI notes
-
-    /// Distributes the notes of a MIDI clip either side of `splitBeat` (beats relative to the
-    /// start of the clip): left = the notes starting before the bound, TRUNCATED at the bound;
-    /// right = the notes starting at/after the bound, REBASED to 0 (fresh ids — note ids
-    /// have to stay unique across every clip, see `selectedMidiNoteIDs`). The DAW
-    /// convention: a note straddling the bound belongs to the left half, and its tail is not re-triggered
-    /// on the right. Used by the note-aware split/truncation (the same behaviour as audio clips).
-    static func splitMidiNotes(_ notes: [MidiNote], atBeat splitBeat: Double)
-        -> (left: [MidiNote], right: [MidiNote]) {
-        var left: [MidiNote] = [], right: [MidiNote] = []
-        for n in notes {
-            if n.startBeat < splitBeat {
-                var ln = n
-                ln.lengthBeats = min(n.lengthBeats, max(0.01, splitBeat - n.startBeat))
-                left.append(ln)
-            } else {
-                right.append(MidiNote(pitch: n.pitch,
-                                      startBeat: n.startBeat - splitBeat,
-                                      lengthBeats: n.lengthBeats,
-                                      velocity: n.velocity,
-                                      disabled: n.disabled))
-            }
-        }
-        return (left, right)
-    }
-
     /// Converting timeline seconds → beats at the current tempo (MIDI clips = beats-based).
     func beatsFromSeconds(_ secs: Double) -> Double {
         secs * (engine?.getTempo() ?? 120) / 60.0
@@ -368,22 +341,16 @@ extension EditViewModel {
             rightIDMap[child.id] = rc.id
             return (lc, rc)
 
-        case .midiClip(let notes, let lengthBeats):
-            let splitBeat = beatsFromSeconds(splitTime - childStart)
-            let (leftNotes, rightNotes) = Self.splitMidiNotes(notes, atBeat: splitBeat)
+        case .midiClip:
+            // Each half keeps every note, the other half's being masked (@see MidiContentWindow).
+            let rightPiece = midiPiece(of: child, from: splitTime - childStart, freshIDs: true)
             var lc = child
             lc.duration = splitTime - childStart
             lc.fadeOut      = 0
             lc.fadeOutCurve = Self.freshCutCurve   // @see freshCutCurve
             lc.automation = autoL
             lc.markers    = markL
-            lc.kind = .midiClip(notes: leftNotes,
-                                lengthBeats: max(0.01, min(lengthBeats, splitBeat)))
-            // A take of a recording through a loop: each half keeps looking through the sequence, from where it is.
-            let seqRefs = child.liveMidiSequence.map {
-                MidiSequenceWindow.split(ref: $0, original: notes, left: leftNotes, right: rightNotes, atBeat: splitBeat)
-            }
-            lc.midiSequence = seqRefs?.left
+            adopt(midiPiece(of: child, from: 0, to: splitTime - childStart, freshIDs: false), in: &lc)
             var rc = child.derivedCopy(
                 startTime: splitTime, duration: childEnd - splitTime, lane: child.lane,
                 fadeIn: 0, fadeOut: child.fadeOut,
@@ -394,9 +361,8 @@ extension EditViewModel {
                 automation: autoR,
                 markers: markR,
                 araSource: .some(copiedARASource(of: child)),
-                kind: .midiClip(notes: rightNotes,
-                                lengthBeats: max(0.01, lengthBeats - splitBeat)))
-            rc.midiSequence = seqRefs?.right
+                kind: .midiClip(notes: rightPiece.notes, lengthBeats: rightPiece.lengthBeats))
+            adopt(rightPiece, in: &rc)
             rightIDMap[child.id] = rc.id
             return (lc, rc)
 
@@ -915,17 +881,17 @@ extension EditViewModel {
 
         // Case 2ter: a MIDI clip (top-level or a child) — a note-aware split, the same behaviour
         // as audio clips. No engine splitSoundObject: the right half = a complete NEW MIDI
-        // object (a cloned instrument, cloned+linked plugins), the notes distributed/rebased through
-        // splitMidiNotes (a straddling note is truncated on the left, not re-triggered on the right).
+        // object (a cloned instrument, cloned+linked plugins). Each half keeps ALL the notes in its own
+        // frame, those outside its window masked: an edge pulled out gives them back (@see midiPiece).
+        // A straddling note is silenced by the left half's end, not re-triggered on the right.
         if let original = find(id: id),
-           case .midiClip(let notes, let lengthBeats) = original.kind {
+           original.isMIDI {
 
             let splitRel = splitTime - original.startTime
             guard splitRel > 0.01, splitRel < original.duration - 0.01 else { return nil }
             let parent = parentGroup(for: id)
 
-            let splitBeat = beatsFromSeconds(splitRel)
-            let (leftNotes, rightNotes) = Self.splitMidiNotes(notes, atBeat: splitBeat)
+            let rightPiece = midiPiece(of: original, from: splitRel, freshIDs: true)
 
             // copiedPlugins backfills a linkGroupID onto the ORIGINAL (see the aux case) → re-read
             // `left` AFTER. The right instrument = a new instance (its state captured live).
@@ -941,13 +907,7 @@ extension EditViewModel {
             left.fadeOutCurve = Self.freshCutCurve   // @see freshCutCurve
             left.automation = autoL
             left.markers    = markL
-            left.kind     = .midiClip(notes: leftNotes,
-                                      lengthBeats: max(0.01, min(lengthBeats, splitBeat)))
-            // A take of a recording through a loop: each half keeps looking through the sequence, from where it is.
-            let seqRefs = original.liveMidiSequence.map {
-                MidiSequenceWindow.split(ref: $0, original: notes, left: leftNotes, right: rightNotes, atBeat: splitBeat)
-            }
-            left.midiSequence = seqRefs?.left
+            adopt(midiPiece(of: original, from: 0, to: splitRel, freshIDs: false), in: &left)
 
             let rightID = UUID()
             var right = original.derivedCopy(
@@ -960,9 +920,8 @@ extension EditViewModel {
                 automation: autoR,
                 markers: markR,
                 araSource: .some(copiedARASource(of: original)),
-                kind: .midiClip(notes: rightNotes,
-                                lengthBeats: max(0.01, lengthBeats - splitBeat)))
-            right.midiSequence = seqRefs?.right
+                kind: .midiClip(notes: rightPiece.notes, lengthBeats: rightPiece.lengthBeats))
+            adopt(rightPiece, in: &right)
 
             // Model: replace the original with `left`, insert `right` just after.
             if let parent {
@@ -978,7 +937,7 @@ extension EditViewModel {
                 items.append(right)
             }
 
-            // Engine: left = the same object (its window + truncated notes pushed again);
+            // Engine: left = the same object (its window + its notes pushed again);
             // right = a complete new MIDI object, put back into the group or the stem.
             syncPosition(left)
             syncMidiNotes(left)

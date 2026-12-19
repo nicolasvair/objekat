@@ -16,7 +16,7 @@ a pointer and are NOT driven here; the model calls underneath them are):
   C. A DEEP cut (`object.split_at` default) distributes the children; healing glues the continuous
      halves back into whole clips (same file, source offset continuous) — the sound is unchanged.
   D. Recursion: a sub-group cut with its parent heals with it.
-  E. Refusals: a gap, a lone group, different parents, a looping group — each `invalid_state`, and
+  E. Refusals: a gap with something in it, a lone group, different parents, a looping group — each `invalid_state`, and
      nothing moves (no undo point left behind).
   F. The menu: `selection.context_action heal_groups` is offered on two jointive groups (and is
      greyed otherwise); `timesel.heal` joins only the junction a range COVERS.
@@ -202,8 +202,10 @@ with ObjekatClient(SOCK) as c:
     frozen = state()
     e = refused("group.heal", ids=[G])
     check("E1 a lone group is refused", e is not None and e.code == "invalid_state", str(e))
+    blocker = cmd("object.add", path=BIP, lane=listing()[G2]["lane"], start=30.5)["id"]
     e = refused("group.heal", ids=[G2, G3])
-    check("E2 a gap is refused", e is not None and e.code == "invalid_state", str(e))
+    check("E2 a gap with something in it is refused", e is not None and e.code == "invalid_state", str(e))
+    cmd("object.remove", ids=[blocker])
     e = refused("group.heal", ids=[H1, H2])
     check("E3 different parents are refused", e is not None and e.code == "invalid_state", str(e))
     e = refused("group.heal", ids=[K1, K2])

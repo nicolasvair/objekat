@@ -61,23 +61,23 @@ extension CommandRegistry {
         }
 
         register("group.heal",
-                 summary: "Joins the pieces of a cut group into ONE group. `ids`: groups, same parent "
-                        + "and lane, JOINTIVE (the end of one is the start of the next, 10 µs); chains "
-                        + "of more than two pieces are joined whole. The result keeps the LEFT piece's "
-                        + "id, name, settings, plugins and sends; its window is the union; the fade-in "
-                        + "is the left's, the fade-out the right-most's, none at a junction. The "
-                        + "children of both pieces are cropped to their piece at the junction, then "
-                        + "what touches is joined: sub-groups (recursively), audio clips (same file, "
-                        + "continuous source offset taking the speed into account, same mix, "
-                        + "equivalent plugins), MIDI clips (same instrument, notes concatenated) and "
-                        + "auxes; the rest stays side by side. After a window-only cut the original "
-                        + "is restored exactly. Refused with `invalid_state` for fewer than two "
-                        + "groups, different parents, a gap or an overlap, a looping group, an "
-                        + "infinite bus, a consolidated object or a render under way. ONE undo "
-                        + "point. Answers `merged` (the surviving ids), `absorbed` (the pieces gone), "
-                        + "`removed_children` (children that vanished: glued or cropped away) and "
-                        + "`glued` (how many pairs became one).",
-                 params: [ParamSpec("ids", "array<uuid>", "The groups to join.")],
+                 summary: "Joins objects that follow each other into ONE (\"Réunir\"). `ids`: two or more objects of "
+                        + "one kind (groups, MIDI clips, finite auxes, audio clips), same parent and lane. A GAP "
+                        + "between them is allowed and stays a silence (refused if another object lies in it); an "
+                        + "overlap is refused, except for MIDI clips, whose notes mix; audio clips join only when "
+                        + "they are one source, continuous and touching. The result keeps the LEFT one's id, name, "
+                        + "settings, instrument, plugins and sends; its window is the union; the fade-in is the "
+                        + "left's, the fade-out the last one's, none at a junction. Curves are joined; one only the "
+                        + "right one carried is kept, held at the left one's setting until then. Notes masked "
+                        + "behind the two outer edges stay masked, a note a cut went through is whole again. Two "
+                        + "groups: their children are cropped to their piece at the junction, then what touches "
+                        + "there with the same settings is joined too (a window-only cut is restored exactly). "
+                        + "Refused with `invalid_state`: fewer than two objects, different parents, lanes or kinds, "
+                        + "a looping object, an infinite bus, a consolidated group, an ARA source, a render under "
+                        + "way. ONE undo point. Answers `merged` (the surviving ids), `absorbed` (the pieces gone), "
+                        + "`removed_children` (children that vanished: glued or cropped away) and `glued` (how many "
+                        + "pairs of children became one).",
+                 params: [ParamSpec("ids", "array<uuid>", "The objects to join.")],
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let ids = try CommandAdapters.existingIDs(try p.uuids("ids"), in: vm)
