@@ -151,7 +151,8 @@ struct StemStripsToolbarView: View {
                 // gesture that practically never recognises (an unreachable `minimumDistance`)
                 // rather than a real one that would always refuse — kept the same TYPE as the
                 // real gesture via `AnyGesture` so the ternary below type-checks.
-                .gesture(stem.id == viewModel.mainStemID
+                // High priority, or the strip's tap takes a short drag over (@see ClickAfterDrag).
+                .highPriorityGesture(stem.id == viewModel.mainStemID
                          ? AnyGesture(DragGesture(minimumDistance: .greatestFiniteMagnitude))
                          : stemDragGesture(for: stem))
                 .overlay(StemColorMenuOverlay(viewModel: viewModel, stemID: stem.id))
@@ -297,7 +298,7 @@ struct StemStripsToolbarView: View {
 
     private func stemDragGesture(for stem: Stem) -> AnyGesture<DragGesture.Value> {
         AnyGesture(
-            DragGesture(minimumDistance: 4, coordinateSpace: .named("stemBar"))
+            DragGesture(minimumDistance: ClickAfterDrag.shakyClickPx, coordinateSpace: .named("stemBar"))
                 .onChanged { value in handleStemDragChanged(stem, pointerX: value.location.x) }
                 .onEnded { value in handleStemDragEnded(stem, pointerX: value.location.x) }
         )

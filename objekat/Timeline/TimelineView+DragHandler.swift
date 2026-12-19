@@ -519,6 +519,65 @@ extension TimelineView {
         }
     }
 
+    /// A press on TIME — the bare canvas, or the upper half of an object or of a comment — starts
+    /// tracing a range (⇧ grows the one held, ⌥ slips the content instead). `zone` / `item`: the block
+    /// under the hand, nil on the canvas and on a comment.
+    private func beginTimeSelectionDrag(_ value: CanvasDrag, zone: ClipEditZone?, item: SoundObject?) {
+        let p = value.startLocation
+        let shift = NSEvent.modifierFlags.contains(.shift)
+        let t0 = viewModel.snapTime(max(0, p.x / pixelsPerSecond))
+        let l0 = max(0, Int((p.y - rulerHeight) / laneStep))
+        // ⌥ on the RANGE itself — a bare canvas or a block's upper band, inside the
+        // rectangle: it is the range one grabs, hence a slip. An object's body, on the other
+        // hand, stays an object's body: ⌥ copies the object there, whether the range covers it
+        // or not (@see further down). Without that, the gesture's nature depended on whether a
+        // time selection existed instead of depending on what one grabs.
+        if NSEvent.modifierFlags.contains(.option),
+           !NSEvent.modifierFlags.contains(.command),
+           beginSlipDrag(clips: slipGrab(at: p, zone: zone, item: item)) {
+            return
+        }
+        var existingForDrag: TimeSelection? = nil
+        if shift {
+            existingForDrag = viewModel.baseTimeSelection()
+            if existingForDrag != nil { viewModel.selectedIDs = [] }
+        }
+        var state = TimeSelectionDragState(
+            anchorTime: t0, anchorLane: l0,
+            currentTime: t0, currentLane: l0,
+            existingSelection: existingForDrag
+        )
+        let endX = p.x + value.translation.width
+        let endY = p.y + value.translation.height
+        state.currentTime = viewModel.snapTime(max(0, endX / pixelsPerSecond))
+        state.currentLane = max(0, Int((endY - rulerHeight) / laneStep))
+        viewModel.caretLane = nil
+        viewModel.timeSelection = state.selection
+        timeSelectionDrag = state
+    }
+
+    /// The undo journal, for `ClickAfterDrag`.
+    var undoJournal: ClickAfterDrag.Journal {
+        ClickAfterDrag.Journal(pushes: viewModel.undoPushCount, depth: viewModel.undoStack.count)
+    }
+
+    /// The hand lets go of the canvas's drag. What it held is read BEFORE the gesture is closed, so
+    /// that the click SwiftUI sends with the same mouse-up can be told from a real one
+    /// (@see ClickAfterDrag).
+    func endCanvasDrag(_ value: CanvasDrag) {
+        let traces = timeSelectionDrag != nil || rulerSelectionDrag != nil
+        let grips = moveDrag != nil || resizeDrag != nil || trimDrag != nil || fadeDrag != nil
+            || volumeDrag != nil || panDrag != nil || sendDrag != nil || cutDrag != nil
+            || slipDrag != nil || loopRangeDrag != nil || crossfadeDrag != nil
+            || markerBandDrag != nil || commentDrag != nil || objectMarkerDrag != nil
+            || infiniteBusDrag != nil
+        handleCanvasDrag(value, phase: .ended)
+        let traced = viewModel.timeSelection.map { $0.timeRange.upperBound > $0.timeRange.lowerBound } ?? false
+        clickAfterDrag.dragEnded(held: traces ? .range(traced: traced) : grips ? .grip : .nothing,
+                                 travel: hypot(value.translation.width, value.translation.height),
+                                 journal: undoJournal, event: NSApp.currentEvent?.timestamp)
+    }
+
     func handleCanvasDrag(_ value: CanvasDrag, phase: DragPhase) {
         // "Choose object" armed: the canvas is a picker, nothing is dragged (the click decides).
         if viewModel.routePick != nil { return }
@@ -636,8 +695,13 @@ extension TimelineView {
             // the same order as the click (@see handleCanvasTap), and for the same reason. Nothing
             // under it is reachable while the hand is on it, which is the price of laying a note on
             // top of the matter it talks about.
-            if commentZone(at: p) != nil {
-                handleCommentDrag(value, phase: phase)
+            // Its upper half is TIME, as an object's: the range is traced there too.
+            if let z = commentZone(at: p) {
+                if z.part == nil {
+                    beginTimeSelectionDrag(value, zone: nil, item: nil)
+                } else {
+                    handleCommentDrag(value, phase: phase)
+                }
                 return
             }
             // (The Cut tool never gets here — it is dispatched above — and its click is too:
@@ -731,36 +795,7 @@ extension TimelineView {
             let startsTimeSelection: Bool = hitZone.map { $0 == .timeSelect } ?? true
 
             if startsTimeSelection {
-                let shift = NSEvent.modifierFlags.contains(.shift)
-                let t0 = viewModel.snapTime(max(0, p.x / pixelsPerSecond))
-                let l0 = max(0, Int((p.y - rulerHeight) / laneStep))
-                // ⌥ on the RANGE itself — a bare canvas or a block's upper band, inside the
-                // rectangle: it is the range one grabs, hence a slip. An object's body, on the other
-                // hand, stays an object's body: ⌥ copies the object there, whether the range covers it
-                // or not (@see further down). Without that, the gesture's nature depended on whether a
-                // time selection existed instead of depending on what one grabs.
-                if NSEvent.modifierFlags.contains(.option),
-                   !NSEvent.modifierFlags.contains(.command),
-                   beginSlipDrag(clips: slipGrab(at: p, zone: hitZone, item: hitItem)) {
-                    return
-                }
-                var existingForDrag: TimeSelection? = nil
-                if shift {
-                    existingForDrag = viewModel.baseTimeSelection()
-                    if existingForDrag != nil { viewModel.selectedIDs = [] }
-                }
-                var state = TimeSelectionDragState(
-                    anchorTime: t0, anchorLane: l0,
-                    currentTime: t0, currentLane: l0,
-                    existingSelection: existingForDrag
-                )
-                let endX = p.x + value.translation.width
-                let endY = p.y + value.translation.height
-                state.currentTime = viewModel.snapTime(max(0, endX / pixelsPerSecond))
-                state.currentLane = max(0, Int((endY - rulerHeight) / laneStep))
-                viewModel.caretLane = nil
-                viewModel.timeSelection = state.selection
-                timeSelectionDrag = state
+                beginTimeSelectionDrag(value, zone: hitZone, item: hitItem)
                 return
             }
 
@@ -1170,7 +1205,15 @@ extension TimelineView {
                             made.insert(CrossfadeGrab.Pair(left: z.leftID, right: z.rightID))
                         }
                     }
-                    if !made.isEmpty { viewModel.selectCrossfades(made) }
+                    if !made.isEmpty {
+                        // The objects of the gesture whose fade did NOT become a crossfade stay
+                        // selected beside the zones: the hand goes on with all it held.
+                        let kept = viewModel.selectedIDs
+                            .intersection(state.ids.filter { state.seamNeighbours[$0] == nil })
+                            .subtracting(made.flatMap { [$0.left, $0.right] })
+                        viewModel.selectCrossfades(made)
+                        if !kept.isEmpty { viewModel.withMixedSelection { viewModel.selectedIDs = kept } }
+                    }
                 }
                 fadeDrag = nil
             } else {
@@ -2472,11 +2515,6 @@ extension TimelineView {
                                    toRelativeTime: rel, pushesUndo: false)
     }
 
-    /// The part of a comment a point lands on: its body, or one of its two ends.
-    ///
-    /// The handles are capped like a clip's (@see handleWidth), with one difference that matters:
-    /// a comment can be made very short, and a wide handle on a narrow one would leave no body to
-    /// grab. Hence a quarter of it capped at 10 px, under which the two ends give way to the move.
     /// The cursor of a comment's edge: an OBJECT's edge cursor (the `[` / `]` bracket and the arrows
     /// of where it can still go), not the system ↔ it used to wear — one vocabulary for every edge,
     /// and an image of another size than the open hand of the body, which the screen would
@@ -2493,7 +2531,10 @@ extension TimelineView {
         return TimelineCursors.edge(open: left, canLeft: -lim.lo > eps, canRight: lim.hi > eps)
     }
 
-    func commentZone(at point: CGPoint) -> (id: UUID, part: CommentDragState.Part)? {
+    /// The part of a comment a point lands on: its body, one of its two ends, or nil for its upper
+    /// half, which is TIME. An object's own carve-up (@see ClipEditZone.resolve), read as an object
+    /// with no fades: the same handles, the same 50 % line, hence the same gestures.
+    func commentZone(at point: CGPoint) -> (id: UUID, part: CommentDragState.Part?)? {
         guard pixelsPerSecond > 0 else { return nil }
         for p in viewModel.visibleComments.reversed() {  // the last laid is the one on top
             let x0 = p.absStart * pixelsPerSecond
@@ -2503,10 +2544,16 @@ extension TimelineView {
             guard point.x >= x0, point.x <= x1, point.y >= y0, point.y <= y0 + blockHeight,
                   p.isUnmasked(atX: point.x, pixelsPerSecond: pixelsPerSecond)
             else { continue }
-            let handle = min(10, (x1 - x0) / 4)
-            if point.x <= x0 + handle { return (p.id, .resizeLeft) }
-            if point.x >= x1 - handle { return (p.id, .resizeRight) }
-            return (p.id, .move)
+            let w = max(x1 - x0, 2)
+            switch ClipEditZone.resolve(localX: point.x - x0, localY: point.y - y0,
+                                        blockWidth: w, blockHeight: blockHeight,
+                                        handleW: handleWidth(blockWidth: w),
+                                        fadeInPx: 0, fadeOutPx: 0, hasFades: false) {
+            case .trimLeft:    return (p.id, .resizeLeft)
+            case .resizeRight: return (p.id, .resizeRight)
+            case .timeSelect:  return (p.id, nil)
+            default:           return (p.id, .move)
+            }
         }
         return nil
     }
@@ -2552,10 +2599,10 @@ extension TimelineView {
     func handleCommentDrag(_ value: CanvasDrag, phase: DragPhase) {
         if commentDrag == nil {
             guard phase == .changed, pixelsPerSecond > 0,
-                  let z = commentZone(at: value.startLocation),
+                  let z = commentZone(at: value.startLocation), let part = z.part,
                   let p = viewModel.visibleComments.first(where: { $0.id == z.id })
             else { return }
-            if z.part == .move {
+            if part == .move {
                 // A comment grabbed inside a zone that STARTS in it is part of what the zone
                 // carries: the zone is taken, as an object's body inside it would take it (the
                 // comment's body is an object's body — lot I). The ends stay crop handles.
@@ -2579,7 +2626,7 @@ extension TimelineView {
                 viewModel.selectAnnotation(.comment(p.id))
             }
             viewModel.snapGuide = nil       // the last gesture's line is not this one's
-            commentDrag = CommentDragState(id: p.id, part: z.part, originStart: p.absStart,
+            commentDrag = CommentDragState(id: p.id, part: part, originStart: p.absStart,
                                            originDuration: p.comment.duration,
                                            originLane: p.comment.lane,
                                            group: viewModel.commentCropAnchors(viewModel.selectedCommentIDs),

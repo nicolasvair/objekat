@@ -5,6 +5,9 @@
   A. Several crossfades selected at once, by the objects' own rule — plain / ⌘ (toggle) / ⇧ (extend over
      the rectangle) — mixed with objects (⌘-click on an object keeps the crossfades, ⌘ on a crossfade keeps
      the objects), and ⌫ closing them all (and deleting the objects held with them) in ONE undo.
+  C. A gesture on SEVERAL objects leaves them all selected (19 December 2026): an empty group, three ⌥ copies,
+     ⌘A, a trim, a move — and a plain click still comes back to one. The click a short drag sends along with it
+     is the view's (@see ClickAfterDrag, tools/test_click_after_drag.swift) and is not driven here.
   B. Two comments never lie on top of each other: created, moved, cropped or pasted over another, the one
      laid wins and the one underneath is cut back (trimmed, split round a hole, gone).
 
@@ -153,6 +156,33 @@ with ObjekatClient(SOCK) as c:
     n0 = len(comments())
     cmd("edit.undo")   # the comment on the other row
     check("undo restores the row count", len(comments()) == n0 - 1, len(comments()))
+
+    # ---- C. The selection survives the gesture (model half)
+    cmd("project.new")
+    cmd("timesel.set", **{"start": 4.0, "end": 8.0, "lanes": [0]})
+    g0 = cmd("timesel.group")
+    objs = lambda: [o for o in cmd("object.list")["objects"]]
+    check("an empty group from a bare zone", len(objs()) == 1, (g0, objs()))
+    first = objs()[0]["id"]
+    held = first
+    for i in range(3):
+        cmd("debug.move_drop", id=held, dl=1, dt=0.0, alt=True)
+        sel = cmd("selection.get")["ids"]
+        check("⌥ copy %d is what is selected" % (i + 1), len(sel) == 1 and sel[0] != held, sel)
+        held = sel[0]
+    every = set(o["id"] for o in objs())
+    selected = lambda: set(cmd("selection.get")["ids"])
+    cmd("selection.all")
+    check("⌘A: the four groups", len(every) == 4 and selected() == every, selected())
+    for edge, dt in (("end", -1.0), ("start", 0.5), ("end", 0.25)):
+        cmd("debug.trim_drop", id=first, edge=edge, dt=dt)
+        check("trim %s %+g: the four stay selected" % (edge, dt), selected() == every, selected())
+    durs = set(round(o["duration"], 6) for o in objs())
+    check("…and all four were trimmed", durs == {2.75}, durs)
+    cmd("debug.move_drop", id=first, ids=sorted(every - {first}), dl=0, dt=1.0)
+    check("move: the four stay selected", selected() == every, selected())
+    cmd("selection.click", id=first)
+    check("a plain click comes back to one", selected() == {first}, selected())
 
 print("\n%d failure(s)" % len(fails))
 sys.exit(1 if fails else 0)

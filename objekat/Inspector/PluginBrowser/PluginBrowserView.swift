@@ -364,7 +364,8 @@ struct PluginBrowserView: View {
             }
             .offset(x: colourTabOffset(position))
             .zIndex(colourDrag?.from == position ? 1 : 0)
-            .gesture(colourTabDrag(position, tabs: tabs))
+            // High priority, or the tab's tap takes a short drag over (@see ClickAfterDrag).
+            .highPriorityGesture(colourTabDrag(position, tabs: tabs))
     }
 
     /// A tab that wears its own chrome (a `CategoryChip`): no capsule, the same tap, trait and tooltip as
@@ -396,7 +397,7 @@ struct PluginBrowserView: View {
     }
 
     private func colourTabDrag(_ position: Int, tabs: [Int]) -> some Gesture {
-        DragGesture(minimumDistance: 4, coordinateSpace: .named(Self.colourTabSpace))
+        DragGesture(minimumDistance: ClickAfterDrag.shakyClickPx, coordinateSpace: .named(Self.colourTabSpace))
             .onChanged {
                 if colourDrag?.from != position {
                     colourDrag = ColourTabDrag(from: position,

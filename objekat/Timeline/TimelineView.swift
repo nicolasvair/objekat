@@ -271,6 +271,8 @@ struct TimelineView: View {
     @State var moveDrag: MoveDragState? = nil
     /// A drag held while the view scrolls (@see CanvasDragScrollFollow).
     @State var scrollFollow = CanvasDragScrollFollow()
+    /// Tells a click from the tail of a short drag (@see ClickAfterDrag).
+    @State var clickAfterDrag = ClickAfterDrag()
     @State var resizeDrag: ResizeDragState? = nil
     @State var trimDrag: TrimDragState? = nil
     @State var fadeDrag: FadeDragState? = nil
@@ -1170,11 +1172,19 @@ struct TimelineView: View {
             .frame(width: totalDuration * pixelsPerSecond, height: canvasHeight, alignment: .topLeading)
             .contentShape(Rectangle())
             .timelineHoverHelp(hoverStore)
-            .onLocatedTapCompat(coordinateSpace: .local) { handleCanvasTap(at: $0) }
+            // A short drag fires the tap as well, on its own mouse-up: that click is not one
+            // (@see ClickAfterDrag).
+            .onLocatedTapCompat(coordinateSpace: .local) {
+                guard !clickAfterDrag.swallows(clickAt: NSApp.currentEvent?.timestamp) else { return }
+                handleCanvasTap(at: $0)
+            }
             .simultaneousGesture(
                 DragGesture(minimumDistance: 3, coordinateSpace: .local)
-                    .onChanged { handleCanvasDrag(CanvasDrag($0), phase: .changed) }
-                    .onEnded   { handleCanvasDrag(CanvasDrag($0), phase: .ended)   }
+                    .onChanged {
+                        clickAfterDrag.dragMoved(undoJournal)
+                        handleCanvasDrag(CanvasDrag($0), phase: .changed)
+                    }
+                    .onEnded { endCanvasDrag(CanvasDrag($0)) }
             )
             .overlay(
                 HoverTracker { pos in
@@ -1532,11 +1542,17 @@ struct TimelineView: View {
             hoverStore.clearZoneAndCut()
             return
         }
-        // A COMMENT: the ends crop, the body moves — the cursor says which, exactly as it does on a
-        // clip. Asked before the blocks, like the click and the drag.
+        // A COMMENT: the ends crop, the body moves, the upper half is time — the cursor says which,
+        // exactly as it does on a clip. Asked before the blocks, like the click and the drag.
         if viewModel.activeTool == .toolSelection, let z = commentZone(at: pos) {
-            TimelineCursorKeeper.set(z.part == .move ? NSCursor.openHand
-                                     : commentEdgeCursor(id: z.id, part: z.part))
+            if let part = z.part {
+                TimelineCursorKeeper.set(part == .move ? NSCursor.openHand
+                                         : commentEdgeCursor(id: z.id, part: part))
+            } else {
+                let slipping = NSEvent.modifierFlags.contains(.option)
+                    && !slipGrab(at: pos, zone: nil, item: nil).isEmpty
+                TimelineCursorKeeper.set(slipping ? NSCursor.resizeLeftRight : NSCursor.iBeam)
+            }
             hoverStore.clearZoneAndCut()
             return
         }
