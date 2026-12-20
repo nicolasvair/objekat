@@ -697,6 +697,7 @@ extension EditViewModel {
         pianoRollBasePitchByClip = [:]
         pianoRollCropByClip = [:]
         pianoRollCropOffsetByClip = [:]
+        midiExpressionShownByClip = [:]
         groupsFoldedFromAutomation = []
         exportRegionsDeselected = []   // the export panel's ticks belong to the session, not to the next project
         armedGroupIDs = []             // an armed zone belongs to the document it was armed in

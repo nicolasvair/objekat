@@ -25,7 +25,7 @@
 //         ../objekat/App/LaunchArguments.swift \
 //         ../objekat/SoundObject/FXLinkDivergence.swift \
 //         ../objekat/Shared/LoopRetrim.swift \
-//         ../objekat/SoundObject/MidiSequenceWindow.swift \
+//         ../objekat/SoundObject/MidiExpressions.swift ../objekat/SoundObject/MidiSequenceWindow.swift \
 //         test_fxlink_divergence.swift \
 //         -o /tmp/fxdiv && /tmp/fxdiv '<file>=<expected divergent members>' …
 //

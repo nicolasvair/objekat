@@ -36,7 +36,7 @@
 //         ../objekat/SoundObject/PluginIDReport.swift \
 //         ../objekat/Shared/ARAUndoPolicy.swift \
 //         ../objekat/Shared/LoopRetrim.swift \
-//         ../objekat/SoundObject/MidiSequenceWindow.swift \
+//         ../objekat/SoundObject/MidiExpressions.swift ../objekat/SoundObject/MidiSequenceWindow.swift \
 //         ../objekat/Inspector/Synoptic/SynopticWidthFlow.swift \
 //         ../objekat/Shared/ClipEditZone.swift \
 //         ../objekat/Shared/Compat/CompatPolicy.swift \

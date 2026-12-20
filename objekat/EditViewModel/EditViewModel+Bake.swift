@@ -206,6 +206,7 @@ extension EditViewModel {
             let classic = absorbingMidiSequence(o)
             if case .midiClip(let notes, let len) = classic.kind {
                 n.kind = .midiClip(notes: Self.freshNoteIDs(notes), lengthBeats: len)
+                n.midiExpressions = classic.midiExpressions
                 n.midiSequence = nil     // taken from a sidecar: the sequence it named is not this project's to follow
             }
             return n

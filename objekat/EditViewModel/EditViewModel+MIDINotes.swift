@@ -25,6 +25,9 @@ extension EditViewModel {
     struct MidiNotesClipboard {
         var notes: [MidiNote]
         var sourceClipID: UUID
+        /// A passage of expression copied INSTEAD of notes (its points from beat 0), and how long it lasts.
+        var expression: MidiExpressionLane? = nil
+        var expressionLength: Double = 0
     }
 
     /// Every MIDI clip in the project (top-level + descendants of groups), flattened.
@@ -171,7 +174,7 @@ extension EditViewModel {
     /// goes to the end of what was pasted (`seekRequest`, like the objects' paste), so a second ⌘V
     /// chains onto the first.
     func pasteMidiNotes() {
-        guard let cb = midiNotesClipboard, !cb.notes.isEmpty,
+        guard let cb = midiNotesClipboard, !cb.notes.isEmpty || cb.expression != nil,
               let targetID = midiPasteTargetClipID(cb),
               let clip = find(id: targetID), clip.isMIDI else { return }
 
@@ -180,6 +183,10 @@ extension EditViewModel {
         let snappedAbs = (effectiveSnapEnabled && g > 0)
             ? (cursorPosition / g).rounded() * g : cursorPosition
         let anchorBeat = max(0, (snappedAbs - clip.startTime) / secPerBeat)
+        if let lane = cb.expression {
+            pasteMidiExpression(lane, length: cb.expressionLength, inClip: targetID, atBeat: anchorBeat)
+            return
+        }
         // The end of the pasted block, in beats from the clip's start.
         let endBeat = anchorBeat + (cb.notes.map { $0.startBeat + $0.lengthBeats }.max() ?? 0)
         let endAbs = clip.startTime + endBeat * secPerBeat

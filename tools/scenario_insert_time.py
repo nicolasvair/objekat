@@ -225,8 +225,10 @@ with ObjekatClient(SOCK) as c:
               approx(midis[0]["start"], 3.0) and approx(midis[0]["duration"], 1.0)
               and approx(midis[1]["start"], 6.0) and approx(midis[1]["duration"], 4.0),
               str([(o["start"], o["duration"]) for o in midis]))
-        n = [cmd("object.get", id=o["id"])["midi_notes"] for o in midis]
-        check("4: each half kept its note", n == [1, 1], str(n))
+        # Each half holds every note of the clip, the other half's masked outside its window.
+        notes = [[x["start_beat"] for x in cmd("midi.list_notes", id=o["id"])["notes"]] for o in midis]
+        n = [len([b for b in ns if -1e-6 <= b < o["duration"] * bps - 1e-6]) for ns, o in zip(notes, midis)]
+        check("4: each half shows its note and masks the other", n == [1, 1] and [len(x) for x in notes] == [2, 2], str(notes))
     cmd("edit.undo")
     check("4: ONE undo gives the clip back",
           len([o for o in objs().values() if o["kind"] == "midi"]) == 1)

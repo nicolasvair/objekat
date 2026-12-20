@@ -15,7 +15,7 @@ The virtual device "OBJ Virtual MIDI" is fed by `midi.virtual.send`. The instrum
   D  a 4-note take: pitches / velocities / timing, ONE undo point, an empty clip hosted by the zone, no file
   E  second take: newest on top, the previous muted; "add" mode; the same input on two zones; the same take
      played twice does not touch the first one
-  F  no note = no take (the mutes are given back); punch-in; a note held at the stop is closed; sustain pedal
+  F  no note = an empty take; punch-in; a note held at the stop is closed; sustain pedal
   G  mixed audio + MIDI recording (one file for the audio zone, none for the MIDI one)
   H  refusals; the file (format 35, recordMidiInput, zoneInstruments) and its reading back
   I  Settings.xml is byte for byte what it was
@@ -391,8 +391,9 @@ try:
         c.send("rec.start")
         wait_pos(c, 31.0)
         r = c.send("rec.stop")
-        check("no note played: no take", r["last_takes"] == [] and kids(c, z3) == [], r["last_takes"])
-        check("... and no undo point", undo_depth(c) == d0, (d0, undo_depth(c)))
+        check("no note played: a take with no note", [t["notes"] for t in r["last_takes"]] == [[]] and len(kids(c, z3)) == 1, r["last_takes"])
+        check("... one undo point", undo_depth(c) == d0 + 1, (d0, undo_depth(c)))
+        c.send("edit.undo")
         # punch-in: the transport is playing, the press is at ~31
         c.send("transport.seek", {"seconds": 29})
         c.send("transport.play")
@@ -419,7 +420,7 @@ try:
         check("a note held at the stop is CLOSED (a take with one note of positive length)",
               th is not None and len(th["notes"]) == 1 and th["notes"][0]["length_beats"] > 0, th)
         c.send("midi.virtual.send", {"events": [{"kind": "off", "note": 55}]})
-        # L9: the previous takes are pushed one lane down while the take is made, and put back when nothing comes out of it
+        # L9: the previous takes are pushed one lane down while the take is made, and come back with the take's undo
         before = [(k["id"], k["lane"]) for k in kids(c, z3)]
         c.send("transport.seek", {"seconds": 33})
         d_empty = undo_depth(c)
@@ -429,10 +430,11 @@ try:
         check("L9: during a recording the previous takes are one lane down (the top lane is left empty)",
               during == [(i, l + 1) for i, l in before], (before, during))
         r = c.send("rec.stop")
+        check("L9: no note: an empty take on the top lane", [(t["notes"], t["lane"]) for t in r["last_takes"]] == [([], 0)], r["last_takes"])
+        c.send("edit.undo")
         after = [(k["id"], k["lane"]) for k in kids(c, z3)]
-        check("L9: no note, no take: every lane is back where it was", r["last_takes"] == [] and after == before, (before, after))
-        check("L9: ... and the point pushed for the shift is dropped", undo_depth(c) == d_empty, (d_empty, undo_depth(c)))
-        # sustain: note 0.3 s, the pedal is held 1.5 s -> the note lasts ~1.5 s
+        check("L9: its undo: every lane is back where it was, in one step", after == before and undo_depth(c) == d_empty, (before, after))
+        # sustain: note 0.3 s, the pedal is held 1.5 s -> the note keeps its 0.3 s, the pedal is beside it
         c.send("transport.seek", {"seconds": 35})
         c.send("rec.start")
         time.sleep(0.2)
@@ -446,8 +448,8 @@ try:
         r = c.send("rec.stop")
         ts = r["last_takes"][0] if r["last_takes"] else None
         sl = ts["notes"][0]["length_beats"] * SPB if ts and ts["notes"] else None
-        check("sustain pedal folded into the note duration (%s s ~ 1.5)" % (None if sl is None else round(sl, 2)),
-              sl is not None and 1.2 < sl < 1.8, ts)
+        check("the note is as long as the key was held (%s s ~ 0.3), the pedal is an expression" % (None if sl is None else round(sl, 2)),
+              sl is not None and 0.25 < sl < 0.4 and [p[1] for e in ts["expressions"] if e["kind"] == "cc64" for p in e["points"]] == [127, 0], ts)
         c.send("rec.arm", {"group": z3, "on": False})
 
         # ── G ----------------------------------------------------------------------------------------
@@ -504,7 +506,7 @@ try:
                         raw += open(os.path.join(dp, f), errors="ignore").read()
                     except OSError:
                         pass
-        check("the file is session format 42", "OBJEKAT session — format 43." in raw)
+        check("the file is session format 54", "OBJEKAT session — format 54." in raw)
         check("... with recordMidiInput on the zone", '"recordMidiInput"' in raw)
         check("... and the zone's instrument under zoneInstruments", '"zoneInstruments"' in raw)
         c.send("project.open", {"path": path})

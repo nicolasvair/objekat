@@ -668,6 +668,10 @@ extension TimelineView {
                 else if vm.automationSurfaceHasKeyboard {
                     DispatchQueue.main.async { vm.deleteSelectedAutomationPoints() }  // internal undo push
                 }
+                // The band under the notes: ⌫ takes the points of the passage traced, and is swallowed with none.
+                else if vm.liveMidiExpressionRange != nil {
+                    DispatchQueue.main.async { vm.deleteSelectedMidiExpression() }  // internal undo push
+                }
                 // The piano roll: if notes are selected, we delete them (NOT the clip).
                 // That is the 'we are in the piano roll' signal on the keyboard's side.
                 else if !vm.selectedMidiNoteIDs.isEmpty {
@@ -937,6 +941,8 @@ extension TimelineView {
                             } else if vm.sendSurfaceHasKeyboard {
                                 // The send cards hold the keyboard and have no ⌘D: a dead key, not a
                                 // duplication of the OBJECTS the hand is plainly not pointing at.
+                            } else if vm.liveMidiExpressionRange != nil {
+                                // A passage of expression has no ⌘D: a dead key, not a duplication of the clip.
                             } else if !vm.selectedMidiNoteIDs.isEmpty {
                                 vm.duplicateSelectedMidiNotes()   // the piano-roll context (internal undo push)
                             } else {

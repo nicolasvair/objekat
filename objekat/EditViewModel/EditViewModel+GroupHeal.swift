@@ -666,11 +666,13 @@ extension EditViewModel {
                       + MidiContentWindow.rebased(b.midiNotes, by: -offset)
             m.kind = .midiClip(notes: notes, lengthBeats: offset + b.midiLengthBeats)
             m.midiSequence = ra.signed(notes)
+            m.midiExpressions = MidiExpressions.joined(a.midiExpressions, lengthA: lengthA, b.midiExpressions, atBeat: offset)
             return m
         }
         let x = absorbingMidiSequence(a), y = absorbingMidiSequence(b)
         m.kind = .midiClip(notes: MidiContentWindow.joined(x.midiNotes, lengthA: lengthA, y.midiNotes, offsetB: offset),
                            lengthBeats: max(a.midiLengthBeats, offset + b.midiLengthBeats))
+        m.midiExpressions = MidiExpressions.joined(x.midiExpressions, lengthA: lengthA, y.midiExpressions, atBeat: offset)
         m.midiSequence = nil
         return m
     }

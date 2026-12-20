@@ -8,7 +8,7 @@
 // `MidiNote` is stood in for here (the real one lives in SoundObject.swift, which drags the model along): same
 // fields, same initialiser, Codable.
 //
-//     swiftc -parse-as-library ../objekat/SoundObject/MidiSequenceWindow.swift test_midi_sequence_window.swift \
+//     swiftc -parse-as-library ../objekat/SoundObject/MidiExpressions.swift ../objekat/SoundObject/MidiSequenceWindow.swift test_midi_sequence_window.swift \
 //         -o /tmp/tmsw && /tmp/tmsw
 //
 // Exit: 0 if every assertion passes, 1 otherwise.

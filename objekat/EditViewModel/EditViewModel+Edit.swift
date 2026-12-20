@@ -197,6 +197,8 @@ extension EditViewModel {
         // used to leave the old length behind. Nothing on the engine side reads it (`syncMidiNotes` pushes notes).
         obj.kind = .midiClip(notes: hit.notes, lengthBeats: max(1.0, beatsFromSeconds(obj.duration)))
         obj.midiSequence = hit.ref
+        obj.midiExpressions = MidiExpressions.window(midiSequences[ref.id]?.expressions ?? [],
+                                                     offsetBeats: hit.ref.offsetBeats, lengthBeats: beatsFromSeconds(obj.duration))
         return true
     }
 

@@ -10,7 +10,7 @@
 //         ../objekat/Shared/ClipEditZone.swift \
 //         ../objekat/Shared/LeftPanelLayout.swift \
 //         ../objekat/Shared/LoopRetrim.swift \
-//         ../objekat/SoundObject/MidiSequenceWindow.swift \
+//         ../objekat/SoundObject/MidiExpressions.swift ../objekat/SoundObject/MidiSequenceWindow.swift \
 //         ../objekat/SoundObject/SoundObject.swift \
 //         ../objekat/SoundObject/GroupComments.swift \
 //         ../objekat/Video/VideoFacet.swift \

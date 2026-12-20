@@ -37,7 +37,7 @@
 //         ../objekat/Shared/BridgeScope.swift \
 //         ../objekat/Shared/ExtensionCanvasMemory.swift \
 //         ../objekat/Shared/LoopRetrim.swift \
-//         ../objekat/SoundObject/MidiSequenceWindow.swift \
+//         ../objekat/SoundObject/MidiExpressions.swift ../objekat/SoundObject/MidiSequenceWindow.swift \
 //         ../objekat/Inspector/Synoptic/SynopticWidthFlow.swift \
 //         ../objekat/SoundObject/AutomationCurveShape.swift \
 //         ../objekat/Shared/ClipEditZone.swift \

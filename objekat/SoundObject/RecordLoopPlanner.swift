@@ -16,8 +16,9 @@ import Foundation
 //     passes that do not cross it. Every take points at the SAME file with its own `sourceOffset` (nothing is
 //     cut, no `_take_N`: the handles reach the file's ends). A partial pass at the stop is kept like the
 //     others; only a pass of no length is dropped;
-//   - the NEWEST take goes on the top lane, the older ones below it, one lane each (`Plan.shiftBy`: every
-//     existing child goes down by as many lanes as there are takes);
+//   - the NEWEST pass goes on the top lane, the older ones below it, one lane each (`Plan.shiftBy`: every
+//     existing child goes down by as many lanes as there are passes that gave a take). A pass a zone was disarmed
+//     during (`RecordArming.cut`) gives several takes, side by side on the pass's lane;
 //   - audibility: in the default "mute" mode only the LAST pass that crosses the window stays audible (even
 //     if it is partial) — the others are laid down muted — and the previous takes crossing the window are
 //     muted whole, `RecordTakePlanner`'s rule, unchanged; in the "add" mode every take is audible and
@@ -49,6 +50,8 @@ enum RecordLoopPlanner {
         let fileStart: Double
         let length: Double
         let timelineStart: Double
+        /// The pass this is a piece of (`RecordArming.cut`); nil = the segment is its own pass.
+        var pass: Int? = nil
         var timelineEnd: Double { timelineStart + length }
     }
 
@@ -76,8 +79,8 @@ enum RecordLoopPlanner {
         var unmuteIDs: [UUID] = []
         /// The existing children that go down by `shiftBy` lanes: all of them.
         var shiftIDs: [UUID] = []
-        /// How many lanes: one per take.
-        var shiftBy: Int { takes.count }
+        /// How many lanes: one per pass that gave a take.
+        var shiftBy: Int { Set(takes.map(\.pass)).count }
     }
 
     /// One point of the engine's journal (`OBJEngineCore.lastRecordJournal`): from this instant of the RECORDING CLOCK on,
@@ -149,8 +152,8 @@ enum RecordLoopPlanner {
         return [Array(sorted[0..<merged])] + sorted[merged...].map { [$0] }
     }
 
-    /// What a zone looks like after the first `k` of its takes were laid down: the lane and the audibility of
-    /// each take, oldest first. These are `plan`'s own rules (the newest on the top lane; in "mute" the last one
+    /// What a zone looks like after the first `k` of its passes were laid down: the lane and the audibility of
+    /// the take(s) of each pass, oldest first. These are `plan`'s own rules (the newest on the top lane; in "mute" the last one
     /// only is audible) applied to a prefix — the state "stopped after pass k".
     static func prefixLayout(takeCount k: Int, baseLane: Int, mutesPrevious: Bool) -> [(lane: Int, audible: Bool)] {
         (0..<max(0, k)).map { n in (lane: baseLane + (k - 1 - n), audible: !mutesPrevious || n == k - 1) }
@@ -174,7 +177,7 @@ enum RecordLoopPlanner {
         struct Crop { let pass: Int; let start: Double; let end: Double; let offset: Double }
         let crops: [Crop] = passes.compactMap { (i, s) in
             let a = max(windowStart, s.timelineStart), b = min(windowEnd, s.timelineEnd)
-            return b > a ? Crop(pass: i, start: a, end: b, offset: s.fileStart + (a - s.timelineStart)) : nil
+            return b > a ? Crop(pass: s.pass ?? i, start: a, end: b, offset: s.fileStart + (a - s.timelineStart)) : nil
         }
 
         guard !crops.isEmpty else {
@@ -184,15 +187,17 @@ enum RecordLoopPlanner {
                             shiftIDs: [])
             }
             return Plan(takes: [Take(start: s.timelineStart, duration: s.length, sourceOffset: s.fileStart,
-                                     lane: baseLane, outsideWindow: true, audible: true, pass: i)],
+                                     lane: baseLane, outsideWindow: true, audible: true, pass: s.pass ?? i)],
                         mutedIDs: [],
                         unmuteIDs: before.map(\.id).filter { mutedAtStart.contains($0) },
                         shiftIDs: shift)
         }
 
-        let k = crops.count
-        let takes = crops.enumerated().map { (n, c) in
-            Take(start: c.start, duration: c.end - c.start, sourceOffset: c.offset,
+        let order = Array(Set(crops.map(\.pass))).sorted()           // one lane per pass
+        let k = order.count
+        let takes = crops.map { c -> Take in
+            let n = order.firstIndex(of: c.pass) ?? 0
+            return Take(start: c.start, duration: c.end - c.start, sourceOffset: c.offset,
                  lane: baseLane + (k - 1 - n),                       // the newest (last) on the top lane
                  outsideWindow: false,
                  audible: !mutesPrevious || n == k - 1,              // "mute": the last crossing pass only

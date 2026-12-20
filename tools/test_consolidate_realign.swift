@@ -51,7 +51,7 @@
 //         ../objekat/SoundObject/GainStage.swift \
 //         ../objekat/SoundObject/LegacyGainMigration.swift \
 //         ../objekat/SoundObject/Marker.swift \
-//         ../objekat/SoundObject/MidiSequenceWindow.swift \
+//         ../objekat/SoundObject/MidiExpressions.swift ../objekat/SoundObject/MidiSequenceWindow.swift \
 //         ../objekat/SoundObject/PluginIDReport.swift \
 //         ../objekat/SoundObject/PluginIDUniqueness.swift \
 //         ../objekat/SoundObject/RecordInputs.swift \

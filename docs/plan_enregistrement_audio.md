@@ -325,7 +325,7 @@ l'instrument de l'entrée écoutée ; il est coupé sous le même interrupteur (
   - ids de notes déterministes : XOR de l'id du clip et de celui de la note de la séquence (stables entre deux résolutions,
     jamais partagés entre deux prises) ;
   - `ProjectDocument.midiSequences` (optionnel, seules les séquences que nomme encore un clip vivant sont écrites), `SessionSchema` 37.
-* `MidiTakePlanner.notes` UNE fois sur toute la capture (pédale de sustain repliée une fois), fenêtre par passe (`midiLoopTakes`).
+* `MidiTakePlanner.notes` UNE fois sur toute la capture (pédale de sustain repliée une fois ; depuis le 19 décembre 2026 elle est gardée à côté, §7), fenêtre par passe (`midiLoopTakes`).
 * Affichage / API : le bloc rouge repart du début de la passe en cours (`OBJEngineCore.recordPassNow`), `rec.status` dit `lap` et
   `pass_start`, `last_takes` dit `pass`, `passes`, `partial`, `audible`, `object.get` dit `midi_sequence`.
 
@@ -347,3 +347,29 @@ glisser de borne de la règle sous la main.
 * E7 : `OBJEngineCore.recordJournalNow` (il construisait tout le journal à chaque image) est remplacé par `recordPassNow` (début de la passe et
   nombre de tours) ; `lap` / `pass_start` vont dans `rec.status` ; le bloc rouge ne montre que la passe en cours.
 * Les scénarios existants qui lisaient « format 36 » (21 assertions, 15 fichiers) lisent 37.
+
+## 7. Retours du 19 décembre 2026 (branche `feat/rec-midi-expressions`, format de session 54)
+
+Décisions (utilisateur) : les expressions vivent DANS le clip MIDI ; le vrai CC 64 au lieu de notes rallongées (prises neuves) ; plus
+rien d'armé = le rec attend ; armer en cours une zone qui ne l'était pas à l'appui = au prochain rec ; aucune ouverture automatique
+d'un objet replié ; un rec MIDI crée toujours un clip, même vide.
+
+* **C, icône rec** : termine le rec sans arrêter la lecture ni la boucle (`ObjekatSession.stopRecordingOnly`, moteur
+  `stopRecordingKeepingPlayback`). Espace et stop arrêtent les deux, comme avant. `rec.stop {keep_playing}`.
+* **A, prises précédentes** : une zone ouverte SANS enfant n'avait pas d'entrée dans `laneShiftByZone`, donc aucun fantôme, en audio
+  comme en MIDI. Elle en a une, et tient ses lignes ouvertes par `SoundObject.recordGhostLanes` (transitoire, jamais écrit ni dans l'undo).
+* **D, désarmer / réarmer** : `RecordArming` (pur) = les tronçons armés, sur l'horloge d'enregistrement. Le moteur capte sans
+  interruption ; à l'arrêt, `cut` découpe les passes. Une prise par tronçon, une LIGNE par passe (`RecordLoopPlanner`, plusieurs prises
+  par passe), toutes celles de la dernière passe sont audibles. Un réarmement dans la demi-seconde annule le désarmement (double
+  clic sur [ o ]). Tronçon < 50 ms = rien.
+* **B, expressions** : `MidiExpressions` (pur), `SoundObject.midiExpressions`, une liste de points par type (bend, CC, pression, pression
+  par note), une valeur TIENT jusqu'au point suivant. Rec : répétitions écartées, un point par 10 ms au plus (pédales : toutes). Ni
+  banque, ni programme, ni messages de mode. Trim : points gardés derrière le bord, valeur en vigueur envoyée au bord ; coupe : la
+  moitié droite part de la valeur en vigueur ; fin du clip : retour au repos (bend, pressions, CC 1, pédales) pour ne pas
+  désaccorder le clip suivant. Les autres contrôleurs (volume, filtre...) restent où ils sont.
+* **Piano roll** : `MidiExpressionBand` sous les notes, un type à la fois (menu), crayon ; gestes des notes. ⌘C / ⌘X / ⌘V / ⌫ sur le
+  passage tracé ; la dernière copie (notes ou passage) gagne.
+* **Limite** : un clip en boucle coupé au milieu d'un tour n'envoie pas le retour au repos de ce dernier tour.
+
+Tests : `test_record_arming` (22), `test_midi_expressions` (25), `scenario_record_live_arm.py` (52), `scenario_midi_expressions.py` (40,
+hauteur mesurée sur l'export). **Non vu, non entendu** : toute l'interface (bande, crayon, fantômes, bloc qui s'arrête), un vrai clavier.

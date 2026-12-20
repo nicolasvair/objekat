@@ -4,10 +4,11 @@ import Foundation
 
 extension EditViewModel {
 
-    /// What a piece of a MIDI clip holds: the notes in ITS frame, its length, its window on a shared
+    /// What a piece of a MIDI clip holds: the notes and the expressions in ITS frame, its length, its window on a shared
     /// sequence (a live take) and its loop bounds.
     struct MidiPiece {
         var notes: [MidiNote]
+        var expressions: [MidiExpressionLane]
         var lengthBeats: Double
         var sequence: MidiSequenceRef?
         var loopStart: Double?
@@ -35,7 +36,8 @@ extension EditViewModel {
             let window = src.midiNotes.filter { $0.startBeat >= loBeat - eps && $0.startBeat < hiBeat - eps }
             var notes = MidiContentWindow.rebased(window, by: loBeat)
             if freshIDs { notes = Self.freshNoteIDs(notes) }
-            return MidiPiece(notes: notes, lengthBeats: lengthBeats, sequence: ref.shifted(by: loBeat).signed(notes),
+            let expressions = MidiExpressions.window(src.midiExpressions, offsetBeats: loBeat, lengthBeats: lengthBeats)
+            return MidiPiece(notes: notes, expressions: expressions, lengthBeats: lengthBeats, sequence: ref.shifted(by: loBeat).signed(notes),
                              loopStart: obj.loopRangeStart, loopEnd: obj.loopRangeEnd)
         }
 
@@ -48,13 +50,15 @@ extension EditViewModel {
         }
         var notes = MidiContentWindow.rebased(src.midiNotes, by: shift)
         if freshIDs { notes = Self.freshNoteIDs(notes) }
-        return MidiPiece(notes: notes, lengthBeats: lengthBeats, sequence: nil,
+        return MidiPiece(notes: notes, expressions: MidiExpressions.shifted(src.midiExpressions, by: shift),
+                         lengthBeats: lengthBeats, sequence: nil,
                          loopStart: bounds.0, loopEnd: bounds.1)
     }
 
     /// Writes a piece into an object (its notes, its reference and its loop bounds — never its edges).
     func adopt(_ piece: MidiPiece, in obj: inout SoundObject) {
         obj.kind = .midiClip(notes: piece.notes, lengthBeats: piece.lengthBeats)
+        obj.midiExpressions = piece.expressions
         obj.midiSequence = piece.sequence
         obj.loopRangeStart = piece.loopStart
         obj.loopRangeEnd = piece.loopEnd
@@ -69,6 +73,8 @@ extension EditViewModel {
         var o = obj
         o.kind = .midiClip(notes: MidiSequenceWindow.absorbed(ref: ref, current: notes, sequence: sequence),
                            lengthBeats: lengthBeats)
+        // Its expressions too, whole, in the clip's frame.
+        if let lanes = sequence.expressions { o.midiExpressions = MidiExpressions.shifted(lanes, by: ref.offsetBeats) }
         o.midiSequence = nil
         return o
     }

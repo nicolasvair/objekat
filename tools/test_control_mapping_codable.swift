@@ -11,7 +11,7 @@
 //         ../objekat/ControlMapping/ControlTargetLaw.swift \
 //         ../objekat/ControlMapping/MappingCutPlanner.swift \
 //         ../objekat/SoundObject/SoundObject.swift \
-//         ../objekat/SoundObject/MidiSequenceWindow.swift \
+//         ../objekat/SoundObject/MidiExpressions.swift ../objekat/SoundObject/MidiSequenceWindow.swift \
 //         ../objekat/Shared/LoopRetrim.swift \
 //         ../objekat/Video/VideoFacet.swift \
 //         ../objekat/SoundObject/RecordInputs.swift \

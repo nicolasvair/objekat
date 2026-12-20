@@ -21,7 +21,7 @@ struct RecordedMidi: Equatable {
     let origin: Double
     let length: Double
     let notes: [MidiTakePlanner.RawNote]
-    let pedal: [MidiTakePlanner.Pedal]
+    let expressions: [MidiExpressions.Raw]
 }
 
 extension EditViewModel {
@@ -163,16 +163,16 @@ extension EditViewModel {
     private var recordingBPM: Double { engine?.getTempo() ?? 120 }
 
     /// The take a MIDI zone receives, as a model object: the notes in beats relative to the take's start
-    /// (handles negative). An EMPTY clip: the instrument stays on the zone and plays the take. nil when there
-    /// is no note (no take).
-    func midiTakeObject(from midi: RecordedMidi, zone: SoundObject, plan: RecordTakePlanner.Plan) -> SoundObject? {
+    /// (handles negative). A clip with no instrument of its own: the zone's plays the take. Nothing played = a clip with
+    /// no note, still a take.
+    func midiTakeObject(from midi: RecordedMidi, zone: SoundObject, plan: RecordTakePlanner.Plan) -> SoundObject {
         let bpm = recordingBPM
-        guard let notes = MidiTakePlanner.notes(midi.notes, pedal: midi.pedal, takeStart: plan.take.start,
-                                                captureEnd: midi.origin + midi.length, bpm: bpm) else { return nil }
+        let notes = MidiTakePlanner.notes(midi.notes, takeStart: plan.take.start, bpm: bpm) ?? []
         let lengthBeats = max(1.0, plan.take.duration * bpm / 60.0)
-        var take = SoundObject(id: UUID(), startTime: plan.take.start, duration: plan.take.duration,
-                               lane: plan.take.lane, kind: .midiClip(notes: notes, lengthBeats: lengthBeats))
-        return take
+        var o = SoundObject(id: UUID(), startTime: plan.take.start, duration: plan.take.duration,
+                            lane: plan.take.lane, kind: .midiClip(notes: notes, lengthBeats: lengthBeats))
+        o.midiExpressions = MidiExpressions.lanes(midi.expressions, start: plan.take.start, bpm: bpm)
+        return o
     }
 }
 
@@ -180,18 +180,18 @@ extension EditViewModel {
 
     /// The takes a MIDI zone receives from a capture made THROUGH a loop (engine patch 0050): one take per pass that
     /// crosses the zone's window (`plan`, `RecordLoopPlanner`), all looking through ONE shared sequence — what the
-    /// keyboard played during the whole capture, `MidiTakePlanner.notes` taken ONCE (the sustain pedal folded once,
-    /// over the capture), in beats from the capture's origin. A take is an ordinary empty-instrument `.midiClip`
+    /// keyboard played during the whole capture, `MidiTakePlanner.notes` taken ONCE, and what it
+    /// sent besides (`MidiExpressions`), in beats from the capture's origin. A take is an ordinary empty-instrument `.midiClip`
     /// whose notes are only its window of the sequence (`MidiSequenceWindow`); the window resolves again when its
-    /// edges move. nil when nothing was played (no take at all, like a linear recording). The caller registers the
+    /// edges move. nil when no pass gives a take; a pass where nothing was played is a clip with no note. The caller registers the
     /// sequence (`midiSequences`) when it keeps the takes.
     func midiLoopTakes(from midi: RecordedMidi, plan: RecordLoopPlanner.Plan)
         -> (sequence: MidiSequence, objects: [SoundObject])? {
         let bpm = recordingBPM
-        guard !plan.takes.isEmpty,
-              let notes = MidiTakePlanner.notes(midi.notes, pedal: midi.pedal, takeStart: midi.origin,
-                                                captureEnd: midi.origin + midi.length, bpm: bpm) else { return nil }
-        let sequence = MidiSequence(id: UUID(), notes: notes)
+        guard !plan.takes.isEmpty else { return nil }
+        let notes = MidiTakePlanner.notes(midi.notes, takeStart: midi.origin, bpm: bpm) ?? []
+        let expressions = MidiExpressions.lanes(midi.expressions, start: midi.origin, bpm: bpm)
+        let sequence = MidiSequence(id: UUID(), notes: notes, expressions: expressions.isEmpty ? nil : expressions)
         let perSecond = bpm / 60
         let objects = plan.takes.map { t -> SoundObject in
             let lengthBeats = max(1.0, t.duration * perSecond)
@@ -202,6 +202,8 @@ extension EditViewModel {
                                                   lengthBeats: t.duration * perSecond, clipID: o.id)
             o.kind = .midiClip(notes: window, lengthBeats: lengthBeats)
             o.midiSequence = ref.signed(window)
+            o.midiExpressions = MidiExpressions.window(expressions, offsetBeats: ref.offsetBeats,
+                                                       lengthBeats: t.duration * perSecond)
             o.isMuted = !t.audible
             return o
         }

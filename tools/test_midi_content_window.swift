@@ -1,7 +1,7 @@
 // MidiContentWindow — a MIDI clip is a window on all the notes it holds: the shift of a cut, the join, the
 // anchored loop, asserted with no screen and no engine.
 //
-//     swiftc -parse-as-library ../objekat/Shared/LoopRetrim.swift ../objekat/SoundObject/MidiSequenceWindow.swift \
+//     swiftc -parse-as-library ../objekat/Shared/LoopRetrim.swift ../objekat/SoundObject/MidiSequenceWindow.swift ../objekat/SoundObject/MidiExpressions.swift \
 //         ../objekat/SoundObject/MidiContentWindow.swift test_midi_content_window.swift -o /tmp/tmcw && /tmp/tmcw
 //
 // Exit: 0 if every assertion passes, 1 otherwise.

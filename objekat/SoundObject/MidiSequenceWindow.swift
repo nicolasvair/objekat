@@ -32,6 +32,8 @@ import Foundation
 struct MidiSequence: Codable, Equatable, Identifiable {
     var id: UUID
     var notes: [MidiNote]
+    /// What the keyboard sent besides them, over the whole capture (format 54; nil in an older file).
+    var expressions: [MidiExpressionLane]? = nil
 }
 
 /// A take's window on a `MidiSequence`.

@@ -97,7 +97,7 @@ struct TransportView: View {
             // stopped it plays and records from the caret; while playing, it punches in; while recording
             // it stops (the take ends where the button was pressed again).
             Button {
-                if viewModel.isRecording { onStop() } else { onRecord() }
+                onRecord()
             } label: {
                 Image(systemName: viewModel.isRecording ? "stop.circle.fill" : "circle.fill")
                     .frame(width: 16)

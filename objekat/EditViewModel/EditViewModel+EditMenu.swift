@@ -85,6 +85,9 @@ extension EditViewModel {
         if automationSurfaceHasKeyboard {
             cutAutomationSelection()       // the automation band (internal undo push)
             return .automation
+        } else if liveMidiExpressionRange != nil {
+            cutSelectedMidiExpression()    // the band under the notes (internal undo push)
+            return .midiNotes
         } else if !selectedMidiNoteIDs.isEmpty {
             cutSelectedMidiNotes()         // the piano-roll context (internal undo push)
             return .midiNotes
@@ -119,6 +122,9 @@ extension EditViewModel {
         } else if automationSurfaceHasKeyboard {
             copyAutomationSelection()          // the automation band
             return .automation
+        } else if liveMidiExpressionRange != nil {
+            copySelectedMidiExpression()       // the band under the notes
+            return .midiNotes
         } else if !selectedMidiNoteIDs.isEmpty {
             copySelectedMidiNotes()            // the piano-roll context
             return .midiNotes

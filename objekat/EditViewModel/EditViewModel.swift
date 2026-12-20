@@ -259,8 +259,15 @@ final class EditViewModel {
     /// The MIDI notes selected in the open piano rolls (ids of `MidiNote`, unique across every
     /// clip). Independent of `selectedIDs` (which carries the clips/groups).
     var selectedMidiNoteIDs: Set<UUID> = [] {
-        didSet { if !selectedMidiNoteIDs.isEmpty && selectedMarkerLaneID != nil { selectedMarkerLaneID = nil } }
+        didSet {
+            if !selectedMidiNoteIDs.isEmpty && selectedMarkerLaneID != nil { selectedMarkerLaneID = nil }
+            // Whatever selects notes, or lets go of them, lets go of the passage of expression: one thing under ⌫.
+            if midiExpressionRange != nil { midiExpressionRange = nil }
+        }
     }
+    /// The passage of an expression selected in a piano roll (@see EditViewModel+MidiExpressions). Read through
+    /// `liveMidiExpressionRange`, written through `selectMidiExpression`.
+    var midiExpressionRange: MidiExpressionRange? = nil
     /// The automation points selected in the open bands. EXCLUSIVE with `selectedMidiNoteIDs`: ⌫
     /// must have exactly one thing in front of it (@see setAutomationPointSelection).
     ///
@@ -1458,6 +1465,11 @@ final class EditViewModel {
     /// The scroll offset (an index into the sorted list of the pitches in use) in crop mode, per
     /// clip. Driven by oct +/- when crop is active. Bounded on reading. Pure UI, not persisted.
     var pianoRollCropOffsetByClip: [UUID: Int] = [:]
+    /// The expression each piano roll shows under its notes (`MidiExpressionKind.code`; "" = hidden; absent = the first the
+    /// clip holds). Pure UI, not persisted. @see `shownMidiExpression`.
+    var midiExpressionShownByClip: [UUID: String] = [:]
+    /// The pencil of the expression bands: a drag draws instead of selecting. Global, not persisted.
+    var midiExpressionPencil = false
 
     var seekRequest: Double? = nil
     var cursorPosition: Double = 0
@@ -1749,7 +1761,11 @@ final class EditViewModel {
     /// Read through `armedRecordZones`, which keeps only the ones still able to record
     /// (@see EditViewModel+RecordZones).
     var armedGroupIDs: Set<UUID> = [] {
-        didSet { if armedGroupIDs != oldValue { syncArmedInputs(); syncMidiZones() } }   // the engine readies their tracks
+        didSet {
+            guard armedGroupIDs != oldValue else { return }
+            syncArmedInputs(); syncMidiZones()   // the engine readies their tracks
+            noteArmingWhileRecording()           // under a recording: the zones stop / resume taking
+        }
     }
     /// A recording is under way (session state, like the arming). It pins the document: no tab switch,
     /// no New / Open until it ends (@see `tabSwitchBlocker`, `exportPinsActiveDocument`).
@@ -1782,10 +1798,12 @@ final class EditViewModel {
     /// zone's previous takes one lane further down and leave a ghost of the pass behind. Session state, never saved.
     @PerceptionIgnored var recordingTimer: Timer? = nil
     /// The finished passes of each zone that crossed its window, as spans of the timeline (the ghosts the overlay draws).
-    @PerceptionIgnored var recordingDoneSpans: [UUID: [RecordProgress.Span]] = [:]
-    /// How many laps the tick has already handled, and where the pass that ran at the last tick began.
+    /// One entry per pass; several spans when the zone was disarmed during it.
+    @PerceptionIgnored var recordingDoneSpans: [UUID: [[RecordProgress.Span]]] = [:]
+    /// Over which stretches of the recording clock each recording zone was armed (@see RecordArming).
+    @PerceptionIgnored var recordingArming: [UUID: RecordArming] = [:]
+    /// How many laps the tick has already handled.
     @PerceptionIgnored var recordingSeenLaps = 0
-    @PerceptionIgnored var recordingPassStart: Double? = nil
     /// What each recording zone has shown of itself so far (L11): the notes played on its MIDI input / the loudness of
     /// its audio input over time, fed by the same tick at 30 Hz (@see `RecordLiveCapture`). A picture, not the
     /// recording. Not observed: the overlay is the only reader and redraws on `recordingLiveRevision`.
@@ -2796,7 +2814,27 @@ final class EditViewModel {
         let notes: [[String: Any]] = playing.filter { !$0.disabled }.map { n in
             ["pitch": n.pitch, "start": n.startBeat, "length": n.lengthBeats, "velocity": n.velocity]
         }
-        engine.setMidiNotes(notes, forID: object.id.uuidString)
+        // The expressions over what the engine plays of the clip: its window, or the pattern its loop repeats
+        // (in the same frame as the pattern's notes, @see MidiContentWindow.engineLoop).
+        var played: [MidiExpressionLane]
+        if let r = object.loopMarkerLocalRange {
+            let loopIn = beatsFromSeconds(r.start), loopOut = beatsFromSeconds(r.end)
+            played = MidiExpressions.played(object.midiExpressions, from: loopIn, to: loopOut)
+            played = MidiExpressions.shifted(played, by: -MidiContentWindow.engineLoop(loopIn: loopIn, loopOut: loopOut).lift)
+        } else {
+            played = MidiExpressions.played(object.midiExpressions, from: 0, to: beatsFromSeconds(object.duration))
+        }
+        let expressions: [[String: Any]] = played.map { l in
+            var d: [String: Any] = ["points": l.points.flatMap { [$0.beat, Double($0.value)] }]
+            switch l.kind {
+            case .controller(let n): d["type"] = n
+            case .pitchBend: d["type"] = 0x1005
+            case .channelPressure: d["type"] = 0x1007
+            case .polyPressure(let p): d["type"] = 0x1004; d["note"] = p
+            }
+            return d
+        }
+        engine.setMidiNotes(notes, expressions: expressions, forID: object.id.uuidString)
     }
 
     /// Adds an `.aux` object to the engine: a ContainerClip marked as an aux bus + fader + FX. Like

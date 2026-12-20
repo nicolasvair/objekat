@@ -424,6 +424,11 @@ extension CommandAdapters {
                  "disabled": .bool(note.disabled)])
     }
 
+    static func expressionPayload(_ lane: MidiExpressionLane) -> JSONValue {
+        .object(["kind": .string(lane.kind.code),
+                 "points": .array(lane.points.map { .array([.number($0.beat), .int($0.value)]) })])
+    }
+
     // MARK: Consolidated object bakes
 
     /// Follows an asynchronous bake and closes the job when it is done.

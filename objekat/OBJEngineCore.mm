@@ -1708,6 +1708,10 @@ struct OBJRecordListener : public te::TransportControl::Listener {
         double         origin = 0.0;     // timeline instant of the file's first sample
     };
     std::vector<Capture> captures;
+    /// The targets that ended with no clip: Tracktion makes none for a MIDI input that received nothing.
+    std::vector<te::EditItemID> empties;
+    /// Where the recording clock was when the first target ended, seconds (negative: no clock).
+    double clockAtEnd = -1.0;
     std::function<void()> onStopped;
     te::Edit* edit = nullptr;            // for the trace only
 
@@ -1719,12 +1723,16 @@ struct OBJRecordListener : public te::TransportControl::Listener {
               objRecMs(), (unsigned long long) target.getRawID(), (int) transportRecording(), transportPosition());
     }
     void recordingAboutToStop(te::InputDeviceInstance&, te::EditItemID target) override {
+        if (clockAtEnd < 0.0 && edit != nullptr)
+            if (auto* epc = edit->getCurrentPlaybackContext(); epc != nullptr && epc->isRecordClockActive())
+                clockAtEnd = epc->getUnloopedPosition().inSeconds();
         NSLog(@"[REC] +%.1f ms aboutToStop target=%llu transport.isRecording=%d pos=%.3f",
               objRecMs(), (unsigned long long) target.getRawID(), (int) transportRecording(), transportPosition());
     }
     void recordingFinished(te::InputDeviceInstance&, te::EditItemID target,
                            const juce::ReferenceCountedArray<te::Clip>& clips) override {
         int n = 0;
+        if (clips.isEmpty()) empties.push_back(target);
         for (auto* c : clips) {
             // A MIDI take: the clip holds the notes, -finishRecording reads them before it goes.
             if (auto* mc = dynamic_cast<te::MidiClip*>(c)) {
@@ -4291,7 +4299,7 @@ static void configureFreshClip(const te::WaveAudioClip::Ptr& clip, const te::Cli
           uuid, (long)data.lane, data.startTime, clipDuration);
 }
 
-- (void)setMidiNotes:(NSArray<NSDictionary*>*)notes forID:(NSString*)uuid {
+- (void)setMidiNotes:(NSArray<NSDictionary*>*)notes expressions:(NSArray<NSDictionary*>*)expressions forID:(NSString*)uuid {
     auto it = _midiClipMap.find(std::string([uuid UTF8String]));
     if (it == _midiClipMap.end()) return;
 
@@ -4306,6 +4314,15 @@ static void configureFreshClip(const te::WaveAudioClip::Ptr& clip, const te::Cli
                     te::BeatPosition::fromBeats(start),
                     te::BeatDuration::fromBeats(len),
                     vel, 0, nullptr);
+    }
+    // Tracktion keeps every controller value on 14 bits: the 7-bit ones are shifted up.
+    for (NSDictionary* e in expressions) {
+        const int type = [e[@"type"] intValue], meta = [e[@"note"] intValue];
+        const int shift = type == te::MidiControllerEvent::pitchWheelType ? 0 : 7;
+        NSArray<NSNumber*>* pts = e[@"points"];
+        for (NSUInteger i = 0; i + 1 < pts.count; i += 2)
+            seq.addControllerEvent(te::BeatPosition::fromBeats([pts[i] doubleValue]), type,
+                                   [pts[i + 1] intValue] << shift, meta, nullptr);
     }
     NSLog(@"[OBJ] setMidiNotes: %@ → %lu notes", uuid, (unsigned long)notes.count);
 }
@@ -13784,9 +13801,21 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
             const auto journal = epc->getRecordJournal();
             if (! journal.empty())
                 return @{ @"start": @((double) journal.back().timelineSample / epc->getSampleRate()),
+                          @"clock": @((double) journal.back().clockSample / epc->getSampleRate()),
                           @"laps": @((NSInteger) journal.size() - 1) };
         }
     return nil;
+}
+
+- (NSArray<NSDictionary<NSString*, NSNumber*>*>*)recordJournalNow {
+    NSMutableArray* all = [NSMutableArray array];
+    if (_edit && _recordListener)
+        if (auto* epc = _edit->getCurrentPlaybackContext()) {
+            const double sr = epc->getSampleRate();
+            for (auto& p : epc->getRecordJournal())
+                [all addObject:@{ @"clock": @((double) p.clockSample / sr), @"timeline": @((double) p.timelineSample / sr) }];
+        }
+    return all;
 }
 
 - (BOOL)isRecordingNow { return _recordingActive; }
@@ -13936,6 +13965,13 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
     return nil;
 }
 
+- (void)stopRecordingKeepingPlayback {
+    if (!_edit || !_recordingActive) return;
+    // Synchronous, like -stop: Tracktion closes the files and hands the clips over inside the call.
+    _edit->getTransport().stopRecording(false);
+    if (_recordingActive) [self finishRecording];
+}
+
 - (void)stopRecordingIfActive {
     if (_recordingActive) [self stop];
 }
@@ -13984,20 +14020,26 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
                                         @"end": @(tempo.toTime(b1).inSeconds()),
                                         @"velocity": @(n->getVelocity()) }];
                 }
-                if (notes.count == 0) continue;
-                // The sustain pedal (CC64): folded into the note durations by the model (MidiTakePlanner).
-                NSMutableArray* sustain = [NSMutableArray array];
-                for (auto* ev : mc->getSequence().getControllerEvents())
-                    if (ev->getType() == 64) {
-                        const auto b = clipStartBeat + te::BeatDuration::fromBeats(ev->getBeatPosition().inBeats());
-                        [sustain addObject:@{ @"time": @(tempo.toTime(b).inSeconds()),
-                                              @"down": @(ev->getControllerValue() >= 64) }];
-                    }
+                // What was sent besides the notes. Left out: the program and its bank (which sound plays is the
+                // instrument's business) and the channel-mode messages (all notes off…).
+                NSMutableArray* expressions = [NSMutableArray array];
+                for (auto* ev : mc->getSequence().getControllerEvents()) {
+                    const int type = ev->getType();
+                    int value = ev->getControllerValue() >> 7;
+                    NSString* kind = nil;
+                    if (type == te::MidiControllerEvent::pitchWheelType) { kind = @"bend"; value = ev->getControllerValue(); }
+                    else if (type == te::MidiControllerEvent::channelPressureType) kind = @"pressure";
+                    else if (type == te::MidiControllerEvent::aftertouchType) kind = [NSString stringWithFormat:@"poly%d", ev->getMetadata()];
+                    else if (type > 0 && type < 120 && type != 32) kind = [NSString stringWithFormat:@"cc%d", type];
+                    if (kind == nil) continue;
+                    const auto b = clipStartBeat + te::BeatDuration::fromBeats(ev->getBeatPosition().inBeats());
+                    [expressions addObject:@{ @"kind": kind, @"time": @(tempo.toTime(b).inSeconds()), @"value": @(value) }];
+                }
                 [takes addObject:@{ @"zone": [NSString stringWithUTF8String:zone.c_str()],
                                     @"device": [NSString stringWithUTF8String:device.c_str()],
                                     @"origin": @(mc->getPosition().getStart().inSeconds()),
                                     @"length": @(mc->getPosition().getLength().inSeconds()),
-                                    @"notes": notes, @"sustain": sustain }];
+                                    @"notes": notes, @"expressions": expressions }];
                 continue;
             }
             std::pair<int, int> key { -1, 0 };
@@ -14011,6 +14053,21 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
                                 @"path": [NSString stringWithUTF8String:path.toRawUTF8()],
                                 @"origin": @(cap.origin), @"length": @(length),
                                 @"sampleRate": @(af.getSampleRate()) }];
+        }
+
+    // A MIDI zone where nothing was played is a take all the same, empty: Tracktion made no clip, the clock says its length.
+    if (listener && listener->clockAtEnd > 0.0 && _edit)
+        if (auto* epc = _edit->getCurrentPlaybackContext()) {
+            const auto journal = epc->getRecordJournal();
+            const double origin = journal.empty() ? 0.0 : (double) journal.front().clockSample / epc->getSampleRate();
+            if (!journal.empty() && listener->clockAtEnd > origin)
+                for (auto& target : listener->empties)
+                    for (auto& kv : _midiZoneTracks)
+                        if (kv.second.track == target)
+                            [takes addObject:@{ @"zone": [NSString stringWithUTF8String:kv.first.c_str()],
+                                                @"device": [NSString stringWithUTF8String:kv.second.deviceID.c_str()],
+                                                @"origin": @(origin), @"length": @(listener->clockAtEnd - origin),
+                                                @"notes": @[], @"expressions": @[] }];
         }
 
     // The journal of the passes (engine patch 0050): where the timeline was, from where the recording clock started.
@@ -14302,13 +14359,17 @@ static std::map<juce::String, std::unique_ptr<juce::MidiOutput>>& objFeedbackOut
     for (NSDictionary* e in events) {
         const bool on = [e[@"kind"] isEqual:@"on"];
         const bool cc = [e[@"kind"] isEqual:@"cc"];   // a controller (the sustain pedal is 64): note = controller, velocity = value
-        if (!on && !cc && ![e[@"kind"] isEqual:@"off"]) return @"an event is neither 'on', 'off' nor 'cc'";
+        const bool bend = [e[@"kind"] isEqual:@"bend"], pressure = [e[@"kind"] isEqual:@"pressure"], poly = [e[@"kind"] isEqual:@"poly"];
+        if (!on && !cc && !bend && !pressure && !poly && ![e[@"kind"] isEqual:@"off"]) return @"unknown kind of event";
         const int note = [e[@"note"] intValue], vel = e[@"velocity"] ? [e[@"velocity"] intValue] : 100;
         const int ch = e[@"channel"] ? [e[@"channel"] intValue] : 1;
-        if (note < 0 || note > 127 || vel < 0 || vel > 127 || ch < 1 || ch > 16) return @"note, velocity or channel out of range";
+        if (note < 0 || note > 127 || vel < 0 || vel > (bend ? 16383 : 127) || ch < 1 || ch > 16) return @"note, velocity or channel out of range";
         const double delayMs = e[@"delay_ms"] ? [e[@"delay_ms"] doubleValue] : 0.0;
         plan.push_back({ std::max(0.0, delayMs),
-                         cc ? juce::MidiMessage::controllerEvent(ch, note, vel)
+                         bend ? juce::MidiMessage::pitchWheel(ch, vel)
+                            : pressure ? juce::MidiMessage::channelPressureChange(ch, vel)
+                            : poly ? juce::MidiMessage::aftertouchChange(ch, note, vel)
+                            : cc ? juce::MidiMessage::controllerEvent(ch, note, vel)
                             : on ? juce::MidiMessage::noteOn(ch, note, (juce::uint8) vel)
                                  : juce::MidiMessage::noteOff(ch, note, (juce::uint8) vel) });
     }
