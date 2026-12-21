@@ -109,13 +109,12 @@ nonisolated enum VideoEffectsRender {
         return (acc ?? input).cropped(to: input.extent)
     }
 
-    /// Every channel, alpha included (premultiplied), times `k`.
+    /// The picture at a share `k` of itself: its premultiplied values, alpha included, times `k`.
+    /// `CIColorMatrix` works on UNPREMULTIPLIED colours: the alpha alone is scaled, the colours follow it.
+    /// Scaling them too counted the share twice, and every mix came out darker than what it mixes.
     private static func scaled(_ image: CIImage, by k: Double) -> CIImage {
         guard abs(k - 1) > 1e-9 else { return image }
         return image.applyingFilter("CIColorMatrix", parameters: [
-            "inputRVector": CIVector(x: k, y: 0, z: 0, w: 0),
-            "inputGVector": CIVector(x: 0, y: k, z: 0, w: 0),
-            "inputBVector": CIVector(x: 0, y: 0, z: k, w: 0),
             "inputAVector": CIVector(x: 0, y: 0, z: 0, w: k)])
     }
 
@@ -247,7 +246,13 @@ nonisolated enum VideoEffectsRender {
         let light = (v(e, "light") - 0.5) * 2
         if abs(light) > 0.002 {
             let c: CGFloat = light > 0 ? 1 : 0
-            let veil = scaled(mask, by: abs(light))
+            // A mask, not a picture: its grey and its alpha both carry the strength.
+            let k = abs(light)
+            let veil = mask.applyingFilter("CIColorMatrix", parameters: [
+                "inputRVector": CIVector(x: k, y: 0, z: 0, w: 0),
+                "inputGVector": CIVector(x: 0, y: k, z: 0, w: 0),
+                "inputBVector": CIVector(x: 0, y: 0, z: k, w: 0),
+                "inputAVector": CIVector(x: 0, y: 0, z: 0, w: k)])
             out = CIImage(color: CIColor(red: c, green: c, blue: c)).cropped(to: f)
                 .applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: out,
                                                                 "inputMaskImage": veil])
