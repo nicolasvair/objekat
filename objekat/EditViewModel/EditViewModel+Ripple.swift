@@ -351,7 +351,7 @@ extension EditViewModel {
     private func rippleInfiniteBus(_ id: UUID, lo: Double, hi: Double, joining: Set<UUID>) -> Bool {
         guard let g = find(id: id) else { return false }
         var changed = false
-        let spliced = g.automation.splicedInTime(removing: lo - g.startTime, to: hi - g.startTime)
+        let spliced = g.automation.splicedInTime(removing: lo - g.automationOrigin, to: hi - g.automationOrigin)
         if spliced != g.automation {
             update(id: id) { $0.automation = spliced }
             if let o = find(id: id) { pushAutomation(o) }

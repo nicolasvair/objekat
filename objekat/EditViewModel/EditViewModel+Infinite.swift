@@ -34,11 +34,17 @@ extension EditViewModel {
         guard obj.isInfinite != on else { return }
         pushUndo()
         update(id: id) {
+            // The curves' zero moves with the flag (@see SoundObject.automationOrigin): from the start
+            // to the timeline's zero, or back. The points travel by as much the other way, so every
+            // one of them stays at the instant where it was drawn AND heard.
+            let before = $0.automationOrigin
             $0.isInfinite = on
+            $0.automation = $0.automation.shiftedInTime(by: before - $0.automationOrigin)
             // An infinite no longer has a window (nothing to overrun): the loop no longer means anything
             // (@see SoundObject.canLoop, [[loop-item-plan]]).
             if on { $0.loopEnabled = false }
         }
+        if let o = find(id: id), !o.automation.isEmpty { pushAutomation(o) }
         // An infinite bus takes up the full width of its row: it would cover whatever was already
         // there. So it is given ITS row, inserted just below (the bus stays where the eye expects
         // it, its former neighbours keep theirs). Nothing to do if it was already alone there.

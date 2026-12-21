@@ -213,7 +213,9 @@ with ObjekatClient(SOCK) as c:
     def curve(i): return [(round(q["t"], 3), round(q["v"], 3)) for l in cmd("automation.list", id=i)["lanes"] for q in l["points"]]
     def auto(i): cmd("automation.set_points", id=i, param="volume", points=[{"t": t, "v": v} for t, v in ((0, 0), (10, -10), (20, 0))])
     x, (k,) = mix(); auto(x); zone(4, 8); cmd("timesel.ripple_delete")
-    check("E delete time shortens the aux's curve", curve(x) == [(0, 0), (2, -6), (6, -10), (16, 0)], curve(x))
+    # An infinite bus's curve is read from the TIMELINE's zero (@see SoundObject.automationOrigin), whatever
+    # start the aux keeps (2 s here): the zone 4–8 s takes 4–8 s of its curve.
+    check("E delete time shortens the aux's curve", curve(x) == [(0, 0), (4, -8), (6, -10), (16, 0)], curve(x))
     cmd("edit.undo"); check("E … one undo", curve(x) == [(0, 0), (10, -10), (20, 0)], curve(x))
     zone(5, 7); cmd("timesel.insert_time"); zone(5, 7); cmd("timesel.ripple_delete")
     check("E insert then delete time: the aux's curve is back in place",

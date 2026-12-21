@@ -86,7 +86,7 @@ extension EditViewModel {
     func modelCurvePoints(_ ref: ParamRef, on object: SoundObject) -> [[String: Any]] {
         guard let lane = object.automation.first(where: { $0.param == ref }),
               !lane.points.isEmpty else { return [] }
-        let origin = object.startTime
+        let origin = object.automationOrigin
         // Bent segments are SAMPLED into straight ones first: the engine evaluates Tracktion's
         // own bézier, not the curve family the editor draws (@see AutomationCurveShape), so it is
         // only ever handed straight segments — and the ±1 steps, which both define identically.

@@ -396,6 +396,23 @@ extension EditViewModel {
         probe.recordTakeMode = new.recordTakeMode   // same class: a setting of the zone the engine never reads
         // Image effects: the engine never reads them (the preview re-reads the index from `items`).
         probe.videoEffects = new.videoEffects
+        // Facts of the model the engine never reads (audit 2026-11-16 #2): an object's markers, the
+        // tempo a sound was recorded at, the size a missing file had, the empty rows a recording zone
+        // keeps. Left out of here, each of them rebuilt the whole top-level object, plugins reloaded.
+        probe.markers          = new.markers
+        probe.baseBPM          = new.baseBPM
+        probe.fileSize         = new.fileSize
+        probe.recordGhostLanes = new.recordGhostLanes
+        // And facts the engine reads but that `pushPatch` already puts right, through the very doors
+        // the gestures use: the fades' SHAPE (`updateFadeCurves`), the loop (`syncPosition` for a clip,
+        // `syncMidiLoop` for a MIDI clip, `syncGroupWindow` for a group) and the infinite (the gate
+        // `syncGroupWindow` / `syncAuxWindow` opens or closes).
+        probe.fadeInCurve    = new.fadeInCurve
+        probe.fadeOutCurve   = new.fadeOutCurve
+        probe.loopEnabled    = new.loopEnabled
+        probe.loopRangeStart = new.loopRangeStart
+        probe.loopRangeEnd   = new.loopRangeEnd
+        probe.isInfinite     = new.isInfinite
 
         switch (old.kind, new.kind) {
         case let (.clip(f0, _, fd0, sr0, rev0), .clip(f1, _, fd1, sr1, rev1)):
@@ -591,13 +608,26 @@ extension EditViewModel {
         if case .clip = object.kind, live == nil || live?.channelMode != object.channelMode {
             engine?.updateChannelMode(object.channelMode.engineCode, forID: object.id.uuidString)
         }
+        // The fades' SHAPE (@see isPatchable): the plugin carrying it is not reborn on a patch, and no
+        // site that lays a fade LENGTH says anything of the shape. This object only — `pushPatch`
+        // walks a group's children itself.
+        engine?.updateFadeCurves(in: object.fadeInCurve.shape.engineCode,
+                                 amountIn: Float(object.fadeInCurve.amount),
+                                 out: object.fadeOutCurve.shape.engineCode,
+                                 amountOut: Float(object.fadeOutCurve.amount),
+                                 forID: object.id.uuidString)
         switch object.kind {
         case .clip, .midiClip:
-            syncPosition(object)   // position + duration + source offset + lane
+            syncPosition(object)   // position + duration + source offset + lane (+ the loop)
             // Window/fades: AFTER the position, the engine sets them on the clip's span.
             engine?.updateFade(in: object.fadeIn, fadeOut: object.fadeOut,
                                forID: object.id.uuidString)
-            if case .midiClip = object.kind { syncMidiNotes(object) }
+            if case .midiClip = object.kind {
+                // Notes, then the loop: the order of the loop gestures (@see applyLoopEnabled) —
+                // the pattern's frame depends on the bounds.
+                syncMidiNotes(object)
+                syncMidiLoop(object)
+            }
         case .aux:
             syncPosition(object)   // = the aux's window + fades, then the lane
         case .group(let children, _):
