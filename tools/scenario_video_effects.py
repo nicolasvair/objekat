@@ -34,6 +34,22 @@ OUT = os.path.join(SCRATCH, "effects_frames")
 os.makedirs(OUT, exist_ok=True)
 STRONG = {"amount": 1.0, "rgbSplit": 1.0, "slices": 1.0, "scanlines": 1.0, "rate": 0.5}
 
+
+
+def off_average(out, a, b, share):
+    """Mean difference (levels) between `out` and `share` of `a` + the rest of `b`, averaged in LIGHT (sRGB decoded)."""
+    lin = [(v / 255 / 12.92 if v <= 10 else ((v / 255 + 0.055) / 1.055) ** 2.4) for v in range(256)]
+    (w, h, bpp, ro), (_, _, _, ra), (_, _, _, rb) = (read_png(os.path.join(OUT, n)) for n in (out, a, b))
+    s = n = 0
+    for y in range(0, h, 3):
+        for x in range(0, w * bpp, bpp):
+            for k in range(3):
+                m = share * lin[ra[y][x + k]] + (1 - share) * lin[rb[y][x + k]]
+                e = 12.92 * m if m <= 0.0031308 else 1.055 * m ** (1 / 2.4) - 0.055
+                s += abs(ro[y][x + k] - 255 * e); n += 1
+    return s / n
+
+
 with ObjekatClient(SOCK) as c:
     S = c.send
 
@@ -112,6 +128,14 @@ with ObjekatClient(SOCK) as c:
     for e in effects(pic):
         S("video.effect.set", {"id": pic, "effect": e["id"], "remove": True})
 
+    m = S("video.effect.add", {"id": pic, "kind": "mirror", "values": {"amount": 1.0, "segments": 0.0}})["effect"]
+    frame(3.0, "mir.png")
+    S("video.effect.set", {"id": pic, "effect": m, "values": {"amount": 0.5}})
+    frame(3.0, "mir50.png")
+    d = off_average("mir50.png", "mir.png", "dry.png", 0.5)
+    check("an effect at half its amount: half and half, no darker (%.2f levels)" % d, d < 2)
+    S("video.effect.set", {"id": pic, "effect": m, "remove": True})
+
     b = S("video.effect.add", {"id": pic, "kind": "blur", "values": {"amount": 1.0}})["effect"]
     blurred = frame(3.0, "blur.png")
     check("a strong blur changes the frame", blurred != dry)
@@ -122,6 +146,13 @@ with ObjekatClient(SOCK) as c:
           and [e["id"] for e in blk["voices"][0]["effects"]] == [b] and blk["voices"][1]["effects"] == [], str(blk))
     mixed = frame(3.0, "mix.png")
     check("the two branches mix: neither the blur nor the dry picture", mixed not in (blurred, dry))
+    d = off_average("mix.png", "blur.png", "dry.png", 0.5)
+    check("two branches at 0 dB: the average of the two, no darker (%.2f levels)" % d, d < 2)
+    S("video.effect.voice", {"id": pic, "block": blk["id"], "voice": 1, "gain_db": -12.0})
+    frame(3.0, "mix12.png")
+    d = off_average("mix12.png", "blur.png", "dry.png", 1 / (1 + 10 ** (-12 / 20)))
+    check("one branch at -12 dB: its share of the average (%.2f levels)" % d, d < 2)
+    S("video.effect.voice", {"id": pic, "block": blk["id"], "voice": 1, "gain_db": 0.0})
     S("video.effect.voice", {"id": pic, "block": blk["id"], "voice": 1, "muted": True})
     check("the empty (dry) branch muted: the blur alone", frame(3.0, "mute1.png") == blurred)
     S("video.effect.voice", {"id": pic, "block": blk["id"], "voice": 0, "muted": True})

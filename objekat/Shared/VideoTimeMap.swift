@@ -137,6 +137,9 @@ nonisolated struct VideoPictureEntry: Equatable, Sendable {
 /// changes (@see `EditViewModel.videoObjectIndex`).
 nonisolated struct VideoObjectIndex: Equatable, Sendable {
     var entries: [VideoPictureEntry] = []
+    /// The project's musical grid: what a datamosh cleaned « on the beat » or « on the bar » reads.
+    var tempo: Double = 120
+    var beatsPerBar: Int = 4
     var isEmpty: Bool { entries.isEmpty }
 
     /// The index as it would be with the fades of object `id` (a picture, or a group above pictures)
@@ -206,6 +209,89 @@ nonisolated struct VideoLayer: Equatable, Sendable {
     /// The timeline instant: what an animated effect (the glitch) is driven by, so that a frozen
     /// frame still moves and a stopped transport shows a still picture.
     var time: Double = 0
+    /// For each datamosh of `effects` (by effect id): whose memory it is, and since when (@see VideoMosh).
+    var mosh: [UUID: VideoMosh.Anchor] = [:]
+}
+
+// MARK: - The datamosh's memory in time
+//
+// Every other image effect draws an instant alone; a datamosh draws from what it showed BEFORE. What it must
+// remember is decided here, purely: the memory belongs to the OWNER of the effect (a picture, or a group —
+// it then runs from one picture of the group to the next), and it is wiped at its `origin`, the latest
+// timeline instant at which the clean picture comes back. Same document, same instant → same origin, which
+// is what lets the preview, a still and the export rebuild the same history.
+
+nonisolated enum VideoMosh {
+
+    /// When the clean picture comes back by itself.
+    nonisolated enum Reset: String, Codable, CaseIterable, Sendable {
+        case never, cut, beat, bar, bars4
+        var labelKey: String { "video.fx.datamosh.reset.\(rawValue)" }
+        /// Beats between two returns; nil when the musical grid plays no part.
+        func beats(perBar: Int) -> Double? {
+            switch self {
+            case .never, .cut: return nil
+            case .beat:        return 1
+            case .bar:         return Double(max(1, perBar))
+            case .bars4:       return Double(4 * max(1, perBar))
+            }
+        }
+    }
+
+    nonisolated struct Anchor: Equatable, Hashable, Sendable {
+        /// The object carrying the effect.
+        var owner: UUID
+        /// The timeline instant of the last return to the clean picture (rounded to the microsecond: it is
+        /// compared from one instant to the next).
+        var origin: Double
+    }
+
+    /// The steps per second of a memory: one per frame of the source, never more than 30 or so (a 50 or
+    /// 60 fps file moves by one step every other frame).
+    static func rate(_ fps: Double) -> Double {
+        guard fps > 1, fps.isFinite else { return 30 }
+        var r = fps
+        while r > 30.5 { r /= 2 }
+        return r
+    }
+
+    /// The step an instant falls in, on a grid laid from the timeline's zero.
+    static func step(_ t: Double, rate: Double) -> Int { Int((t * rate + 1e-4).rounded(.down)) }
+
+    /// `start` = where the owner's memory begins, `cut` = where the picture shown came in.
+    static func origin(_ reset: Reset, at t: Double, start: Double, cut: Double,
+                       tempo: Double, beatsPerBar: Int) -> Double {
+        var o = start
+        if reset == .cut { o = max(o, cut) }
+        if let beats = reset.beats(perBar: beatsPerBar) {
+            let period = beats * 60 / max(1, tempo)
+            o = max(o, ((t / period + 1e-6).rounded(.down)) * period)
+        }
+        return (min(o, t) * 1e6).rounded() / 1e6
+    }
+
+    static func has(_ chain: [VideoEffect]) -> Bool {
+        chain.contains { e in e.rack.map { $0.voices.contains(where: has) } ?? (e.kind == .datamosh && e.isEnabled) }
+    }
+}
+
+nonisolated extension VideoObjectIndex {
+    /// Something in the document asks for a memory.
+    var hasMosh: Bool {
+        entries.contains { VideoMosh.has($0.effects) || $0.ancestors.contains { VideoMosh.has($0.effects) } }
+    }
+
+    /// The earliest instant from which a memory still counts at `t`, whether or not a picture shows there: a
+    /// group's datamosh remembers across the holes between its pictures. nil = nothing to remember.
+    func moshStart(at t: Double) -> Double? {
+        var out: Double? = nil
+        for e in entries where VideoMosh.has(e.effects) || e.ancestors.contains(where: { VideoMosh.has($0.effects) }) {
+            for a in VideoResolver.moshAnchors(of: e, at: t, tempo: tempo, beatsPerBar: beatsPerBar).values {
+                out = min(out ?? a.origin, a.origin)
+            }
+        }
+        return out
+    }
 }
 
 nonisolated enum VideoResolver {
@@ -304,6 +390,45 @@ nonisolated enum VideoResolver {
                           time: t)
     }
 
+    // MARK: The memories of the datamoshes
+
+    /// The anchor of every datamosh this picture goes through at `t` — its own and its groups'. A group
+    /// outside its window stops the walk; the picture's own window is not asked for (a group's memory
+    /// outlives each of its pictures).
+    static func moshAnchors(of p: VideoPictureEntry, at t: Double, tempo: Double,
+                            beatsPerBar: Int) -> [UUID: VideoMosh.Anchor] {
+        // `floor`: the last instant at which the time seen from here jumped (a window opening, a loop turn).
+        var T = t
+        var floor = -Double.infinity
+        var owners: [(id: UUID, start: Double, effects: [VideoEffect])] = []
+        for g in p.ancestors {
+            if !g.isInfinite {
+                guard T >= g.start, T < g.start + g.duration else { break }
+                floor = max(floor, t - (T - g.start))
+            }
+            // An infinite bus has no start: its memory begins at the timeline's zero.
+            if let id = g.id, VideoMosh.has(g.effects) {
+                owners.append((id, floor.isFinite ? floor : min(0, t), g.effects))
+            }
+            if !g.isInfinite, let r = g.loop, r.length > minimumLoopLength {
+                T = foldGroup(T, group: g)
+                floor = max(floor, t - (T - (g.start + r.start)))
+            }
+        }
+        let shows = T >= p.start && T < p.start + p.duration
+        let cut = max(floor, t - (T - p.start))
+        if shows, VideoMosh.has(p.effects) { owners.append((p.id, cut, p.effects)) }
+        var out: [UUID: VideoMosh.Anchor] = [:]
+        for o in owners {
+            for e in VideoEffect.leaves(o.effects) where e.kind == .datamosh && e.isEnabled {
+                out[e.id] = VideoMosh.Anchor(owner: o.id, origin: VideoMosh.origin(
+                    e.moshReset ?? .never, at: t, start: o.start, cut: shows ? cut : o.start,
+                    tempo: tempo, beatsPerBar: beatsPerBar))
+            }
+        }
+        return out
+    }
+
     // MARK: The answer
 
     /// The pictures visible at `t`, BOTTOM first (the order they are composed in), at most
@@ -318,7 +443,12 @@ nonisolated enum VideoResolver {
     static func layers(at t: Double, in index: VideoObjectIndex) -> [VideoLayer] {
         var visible: [(entry: VideoPictureEntry, layer: VideoLayer, order: Int)] = []
         for (i, e) in index.entries.enumerated() {
-            if let l = layer(of: e, at: t), l.opacity > invisibleOpacity { visible.append((e, l, i)) }
+            if var l = layer(of: e, at: t), l.opacity > invisibleOpacity {
+                if VideoMosh.has(l.effects) {
+                    l.mosh = moshAnchors(of: e, at: t, tempo: index.tempo, beatsPerBar: index.beatsPerBar)
+                }
+                visible.append((e, l, i))
+            }
         }
         guard !visible.isEmpty else { return [] }
         // Front first: lane path ascending; a prefix before its extension; the later start (the
@@ -371,7 +501,7 @@ nonisolated enum VideoResolver {
 
 nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifiable {
     nonisolated enum Kind: String, Codable, CaseIterable, Sendable {
-        case glitch, blur, color, pixelate, threshold, mirror, grain, curves, lut, vignette
+        case glitch, blur, color, pixelate, threshold, mirror, grain, curves, lut, vignette, datamosh
 
         /// The localisation key of its name.
         var labelKey: String { "video.fx.\(rawValue)" }
@@ -397,6 +527,9 @@ nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifi
             case .lut:       return [p("amount", 1)]
             // `light` is centred where it does nothing: below, the corners go black; above, white.
             case .vignette:  return [p("light", 0.2), p("size", 0.4), p("softness", 0.5), p("blur", 0)]
+            // `amount` is what the picture KEEPS (1 = never renewed), `motion` is neutral at its centre.
+            case .datamosh:  return [p("amount", 0.7), p("motion", 0.5), p("trail", 0.2), p("blocks", 0.3),
+                                     p("noise", 0.15)]
             }
         }
 
@@ -415,6 +548,8 @@ nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifi
     var curves: VideoCurveSet? = nil
     /// The « LUT » effect's table (format 49). nil = none chosen yet.
     var lut: VideoLUTRef? = nil
+    /// The « Datamosh » effect's return to the clean picture (format 55). nil = never.
+    var moshReset: VideoMosh.Reset? = nil
 
     init(id: UUID = UUID(), kind: Kind, isEnabled: Bool = true, values: [String: Double] = [:],
          rack: VideoEffectRack? = nil, curves: VideoCurveSet? = nil, lut: VideoLUTRef? = nil) {

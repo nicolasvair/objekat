@@ -160,7 +160,8 @@ nonisolated enum VideoExportRenderer {
         }
         writer.startSession(atSourceTime: .zero)
 
-        var readers: [UUID: SourceReader] = [:]
+        // Reads the sources and, for a datamosh, walks its history first — from before the range if it must.
+        let walker = VideoMoshWalker(index: job.index, size: size, composer: composer)
         var n = 0
         var videoDone = false, audioDone = false
         let flip = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: size.height)
@@ -184,21 +185,9 @@ nonisolated enum VideoExportRenderer {
                 worked = true
                 if n < frameCount {
                     let t = job.range.lowerBound + Double(n) / fps
-                    let layers = VideoResolver.layers(at: t, in: job.index)
-                    var inputs: [VideoComposer.Input] = []
-                    var used = Set<UUID>()
-                    for l in layers {
-                        used.insert(l.objectID)
-                        if readers[l.objectID]?.path != l.filePath {
-                            readers[l.objectID] = await SourceReader.make(path: l.filePath)
-                        }
-                        guard let reader = readers[l.objectID],
-                              let buffer = reader.frame(at: l.sourceTime) else { continue }
-                        inputs.append(VideoComposer.Input(buffer: buffer, orientation: reader.orientation,
-                                                          opacity: l.opacity,
-                                                          process: VideoEffectsRender.processor(l)))
-                    }
-                    for id in readers.keys where !used.contains(id) { readers[id] = nil }
+                    await walker.advance(to: t, isCancelled: isCancelled)
+                    if isCancelled() { continue }
+                    let inputs = await walker.inputs(at: t)
                     // The composer flips its image once for a Metal texture; a pixel buffer is drawn
                     // upright, so the flip is undone here.
                     let image = composer.image(for: inputs, size: size).transformed(by: flip)

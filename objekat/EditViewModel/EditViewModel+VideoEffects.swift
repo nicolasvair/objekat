@@ -168,6 +168,13 @@ extension EditViewModel {
         })
     }
 
+    /// When a « Datamosh » returns to the clean picture. One undo when it changes.
+    func setVideoEffectMoshReset(_ effectID: UUID, of id: UUID, _ reset: VideoMosh.Reset) {
+        applyVideoEffects(id, VideoEffectChain.mappingEntry(effectID, in: videoEffects(of: id)) { e in
+            var n = e; n.moshReset = reset == .never ? nil : reset; return n
+        })
+    }
+
     /// The folder imported `.cube` files are copied into, so that the project carries them as it carries its
     /// sounds: `<project>/luts/`. nil = a project never saved (the file is then used where it is).
     var lutFolder: URL? { projectFolder?.appendingPathComponent("luts", isDirectory: true) }

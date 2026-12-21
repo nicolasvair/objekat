@@ -178,7 +178,7 @@ enum VideoEffectEditorWindow {
     static func show(viewModel: EditViewModel, objectID: UUID, effectID: UUID) {
         if let p = panels[effectID] { p.makeKeyAndOrderFront(nil); return }
         guard let effect = viewModel.videoEffect(effectID, of: objectID), !effect.isContainer else { return }
-        let height: CGFloat = effect.kind == .curves ? 420 : effect.kind == .lut ? 130 : 200
+        let height: CGFloat = effect.kind == .curves ? 420 : effect.kind == .lut ? 130 : effect.kind == .datamosh ? 230 : 200
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 320, height: height),
                             styleMask: [.titled, .closable, .utilityWindow],
                             backing: .buffered, defer: false)
@@ -250,6 +250,22 @@ private struct VideoEffectEditorView: View {
                         Text(verbatim: "\(Int((effect.value(p.key) * 100).rounded()))")
                             .monospacedDigit()
                             .frame(width: 30, alignment: .trailing)
+                    }
+                }
+                if effect.kind == .datamosh {
+                    let reset = effect.moshReset ?? .never
+                    HStack {
+                        Text(L("video.fx.datamosh.reset")).frame(width: 100, alignment: .leading)
+                        Menu(L(reset.labelKey)) {
+                            ForEach(VideoMosh.Reset.allCases, id: \.self) { r in
+                                Button(L(r.labelKey)) {
+                                    viewModel.setVideoEffectMoshReset(effectID, of: objectID, r)
+                                }
+                            }
+                        }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
+                        Spacer(minLength: 0)
                     }
                 }
             }

@@ -192,7 +192,9 @@ nonisolated final class VideoDisplay: NSObject, @unchecked Sendable {
         let t = reading.position(atHost: target)
         stateLock.lock(); let idx = index; stateLock.unlock()
         let layers = VideoResolver.layers(at: t, in: idx)
-        let prepared = engine.prepare(layers: layers, reading: reading, target: target, now: now)
+        let prepared = engine.prepare(layers: layers, reading: reading, target: target, now: now,
+                                      stage: .init(time: t, index: idx, size: CGSize(width: width, height: height),
+                                                   composer: composer))
 
         let changed = prepared.signature != lastSignature || width != lastWidth
             || height != lastHeight || !hasPresented

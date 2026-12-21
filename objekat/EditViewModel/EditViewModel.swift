@@ -1353,9 +1353,16 @@ final class EditViewModel {
         timeSigDenominator = denominator
     }
 
+    /// The pictures' index carries the musical grid (@see VideoMosh.Reset): rebuilt, and the preview told.
+    private func videoGridDidChange() {
+        videoObjectIndexCache = nil
+        videoAudibilityRevision &+= 1
+    }
+
     var tempo: Double = 120.0 {
         didSet {
             guard tempo != oldValue else { return }
+            videoGridDidChange()
             // A restoration (undo / opening a project): no remap, no "modified".
             guard !isRestoringTransport else {
                 engine?.setTempo(tempo, remap: false)
@@ -1385,6 +1392,7 @@ final class EditViewModel {
         didSet {
             engine?.setTimeSig(timeSigNumerator, denominator: timeSigDenominator)
             if timeSigNumerator != oldValue && !isRestoringTransport { isDirty = true }
+            if timeSigNumerator != oldValue { videoGridDidChange() }
         }
     }
     var timeSigDenominator: Int = 4 {
