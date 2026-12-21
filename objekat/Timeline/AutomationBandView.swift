@@ -1511,16 +1511,16 @@ struct AutomationBandView: View {
             let pps = geo.pixelsPerSecond
             let t = pps > 0 ? max(0, x / pps) : 0
             guard snapOn, snapGrid > 0 else { return t }
-            let absT = object.startTime + t
+            let absT = bandStartTime + t
             let snapped = (absT / snapGrid).rounded() * snapGrid
             guard abs(snapped - absT) * pps <= Self.speedSnapMagnetPx else { return t }
-            return max(0, snapped - object.startTime)
+            return max(0, snapped - bandStartTime)
         }
         let t = geo.t(atX: x)
         guard snapOn, snapGrid > 0 else { return t }
-        let absT = object.startTime + t
+        let absT = bandStartTime + t
         let snapped = (absT / snapGrid).rounded() * snapGrid
-        return (snapped - object.startTime).clamped(to: 0...max(0, geo.maxT))
+        return (snapped - bandStartTime).clamped(to: 0...max(0, geo.maxT))
     }
 
     /// The gesture's badge, at the height of the VALUE being set — the same anchor as the hover's

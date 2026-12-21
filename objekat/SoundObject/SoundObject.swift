@@ -789,6 +789,12 @@ struct SoundObject: Identifiable, Codable, Equatable {
     }
     /// True if the object really is an infinite bus (the flag set AND a compatible type).
     var isInfiniteBus: Bool { isInfinite && canBeInfinite }
+    /// The instant an automation point's `t = 0` stands for: the object's start, or the TIMELINE's
+    /// zero for an infinite bus, whose band starts there whatever start it keeps from its bounded
+    /// life. The one definition the engine push, the live reading, the band and the time gestures
+    /// read (audit 2026-11-16 #1: the band drew from 0 while the engine played from `startTime`).
+    /// @see EditViewModel.setObjectInfinite, which shifts the points when the origin changes.
+    var automationOrigin: Double { isInfiniteBus ? 0 : startTime }
     /// The object's own colour as 0xRRGGBB: the free colour if it has one, otherwise the old pastel
     /// its `colorIndex` points at. nil = none (the stem's).
     var customColorRGB: Int? {

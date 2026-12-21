@@ -419,7 +419,7 @@ extension EditViewModel {
     /// playhead tick (@see ObjekatSession.tickPlayhead), hence twenty times a second: it
     /// writes only if a figure has moved, otherwise it would invalidate the inspector continuously.
     ///
-    /// The same conversion as the engine push — edit time = `startTime + t` (@see
+    /// The same conversion as the engine push — edit time = `automationOrigin + t` (@see
     /// engineCurvePoints) — and the same interpolation function: what is shown is exactly what
     /// is heard.
     func refreshLiveAutomation(at editTime: Double) {
@@ -428,7 +428,7 @@ extension EditViewModel {
             guard let o = find(id: id), !o.automation.isEmpty else { continue }
             var vals: [ParamRef: Float] = [:]
             for lane in o.automation where !lane.points.isEmpty {
-                vals[lane.param] = AutomationCurveMath.value(at: editTime - o.startTime,
+                vals[lane.param] = AutomationCurveMath.value(at: editTime - o.automationOrigin,
                                                              in: lane.sortedPoints,
                                                              default: lane.param.neutralValue)
             }

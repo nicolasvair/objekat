@@ -211,14 +211,12 @@ extension EditViewModel {
     /// Opens the blank in the automation of ONE object, whose curve times are relative to its
     /// start. Returns true if a curve changed (pushed to the engine then).
     ///
-    /// The origin is the object's `startTime`, which is what the ENGINE reads a curve against
-    /// (@see `modelCurvePoints`) — the automation band of an infinite bus is drawn from the
-    /// timeline's zero whatever its object says, an inconsistency that predates this gesture and is
-    /// harmless as long as such a bus starts at 0.
+    /// The origin is the object's `automationOrigin` — its start, or 0 for an infinite bus — the
+    /// one the engine reads a curve against (@see `modelCurvePoints`) and the band draws from.
     @discardableResult
     private func insertBlank(inAutomationOf id: UUID, at lo: Double, length: Double) -> Bool {
         guard let obj = find(id: id) else { return false }
-        let blanked = obj.automation.insertingTime(at: lo - obj.startTime, length: length)
+        let blanked = obj.automation.insertingTime(at: lo - obj.automationOrigin, length: length)
         guard blanked != obj.automation else { return false }
         update(id: id) { $0.automation = blanked }
         if let o = find(id: id) { pushAutomation(o) }

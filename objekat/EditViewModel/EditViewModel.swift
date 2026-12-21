@@ -3028,15 +3028,23 @@ final class EditViewModel {
         let scale = (remapRatio.isFinite && remapRatio > 0) ? remapRatio : 1.0
         // The tolerance for judging that a window "matches" its content (floating-point rounding).
         let hugEps = 0.001
+        // A clip's start after the remap. The engine's clip is the authority — except for a clip that
+        // starts BELOW zero (a child of a cropped group): the engine holds it brought up to 0 with
+        // its head cut, so the remap cannot move it and reading it back gives the old start. Its
+        // true start is stretched here like every other time (audit 2026-11-16 #6), and the
+        // `syncPosition` below hands the engine the new head cut. -1 = no engine clip (a ghost).
+        func remappedStart(_ o: SoundObject) -> Double {
+            if o.startTime < 0 { return o.startTime * scale }
+            let t = engine.getClipStartTime(forID: o.id.uuidString)
+            return t >= 0 ? t : o.startTime
+        }
         func resync(in arr: inout [SoundObject]) {
             for i in arr.indices {
                 switch arr[i].kind {
                 case .clip:
-                    let t = engine.getClipStartTime(forID: arr[i].id.uuidString)
-                    if t >= 0 { arr[i].startTime = t }
+                    arr[i].startTime = remappedStart(arr[i])
                 case .midiClip:
-                    let t = engine.getClipStartTime(forID: arr[i].id.uuidString)
-                    if t >= 0 { arr[i].startTime = t }
+                    arr[i].startTime = remappedStart(arr[i])
                     if scale != 1 {
                         arr[i].duration = max(0.01, arr[i].duration * scale)
                         // The loop is musical too (the engine keeps it in beats): its bounds, in

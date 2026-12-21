@@ -27,7 +27,7 @@ extension EditViewModel {
         if let o = find(id: id),
            let lane = o.automation.first(where: { $0.param == ref && !$0.points.isEmpty }),
            !controlRuntime.automationOverrides.contains(ControlAutomationOverride(objectID: id, ref: ref)) {
-            return AutomationCurveMath.value(at: t - o.startTime, in: lane.sortedPoints, default: ref.neutralValue)
+            return AutomationCurveMath.value(at: t - o.automationOrigin, in: lane.sortedPoints, default: ref.neutralValue)
         }
         return controlCurrentUnits(target)
     }
