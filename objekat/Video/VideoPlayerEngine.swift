@@ -75,6 +75,8 @@ nonisolated final class VideoPlayerSlot: @unchecked Sendable {
     private var orientationLoaded = false
     private var lastBuffer: CVPixelBuffer?
     private var bufferSerial: UInt64 = 0
+    /// The file's instant of `lastBuffer`.
+    private var bufferTime = Double.nan
     private var invalid = false
     /// Bumped by everything that cancels what is in flight (a pause, a scrub, an invalidation).
     private var generation: UInt64 = 0
@@ -149,12 +151,19 @@ nonisolated final class VideoPlayerSlot: @unchecked Sendable {
         if output.hasNewPixelBuffer(forItemTime: t) {
             var shown = CMTime.invalid
             if let pb = output.copyPixelBuffer(forItemTime: t, itemTimeForDisplay: &shown) {
-                lock.lock(); lastBuffer = pb; bufferSerial &+= 1; lock.unlock()
+                lock.lock(); lastBuffer = pb; bufferSerial &+= 1; bufferTime = shown.seconds; lock.unlock()
             }
         }
         lock.lock(); defer { lock.unlock() }
         guard let b = lastBuffer else { return nil }
         return (b, orientation, bufferSerial)
+    }
+
+    /// False while the frame in hand is still the one from before a jump (the player has not caught up).
+    /// `slack`: seconds of the source.
+    func isFrame(near s: Double, slack: Double) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return !bufferTime.isFinite || abs(bufferTime - max(0, s)) <= slack
     }
 
     // MARK: Playing
@@ -368,9 +377,12 @@ nonisolated final class VideoPlayerEngine: @unchecked Sendable {
                 slot.scrub(to: layer.sourceTime, now: now)
             }
             if let f = slot.frame(forSource: layer.sourceTime) {
+                // A memory must not begin on the frame of the place just left.
+                let caughtUp = pass == nil || slot.isFrame(near: layer.sourceTime, slack: 0.1 * max(1, abs(layer.rate)))
+                let layerPass = caughtUp ? pass : pass?.holding
                 out.inputs.append(VideoComposer.Input(buffer: f.buffer, orientation: f.orientation,
                                                       opacity: layer.opacity,
-                                                      process: VideoEffectsRender.processor(layer, mosh: pass)))
+                                                      process: VideoEffectsRender.processor(layer, mosh: layerPass)))
                 out.signature.append(slot.id)
                 out.signature.append(f.serial)
                 out.signature.append(layer.opacity.bitPattern)

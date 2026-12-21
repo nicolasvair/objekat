@@ -352,7 +352,7 @@ nonisolated final class VideoMoshStore: @unchecked Sendable {
     struct Pass: @unchecked Sendable {
         fileprivate let store: VideoMoshStore
         fileprivate let time: Double
-        fileprivate let frozen: Bool
+        fileprivate var frozen: Bool
         fileprivate let drivers: [Key: UUID]
 
         fileprivate init(store: VideoMoshStore, time: Double, frozen: Bool, layers: [VideoLayer]) {
@@ -363,6 +363,9 @@ nonisolated final class VideoMoshStore: @unchecked Sendable {
             for l in layers { for (fx, a) in l.mosh { d[Key(owner: a.owner, effect: fx)] = l.objectID } }
             drivers = d
         }
+
+        /// The same, with the memories shown and left as they are.
+        var holding: Pass { var p = self; p.frozen = true; return p }
 
         func draw(_ e: VideoEffect, _ image: CIImage, layer: VideoLayer) -> CIImage {
             store.draw(e, image, layer: layer, pass: self)

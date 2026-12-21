@@ -275,7 +275,7 @@ nonisolated enum VideoMosh {
     }
 }
 
-extension VideoObjectIndex {
+nonisolated extension VideoObjectIndex {
     /// Something in the document asks for a memory.
     var hasMosh: Bool {
         entries.contains { VideoMosh.has($0.effects) || $0.ancestors.contains { VideoMosh.has($0.effects) } }
