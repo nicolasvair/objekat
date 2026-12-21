@@ -144,7 +144,8 @@ extension CommandRegistry {
             guard let composer = session.videoPreview.composer else {
                 throw CommandError(code: .engine_error, message: "no Metal device")
             }
-            let layers = VideoResolver.layers(at: t, in: vm.videoObjectIndex)
+            let index = vm.videoObjectIndex
+            let layers = VideoResolver.layers(at: t, in: index)
             var width = 1280, height = 720
             if let front = layers.last, let size = vm.find(id: front.objectID)?.video?.pixelSize {
                 width = size.width; height = size.height
@@ -161,8 +162,10 @@ extension CommandRegistry {
             let size = CGSize(width: width, height: height)
             let outcome: (written: Bool, shown: Int, seconds: Double) = await Task.detached(priority: .userInitiated) {
                 let t0 = CACurrentMediaTime()
-                guard let r = VideoPlayerEngine.renderStill(layers: layers, size: size, composer: composer),
-                      let image = r.image else { return (false, 0, CACurrentMediaTime() - t0) }
+                let still = index.moshStart(at: t) != nil
+                    ? await VideoPlayerEngine.renderMoshedStill(index: index, at: t, size: size, composer: composer)
+                    : VideoPlayerEngine.renderStill(layers: layers, size: size, composer: composer)
+                guard let r = still, let image = r.image else { return (false, 0, CACurrentMediaTime() - t0) }
                 let ok = VideoComposer.writePNG(image, to: url)
                 return (ok, r.shown, CACurrentMediaTime() - t0)
             }.value
@@ -299,6 +302,7 @@ extension CommandRegistry {
                     o["lut"] = .object(["builtin": .stringOrNull(e.lut?.builtin), "path": .stringOrNull(e.lut?.path),
                                         "error": .stringOrNull(VideoLUTStore.shared.failure(e.lut))])
                 }
+                if e.kind == .datamosh { o["reset"] = .string((e.moshReset ?? .never).rawValue) }
                 return .object(o)
             })
         }
@@ -355,6 +359,17 @@ extension CommandRegistry {
             vm.updateVideoEffects(id) { $0 = VideoEffectChain.mappingEntry(fx, in: $0) { var n = $0; n.lut = ref; return n } }
         }
 
+        /// `reset` of a script: when a datamosh returns to the clean picture.
+        func applyMoshReset(_ vm: EditViewModel, _ id: UUID, _ fx: UUID, _ raw: JSONValue?) throws {
+            guard let name = raw?.stringValue else { return }
+            guard let r = VideoMosh.Reset(rawValue: name) else {
+                throw CommandError(code: .bad_params, message: "reset: never, cut, beat, bar or bars4, not '\(name)'")
+            }
+            vm.updateVideoEffects(id) {
+                $0 = VideoEffectChain.mappingEntry(fx, in: $0) { var n = $0; n.moshReset = r == .never ? nil : r; return n }
+            }
+        }
+
         register("video.effect.list",
                  summary: "The image effects of a picture or of a group holding one, in series order, with every "
                         + "parameter's value (0…1, defaults filled in).",
@@ -377,7 +392,8 @@ extension CommandRegistry {
                           ParamSpec("voice", "int", required: false, "The branch of `block` (default 0)."),
                           ParamSpec("values", "object", required: false, "{ key: 0…1 } to set at once."),
                           ParamSpec("curves", "object", required: false, "Curves effect: as video.effect.set."),
-                          ParamSpec("lut", "string", required: false, "LUT effect: as video.effect.set.")],
+                          ParamSpec("lut", "string", required: false, "LUT effect: as video.effect.set."),
+                          ParamSpec("reset", "string", required: false, "Datamosh: as video.effect.set.")],
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let id = try p.uuid("id")
@@ -397,6 +413,7 @@ extension CommandRegistry {
             }
             try applyCurves(vm, id, fx, p.raw["curves"])
             try applyLUT(vm, id, fx, p.raw["lut"])
+            try applyMoshReset(vm, id, fx, p.raw["reset"])
             return .object(["effect": .string(fx.uuidString), "effects": effectsJSON(vm.videoEffects(of: id))])
         }
 
@@ -414,6 +431,8 @@ extension CommandRegistry {
                                     "Curves effect: { master|red|green|blue: [[x, y], …] }, 0…1 each."),
                           ParamSpec("lut", "string", required: false,
                                     "LUT effect: a built-in look (video.effect.luts) or an absolute .cube path."),
+                          ParamSpec("reset", "string", required: false,
+                                    "Datamosh: when the clean picture comes back — never, cut, beat, bar, bars4."),
                           ParamSpec("enabled", "bool", required: false, "On / off."),
                           ParamSpec("remove", "bool", required: false, "Removes the effect.")],
                  undo: .bus) { p in
@@ -427,6 +446,7 @@ extension CommandRegistry {
             }
             try applyCurves(vm, id, fx, p.raw["curves"])
             try applyLUT(vm, id, fx, p.raw["lut"])
+            try applyMoshReset(vm, id, fx, p.raw["reset"])
             if let on = p.raw["enabled"]?.boolValue, on != e.isEnabled {
                 vm.updateVideoEffects(id) { $0 = VideoEffectChain.mappingEntry(fx, in: $0) { var n = $0; n.isEnabled = on; return n } }
             }

@@ -331,12 +331,31 @@ nonisolated final class VideoPlayerEngine: @unchecked Sendable {
         var signature: [UInt64] = []
     }
 
+    /// The memories of the datamoshes the preview is showing.
+    private var mosh: VideoMoshStore?
+
+    struct Stage {
+        var time: Double
+        var index: VideoObjectIndex
+        var size: CGSize
+        var composer: VideoComposer
+    }
+
     /// Positions the players for the layers of the tick and collects their frames.
     /// - Parameters:
     ///   - reading: the clock's anchor; `advancing` says playing or stopped.
     ///   - target: machine time at which the picture will be on screen.
-    func prepare(layers: [VideoLayer], reading: VideoClockReading, target: Double, now: Double) -> Prepared {
+    ///   - stage: where the picture goes, for the effects with a memory (nil: they let the picture through).
+    func prepare(layers: [VideoLayer], reading: VideoClockReading, target: Double, now: Double,
+                 stage: Stage? = nil) -> Prepared {
         lock.lock(); defer { lock.unlock() }
+        var pass: VideoMoshStore.Pass? = nil
+        if let stage, mosh?.isEmpty == false || layers.contains(where: { !$0.mosh.isEmpty }) {
+            let store = mosh ?? VideoMoshStore(composer: stage.composer)
+            mosh = store
+            pass = store.beginLive(layers, at: stage.time, index: stage.index, advancing: reading.advancing,
+                                   size: stage.size)
+        }
         let assigned = assign(layers, now: now)
         var out = Prepared()
         for (layer, slot) in zip(layers, assigned) {
@@ -351,13 +370,14 @@ nonisolated final class VideoPlayerEngine: @unchecked Sendable {
             if let f = slot.frame(forSource: layer.sourceTime) {
                 out.inputs.append(VideoComposer.Input(buffer: f.buffer, orientation: f.orientation,
                                                       opacity: layer.opacity,
-                                                      process: VideoEffectsRender.processor(layer)))
+                                                      process: VideoEffectsRender.processor(layer, mosh: pass)))
                 out.signature.append(slot.id)
                 out.signature.append(f.serial)
                 out.signature.append(layer.opacity.bitPattern)
                 out.signature.append(VideoEffectsRender.signature(layer))
             }
         }
+        if pass != nil, let mosh { out.signature.append(mosh.revision) }
         let used = Set(assigned.map(\.id))
         for s in slots where !used.contains(s.id) { s.park() }
         return out
@@ -399,6 +419,7 @@ nonisolated final class VideoPlayerEngine: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         for s in slots { s.invalidate() }
         slots.removeAll()
+        mosh = nil
     }
 
     var activeSlotCount: Int {
@@ -424,6 +445,16 @@ nonisolated final class VideoPlayerEngine: @unchecked Sendable {
         }
         let image = composer.renderStill(inputs, size: size)
         return (image, inputs.count)
+    }
+
+    /// The same for a document holding a datamosh: its picture is the end of a history, walked from its
+    /// beginning (@see VideoMoshWalker) — as long as that history is.
+    static func renderMoshedStill(index: VideoObjectIndex, at t: Double, size: CGSize,
+                                  composer: VideoComposer) async -> (image: CGImage?, shown: Int) {
+        let walker = VideoMoshWalker(index: index, size: size, composer: composer)
+        await walker.advance(to: t)
+        let inputs = await walker.inputs(at: t)
+        return (composer.renderStill(inputs, size: size), inputs.count)
     }
 
     // MARK: The histogram an effect's editor shows

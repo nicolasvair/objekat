@@ -10,7 +10,7 @@ import Foundation
 // since adding pictures would only burn them white. An empty branch is the dry picture (an empty branch of
 // a sound is the dry sound); a muted branch weighs nothing; a block whose branches are all muted lets the
 // picture through untouched. Built-in CoreImage filters only: no kernel to compile, the same on macOS 12
-// and Intel.
+// and Intel — but for the datamosh, which remembers, and is drawn apart (@see VideoDatamosh.swift).
 
 nonisolated enum VideoEffectsRender {
 
@@ -20,17 +20,25 @@ nonisolated enum VideoEffectsRender {
     }
 
     /// The function to apply, nil when no effect is active.
-    static func processor(_ layer: VideoLayer) -> (@Sendable (CIImage) -> CIImage)? {
+    static func processor(_ layer: VideoLayer, mosh: VideoMoshStore.Pass? = nil) -> (@Sendable (CIImage) -> CIImage)? {
         let chain = layer.effects
         guard isActive(chain) else { return nil }
         let t = layer.time
+        let memory = mosh.map { Memory(pass: $0, layer: layer) }
         // Kept INSIDE the picture by its own alpha (source-in), not by a crop alone: CoreImage folds a crop
         // into the colour kernels it follows, and a table that maps black to white (an inverted curve, an
         // inverting LUT) then painted the whole canvas — the letterbox around the picture came out white.
         return { image in
-            apply(chain, to: image, at: t).cropped(to: image.extent)
+            apply(chain, to: image, at: t, mosh: memory).cropped(to: image.extent)
                 .applyingFilter("CISourceInCompositing", parameters: [kCIInputBackgroundImageKey: image])
         }
+    }
+
+    /// Where a datamosh finds its memory (@see VideoMoshStore). Without one it lets the picture through: the
+    /// histogram of an effect placed after it reads the clean picture.
+    struct Memory: Sendable {
+        var pass: VideoMoshStore.Pass
+        var layer: VideoLayer
     }
 
     /// Equal from one tick to the next while the drawn effects do not change (their settings, the blocks'
@@ -38,6 +46,10 @@ nonisolated enum VideoEffectsRender {
     static func signature(_ layer: VideoLayer) -> UInt64 {
         var h = Hasher()
         hash(layer.effects, at: layer.time, into: &h)
+        if !layer.mosh.isEmpty {
+            h.combine(layer.mosh)
+            h.combine(VideoMosh.step(layer.time, rate: VideoMosh.rate(layer.nominalFPS)))
+        }
         return UInt64(bitPattern: Int64(h.finalize()))
     }
 
@@ -56,10 +68,10 @@ nonisolated enum VideoEffectsRender {
     // MARK: The tree
 
     /// A series: its entries in order.
-    static func apply(_ chain: [VideoEffect], to image: CIImage, at t: Double) -> CIImage {
+    static func apply(_ chain: [VideoEffect], to image: CIImage, at t: Double, mosh: Memory? = nil) -> CIImage {
         chain.reduce(image) { img, e in
-            if let r = e.rack { return mix(r, input: img, at: t) }
-            return e.isActive ? draw(e, img, at: t) : img
+            if let r = e.rack { return mix(r, input: img, at: t, mosh: mosh) }
+            return e.isActive ? draw(e, img, at: t, mosh: mosh) : img
         }
     }
 
@@ -73,16 +85,16 @@ nonisolated enum VideoEffectsRender {
                 for v in r.voices {
                     if let found = input(to: id, in: v, from: img, at: t) { return found.cropped(to: image.extent) }
                 }
-                img = mix(r, input: img, at: t)
+                img = mix(r, input: img, at: t, mosh: nil)
             } else if e.isActive {
-                img = draw(e, img, at: t)
+                img = draw(e, img, at: t, mosh: nil)
             }
         }
         return nil
     }
 
     /// A parallel block: every branch from the same picture, then their weighted average.
-    private static func mix(_ r: VideoEffectRack, input: CIImage, at t: Double) -> CIImage {
+    private static func mix(_ r: VideoEffectRack, input: CIImage, at t: Double, mosh: Memory?) -> CIImage {
         let gains = ParallelVoices.paddedGains(r.wetDb, count: r.voices.count)
         let mutes = ParallelVoices.paddedMutes(r.voiceMutes, count: r.voices.count)
         let weights = r.voices.indices.map { i in mutes[i] ? 0 : pow(10, Double(gains[i]) / 20) }
@@ -90,7 +102,7 @@ nonisolated enum VideoEffectsRender {
         guard total > 0 else { return input }
         var acc: CIImage? = nil
         for (i, voice) in r.voices.enumerated() where weights[i] > 0 {
-            let part = scaled(apply(voice, to: input, at: t), by: weights[i] / total)
+            let part = scaled(apply(voice, to: input, at: t, mosh: mosh), by: weights[i] / total)
             acc = acc.map { part.applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: $0]) }
                 ?? part
         }
@@ -114,7 +126,7 @@ nonisolated enum VideoEffectsRender {
         return scaled(processed, by: a).composited(over: input)
     }
 
-    private static func draw(_ e: VideoEffect, _ img: CIImage, at t: Double) -> CIImage {
+    private static func draw(_ e: VideoEffect, _ img: CIImage, at t: Double, mosh: Memory?) -> CIImage {
         let frame = img.extent
         guard frame.width > 0, frame.height > 0 else { return img }
         switch e.kind {
@@ -128,6 +140,7 @@ nonisolated enum VideoEffectsRender {
         case .curves:    return curves(img, e)
         case .lut:       return lut(img, e)
         case .vignette:  return vignette(img, e)
+        case .datamosh:  return mosh.map { $0.pass.draw(e, img, layer: $0.layer) } ?? img
         }
     }
 

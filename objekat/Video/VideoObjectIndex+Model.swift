@@ -12,7 +12,9 @@ extension EditViewModel {
     /// `VideoPreviewController`, never by reading the view-model from the render thread.
     var videoObjectIndex: VideoObjectIndex {
         if let c = videoObjectIndexCache { return c }
-        let built = VideoObjectIndex(items: items, audibility: audibility)
+        var built = VideoObjectIndex(items: items, audibility: audibility)
+        built.tempo = tempo
+        built.beatsPerBar = timeSigNumerator
         videoObjectIndexCache = built
         return built
     }
