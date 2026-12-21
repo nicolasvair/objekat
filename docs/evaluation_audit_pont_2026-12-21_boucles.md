@@ -25,3 +25,10 @@ Depuis le 16/11 : pont boucle inchangé (`OBJEngineCore.mm:4987-5001` clip, `:38
 - 4 : pont `updatePosition:` : offset sous boucle = `max(0, so − IN)` + tête coupée (secondes fichier). Inchangé hors tête coupée sous zéro.
 - Vérifié (build Release, headless) : `scenario_loop_phase.py` 23/23 (10 échecs sur l'ancienne app), `scenario_group_loop_cut` ALL PASS, `scenario_trim_loop` ALL PASS, `scenario_object_loop_tempo` ALL PASS, `scenario_speed_loop` OK hors boucle de transport (commande Debug), `scenario_families` 313 OK, `smoke.jsonl` 15/15.
 - Non vérifié : lecture temps réel sur carte, à l'oreille. 5 non traité.
+
+## Suite (2026-12-21) — 5 corrigé (option « patch moteur »)
+
+- Moteur : patch `0058` (`ccb20147613`, même branche moteur, non publié) — temps local négatif dans un container : `Clip::setPositionAllowingNegativeTime`, `setOffset`/`setEnd` gardent un début négatif, plage de boucle d'un container sans plancher à 0.
+- Pont : un descendant d'un groupe bouclé (borné) garde sa vraie position sous zéro, fenêtre et fondus entiers (`hasLoopingAncestorForKey:`) ; hors groupe bouclé, coupe de tête inchangée. Groupe bouclé ramené à 0 : offset = tête coupée + `max(0, début − IN)` (phase). Changement de régime (boucle armée/coupée, entrée/sortie de groupe, rechargement) : la géométrie sous zéro est rejouée depuis la dernière posée par le modèle.
+- Vérifié (Release, headless) : `scenario_loop_phase.py` 35/35 (12 nouvelles : 5 couples IN/P × 2 départs, boucle off→on, save+reopen), `scenario_group_loop_cut` 39, `scenario_trim_loop` 89, `scenario_object_loop_tempo` 28 ALL PASS, `scenario_speed_loop` OK hors boucle de transport (commande Debug), `scenario_families` 313 OK, `smoke.jsonl` 15/15.
+- Non vérifié : écoute temps réel ; MIDI, reverse et courbe de vitesse sous zéro DANS un groupe bouclé (chemin vrai temps sans test dédié) ; dissolution d'un groupe bouclé contenant de la matière sous zéro.

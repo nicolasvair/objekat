@@ -1,0 +1,136 @@
+From ccb201476135cbaff72f4576aef6ea721518d5b7 Mon Sep 17 00:00:00 2001
+From: vair <79313360+nicolasvair@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 17:13:00 +0100
+Subject: [PATCH] fix(container): a looping container's local time may be
+ negative (objekat 0058)
+
+A looping group pulled below the timeline's start must keep its pattern where it was,
+including the part that falls below zero. Clip::setPosition floors start and offset at 0,
+and so did setOffset / setEnd through it, and the container's loop range
+(AudioClipBase::setLoopRange, ContainerClip::setLoopRangeBeats).
+
+- Clip::setPositionAllowingNegativeTime: start and offset may be negative.
+- setOffset / setEnd keep a start already below zero.
+- a ContainerClip's loop start is no longer floored at 0.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../model/clips/tracktion_AudioClipBase.cpp   |  7 +++-
+ .../model/clips/tracktion_Clip.cpp            | 33 +++++++++++++++++--
+ .../model/clips/tracktion_Clip.h              |  8 +++++
+ .../model/clips/tracktion_ContainerClip.cpp   |  5 ++-
+ 4 files changed, 49 insertions(+), 4 deletions(-)
+
+diff --git a/modules/tracktion_engine/model/clips/tracktion_AudioClipBase.cpp b/modules/tracktion_engine/model/clips/tracktion_AudioClipBase.cpp
+index 5ac427e0409..744da2dc212 100644
+--- a/modules/tracktion_engine/model/clips/tracktion_AudioClipBase.cpp
++++ b/modules/tracktion_engine/model/clips/tracktion_AudioClipBase.cpp
+@@ -1092,7 +1092,12 @@ void AudioClipBase::setLoopRange (TimeRange newRange)
+             // limits the number of times longer than the source file length the loop length can be
+             const double maxMultiplesOfSourceLengthForLooping = 50.0;
+ 
+-            auto newStart  = juce::jlimit (0_tp, toPosition (sourceLen) / getSpeedRatio(), newRange.getStart());
++            // objekat 0058 — a container's loop lives in its LOCAL time, which may be negative
++            // (@see Clip::setPositionAllowingNegativeTime): no floor at 0 there.
++            const bool negativeTimeAllowed = dynamic_cast<ContainerClip*> (this) != nullptr;
++            auto newStart  = negativeTimeAllowed
++                               ? juce::jmin (toPosition (sourceLen) / getSpeedRatio(), newRange.getStart())
++                               : juce::jlimit (0_tp, toPosition (sourceLen) / getSpeedRatio(), newRange.getStart());
+             auto newLength = juce::jlimit (0_td, sourceLen * maxMultiplesOfSourceLengthForLooping / getSpeedRatio(), newRange.getLength());
+ 
+             if (loopStart != newStart || loopLength != newLength)
+diff --git a/modules/tracktion_engine/model/clips/tracktion_Clip.cpp b/modules/tracktion_engine/model/clips/tracktion_Clip.cpp
+index 59112f26bdb..bbf95598f92 100644
+--- a/modules/tracktion_engine/model/clips/tracktion_Clip.cpp
++++ b/modules/tracktion_engine/model/clips/tracktion_Clip.cpp
+@@ -376,6 +376,19 @@ void Clip::setPosition (ClipPosition newPosition)
+     offset = newPosition.offset;
+ }
+ 
++// objekat 0058 — @see the declaration.
++void Clip::setPositionAllowingNegativeTime (ClipPosition newPosition)
++{
++    const auto maxEnd = Edit::getMaximumEditEnd();
++    const auto start = juce::jmin (maxEnd, newPosition.time.getStart());
++    newPosition.time = { start,
++                         juce::jlimit (start, maxEnd, newPosition.time.getEnd()) };
++
++    clipStart = newPosition.time.getStart();
++    length = newPosition.time.getLength();
++    offset = newPosition.offset;
++}
++
+ void Clip::setStart (TimePosition newStart, bool preserveSync, bool keepLength)
+ {
+     auto pos = getPosition();
+@@ -406,14 +419,30 @@ void Clip::setEnd (TimePosition newEnd, bool preserveSync)
+         pos.offset = pos.offset - delta;
+ 
+     pos.time = pos.time.withEnd (pos.time.getEnd() + delta);
+-    setPosition (pos);
++
++    // objekat 0058 — a start already below zero (only setPositionAllowingNegativeTime puts one
++    // there) is kept: setPosition would floor it and move the clip.
++    if (pos.time.getStart() < 0_tp)
++    {
++        pos.offset = juce::jmax (0_td, pos.offset);
++        setPositionAllowingNegativeTime (pos);
++    }
++    else
++    {
++        setPosition (pos);
++    }
+ }
+ 
+ void Clip::setOffset (TimeDuration newOffset)
+ {
+     auto pos = getPosition();
+     pos.offset = juce::jmax (0_td, newOffset);
+-    setPosition (pos);
++
++    // objekat 0058 — same as setEnd: keep a start already below zero.
++    if (pos.time.getStart() < 0_tp)
++        setPositionAllowingNegativeTime (pos);
++    else
++        setPosition (pos);
+ }
+ 
+ // Patch local Objekat — @see Clip::getPluginLatencySeconds pour le détail.
+diff --git a/modules/tracktion_engine/model/clips/tracktion_Clip.h b/modules/tracktion_engine/model/clips/tracktion_Clip.h
+index 36ce741476f..f7236ee171e 100644
+--- a/modules/tracktion_engine/model/clips/tracktion_Clip.h
++++ b/modules/tracktion_engine/model/clips/tracktion_Clip.h
+@@ -300,6 +300,14 @@ public:
+     /** Sets the position of the clip. */
+     void setPosition (ClipPosition newPosition);
+ 
++    /** objekat 0058 — like setPosition, but the start and the offset may be NEGATIVE.
++        Only for a clip living inside a ContainerClip: there the time is the container's local
++        time, which a looping container reads below zero when its pattern hangs before the
++        timeline's start. setPosition floors both at 0 (and keeps the end), which moved such
++        a child's matter and lost what the pattern repeats.
++    */
++    void setPositionAllowingNegativeTime (ClipPosition newPosition);
++
+     /** Sets the start time of the clip.
+         @param newStart     The start time in seconds
+         @param preserveSync Whether the source material position should be kept static in relation to the Edit's timeline.
+diff --git a/modules/tracktion_engine/model/clips/tracktion_ContainerClip.cpp b/modules/tracktion_engine/model/clips/tracktion_ContainerClip.cpp
+index 28524f9eeab..a01622c0f25 100644
+--- a/modules/tracktion_engine/model/clips/tracktion_ContainerClip.cpp
++++ b/modules/tracktion_engine/model/clips/tracktion_ContainerClip.cpp
+@@ -95,7 +95,10 @@ void ContainerClip::setLoopDefaults()
+ 
+ void ContainerClip::setLoopRangeBeats (BeatRange newRangeBeats)
+ {
+-    const auto newStartBeat  = juce::jmax (0_bp, newRangeBeats.getStart());
++    // objekat 0058 — no floor at 0: a container's local time may be negative (a looping group
++    // pulled below the timeline's start keeps its pattern where it was, IN included).
++    // @see Clip::setPositionAllowingNegativeTime
++    const auto newStartBeat  = newRangeBeats.getStart();
+     const auto newLengthBeat = juce::jmax (0_bd, newRangeBeats.getLength());
+ 
+     if (loopStartBeats != newStartBeat || loopLengthBeats != newLengthBeat)
+-- 
+2.50.1 (Apple Git-155)
+

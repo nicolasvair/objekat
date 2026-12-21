@@ -653,7 +653,15 @@ Checked as still biting: `develop` still had the linear `std::find`.
   the resampler skips it when the requested position equals its own (0 at construction): a render reaching
   a looping clip at position 0 read the file linearly from 0, head included. `AudioFileCache::Reader` and
   `LoopReader` fold any position outside the loop on read. Commit `7c63850c4ad` (local branch
-  `objekat-loop-0057`, on top of 0056), **not published on the fork**. The next free number is `0058`.
+  `objekat-loop-0057`, on top of 0056), **not published on the fork**.
+- `0058` — **a looping container's local time may be negative** (21 December 2026, audit pont 2026-11-16,
+  constat 5; `tools/scenario_loop_phase.py`). A looping group pulled below zero must keep the part of its
+  pattern that falls there, so its descendants keep their true (negative) position inside the container.
+  `Clip::setPositionAllowingNegativeTime` (start and offset unfloored), `setOffset` / `setEnd` keep a start
+  already below zero, and a `ContainerClip`'s loop start is no longer floored at 0
+  (`AudioClipBase::setLoopRange`, `ContainerClip::setLoopRangeBeats`). Only the bridge places a negative start,
+  and only under a looping group (`hasLoopingAncestorForKey:`). Commit `ccb20147613` (local branch
+  `objekat-loop-0057`, on top of 0057), **not published on the fork**. The next free number is `0059`.
 
 **Not carried over:** the 3.2 series' `0002-wavenode-dynamic-offset-time-for-varispeed` (the
 `.patch` file no longer exists anywhere; the commit it carried survives only on the local engine

@@ -754,6 +754,13 @@ static te::Plugin::Ptr insertObjGain(te::PluginList& plugins) {
 // produit de toute façon aucun nœud (createNodeForContainerClip sort si getClips() est vide).
 static constexpr double kEmptyContainerSpanSecs = 0.001;
 
+// Les derniers arguments de géométrie que le modèle a posés pour un objet / un groupe, tels quels
+// (début du MODÈLE, éventuellement négatif). Sert à rejouer la géométrie d'un objet SOUS LE ZÉRO
+// quand son régime change sans que le modèle ne la repousse : une boucle armée ou coupée sur un
+// ancêtre, une entrée dans un groupe ou une sortie. @see hasLoopingAncestorForKey:
+struct OBJPositionArgs   { double start, duration, sourceOffset; bool loopEnabled; double loopStart, loopEnd; };
+struct OBJGroupWindowArgs { double start, end, fadeIn, fadeOut; bool loopEnabled; double loopStart, loopEnd; };
+
 // Fenêtre par défaut d'un ObjWindowFade à la création : grande ouverte, en attendant que le
 // modèle pose la vraie. Simple paramètre de plugin, sans effet sur le graphe — à ne pas
 // confondre avec l'étendue du container ci-dessus. TOUT objet en porte un, container compris :
@@ -2388,6 +2395,10 @@ struct OBJExportSnapshot {
 // Mémorise (ou oublie) ce que `key` a sous le zéro de la timeline. @see _headCutMap
 - (void)noteHeadCutForKey:(const std::string&)key modelStart:(double)startSecs;
 - (double)headCutForKey:(const std::string&)key;
+// Vrai si un groupe BORNÉ et BOUCLÉ contient `key` (à n'importe quelle profondeur). @see 0058
+- (BOOL)hasLoopingAncestorForKey:(const std::string&)key;
+// Rejoue la géométrie de `key` (s'il est sous le zéro) puis celle de ses descendants sous le zéro.
+- (void)reapplyBelowZeroTreeForKey:(const std::string&)key includeSelf:(BOOL)includeSelf;
 // Oublie tout ce que le moteur retient de l'objet (chaîne, repères, appartenance).
 - (void)forgetObjectBookkeeping:(const std::string&)key;
 // La fin du segment user de `key` dans sa plugin-list : fader, gain de stem, ancre du master, ou
@@ -2550,6 +2561,10 @@ struct OBJExportSnapshot {
     // et sert à poser les fondus (@see setWindowForKey:) et à rendre au modèle sa vérité
     // (@see getClipStartTimeForID:). Absent = l'objet commence à 0 ou après.
     std::unordered_map<std::string, double>                   _headCutMap;
+    // objectID → dernière géométrie posée par le modèle (updatePosition: / updateGroupWindow:).
+    // @see OBJPositionArgs, reapplyBelowZeroTreeForKey:
+    std::unordered_map<std::string, OBJPositionArgs>          _lastPositionArgs;
+    std::unordered_map<std::string, OBJGroupWindowArgs>       _lastGroupWindowArgs;
     // objectID → courbe de vitesse (patch 0055), nœuds dans le repère du MODÈLE (avant la coupe
     // de tête). Absent = vitesse fixe. @see setSpeedWarp:forID:
     std::unordered_map<std::string, std::shared_ptr<const te::ClipTimeWarp>> _speedWarpMap;
@@ -3836,7 +3851,12 @@ static te::Track* objOwningTrack(te::Clip& clip) {
     // sonner. @see midiTailForKey:
     if (!bounded) end += [self midiTailForKey:key];
 
-    start = juce::jmax(0.0, start);
+    // Sous le zéro : ramené à 0 (la coupe de tête du container), SAUF sous un groupe bouclé, où
+    // le temps local d'un container descend sous le zéro (@see hasLoopingAncestorForKey:, 0058).
+    const double rawStart = start;
+    const bool trueTime = [self hasLoopingAncestorForKey:key];
+    if (!trueTime) start = juce::jmax(0.0, start);
+    const double headCut = start - rawStart;   // ≥ 0 ; ce que le clamp a mangé
     if (end <= start) end = start + kEmptyContainerSpanSecs;
 
     // Boucle (groupes BORNÉS uniquement — un infini n'a pas de fenêtre, rien à dépasser ; un aux
@@ -3868,9 +3888,15 @@ static te::Track* objOwningTrack(te::Clip& clip) {
     // d'aplomb : le bord GAUCHE du groupe joue le point IN, et la tranche [IN,OUT] se répète
     // ensuite — même règle que pour un clip audio (@see updatePosition:...:forID:).
     // Le clamp à 0 est la règle, pas l'exception : IN vit DANS le groupe, donc loopStart ≥ start.
+    //
+    // SOUS LE ZÉRO (constat 5 de l'audit pont 2026-11-16) : le repli se compte depuis le VRAI bord
+    // gauche du modèle, pas depuis le 0 où le container a été ramené. La tête coupée avance donc la
+    // phase de sa longueur — l'offset reçoit `headCut`, et le motif repart du même point qu'avant
+    // d'être tiré sous le zéro. Avant, la plage restait absolue avec un offset −IN : le zéro jouait
+    // IN, en retard de la coupe (faux dès que la coupe n'est pas un multiple de la période).
     const double desiredOffset = desiredLoop.isEmpty()
         ? start
-        : juce::jmax(0.0, start - desiredLoop.getStart().inSeconds());
+        : headCut + juce::jmax(0.0, rawStart - desiredLoop.getStart().inSeconds());
 
     // La fenêtre de la CHAÎNE suit l'étendue du container — y compris pour un groupe infini, dont
     // l'étendue bouge dès qu'un enfant bouge. Posée AVANT la sortie sèche ci-dessous : celle-ci ne
@@ -3894,7 +3920,8 @@ static te::Track* objOwningTrack(te::Clip& clip) {
     pos.time   = te::TimeRange(te::TimePosition::fromSeconds(start),
                                te::TimePosition::fromSeconds(end));
     pos.offset = te::TimeDuration::fromSeconds(desiredOffset);
-    cc->setPosition(pos);
+    if (trueTime) cc->setPositionAllowingNegativeTime(pos);   // début ET offset négatifs (0058)
+    else          cc->setPosition(pos);
 
     // Un sous-groupe qui s'étend déplace aussi les bornes de son parent.
     if (auto ow = _childOwnerMap.find(key); ow != _childOwnerMap.end())
@@ -3980,6 +4007,56 @@ static te::Track* objOwningTrack(te::Clip& clip) {
     return it == _headCutMap.end() ? 0.0 : it->second;
 }
 
+// TEMPS NÉGATIF DANS UN GROUPE BOUCLÉ (audit pont 2026-11-16, constat 5 ; patch moteur 0058).
+// Hors boucle, ce qui passe sous le zéro ne s'entend jamais : on le COUPE en tête (@see
+// _headCutMap). Sous un groupe bouclé, si : le motif [IN, OUT] du groupe se répète tel qu'il était,
+// y compris sa part tombée sous le zéro quand le groupe y a été tiré (rognage du parent, puis
+// parent ramené à 0). Couper en tête l'effaçait — le repli relisait alors autre chose (mesuré :
+// a 0,5 / P 2 lisait 2,55…2,90 au lieu de 0,55…0,90). Un descendant d'un groupe bouclé garde donc
+// sa VRAIE position, négative comprise, et sa fenêtre et ses fondus entiers : le temps local d'un
+// container peut être négatif (Clip::setPositionAllowingNegativeTime, 0058). Rien ne change pour
+// un objet qu'aucun groupe bouclé ne contient.
+- (BOOL)hasLoopingAncestorForKey:(const std::string&)key {
+    auto ow = _childOwnerMap.find(key);
+    for (int depth = 0; ow != _childOwnerMap.end() && depth < 64; ++depth) {
+        const std::string g = ow->second;
+        if (_groupLoopRangeMap.count(g) && _groupBoundsMap.count(g)) return YES;
+        ow = _childOwnerMap.find(g);
+    }
+    return NO;
+}
+
+// Le régime d'un objet sous le zéro (coupé en tête ou en vrai temps) dépend de ses ancêtres, que le
+// modèle ne repousse pas quand ils changent : rejoue la dernière géométrie connue, du haut vers le
+// bas. Seuls les objets SOUS LE ZÉRO changent de régime — les autres sont laissés tels quels.
+- (void)reapplyBelowZeroTreeForKey:(const std::string&)key includeSelf:(BOOL)includeSelf {
+    std::vector<std::string> order;
+    if (includeSelf) order.push_back(key);
+    std::vector<std::string> frontier { key };
+    while (!frontier.empty()) {
+        std::vector<std::string> next;
+        for (const auto& parent : frontier)
+            for (const auto& [child, owner] : _childOwnerMap)
+                if (owner == parent) { order.push_back(child); next.push_back(child); }
+        frontier.swap(next);
+    }
+    for (const auto& k : order) {
+        NSString* uid = [NSString stringWithUTF8String:k.c_str()];
+        if (auto w = _lastGroupWindowArgs.find(k); w != _lastGroupWindowArgs.end()) {
+            const auto a = w->second;
+            if (a.start < 0.0)
+                [self updateGroupWindow:uid start:a.start end:a.end fadeIn:a.fadeIn fadeOut:a.fadeOut
+                            loopEnabled:a.loopEnabled loopStart:a.loopStart loopEnd:a.loopEnd];
+        } else if (auto p = _lastPositionArgs.find(k); p != _lastPositionArgs.end()) {
+            const auto a = p->second;
+            if (a.start < 0.0)
+                [self updatePosition:a.start duration:a.duration sourceOffset:a.sourceOffset
+                         loopEnabled:a.loopEnabled loopRangeStart:a.loopStart loopRangeEnd:a.loopEnd
+                               forID:uid];
+        }
+    }
+}
+
 // La QUEUE d'un objet MIDI : ce qui sonne encore après sa fin, la release des notes coupées par
 // le bord droit. Elle n'existait pas — la fenêtre (ObjWindowFade) et l'étendue du container
 // tombaient exactement sur la fin de l'objet et coupaient net le son de l'instrument.
@@ -4028,9 +4105,13 @@ static te::Track* objOwningTrack(te::Clip& clip) {
     // updateAuxWindow:), et de la table quand elle a déjà été appliquée à l'étendue du clip
     // qu'on relit ici (updateFadeIn:fadeOut:forID:). Jamais des deux : le clamp du début est
     // inconditionnel et ne dépend pas de la provenance.
-    const double headCut = startSecs < 0.0 ? -startSecs : [self headCutForKey:key];
+    // Sauf sous un groupe bouclé : là le temps local descend sous le zéro et l'objet garde sa
+    // fenêtre et son fondu entiers (@see hasLoopingAncestorForKey:, 0058).
+    const bool trueTime = [self hasLoopingAncestorForKey:key];
+    const double headCut = trueTime ? 0.0
+                         : (startSecs < 0.0 ? -startSecs : [self headCutForKey:key]);
     _modelFadeMap[key] = { fadeIn, fadeOut };   // AVANT de raccourcir : le modèle fait foi
-    startSecs = juce::jmax(0.0, startSecs);
+    if (!trueTime) startSecs = juce::jmax(0.0, startSecs);
     fadeIn    = juce::jmax(0.0, fadeIn - headCut);
 
     // Objet MIDI sans fondu de sortie : la fenêtre s'étend de la queue de l'instrument, refermée
@@ -4689,6 +4770,8 @@ static void configureFreshClip(const te::WaveAudioClip::Ptr& clip, const te::Cli
     _groupBoundsMap.erase(key);
     _groupLoopRangeMap.erase(key);
     _headCutMap.erase(key);
+    _lastPositionArgs.erase(key);
+    _lastGroupWindowArgs.erase(key);
     _speedWarpMap.erase(key);
     _modelFadeMap.erase(key);
     _faderGainMap.erase(key);
@@ -4920,9 +5003,15 @@ static bool moveClipToOwner(te::Clip& clip, te::ClipOwner& dest) {
     // et la formule proxy plus bas se recale seule sur la durée raccourcie).
     // La coupe est mémorisée : elle sert ensuite aux fondus (@see setWindowForKey:) et à rendre
     // au modèle sa vérité (@see getClipStartTimeForID:). @see _headCutMap
-    [self noteHeadCutForKey:key modelStart:startTime];
+    _lastPositionArgs[key] = { startTime, duration, sourceOffset, (bool)loopEnabled,
+                               loopRangeStart, loopRangeEnd };
+    // Sous un groupe bouclé, pas de coupe : l'objet garde sa VRAIE position, négative comprise, et
+    // le motif du groupe relit sa matière sous le zéro. @see hasLoopingAncestorForKey: (0058)
+    const bool trueTime = [self hasLoopingAncestorForKey:key];
+    if (trueTime) _headCutMap.erase(key);
+    else          [self noteHeadCutForKey:key modelStart:startTime];
     double headCut = 0.0;
-    if (startTime < 0.0) {
+    if (startTime < 0.0 && !trueTime) {
         // Entièrement sous le zéro ⇒ étendue nulle, donc muet : rien à entendre avant le début.
         headCut   = juce::jmin(-startTime, duration);
         startTime = juce::jmax(0.0, startTime + headCut);
@@ -4934,7 +5023,8 @@ static bool moveClipToOwner(te::Clip& clip, te::ClipOwner& dest) {
         te::TimePosition::fromSeconds(startTime),
         te::TimePosition::fromSeconds(startTime + duration)
     );
-    clip->setPosition(pos);
+    if (trueTime) clip->setPositionAllowingNegativeTime(pos);
+    else          clip->setPosition(pos);
     // CONVENTION OFFSET : le modèle stocke sourceOffset en SECONDES SOURCE (point d'entrée
     // dans le fichier, invariant). Le reader Tracktion fait fichier = offsetClip × vitesse,
     // donc l'offset CLIP est en temps-clip → on divise par la vitesse. Ainsi le point d'entrée
@@ -5325,6 +5415,9 @@ static void applyGainAndPan(te::Plugin::Ptr fader, float gainDb, float pan) {
     }
     _childOwnerMap[oKey] = gKey;
     [self refreshContainerSpanForKey:gKey];
+    // Entré dans un groupe bouclé (ou dans un de ses descendants) : ce qui est sous le zéro passe
+    // en vrai temps. @see hasLoopingAncestorForKey:
+    if ([self hasLoopingAncestorForKey:oKey]) [self reapplyBelowZeroTreeForKey:oKey includeSelf:YES];
     [self pruneEmptyPoolTracks];
     NSLog(@"[OBJ] assignObject(container): %@ → %@", objectID, groupID);
 }
@@ -5364,6 +5457,10 @@ static void applyGainAndPan(te::Plugin::Ptr fader, float gainDb, float pan) {
             else                 _childOwnerMap.erase(mKey);   // redevenu top-level
         }
     }
+    // Le groupe dissous pouvait être (ou contenir) le groupe bouclé qui tenait ses membres en vrai
+    // temps : leur géométrie sous le zéro se rejoue dans leur nouveau régime.
+    for (NSString* mid in memberIDs)
+        [self reapplyBelowZeroTreeForKey:std::string([mid UTF8String]) includeSelf:YES];
 
     [self closeEditorsAndPurgePluginsForObjectID:groupID];
     container->removeFromParent();
@@ -5414,7 +5511,12 @@ static void applyGainAndPan(te::Plugin::Ptr fader, float gainDb, float pan) {
     // Son contenu est corrigé enfant par enfant ; ce qui reste à faire ici tient au FONDU d'entrée,
     // que `setWindowForKey:` raccourcira de la coupe — l'étendue du container, elle, est déjà
     // ramenée à 0 par refreshContainerSpanForKey:. @see _headCutMap
-    [self noteHeadCutForKey:gKey modelStart:startSecs];
+    // (Sous un groupe bouclé, pas de coupe : @see hasLoopingAncestorForKey:.)
+    if ([self hasLoopingAncestorForKey:gKey]) _headCutMap.erase(gKey);
+    else                                     [self noteHeadCutForKey:gKey modelStart:startSecs];
+    _lastGroupWindowArgs[gKey] = { startSecs, endSecs, fadeInSecs, fadeOutSecs,
+                                   (bool)loopEnabled, loopStartSecs, loopEndSecs };
+    const bool wasLooping = _groupLoopRangeMap.count(gKey) && _groupBoundsMap.count(gKey);
 
     // Un groupe INFINI (fenêtre [0, 1e9] côté modèle, cf. EditViewModel.infiniteWindowEnd)
     // n'a pas de bornes à faire porter au container : on le laisse suivre ses enfants.
@@ -5450,6 +5552,11 @@ static void applyGainAndPan(te::Plugin::Ptr fader, float gainDb, float pan) {
     // bâti avec `clearSamplesOutsideFade`, raserait aussi ce que la fenêtre laisse passer.
     it->second->setFadeIn (te::TimeDuration());
     it->second->setFadeOut(te::TimeDuration());
+
+    // Boucle armée ou coupée : les descendants sous le zéro changent de régime (coupe de tête ↔
+    // vrai temps) sans que le modèle ne les repousse. @see hasLoopingAncestorForKey:
+    const bool isLooping = _groupLoopRangeMap.count(gKey) && _groupBoundsMap.count(gKey);
+    if (isLooping != wasLooping) [self reapplyBelowZeroTreeForKey:gKey includeSelf:NO];
 }
 
 // MARK: - Bake — rendu offline
