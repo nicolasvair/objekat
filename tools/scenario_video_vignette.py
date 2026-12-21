@@ -162,7 +162,7 @@ with ObjekatClient(SOCK) as c:
     S("project.save", {}); idle()
     with open(path) as fh:
         doc = json.load(fh)
-    check("saved: format 54", doc.get("version") == 54, str(doc.get("version")))
+    check("saved: format 55", doc.get("version") == 55, str(doc.get("version")))
     S("project.open", {"path": path}); idle()
     e = S("video.effect.list", {"id": pic})["effects"][0]
     check("reopened: the vignette is back", e["kind"] == "vignette", str(e))
