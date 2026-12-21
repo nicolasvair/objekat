@@ -4993,12 +4993,20 @@ static bool moveClipToOwner(te::Clip& clip, te::ClipOwner& dest) {
         // (mesuré : point d'entrée 0,1 s, tranche [0,1 ; 0,4] → reprises à 0,18 s au lieu de
         // 0,28). Retrancher loopStart remet la phase d'aplomb : le bord GAUCHE du clip joue le
         // point IN, et la tranche [IN,OUT] se répète ensuite. Même règle côté groupe
-        // (@see refreshContainerSpanForKey:). Le clamp à 0 est la règle et non l'exception :
-        // IN vit DANS le clip, donc loopRangeStart ≥ sourceOffset.
+        // (@see refreshContainerSpanForKey:). La phase au bord gauche du MODÈLE est
+        // `max(0, sourceOffset − IN)` (0 = IN au bord ; > 0 après un rognage dans la boucle, motif
+        // ancré, @see WaveformDrawing.LoopFold), et la tête passée sous le zéro l'avance encore de
+        // sa longueur en secondes fichier (`offsetSourceSecs − sourceOffset`, courbe de vitesse
+        // comprise). Avant (audit pont 2026-11-16, constat 4) la tête coupée était retranchée de IN
+        // puis bornée à 0 : la boucle repartait d'IN au zéro au lieu d'être déjà avancée.
+        // Le moteur replie aussi une position jamais posée (patch 0057, constat 0), donc une phase
+        // nulle joue bien IN quel que soit le point de départ de la lecture.
         const bool loopingClip = loopEnabled && loopRangeEnd > loopRangeStart
                               && acb && !acb->getIsReversed();
         const double offsetForRead = loopingClip
-            ? juce::jmax(0.0, offsetSourceSecs - loopRangeStart) : offsetSourceSecs;
+            ? juce::jmax(0.0, sourceOffset - loopRangeStart)
+                + juce::jmax(0.0, offsetSourceSecs - sourceOffset)
+            : offsetSourceSecs;
         clip->setOffset(te::TimeDuration::fromSeconds(offsetForRead / speed));
 
         // Boucle — le motif [loopRangeStart, loopRangeEnd] (secondes FICHIER, posées par

@@ -1,0 +1,66 @@
+From 7c63850c4ad6300019d929a9c92ad1d29893ef5c Mon Sep 17 00:00:00 2001
+From: vair <79313360+nicolasvair@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 15:11:43 +0100
+Subject: [PATCH] fix(loop): a looping reader folds a position nobody set
+ (objekat 0057)
+
+A looping clip folds its read position as IN + (pos mod L), but only in setPosition. The
+resampler skips setPosition when the requested position equals its own, initialised at 0, so a
+render reaching the clip at position 0 (offset 0, the usual case under a loop) read the file
+linearly from 0, head included, up to OUT. The sound depended on where playback started and on
+the sample rate. AudioFileCache::Reader and LoopReader now fold any read position outside the
+loop the way setPosition would.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../audio_files/tracktion_AudioFileCache.cpp        | 13 +++++++++++++
+ .../playback/graph/tracktion_WaveNode.cpp           |  9 +++++++--
+ 2 files changed, 20 insertions(+), 2 deletions(-)
+
+diff --git a/modules/tracktion_engine/audio_files/tracktion_AudioFileCache.cpp b/modules/tracktion_engine/audio_files/tracktion_AudioFileCache.cpp
+index 82422d91de6..edf3395dd99 100644
+--- a/modules/tracktion_engine/audio_files/tracktion_AudioFileCache.cpp
++++ b/modules/tracktion_engine/audio_files/tracktion_AudioFileCache.cpp
+@@ -1006,6 +1006,19 @@ bool AudioFileCache::Reader::readSamples (int* const* destSamples, int numDestCh
+     }
+     else if (loopLength > 1)
+     {
++        // objekat 0057 : une position hors de la boucle n'a jamais été repliée — c'est la position
++        // brute de départ (0) quand le premier bloc demande exactement la position du lecteur et que
++        // personne n'appelle setReadPosition. On la replie comme setReadPosition l'aurait fait
++        // (IN + pos mod L), sinon le fichier se lisait linéairement depuis 0, tête comprise.
++        {
++            const auto rp = readPos.load();
++            const auto ls = loopStart.load();
++            const auto ll = loopLength.load();
++
++            if (rp < ls || rp >= ls + ll)
++                readPos = ls + juce::negativeAwareModulo (rp, ll);
++        }
++
+         while (numSamples > 0)
+         {
+             jassert (juce::isPositiveAndBelow (readPos.load() - loopStart.load(), loopLength.load()));
+diff --git a/modules/tracktion_engine/playback/graph/tracktion_WaveNode.cpp b/modules/tracktion_engine/playback/graph/tracktion_WaveNode.cpp
+index 373b3520d68..719df2a1ca1 100644
+--- a/modules/tracktion_engine/playback/graph/tracktion_WaveNode.cpp
++++ b/modules/tracktion_engine/playback/graph/tracktion_WaveNode.cpp
+@@ -205,8 +205,13 @@ public:
+ 
+         auto readPos = source->getPosition();
+ 
+-        if (readPos >= loopStart + loopLength)
+-            readPos -= loopLength;
++        if (readPos == loopStart + loopLength)  // le bloc précédent s'est arrêté pile sur OUT
++            readPos = loopStart;
++
++        // objekat 0057 : même règle que setPosition — une position jamais repliée (la position de
++        // départ, quand aucun setPosition n'a eu lieu) se replie en IN + pos mod L.
++        if (readPos < loopStart || readPos >= loopStart + loopLength)
++            readPos = loopStart + juce::negativeAwareModulo (readPos, loopLength);
+ 
+         int numSamplesToDo = (int) numFrames;
+         SampleCount startOffsetInDestBuffer = 0;
+-- 
+2.50.1 (Apple Git-155)
+
