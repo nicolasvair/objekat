@@ -647,7 +647,21 @@ Checked as still biting: `develop` still had the linear `std::find`.
   Objekat sets no mirror (`masterPluginID`). Membership is a hash set of item IDs (not addresses: a
   plugin born where a deleted one lived is still queued), and nothing is broadcast when no plugin of the
   Edit is mirrored. Release, 1200 objects: opening 1.07 s → 0.28 s. Commit `b8b1b91acfd`, on top of 0055. **Published on the fork (13 December
-  2026): `objekat-patches-3.5` = `objekat-perf-0056` = `b8b1b91acfd`.** The next free number is `0057`.
+  2026): `objekat-patches-3.5` = `objekat-perf-0056` = `b8b1b91acfd`.**
+- `0057` — **a looping reader folds a position nobody set** (21 December 2026, audit pont 2026-11-16,
+  constat 0; `tools/scenario_loop_phase.py`). The fold `IN + (pos mod L)` lived only in `setPosition`, and
+  the resampler skips it when the requested position equals its own (0 at construction): a render reaching
+  a looping clip at position 0 read the file linearly from 0, head included. `AudioFileCache::Reader` and
+  `LoopReader` fold any position outside the loop on read. Commit `7c63850c4ad` (local branch
+  `objekat-loop-0057`, on top of 0056), **not published on the fork**.
+- `0058` — **a looping container's local time may be negative** (21 December 2026, audit pont 2026-11-16,
+  constat 5; `tools/scenario_loop_phase.py`). A looping group pulled below zero must keep the part of its
+  pattern that falls there, so its descendants keep their true (negative) position inside the container.
+  `Clip::setPositionAllowingNegativeTime` (start and offset unfloored), `setOffset` / `setEnd` keep a start
+  already below zero, and a `ContainerClip`'s loop start is no longer floored at 0
+  (`AudioClipBase::setLoopRange`, `ContainerClip::setLoopRangeBeats`). Only the bridge places a negative start,
+  and only under a looping group (`hasLoopingAncestorForKey:`). Commit `ccb20147613` (local branch
+  `objekat-loop-0057`, on top of 0057), **not published on the fork**. The next free number is `0059`.
 
 **Not carried over:** the 3.2 series' `0002-wavenode-dynamic-offset-time-for-varispeed` (the
 `.patch` file no longer exists anywhere; the commit it carried survives only on the local engine
