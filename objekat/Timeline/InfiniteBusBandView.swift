@@ -220,3 +220,22 @@ struct InfiniteBusBandView: View {
         DispatchQueue.main.async { renameFocused = true }
     }
 }
+
+/// The green "+" of a ⌥ copy on an infinite bus's ghost, held at the left of the VISIBLE window like the
+/// band itself (hence the exact scroll, read here alone — @see InfiniteBusBandView.scrollAnchor).
+struct InfiniteBusCopyBadge: View {
+    var scrollAnchor: TimelineScrollAnchor
+    let y: Double
+
+    var body: some View {
+        WithPerceptionTracking {
+            Image(systemName: "plus")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(Color.white)
+                .frame(width: 18, height: 18)
+                .background(Circle().fill(Color.green))
+                .offset(x: Double(scrollAnchor.x) + 6, y: y)
+                .allowsHitTesting(false)
+        }
+    }
+}

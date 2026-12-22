@@ -180,9 +180,10 @@ extension CommandRegistry {
                  summary: "DEBUG. The RELEASE of the drag of an infinite bus, with no mouse: the bus `id` and "
                         + "everything selected at the top level go `dl` DISPLAY rows down, never in time. "
                         + "`moved: false` = refused (an infinite bus would cover matter) or nothing to do: "
-                        + "nothing touched, no undo point. Not present in Release builds.",
+                        + "nothing touched, no undo point. `alt: true` = the ⌥ copy. Not present in Release builds.",
                  params: [ParamSpec("id", "uuid", required: true, "The infinite bus held."),
-                          ParamSpec("dl", "int", required: true, "Vertical travel, in DISPLAY rows.")],
+                          ParamSpec("dl", "int", required: true, "Vertical travel, in DISPLAY rows."),
+                          ParamSpec("alt", "bool", required: false, "⌥ held: a copy (default false).")],
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let id = try p.uuid("id")
@@ -192,7 +193,10 @@ extension CommandRegistry {
             let ids = vm.infiniteBlockIDs(grabbed: id)
             let travel = vm.infiniteBlockTravel(grabbed: id, ids: ids, dl: try p.int("dl"))
             vm.pushUndo()
-            let moved = vm.moveInfiniteBlock(ids: ids, by: travel.base, notes: Set(vm.selectedCommentIDs))
+            let notes = Set(vm.selectedCommentIDs)
+            let moved = try p.bool("alt", or: false)
+                ? vm.copyInfiniteBlock(ids: ids, by: travel.base, notes: notes)
+                : vm.moveInfiniteBlock(ids: ids, by: travel.base, notes: notes)
             if !moved { _ = vm.undoStack.popLast() }
             return .object(["moved": .bool(moved), "display": .int(travel.display), "base": .int(travel.base)])
         }
