@@ -72,8 +72,13 @@ extension EditViewModel {
         var next = controlMappings[i]
         change(&next)
         if next != controlMappings[i] {
+            let old = controlMappings[i]
             controlMappings[i] = next
             isDirty = true
+            if old.source == next.source, old.target == next.target,
+               old.minValue != next.minValue || old.maxValue != next.maxValue {
+                rescaleControlTarget(next)
+            }
         }
         return next
     }
@@ -391,6 +396,26 @@ extension EditViewModel {
         controlBus.annotateLast(applyControlWrites(writes, key: key))
     }
 
+    /// The travel of `m` has just been edited: its target goes at once where the controller stands on the new travel. The rules are
+    /// those of a movement of the controller — only an active object answers, nothing during a load or a render, one undo point
+    /// per gesture — and a controller whose position is not known moves nothing.
+    func rescaleControlTarget(_ m: ControlMapping) {
+        guard !isLoadingProject, !isRenderingForControllers, customScriptOwner(of: m.source) == nil,
+              let key = controlKey(of: m.source), controlRouteTable()[key]?.contains(where: { $0.id == m.id }) == true
+        else { return }
+        let rt = controlRuntime
+        let t = controlPosition().time
+        let index = controlActivityIndex()
+        let env = ControlRouter.Environment(
+            isActive: { self.controlTargetIsActive($0, at: t, index: index) },
+            currentUnits: { self.controlCurrentUnits($0) })
+        guard let write = rt.router.rescale(m, key: key, env: env) else { return }
+        // In mapping mode a setter's « touch » would designate the function: this write is nobody's touch.
+        rt.isRescaling = true
+        defer { rt.isRescaling = false }
+        _ = applyControlWrites([write], key: key)
+    }
+
     /// A render is under way: an export (a direct one, one in the background, a batch of regions), a bake, a consolidation or
     /// the cascade of re-bakes. The controllers are inert for as long as it lasts (decided: « it must never act during an
     /// export »; bakes and consolidations by consistency). Read live, from the flags the tab switch already reads.
@@ -453,6 +478,17 @@ extension EditViewModel {
         let index = info.index
         return PlannedControlWrite(write: w, value: v, changes: changes) { [self] in
             setPluginParam(pluginID: pluginKey, index: index, value: engineValue)
+            // A gain stage's value also lives in the model (the drawn waveform reads it): the same mirror as the card's writes.
+            if [GainStageValues.gainParamID, GainStageValues.panParamID, GainStageValues.muteParamID].contains(paramID),
+               var values = gainStageValues(pluginKey) {
+                switch paramID {
+                case GainStageValues.gainParamID: values.gainDb = engineValue
+                case GainStageValues.panParamID:  values.pan = engineValue
+                case GainStageValues.muteParamID: values.muted = engineValue >= 0.5
+                default: break
+                }
+                mirrorGainStageValues(pluginKey, values)
+            }
         }
     }
 

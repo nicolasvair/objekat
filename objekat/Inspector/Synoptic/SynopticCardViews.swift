@@ -297,6 +297,7 @@ struct SynopticGainStageControls: View {
     var dragCount: Int = 1
     let onRemove: () -> Void
     var actions: SynopticActions? = nil
+    @Environment(\.mappingContext) private var mapping
 
     /// Bumped after each write and by the refresh timer: the values live in the engine, which nothing
     /// observes, so a re-read has to be provoked.
@@ -383,6 +384,12 @@ struct SynopticGainStageControls: View {
 
     private func touch(_ paramID: String) {
         actions?.onTouchParam?(.plugin(pluginKey: plugin.id, paramID: paramID))
+        // A bus records no touch: its stage is designated here.
+        if let mapping, mapping.controlLearn.active, let target = mappable(paramID) { mapping.pickControlTarget(target) }
+    }
+
+    private func mappable(_ paramID: String) -> ControlTarget? {
+        actions?.mappingTarget?(.plugin(pluginKey: plugin.id, paramID: paramID))
     }
 
     private func write(gain: Float? = nil, pan: Float? = nil, muted: Bool? = nil) {
@@ -401,6 +408,7 @@ struct SynopticGainStageControls: View {
                      onBegin: { actions?.onBeginGainEdit?() },
                      onChange: { write(gain: Float($0)) },
                      onReset: { actions?.onBeginGainEdit?(); write(gain: 0) })
+            .mappingTarget([mappable(GainStageValues.gainParamID)])
             .automationLocked(v?.gainAutomated == true)
             .disabled(v == nil || !canWrite)
     }
@@ -417,6 +425,7 @@ struct SynopticGainStageControls: View {
                      onBegin: { actions?.onBeginGainEdit?() },
                      onChange: { write(pan: Float($0)) },
                      onReset: { actions?.onBeginGainEdit?(); write(pan: 0) })
+            .mappingTarget([mappable(GainStageValues.panParamID)])
             .automationLocked(v?.panAutomated == true)
             .disabled(v == nil || !canWrite)
     }
@@ -426,6 +435,8 @@ struct SynopticGainStageControls: View {
         let muted = v?.muted ?? false
         return Button {
             touch(GainStageValues.muteParamID)
+            // Mapping mode: designated, not toggled (like the object's mute, @see toggleMute).
+            if mapping?.controlLearn.active == true { return }
             actions?.onBeginGainEdit?()
             write(muted: !muted)
         } label: {
@@ -441,6 +452,7 @@ struct SynopticGainStageControls: View {
         }
         .buttonStyle(.plain)
         .help(L("common.mute"))
+        .mappingTarget([mappable(GainStageValues.muteParamID)])
         .automationLocked(v?.muteAutomated == true)
         .disabled(v == nil || !canWrite)
     }

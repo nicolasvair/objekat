@@ -3,8 +3,9 @@ import SwiftUI
 
 // MARK: - The « MIDI mapping » window (docs/plan_midi_mapping.md, 1.1 / 2.12 — increment 6)
 //
-// A window of its own, opened ONLY from the Window menu (no shortcut): the project window stays where it is, one maps by
-// touching a setting there and moving a controller, and reads here what exists.
+// Opened ONLY from the Window menu (no shortcut). By default the list is a PANEL at the bottom of the timeline
+// (`ControlLearn.panelOpen`, drawn by ContentView); an icon detaches it into the window below, another one puts it back. Which
+// of the two is remembered by the app (`ObjekatPreferences.mappingDocked`): `open` gives the last one. Closing closes, in both.
 //
 //  - A real `NSWindow` (not a panel): it must not float over the project nor hide when the app is in the background.
 //    It is a subclass of its own (`MidiMappingNSWindow`) so that the timeline's app-wide key / scroll monitors can leave
@@ -30,7 +31,51 @@ final class MidiMappingWindow: NSObject, NSWindowDelegate {
     private var window: MidiMappingNSWindow?
     private weak var viewModel: EditViewModel?
 
+    /// True while the window closes because the list goes back to the bottom of the timeline: mapping mode goes on.
+    private var isMoving = false
+
     var isVisible: Bool { window?.isVisible ?? false }
+
+    /// The list is on screen, as a panel or as a window.
+    func isOpen(_ vm: EditViewModel) -> Bool { isVisible || vm.controlLearn.panelOpen }
+
+    /// Opens the list where it was last (or brings its window to the front). False when there is no interface.
+    @discardableResult
+    func open(_ vm: EditViewModel) -> Bool {
+        guard !LaunchArguments.process.headless else { return false }
+        guard ObjekatPreferences.shared.mappingDocked else { return show(vm) }
+        viewModel = vm
+        vm.controlLearn.panelOpen = true
+        return true
+    }
+
+    /// Closes the list, wherever it is. It also leaves mapping mode.
+    func closeList(_ vm: EditViewModel) {
+        if vm.controlLearn.panelOpen {
+            vm.controlLearn.panelOpen = false
+            vm.stopControlLearning()
+            releaseKeyboard()
+        }
+        close()
+    }
+
+    /// From the bottom of the timeline to a window. Mapping mode goes on.
+    func detach(_ vm: EditViewModel) {
+        guard !LaunchArguments.process.headless else { return }
+        ObjekatPreferences.shared.mappingDocked = false
+        releaseKeyboard()
+        vm.controlLearn.panelOpen = false
+        show(vm)
+    }
+
+    /// From the window back to the bottom of the timeline. Mapping mode goes on.
+    func attach(_ vm: EditViewModel) {
+        ObjekatPreferences.shared.mappingDocked = true
+        isMoving = true
+        close()
+        isMoving = false
+        vm.controlLearn.panelOpen = true
+    }
 
     /// Brings the window to the front (opening it if needed). False — and nothing created — when there is no interface.
     @discardableResult
@@ -40,7 +85,7 @@ final class MidiMappingWindow: NSObject, NSWindowDelegate {
         let w = window ?? makeWindow()
         window = w
         if !w.isVisible || w.contentView == nil {
-            w.contentView = NSHostingView(rootView: MidiMappingView(viewModel: vm))
+            w.contentView = NSHostingView(rootView: MidiMappingView(viewModel: vm, docked: false))
         }
         w.makeKeyAndOrderFront(nil)
         return true
@@ -90,13 +135,16 @@ final class MidiMappingWindow: NSObject, NSWindowDelegate {
     // MARK: NSWindowDelegate
 
     func windowWillClose(_ notification: Notification) {
-        viewModel?.stopControlLearning()
-        KeyboardClaim.shared.release(.mappingList)
-        releaseValueBox()
+        if !isMoving { viewModel?.stopControlLearning() }
+        releaseKeyboard()
         window?.contentView = nil
     }
 
     func windowDidResignKey(_ notification: Notification) {
+        releaseKeyboard()
+    }
+
+    private func releaseKeyboard() {
         KeyboardClaim.shared.release(.mappingList)
         releaseValueBox()
     }

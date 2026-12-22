@@ -130,6 +130,7 @@ def body(c):
     s = cc_msgs(tick(c), 20)
     check("inverted: −12 dB on −96…0 → 127 − 111 = 16", len(s) == 1 and s[0]["data2"] == 16, s)
     c.send("mapping.update", {"id": m_a, "invert": False, "min": -24, "max": 0})
+    c.send("object.set_gain", {"ids": [a], "db": -12.0})      # the edit of the travel moved the volume (@see gain_stage)
     s = cc_msgs(tick(c), 20)
     check("own ends −24…0: −12 dB → 64", len(s) == 1 and s[0]["data2"] in (63, 64), s)
     c.send("mapping.update", {"id": m_a, "min": None, "max": None})

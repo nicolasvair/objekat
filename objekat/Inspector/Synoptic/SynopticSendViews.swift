@@ -94,6 +94,7 @@ struct SynopticSendRow: View {
                              actions.onBeginSendEdit?()
                              actions.onSetReceivedSendLevel?(send.id, sendResetDb)
                          })
+                .mappingTarget([actions.mappingReceivedSend?(send.id)])
                 .opacity(send.enabled ? 1 : 0.5)
                 .automationLocked(send.isAutomated)
         }
@@ -208,6 +209,7 @@ struct SendCardView: View {
                              actions.onBeginSendEdit?()
                              actions.onSetSendLevel?(send.id, sendResetDb)
                          })
+                .mappingTarget([actions.mappingTarget?(.send(auxID: send.id))])
                 .opacity(send.enabled ? 1 : 0.5)
                 .automationLocked(send.isAutomated)
                 .padding(.trailing, 4)

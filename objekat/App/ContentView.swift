@@ -44,6 +44,8 @@ struct ContentView: View {
     /// that changed nothing leaves it equal to the CURRENT selection, and any later change is by
     /// definition to another set.
     @State private var listMadeSelection: Set<UUID>? = nil
+    /// The mapping panel's height while (and after) the hand drags it; nil = the app's remembered one.
+    @State private var mappingPanelHeight: Double? = nil
 
     var body: some View { WithPerceptionTracking { perceivedBody } }
 
@@ -67,6 +69,8 @@ struct ContentView: View {
             // like a freeze. @see ExportProgressBar
             ExportProgressBar(viewModel: viewModel)
                 .animation(.easeOut(duration: 0.15), value: viewModel.exportJob?.phase)
+
+            MappingModeBanner(viewModel: viewModel)
 
             // Project tabs (INC 1): a bar that costs nothing to look at with a single project open
             // — it simply is not there.
@@ -93,25 +97,41 @@ struct ContentView: View {
                                      onDrag: { viewModel.leftPanelWidth = $0 },
                                      onEnd: { ObjekatPreferences.shared.leftPanelWidth = $0 })
 
-                    TimelineView(
-                        viewModel: viewModel,
-                        playheadPosition: { session.playheadPosition },
-                        selectionCursor: viewModel.cursorPosition,
-                        isPlaying: session.isPlaying,
-                        isPaused: session.pausedAt != nil,
-                        onTogglePlayback: { session.togglePlay() },
-                        onTogglePause: { session.togglePause() },
-                        onToggleRecord: { session.toggleRecording() },
-                        onMoveCursor: { t in
-                            viewModel.cursorPosition = max(0, t)
-                        },
-                        onJumpPlayhead: { t in session.jumpPlayhead(to: t) },
-                        onReturnToZero: { session.returnToZero() }
-                    )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .simultaneousGesture(TapGesture().onEnded {
-                        NSApp.keyWindow?.makeFirstResponder(nil)
-                    })
+                    // Always the same column, panel or not: the timeline must not be rebuilt by its opening.
+                    VStack(spacing: 0) {
+                        TimelineView(
+                            viewModel: viewModel,
+                            playheadPosition: { session.playheadPosition },
+                            selectionCursor: viewModel.cursorPosition,
+                            isPlaying: session.isPlaying,
+                            isPaused: session.pausedAt != nil,
+                            onTogglePlayback: { session.togglePlay() },
+                            onTogglePause: { session.togglePause() },
+                            onToggleRecord: { session.toggleRecording() },
+                            onMoveCursor: { t in
+                                viewModel.cursorPosition = max(0, t)
+                            },
+                            onJumpPlayhead: { t in session.jumpPlayhead(to: t) },
+                            onReturnToZero: { session.returnToZero() }
+                        )
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .simultaneousGesture(TapGesture().onEnded {
+                            NSApp.keyWindow?.makeFirstResponder(nil)
+                        })
+
+                        if viewModel.controlLearn.panelOpen {
+                            let panelHeight = mappingPanelHeight ?? ObjekatPreferences.shared.mappingPanelHeight
+                                ?? MappingPanelLayout.defaultHeight
+                            MappingPanelDivider(height: panelHeight,
+                                                containerHeight: geo.size.height,
+                                                onDrag: { mappingPanelHeight = $0 },
+                                                onEnd: { ObjekatPreferences.shared.mappingPanelHeight = $0 })
+                            MidiMappingView(viewModel: viewModel, docked: true)
+                                .frame(height: MappingPanelLayout.clampedHeight(panelHeight,
+                                                                                containerHeight: geo.size.height))
+                                .clipped()
+                        }
+                    }
                     .frame(minWidth: 420)
                 }
             } }
@@ -122,6 +142,7 @@ struct ContentView: View {
             .overlay { ProjectLoadOverlay(viewModel: viewModel) }
         }
         .frame(minWidth: 700, minHeight: 420)
+        .overlay { MappingModeBorder(viewModel: viewModel) }
         .onGeometryChangeCompat(for: CGSize.self, of: { $0.size }) { contentSize = $0 }
         // The export panel: a compact sheet, placed high in the window — the timeline stays visible
         // underneath, which is what lets you SEE the I/O markers move as you set the range.

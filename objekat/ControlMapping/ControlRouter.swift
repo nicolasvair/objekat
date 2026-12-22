@@ -193,6 +193,8 @@ struct ControlRouter {
         // A momentary release comes first: it acts if its press did, active or not.
         if falling, m.effectiveMode == .momentary, engaged.remove(m.id) != nil {
             switch m.target {
+            case _ where m.target.isStageMute:
+                return write(.units(0), release: true)
             case .objectSwitch:
                 return write(.flag(false), release: true)
             case .param, .stemPlugin:
@@ -217,6 +219,16 @@ struct ControlRouter {
             toggleOn[m.id] = !on
             return write(.flag(!on))
 
+        // A gain stage's mute: the object's mute, written as the 0 / 1 of a plugin parameter.
+        case _ where m.target.isStageMute:
+            if m.effectiveMode == .momentary {
+                engaged.insert(m.id)
+                return write(.units(1))
+            }
+            let on = env.currentUnits(m.target).map { $0 >= 0.5 } ?? (toggleOn[m.id] ?? false)
+            toggleOn[m.id] = !on
+            return write(.units(on ? 0 : 1))
+
         case .param, .stemPlugin:
             guard let b = ControlTargetLaw.bounds(of: m) else { return [] }
             // « Inverser » swaps the two ends a press goes to.
@@ -236,6 +248,21 @@ struct ControlRouter {
             toggleOn[m.id] = !atHigh
             return write(.units(atHigh ? low : high))
         }
+    }
+
+    // MARK: An edit of the travel
+
+    /// The write that lays a continuous mapping's target where the controller STANDS, on the mapping's travel as it is now: what
+    /// an edit of Min or Max makes at once, without waiting for the next message. nil when the knob's position is not
+    /// known (it never moved), for a button, and for a target that is not active. The takeover has nothing to say here: the
+    /// target goes to the controller's position, so it is synced afterwards.
+    mutating func rescale(_ m: ControlMapping, key: Key, env: Environment) -> Write? {
+        guard !Self.isButton(m), let b = ControlTargetLaw.bounds(of: m), let c = lastValue[key],
+              env.isActive(m.target) else { return nil }
+        synced[m.id] = true
+        return Write(mappingID: m.id, target: m.target,
+                     value: .units(ControlTargetLaw.units(forNormalized: m.invert ? 1 - c : c, min: b.min, max: b.max)),
+                     isRelease: false, isButton: false)
     }
 
     // MARK: Continuous

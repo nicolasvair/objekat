@@ -662,6 +662,7 @@ struct ClipMixZoneView: View {
                                  onBegin: { actions.onBeginMixEdit?() },
                                  onChange: { actions.onSetPan?(Float($0)) },
                                  onReset: { actions.onSetPan?(0) })
+                        .mappingTarget([actions.mappingTarget?(.pan)])
                         .automationLocked(mix.panAutomated)
                 }
                 HStack(spacing: 3) {
@@ -670,11 +671,13 @@ struct ClipMixZoneView: View {
                                   onBegin: { actions.onBeginMixEdit?() }) { newDB in
                         actions.onSetVolume?(newDB)
                     }
+                    .mappingTarget([actions.mappingTarget?(.volume)])
                     .automationLocked(mix.volumeAutomated)
                 }
                 }   // playedBy
                 HStack(spacing: 3) {
                     muteButton
+                        .mappingTarget([actions.mappingMute])
                     soloButton
                 }
             }

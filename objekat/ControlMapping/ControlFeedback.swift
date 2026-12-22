@@ -68,6 +68,7 @@ enum ControlFeedbackMath {
     /// Whether a button mapped onto a parameter (a toggle or a momentary between `min` and `max`) shows ON: the target is
     /// nearer the end the press sends it to.
     static func buttonIsOn(units: Float, mapping: ControlMapping) -> Bool? {
+        if mapping.target.isStageMute { return units >= 0.5 }
         guard let b = ControlTargetLaw.bounds(of: mapping) else { return nil }
         let n = ControlTargetLaw.normalized(forUnits: units, min: b.min, max: b.max)
         return (mapping.invert ? 1 - n : n) >= 0.5

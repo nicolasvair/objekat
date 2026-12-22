@@ -437,7 +437,7 @@ extension CommandRegistry {
                  transport.stop, transport.pause, transport.record, transport.loop, transport.toStart, nav.nextMarker, \
                  nav.prevMarker, nav.zoomIn, nav.zoomOut, nav.scrollLeft, nav.scrollRight>}. The target must exist \
                  (`not_found` otherwise). `mode` defaults to continuous for a CC on a parameter and to toggle for anything else; \
-                 `continuous` is refused (`bad_params`) for a note, a key, a switch or an action. `min` / `max` in the target's \
+                 `continuous` is refused (`bad_params`) for a note, a key, a switch or an action — a gain stage's mute is a switch, like an object's. `min` / `max` in the target's \
                  units (dB for a volume or a send, -1…1 for a pan, 0…1 for a plugin), inside its limits; min > max is the same \
                  as `invert`; a switch or an action has no travel to bound. A KEY the app, its menu or the system already uses is \
                  refused (`invalid_state`, `details.taken_by` {id, label, kind} — `mapping.shortcuts` lists them), and so is a bare \
@@ -473,7 +473,8 @@ extension CommandRegistry {
         register("mapping.update",
                  summary: """
                  Changes a mapping (`id`) and answers it (`mapping`). Any of `source`, `target`, `mode`, `takeover`, `invert`, \
-                 `min`, `max`, `feedback`, spelled as in `mapping.add` (`min` / `max` null = back to the target's default). A \
+                 `min`, `max`, `feedback`, spelled as in `mapping.add` (`min` / `max` null = back to the target's default). A new `min` / \
+                 `max` moves an active target at once to where the controller stands on the new travel (nothing if it never moved). A \
                  `source` or `target` change that leaves a `continuous` mapping a pair that cannot be continuous, with no `mode` \
                  given, makes it toggle. The same rules as `add` apply to the result (`bad_params`, `not_found`, and `invalid_state` for a key that is \
                  taken — checked only when `source` is given). Outside the undo; marks the project modified when something changed.
@@ -507,6 +508,12 @@ extension CommandRegistry {
             if let v = p.raw["min"] { m.minValue = try Self.parseBound(v, "min") }
             if let v = p.raw["max"] { m.maxValue = try Self.parseBound(v, "max") }
             if p.raw["feedback"] != nil { m.feedback = try p.bool("feedback") }
+            // A gain stage's mute stored with a travel (a project from before it was read as a switch) stays updatable.
+            if m.target.isStageMute {
+                if p.raw["mode"] == nil { m.mode = m.effectiveMode }
+                if p.raw["min"] == nil { m.minValue = nil }
+                if p.raw["max"] == nil { m.maxValue = nil }
+            }
             try Self.validate(m)
             // Only a source the caller wrote is checked: a mapping already in conflict (a file edited by hand, a key the app
             // took since) stays updatable for its other fields.
@@ -915,20 +922,20 @@ extension CommandRegistry {
         // MARK: The window (increment 6)
 
         register("mapping.window.open",
-                 summary: "Opens (or brings to the front) the « MIDI mapping » window, the one the Window menu opens. `invalid_state` when there is no interface (--headless): no window is ever created then. Answers `mapping.window.status`.",
+                 summary: "Opens the « MIDI mapping » list like the Window menu does: at the bottom of the timeline or in its window, whichever was last (`docked`). `invalid_state` when there is no interface (--headless): no window is ever created then. Answers `mapping.window.status`.",
                  undo: .none) { _ in
             let vm = try CommandContext.shared.requireViewModel()
-            guard MidiMappingWindow.shared.show(vm) else {
+            guard MidiMappingWindow.shared.open(vm) else {
                 throw CommandError(code: .invalid_state, message: "no interface (--headless): the MIDI mapping window cannot open")
             }
             return Self.controlWindowStatusJSON(vm)
         }
 
         register("mapping.window.close",
-                 summary: "Closes the « MIDI mapping » window (which also leaves mapping mode). Nothing to close is not an error. Answers `mapping.window.status`.",
+                 summary: "Closes the « MIDI mapping » list, panel or window (which also leaves mapping mode). Nothing to close is not an error. Answers `mapping.window.status`.",
                  undo: .none) { _ in
             let vm = try CommandContext.shared.requireViewModel()
-            MidiMappingWindow.shared.close()
+            MidiMappingWindow.shared.closeList(vm)
             return Self.controlWindowStatusJSON(vm)
         }
 
@@ -987,7 +994,8 @@ extension CommandRegistry {
 
         register("mapping.window.status",
                  summary: """
-                 The « MIDI mapping » window. `has_interface` (false = --headless: it can never open), `open`, `active_only` \
+                 The « MIDI mapping » window. `has_interface` (false = --headless: it can never open), `open` (panel or window), `docked` (where it opens: \
+                 true = at the bottom of the timeline, the default; the app remembers it), `active_only` \
                  (the window's « active objects » filter), `source_filter` (midi | key | osc | all), `expert` (the window's Expert \
                  switch: Invert, Min, Max, Mode and « Send back » columns), `learning` (mapping mode), \
                  `hint` (the sentence under the top bar), `rows` (how many mappings the list shows with those filters), \
@@ -1013,7 +1021,8 @@ extension CommandRegistry {
         let rows = vm.controlMappingRows(activeOnly: l.activeOnly, sources: l.sourceFilter)
         return .object([
             "has_interface": .bool(!LaunchArguments.process.headless),
-            "open": .bool(MidiMappingWindow.shared.isVisible),
+            "open": .bool(MidiMappingWindow.shared.isOpen(vm)),
+            "docked": .bool(ObjekatPreferences.shared.mappingDocked),
             "active_only": .bool(l.activeOnly),
             "source_filter": .string(l.sourceFilter.rawValue),
             "expert": .bool(l.expert),

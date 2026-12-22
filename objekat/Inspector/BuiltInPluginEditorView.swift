@@ -20,7 +20,7 @@ struct BuiltInPluginEditorView: View {
 
     @State private var params: [Param] = []
 
-    var body: some View { WithPerceptionTracking { perceivedBody } }
+    var body: some View { WithPerceptionTracking { perceivedBody.environment(\.mappingContext, viewModel) } }
 
     @ViewBuilder private var perceivedBody: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -76,13 +76,17 @@ struct BuiltInPluginEditorView: View {
         .contentShape(Rectangle())
         .onTapGesture { touch(p) }
         .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in touch(p) })
+        .mappingTarget([paramID(p).flatMap { viewModel.controlTarget(plugin: plug.id, $0) }])
+    }
+
+    private func paramID(_ p: Param) -> String? {
+        viewModel.pluginParamInfos(plug.id).first(where: { $0.value.index == p.id })?.key
     }
 
     /// Reports the parameter being touched, without changing anything. Idempotent and free once the
     /// parameter is at the head of the touch memory (@see EditViewModel.recordAutomationTouch).
     private func touch(_ p: Param) {
-        guard let pid = viewModel.pluginParamInfos(plug.id)
-                                 .first(where: { $0.value.index == p.id })?.key else { return }
+        guard let pid = paramID(p) else { return }
         viewModel.recordPluginParamTouch(pluginKey: plug.id, paramID: pid)
     }
 

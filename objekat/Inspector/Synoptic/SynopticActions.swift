@@ -148,6 +148,11 @@ struct SynopticActions {
     var onSetReceivedSendLevel: ((UUID, Float) -> Void)? = nil
     var onToggleReceivedSend: ((UUID) -> Void)? = nil
     var onTouchReceivedSend: ((UUID) -> Void)? = nil
+    /// What a controller would drive (@see `View.mappingTarget`): a parameter of the host, the level of a received send (by
+    /// its sender's id), the host's mute.
+    var mappingTarget: ((ParamRef) -> ControlTarget?)? = nil
+    var mappingReceivedSend: ((UUID) -> ControlTarget?)? = nil
+    var mappingMute: ControlTarget? = nil
     var onBeginSendEdit: (() -> Void)? = nil
     /// A send card's ✕ / menu "Delete": removes the send of that aux (its marker goes with it).
     var onRemoveSend: ((UUID) -> Void)? = nil

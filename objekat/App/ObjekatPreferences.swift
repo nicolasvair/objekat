@@ -35,6 +35,21 @@ final class ObjekatPreferences {
     }
     private static let leftPanelWidthKey = "pref.leftPanelWidth"
 
+    /// Where the mapping list opens: at the bottom of the timeline (the default) or in a window of its own. The last state is
+    /// what the next opening gives. The app's, never the project's.
+    var mappingDocked: Bool {
+        didSet { UserDefaults.standard.set(mappingDocked, forKey: Self.mappingDockedKey) }
+    }
+    private static let mappingDockedKey = "pref.mappingDocked"
+
+    /// The height the hand last gave the mapping panel. nil = never touched.
+    var mappingPanelHeight: Double? {
+        didSet {
+            if let h = mappingPanelHeight { UserDefaults.standard.set(h, forKey: Self.mappingPanelHeightKey) }
+        }
+    }
+    private static let mappingPanelHeightKey = "pref.mappingPanelHeight"
+
     private static let soundLibraryFolderKey = "pref.soundLibraryFolder"
     /// The old name. To be removed when nobody comes from a version that wrote it any more.
     private static let legacySoundLibraryFolderKey = "pref.sonoth\u{00E8}queFolder"
@@ -64,6 +79,8 @@ final class ObjekatPreferences {
 
     private init() {
         leftPanelWidth = UserDefaults.standard.object(forKey: Self.leftPanelWidthKey) as? Double
+        mappingDocked = UserDefaults.standard.object(forKey: Self.mappingDockedKey) as? Bool ?? true
+        mappingPanelHeight = UserDefaults.standard.object(forKey: Self.mappingPanelHeightKey) as? Double
         previewVolume = (UserDefaults.standard.object(forKey: Self.previewVolumeKey) as? Double)
             .map { min(max($0, 0), 1) } ?? 1
         soundLibraryFolder = UserDefaults.standard.string(forKey: Self.soundLibraryFolderKey)

@@ -69,6 +69,9 @@ final class ControlLearn {
     /// Learning is on.
     var active = false
     var sourceFilter: Sources = .all
+    /// The mapping panel is shown at the bottom of the timeline (@see `MidiMappingWindow.open`). Of the running app: a project
+    /// loading or a tab changing leaves it open.
+    var panelOpen = false
     /// The window's « active objects » filter: only the mappings whose target is active at the head. A view filter, kept
     /// here so that the window and `mapping.window.status` read one value; it survives learning stopping.
     var activeOnly = false

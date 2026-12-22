@@ -2,7 +2,7 @@ import SwiftUI
 import Perception
 import Combine
 
-// MARK: - The content of the « MIDI mapping » window (docs/plan_midi_mapping.md, 1.1 — increment 6)
+// MARK: - The « MIDI mapping » list, in its panel or in its window (docs/plan_midi_mapping.md, 1.1 — increment 6)
 //
 // Top to bottom: the bar (mapping mode, the « active objects » filter, the Expert switch, the sources), the sentence that says
 // what mapping mode waits for, the ACTIONS one can designate (enabled in mapping mode only: a list of functions that are not on
@@ -26,6 +26,8 @@ import Combine
 
 struct MidiMappingView: View {
     let viewModel: EditViewModel
+    /// At the bottom of the timeline (true) or in the window (false).
+    let docked: Bool
 
     @State private var rows: [ControlMappingRow] = []
     @State private var selection: UUID?
@@ -44,9 +46,26 @@ struct MidiMappingView: View {
     private static func sourceWidth(_ expert: Bool) -> CGFloat { expert ? 170 : 230 }
     private static func takeoverWidth(_ expert: Bool) -> CGFloat { expert ? 108 : 120 }
 
-    var body: some View { WithPerceptionTracking { perceivedBody } }
+    var body: some View { WithPerceptionTracking { perceivedBody.environment(\.mappingContext, viewModel) } }
 
-    private var perceivedBody: some View {
+    /// Docked, the width is the timeline's: narrower than the columns, the content scrolls sideways.
+    @ViewBuilder private var perceivedBody: some View {
+        if docked {
+            GeometryReader { geo in WithPerceptionTracking {
+                ScrollView(.horizontal) {
+                    content.frame(width: max(geo.size.width, minWidth), height: geo.size.height)
+                }
+            } }
+        } else {
+            content.frame(minWidth: minWidth, minHeight: 360)
+        }
+    }
+
+    private var minWidth: CGFloat {
+        viewModel.controlLearn.expert ? MidiMappingWindow.expertMinWidth : MidiMappingWindow.minWidth
+    }
+
+    private var content: some View {
         let learn = viewModel.controlLearn
         return VStack(alignment: .leading, spacing: 10) {
             topBar(learn)
@@ -62,15 +81,19 @@ struct MidiMappingView: View {
             list(learn)
         }
         .padding(14)
-        .frame(minWidth: learn.expert ? MidiMappingWindow.expertMinWidth : MidiMappingWindow.minWidth, minHeight: 360)
-        .onAppear { refresh(); MidiMappingWindow.shared.applyExpertLayout(learn.expert) }
+        .onAppear {
+            refresh()
+            if !docked { MidiMappingWindow.shared.applyExpertLayout(learn.expert) }
+        }
+        // Another surface took the keyboard back (docked, the timeline is in the same window).
+        .onChangeCompat(of: KeyboardClaim.shared.revocation) { _, _ in listFocused = false }
         .onReceive(tick) { _ in refresh() }
         .onChangeCompat(of: viewModel.controlMappings) { _, _ in refresh() }
         .onChangeCompat(of: learn.activeOnly) { _, _ in refresh() }
         .onChangeCompat(of: learn.expert) { _, on in
             // A habit of whoever sits here, not a setting of the project: remembered across launches, never saved in the file.
             UserDefaults.standard.set(on, forKey: ControlLearn.expertDefaultsKey)
-            MidiMappingWindow.shared.applyExpertLayout(on)
+            if !docked { MidiMappingWindow.shared.applyExpertLayout(on) }
         }
         .onChangeCompat(of: learn.sourceFilter) { _, _ in refresh() }
     }
@@ -115,6 +138,22 @@ struct MidiMappingView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .frame(width: 270)
+
+            Button {
+                // After this click is over: the move takes away the very view that carries the button.
+                DispatchQueue.main.async {
+                    if docked { MidiMappingWindow.shared.detach(viewModel) } else { MidiMappingWindow.shared.attach(viewModel) }
+                }
+            } label: {
+                Image(systemName: docked ? "arrow.up.right.square" : "dock.rectangle")
+            }
+            .buttonStyle(.borderless)
+            .help(L(docked ? "mapping.window.detach" : "mapping.window.attach"))
+            if docked {
+                Button { MidiMappingWindow.shared.closeList(viewModel) } label: { Image(systemName: "xmark") }
+                    .buttonStyle(.borderless)
+                    .help(L("mapping.window.close"))
+            }
         }
     }
 
@@ -170,6 +209,7 @@ struct MidiMappingView: View {
                     }
                     .buttonStyle(.bordered)
                     .tint(isPending ? .orange : nil)
+                    .mappingTarget([target])
                     .disabled(!learn.active)
                 }
             }

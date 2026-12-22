@@ -48,7 +48,7 @@ struct ObjectInspectorView: View {
     /// the sound's chain. A picture alone has no sound and always shows them.
     @State private var showsImageSynoptic = false
 
-    var body: some View { WithPerceptionTracking { perceivedBody } }
+    var body: some View { WithPerceptionTracking { perceivedBody.environment(\.mappingContext, viewModel) } }
 
     @ViewBuilder private var perceivedBody: some View {
         // WHAT it is about is `inspectorTargetIDs`, the one door: the selection, or — with none — the
@@ -474,6 +474,7 @@ struct ObjectInspectorView: View {
                 relVolume = 0; volRelative = false
             }
         )
+        .mappingTarget(viewModel.selectedIDs.map { .param(objectID: $0, ref: .volume) })
     }
 
     /// The mute of the whole selection: lit when every item is muted, half-lit when some are.
@@ -541,6 +542,7 @@ struct ObjectInspectorView: View {
                 relPan = 0; panRelative = false
             }
         )
+        .mappingTarget(viewModel.selectedIDs.map { .param(objectID: $0, ref: .pan) })
     }
 
     // 'aux' (the sends, dashed: a branch leaving the trunk): one row per aux the selection
