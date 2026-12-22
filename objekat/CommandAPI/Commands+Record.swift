@@ -482,6 +482,34 @@ extension CommandRegistry {
             return Self.recordStatusJSON(vm)
         }
 
+        register("rec.monitor",
+                 summary: """
+                 Plays (`on` true) the input of a recording zone LIVE through the group's own chain — FX or \
+                 instrument, volume, pan, stem, Main — as the speaker beside its [ o ] does. Heard only while the \
+                 playhead is inside the group, playing or stopped. Independent of `rec.arm`, of `input.monitor` \
+                 (both may be heard) and of what is recorded (always the raw input); several groups may play the \
+                 same input. SESSION state like the arming: not saved, not in the undo. Same refusals as \
+                 `rec.arm`, `groups` works the same way (`ignored`). Answers the status of `rec.status`, where \
+                 `monitored` lists the zones being monitored.
+                 """,
+                 params: [ParamSpec("group", "uuid", required: false, "The group."),
+                          ParamSpec("groups", "array<uuid>", required: false,
+                                    "Several groups, all taken to the state `on`; the ones that cannot are ignored."),
+                          ParamSpec("on", "bool", "Monitored or not.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let on = try p.bool("on")
+            let several = p.raw["groups"] != nil
+            let ids = try several ? p.uuids("groups") : [p.uuid("group")]
+            let refused = vm.setGroupMonitor(ids: ids, on: on)
+            if let first = ids.first, refused.count == Set(ids).count {
+                throw CommandError(code: .invalid_state, message: refused[first] ?? "no zone can be monitored")
+            }
+            guard several, case .object(var status) = Self.recordStatusJSON(vm) else { return Self.recordStatusJSON(vm) }
+            status["ignored"] = .array(ids.filter { refused[$0] != nil }.map { .string($0.uuidString) })
+            return .object(status)
+        }
+
         register("rec.disarm_all",
                  summary: """
                  Disarms every recording zone at once, as Esc does in the timeline. Session state like `rec.arm`; \
@@ -499,7 +527,8 @@ extension CommandRegistry {
                  The recording zones. `zones`: every group with an input — `id`, `name`, `input` \
                  ({first, count}), `input_present` (the card has it), `armed`, `take_mode` ("mute" or \
                  "add", see `rec.set_take_mode`). `armed`: the ids of the \
-                 zones armed AND still able to record. `can_record`: the transport's record button is live \
+                 zones armed AND still able to record. `monitored`: the zones played live through their own chain (`rec.monitor`), \
+                 `monitored_live` those the engine is really feeding. `can_record`: the transport's record button is live \
                  (something armed, and `project_saved`). `recording`: a recording is under way, \
                  `recording_start` the instant it was pressed at (null otherwise). `progress`: while recording, the \
                  red block of each zone as the timeline draws it — `group`, `lane` (the display lane the take \
@@ -653,6 +682,9 @@ extension CommandRegistry {
         walk(vm.items)
         return .object(["zones": .array(zones),
                         "armed": .array(vm.armedRecordZones.map { .string($0.uuidString) }),
+                        "monitored": .array(vm.monitoredRecordZones.map { .string($0.uuidString) }),
+                        // The groups the ENGINE really plays an input through (the container holds it).
+                        "monitored_live": .array((vm.engine?.monitoredGroupsLive() ?? []).map { .string($0) }),
                         "can_record": .bool(vm.canRecord),
                         "project_saved": .bool(vm.projectURL != nil),
                         "recording": .bool(vm.isRecording),

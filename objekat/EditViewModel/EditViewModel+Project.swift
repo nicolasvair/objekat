@@ -748,6 +748,7 @@ extension EditViewModel {
         groupsFoldedFromAutomation = []
         exportRegionsDeselected = []   // the export panel's ticks belong to the session, not to the next project
         armedGroupIDs = []             // an armed zone belongs to the document it was armed in
+        monitoredGroupIDs = []         // and so does a monitored one
         recordDropGhosts = []
     }
 

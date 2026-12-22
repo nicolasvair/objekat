@@ -213,7 +213,16 @@ public:
             fc.destBuffer->copyFrom (1, fc.bufferStartSample, *fc.destBuffer, 0, fc.bufferStartSample,
                                      fc.bufferNumSamples);
 
-        applyEnvelope (*fc.destBuffer, fc.bufferStartSample, fc.bufferNumSamples, fc.editTime);
+        // STOPPED on the head of an object whose chain has latency: the time given to the plugins is set
+        // back by that latency, hence before the window although the playhead is inside (what is upstream
+        // is already gated on the playhead). It reads the window's edge, or a live input played through a
+        // group (engine patch 0059) would be silent over that stretch.
+        auto editTime = fc.editTime;
+
+        if (! fc.isPlaying && ! fc.isRendering && editTime.getStart().inSeconds() < windowStart)
+            editTime = TimeRange (TimePosition::fromSeconds (windowStart.get()), editTime.getLength());
+
+        applyEnvelope (*fc.destBuffer, fc.bufferStartSample, fc.bufferNumSamples, editTime);
         applyDryGate  (*fc.destBuffer, fc.bufferStartSample, fc.bufferNumSamples);
     }
 

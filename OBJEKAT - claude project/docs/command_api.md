@@ -3113,6 +3113,10 @@ classic one from then on. The field is absent for every other clip. In the file:
 * `rec.disarm_all` — no parameter: every recording zone becomes not armed (what Esc does in the timeline). Answers `rec.status`;
   the same answer when nothing was armed. Allowed WHILE recording: the take in progress finishes normally (the zones it records
   are frozen at the press), the next one starts with nothing armed. SESSION state, no undo point.
+* `rec.monitor {group | groups: [uuid], on}` — plays the zone's input (audio or MIDI) live through the group's own chain
+  (FX or instrument, volume, pan, stem, Main), heard only while the playhead is inside the group, playing or stopped.
+  Independent of `rec.arm`, `input.monitor` and what is recorded. Same refusals and `ignored` as `rec.arm`; SESSION state, no
+  undo point. `rec.status` gives `monitored` (the zones) and `monitored_live` (those the engine is feeding).
 * `rec.status` — `zones` (`id`, `name` — the input's name while the zone has no typed name —, `input`, `input_present`,
   `recordable`, `armed`, `input_prefix` — the input's name when the zone has a typed name, else null —,
   `take_mode`), `armed` (ids

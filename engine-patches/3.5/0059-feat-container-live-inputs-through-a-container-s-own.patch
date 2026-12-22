@@ -1,0 +1,594 @@
+From 41896d4892804d3f83b6b891cdcf6af15f763a8b Mon Sep 17 00:00:00 2001
+From: vair <79313360+nicolasvair@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 13:41:25 +0100
+Subject: [PATCH] feat(container): live inputs through a container's own chain
+ (objekat 0059)
+
+ContainerClip::setObjLiveInputs names input devices (runtime only, never in
+the ValueTree) that ObjLiveInputNode sums with the container's content, in
+front of its plugins, while the playhead is inside the container, playing or
+stopped. Nothing is targeted, no monitor mode is read, and no render has it.
+A MIDI key held when the head leaves the window or when the devices change is
+ended; a transport loop going straight back inside keeps it.
+
+Stopped, a head standing exactly on the start of a clip is outside it, the
+block having no length: CombiningNode and ContainerClipNode take it as inside,
+within one sample, for a container that plays live inputs or holds one that
+does. Every other clip keeps the strict edge.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ .../model/clips/tracktion_ContainerClip.cpp   |  26 +++
+ .../model/clips/tracktion_ContainerClip.h     |  42 ++++
+ .../graph/tracktion_CombiningNode.cpp         |  20 +-
+ .../playback/graph/tracktion_CombiningNode.h  |  22 +-
+ .../graph/tracktion_ContainerClipNode.cpp     | 211 +++++++++++++++++-
+ .../graph/tracktion_ContainerClipNode.h       |  44 ++++
+ .../graph/tracktion_EditNodeBuilder.cpp       |  34 ++-
+ 7 files changed, 388 insertions(+), 11 deletions(-)
+
+diff --git a/modules/tracktion_engine/model/clips/tracktion_ContainerClip.cpp b/modules/tracktion_engine/model/clips/tracktion_ContainerClip.cpp
+index a01622c0f25..2a024def251 100644
+--- a/modules/tracktion_engine/model/clips/tracktion_ContainerClip.cpp
++++ b/modules/tracktion_engine/model/clips/tracktion_ContainerClip.cpp
+@@ -78,6 +78,32 @@ HashCode ContainerClip::getHash() const
+     return static_cast<HashCode> (hash);
+ }
+ 
++// Objekat 0059
++bool ContainerClip::playsObjLiveInputs() const
++{
++    if (! objLiveInputs.isEmpty())
++        return true;
++
++    for (auto c : getClips())
++        if (auto container = dynamic_cast<ContainerClip*> (c))
++            if (container->playsObjLiveInputs())
++                return true;
++
++    return false;
++}
++
++void ContainerClip::setObjLiveInputs (const juce::StringArray& deviceIDs)
++{
++    if (objLiveInputs == deviceIDs)
++        return;
++
++    objLiveInputs = deviceIDs;
++    ++objLiveGeneration;
++
++    if (objLiveState == nullptr)
++        objLiveState = std::make_shared<ObjLiveState>();
++}
++
+ void ContainerClip::setLoopDefaults()
+ {
+     auto& ts = edit.tempoSequence;
+diff --git a/modules/tracktion_engine/model/clips/tracktion_ContainerClip.h b/modules/tracktion_engine/model/clips/tracktion_ContainerClip.h
+index 5d3664c5a1c..217b6c2d174 100644
+--- a/modules/tracktion_engine/model/clips/tracktion_ContainerClip.h
++++ b/modules/tracktion_engine/model/clips/tracktion_ContainerClip.h
+@@ -86,6 +86,43 @@ public:
+     /** @see isObjAuxBus */
+     void setObjAuxBus (bool shouldBeAuxBus)                     { objAuxBus = shouldBeAuxBus; }
+ 
++    //==============================================================================
++    /** Objekat 0059 — LIVE INPUTS played through this container's own chain (monitoring a group).
++
++        The devices named here (InputDevice::getDeviceID) are summed with the container's content,
++        IN FRONT of its plugins, for as long as the playhead is inside the container — playing or
++        stopped. Nothing is targeted and no monitor mode is read: whatever else listens to those
++        devices is left alone.
++
++        Runtime only: never in the ValueTree, so not saved, not undone, absent from a render's copy.
++        The setter does not rebuild the graph: call Edit::restartPlayback() after it.
++        @see ObjLiveInputNode
++    */
++    void setObjLiveInputs (const juce::StringArray& deviceIDs);
++
++    /** @see setObjLiveInputs */
++    const juce::StringArray& getObjLiveInputs() const           { return objLiveInputs; }
++
++    /** True if this container, or one inside it, plays live inputs. */
++    bool playsObjLiveInputs() const;
++
++    /** The notes the live inputs hold in the chain. It outlives the graphs, so that switching the
++        monitoring off (or to another device) can end them. */
++    struct ObjLiveState
++    {
++        static constexpr int numSlots = 16 * 128;
++        std::array<uint32_t, numSlots> heldNotes {};    // 0 = not held, otherwise the MPE source id + 1
++        int numHeldNotes = 0;
++        int playedGeneration = 0;                       // the generation the last block was played for
++        int64_t nextReferenceSample = std::numeric_limits<int64_t>::min();
++    };
++
++    /** Null until the first setObjLiveInputs. Audio thread only, past the graph's construction. */
++    std::shared_ptr<ObjLiveState> getObjLiveState() const       { return objLiveState; }
++
++    /** Moves on each change of the devices. */
++    int getObjLiveGeneration() const                            { return objLiveGeneration; }
++
+     /** @internal */
+     void setLoopDefaults() override;
+     /** @internal */
+@@ -104,6 +141,11 @@ private:
+     // Patch local Objekat — @see isObjAuxBus
+     juce::CachedValue<bool> objAuxBus;
+ 
++    // Objekat 0059 — @see setObjLiveInputs
++    juce::StringArray objLiveInputs;
++    std::shared_ptr<ObjLiveState> objLiveState;
++    int objLiveGeneration = 0;
++
+     void clipCreated (Clip&) override;
+     void clipAddedOrRemoved() override;
+     void clipOrderChanged() override;
+diff --git a/modules/tracktion_engine/playback/graph/tracktion_CombiningNode.cpp b/modules/tracktion_engine/playback/graph/tracktion_CombiningNode.cpp
+index 12fe6f08eed..aa14e896ff6 100644
+--- a/modules/tracktion_engine/playback/graph/tracktion_CombiningNode.cpp
++++ b/modules/tracktion_engine/playback/graph/tracktion_CombiningNode.cpp
+@@ -197,6 +197,7 @@ struct CombiningNode::TimedNode
+     }
+ 
+     const BeatRange time;
++    bool reachedOnStart = false;    // Objekat 0059 — @see addInput. Set at construction only.
+ 
+ private:
+     const std::unique_ptr<Node> node;
+@@ -241,13 +242,13 @@ CombiningNode::CombiningNode (EditItemID id, ProcessState& ps)
+ 
+ CombiningNode::~CombiningNode() {}
+ 
+-void CombiningNode::addInput (std::unique_ptr<Node> input, TimeRange time, bool ignoreLatency)
++void CombiningNode::addInput (std::unique_ptr<Node> input, TimeRange time, bool ignoreLatency, bool reachedOnStart)
+ {
+     jassert (time.getEnd() <= Edit::getMaximumEditEnd());
+-    addInput (std::move (input), toBeats (*getProcessState().getTempoSequence(), time), ignoreLatency);
++    addInput (std::move (input), toBeats (*getProcessState().getTempoSequence(), time), ignoreLatency, reachedOnStart);
+ }
+ 
+-void CombiningNode::addInput (std::unique_ptr<Node> input, BeatRange beatRange, bool ignoreLatency)
++void CombiningNode::addInput (std::unique_ptr<Node> input, BeatRange beatRange, bool ignoreLatency, bool reachedOnStart)
+ {
+     assert (input != nullptr);
+ 
+@@ -284,6 +285,7 @@ void CombiningNode::addInput (std::unique_ptr<Node> input, BeatRange beatRange,
+ 
+     beatRange = BeatRange (beatRange.getStart(), beatRange.getLength() + combining_node_utils::decayTimeAllowance);
+     auto tan = inputs.insert (i, new TimedNode (std::move (input), beatRange));
++    tan->reachedOnStart = reachedOnStart;
+ 
+     // add the node to any groups it's near to.
+     const auto& ts = *getProcessState().getTempoSequence();
+@@ -427,9 +429,13 @@ void CombiningNode::process (ProcessContext& pc)
+         {
+             if (tan->time.getEnd() > editBeats.getStart())
+             {
+-                if (tan->time.getStart() >= editBeats.getEnd())
++                if (! combining_node_utils::startsBeforeEndOf (editBeats, tan->time.getStart()))
+                     break;
+ 
++                // Within the tolerance only: for the inputs that asked for it (not a break, one may follow)
++                if (tan->time.getStart() >= editBeats.getEnd() && ! tan->reachedOnStart)
++                    continue;
++
+                 // Clear the allocated storage
+                 tempAudioBuffer.clear();
+ 
+@@ -462,9 +468,13 @@ void CombiningNode::prefetchGroup (juce::Range<int64_t> referenceSampleRange, Ti
+         {
+             if (tan->time.getEnd() > editBeats.getStart())
+             {
+-                if (tan->time.getStart() >= editBeats.getEnd())
++                if (! combining_node_utils::startsBeforeEndOf (editBeats, tan->time.getStart()))
+                     break;
+ 
++                // Within the tolerance only: for the inputs that asked for it (not a break, one may follow)
++                if (tan->time.getStart() >= editBeats.getEnd() && ! tan->reachedOnStart)
++                    continue;
++
+                 tan->prefetchBlock (referenceSampleRange);
+             }
+         }
+diff --git a/modules/tracktion_engine/playback/graph/tracktion_CombiningNode.h b/modules/tracktion_engine/playback/graph/tracktion_CombiningNode.h
+index 8f8002966e2..756183643ad 100644
+--- a/modules/tracktion_engine/playback/graph/tracktion_CombiningNode.h
++++ b/modules/tracktion_engine/playback/graph/tracktion_CombiningNode.h
+@@ -10,6 +10,21 @@
+ 
+ namespace tracktion::inline engine {
+ 
++namespace combining_node_utils
++{
++    // Objekat 0059 — STOPPED, the block has no length on the timeline, and a head standing exactly on the
++    // start of an input is outside it (one sample further it is inside). For an input added with
++    // `reachedOnStart` it is inside. The head stands on a whole sample, possibly the one just before a
++    // start that falls between two: hence the tolerance, about one sample.
++    static constexpr BeatDuration stoppedTolerance { BeatDuration::fromBeats (0.0002) };
++
++    /** True if something starting at `start` is reached by the block, the tolerance included. */
++    inline bool startsBeforeEndOf (BeatRange block, BeatPosition start) noexcept
++    {
++        return start < (block.isEmpty() ? block.getEnd() + stoppedTolerance : block.getEnd());
++    }
++}
++
+ /** An Node that mixes a sequence of clips of other nodes.
+ 
+     This node takes a set of input Nodes with associated start + end times,
+@@ -33,8 +48,11 @@ public:
+         time of 0 is equal to its (start + offset) relative to the combiner node's start.
+ 
+         Any nodes passed-in will be deleted by this node when required.
++
++        Objekat 0059 — `reachedOnStart`: the input also runs while the transport is stopped exactly on
++        its start. For what is heard while stopped (live inputs); every other input keeps the strict edge.
+     */
+-    void addInput (std::unique_ptr<Node>, TimeRange, bool ignoreLatency = false);
++    void addInput (std::unique_ptr<Node>, TimeRange, bool ignoreLatency = false, bool reachedOnStart = false);
+ 
+     /** Adds an input node to be played at a given beat range.
+ 
+@@ -43,7 +61,7 @@ public:
+ 
+         Any nodes passed-in will be deleted by this node when required.
+     */
+-    void addInput (std::unique_ptr<Node>, BeatRange, bool ignoreLatency = false);
++    void addInput (std::unique_ptr<Node>, BeatRange, bool ignoreLatency = false, bool reachedOnStart = false);
+ 
+     /** Returns the number of inputs added. */
+     int getNumInputs() const;
+diff --git a/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.cpp b/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.cpp
+index 4cd0c42999c..5ad21cd697d 100644
+--- a/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.cpp
++++ b/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.cpp
+@@ -171,7 +171,12 @@ void ContainerClipNode::process (ProcessContext& pc)
+     const auto activeSampleRange = clipSampleRange.withStart (clipSampleRange.getStart() - pluginLatencyNumSamples)
+                                                   .withEnd (clipSampleRange.getEnd() + 2 * pluginLatencyNumSamples);
+ 
+-    if (sectionEditSampleRange.getEnd() <= activeSampleRange.getStart()
++    // Objekat 0059 — stopped, the block has no length: a head standing ON the start is inside
++    // (one sample of tolerance, @see combining_node_utils::startsBeforeEndOf).
++    const auto sectionEnd = sectionEditSampleRange.isEmpty() ? sectionEditSampleRange.getStart() + 2
++                                                             : sectionEditSampleRange.getEnd();
++
++    if (sectionEnd <= activeSampleRange.getStart()
+         || sectionEditSampleRange.getStart() >= activeSampleRange.getEnd())
+        return;
+ 
+@@ -354,6 +359,210 @@ void ContainerClipNode::releaseAllHeldNotes (MidiMessageArray& midi, double time
+     numHeldNotes = 0;
+ }
+ 
++//==============================================================================
++//==============================================================================
++// Objekat 0059
++ObjLiveInputNode::ObjLiveInputNode (ProcessState& ps, EditItemID clipID, BeatRange position, TimeRange time,
++                                    std::unique_ptr<Node> contentNode,
++                                    std::vector<std::unique_ptr<Node>> liveInputs,
++                                    std::shared_ptr<ContainerClip::ObjLiveState> liveState,
++                                    int generationToUse)
++    : TracktionEngineNode (ps),
++      containerClipID (clipID),
++      clipPosition (position),
++      clipTime (time),
++      content (std::move (contentNode)),
++      lives (std::move (liveInputs)),
++      state (std::move (liveState)),
++      generation (generationToUse)
++{
++    assert (content && state);
++    setOptimisations ({ tracktion::graph::ClearBuffers::no,
++                        tracktion::graph::AllocateAudioBuffer::yes });
++}
++
++tracktion::graph::NodeProperties ObjLiveInputNode::getNodeProperties()
++{
++    auto props = content->getNodeProperties();
++
++    for (auto& l : lives)
++    {
++        const auto p = l->getNodeProperties();
++        props.hasAudio |= p.hasAudio;
++        props.hasMidi |= p.hasMidi;
++        props.numberOfChannels = std::max (props.numberOfChannels, p.numberOfChannels);
++    }
++
++    // The ones we may still have to end
++    props.hasMidi = true;
++    props.nodeID = 0;
++    hash_combine (props.nodeID, (size_t) 0x0B7A0059);
++    hash_combine (props.nodeID, containerClipID.getRawID());
++
++    return props;
++}
++
++std::vector<tracktion::graph::Node*> ObjLiveInputNode::getDirectInputNodes()
++{
++    std::vector<Node*> nodes { content.get() };
++
++    for (auto& l : lives)
++        nodes.push_back (l.get());
++
++    return nodes;
++}
++
++bool ObjLiveInputNode::isReadyToProcess()
++{
++    for (auto& l : lives)
++        if (! l->hasProcessed())
++            return false;
++
++    return content->hasProcessed();
++}
++
++void ObjLiveInputNode::process (ProcessContext& pc)
++{
++    auto& destAudio = pc.buffers.audio;
++    auto& destMidi = pc.buffers.midi;
++    destAudio.clear();
++    destMidi.clear();
++
++    // A narrower source fills the channels it lacks with its last one (a mono input is heard in the middle).
++    auto addWidening = [&destAudio] (choc::buffer::ChannelArrayView<float> source,
++                                     choc::buffer::FrameCount start, choc::buffer::FrameCount end)
++    {
++        const auto numSource = source.getNumChannels();
++
++        if (numSource == 0 || end <= start)
++            return;
++
++        for (choc::buffer::ChannelCount c = 0; c < destAudio.getNumChannels(); ++c)
++            add (destAudio.getChannel (c).getFrameRange ({ start, end }),
++                 source.getChannel (std::min (c, numSource - 1)).getFrameRange ({ start, end }));
++    };
++
++    const auto contentOutput = content->getProcessedOutput();
++    addWidening (contentOutput.audio, 0, std::min (destAudio.getNumFrames(), contentOutput.audio.getNumFrames()));
++    destMidi.mergeFrom (contentOutput.midi);
++
++    // The notes held before something changed under them: a stretch we were not called for (the head was
++    // out of the window), other devices, the monitoring switched off.
++    if (state->playedGeneration != generation
++        || state->nextReferenceSample != pc.referenceSampleRange.getStart())
++        releaseHeldNotes (destMidi, 0.0);
++    else if (getPlayHeadState().didPlayheadJump())
++        releaseHeldNotes (destMidi, 0.0);       // the plugins flush on a jump, this one must forget too
++
++    state->playedGeneration = generation;
++    state->nextReferenceSample = pc.referenceSampleRange.getEnd();
++
++    if (lives.empty())
++        return;
++
++    // The part of the block inside the window. Stopped, the block has no length on the timeline: it is in
++    // or out as a whole (one sample of tolerance before the start: the head stands on a whole sample).
++    const auto numFrames = destAudio.getNumFrames() > 0 ? destAudio.getNumFrames()
++                                                         : (choc::buffer::FrameCount) pc.numSamples;
++    const auto beats = getEditBeatRange();
++    choc::buffer::FrameCount start = 0, end = numFrames;
++    bool leaves = false;
++
++    if (beats.isEmpty())
++    {
++        if (beats.getStart() + combining_node_utils::stoppedTolerance <= clipPosition.getStart()
++            || beats.getStart() >= clipPosition.getEnd())
++            end = 0;
++    }
++    else
++    {
++        const auto toFrame = [&] (BeatPosition b)
++        {
++            const auto proportion = (b - beats.getStart()).inBeats() / beats.getLength().inBeats();
++            return (choc::buffer::FrameCount) juce::jlimit (0.0, (double) numFrames, std::round (proportion * numFrames));
++        };
++
++        start = toFrame (clipPosition.getStart());
++        end = toFrame (clipPosition.getEnd());
++        leaves = beats.getEnd() >= clipPosition.getEnd() && ! loopsBackInside();
++    }
++
++    const auto startSeconds = start / getSampleRate();
++    const auto endSeconds = end / getSampleRate();
++
++    for (auto& l : lives)
++    {
++        const auto output = l->getProcessedOutput();
++        addWidening (output.audio, start, std::min (end, output.audio.getNumFrames()));
++
++        for (const auto& m : output.midi)
++            if (end > start && m.getTimeStamp() >= startSeconds && m.getTimeStamp() < endSeconds)
++                playNote (m, destMidi);
++    }
++
++    if (leaves || end <= start)
++        releaseHeldNotes (destMidi, std::max (0.0, endSeconds - 1.0 / getSampleRate()));
++
++    destMidi.sortByTimestamp();
++}
++
++bool ObjLiveInputNode::loopsBackInside()
++{
++    if (! getPlayHeadState().isLastBlockOfLoop())
++        return false;
++
++    const auto loopStart = getPlayHead().getLoopRange().getStart();
++    const auto window = toSamples (clipTime, getSampleRate());
++
++    return loopStart >= window.getStart() - 1 && loopStart < window.getEnd();
++}
++
++void ObjLiveInputNode::playNote (const MidiMessageWithSource& m, MidiMessageArray& dest)
++{
++    if (m.isNoteOnOrOff())
++    {
++        const auto slot = (size_t) ((m.getChannel() - 1) * 128 + m.getNoteNumber());
++
++        if (slot < state->heldNotes.size())
++        {
++            const bool wasHeld = state->heldNotes[slot] != 0;
++
++            if (m.isNoteOn())
++            {
++                state->heldNotes[slot] = m.mpeSourceID + 1u;
++                state->numHeldNotes += wasHeld ? 0 : 1;
++            }
++            else
++            {
++                // The release of a key pressed out of the window: nothing was started, and the same
++                // note may be sounding from the content.
++                if (! wasHeld)
++                    return;
++
++                state->heldNotes[slot] = 0;
++                --(state->numHeldNotes);
++            }
++        }
++    }
++
++    dest.add (m);
++}
++
++void ObjLiveInputNode::releaseHeldNotes (MidiMessageArray& dest, double timeInBlock)
++{
++    if (state->numHeldNotes == 0)
++        return;
++
++    for (size_t slot = 0; slot < state->heldNotes.size(); ++slot)
++    {
++        if (const auto source = std::exchange (state->heldNotes[slot], 0u); source != 0)
++            dest.addMidiMessage (juce::MidiMessage::noteOff ((int) (slot / 128) + 1, (int) (slot % 128)),
++                                 timeInBlock, source - 1u);
++    }
++
++    state->numHeldNotes = 0;
++}
++
+ //==============================================================================
+ //==============================================================================
+ ObjAuxReturnNode::ObjAuxReturnNode (ProcessState& editProcessState,
+diff --git a/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.h b/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.h
+index d91bdc54047..e545a5d440a 100644
+--- a/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.h
++++ b/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.h
+@@ -80,6 +80,50 @@ private:
+ };
+ 
+ 
++//==============================================================================
++//==============================================================================
++/** Objekat 0059 — adds LIVE INPUTS to a container's content, in front of the container's plugins.
++
++    Heard only while the playhead is inside the container's window, playing or stopped: the gate is
++    here, on the block, and the CombiningNode above does not call us outside anyway.
++
++    MIDI: the instrument around us is only called inside the window, so a key still held when the head
++    leaves would never get its note-off (the trap of 0049). The notes are therefore followed and
++    ended: in the last block of the window (unless the transport's loop goes straight back inside: looping
++    a group keeps the keys that are down), on the first block after a gap in the processing, and when
++    the devices changed. The state belongs to the ContainerClip and outlives the graphs.
++
++    The content's latency is declared and the live is NOT delayed to match it: a live input has no
++    place on the timeline to be aligned with, and less delay is better.
++    @see ContainerClip::setObjLiveInputs
++*/
++class ObjLiveInputNode final : public tracktion::graph::Node,
++                               public TracktionEngineNode
++{
++public:
++    ObjLiveInputNode (ProcessState&, EditItemID containerClipID, BeatRange clipPosition, TimeRange clipTime,
++                      std::unique_ptr<Node> content, std::vector<std::unique_ptr<Node>> liveInputs,
++                      std::shared_ptr<ContainerClip::ObjLiveState>, int generation);
++
++    tracktion::graph::NodeProperties getNodeProperties() override;
++    std::vector<Node*> getDirectInputNodes() override;
++    bool isReadyToProcess() override;
++    void process (ProcessContext&) override;
++
++private:
++    const EditItemID containerClipID;
++    const BeatRange clipPosition;
++    const TimeRange clipTime;
++    const std::unique_ptr<Node> content;
++    const std::vector<std::unique_ptr<Node>> lives;
++    const std::shared_ptr<ContainerClip::ObjLiveState> state;
++    const int generation;
++
++    void playNote (const MidiMessageWithSource&, MidiMessageArray&);
++    void releaseHeldNotes (MidiMessageArray&, double timeInBlock);
++    bool loopsBackInside();
++};
++
+ //==============================================================================
+ //==============================================================================
+ /** Patch local Objekat — source d'un BUS D'AUX interne à un ContainerClip.
+diff --git a/modules/tracktion_engine/playback/graph/tracktion_EditNodeBuilder.cpp b/modules/tracktion_engine/playback/graph/tracktion_EditNodeBuilder.cpp
+index 014dd1bb019..698edcb26a4 100644
+--- a/modules/tracktion_engine/playback/graph/tracktion_EditNodeBuilder.cpp
++++ b/modules/tracktion_engine/playback/graph/tracktion_EditNodeBuilder.cpp
+@@ -1214,7 +1214,12 @@ std::unique_ptr<tracktion::graph::Node> createNodeForContainerClip (ContainerCli
+     const bool auxOnlyWithBridgeSends = clips.isEmpty() && params.bridgeBuild != nullptr
+                                          && params.includePlugins && anyAuxHasBridgeSends (auxClips);
+ 
+-    if (clips.isEmpty() && ! auxOnlyWithBridgeSends)
++    // Objekat 0059 — a container that plays live inputs needs a content even when it is empty. Once it has
++    // played some, the node stays (without them) to end the notes they held. Never in a render.
++    const auto liveState = params.forRendering ? nullptr : clip.getObjLiveState();
++    const bool silentContent = auxOnlyWithBridgeSends || (clips.isEmpty() && liveState != nullptr);
++
++    if (clips.isEmpty() && ! silentContent)
+         return {};
+ 
+    #if USE_DYNAMIC_OFFSET_CONTAINER_CLIP
+@@ -1273,7 +1278,7 @@ std::unique_ptr<tracktion::graph::Node> createNodeForContainerClip (ContainerCli
+     // @see docs/plan_sidechain.md §5.5, §5.6
+     auto contentNode = [&]() -> std::unique_ptr<Node>
+     {
+-        if (auxOnlyWithBridgeSends)
++        if (silentContent)
+             return std::make_unique<tracktion::graph::SilentNode> (2);
+ 
+         std::map<int, juce::Array<Clip*>> clipsByRank;
+@@ -1318,6 +1323,23 @@ std::unique_ptr<tracktion::graph::Node> createNodeForContainerClip (ContainerCli
+                                              pluginLatencyNumSamples);
+    #endif
+ 
++    // Objekat 0059 — the live inputs, in front of the container's plugins. @see ObjLiveInputNode
++    if (liveState != nullptr)
++    {
++        std::vector<std::unique_ptr<Node>> lives;
++
++        if (auto context = clip.edit.getCurrentPlaybackContext())
++            for (auto in : context->getAllInputs())
++                if (clip.getObjLiveInputs().contains (in->getInputDevice().getDeviceID()))
++                    if (auto live = createLiveInputNodeForDevice (*in, params.processState.playHeadState, params, clip.itemID))
++                        lives.push_back (std::move (live));
++
++        node = makeNode<ObjLiveInputNode> (params.processState, clip.itemID,
++                                           BeatRange (clip.getStartBeat(), clip.getEndBeat()), clip.getPosition().time,
++                                           std::move (node), std::move (lives),
++                                           liveState, clip.getObjLiveGeneration());
++    }
++
+     // Plugins
+     if (params.includePlugins)
+     {
+@@ -1506,7 +1528,13 @@ std::unique_ptr<tracktion::graph::Node> createNodeForClips (EditItemID trackID,
+     auto combiner = std::make_unique<CombiningNode> (trackID, params.processState);
+ 
+     for (auto& e : clipEntries)
+-        combiner->addInput (std::move (e.node), e.timeRange, e.ignoreLatency);
++    {
++        // Objekat 0059 — live inputs are heard with the head stopped exactly on the start too
++        auto container = dynamic_cast<ContainerClip*> (e.clip);
++        const bool reachedOnStart = ! params.forRendering && container != nullptr && container->playsObjLiveInputs();
++
++        combiner->addInput (std::move (e.node), e.timeRange, e.ignoreLatency, reachedOnStart);
++    }
+ 
+     return combiner;
+ }
+-- 
+2.50.1 (Apple Git-155)
+

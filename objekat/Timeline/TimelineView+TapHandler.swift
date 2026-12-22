@@ -106,20 +106,19 @@ extension TimelineView {
         // On a zone that belongs to the SELECTION the click acts on every selected zone that can take it,
         // in the state the clicked one goes to (`armTargets`); on a zone outside it, on that zone alone and
         // the selection does not move. The second click of a double tap gives back to each target the
-        // state it had before the first.
-        if viewModel.activeTool == .toolSelection, let zone = recordIconHit(at: point) {
-            if isDoubleTap, recordIconTapID == zone {
-                for (id, was) in recordIconTapBefore { viewModel.setArmed(id, on: was) }
+        // state it had before the first. The speaker beside it (monitoring) follows the same rules.
+        if viewModel.activeTool == .toolSelection, let (zone, button) = recordIconHit(at: point) {
+            if isDoubleTap, recordIconTapID == zone, recordIconTapButton == button {
+                for (id, was) in recordIconTapBefore { setRecordButton(button, ids: [id], on: was) }
                 recordIconTapBefore = [:]
                 recordIconTapID = nil
             } else {
-                let on = !viewModel.armedGroupIDs.contains(zone)
+                let on = !isRecordButtonOn(button, zone)
                 let targets = viewModel.armTargets(clicked: zone)
-                recordIconTapBefore = Dictionary(uniqueKeysWithValues: targets.map {
-                    ($0, viewModel.armedGroupIDs.contains($0))
-                })
-                viewModel.setArmed(ids: targets, on: on)
+                recordIconTapBefore = Dictionary(uniqueKeysWithValues: targets.map { ($0, isRecordButtonOn(button, $0)) })
+                setRecordButton(button, ids: targets, on: on)
                 recordIconTapID = zone
+                recordIconTapButton = button
                 return
             }
         } else {

@@ -661,7 +661,20 @@ Checked as still biting: `develop` still had the linear `std::find`.
   already below zero, and a `ContainerClip`'s loop start is no longer floored at 0
   (`AudioClipBase::setLoopRange`, `ContainerClip::setLoopRangeBeats`). Only the bridge places a negative start,
   and only under a looping group (`hasLoopingAncestorForKey:`). Commit `ccb20147613` (local branch
-  `objekat-loop-0057`, on top of 0057), published on the fork. The next free number is `0059`.
+  `objekat-loop-0057`, on top of 0057), published on the fork.
+- `0059` — **a container plays live inputs through its own chain** (22 December 2026, group monitoring;
+  `tools/scenario_group_monitor.py`). `ContainerClip::setObjLiveInputs (deviceIDs)`, runtime only (never in
+  the ValueTree), and `ObjLiveInputNode`: the devices' input nodes summed with the container's content, in front
+  of its plugins, never in a render. Heard only while the playhead is in the container's window, playing or
+  stopped; nothing is targeted, no monitor mode is read. The live is not delayed by the content's latency.
+  MIDI: a key held when the head leaves the window, or when the devices change, is ended (state on the clip,
+  it outlives the graphs); a transport loop that goes straight back inside keeps it. An empty container
+  with live inputs has a silent content instead of no node. Also: STOPPED, the block has no length, and a
+  head standing exactly on the start of a clip is outside it (`CombiningNode`, `ContainerClipNode`); for a container
+  that plays live inputs, or holds one that does (`playsObjLiveInputs`), it is inside, within one sample. Every other
+  clip keeps the strict edge. Commit `41896d48928` (local branch
+  `objekat-monitor-0059`, on top of 0058), **NOT published
+  on the fork yet**. The next free number is `0060`.
 
 **Not carried over:** the 3.2 series' `0002-wavenode-dynamic-offset-time-for-varispeed` (the
 `.patch` file no longer exists anywhere; the commit it carried survives only on the local engine
@@ -704,8 +717,8 @@ does not go through the script. Patch `0031` settles it in the branch itself: ju
 HTTPS, same repository, same commit.
 
 Verification: `git -C tracktion_engine log --oneline 494e91d2ff5..HEAD | wc -l`
-must give as many as there are archives in the active series — today **56** (`0001`→`0058`, holes at
-`0004` and `0010`). On THIS machine's branch, and on the fork's, it gives **58**: the history there also
+must give as many as there are archives in the active series — today **57** (`0001`→`0059`, holes at
+`0004` and `0010`). On THIS machine's branch (the fork's stops at `0058` until `0059` is published) it gives **59**: the history there also
 holds a perf patch and its revert (`a1d7c5b13ae`, `43f32a1e866`), whose sum is nothing. That number moves
 with every patch added and with every one set aside; `ls engine-patches/3.5/0*.patch | wc -l`
 says it without getting it wrong.

@@ -47,15 +47,31 @@ extension TimelineView {
         }
     }
 
-    /// The zone whose [ o ] is under `point` (canvas coordinates), when that [ o ] can be clicked: the
+    /// The zone whose [ o ] or speaker is under `point` (canvas coordinates), when it can be clicked: the
     /// input is on the card. An absent one is not a button, the click is the block's.
-    func recordIconHit(at point: CGPoint) -> UUID? {
+    func recordIconHit(at point: CGPoint) -> (zone: UUID, button: RecordZoneIcon.Button)? {
         let channels = AudioDeviceStatus.shared.snapshot.inputChannels
         for e in viewModel.laneEntries where e.item.recordSource != nil {
-            guard let state = viewModel.recordZoneIcon(of: e.item, channels: channels), state != .absent,
-                  let hit = RecordZoneIcon.hitRect(in: clipRect(for: e)), hit.contains(point) else { continue }
-            return e.item.id
+            guard let state = viewModel.recordZoneIcon(of: e.item, channels: channels), state != .absent else { continue }
+            let block = clipRect(for: e)
+            if RecordZoneIcon.hitRect(in: block)?.contains(point) == true { return (e.item.id, .record) }
+            if RecordZoneIcon.monitorHitRect(in: block)?.contains(point) == true { return (e.item.id, .monitor) }
         }
         return nil
+    }
+
+    /// Takes the zones to the state asked for: armed, or monitored.
+    func setRecordButton(_ button: RecordZoneIcon.Button, ids: [UUID], on: Bool) {
+        switch button {
+        case .record: viewModel.setArmed(ids: ids, on: on)
+        case .monitor: viewModel.setGroupMonitor(ids: ids, on: on)
+        }
+    }
+
+    func isRecordButtonOn(_ button: RecordZoneIcon.Button, _ id: UUID) -> Bool {
+        switch button {
+        case .record: return viewModel.armedGroupIDs.contains(id)
+        case .monitor: return viewModel.monitoredGroupIDs.contains(id)
+        }
     }
 }

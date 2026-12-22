@@ -265,6 +265,8 @@ struct TimelineView: View {
     @State var lastTapInfo: (time: Date, location: CGPoint) = (.distantPast, .zero)
     /// The recording zone whose [ o ] the previous click hit (@see handleCanvasTap).
     @State var recordIconTapID: UUID? = nil
+    /// Which of the zone's two buttons it was: the [ o ] or the speaker.
+    @State var recordIconTapButton: RecordZoneIcon.Button = .record
     /// What each zone acted on by that first click was (armed or not) BEFORE it, so that the second click
     /// of a double tap gives every one of them back (a click on a selected zone acts on the selection).
     @State var recordIconTapBefore: [UUID: Bool] = [:]
@@ -1514,7 +1516,7 @@ struct TimelineView: View {
         // `relinquish`, which would release the claim on every mouse movement only to lay it again
         // just after (@see CursorClaim).
         if openPianoRollBandContains(pos) || openAutomationBandContains(pos) { return }
-        // The [ o ] of a recording zone is a button too (the Selection tool only, and only while the
+        // The [ o ] of a recording zone and its speaker are buttons too (the Selection tool only, and only while the
         // click would take it: an absent input, greyed, is not one) — the same test, in the same order,
         // as the tap handler's.
         if viewModel.activeTool == .toolSelection, recordIconHit(at: pos) != nil {
@@ -3329,6 +3331,7 @@ struct TimelineView: View {
                 badges: viewModel.featureBadges(of: item),
                 expanded: item.showsChildrenInline,
                 recordIcon: viewModel.recordZoneIcon(of: item, channels: inputChannels),
+                monitorIcon: viewModel.monitorIcon(of: item, channels: inputChannels),
                 sharedLeading: shared.leading, sharedTrailing: shared.trailing,
                 toolOverlay: toolOverlays[item.id],
                 loopRange: previewLoopRange(for: item),
