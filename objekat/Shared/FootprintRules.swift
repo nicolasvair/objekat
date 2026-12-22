@@ -41,6 +41,38 @@ enum FootprintRules {
                      && $0.displayLane >= laneMin && $0.displayLane <= laneMax }
     }
 
+    /// A crossfade as the ⇧-extension reads it: the two objects, and the span they share.
+    struct SharedSpan {
+        let leftID: UUID
+        let rightID: UUID
+        let start: Double
+        let end: Double
+    }
+
+    /// `hits` without the objects the span `[timeMin, timeMax]` only reaches through a CROSSFADE: what it
+    /// covers of them is nothing but the part shared with a neighbour that is really in it. An object that
+    /// has matter of its own in the span stays, and so does a pair of which only the shared part is
+    /// covered (neither is more there than the other).
+    static func droppingCrossfadeTails(_ hits: [TimelineFootprint], spans: [SharedSpan],
+                                       timeMin: Double, timeMax: Double) -> [TimelineFootprint] {
+        guard !spans.isEmpty else { return hits }
+        let byID = Dictionary(hits.filter { !$0.isComment }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let eps = 1e-6
+        func onlyShared(_ f: TimelineFootprint, _ s: SharedSpan) -> Bool {
+            max(f.absStart, timeMin) >= s.start - eps && min(f.absEnd, timeMax) <= s.end + eps
+        }
+        var dropped = Set<UUID>()
+        for s in spans {
+            guard let l = byID[s.leftID], let r = byID[s.rightID] else { continue }
+            switch (onlyShared(l, s), onlyShared(r, s)) {
+            case (true, false): dropped.insert(l.id)
+            case (false, true): dropped.insert(r.id)
+            default: break
+            }
+        }
+        return hits.filter { $0.isComment || !dropped.contains($0.id) }
+    }
+
     /// The frame a set of footprints FILLS: first start to last end, over the rows they sit on.
     /// An infinite bus is left out (@see `TimelineFootprint.isInfiniteBus`); nil when nothing is left.
     static func envelope(of fps: [TimelineFootprint])

@@ -198,8 +198,14 @@ extension EditViewModel {
         let laneMin = min(selected.map(\.displayLane).min()!, target.displayLane)
         let laneMax = max(selected.map(\.displayLane).max()!, target.displayLane)
 
-        applySelection(FootprintRules.intersecting(selectableFootprints, timeMin: timeMin,
-                                                   timeMax: timeMax, laneMin: laneMin, laneMax: laneMax))
+        // A neighbour that only comes in by the tail of its crossfade was not aimed at.
+        let hits = FootprintRules.intersecting(selectableFootprints, timeMin: timeMin,
+                                               timeMax: timeMax, laneMin: laneMin, laneMax: laneMax)
+        let shared = visibleCrossfadeZones().map {
+            FootprintRules.SharedSpan(leftID: $0.leftID, rightID: $0.rightID, start: $0.start, end: $0.end)
+        }
+        applySelection(FootprintRules.droppingCrossfadeTails(hits, spans: shared,
+                                                             timeMin: timeMin, timeMax: timeMax))
         if target.absStart < prevMin {
             let t = max(0, target.absStart)
             if !isPlaying { seekEngineUnlessRecording(to: t) }
