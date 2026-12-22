@@ -1,7 +1,7 @@
 # Prompt — monitoring faible latence à buffers multiples
 
 > Conclusions de la discussion du 2026-10-29. Ce fichier est un prompt à donner tel quel à une future session
-> (agent archi d'abord : compréhension + plan + plan de test, AUCUN code avant validation).
+> (d'abord compréhension + plan + plan de test, AUCUN code avant validation).
 
 ---
 
