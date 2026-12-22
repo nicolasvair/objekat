@@ -1165,6 +1165,16 @@ struct TimelineView: View {
                 FXStripOverlayView(viewModel: viewModel, store: fxStripStore)
                     .zIndex(2.95)
 
+                // The videos being imported: a block where each will land, filling as its audio is
+                // copied. Its cross is the only thing that takes a click (@see VideoImportOverlay).
+                VideoImportOverlay(viewModel: viewModel,
+                                   pixelsPerSecond: pixelsPerSecond,
+                                   rulerHeight: rulerHeight,
+                                   laneStep: laneStep,
+                                   blockHeight: blockHeight,
+                                   liveScroll: liveScroll)
+                    .zIndex(2.955)
+
                 // "s" held: what a click on the hovered object will do.
                 soloHoverVeil
                     .zIndex(2.98)

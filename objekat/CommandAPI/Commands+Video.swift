@@ -262,8 +262,15 @@ extension CommandRegistry {
             let vm = try CommandContext.shared.requireViewModel()
             return .object(["running": .bool(vm.isImportingVideo),
                             "count": .int(vm.videoImportsInFlight),
-                            "file": .stringOrNull(vm.videoImportName),
-                            "fraction": .number(vm.videoImportFraction)])
+                            "file": .stringOrNull(vm.videoImportJobs.last?.fileName),
+                            "fraction": .number(vm.videoImportFraction),
+                            // One per import, as the timeline shows it (`shown`: its block is drawn).
+                            "jobs": .array(vm.videoImportJobs.map { job in
+                                .object(["file": .string(job.fileName),
+                                         "lane": .int(job.lane), "start": .number(job.start),
+                                         "shown": .bool(job.duration != nil),
+                                         "fraction": .number(vm.videoImportProgress.fraction(for: job.id) ?? 0)])
+                            })])
         }
 
         register("video.import_cancel",

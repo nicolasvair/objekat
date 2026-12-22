@@ -97,6 +97,36 @@ nonisolated final class VideoImportCancel: @unchecked Sendable {
     func cancel() { lock.lock(); flag = true; lock.unlock() }
 }
 
+/// An import under way, as the timeline draws it: the block about to be born, at its display lane.
+struct VideoImportJob: Identifiable, Equatable {
+    let id: UUID
+    let fileName: String
+    let lane: Int
+    let start: Double
+    /// The project it was started in (@see EditViewModel.projectLoadToken): nothing is drawn in another.
+    let loadToken: Int
+    /// The movie's length, known once the probe has answered AND an audio track is being copied: nil
+    /// until then, and nothing is drawn.
+    var duration: Double? = nil
+    /// This video's rank (from 1) in a drop of several, and how many there are.
+    var rank = 1
+    var count = 1
+}
+
+/// Lets a progress through only when it changed by a hundredth: the extraction reports at every
+/// buffer, thousands of times a minute, and a circle cannot show a finer step.
+nonisolated final class VideoImportTicker: @unchecked Sendable {
+    private let lock = NSLock()
+    private var last = -1.0
+    func step(_ fraction: Double) -> Double? {
+        let f = (min(1, max(0, fraction)) * 100).rounded() / 100
+        lock.lock(); defer { lock.unlock() }
+        guard f != last else { return nil }
+        last = f
+        return f
+    }
+}
+
 /// What an import produced, for the hand's HUD and the command API.
 struct VideoImportResult {
     struct Track {
@@ -132,6 +162,21 @@ extension EditViewModel {
         for c in videoImportCancels.values { c.cancel() }
     }
 
+    /// How far the running imports have got, all together (0…1).
+    var videoImportFraction: Double {
+        guard !videoImportJobs.isEmpty else { return 0 }
+        let sum = videoImportJobs.reduce(0) { $0 + (videoImportProgress.fraction(for: $1.id) ?? 0) }
+        return sum / Double(videoImportJobs.count)
+    }
+
+    /// nil takes the job off the store. A tick that comes in after its job has ended is dropped.
+    private func setVideoImportProgress(_ fraction: Double?, for jobID: UUID) {
+        guard fraction == nil || videoImportCancels[jobID] != nil else { return }
+        var next = videoImportProgress.fractions
+        next[jobID] = fraction
+        videoImportProgress.replace(with: next)
+    }
+
     // MARK: - The import
 
     /// Imports `url` at `baseLane` (a DISPLAY lane, the way a drop gives it) and `start` seconds.
@@ -139,8 +184,10 @@ extension EditViewModel {
     /// Asynchronous because the extraction is: the main actor is free meanwhile, and the document is
     /// held in place by `tabSwitchBlocker` (`isImportingVideo`). Throws `VideoImportError`; on any
     /// throw the model, the undo stack and the project folder are exactly as they were.
+    /// `rank` / `count`: its place in a drop of several videos, for the text shown meanwhile.
     @discardableResult
-    func importVideo(url: URL, baseLane: Int = 0, start: Double = 0) async throws -> VideoImportResult {
+    func importVideo(url: URL, baseLane: Int = 0, start: Double = 0,
+                     rank: Int = 1, count: Int = 1) async throws -> VideoImportResult {
         let fileName = url.lastPathComponent
         guard let projectFolder else { throw VideoImportError.needsSave }
         guard !isLoadingProject else { throw VideoImportError.projectChanged }
@@ -155,12 +202,13 @@ extension EditViewModel {
         let cancel = VideoImportCancel()
         videoImportCancels[jobID] = cancel
         videoImportsInFlight += 1
-        videoImportName = fileName
-        videoImportFraction = 0
+        videoImportJobs.append(VideoImportJob(id: jobID, fileName: fileName, lane: max(0, baseLane), start: start,
+                                              loadToken: token, rank: rank, count: count))
         defer {
             videoImportCancels[jobID] = nil
             videoImportsInFlight -= 1
-            if videoImportsInFlight == 0 { videoImportName = nil; videoImportFraction = 0 }
+            videoImportJobs.removeAll { $0.id == jobID }
+            setVideoImportProgress(nil, for: jobID)
         }
 
         // The cheap refusals first, before any byte is written.
@@ -196,6 +244,11 @@ extension EditViewModel {
                                           String(info.modified?.timeIntervalSince1970 ?? 0)])
         let asset = AVURLAsset(url: url)
         let total = max(1, info.audioTracks.count)
+        // From here on the timeline shows it. A video without sound has nothing to copy: no block.
+        if !info.audioTracks.isEmpty, let i = videoImportJobs.firstIndex(where: { $0.id == jobID }) {
+            videoImportJobs[i].duration = info.movieDuration
+        }
+        let ticker = VideoImportTicker()
         do {
             let avTracks = try await asset.loadTracks(withMediaType: .audio)
             for (i, track) in info.audioTracks.enumerated() {
@@ -209,7 +262,8 @@ extension EditViewModel {
                     movieDuration: info.movieDuration, folder: staging,
                     isCancelled: { cancel.isCancelled },
                     progress: { f in
-                        Task { @MainActor in vm.videoImportFraction = (done + f) / Double(total) }
+                        guard let step = ticker.step((done + f) / Double(total)) else { return }
+                        Task { @MainActor in vm.setVideoImportProgress(step, for: jobID) }
                     })
                 extracted.append(e)
             }
@@ -325,19 +379,25 @@ extension EditViewModel {
 
     /// The drop's door: imports each video, saying what went wrong in an alert (once per file), and
     /// returns the files that were NOT videos (an audio-only MP4/MOV, anything else) for the ordinary
-    /// audio path. Videos are laid on successive lanes from `baseLane`.
+    /// audio path. Videos are laid on successive lanes from `baseLane`. A cancel stops the whole drop:
+    /// the videos still waiting are not imported, those already laid stay.
     func importDroppedVideos(_ urls: [URL], baseLane: Int, start: Double) async -> [URL] {
         var rest: [URL] = []
         var lane = baseLane
+        let count = urls.filter(Self.isVideoDropCandidate).count
+        var rank = 0
+        var cancelled = false
         for url in urls {
             guard Self.isVideoDropCandidate(url) else { rest.append(url); continue }
+            if cancelled { continue }
+            rank += 1
             do {
-                try await importVideo(url: url, baseLane: lane, start: start)
+                try await importVideo(url: url, baseLane: lane, start: start, rank: rank, count: count)
                 lane += 1
             } catch VideoImportError.audioOnly {
                 rest.append(url)        // an audio-only MP4/MOV is just a sound
             } catch VideoImportError.cancelled {
-                continue
+                cancelled = true
             } catch let e as VideoImportError {
                 notify(e.title, e.message)
             } catch {

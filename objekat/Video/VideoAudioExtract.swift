@@ -53,6 +53,9 @@ nonisolated enum VideoAudioExtract {
     static let firstSampleTolerance = 0.001
     /// How much of the head is compared sample by sample.
     static let verifySeconds = 10.0
+    /// A kept stream's progress: the copy for this share, the rest is the source decoded in full by the
+    /// verification, by far the longer of the two.
+    private static let keepExportShare = 0.1
 
     // MARK: Entry
 
@@ -73,7 +76,8 @@ nonisolated enum VideoAudioExtract {
         if choice.isKept {
             let name = VideoAudioRule.fileName(baseName: baseName, trackNumber: info.number, hash8: hash8, ext: "m4a")
             let dest = folder.appendingPathComponent(name)
-            switch await keepStream(asset: asset, track: track, info: info, layout: layout, to: dest, isCancelled: isCancelled) {
+            switch await keepStream(asset: asset, track: track, info: info, layout: layout, to: dest,
+                                    isCancelled: isCancelled, progress: progress) {
             case .success(let e):
                 progress(1)
                 return e
@@ -106,7 +110,8 @@ nonisolated enum VideoAudioExtract {
     /// the reason for the journal.
     private static func keepStream(asset: AVURLAsset, track: AVAssetTrack, info: VideoProbe.AudioTrack,
                                    layout: Data?, to dest: URL,
-                                   isCancelled: @escaping @Sendable () -> Bool) async -> Swift.Result<Extracted, KeepFailure> {
+                                   isCancelled: @escaping @Sendable () -> Bool,
+                                   progress: @escaping @Sendable (Double) -> Void) async -> Swift.Result<Extracted, KeepFailure> {
         try? FileManager.default.removeItem(at: dest)
         let composition = AVMutableComposition()
         guard let target = composition.addMutableTrack(withMediaType: .audio,
@@ -126,6 +131,7 @@ nonisolated enum VideoAudioExtract {
         let watcher = Task.detached {
             while !Task.isCancelled {
                 if isCancelled() { session.cancelExport(); return }
+                progress(keepExportShare * Double(session.progress))
                 try? await Task.compatSleep(.milliseconds(100))
             }
         }
@@ -143,7 +149,8 @@ nonisolated enum VideoAudioExtract {
                 return .failure(KeepFailure("the engine's reader cannot open the extracted file"))
             }
             guard let ref = decodeReference(asset: asset, track: track, info: info, layout: layout,
-                                            maxFrames: Int(verifySeconds * info.sampleRate) + 1) else {
+                                            maxFrames: Int(verifySeconds * info.sampleRate) + 1,
+                                            progress: { progress(keepExportShare + (1 - keepExportShare) * $0) }) else {
                 return .failure(KeepFailure("the source's own decode failed"))
             }
             // The track's REAL first sample, on the movie's clock. A late start hidden in an edit list does
@@ -201,7 +208,8 @@ nonisolated enum VideoAudioExtract {
     /// everything is compared with (the picture's clock sees this timeline). Synchronous; call from a
     /// detached task.
     static func decodeReference(asset: AVURLAsset, track: AVAssetTrack, info: VideoProbe.AudioTrack,
-                                layout: Data?, maxFrames: Int) -> Decoded? {
+                                layout: Data?, maxFrames: Int,
+                                progress: (Double) -> Void = { _ in }) -> Decoded? {
         let settings = readerSettings(info: info, layout: layout)
         guard let reader = try? AVAssetReader(asset: asset) else { return nil }
         let out = AVAssetReaderTrackOutput(track: track, outputSettings: settings)
@@ -213,6 +221,7 @@ nonisolated enum VideoAudioExtract {
         var planes = [[Float]](repeating: [], count: ch)
         var total: Int64 = 0
         var first = -1.0
+        let expected = info.duration * info.sampleRate
         while let sb = out.copyNextSampleBuffer() {
             let n = CMSampleBufferGetNumSamples(sb)
             guard n > 0 else { continue }
@@ -220,6 +229,7 @@ nonisolated enum VideoAudioExtract {
             let kept = max(0, min(n, maxFrames - planes[0].count))
             if kept > 0, !appendDeinterleaved(sb, frames: n, keep: kept, channels: ch, into: &planes) { return nil }
             total += Int64(n)
+            if expected > 0 { progress(min(1, Double(total) / expected)) }
         }
         guard reader.status == .completed else { return nil }
         return Decoded(planes: planes, channels: ch, totalFrames: total, firstPTS: max(0, first))

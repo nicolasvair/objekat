@@ -2717,6 +2717,8 @@ files to prove the engine followed.
 
 `video.import` lays a video file down as a group (the picture object, which has no engine clip, plus one audio
 clip per audio track) in one undo; `video.import_status` / `video.import_cancel` follow and stop the extraction.
+`video.import_status` lists its `jobs`, one per running import (`file`, `lane`, `start`, `fraction`, `shown`: its veiled
+block is on the timeline, i.e. an audio track is being copied); `fraction` at the top is their mean.
 The rest of the family reads the picture back, and none of it needs a window:
 
 - `video.probe {path}` reads a file WITHOUT importing it: `kind` is `video` (size, fps, codec, durations, audio
