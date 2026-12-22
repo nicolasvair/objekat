@@ -2073,7 +2073,17 @@ final class EditViewModel {
     }
     /// The URL of the current project file (nil for as long as it has never been saved).
     /// Tells "Save" (writes here) from "Save as" (opens a panel).
-    var projectURL: URL? = nil
+    var projectURL: URL? = nil {
+        didSet { if projectURL != oldValue { anchorProjectFolder() } }
+    }
+    /// The hold on the project's folder, whatever becomes of its path (@see EditViewModel+ProjectFolder).
+    @PerceptionIgnored var projectFolderAnchor: ProjectFolderAnchor? = nil
+    /// Moves of another tab's folder that arrived while this document could not be touched.
+    @PerceptionIgnored var pendingFolderMoves: [FolderMove] = []
+    /// Set by `Workspace`: finds the folders of ALL the open projects again.
+    @PerceptionIgnored var followFoldersHook: (() -> Void)? = nil
+    /// Set by `Workspace`: the active project's folder moved, for the parked tabs and the clipboard.
+    @PerceptionIgnored var projectFolderMovedHook: ((FolderMove) -> Void)? = nil
 
     /// The last 10 projects opened/saved (most-recent-first), persisted
     /// in UserDefaults. Observed so that the "Recent projects" sub-menu

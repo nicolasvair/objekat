@@ -65,7 +65,7 @@ final class Workspace {
     private struct CrossProjectClipboardRecord {
         var originTabID: UUID
         let originTempo: Double
-        let clipboard: CrossProjectImport.Clipboard
+        var clipboard: CrossProjectImport.Clipboard
     }
     private var crossProjectClipboard: CrossProjectClipboardRecord?
     /// Lot G: the tab each of the five clipboards was last filled in (@see `ClipboardKind`). The
@@ -89,6 +89,8 @@ final class Workspace {
         session.viewModel.saveAsURLConflictCheck = { [weak self] url in
             self?.isURLOpenElsewhere(url) ?? false
         }
+        session.viewModel.followFoldersHook = { [weak self] in self?.followMovedFolders() }
+        session.viewModel.projectFolderMovedHook = { [weak self] move in self?.moveParked(move) }
         session.viewModel.clipboardDidChangeHook = { [weak self] kind in
             self?.clipboardDidChange(kind)
         }
@@ -201,6 +203,44 @@ final class Workspace {
         return true
     }
 
+    // MARK: - Folders that moved (@see EditViewModel+ProjectFolder)
+
+    /// Finds the folder of every open project again, and follows those that moved.
+    func followMovedFolders() {
+        guard !isSwitching else { return }
+        let vm = session.viewModel
+        vm.followProjectFolder()
+        for tab in tabs where tab.id != activeTabID {
+            guard let folder = tab.parked?.projectURL?.deletingLastPathComponent(),
+                  let anchor = tab.parked?.folderAnchor,
+                  case .moved(let new) = anchor.locate(from: folder) else { continue }
+            let move = FolderMove(from: folder, originalPath: anchor.originalPath, to: new)
+            moveParked(move)
+            vm.applyFolderMove(move)
+        }
+    }
+
+    /// Rewrites what the parked tabs and the cross-project clipboard name inside a folder that moved.
+    private func moveParked(_ move: FolderMove) {
+        for i in tabs.indices {
+            if let parked = tabs[i].parked { tabs[i].parked = move.rewriting(parked) }
+            if let url = tabs[i].url { tabs[i].url = move.rewriting(url) }
+        }
+        if let cb = crossProjectClipboard?.clipboard {
+            crossProjectClipboard?.clipboard.clips = move.rewriting(cb.clips)
+            crossProjectClipboard?.clipboard.originFolder = move.rewriting(cb.originFolder)
+        }
+    }
+
+    /// Where a tab's file is NOW, without rewriting anything: a folder that moved is looked at where it went.
+    private func currentURL(for tab: WorkspaceTab) -> URL? {
+        guard let url = url(for: tab) else { return nil }
+        let folder = url.deletingLastPathComponent()
+        let anchor = tab.id == activeTabID ? session.viewModel.projectFolderAnchor : tab.parked?.folderAnchor
+        guard case .moved(let new)? = anchor?.locate(from: folder) else { return url }
+        return new.appendingPathComponent(url.lastPathComponent)
+    }
+
     // MARK: - Reading a tab (live for the active one, cached for a parked one)
 
     var activeTab: WorkspaceTab? { tabs.first { $0.id == activeTabID } }
@@ -230,7 +270,7 @@ final class Workspace {
     private func isURLOpen(_ candidate: URL, inTabOtherThan excluded: UUID) -> Bool {
         guard let candidateID = FolderIdentity.identifier(candidate) else { return false }
         for tab in tabs where tab.id != excluded {
-            guard let existing = url(for: tab), let existingID = FolderIdentity.identifier(existing)
+            guard let existing = currentURL(for: tab), let existingID = FolderIdentity.identifier(existing)
             else { continue }
             if existingID.isEqual(candidateID) { return true }
         }
@@ -240,7 +280,7 @@ final class Workspace {
     private func existingTab(for url: URL) -> WorkspaceTab? {
         guard let target = FolderIdentity.identifier(url) else { return nil }
         return tabs.first { tab in
-            guard let existing = self.url(for: tab), let id = FolderIdentity.identifier(existing)
+            guard let existing = self.currentURL(for: tab), let id = FolderIdentity.identifier(existing)
             else { return false }
             return id.isEqual(target)
         }
@@ -281,6 +321,7 @@ final class Workspace {
         let vm = session.viewModel
         if let reason = vm.tabSwitchBlocker { return .failure(.blocked(reasonKey: reason)) }
 
+        followMovedFolders()
         isSwitching = true
         defer { isSwitching = false }
 
@@ -361,6 +402,7 @@ final class Workspace {
             let vm = session.viewModel
             guard discard || !vm.isDirty else { return .failure(.dirty) }
             if let reason = vm.tabSwitchBlocker { return .failure(.blocked(reasonKey: reason)) }
+            followMovedFolders()
             // The neighbour: the tab right after, or the one before if this was the last —
             // whichever the array already keeps beside it.
             let neighbourIdx = idx + 1 < tabs.count ? idx + 1 : idx - 1
@@ -733,6 +775,7 @@ final class Workspace {
     private func saveBeforeLeaving(_ id: UUID, name: String) -> Bool {
         let vm = session.viewModel
         let isActive = id == activeTabID
+        followMovedFolders()
         let knownURL = isActive ? vm.projectURL : tabs.first(where: { $0.id == id })?.parked?.projectURL
         let target: URL
         if let knownURL {
@@ -748,9 +791,13 @@ final class Workspace {
                 return false
             }
         }
-        let written = isActive ? vm.writeSession(to: target) : writeParkedTab(id, to: target)
+        let asNew = knownURL == nil
+        let written = isActive ? vm.writeSession(to: target, asNew: asNew)
+                               : writeParkedTab(id, to: target, asNew: asNew)
         if !written {
-            vm.notify(L("tabs.saveTab.failed.title"), L("dialog.dirty.saveFailed.info", name))
+            let gone = !asNew && !FileManager.default.fileExists(atPath: target.deletingLastPathComponent().path)
+            vm.notify(L("tabs.saveTab.failed.title"),
+                      gone ? L("project.folder.missing.info", name) : L("dialog.dirty.saveFailed.info", name))
         }
         return written
     }
@@ -761,7 +808,7 @@ final class Workspace {
     /// made portable against the destination folder, exactly as `writeSession` writes the active
     /// tab's: the parked document keeps the model's absolute paths, and a file written with them
     /// would break the day its folder moved.
-    private func writeParkedTab(_ id: UUID, to fileURL: URL) -> Bool {
+    private func writeParkedTab(_ id: UUID, to fileURL: URL, asNew: Bool) -> Bool {
         guard let idx = tabs.firstIndex(where: { $0.id == id }), let parked = tabs[idx].parked
         else { return false }
         let vm = session.viewModel
@@ -769,11 +816,13 @@ final class Workspace {
         var doc = parked.doc
         doc.items = vm.portableItems(doc.items, projectFolder: folder)
         do {
+            if asNew { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
             try EditViewModel.writeDocument(doc, to: fileURL, projectFolder: folder)
         } catch {
             return false
         }
         tabs[idx].parked?.projectURL = fileURL
+        if asNew { tabs[idx].parked?.folderAnchor = ProjectFolderAnchor(folder: folder) }
         tabs[idx].parked?.projectName = EditViewModel.projectDisplayName(for: fileURL)
         tabs[idx].parked?.isDirty = false
         vm.recordRecentProject(fileURL)

@@ -84,8 +84,8 @@ extension EditViewModel {
     /// made, and the caller must stop THERE and say why — letting the render go on only fails
     /// later with a bare "render failed, see the console" that names nothing the user can act on.
     func ensureConsolidateFolder() throws {
-        guard let folder = consolidateFolder else { throw CocoaError(.fileNoSuchFile) }
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        guard let folder = consolidateFolder, let projectFolder else { throw CocoaError(.fileNoSuchFile) }
+        try Self.createFolder(folder, inProject: projectFolder)
     }
 
     /// Where a NEW consolidate render writes its wave: `<folder>/<base>.wav` — a 32-bit FLOATING-POINT
@@ -571,7 +571,7 @@ extension EditViewModel {
             return
         }
         do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try ensureConsolidateFolder()
         } catch {
             bakeAlert(L("consolidate.error.failed.title"),
                         L("consolidate.error.folderFailed.info", error.localizedDescription))
@@ -634,7 +634,7 @@ extension EditViewModel {
             return
         }
         do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try ensureConsolidateFolder()
         } catch {
             bakeAlert(L("consolidate.error.failed.title"),
                         L("consolidate.error.folderFailed.info", error.localizedDescription))

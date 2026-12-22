@@ -20978,6 +20978,52 @@
         }
       }
     },
+    "project.folder.busy.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The project folder was moved. Wait for the export, render or recording to finish, then try again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La carpeta del proyecto se ha movido. Espera a que termine la exportación, el renderizado o la grabación y vuelve a intentarlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le dossier du projet a été déplacé. Attendez la fin de l'export, du rendu ou de l'enregistrement, puis réessayez."
+          }
+        }
+      }
+    },
+    "project.folder.missing.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The folder of “%@” can no longer be found (deleted, or on a disk that is not connected). Nothing was saved. Use “Save As…” to save it elsewhere."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se encuentra la carpeta del proyecto «%@» (eliminada, o en un disco desconectado). No se ha guardado nada. Usa «Guardar como…» para guardarlo en otro lugar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le dossier du projet « %@ » est introuvable (supprimé, ou sur un disque débranché). Rien n'a été enregistré. Utilisez « Enregistrer sous… » pour l'enregistrer ailleurs."
+          }
+        }
+      }
+    },
     "project.notFound.info": {
       "extractionState": "manual",
       "localizations": {

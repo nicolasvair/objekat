@@ -768,7 +768,9 @@ final class WaveformCache {
                 quantised.withUnsafeBytes { data.append(contentsOf: $0) }
             }
         }
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        // `waveforms/` alone, never the project folder above it: a project whose folder moved or was
+        // deleted must not get it back from a cache (@see EditViewModel+ProjectFolder).
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
         try? data.write(to: dir.appendingPathComponent(cacheFileName(path: path)), options: .atomic)
         WaveformCacheMeter.record { stats in
             stats.mipmapsWritten += 1

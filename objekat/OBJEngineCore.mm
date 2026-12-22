@@ -4283,6 +4283,29 @@ static void configureFreshClip(const te::WaveAudioClip::Ptr& clip, const te::Cli
     NSLog(@"[OBJ] refreshSourceFile: %@ (%d render(s) dropped)", path, purged);
 }
 
+- (void)relocateSourceFilesFrom:(NSArray<NSString*>*)oldFolders to:(NSString*)newFolder {
+    if (!_edit || !_engine) return;
+    const juce::File target(juce::String::fromUTF8([newFolder UTF8String]));
+    int moved = 0;
+    for (auto& entry : _clipMap) {
+        te::WaveAudioClip::Ptr clip = entry.second;
+        if (!clip || clip->isUsingARA()) continue;
+        const juce::File source = clip->getOriginalFile();
+        for (NSString* folder in oldFolders) {
+            const juce::File old(juce::String::fromUTF8([folder UTF8String]));
+            if (!source.isAChildOf(old)) continue;
+            const juce::File file = target.getChildFile(source.getRelativePathFrom(old));
+            if (!file.existsAsFile()) break;
+            _engine->getAudioFileManager().forceFileUpdate(te::AudioFile(*_engine, file));
+            clip->getSourceFileReference().setToFile(file, te::SourceFileReference::PathStyle::alwaysAbsolute, false);
+            updateProxyUse(*clip);
+            ++moved;
+            break;
+        }
+    }
+    NSLog(@"[OBJ] relocateSourceFiles: %d clip(s) -> %@", moved, newFolder);
+}
+
 // A volume is about to go. The caller has just removed the clips that read it (@see
 // EditViewModel+VolumeEject); what still holds a descriptor on those files is the PLAYBACK GRAPH — its
 // WaveNodes own `AudioFileCache::Reader`s — and the engine's per-file handles. The graph is rebuilt

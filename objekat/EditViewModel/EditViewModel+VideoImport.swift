@@ -235,7 +235,7 @@ extension EditViewModel {
         var extracted: [VideoAudioExtract.Extracted] = []
         func discardStaging() { try? FileManager.default.removeItem(at: staging) }
         do {
-            try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+            try Self.createFolder(staging, inProject: projectFolder)
         } catch {
             throw VideoImportError.extractionFailed(fileName: fileName, track: 0, codec: "-", reason: error.localizedDescription)
         }
