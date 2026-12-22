@@ -1777,6 +1777,11 @@ final class EditViewModel {
             noteArmingWhileRecording()           // under a recording: the zones stop / resume taking
         }
     }
+    /// The zones whose input is played LIVE through the group's own chain (the speaker beside the [ o ]). SESSION state,
+    /// like the arming, and independent of it. Read through `monitoredRecordZones` (@see EditViewModel+GroupMonitor).
+    var monitoredGroupIDs: Set<UUID> = [] {
+        didSet { if monitoredGroupIDs != oldValue { syncGroupMonitors() } }
+    }
     /// A recording is under way (session state, like the arming). It pins the document: no tab switch,
     /// no New / Open until it ends (@see `tabSwitchBlocker`, `exportPinsActiveDocument`).
     var isRecording = false

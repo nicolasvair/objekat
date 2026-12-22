@@ -33,10 +33,10 @@ Four local branches are published NOWHERE and must stay that way: `history`,
 Engine base **tracktion 3.5**, in `tracktion_engine/` — the folder carried the version in its
 name until 3 September 2026 (`tracktion_engine-3.2.0/`, wrong since the 3.5 bump); it no
 longer does, so it can no longer go stale. The fork's branch `objekat-patches-3.5` is at
-`ccb20147613` (series up to `0058`, published 22 December 2026); `494e91d2ff5` is still its ancestor.
-An engine series of **56** patches on `main` in `engine-patches/3.5/`, numbered `0001`→`0058` with two
+`ccb20147613` (series up to `0058`, published 22 December 2026; `0059` is NOT published yet); `494e91d2ff5` is still its ancestor.
+An engine series of **57** patches on `main` in `engine-patches/3.5/`, numbered `0001`→`0059` with two
 holes: `0004` and `0010`, the only JUCE ones, were set aside on 3 September 2026 into `pending/`
-(see its README). It is also `main`'s gitlink. **The next free number is `0059`; publish a new
+(see its README). It is also `main`'s gitlink. **The next free number is `0060`; publish a new
 patch on the fork before pushing a `main` whose gitlink points at it.** The entries below say "next free" and "published" as of THEIR date:
 this paragraph and `engine-patches/3.5/README.md` are the current state. It is the ONLY series left: the four archives of
 the 3.2 base went out on 4 September and were DELETED the same day, archive folder included —
@@ -3813,6 +3813,20 @@ too recent and unguarded; it does NOT see the four traps below, which are silent
   `tools/test_midi_content_window.swift`. **Left to see on screen**: the menu and its tooltips, a looping MIDI clip under the trim hand.
 
 ---
+
+- **Monitoring a group** (22 December 2026, branch `feat/group-monitor`, engine patch 0059). The speaker right of a
+  zone's [ o ] (`RecordZoneIcon.monitorRect` / `drawMonitor`, accent disc when on; none when the block is too narrow;
+  NOT headphones, those are solo) plays the zone's input, audio or MIDI, LIVE through the group's real chain (FX or
+  instrument, fader, stem, Main) at the session's latency. Heard only while the playhead is inside the group, playing
+  or stopped. Its own switch: it does not arm, does not replace the Inputs tab's listening (both on = both heard),
+  several groups may play one input, takes keep playing, the recording stays raw, no render contains it. Clicks follow
+  the [ o ]'s rules (selection, double-click gives back). `EditViewModel.monitoredGroupIDs` is SESSION state like
+  `armedGroupIDs`; `syncGroupMonitors()` (`EditViewModel+GroupMonitor`) pushes the set through
+  `OBJEngineCore.setMonitoredGroups:`, which only names devices on the ContainerClips; whatever recreates a container or
+  the input devices must end in the bridge's `syncGroupMonitors` (today: `updateGroupWindow:`, `syncInputMonitors`).
+  API `rec.monitor {group | groups, on}`, `rec.status.monitored` / `monitored_live`; `tools/scenario_group_monitor.py`.
+  Known gap: for a zone NESTED in a group, a transport loop ending exactly on the zone's end cuts a held key at each
+  pass (the top-level zone keeps it). Not seen on screen.
 
 ## History — where the current model comes from
 

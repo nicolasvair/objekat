@@ -57,6 +57,7 @@ extension EditViewModel {
                 self.refreshMidiInputs()
                 self.armedGroupIDs = self.armedGroupIDs.filter { self.armRefusal(of: $0) == nil }
                 self.syncMidiZones()
+                self.syncGroupMonitors()    // a monitored zone waits for its device, and finds it again
                 self.syncInputChains()      // a device that comes back finds its instrument again (E9)
             }
         }

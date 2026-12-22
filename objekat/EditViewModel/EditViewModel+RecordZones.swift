@@ -176,9 +176,10 @@ extension EditViewModel {
     /// The change itself, for a caller that owns the undo point (a drop of several inputs makes ONE).
     private func applyRecordSource(_ source: RecordSource?, toGroup id: UUID) {
         update(id: id) { o in o.recordSource = source }
-        if source == nil { armedGroupIDs.remove(id) }
+        if source == nil { armedGroupIDs.remove(id); monitoredGroupIDs.remove(id) }
         syncArmedInputs()   // an armed zone changed input: the hidden tracks follow
         syncMidiZones()
+        syncGroupMonitors()
         isDirty = true
     }
 

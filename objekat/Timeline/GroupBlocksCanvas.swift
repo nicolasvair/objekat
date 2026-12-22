@@ -48,6 +48,8 @@ struct CanvasGroup {
     /// The [ o ] of a recording zone (a group with an input), nil when there is none
     /// (@see RecordZoneIcon). `.armed` is the overlay's: the Canvas draws nothing for it.
     var recordIcon: RecordZoneIcon.State? = nil
+    /// The speaker beside it, nil with it.
+    var monitorIcon: RecordZoneIcon.MonitorState? = nil
     /// The span shared with a crossfaded neighbour at each end (px): the white base is punched
     /// out there, so the neighbour's content still reads (@see `OpaqueBaseMask`).
     let sharedLeading: Double
@@ -515,6 +517,9 @@ enum GroupBlocksCanvas {
             // The record button, centred on the block (its hit-test is the canvas's: recordIconHit).
             if let state = g.recordIcon, let iconRect = RecordZoneIcon.rect(in: rect) {
                 RecordZoneIcon.draw(into: c, rect: iconRect, state: state)
+            }
+            if let state = g.monitorIcon, let iconRect = RecordZoneIcon.monitorRect(in: rect) {
+                RecordZoneIcon.drawMonitor(into: c, rect: iconRect, state: state)
             }
 
             guard needsLabel else { continue }

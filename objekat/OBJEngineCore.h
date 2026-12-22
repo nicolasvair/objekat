@@ -1289,6 +1289,14 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 /// The zones that have their hidden track right now (uuids).
 - (NSArray<NSString*>* _Nonnull)midiZonesLive;
 
+/// GROUP MONITORING: the groups that play their input LIVE through their own chain (FX or instrument, fader, stem, Main),
+/// each `{group, first, count}` or `{group, device}` (a MIDI input id). Heard only while the playhead is inside the group,
+/// playing or stopped; independent of `-setAudioInputMonitor:…` (both may be heard), of the arming and of the recording.
+/// Replaces the previous set. An input that is not there is waited for. Not saved.
+- (void)setMonitoredGroups:(NSArray<NSDictionary<NSString*, id>*>* _Nonnull)groups;
+/// The groups whose container really holds a live input right now (uuids).
+- (NSArray<NSString*>* _Nonnull)monitoredGroupsLive;
+
 // MARK: Input chains (plan_groupes_midi.md, E8)
 //
 // An INPUT HOST is an id (a uuid chosen by the app) that names a chain laid on an input's hidden track, so that the

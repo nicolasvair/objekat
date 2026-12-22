@@ -1635,6 +1635,7 @@ struct OBJLatencyWatcher : public juce::Timer {
 - (void)drainControlMidi;        // @see "Control mapping — MIDI"
 - (void)syncMidiZoneMonitors;    // @see "MIDI inputs"
 - (void)syncMidiInputMonitors;   // @see "Input chains"
+- (void)syncGroupMonitors;       // @see "Group monitoring"
 - (void)stripHiddenTracksFromRenderCopy:(juce::ValueTree&)state;   // @see "Input chains"
 @end
 
@@ -1774,6 +1775,12 @@ struct OBJRecordListener : public te::TransportControl::Listener {
 struct OBJMidiZoneTrack {
     te::EditItemID    track;
     std::string       deviceID;
+};
+
+// What a monitored group plays live (@see -setMonitoredGroups:): a MIDI device id, or an audio input (first channel, count).
+struct OBJGroupMonitorSource {
+    std::string         midiDevice;
+    std::pair<int, int> audio { 0, 0 };
 };
 
 // A MIDI INPUT host's hidden track (plan_groupes_midi.md, E8): the track the device is targeted at while the input is
@@ -2523,6 +2530,8 @@ struct OBJExportSnapshot {
     std::map<std::string, te::Plugin::Ptr>                    _midiListenGain;
     std::map<std::string, std::unique_ptr<OBJMidiActivity>>   _midiActivity;
     std::unique_ptr<OBJMidiDevicesWatcher>                    _midiWatcher;
+    // Group monitoring (@see -setMonitoredGroups:): the source each group plays live through its own chain.
+    std::map<std::string, OBJGroupMonitorSource>              _groupMonitors;
     std::unique_ptr<OBJControlMidiFilter>                     _controlFilter;   // engine patch 0052
     std::map<std::string, double>                             _midiAdjustBeforeRecord;
     int                                                       _midiScanBeforeRecord;
@@ -3615,6 +3624,7 @@ static void objCensusContainer(te::ContainerClip& cc, int depth, OBJContainerCen
     _midiInputTracks.clear();
     _monitoredMidiInputs.clear();
     _midiListenGain.clear();
+    _groupMonitors.clear();
     _childOwnerMap.clear();
     _containerClipMap.clear();
     _groupBoundsMap.clear();
@@ -5580,6 +5590,8 @@ static void applyGainAndPan(te::Plugin::Ptr fader, float gainDb, float pan) {
     // vrai temps) sans que le modèle ne les repousse. @see hasLoopingAncestorForKey:
     const bool isLooping = _groupLoopRangeMap.count(gKey) && _groupBoundsMap.count(gKey);
     if (isLooping != wasLooping) [self reapplyBelowZeroTreeForKey:gKey includeSelf:NO];
+    // The container may be a new one (undo, a move between tabs), or have just started / stopped looping.
+    if (_groupMonitors.count(gKey)) [self syncGroupMonitors];
 }
 
 // MARK: - Bake — rendu offline
@@ -13703,6 +13715,7 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
         if (auto* t = te::findTrackForID(*_edit, it->second)) _edit->deleteTrack(t);
         it = _inputTrackIDs.erase(it);
     }
+    [self syncGroupMonitors];       // an audio input came, went, or is another device now
 }
 
 - (BOOL)isLiveInputFirst:(NSInteger)first count:(NSInteger)count {
@@ -13746,6 +13759,65 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
     for (auto& key : _monitoredInputs)
         [result addObject:@{ @"first": @(key.first), @"count": @(key.second) }];
     return result;
+}
+
+// MARK: Group monitoring
+//
+// A group that has an input can play it LIVE through its own chain: FX or instrument, fader, window, stem, Main — the
+// session's ordinary latency. The devices are handed to the group's ContainerClip (engine patch 0059), which sums them
+// with its content in front of its plugins, only while the playhead is inside the group (playing or stopped). Nothing is
+// targeted and no monitor mode is touched, so the Inputs tab's listening and the recording go on as they were, and a
+// device can feed several groups. The engine finds the device again by itself when its input instances are rebuilt; this
+// only has to say WHICH, and again when a group's container is a new one or its window changes kind.
+
+- (void)setMonitoredGroups:(NSArray<NSDictionary<NSString*, id>*>*)groups {
+    _groupMonitors.clear();
+    for (NSDictionary* d in groups) {
+        NSString* group = d[@"group"]; NSString* device = d[@"device"];
+        if (group.length == 0) continue;
+        OBJGroupMonitorSource s;
+        if (device.length > 0) s.midiDevice = [device UTF8String];
+        else                   s.audio = { [d[@"first"] intValue], [d[@"count"] intValue] };
+        _groupMonitors[[group UTF8String]] = s;
+    }
+    [self syncGroupMonitors];
+}
+
+- (NSArray<NSString*>*)monitoredGroupsLive {
+    NSMutableArray* r = [NSMutableArray array];
+    for (auto& kv : _groupMonitors)
+        if (auto it = _containerClipMap.find(kv.first); it != _containerClipMap.end() && !it->second->getObjLiveInputs().isEmpty())
+            [r addObject:[NSString stringWithUTF8String:kv.first.c_str()]];
+    return r;
+}
+
+- (void)syncGroupMonitors {
+    if (!_edit) return;
+    std::map<std::pair<int, int>, juce::String> waveIDs;
+    if (!_groupMonitors.empty() && [self audioInputsOpen])
+        for (auto* wi : _engine->getDeviceManager().getWaveInputDevices())
+            if (const auto& ch = wi->getChannels(); !ch.isEmpty() && wi->isEnabled())
+                waveIDs[{ ch[0].indexInDevice, ch.getNumChannels() }] = wi->getDeviceID();
+
+    bool changed = false;
+    for (auto& kv : _containerClipMap) {
+        if (!kv.second) continue;
+        juce::StringArray wanted;
+        // A looping group and an infinite one cannot record: they have no monitoring either.
+        if (auto it = _groupMonitors.find(kv.first); it != _groupMonitors.end()
+                && _groupBoundsMap.count(kv.first) && !_groupLoopRangeMap.count(kv.first)) {
+            if (!it->second.midiDevice.empty())
+                wanted.add(juce::String::fromUTF8(it->second.midiDevice.c_str()));
+            else if (auto w = waveIDs.find(it->second.audio); w != waveIDs.end())
+                wanted.add(w->second);
+        }
+        if (kv.second->getObjLiveInputs() == wanted) continue;
+        kv.second->setObjLiveInputs(wanted);
+        changed = true;
+    }
+    if (!changed) return;
+    _edit->getTransport().ensureContextAllocated();
+    _edit->restartPlayback();
 }
 
 // MARK: Input chains
