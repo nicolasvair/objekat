@@ -74,6 +74,10 @@ final class ControlRuntime {
     /// What the last gesture that met mappings did, for the API's answers and the tests.
     var lastCutOutcome = MappingCutOutcome()
 
+    /// An edit of Min / Max is moving its target right now (@see `rescaleControlTarget`): mapping mode must not read the
+    /// setter's touch as a designation.
+    var isRescaling = false
+
     // What the session lends.
     /// The head — and which head it is: "cursor" (stopped), "playhead" (playing), "paused".
     var position: (() -> (time: Double, kind: String))? = nil

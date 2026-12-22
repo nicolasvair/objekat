@@ -786,6 +786,47 @@ enum ControlRouterTest {
             check("expert/box: the text", ControlExpert.format(-24, style: db) == "-24.0 dB" && ControlExpert.format(0.5, style: pn) == "0.50")
         }
 
+        // MARK: A gain stage's mute is a switch, like the object's
+
+        for (name, sm) in [("object", ControlTarget.param(objectID: obj, ref: .plugin(pluginKey: plug, paramID: "mute"))),
+                           ("stem", .stemPlugin(stemID: stem, pluginKey: plug, paramID: "mute"))] {
+            var r = Router(); let w = World()
+            // `continuous`, with a travel: what a mapping made before the correction carries.
+            let m = mapping(sm, mode: .continuous, min: 0.2, max: 0.8)
+            w.active = [sm]; w.units[sm] = 0
+            check("stageMute(\(name)): an old continuous mapping reads as a toggle", m.effectiveMode == .toggle && Router.isButton(m))
+            check("stageMute(\(name)): no travel, no box", ControlTargetLaw.bounds(of: m) == nil && ControlExpert.boxStyle(for: sm) == nil)
+            check("stageMute(\(name)): the rising edge mutes", unitsOf(play(&r, cc(1), [m], w)) == 1)
+            check("stageMute(\(name)): held, released — nothing", play(&r, cc(0.9), [m], w).isEmpty && play(&r, cc(0), [m], w).isEmpty)
+            check("stageMute(\(name)): the next edge opens", unitsOf(play(&r, cc(1), [m], w)) == 0)
+            let mo = mapping(noteSrc(), sm, mode: .momentary)
+            check("stageMute(\(name)): momentary mutes while held",
+                  unitsOf(play(&r, on(), [mo], w)) == 1 && unitsOf(play(&r, off(), [mo], w)) == 0)
+        }
+        check("stageMute: the other parameters stay continuous", mapping(tp).effectiveMode == .continuous)
+
+        // MARK: An edit of the travel (rescale)
+
+        do {
+            var r = Router(); let w = World()
+            w.active = [tp]; w.units[tp] = 0
+            var m = mapping(tp, takeover: .scaled)
+            let k = key(ccSrc())
+            m.maxValue = 0.5
+            check("rescale: a controller that never moved moves nothing", r.rescale(m, key: k, env: w.env) == nil)
+            play(&r, cc(0.9), [], w); play(&r, cc(1), [], w)
+            check("rescale: the target goes where the controller stands on the new travel",
+                  near(r.rescale(m, key: k, env: w.env).flatMap { unitsOf([$0]) }, 0.5))
+            w.units[tp] = 0.5
+            check("rescale: and the next message goes on from there", near(unitsOf(play(&r, cc(0.5), [m], w)), 0.25))
+            m.invert = true
+            check("rescale: invert is read", near(r.rescale(m, key: k, env: w.env).flatMap { unitsOf([$0]) }, 0.25))
+            w.active = []
+            check("rescale: an inactive target does not move", r.rescale(m, key: k, env: w.env) == nil)
+            w.active = [tp]
+            check("rescale: a button does not move", r.rescale(mapping(tp, mode: .toggle), key: k, env: w.env) == nil)
+        }
+
         print("\n\(total - fails.count)/\(total) passed")
         if !fails.isEmpty {
             print("FAILURES:")

@@ -125,6 +125,7 @@ enum ControlExpert {
 
     /// nil for a target with no travel.
     static func boxStyle(for target: ControlTarget) -> BoxStyle? {
+        if target.isStageMute { return nil }
         switch target {
         case .param(_, let ref):
             switch ref {

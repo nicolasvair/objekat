@@ -265,8 +265,22 @@ enum ControlTarget: Codable, Hashable {
     /// A continuous target: a value in a range, as opposed to a switch or an action.
     var isContinuous: Bool {
         switch self {
-        case .param, .stemPlugin:      return true
+        case .param, .stemPlugin:      return !isStageMute
         case .objectSwitch, .action:   return false
+        }
+    }
+
+    /// The parameter id of a gain stage's mute (`GainStageValues.muteParamID`, spelled here because this file compiles alone).
+    static let stageMuteParamID = "mute"
+
+    /// The mute of a GAIN STAGE (on an object, a send's mini-chain or a bus): a plugin parameter by its address, a switch by
+    /// what it is — it answers a controller exactly as an object's own mute does. Told by the parameter's id alone, which
+    /// belongs to nobody else: the engine's own plugins have no « mute », and an AU's or a VST's ids are its native numbers.
+    /// Derived like the button rule, so the mappings a project already has follow it too.
+    var isStageMute: Bool {
+        switch self {
+        case .param(_, .plugin(_, let paramID)), .stemPlugin(_, _, let paramID): return paramID == Self.stageMuteParamID
+        default: return false
         }
     }
 }

@@ -88,14 +88,14 @@ extension EditViewModel {
 
     /// The hook the touches call: designates `target` when mapping mode is on, costs one flag read when it is not.
     func learnTouched(_ target: ControlTarget) {
-        guard controlLearn.active else { return }
+        guard controlLearn.active, !controlRuntime.isRescaling else { return }
         pickControlTarget(target)
     }
 
     /// A plugin parameter touched on a plugin NO object carries (`recordPluginParamTouch` found no owner): the one a BUS carries,
     /// a stem's or the Main's. An object's plugin reaches `recordAutomationTouch` instead.
     func learnTouchedPlugin(_ pluginKey: UUID, _ paramID: String) {
-        guard controlLearn.active else { return }
+        guard controlLearn.active, !controlRuntime.isRescaling else { return }
         guard let stem = stems.first(where: { SoundObject.containsPlugin(pluginKey, in: $0.plugins) }) else { return }
         pickControlTarget(.stemPlugin(stemID: stem.id, pluginKey: pluginKey, paramID: paramID))
     }

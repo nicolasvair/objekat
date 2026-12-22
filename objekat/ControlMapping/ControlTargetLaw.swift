@@ -18,7 +18,7 @@ import Foundation
 //   pan      −1 … 1
 //   plugin   0 … 1                 (the normalisation `ParamRef.plugin` already has — an object's
 //                                   plugin, a bus's plugin, a gain stage included)
-//   switch / action                no law: always a button
+//   switch / action                no law: always a button (a gain stage's mute is a switch, @see `isStageMute`)
 //
 // What the TARGET can physically take is wider than the default and is the `limits`: an explicit
 // min or max outside them is refused by the API. (A send cannot go below its setter's floor `sendMinDb`,
@@ -29,6 +29,7 @@ enum ControlTargetLaw {
     /// The travel a mapping has when it states no ends, in the target's units; nil for a target with
     /// no law (a switch, an action, the two decode-only legacy trims).
     static func defaultRange(for target: ControlTarget) -> (min: Float, max: Float)? {
+        if target.isStageMute { return nil }
         switch target {
         case .param(_, let ref):
             switch ref {
@@ -45,6 +46,7 @@ enum ControlTargetLaw {
 
     /// The widest travel a mapping's ends may be set to, in the target's units; nil where there is no law.
     static func limits(for target: ControlTarget) -> ClosedRange<Float>? {
+        if target.isStageMute { return nil }
         switch target {
         case .param(_, let ref):
             switch ref {
