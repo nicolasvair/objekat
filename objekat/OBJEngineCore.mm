@@ -1409,6 +1409,75 @@ struct OBJTouchWatch {
 
 // Job de bake en tâche de fond : un Edit cloné (rôle forRendering) + son handle de rendu async,
 // maintenus vivants jusqu'au callback de fin (qui efface l'entrée sur le main thread).
+// The reversed sources a render clone still waits for.
+//
+// A reversed clip plays a REVERSED COPY of its file, made in the background. A render clone never makes
+// it (engine patch 0044): it adopts the copy if it is already there, and otherwise reads the ORIGINAL —
+// so a consolidation or an export started right after a reversal was written the right way round, without
+// a word. The clone's clips are therefore collected here, each with the job that makes its copy (the live
+// Edit's if it runs, a new one if nobody makes it: a frozen export may outlive the Edit it came from), and
+// the render starts when all are done. Holding the job also keeps it alive if the live clip goes away.
+// Message thread only, like the jobs' listeners.
+struct OBJReversedSourceWait : te::RenderManager::Job::Listener {
+    struct Item {
+        te::WaveAudioClip* clip;             // belongs to the clone, which outlives this wait
+        te::AudioFile target;
+        te::RenderManager::Job::Ptr job;     // null once finished
+    };
+    std::vector<Item> items;
+    bool failed = false;
+
+    explicit OBJReversedSourceWait(te::Edit& clone, const juce::Array<te::Clip*>& allowed) {
+        for (auto* t : te::getAllTracks(clone))
+            if (auto* owner = dynamic_cast<te::ClipOwner*>(t)) collect(*owner, allowed);
+    }
+    ~OBJReversedSourceWait() override {
+        for (auto& i : items) if (i.job) i.job->removeListener(this);
+    }
+    bool isWaiting() const {
+        return std::any_of(items.begin(), items.end(), [](const Item& i) { return i.job != nullptr; });
+    }
+    void jobStarted(te::RenderManager::Job&) override {}
+    void jobFinished(te::RenderManager::Job& job, bool ok) override {
+        for (auto& i : items) {
+            if (i.job.get() != &job) continue;
+            if (ok && i.target.isValid()) adopt(*i.clip, i.target);
+            else failed = true;
+            i.job->removeListener(this);
+            i.job = nullptr;
+        }
+    }
+
+private:
+    // `Clip::setCurrentSourceFile` is protected; naming it through a derived class gives the member pointer.
+    struct SourceAccess : te::Clip { using te::Clip::setCurrentSourceFile; };
+    static void adopt(te::Clip& clip, const te::AudioFile& f) {
+        (clip.*(&SourceAccess::setCurrentSourceFile))(f.getFile());
+    }
+    void collect(te::ClipOwner& owner, const juce::Array<te::Clip*>& allowed) {
+        for (auto* c : owner.getClips()) {
+            if (!c) continue;
+            if (auto* sub = dynamic_cast<te::ClipOwner*>(c)) collect(*sub, allowed);
+            auto* wc = dynamic_cast<te::WaveAudioClip*>(c);
+            if (!wc || !wc->getIsReversed() || wc->isUsingARA()) continue;
+            if (!allowed.isEmpty() && !allowed.contains(c)) continue;
+            auto& engine = wc->edit.engine;
+            if (!te::AudioFile(engine, wc->getOriginalFile()).isValid()) continue;   // a missing sound: nothing to reverse
+            const auto target = te::RenderManager::getAudioFileForHash(engine, wc->edit.getTempDirectory(true), wc->getHash());
+            if (wc->getCurrentSourceFile() == target.getFile() && target.isValid()) continue;
+            auto job = engine.getRenderManager().getRenderJobWithoutCreating(target);
+            if (!job && target.getFile().existsAsFile()) {
+                // Made, but the engine still held the "no such file" it had read before.
+                engine.getAudioFileManager().forceFileUpdate(target);
+                if (target.isValid()) { adopt(*wc, target); continue; }
+            }
+            if (!job) job = te::ReverseRenderJob::getOrCreateRenderJob(engine, wc->getOriginalFile(), target.getFile());
+            job->addListener(this);          // a set: two clips on one file share the job and the listener
+            items.push_back({ wc, target, job });
+        }
+    }
+};
+
 struct OBJRenderJob {
     std::unique_ptr<te::Edit>                       edit;
     std::shared_ptr<te::EditRenderer::Handle>       handle;
@@ -1416,6 +1485,10 @@ struct OBJRenderJob {
     // du mix. C'est ce qui permet de répondre « où en est le rendu de CET objet ? » sans que
     // l'appelant ait à connaître l'identifiant du job. @see renderProgressForObject:
     std::string                                     objectKey;
+    // Set while the render has not started: its reversed sources are still being made (`handle` is null then).
+    // Declared after `edit`, hence destroyed before it.
+    std::unique_ptr<OBJReversedSourceWait>          sourceWait;
+    bool                                            cancelled = false;
 };
 
 // Sonde du rendu d'export : les crêtes de ce qui vient d'être rendu, pendant qu'on rend.
@@ -5657,6 +5730,25 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
     return chain;
 }
 
+// Runs `start` once the job's reversed sources are ready: at once (synchronously) when nothing is missing,
+// which is the ordinary case. `start` receives nil, or why the render cannot run ("Cancelled", a reversal that
+// failed): it then ends the job itself. @see OBJReversedSourceWait
+- (void)whenReversedSourcesReadyForJob:(const std::string&)jobID start:(std::function<void(NSString*)>)start {
+    auto it = _renderJobs.find(jobID);
+    if (it == _renderJobs.end()) return;
+    auto& job = it->second;
+    NSString* why = job.cancelled ? @"Cancelled"
+                  : (job.sourceWait && job.sourceWait->failed) ? @"a reversed sound could not be made" : nil;
+    if (!why && job.sourceWait && job.sourceWait->isWaiting()) {
+        __unsafe_unretained OBJEngineCore* me = self;     // the engine lives for the whole session
+        juce::Timer::callAfterDelay(20, [me, jobID, start] { [me whenReversedSourcesReadyForJob:jobID start:start]; });
+        return;
+    }
+    job.sourceWait.reset();
+    if (why) NSLog(@"[OBJ] render not started: %@", why);
+    start(why);
+}
+
 - (void)renderTrackToFileAsync:(te::EditItemID)trackID
                       filePath:(NSString*)filePath
                          start:(double)startSecs
@@ -5815,6 +5907,18 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
     if (flacTarget) peakProbe = std::make_shared<OBJRenderPeakProbe>();
     const std::string peakKey([filePath UTF8String]);
 
+    // Ends the job without a render (nothing started, or the reversed sources never came).
+    auto fail = [weakSelf, jobID] {
+        weakSelf->_renderJobs.erase(jobID);
+        NSString* k = [NSString stringWithUTF8String:jobID.c_str()];
+        void (^cb)(BOOL) = [[weakSelf->_renderCompletions[k] retain] autorelease];
+        [weakSelf->_renderCompletions removeObjectForKey:k];
+        if (cb) cb(NO);
+    };
+    const std::string what([desc UTF8String]);
+
+    auto start = [weakSelf, r, jobID, outFile, peakProbe, peakKey, fail, what](NSString* why) {
+    if (why) { fail(); return; }
     // EditRenderer::render lance un thread dédié ; finishedCallback à la fin (succès/échec).
     // Le lambda C++ ne capture QUE des POD/objets C++ (jamais le block ObjC) ; on marshale vers
     // le main thread via juce::MessageManager::callAsync, où on récupère le block côté ObjC.
@@ -5832,19 +5936,24 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
                 if (delMs >= 1)
                     NSLog(@"[PERF] bake : clone détruit en %.0f ms (thread principal)", delMs);
                 NSString* k = [NSString stringWithUTF8String:jobID.c_str()];
-                void (^cb)(BOOL) = weakSelf->_renderCompletions[k];
+                void (^cb)(BOOL) = [[weakSelf->_renderCompletions[k] retain] autorelease];
                 [weakSelf->_renderCompletions removeObjectForKey:k];
                 if (cb) cb(ok ? YES : NO);
             });
         }, peakProbe);
 
     if (!handle) {
-        NSLog(@"[OBJ] renderTrackToFileAsync: EditRenderer::render a échoué (%@)", desc);
-        [_renderCompletions removeObjectForKey:jobKey];
-        if (completion) completion(NO);
+        NSLog(@"[OBJ] renderTrackToFileAsync: EditRenderer::render a échoué (%s)", what.c_str());
+        fail();
         return;
     }
-    _renderJobs[jobID] = OBJRenderJob{ std::move(clone), handle, objectKey };
+    weakSelf->_renderJobs[jobID].handle = handle;
+    };
+
+    // The job is known from here on, with its clone: it can be cancelled while it waits for its sources.
+    auto wait = std::make_unique<OBJReversedSourceWait>(*clone, allowedClips);
+    _renderJobs[jobID] = OBJRenderJob{ std::move(clone), nullptr, objectKey, std::move(wait) };
+    [self whenReversedSourcesReadyForJob:jobID start:start];
     // Total de la partie BLOQUANTE. Au-delà, le rendu tourne sur
     // son propre thread — reste la destruction du clone, journalisée dans le callback.
     NSLog(@"[PERF] bake « %@ » : %.0f ms sur le thread principal avant de rendre la main",
@@ -6136,8 +6245,10 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
     if (!objectID) return;
     const std::string key([objectID UTF8String]);
     for (auto& entry : _renderJobs)
-        if (entry.second.objectKey == key && entry.second.handle)
-            entry.second.handle->cancel();
+        if (entry.second.objectKey == key) {
+            entry.second.cancelled = true;                    // read if the render has not started yet
+            if (entry.second.handle) entry.second.handle->cancel();
+        }
 }
 
 - (float)renderProgressForObject:(NSString*)objectID {
@@ -6516,6 +6627,22 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
     // celui-ci commence. @see OBJExportTap
     _exportTap = std::make_shared<OBJExportTap>();
 
+    const auto tap = _exportTap;
+    // Ends the export without a render (nothing started, or the reversed sources never came).
+    auto fail = [weakSelf, jobID, direct](NSString* message) {
+        weakSelf->_renderJobs.erase(jobID);
+        if (weakSelf->_exportJobID == jobID) weakSelf->_exportJobID.clear();
+        // En direct, le transport a déjà été arrêté et les plugins déinitialisés : on remet le
+        // projet en état de jouer avant de rendre la main sur l'échec.
+        if (direct && weakSelf->_edit) weakSelf->_edit->getTransport().ensureContextAllocated();
+        NSString* k = [NSString stringWithUTF8String:jobID.c_str()];
+        void (^cb)(BOOL, NSString*) = [[weakSelf->_exportCompletions[k] retain] autorelease];
+        [weakSelf->_exportCompletions removeObjectForKey:k];
+        if (cb) cb(NO, message);
+    };
+
+    auto start = [weakSelf, r, jobID, outFile, direct, tap, fail](NSString* why) {
+    if (why) { fail(why); return; }
     auto handle = te::EditRenderer::render(r,
         [weakSelf, jobID, outFile, direct](tl::expected<juce::File, std::string> res) {
             const bool ok = res.has_value() && outFile.existsAsFile();
@@ -6544,24 +6671,27 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
                     weakSelf->_edit->getTransport().ensureContextAllocated();
                 }
                 NSString* k = [NSString stringWithUTF8String:jobID.c_str()];
-                void (^cb)(BOOL, NSString*) = weakSelf->_exportCompletions[k];
+                void (^cb)(BOOL, NSString*) = [[weakSelf->_exportCompletions[k] retain] autorelease];
                 [weakSelf->_exportCompletions removeObjectForKey:k];
                 if (cb) cb(ok ? YES : NO,
                            ok ? nil : [NSString stringWithUTF8String:err.c_str()]);
             });
-        }, _exportTap);
+        }, tap);
 
     if (!handle) {
         NSLog(@"[OBJ] exportMixToFileAsync: EditRenderer::render a échoué");
-        [_exportCompletions removeObjectForKey:jobKey];
-        // En direct, le transport a déjà été arrêté et les plugins déinitialisés : on remet le
-        // projet en état de jouer avant de rendre la main sur l'échec.
-        if (direct && _edit) _edit->getTransport().ensureContextAllocated();
-        if (completion) completion(NO, @"Le moteur n'a pas pu préparer le rendu.");
+        fail(@"Le moteur n'a pas pu préparer le rendu.");
         return;
     }
-    _renderJobs[jobID] = OBJRenderJob{ std::move(clone), handle, {} };   // clone nul en direct
+    weakSelf->_renderJobs[jobID].handle = handle;
+    };
+
+    // A direct render reads the live Edit, whose clips already point at their reversed copy: the renderer
+    // waits for it by itself. Only a clone has to be given its sources.
+    auto wait = direct ? nullptr : std::make_unique<OBJReversedSourceWait>(*clone, juce::Array<te::Clip*>());
+    _renderJobs[jobID] = OBJRenderJob{ std::move(clone), nullptr, {}, std::move(wait) };   // clone nul en direct
     _exportJobID = jobID;
+    [self whenReversedSourcesReadyForJob:jobID start:start];
     NSLog(@"[PERF] export : %.0f ms sur le thread principal avant de rendre la main",
           juce::Time::getMillisecondCounterHiRes() - tStart);
     NSLog(@"[OBJ] export %@ [%.2f s → %.2f s] %.0f Hz / %ld bits%s (job %s, %s)",
@@ -6694,7 +6824,10 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
 - (void)cancelExport {
     if (_exportJobID.empty()) return;
     auto it = _renderJobs.find(_exportJobID);
-    if (it != _renderJobs.end() && it->second.handle) it->second.handle->cancel();
+    if (it != _renderJobs.end()) {
+        it->second.cancelled = true;                          // read if the render has not started yet
+        if (it->second.handle) it->second.handle->cancel();
+    }
     // Ni effacement du job ni appel de completion ici : le thread de rendu voit le drapeau,
     // s'arrête et appelle le callback avec « Cancelled » — c'est là que tout se nettoie.
 }
