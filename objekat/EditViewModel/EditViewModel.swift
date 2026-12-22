@@ -348,9 +348,11 @@ final class EditViewModel {
     /// `Quiescence` reports them so a script's `wait_idle` covers the decision.
     var insertionWidthsPending = 0
     var videoImportCancels: [UUID: VideoImportCancel] = [:]
-    /// What the hand's HUD would show: the file being imported and how far its audio has got (0...1).
-    var videoImportName: String? = nil
-    var videoImportFraction: Double = 0
+    /// What the timeline shows of them: one veiled block per import, where the video will land
+    /// (@see VideoImportOverlay). How far each has got lives in `videoImportProgress`, keyed by the
+    /// job's id, for the reason `renderProgress` is a store of its own.
+    var videoImportJobs: [VideoImportJob] = []
+    let videoImportProgress = RenderProgressStore()
     /// The dialogue policy: what the view-model does when it has to ask a question or
     /// report something. `.ask` (the default) = the historical behaviour, the modal shows.
     /// External driving switches it for the length of a command. See EditViewModel+Dialogs.

@@ -30776,6 +30776,52 @@
         }
       }
     },
+    "video.import.progress": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video import, copying the audio"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importación de vídeo, copiando el audio"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import vidéo, copie de l’audio"
+          }
+        }
+      }
+    },
+    "video.import.progress.batch": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video import %1$d/%2$d, copying the audio"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importación de vídeo %1$d/%2$d, copiando el audio"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import vidéo %1$d/%2$d, copie de l’audio"
+          }
+        }
+      }
+    },
     "video.import.projectChanged": {
       "extractionState": "manual",
       "localizations": {
