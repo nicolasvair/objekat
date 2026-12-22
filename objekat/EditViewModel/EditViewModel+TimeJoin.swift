@@ -130,12 +130,8 @@ extension EditViewModel {
         var movers: [UUID] = []
         for c in children {
             if c.isInfiniteBus {
-                // No edge to move: its curves take the blank, its finite children are children.
-                let blanked = c.automation.insertingTime(at: t - c.startTime, length: length)
-                if blanked != c.automation {
-                    update(id: c.id) { $0.automation = blanked }
-                    if let o = find(id: c.id) { pushAutomation(o) }
-                }
+                // No edge to move: its curves and marks take the blank, its finite children are children.
+                insertBlank(inBus: c.id, at: t, length: length)
                 if case .group(let ch, _) = c.kind { insertInside(ch, at: t, length: length, zoneStart: zoneStart, joined: &joined) }
                 continue
             }
@@ -186,11 +182,7 @@ extension EditViewModel {
         for c in children {
             let s = c.startTime, e = s + c.duration
             if c.isInfiniteBus {
-                let spliced = c.automation.splicedInTime(removing: lo - s, to: hi - s)
-                if spliced != c.automation {
-                    update(id: c.id) { $0.automation = spliced }
-                    if let o = find(id: c.id) { pushAutomation(o) }
-                }
+                spliceTime(inBus: c.id, lo: lo, hi: hi)
                 continue
             }
             if s >= hi - eps {

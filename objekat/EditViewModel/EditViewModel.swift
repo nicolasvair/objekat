@@ -1935,7 +1935,7 @@ final class EditViewModel {
             // bound `ObjectMarkersOverlay` draws by. A mark waiting for a trim to be reopened
             // must not pull an edge onto a place nothing shows (@see Array where Element == Marker).
             for m in e.item.markers where !excluding.contains(m.id)
-                                       && m.time >= -1e-9 && m.time <= e.item.duration + 1e-9 {
+                                       && e.item.showsMarker(at: m.time) {
                 out.append(e.absStart + m.time)
                 if m.isRegion { out.append(e.absStart + m.endTime) }
             }
@@ -3025,6 +3025,8 @@ final class EditViewModel {
     /// - A MIDI clip: its LENGTH is musical (notes in beats) → its duration in seconds follows
     ///   the ratio, otherwise the block keeps its earlier dimensions while the notes move.
     /// - An aux: its window is a pure MODEL fact (no engine clip) → stretched by the ratio.
+    /// - The curves and the marks of those two and of a group, held in seconds from the object, stretch
+    ///   with it (audit 2026-11-16 #3). An AUDIO clip's do not: its matter keeps its length.
     /// - A group: its START is a musical anchor (stretched by the ratio), but its END realigns
     ///   on the real end of its content when the window already matched it — an audio clip
     ///   keeps its length (autoTempo off), so an end simply stretched would cut its tail
@@ -3058,11 +3060,13 @@ final class EditViewModel {
                         // The loop is musical too (the engine keeps it in beats): its bounds, in
                         // local seconds, stretch with the block or they would name another place.
                         arr[i].scaleLoopRange(by: scale)
+                        arr[i].scaleCurvesAndMarkers(by: scale)
                     }
                 case .aux:
                     if scale != 1 {
                         arr[i].startTime *= scale
                         arr[i].duration = max(0.01, arr[i].duration * scale)
+                        arr[i].scaleCurvesAndMarkers(by: scale)
                     }
                 case .group(var children, let isExpanded):
                     // The bounds BEFORE the remap: they say whether the window matched its content exactly.
@@ -3086,6 +3090,7 @@ final class EditViewModel {
                     // hands the engine stayed the old one — the loop kept its old length over a
                     // content that had moved apart.
                     arr[i].scaleLoopRange(by: scale)
+                    arr[i].scaleCurvesAndMarkers(by: scale)
                 }
             }
         }
@@ -3114,6 +3119,7 @@ final class EditViewModel {
                     // Its loop bounds are seconds LOCAL to the block, over notes in beats: they stretch
                     // with it (the engine's loop, in beats, did not move).
                     arr[i].scaleLoopRange(by: ratio)
+                    arr[i].scaleCurvesAndMarkers(by: ratio)
                     touched.append(arr[i])
                 case .group(var children, let isExpanded):
                     rescale(in: &children)
@@ -3129,7 +3135,7 @@ final class EditViewModel {
             engine?.updatePosition(obj.startTime, duration: obj.duration,
                                    sourceOffset: 0, loopEnabled: false,
                                    loopRangeStart: 0, loopRangeEnd: 0, forID: obj.id.uuidString)
-            pushAutomation(obj)   // the duration has changed, so the edit time of the points has too
+            pushAutomation(obj)   // the points were stretched with the notes
         }
     }
 }

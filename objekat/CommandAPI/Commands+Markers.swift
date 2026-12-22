@@ -503,7 +503,7 @@ extension CommandRegistry {
                 // A marker can sit OUTSIDE the window without being lost: a left trim or the right
                 // half of a cut pushes it behind the edge, where it keeps a negative time and comes
                 // back if the edge is reopened. Saying so beats leaving a caller to wonder.
-                fields["audible"] = .bool(m.time >= -1e-9 && m.time <= object.duration + 1e-9)
+                fields["audible"] = .bool(object.showsMarker(at: m.time))
                 return .object(fields)
             }
             return .object(["object": .string(objectID.uuidString),

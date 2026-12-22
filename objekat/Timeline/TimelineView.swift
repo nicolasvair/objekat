@@ -2876,7 +2876,7 @@ struct TimelineView: View {
             for m in e.item.markers {
                 // Only what is INSIDE the window: a marker pushed behind an edge is kept but not
                 // drawn, so it must not be clickable either (@see Array where Element == Marker).
-                guard m.time >= 0, m.time <= e.item.duration else { continue }
+                guard e.item.showsMarker(at: m.time) else { continue }
                 let mt = e.absStart + m.time
                 let labelSpan = MarkerBandGeometry.labelWidth(m.name) / pixelsPerSecond
                 if t >= mt - grab && t <= mt + max(grab, labelSpan) {

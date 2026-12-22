@@ -44,12 +44,12 @@ Checked as still biting: `develop` still had the linear `std::find`.
 - `0006` — `ContainerClipNode::getInternalNodes()` returns `{}`: the enclosing graph kept
   in `sortedNodes` raw pointers to nodes belonging to the container's local
   graph. A crash on grouping (`EXC_BAD_ACCESS` in `findNode`).
-- `0007` — the container's internal PDC through reading ahead (phase 1 of step 2). The content
+- `0007` (INERT, undone by `0017`; kept for the numbering) — the container's internal PDC through reading ahead (phase 1 of step 2). The content
   is read `L` samples early, `getHead()`/`getTail()` widen the activation window,
   `LatencyMaskingNode` declares 0 towards the outside and `Clip::compensatesOwnPluginLatency()`
   takes those clips out of the `clipsHaveLatency` test. Without this, a single latency plugin on a group
   made the whole track fall back on a `SummingNode` processed continuously.
-- `0008` — fixes `0007`, which cut the group's first `L` milliseconds off.
+- `0008` (INERT, undone by `0017`) — fixes `0007`, which cut the group's first `L` milliseconds off.
   `PluginNode` moves the edit time back by the upstream latency; that no longer holds inside a container
   that reads ahead, where the material of block `t` belongs to `t + L - Lc`.
   `setReadAheadNumSamples` restores that time — indispensable as soon as a plugin uses
@@ -82,7 +82,7 @@ Checked as still biting: `develop` still had the linear `std::find`.
   by: `Clip::getHead/getTail` generalised (an L pre-roll, a 2L tail, what `ContainerClip`
   already did), latency declared normally + a global PDC, and the inputs equalised against
   one another by `LatencyNode` in `createNodeForClips`.
-- `0014` — completes `0013`: purging a latency FIFO is not silent, what gets chased out of it
+- `0014` (REPLACED by `0015`) — completes `0013`: purging a latency FIFO is not silent, what gets chased out of it
   is the tail of the previous activation and it came out during the pre-roll, hence **before** the
   clip (audible when replaying the same place twice). The pre-roll is set to zero up to
   "start + the latency reported to the outside" by a `FadeInOutNode` with empty fades.
@@ -113,7 +113,7 @@ Checked as still biting: `develop` still had the linear `std::find`.
   (`ParallelPluginBlock::branchTreeType`) instead of a literal copied out on either
   side of the app/engine boundary.
 
-- `0019` — an aux bus INTERNAL to a `ContainerClip`. A child marked `objAuxBus` is no longer
+- `0019` (its `ContainerAuxSend` sweep is moot since `0039`) — an aux bus INTERNAL to a `ContainerClip`. A child marked `objAuxBus` is no longer
   a source: `createNodeForContainerClip` takes it out of its siblings' `CombiningNode` and
   substitutes a return branch for it — `ObjAuxReturnNode` (the sum of the send taps) → the aux's FX
   → its fades — summed with the dry output through a `SummingNode`. The return declares the
@@ -125,7 +125,7 @@ Checked as still biting: `develop` still had the linear `std::find`.
   the sender and the aux being DIRECT children of the same container; the container is a graph
   boundary and nothing crosses it.
 
-- `0020` — the same arrangement, but for **top-level** auxes, grafted at the ROOT of the Edit:
+- `0020` (same remark as `0019`) — the same arrangement, but for **top-level** auxes, grafted at the ROOT of the Edit:
   above the sum of the tracks, just before the master chain. Why there and not track by
   track: "a lane = a track", so a top-level sender and the aux it aims at are on different
   `AudioTrack`s — depending on each sending track would take a fan-out per track
@@ -151,7 +151,7 @@ Checked as still biting: `develop` still had the linear `std::find`.
   container) and an update of the comment on `createTopLevelAuxReturns`, which invoked "a
   MIDI clip's dedicated track" — it no longer exists on the app side.
 
-- `0022` — **PDC alignment of the send taps.** A tap is taken in the MIDDLE of the graph (the end of
+- `0022` (its delay lines are moot since `0039`) — **PDC alignment of the send taps.** A tap is taken in the MIDDLE of the graph (the end of
   its sender's chain) whereas all the latency equalisation happens downstream: the
   padding that brings the clips of a lane into agreement with one another, then the `SummingNode`'s
   `LatencyNode`s. So the wet copy lacked that delay, and by an amount *different per
@@ -466,7 +466,7 @@ Checked as still biting: `develop` still had the linear `std::find`.
   sample. Every explicit remap benefits: the plugin conversion (l.~1732), the rack input conversion
   (l.~1795), the clips' channel matching (l.~1252), the sidechain direct / key maps (l.~1637, ~1672 — the
   `0037` refusal of a bridge reader without a direct channel, written against this very defect, is left in
-  place). Branch `objekat-gainstage-0041` (local, NOT published), commit on top of `objekat-sends-0040`.
+  place). Branch `objekat-gainstage-0041` (published on the fork), commit on top of `objekat-sends-0040`.
   File: `tracktion_ChannelRemappingNode.*`.
 
 - `0042` — **an optional OUTPUT meter on a plugin (per-plugin VU of the signal view).** `Plugin` gains a
@@ -504,7 +504,7 @@ Checked as still biting: `develop` still had the linear `std::find`.
   (`shouldProcessPlugin && isEnabled`): a bypass bypasses the probe with it. The input call comes after the
   input has been copied for the bypass / latency path, so a bypass replays the untouched signal. OBJEKAT
   uses it for the editor bar's input / output trims and the gain match's K-weighted measurement
-  (`OBJPluginProbe.h`). Branch `objekat-probe-0045` (`8a8b5b453c0`, NOT published on the fork), commit on top
+  (`OBJPluginProbe.h`). Branch `objekat-probe-0045` (`8a8b5b453c0`, published on the fork), commit on top
   of `objekat-reverse-render-0044`. Files: `tracktion_Plugin.h`, `tracktion_PluginNode.cpp`.
 - `0046` — **a proxy clip whose played file is not there yet takes the original's channels.** Right after
   a reverse, or after its source file is reloaded, the reversed render is being made again in the
@@ -512,7 +512,7 @@ Checked as still biting: `develop` still had the linear `std::find`.
   `WaveNodeRealTime` of `0043` built a 0-channel sinc resampler — an assertion in `sinc_state_new` in Debug,
   silence otherwise. `createNodeForAudioClip` now falls back on the ORIGINAL file's channel count (the
   render has the same), and builds no node at all if that is 0 too. Branch `objekat-patches-3.5` locally
-  (`2790081b5da`, NOT published on the fork), commit on top of `objekat-probe-0045`. File:
+  (`2790081b5da`, published on the fork), commit on top of `objekat-probe-0045`. File:
   `tracktion_EditNodeBuilder.cpp`.
 - `0047` — **recorded wave input blocks map to the edit time of the block being rendered (calibration to
   the sample).** `DeviceManager` hands the audio inputs over after `nextBlockStarted()` and before
@@ -524,7 +524,7 @@ Checked as still biting: `develop` still had the linear `std::find`.
   two calls); `acceptInputBuffer` uses the first, skips the block for a context that has not started while
   the second is true, and, in the negative-adjustment branch, adds the block after the silence (it was
   lost). Measured: error 0 samples at bs 64..1024, cold and punch-in, on the virtual card and BlackHole.
-  Branch `objekat-record-0047` (`c629811cdc8`, NOT published on the fork), commit on top of
+  Branch `objekat-record-0047` (`c629811cdc8`, published on the fork), commit on top of
   `objekat-patches-3.5` (`2790081b5da`, 0046). Files: `tracktion_EditPlaybackContext.{h,cpp}`,
   `tracktion_WaveInputDevice.cpp`.
 - `0048` — **arming a destination that is already recording does not punch it out ("the record cuts itself
@@ -539,7 +539,7 @@ Checked as still biting: `develop` still had the linear `std::find`.
   armed AND recording (`isRecordingEnabled(id) && isRecording(id)`), keeping `restartPlayback` /
   `wasLivePlayActive` bookkeeping; disarming and a destination that is not recording behave as before.
   Reproduced and measured with `rec.start {debug_stall_ms}` on the virtual card (`tools/scenario_record.py`,
-  section R). Branch `objekat-record-0048` (`3ce916aa05e`, NOT published on the fork), commit on top of
+  section R). Branch `objekat-record-0048` (`3ce916aa05e`, published on the fork), commit on top of
   `objekat-record-0047` (`c629811cdc8`). File: `tracktion_InputDevice.cpp`.
 - `0049` — **a group's instrument keeps its notes** (docs/plan_groupes_midi.md, E1; proven by
   `tools/scenario_group_midi_proof.py` P4, P9, P12). Three defects, found with an instrument mounted on a
@@ -552,7 +552,7 @@ Checked as still biting: `develop` still had the linear `std::find`.
   forgets them. (c) `PluginNode`: with automation the plugin runs in sub-blocks of 128 samples and sees its MIDI
   relative to the sub-block, but the output was merged without putting the offset back: notes in a sub-block > 0
   moved EARLIER (-128 samples = -2.67 ms under a flat volume curve); `mergeFromWithOffset`. Branch
-  `objekat-group-midi-0049` (`f0648743dc2`, NOT published on the fork), commit on top of `objekat-record-0048`
+  `objekat-group-midi-0049` (`f0648743dc2`, published on the fork), commit on top of `objekat-record-0048`
   (`3ce916aa05e`). Files: `tracktion_MidiNode.cpp`, `tracktion_LoopingMidiNode.cpp`,
   `tracktion_ContainerClipNode.{h,cpp}`, `tracktion_PluginNode.cpp`.
 - `0050` — **recording through a loop: a monotone recording clock and a journal of the passes**
@@ -570,7 +570,7 @@ Checked as still biting: `develop` still had the linear `std::find`.
   change of the loop applied at once (`TransportControl::applyLoopToPlayHeadNow`); `isLooping=false` at the stop in the
   wave and MIDI recorders (no `_take_N`, one continuous file); the file never deleted when the end time looks earlier; no
   hole in the written blocks; monotone MIDI stamps; the take starts at the press and not at the loop's start
-  (`getDefaultRecordingParameters`). Branch `objekat-record-loop-0050` (`10e6401b937`, NOT published on the fork),
+  (`getDefaultRecordingParameters`). Branch `objekat-record-loop-0050` (`10e6401b937`, published on the fork),
   commit on top of `objekat-group-midi-0049` (`f0648743dc2`). Files: `tracktion_EditPlaybackContext.{h,cpp}`,
   `tracktion_TransportControl.{h,cpp}`, `tracktion_WaveInputDevice.cpp`, `tracktion_MidiInputDevice.cpp`,
   `tracktion_EditUtilities.cpp`, `tracktion_EngineBehaviour.h`, `tracktion_PlayHead.h`.
@@ -582,7 +582,7 @@ Checked as still biting: `develop` still had the linear `std::find`.
   `isRecording()` true as soon as ONE target of the device records: the player heard every earlier pass again under the new
   one, cumulatively, while the takes laid were muted as they should be (no clip mute can cut it: the note is not in the model).
   Under the flag `isLivePlayOverActive()` is false (nothing is kept) and `processSection` never replays what a buffer may hold.
-  Branch `objekat-record-playover-0051` (`c568be26795`, NOT published on the fork), commit on top of `objekat-record-loop-0050`
+  Branch `objekat-record-playover-0051` (`c568be26795`, published on the fork), commit on top of `objekat-record-loop-0050`
   (`10e6401b937`). File: `tracktion_MidiInputDeviceNode.cpp`.
 - `0052` — **an input-message filter the host can consume with** (`tools/scenario_mapping_consume.py`,
   `tools/test_control_midi_filter.cpp`; docs/plan_midi_mapping.md, increment 2). `MidiInputDevice::handleIncomingMidiMessage
@@ -590,7 +590,7 @@ Checked as still biting: `develop` still had the linear `std::find`.
   optional `MidiInputMessageFilter` (a process-wide atomic pointer, `MidiInputDevice::setIncomingMessageFilter`): a message it
   consumes reaches nothing else (no device instance, no recording, no `keyboardState`, no « All MIDI Ins » mirror). With no filter
   installed the path is the old one. `handleIncomingMidiMessageReportingConsumption` is the same door returning whether the message
-  was consumed (for a caller that mirrors by hand). Branch `objekat-mapping-0052` (`abc8e6281fa`, NOT published on the fork),
+  was consumed (for a caller that mirrors by hand). Branch `objekat-mapping-0052` (`abc8e6281fa`, published on the fork),
   commit on top of `objekat-record-playover-0051`. Files: `tracktion_MidiInputDevice.{h,cpp}`.
 - `0053` — **an aux return waits for the auxes of its level that send to it** (`tools/scenario_aux_to_aux.py`,
   docs/plan_retouches_2026-12-06_C_aux_vers_aux.md). `createAuxReturns` mounted every aux of a level as SIBLING branches of one
@@ -693,7 +693,7 @@ protects the CRs of CRLF sources: without it, the `mailinfo` of `git am` strips 
 body of the patch, which then stops matching the file, and you get a `patch does not apply` on a
 patch that is perfectly sound (`git apply` accepts it, for its part, which makes the diagnosis
 confusing). Only the JUCE sources were in that case, and `0010` was the only patch to touch
-them. Verified on the active series: the 28 patches apply with **and without** the option. It is
+them. Verified on the active series: the 28 patches of the time applied with **and without** the option. It is
 kept anyway, so that putting `0010` back does not silently break the procedure.
 
 The other snag on a fresh clone **used to be** the tracktion `.gitmodules`, which named juce as
@@ -704,7 +704,9 @@ does not go through the script. Patch `0031` settles it in the branch itself: ju
 HTTPS, same repository, same commit.
 
 Verification: `git -C tracktion_engine log --oneline 494e91d2ff5..HEAD | wc -l`
-must give as many as there are archives in the active series — today **40**. That number moves
+must give as many as there are archives in the active series — today **56** (`0001`→`0058`, holes at
+`0004` and `0010`). On THIS machine's branch, and on the fork's, it gives **58**: the history there also
+holds a perf patch and its revert (`a1d7c5b13ae`, `43f32a1e866`), whose sum is nothing. That number moves
 with every patch added and with every one set aside; `ls engine-patches/3.5/0*.patch | wc -l`
 says it without getting it wrong.
 

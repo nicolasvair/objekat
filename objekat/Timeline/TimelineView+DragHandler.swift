@@ -2530,8 +2530,8 @@ extension TimelineView {
         let dt = Double(value.translation.width) / pixelsPerSecond
         let t  = viewModel.snapTime(max(0, st.objectOrigin + st.originTime + dt),
                                     excluding: [st.markerID])
-        let window = viewModel.find(id: st.objectID)?.duration ?? 0
-        let rel = (t - st.objectOrigin).clamped(to: 0...max(0, window))
+        let window = viewModel.find(id: st.objectID)?.markerWindow ?? 0...0
+        let rel = (t - st.objectOrigin).clamped(to: window)
         // Clamped to the object's window: past an edge the mark stops, so the line stops too
         // (@see pinSnapGuide).
         viewModel.pinSnapGuide(to: st.objectOrigin + rel)

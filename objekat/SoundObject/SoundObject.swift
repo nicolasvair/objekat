@@ -795,6 +795,23 @@ struct SoundObject: Identifiable, Codable, Equatable {
     /// read (audit 2026-11-16 #1: the band drew from 0 while the engine played from `startTime`).
     /// @see EditViewModel.setObjectInfinite, which shifts the points when the origin changes.
     var automationOrigin: Double { isInfiniteBus ? 0 : startTime }
+    /// The marks one sees, in the marks' own frame. That frame is the object's START for every kind —
+    /// an infinite bus included, whose stored start does not move while it is infinite — so only the
+    /// bounds change: an infinite bus shows its marks over the whole timeline, not inside the window
+    /// it keeps hidden from its bounded life.
+    var markerWindow: ClosedRange<Double> {
+        isInfiniteBus ? -startTime ... .infinity : 0 ... max(0, duration)
+    }
+    /// False for a mark waiting behind an edge: kept, but neither drawn, grabbed nor snapped to.
+    func showsMarker(at t: Double) -> Bool {
+        t >= markerWindow.lowerBound - 1e-9 && t <= markerWindow.upperBound + 1e-9
+    }
+    /// Stretches in time what is held in seconds from the object's own zero over MUSICAL content: its
+    /// automation points and its marks (a tempo change, @see EditViewModel.resyncPositionsFromTracktion).
+    mutating func scaleCurvesAndMarkers(by k: Double) {
+        automation = automation.timeScaled(by: k)
+        markers    = markers.timeScaled(by: k)
+    }
     /// The object's own colour as 0xRRGGBB: the free colour if it has one, otherwise the old pastel
     /// its `colorIndex` points at. nil = none (the stem's).
     var customColorRGB: Int? {

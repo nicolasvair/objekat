@@ -133,8 +133,8 @@ extension EditViewModel {
             outcome.joined.formUnion(joinInsertTime(group: gid, at: lo, length: length, zoneStart: zoneStart))
         }
 
-        // 3. The infinite buses on a selected row: no edge to move, but the curves are time.
-        for id in after.blankedBuses where insertBlank(inAutomationOf: id, at: lo, length: length) {
+        // 3. The infinite buses on a selected row: no edge to move, but the curves and the marks are time.
+        for id in after.blankedBuses where insertBlank(inBus: id, at: lo, length: length) {
             outcome.blanked += 1
         }
 
@@ -208,18 +208,30 @@ extension EditViewModel {
         return (units, buses)
     }
 
-    /// Opens the blank in the automation of ONE object, whose curve times are relative to its
-    /// start. Returns true if a curve changed (pushed to the engine then).
-    ///
-    /// The origin is the object's `automationOrigin` — its start, or 0 for an infinite bus — the
-    /// one the engine reads a curve against (@see `modelCurvePoints`) and the band draws from.
+    /// Opens the blank in what an INFINITE BUS holds of time itself: its curves and its marks. It has
+    /// no edge to move. True if something changed. Two origins: a curve counts from the
+    /// `automationOrigin` (the timeline's zero), a mark from the stored start (@see SoundObject.markerWindow).
     @discardableResult
-    private func insertBlank(inAutomationOf id: UUID, at lo: Double, length: Double) -> Bool {
+    func insertBlank(inBus id: UUID, at lo: Double, length: Double) -> Bool {
         guard let obj = find(id: id) else { return false }
-        let blanked = obj.automation.insertingTime(at: lo - obj.automationOrigin, length: length)
-        guard blanked != obj.automation else { return false }
-        update(id: id) { $0.automation = blanked }
-        if let o = find(id: id) { pushAutomation(o) }
+        return setBusTime(obj, automation: obj.automation.insertingTime(at: lo - obj.automationOrigin, length: length),
+                          markers: obj.markers.insertingTime(at: lo - obj.startTime, length: length))
+    }
+
+    /// The mirror of `insertBlank(inBus:)`: the passage [lo, hi] goes from its curves and its marks.
+    @discardableResult
+    func spliceTime(inBus id: UUID, lo: Double, hi: Double) -> Bool {
+        guard let obj = find(id: id) else { return false }
+        let o = obj.automationOrigin, s = obj.startTime
+        return setBusTime(obj, automation: obj.automation.splicedInTime(removing: lo - o, to: hi - o),
+                          markers: obj.markers.splicedInTime(removing: lo - s, to: hi - s))
+    }
+
+    private func setBusTime(_ obj: SoundObject, automation: [AutomationLane], markers: [Marker]) -> Bool {
+        let curvesChanged = automation != obj.automation
+        guard curvesChanged || markers != obj.markers else { return false }
+        update(id: obj.id) { $0.automation = automation; $0.markers = markers }
+        if curvesChanged, let o = find(id: obj.id) { pushAutomation(o) }
         return true
     }
 
@@ -232,14 +244,14 @@ extension EditViewModel {
     ///    its curves and marks take the blank at `lo` in their own frame. The IN/OUT bounds of an
     ///    armed loop are mapped in absolute terms, so they stay opposite the same material (a
     ///    LOOPING container is refused upstream).
-    ///  • An infinite container has no window: only its automation takes the blank.
+    ///  • An infinite container has no window: only its automation and its marks take the blank.
     ///
     /// `endIncluded`: an end exactly at `lo` goes on too (a duplicated zone that ends with the
     /// container, @see blankOpensInside).
     func growContainer(_ id: UUID, at lo: Double, length: Double, endIncluded: Bool = false) {
         guard let obj = find(id: id) else { return }
         if obj.isInfiniteBus {
-            insertBlank(inAutomationOf: id, at: lo, length: length)
+            insertBlank(inBus: id, at: lo, length: length)
             return
         }
         let s = obj.startTime, e = s + obj.duration

@@ -103,8 +103,10 @@ struct ObjectMarkersOverlay: View {
                 // block it would also run out over the neighbouring clip.
                 let edgesPx = e.item.markers
                     .map { startPx + $0.time * pixelsPerSecond }.sorted()
-                let blockEndPx = startPx + e.item.duration * pixelsPerSecond + p.dRight
-                let windowStartPx = startPx + p.dLeft
+                let window = e.item.markerWindow
+                let blockEndPx = e.item.isInfiniteBus ? width
+                    : startPx + window.upperBound * pixelsPerSecond + p.dRight
+                let windowStartPx = startPx + window.lowerBound * pixelsPerSecond + p.dLeft
                 for m in e.item.markers {
                     // Behind an edge: kept in the model, not drawn. A left trim or the right half of
                     // a cut pushes a marker out of the window, where it waits for the edge to be
