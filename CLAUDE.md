@@ -33,12 +33,11 @@ Four local branches are published NOWHERE and must stay that way: `history`,
 Engine base **tracktion 3.5**, in `tracktion_engine/` — the folder carried the version in its
 name until 3 September 2026 (`tracktion_engine-3.2.0/`, wrong since the 3.5 bump); it no
 longer does, so it can no longer go stale. The fork's branch `objekat-patches-3.5` is at
-`b8b1b91acfd` (series up to `0056`); `494e91d2ff5` is still its ancestor.
+`ccb20147613` (series up to `0058`, published 22 December 2026); `494e91d2ff5` is still its ancestor.
 An engine series of **56** patches on `main` in `engine-patches/3.5/`, numbered `0001`→`0058` with two
 holes: `0004` and `0010`, the only JUCE ones, were set aside on 3 September 2026 into `pending/`
-(see its README). **`0057` and `0058` (loop phases, 21 December 2026) are NOT published on the fork, and
-`main`'s gitlink (`ccb20147613`, branch `objekat-loop-0057`) points at them: publish before pushing `main`.
-The next free number is `0059`.** The entries below say "next free" and "published" as of THEIR date:
+(see its README). It is also `main`'s gitlink. **The next free number is `0059`; publish a new
+patch on the fork before pushing a `main` whose gitlink points at it.** The entries below say "next free" and "published" as of THEIR date:
 this paragraph and `engine-patches/3.5/README.md` are the current state. It is the ONLY series left: the four archives of
 the 3.2 base went out on 4 September and were DELETED the same day, archive folder included —
 they insured only `sav-moteur-en-pistes`, which is published nowhere. Nothing is lost for all
