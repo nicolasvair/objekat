@@ -47,6 +47,8 @@ nonisolated enum ObjectMenuAction: Equatable {
     case groupSelection
     /// Jointive pieces of a cut group → ONE group again (the selection, or the range's junction).
     case healGroups
+    /// Infinite on / off for the whole selection (objects scope only, @see canToggleInfinite).
+    case setInfinite(Bool)
     /// An aux clip over the range (zone scope, no object under the point).
     case createAux
     /// A MIDI clip over the range (zone scope, no object under the point).
@@ -72,6 +74,7 @@ nonisolated enum ObjectMenuAction: Equatable {
         case .deconsolidate:      return "deconsolidate"
         case .groupSelection:     return "group_selection"
         case .healGroups:         return "heal_groups"
+        case .setInfinite:        return "set_infinite"
         case .createAux:         return "create_aux"
         case .createMidiClip:     return "create_midi_clip"
         case .setColor:           return "set_color"
@@ -88,7 +91,7 @@ struct ObjectMenuEntry: Equatable {
     let title: String
     var isEnabled: Bool = true
     var toolTip: String? = nil
-    /// `setColor(nil)` only: the stem's colour is the current one.
+    /// `setColor(nil)`: the stem's colour is the current one. `setInfinite`: everything is infinite.
     var isChecked: Bool = false
     /// `setColor(nil)` only: the clicked object's own colour, for the palette that follows it.
     var currentColor: ObjectColorValue? = nil
@@ -199,6 +202,13 @@ extension EditViewModel {
         // 'Join' — two or more objects on the scope that can follow each other become one (greyed, with the reason, when they cannot).
         if let heal = healMenuEntry(scope: scope, targetIDs: targetIDs) { out.append(heal) }
 
+        // 'Infinite', ticked when everything selected already is; absent as soon as one object cannot be.
+        if item != nil, case .objects(let ids) = scope, canToggleInfinite(ids) {
+            let allOn = ids.allSatisfy { find(id: $0)?.isInfinite == true }
+            out.append(ObjectMenuEntry(action: .setInfinite(!allOn), title: L("menu.context.infinite"),
+                                       isEnabled: !ids.contains { isBaking($0) }, isChecked: allOn))
+        }
+
         guard let item else { return out }
 
         // Third-party scripts declared for an OBJECT context: they have no business in the bar's
@@ -285,6 +295,8 @@ extension EditViewModel {
             createGroupFromSelection(ids)
         case .healGroups:
             _ = healGroups(ids: Array(ids))
+        case .setInfinite(let on):
+            setObjectsInfinite(ids: ids, on: on)
         case .createAux, .createMidiClip, .baking:
             break   // zone scope only / informational
         case .setColor(let value):

@@ -215,6 +215,8 @@ extension EditViewModel {
                                               lane: max(0, anchor.lane + dActual)))
                 }
                 for obj in copies { add(obj) }
+                // An infinite bus copied along, or met by a copy: never two things on its row.
+                settleCopiedRows(copies.map(\.id))
                 // Every kind, as `altEjectFromGroup` and the paste do: a pose OVERWRITES wherever it
                 // lands. Filtered to clips, an ⌥-copied GROUP was laid over its neighbour of the same
                 // root lane, both intact and drawn on top of each other.

@@ -1568,7 +1568,10 @@ extension TimelineView {
             for e in entries {
                 switch e.action {
                 case .runExtension, .setColor, .createFXLink: continue
-                default: menu.addItem(menuItem(e))
+                default:
+                    let item = menuItem(e)
+                    item.state = e.isChecked ? .on : .off
+                    menu.addItem(item)
                 }
             }
 

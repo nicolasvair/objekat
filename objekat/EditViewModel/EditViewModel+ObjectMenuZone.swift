@@ -94,8 +94,8 @@ extension EditViewModel {
         case .runExtension(let pluginID, let entryIndex):
             let pieces = isolateTimeSelectionAsOneStep(sel)
             runObjectExtension(pluginID: pluginID, entryIndex: entryIndex, objectIDs: pieces)
-        case .baking, .consolidateLinked, .groupSelection, .healGroups, .createAux, .createMidiClip:
-            break   // handled above
+        case .baking, .consolidateLinked, .groupSelection, .healGroups, .setInfinite, .createAux, .createMidiClip:
+            break   // handled above, or objects scope only
         }
     }
 }

@@ -16677,6 +16677,29 @@
         }
       }
     },
+    "menu.context.infinite": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Infinite"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Infinito"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Infini"
+          }
+        }
+      }
+    },
     "menu.context.marker.create": {
       "extractionState": "manual",
       "localizations": {

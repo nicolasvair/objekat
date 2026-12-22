@@ -58,6 +58,33 @@ extension EditViewModel {
         isDirty = true
     }
 
+    /// True when the 'Infinite' entry of the object menu makes sense for ALL of `ids`: top-level auxes and
+    /// groups only — one clip, one consolidated instance or one child of a group among them, and it is not
+    /// offered. The stage of an open consolidated object is a group for the time of the edit only: left out.
+    func canToggleInfinite(_ ids: Set<UUID>) -> Bool {
+        !ids.isEmpty && ids.allSatisfy { canMakeInfinite($0) && !isSessionScaffold($0) }
+    }
+
+    /// Turns infinite on / off for several objects in ONE undo point (the object menu). Nothing happens
+    /// when one of them cannot (@see canToggleInfinite) or when they all are already as asked.
+    func setObjectsInfinite(ids: Set<UUID>, on: Bool) {
+        guard canToggleInfinite(ids) else { return }
+        let targets = items.filter { ids.contains($0.id) && $0.isInfinite != on }
+            .sorted { ($0.lane, $0.startTime) < ($1.lane, $1.startTime) }.map(\.id)
+        guard !targets.isEmpty else { return }
+        singleUndoStep {
+            syncingMovedRows { for id in targets { setObjectInfinite(id: id, on: on) } }
+        }
+    }
+
+    /// Runs `body`, then tells the engine about every top-level object whose row it changed: the lane only
+    /// reaches the engine through `syncPosition` (@see moveInfiniteBlock).
+    private func syncingMovedRows(_ body: () -> Void) {
+        let before = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0.lane) })
+        body()
+        for o in items { if let row = before[o.id], row != o.lane { syncPosition(o) } }
+    }
+
     /// Moves an infinite bus onto an EMPTY row, inserted just under its current one: every
     /// top-level object on the following rows moves down a notch. A no-op if it is already alone on
     /// its own. No undo of its own: called inside `setObjectInfinite`'s transaction.
@@ -178,6 +205,61 @@ extension EditViewModel {
         }
         isDirty = true
         return true
+    }
+
+    // MARK: - ⌥: the copy of what an infinite bus carries
+
+    /// True if a copy of the block can be laid `delta` base rows further. A copy never refuses an occupied
+    /// row (an infinite copy gets a row of its own, @see settleCopiedRows); only the stage of an open
+    /// consolidated object does, which is neither overwritten nor copied.
+    func canCopyInfiniteBlock(ids: Set<UUID>, by delta: Int) -> Bool {
+        let block = items.filter { ids.contains($0.id) }
+        guard delta != 0, let top = block.map(\.lane).min(), top + delta >= 0,
+              !block.contains(where: { isSessionScaffold($0.id) }) else { return false }
+        return !block.contains { o in
+            !o.isInfiniteBus && items.contains {
+                isSessionScaffold($0.id) && $0.lane == o.lane + delta
+                    && $0.startTime < o.startTime + o.duration && $0.startTime + $0.duration > o.startTime
+            }
+        }
+    }
+
+    /// Lays a COPY of the block `delta` base rows further, never in time: the originals stay, the copies
+    /// are what is selected. False = refused, nothing touched. No undo of its own.
+    @discardableResult
+    func copyInfiniteBlock(ids: Set<UUID>, by delta: Int, notes: Set<UUID> = []) -> Bool {
+        guard canCopyInfiniteBlock(ids: ids, by: delta) else { return false }
+        let carried = comments.filter { notes.contains($0.id) }
+        // The copies first, then the laying: the sends between them are rewired onto the copies (as paste).
+        var idMap: [UUID: UUID] = [:]
+        let raw = items.filter { ids.contains($0.id) }.map { o -> SoundObject in
+            var copy = makeCopy(folded(o), startTime: o.startTime, lane: o.lane + delta, idMap: &idMap)
+            if case .group(let children, _) = copy.kind {   // folded, as every ⌥ copy (@see makeAltCopy)
+                copy.kind = .group(children: children, isExpanded: false)
+            }
+            return copy
+        }
+        let copies = raw.map { Self.remappingSends($0, using: idMap) }
+        batchItemsMutation { for copy in copies { add(copy) } }
+        resyncAllSends()
+        settleCopiedRows(copies.map(\.id))
+        for copy in copies { resolveOverlaps(for: copy.id) }
+        let laid = carried.isEmpty ? [] : applyCommentCarry(
+            carried.map { (note: $0, parent: nil, lane: max(0, $0.lane + delta)) }, dt: 0, copying: true)
+        selectLaid(objects: Set(copies.map(\.id)), comments: laid)
+        isDirty = true
+        return true
+    }
+
+    /// The rows of freshly laid copies: an infinite copy landing on an occupied row gets its own just below
+    /// (@see sanitizeInfiniteConflicts), and an infinite bus met by a finite copy gets its own likewise
+    /// (@see giveInfiniteBusesOwnRow). No undo of its own.
+    func settleCopiedRows(_ ids: [UUID]) {
+        let placed = items.filter { ids.contains($0.id) }.sorted { $0.lane < $1.lane }
+        syncingMovedRows {
+            sanitizeInfiniteConflicts(newlyPlaced: placed.filter(\.isInfiniteBus).map(\.id))
+        }
+        giveInfiniteBusesOwnRow(metBy: Set(placed.filter { !$0.isInfiniteBus }.map(\.id)))
     }
 
     /// Moves an infinite bus onto another TOP-LEVEL row, by the rule above. Returns the row it

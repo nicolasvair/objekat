@@ -380,6 +380,10 @@ struct InfiniteBusDragState {
     let originDisplayLane: Int
     var targetDisplayLane: Int
     var accepted: Bool = false
+    /// The same travel in BASE rows (what the release applies).
+    var baseTravel: Int = 0
+    /// ⌥ held: the release lays a copy and the originals stay. Reread on every frame, as a block's.
+    var isAltCopy: Bool = false
 
     /// True once the hand has really left the row it set off from — under that, a drag is a click
     /// that trembled and nothing moves.
@@ -1619,7 +1623,7 @@ extension TimelineView {
     /// empty rectangle was drawn at the target row — a preview one had to read rather than
     /// recognise, and the only gesture of the canvas that worked that way.
     func infiniteBusPreviewDY(for id: UUID) -> Double {
-        guard let bd = infiniteBusDrag, bd.ids.contains(id) else { return 0 }
+        guard let bd = infiniteBusDrag, !bd.isAltCopy, bd.ids.contains(id) else { return 0 }
         return Double(bd.targetDisplayLane - bd.originDisplayLane) * laneStep
     }
 
@@ -1628,14 +1632,14 @@ extension TimelineView {
     /// down on somebody's matter would cover it whole, so the refusal has to be visible while the
     /// hand can still go elsewhere. It is said ON the band, which is where the eye already is.
     func infiniteBusDragRefused(_ id: UUID) -> Bool {
-        guard let bd = infiniteBusDrag, bd.ids.contains(id) else { return false }
+        guard let bd = infiniteBusDrag, !bd.isAltCopy, bd.ids.contains(id) else { return false }
         return bd.travelled && !bd.accepted
     }
 
     func previewOffset(for object: SoundObject) -> (dx: Double, dy: Double)? {
         // A finite object carried along with an infinite bus: the same rows, no time (the bus itself is
         // drawn by `infiniteBusPreviewDY`).
-        if infiniteBusDrag?.ids.contains(object.id) == true, !object.isInfiniteBus {
+        if let bd = infiniteBusDrag, !bd.isAltCopy, bd.ids.contains(object.id), !object.isInfiniteBus {
             return (0, infiniteBusPreviewDY(for: object.id))
         }
         guard let md = moveDrag, md.ids.contains(object.id) else { return nil }
@@ -1688,6 +1692,7 @@ extension TimelineView {
     var commentPreviewOffsets: [UUID: CGSize] {
         var out: [UUID: CGSize] = [:]
         if let bd = infiniteBusDrag {
+            guard !bd.isAltCopy else { return out }   // ⌥: the originals stay (@see commentGhosts)
             let size = CGSize(width: 0, height: infiniteBusPreviewDY(for: bd.id))
             for p in viewModel.visibleComments {
                 let carried = p.parentID.map { bd.ids.contains($0) } ?? bd.notes.contains(p.id)
@@ -1713,6 +1718,12 @@ extension TimelineView {
     /// The copies a ⌥ gesture is about to lay down, drawn where they would land (the originals stay
     /// where they are). Empty outside such a gesture.
     var commentGhosts: [CommentGhost] {
+        if let bd = infiniteBusDrag, bd.isAltCopy, bd.travelled {
+            let dy = Double(bd.targetDisplayLane - bd.originDisplayLane) * laneStep
+            return viewModel.visibleComments.filter { $0.parentID == nil && bd.notes.contains($0.id) }.map {
+                CommentGhost(comment: $0.comment, absStart: $0.absStart, displayLane: $0.displayLane, dx: 0, dy: dy)
+            }
+        }
         guard let md = moveDrag, md.isAltCopy, !md.carriedComments.isEmpty else { return [] }
         let dx = md.dt * pixelsPerSecond
         let dy = Double(md.dl) * laneStep
@@ -1787,7 +1798,24 @@ extension TimelineView {
         return true
     }
 
+    /// The INFINITE buses a ⌥ gesture is about to copy, each with the y of its copy's band: a band has
+    /// no window to draw a block from (@see altDragGhosts, which leaves them out).
+    var altBusGhosts: [(bus: SoundObject, y: Double, refused: Bool)] {
+        let ids: Set<UUID>, dy: Double, refused: Bool
+        if let bd = infiniteBusDrag, bd.isAltCopy, bd.travelled {
+            (ids, dy, refused) = (bd.ids, Double(bd.targetDisplayLane - bd.originDisplayLane) * laneStep, !bd.accepted)
+        } else if let md = moveDrag, md.isAltCopy, md.altFragmentObjects == nil {
+            (ids, dy, refused) = (md.ids, moveDragDY(md), false)
+        } else { return [] }
+        return viewModel.laneEntries.filter { ids.contains($0.item.id) && $0.item.isInfiniteBus }.map {
+            ($0.item, rulerHeight + Double($0.displayLane) * laneStep + dy, refused)
+        }
+    }
+
     var altDragGhosts: [(object: SoundObject, dx: Double, dy: Double)] {
+        if let bd = infiniteBusDrag, bd.isAltCopy, bd.travelled {
+            return altGhosts(of: bd.ids, dx: 0, dy: Double(bd.targetDisplayLane - bd.originDisplayLane) * laneStep)
+        }
         guard let md = moveDrag, md.isAltCopy else { return [] }
         let dx = md.dt * pixelsPerSecond
         let dragDy = moveDragDY(md)
@@ -1808,9 +1836,14 @@ extension TimelineView {
         // Each moved object → a simple block (a group = folded), positioned at its current
         // display lane through laneEntries (robust to nesting); all the Y is carried by dy
         // (lane = 0 ⇒ displayLane(for: 0) = 0, consistent between the block and the '+' badge).
+        return altGhosts(of: md.ids, dx: dx, dy: dragDy)
+    }
+
+    private func altGhosts(of ids: Set<UUID>, dx: Double,
+                           dy dragDy: Double) -> [(object: SoundObject, dx: Double, dy: Double)] {
         let entries = viewModel.laneEntries
-        return md.ids.compactMap { id -> (SoundObject, Double, Double)? in
-            guard let e = entries.first(where: { $0.item.id == id }) else { return nil }
+        return ids.compactMap { id -> (SoundObject, Double, Double)? in
+            guard let e = entries.first(where: { $0.item.id == id }), !e.item.isInfiniteBus else { return nil }
             var disp = e.item
             disp.lane = 0
             if case .group(let children, _) = disp.kind {
@@ -1960,7 +1993,7 @@ extension TimelineView {
     /// block is asked, which is what keeps a scroll's frame free of it.
     var hasPreviewGesture: Bool {
         if let md = moveDrag, !md.isAltCopy { return true }
-        if let bd = infiniteBusDrag, bd.ids.count > 1 { return true }
+        if let bd = infiniteBusDrag, !bd.isAltCopy, bd.ids.count > 1 { return true }
         // A crossfade drag previews its objects from the gesture's copies, once it has asked for
         // something (before that nothing differs from the model).
         if crossfadeDrag?.shadow != nil { return true }
@@ -2605,17 +2638,27 @@ extension TimelineView {
         let dl = Int((Double(value.translation.height) / laneStep).rounded())
         let travel = viewModel.infiniteBlockTravel(grabbed: state.id, ids: state.ids, dl: dl)
         state.targetDisplayLane = state.originDisplayLane + travel.display
-        state.accepted = viewModel.infiniteBlockLanding(ids: state.ids, by: travel.base) != nil
+        state.baseTravel = travel.base
+        setInfiniteBusCopy(&state, NSEvent.modifierFlags.contains(.option))
 
         guard phase == .ended else { infiniteBusDrag = state; return }
         infiniteBusDrag = nil
         guard state.travelled, state.accepted else { return }
         viewModel.pushUndo()
+        let done = state.isAltCopy
+            ? viewModel.copyInfiniteBlock(ids: state.ids, by: travel.base, notes: state.notes)
+            : viewModel.moveInfiniteBlock(ids: state.ids, by: travel.base, notes: state.notes)
         // Refused after all (the model is the authority, not the preview): the point just pushed
         // would be an undo that undoes nothing.
-        if !viewModel.moveInfiniteBlock(ids: state.ids, by: travel.base, notes: state.notes) {
-            _ = viewModel.undoStack.popLast()
-        }
+        if !done { _ = viewModel.undoStack.popLast() }
+    }
+
+    /// Move or ⌥ copy, and whether the row under the hand takes it: the two do not refuse the same rows.
+    func setInfiniteBusCopy(_ state: inout InfiniteBusDragState, _ copying: Bool) {
+        state.isAltCopy = copying
+        state.accepted = copying
+            ? viewModel.canCopyInfiniteBlock(ids: state.ids, by: state.baseTravel)
+            : viewModel.infiniteBlockLanding(ids: state.ids, by: state.baseTravel) != nil
     }
 
     /// A comment taken by hand: its BODY starts the object's own move gesture (`beginMoveFromComment`

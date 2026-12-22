@@ -1367,6 +1367,7 @@ struct TimelineView: View {
             // The cut by dragging rereads ⌥ on every frame too, and a frame only comes at the
             // next pixel: without this, arming the ripple without moving changed nothing on screen.
             cutDrag?.ripple = held
+            if var bd = infiniteBusDrag { setInfiniteBusCopy(&bd, held); infiniteBusDrag = bd }
             guard moveDrag?.timeSelectionAnchor == nil else { return }
             moveDrag?.isAltCopy = held
             // The insertion between two lanes depends on ⌥ (a copy pushes its originals too, and an
@@ -1617,10 +1618,10 @@ struct TimelineView: View {
             // when it arrives: it asks whether this can be taken hold of at all. A band that
             // answered with a resize cursor read as an edge one could pull. The axis needs no
             // announcing — the band only ever goes up and down, and one pixel of travel says so.
-            // Never `dragCopy` under ⌥, unlike a block: there is no copy of a bus at the end of
-            // that gesture, and a cursor promising one would be lying.
+            // `dragCopy` under ⌥, as on a block's body: the gesture lays a copy.
             if infiniteBusBandHit(at: pos) != nil {
-                TimelineCursorKeeper.set(NSCursor.openHand)
+                TimelineCursorKeeper.set(NSEvent.modifierFlags.contains(.option)
+                                         ? NSCursor.dragCopy : NSCursor.openHand)
                 hoverStore.setEditZoneHover(nil)
                 return
             }
@@ -1899,8 +1900,10 @@ struct TimelineView: View {
     /// An infinite bus's block: a band set on the VISIBLE WINDOW (so its rounded corners always
     /// stay on screen), in the visual language of its type — an aux keeps its mesh.
     /// Selection and handling go through the canvas (hit-testing via `clipRect`), like a clip.
+    /// `ghost`: the band of the COPY a ⌥ gesture is about to lay (@see altBusGhosts), at its own y.
     private func infiniteBusBand(for item: SoundObject, displayLane dl: Int,
-                                 sendRows memo: [UUID: [SendRow]]? = nil) -> some View {
+                                 sendRows memo: [UUID: [SendRow]]? = nil,
+                                 ghost: (y: Double, refused: Bool)? = nil) -> some View {
         InfiniteBusBandView(
             item: item,
             color: item.customColor ?? viewModel.stemColor(for: item.id),
@@ -1910,8 +1913,8 @@ struct TimelineView: View {
             featureBadges: viewModel.featureBadges(of: item),
             blockHeight: blockHeight,
             // Being carried: the band follows the hand, like any block (@see infiniteBusPreviewDY).
-            yPos: rulerHeight + Double(dl) * laneStep + infiniteBusPreviewDY(for: item.id),
-            dragRefused: infiniteBusDragRefused(item.id),
+            yPos: ghost?.y ?? (rulerHeight + Double(dl) * laneStep + infiniteBusPreviewDY(for: item.id)),
+            dragRefused: ghost?.refused ?? infiniteBusDragRefused(item.id),
             scrollAnchor: scrollAnchor,
             viewportWidth: viewportWidth,
             waveformCache: waveformCache,
@@ -1919,7 +1922,7 @@ struct TimelineView: View {
             waveformDisplayDB: viewModel.waveformDisplayDB,
             offBins: viewModel.offFXLinkIDs,
             secPerBeat: 60.0 / viewModel.tempo,
-            isRenaming: viewModel.renamingID == item.id,
+            isRenaming: ghost == nil && viewModel.renamingID == item.id,
             onRename: { label in
                 if let label { viewModel.renameObject(id: item.id, label: label) }
                 viewModel.renamingID = nil
@@ -4031,6 +4034,16 @@ struct TimelineView: View {
         // each ghost previewed at its travel through `BlockPreviewGeometry`) and a second one the
         // "+" badges.
         let ghosts = altDragGhosts
+        let busGhosts = altBusGhosts
+        ForEach(busGhosts, id: \.bus.id) { g in
+            infiniteBusBand(for: g.bus, displayLane: 0, ghost: (g.y, g.refused))
+                .opacity(0.6)
+                .allowsHitTesting(false)
+                .zIndex(2)
+            // The same "+", at the left of the band — which is the visible window's.
+            InfiniteBusCopyBadge(scrollAnchor: scrollAnchor, y: g.y + 6)
+                .zIndex(2.1)
+        }
         if !ghosts.isEmpty {
             // Only the ghosts the viewport can see (the rich ghosts were not culled at all).
             let ghostMargin = 80.0
