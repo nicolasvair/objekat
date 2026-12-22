@@ -49,6 +49,15 @@ extension EditViewModel {
         persistRecentProjects()
     }
 
+    /// The entries that lie in a folder that moved go on naming their file (@see applyFolderMove).
+    func moveRecentProjects(_ move: FolderMove) {
+        lastProjectFolder = lastProjectFolder.map { move.rewriting($0) }
+        guard recentProjects.contains(where: { move.moved($0.path) != nil }) else { return }
+        var seen = Set<String>()
+        recentProjects = recentProjects.map { move.rewriting($0) }.filter { seen.insert($0.path).inserted }
+        persistRecentProjects()
+    }
+
     private func persistRecentProjects() {
         // The last lock before `UserDefaults`: under `--no-recent` the list lives in memory for
         // the length of the session (removing a dead entry, "Clear") and the user's
@@ -133,7 +142,9 @@ extension EditViewModel {
     /// It writes where it read, and does not rename a file under the user's feet.
     func save() {
         if let url = projectURL {
-            writeSession(to: url)
+            if !writeSession(to: url), followProjectFolder() == .missing {
+                notify(L("tabs.saveTab.failed.title"), saveFailureInfo(projectName))
+            }
         } else {
             saveAs()
         }
@@ -174,7 +185,7 @@ extension EditViewModel {
             notify(L("tabs.saveAs.alreadyOpen.title"), L("tabs.saveAs.alreadyOpen.message"))
             return false
         }
-        return writeSession(to: fileURL)
+        return writeSession(to: fileURL, asNew: true)
     }
 
     /// The "Save as" panel, as the menu shows it — title, suggested name, folder creation. Static
@@ -349,11 +360,15 @@ extension EditViewModel {
     /// each stage goes back to the closed instance it opens from, each mirror to its snapshot
     /// (@see itemsFoldingOpenSessions). `project.get_state` (the no-argument form) shows what is on
     /// screen instead.
-    func encodedSession(projectFolder folder: URL, foldingSessions: Bool = true) throws -> Data {
+    ///
+    /// `move`: the folder moved and the model could not follow yet — only what is WRITTEN is rewritten.
+    func encodedSession(projectFolder folder: URL, foldingSessions: Bool = true,
+                        move: FolderMove? = nil) throws -> Data {
         let captured = itemsWithCapturedPluginStates()
-        let doc = projectDocument(items: portableItems(foldingSessions ? itemsFoldingOpenSessions(captured) : captured,
-                                                       projectFolder: folder),
-                                  consolidateDefinitions: Array(consolidateDefinitions.values))
+        let folded = foldingSessions ? itemsFoldingOpenSessions(captured) : captured
+        var doc = projectDocument(items: folded, consolidateDefinitions: Array(consolidateDefinitions.values))
+        if let move { doc = move.rewriting(doc) }
+        doc.items = portableItems(doc.items, projectFolder: folder)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         return try encoder.encode(doc.withPortableExportPrefs(projectFolder: folder))
@@ -363,13 +378,32 @@ extension EditViewModel {
     /// (samples/, waveforms/) then writes the JSON. `fileURL` becomes the active version.
     /// Internal (and not private): this is the AppKit-free heart `project.save` /
     /// `project.save_as` plug into, with `saveAs()` keeping the choice of path through a panel.
+    ///
+    /// `asNew`: a "Save as" — the folder is created if need be. A plain save never creates it: the
+    /// project follows its folder if it moved, and the save is refused if it is gone
+    /// (@see EditViewModel+ProjectFolder).
     @discardableResult
-    func writeSession(to fileURL: URL) -> Bool {
+    func writeSession(to requested: URL, asNew: Bool = false) -> Bool {
+        let isCurrent = requested == projectURL
+        let state = followProjectFolder()
+        if !asNew {
+            if state == .missing {
+                Diag.log(.proj, "enregistrement refusé : dossier du projet introuvable")
+                return false
+            }
+            if case .busy(let move) = state { return writeMovedSession(move) }
+        } else if case .busy = state {
+            // The paths in memory still name the old place: a copy elsewhere would keep them.
+            notify(L("tabs.saveTab.failed.title"), L("project.folder.busy.info"))
+            return false
+        }
+        let fileURL = isCurrent && !asNew ? (projectURL ?? requested) : requested
         // A Save As into ANOTHER folder waits for the consolidation render (@see EditViewModel+ConsolidateDuringRender).
         if refusesSaveAsDuringRender(to: fileURL) { return false }
         Diag.log(.proj, "enregistrement → \(fileURL.path) (objets=\(items.count))")
         do {
             let folder = fileURL.deletingLastPathComponent()
+            if asNew { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
             try Self.createProjectTree(in: folder)
             try encodedSession(projectFolder: folder).write(to: fileURL, options: .atomic)
             projectURL = fileURL
@@ -386,14 +420,27 @@ extension EditViewModel {
         }
     }
 
-    /// Guarantees a project folder's tree (itself, `waveforms/`, `samples/`) — the half of
+    /// The save of a project whose folder moved while a render, a recording or an export holds the
+    /// document: the file is written at the folder's new place, the model follows later.
+    private func writeMovedSession(_ move: FolderMove) -> Bool {
+        guard let url = projectURL.map({ move.rewriting($0) }) else { return false }
+        do {
+            try encodedSession(projectFolder: move.new, move: move).write(to: url, options: .atomic)
+            isDirty = false
+            Diag.log(.proj, "enregistré dans le dossier déplacé → \(url.path)")
+            return true
+        } catch {
+            Diag.log(.proj, "enregistrement ÉCHOUÉ : \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    /// Guarantees the tree inside a project folder that EXISTS (`waveforms/`, `samples/`) — the half of
     /// `writeSession` that has nothing to do with the view-model's own state, shared with
     /// `writeDocument`.
     private static func createProjectTree(in folder: URL) throws {
-        let fm = FileManager.default
-        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
-        try fm.createDirectory(at: waveformsDir(in: folder), withIntermediateDirectories: true)
-        try fm.createDirectory(at: samplesDir(in: folder), withIntermediateDirectories: true)
+        try createFolder(waveformsDir(in: folder), inProject: folder)
+        try createFolder(samplesDir(in: folder), inProject: folder)
     }
 
     /// Writes an ALREADY-BUILT document to disk (the project tree, then the JSON) with NO effect
@@ -726,7 +773,7 @@ extension EditViewModel {
             // behind it would throw away exactly the changes the user just asked to keep.
             if let url = projectURL {
                 guard writeSession(to: url) else {
-                    notify(L("tabs.saveTab.failed.title"), L("dialog.dirty.saveFailed.info", projectName))
+                    notify(L("tabs.saveTab.failed.title"), saveFailureInfo(projectName))
                     return false
                 }
                 return true

@@ -33,6 +33,8 @@ struct ParkedProject {
     /// (@see EditViewModel+ChangedFiles) — so a file rewritten while the tab was parked is caught
     /// against what the tab last saw, not against nothing.
     var fileIdentities: [String: SourceFileIdentity] = [:]
+    /// The hold on this tab's project folder (@see EditViewModel+ProjectFolder).
+    var folderAnchor: ProjectFolderAnchor? = nil
 }
 
 extension EditViewModel {
@@ -184,7 +186,8 @@ extension EditViewModel {
                              loopModeEnabled: loopModeEnabled,
                              loopRegion: loopRegion,
                              viewport: currentViewport,
-                             fileIdentities: fileChanges.known)
+                             fileIdentities: fileChanges.known,
+                             folderAnchor: projectFolderAnchor)
     }
 
     /// Brings a parked tab back to the front: loads its document through the SAME door a project
@@ -203,6 +206,7 @@ extension EditViewModel {
         _ = await applyProjectDocumentAsync(parked.doc, displayName: parked.projectName,
                                             cancellable: false, preservingClipboard: true)
 
+        projectFolderAnchor = parked.folderAnchor
         projectURL = parked.projectURL
         projectName = parked.projectName
 

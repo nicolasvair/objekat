@@ -212,6 +212,12 @@ extension EditViewModel {
         let tracker = fileChanges
         var report = FileChangeReport(reason: reason)
 
+        // Before anything is asked of the disk: the folder may have moved meanwhile. Not under a running
+        // transport (the engine's clips are re-aimed); the scan put off below brings it back at the stop.
+        if !isTransportRunning {
+            if let followFoldersHook { followFoldersHook() } else { followProjectFolder() }
+        }
+
         if reason == .foreground, let last = tracker.lastScan,
            Date().timeIntervalSince(last) < Self.fileChangeAntiBounce {
             report.skipped = "anti_bounce"

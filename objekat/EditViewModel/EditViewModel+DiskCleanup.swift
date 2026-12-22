@@ -198,7 +198,7 @@ extension EditViewModel {
                     continue
                 }
                 do {
-                    try fm.createDirectory(at: original.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try Self.createFolder(original.deletingLastPathComponent(), inProject: folder)
                     try fm.moveItem(at: file.trash, to: original)
                     restored += 1
                 } catch {

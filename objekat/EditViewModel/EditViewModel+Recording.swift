@@ -217,6 +217,9 @@ extension EditViewModel {
         var inputs: [[String: Any]] = []
         if !audioRefs.isEmpty {
             guard let folder = projectFolder else { return "the project has not been saved: there is no folder for the takes" }
+            guard FileManager.default.fileExists(atPath: folder.path) else {
+                return "the project folder cannot be found: \(folder.path)"
+            }
             let recFolder = ConsolidateFolders.recordingsFolder(projectFolder: folder)
             for ref in audioRefs {
                 let name = RecordFileNaming.name(inputName: inputName(ref), date: date) { candidate in

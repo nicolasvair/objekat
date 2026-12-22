@@ -199,7 +199,7 @@ extension EditViewModel {
         }
         let fm = FileManager.default
         do {
-            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Self.createFolder(folder, inProject: folder.deletingLastPathComponent())
             let base = url.deletingPathExtension().lastPathComponent, ext = url.pathExtension
             var dest = folder.appendingPathComponent(url.lastPathComponent)
             var n = 2

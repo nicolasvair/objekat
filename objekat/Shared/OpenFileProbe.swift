@@ -25,8 +25,11 @@ nonisolated enum OpenFileProbe {
             proc_pidinfo(pid, PROC_PIDLISTFDS, 0, raw.baseAddress, Int32(raw.count))
         }
         guard filled > 0 else { return [] }
+        // A project folder's anchor keeps no volume from leaving: it is not a file in use.
+        let anchors = ProjectFolderAnchor.heldDescriptors
         var found: [String] = []
-        for fd in fds.prefix(Int(filled) / stride) where fd.proc_fdtype == UInt32(PROX_FDTYPE_VNODE) {
+        for fd in fds.prefix(Int(filled) / stride) where fd.proc_fdtype == UInt32(PROX_FDTYPE_VNODE)
+            && !anchors.contains(fd.proc_fd) {
             var info = vnode_fdinfowithpath()
             let size = Int32(MemoryLayout<vnode_fdinfowithpath>.size)
             let got = proc_pidfdinfo(pid, fd.proc_fd, PROC_PIDFDVNODEPATHINFO, &info, size)

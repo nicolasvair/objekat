@@ -54,6 +54,10 @@
 // re-creates the clips (removeSoundObject + addSoundObject), which is what makes the engine
 // really play the new file. Main thread. No engine patch involved.
 - (void)refreshSourceFileAtPath:(NSString*)path;
+// The project folder moved: every live clip that reads a file under one of `oldFolders` (the spellings of
+// ONE folder) is re-aimed at the same file under `newFolder`, in place — chain, plugins and routing stay.
+// Not for an ARA clip: the caller takes its source off first. Main thread.
+- (void)relocateSourceFilesFrom:(NSArray<NSString*>* _Nonnull)oldFolders to:(NSString* _Nonnull)newFolder;
 // loopRangeStart/loopRangeEnd : bornes IN/OUT de la boucle en SECONDES FICHIER (repère
 // sourceOffset), ignorées si loopEnabled=NO. @see [[loop-item-plan]]
 - (void)updatePosition:(double)startTime duration:(double)duration sourceOffset:(double)sourceOffset loopEnabled:(BOOL)loopEnabled loopRangeStart:(double)loopRangeStart loopRangeEnd:(double)loopRangeEnd forID:(NSString*)uuid;
