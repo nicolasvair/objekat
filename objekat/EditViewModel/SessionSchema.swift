@@ -307,6 +307,8 @@ enum SessionSchema {
         "  are RELATIVE to the start of the object, exactly like its automation points, and they",
         "  follow its matter through a cut, a trim, a reverse, a varispeed and a ripple (a mark",
         "  pushed behind an edge keeps a NEGATIVE time and comes back if the edge is reopened).",
+        "  An INFINITE bus keeps the start it was given, and its marks still count from it — whereas",
+        "  its automation points count from the timeline's zero.",
         "  Same type, two frames of reference: that is this section's trap.",
         "  colorIndex on a mark is an EXCEPTION, and it is written only when there is one: with no",
         "  key, a mark takes the colour of what carries it — its row here, white inside an object.",

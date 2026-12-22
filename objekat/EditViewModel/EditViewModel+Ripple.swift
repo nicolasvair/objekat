@@ -344,19 +344,13 @@ extension EditViewModel {
         return rows.contains(RippleRow(parent: parentGroup(for: id)?.id, lane: g.lane))
     }
 
-    /// An infinite bus's share of a ripple: its curves lose the passage and, for a FOLDED group (its
+    /// An infinite bus's share of a ripple: its curves and its marks lose the passage and, for a FOLDED group (its
     /// children have no row for `carveTimeRange` to reach), so does its content — by the very rules of
     /// the carve: a sub-group or an aux spanning the hole is split, unless it is `joining` (the caller
     /// closes it up itself). Slides nothing: `rippleRemoveTimeRange` does. True if anything changed.
     private func rippleInfiniteBus(_ id: UUID, lo: Double, hi: Double, joining: Set<UUID>) -> Bool {
         guard let g = find(id: id) else { return false }
-        var changed = false
-        let spliced = g.automation.splicedInTime(removing: lo - g.automationOrigin, to: hi - g.automationOrigin)
-        if spliced != g.automation {
-            update(id: id) { $0.automation = spliced }
-            if let o = find(id: id) { pushAutomation(o) }
-            changed = true
-        }
+        let changed = spliceTime(inBus: id, lo: lo, hi: hi)
         guard case .group(let children, _) = g.kind, !g.showsChildrenInline else { return changed }
         let met = children.filter { c in
             !c.isInfiniteBus && !joining.contains(c.id)
@@ -386,6 +380,8 @@ extension EditViewModel {
     /// group's neighbours and its parent keep their positions, only the group's end comes back.
     func rippleShrinkContainer(_ id: UUID, lo: Double, hi: Double) {
         guard let obj = find(id: id) else { return }
+        // No window to shrink (the mirror of `growContainer`).
+        if obj.isInfiniteBus { spliceTime(inBus: id, lo: lo, hi: hi); return }
         let s = obj.startTime, e = s + obj.duration
         let ns = Self.rippleMap(s, removing: lo, hi)
         let ne = Self.rippleMap(e, removing: lo, hi)

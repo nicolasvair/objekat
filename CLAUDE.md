@@ -32,14 +32,14 @@ Four local branches are published NOWHERE and must stay that way: `history`,
 `claude/multilingual-ui-translation-1x8d35` (the last two are stale, the first two are not).
 Engine base **tracktion 3.5**, in `tracktion_engine/` — the folder carried the version in its
 name until 3 September 2026 (`tracktion_engine-3.2.0/`, wrong since the 3.5 bump); it no
-longer does, so it can no longer go stale. The fork's branch is at `43f32a1e866` since 29 September 2026 (a REVERT of an
-unproven perf patch: its tree is `eb3956b9dad`'s, the tree of 27 September; `5a6855565a9` from 17 September, `f7fd2e9fd45` before that, when its own history was rewritten on 4 September);
-`494e91d2ff5` is still its ancestor.
-An engine series of **37** patches on `main` in `engine-patches/3.5/`, numbered `0001`→`0038` with two
+longer does, so it can no longer go stale. The fork's branch `objekat-patches-3.5` is at
+`b8b1b91acfd` (series up to `0056`); `494e91d2ff5` is still its ancestor.
+An engine series of **56** patches on `main` in `engine-patches/3.5/`, numbered `0001`→`0058` with two
 holes: `0004` and `0010`, the only JUCE ones, were set aside on 3 September 2026 into `pending/`
-(see its README). `0037`, the audio bridge, came in with the sidechain merge of 6 October 2026 (see its
-entry below; `main`'s gitlink is the fork's `objekat-bridge-0037`, `1508f752f62`); `0038` (the ARA source, see its entry below) followed it; **`0039` (sends on the audio bridge) and `0040` (plugins on a send) are on `main` since 11 October 2026 (merge `036c06a2`), published on the fork; the next one is `0041`** (INC 2 added no engine patch). (`0035` and `0036`, the FX link state fixes of
-4 October 2026, merged into `main`; the fork's branch is at `17215d464fb`.) It is the ONLY series left: the four archives of
+(see its README). **`0057` and `0058` (loop phases, 21 December 2026) are NOT published on the fork, and
+`main`'s gitlink (`ccb20147613`, branch `objekat-loop-0057`) points at them: publish before pushing `main`.
+The next free number is `0059`.** The entries below say "next free" and "published" as of THEIR date:
+this paragraph and `engine-patches/3.5/README.md` are the current state. It is the ONLY series left: the four archives of
 the 3.2 base went out on 4 September and were DELETED the same day, archive folder included —
 they insured only `sav-moteur-en-pistes`, which is published nowhere. Nothing is lost for all
 that: the engine branch they rebuilt, `objekat-patches` (head `8d4f23711df`, base Tracktion
@@ -2645,8 +2645,7 @@ What has landed since mid-August, in order:
 
 - **The plugin editor's expert functions: presets, gain reduction, trims, gain match** (19-20 October 2026; **the gain-reduction meter was REMOVED on 21 October 2026** — API `plugin.gain_reduction` / `plugin.choose_gain_reduction`, `GainReductionReading`, engine `pluginMeterParameters:` gone; the rest holds,
   branch `feat/plugin-expert`, NOT merged, nothing pushed; engine patch **`0045`** on the local engine branch
-  `objekat-probe-0045`, `8a8b5b453c0`, **NOT published on the fork** — `engine-patches/3.5/0045-*.patch` is its
-  only backup until `tools/publish-engine-forks.sh` is run; the next free number is `0046`). The decisions:
+  `objekat-probe-0045`, `8a8b5b453c0`, published on the fork since). The decisions:
   `architecture_decisions.md` ("The plugin editor's expert functions"); the API: `command_api.md`.
   **Presets** in the editor's title bar: OBJEKAT's own, per plugin TYPE, one global library (temporary under
   `--no-recent`), factory programs read-only beside them, a type's default laid on a FRESH insertion only, a
@@ -2827,8 +2826,8 @@ What has landed since mid-August, in order:
   the virtual card announced `inlat`/`outlat` WITHOUT the buffers while JUCE CoreAudio includes them
   (`deviceLatency + safetyOffset + framesInBuffer + streamLatency`): it now announces `inlat + bs` /
   `outlat + bs` (`audio.virtual.status.announced_*_latency`, sum = `loopback_delay`). The patch is in
-  `engine-patches/3.5/0047-*.patch`, branch `objekat-record-0047` on the local engine, NOT published on the
-  fork (`0048` followed it, see below). Not touched: MIDI, retrospective recording, resync, export.
+  `engine-patches/3.5/0047-*.patch`, branch `objekat-record-0047`, published on the
+  fork since (`0048` followed it, see below). Not touched: MIDI, retrospective recording, resync, export.
   Residual (not a defect): on a card whose latency is ~0, the block skipped by the D2 guard is real audio
   replaced by silence at the very start of a take — no real card has that latency.
   A trap found measuring: a record pressed within ~250 ms of a change of DECLARED latency (an FX with latency
@@ -2852,7 +2851,7 @@ What has landed since mid-August, in order:
   stop produced no clip. A main thread late by more than ~10 ms of written audio (Debug build, SwiftUI redrawing at the
   press) meant a clip existed, nothing restarted, and the input stopped recording under a running transport; a main
   thread prompt enough gave a RESTARTED take, with 1-4 blocks lost at its head. Headless the main thread is free, so
-  the calibration had only ever measured the restarted take. `0048` (`objekat-record-0048`, NOT published on the fork,
+  the calibration had only ever measured the restarted take. `0048` (`objekat-record-0048`, published on the fork since,
   on top of `0047`) makes `updateRecordingStatus` skip a destination that is armed AND already recording
   (`isRecordingEnabled(id) && isRecording(id)`); disarming is unchanged. Companion fixes: (H2) `OBJDeviceChangeWatcher`
   used to end the take at EVERY `juce::AudioDeviceManager` broadcast (CoreAudio device list, MIDI list, a start/stop of
@@ -2932,8 +2931,7 @@ What has landed since mid-August, in order:
   builds only. **Not seen, not heard**: every pixel of E7 and E10 (instrument card, greyed empty-clip rows, FX popover,
   instrument button, absent-input rows), a real MIDI keyboard through an input instrument, and a native editor
   window kept alive by `holdInputHost` while its popover closes. The engine commit `f0648743dc2` (branch
-  `objekat-group-midi-0049`, patch `engine-patches/3.5/0049-...`) is NOT published on the fork and `main`'s gitlink
-  points at it: publishing is a push the user must validate.
+  `objekat-group-midi-0049`, patch `engine-patches/3.5/0049-...`) is published on the fork since.
   **Inputs panel as rectangles (3 November 2026, lot A, `main`, no engine patch, format 36 unchanged, nothing pushed).**
   Commits `924fc866`..`ad7ceded` + docs; record in `docs/plan_groupes_midi.md` ("Lot A"). (1) A MIDI input's chain is
   [instrument, FX]: `MidiInputChain.plugins` (optional key), same compile, `fx_count`. (2) Every input is a STRIP like a
@@ -3060,7 +3058,7 @@ a second one elsewhere. The most exposed points:
   `input.monitor`, hidden track `_midiInputTracks`) has such a node and sees `isRecording()` true as soon as one target of the device
   (the zone's) records, so it played passes 1..N-1 again under pass N; the takes laid were muted and no clip mute can cut it (the note is
   not in the model). Patch `0051` (same switch as `0050`, `OBJ_REC_STOCK=1` brings the replay back) keeps nothing and replays nothing.
-  Branch of the submodule `objekat-record-playover-0051` (`c568be26795`, on `objekat-record-loop-0050`), NOT published. Proven by
+  Branch of the submodule `objekat-record-playover-0051` (`c568be26795`, on `objekat-record-loop-0050`), published since. Proven by
   `tools/scenario_record_loop_midi_playover.py`. TRAP: the old probes put the instrument on the ZONE and never opened the input's
   monitoring, so they could not hear it; and the DLS rings ~1.8 s after a note-off, a window of silence must start well after.
   **The next free patch number is `0052`.**
@@ -3075,7 +3073,7 @@ a second one elsewhere. The most exposed points:
   ALL the points, masked outside its window, like its notes; never cut a clip's content anywhere else; an edit goes
   through `setMidiExpressions`, which detaches a loop take. The engine gets them in `syncMidiNotes` with the value in force at the
   edge and a return to rest at the end. The sustain pedal is no longer folded into new takes' notes. Not seen on screen.
-- **Recording through a loop, audio and MIDI (3-4 November 2026, branch `main`, engine patch `0050` LOCAL, session format 37,
+- **Recording through a loop, audio and MIDI (3-4 November 2026, branch `main`, engine patch `0050`, session format 37,
   nothing pushed).** Commits E1..E8 (`7928b677` is E1); plan, decisions and deviations: `docs/plan_enregistrement_audio.md` §6;
   decisions: `architecture_decisions.md`; API: `command_api.md` (`rec.status`, `rec.stop`, "MIDI takes through a loop").
   The loop is KEPT under a recording: the input stays ONE file (or one MIDI sequence), each pass that crosses a zone's window
@@ -3083,8 +3081,7 @@ a second one elsewhere. The most exposed points:
   patch gives a recording a clock of its own** (monotone, anchored by the audio thread at the first block, never rebased by a loop
   edit) and a journal `(clock, timeline)` of the head's jumps (`OBJEngineCore.lastRecordJournal`, live: `recordPassNow`); the
   behaviour flag `recordsThroughLoop()` is true except with `OBJ_REC_STOCK=1` (A/B against stock). The submodule branch
-  `objekat-record-loop-0050` (`10e6401b937`, on `objekat-group-midi-0049` `f0648743dc2`) is NOT published, and `main`'s gitlink
-  points at it: publishing is a push the user must validate. **The next free patch number is `0051`.** The punch-in defect of the
+  `objekat-record-loop-0050` (`10e6401b937`, on `objekat-group-midi-0049` `f0648743dc2`) is published since. The punch-in defect of the
   stock (a file all silent for the length of the press when playing in a loop) is fixed by the clock alone: there is no dedicated fix.
   **MIDI**: one immutable `MidiSequence` per capture (`EditViewModel.midiSequences`, outside the undo, written only while a clip names
   it), a take = a `.midiClip` with `midiSequence {id, offsetBeats}` whose notes are its WINDOW (the notes that BEGIN in it); the window
@@ -3456,9 +3453,7 @@ a second one elsewhere. The most exposed points:
   the tooltip of the dot (`markers.lane.color.help`) is inert now that the label takes no hit.
 - **Aux to aux sends (lot C, 6 December 2026)** — branch `feat/aux-to-aux` (off `main` 4400538b), NOT merged, nothing
   pushed; session format **42** (no migration: nothing is rewritten, a build before 42 keeps such sends written and
-  silent); engine patch **`0053`**, committed ONLY on a LOCAL branch of the fork (`objekat-aux-to-aux-0053`, in the
-  submodule clone) and NOT published (the user is asked again); `engine-patches/3.5/0053-*.patch` is its backup; **the
-  next free number was `0054`; after the merge of the retouches of 6 December (0053 + 0054, 0055 folded into 0054) the next one is `0055`**. Plan and journal: `docs/plan_retouches_2026-12-06_C_aux_vers_aux.md`; the test:
+  silent); engine patch **`0053`** (`objekat-aux-to-aux-0053`), published on the fork since. Plan and journal: `docs/plan_retouches_2026-12-06_C_aux_vers_aux.md`; the test:
   `tools/scenario_aux_to_aux.py` (written, NOT run).
   **What changed.** An aux sends like any object (cards in its signal view, "Send to…", position, plugins on the send,
   automation, copy / paste, cut — the right half of a cut aux carries copies of the sends). The `isAux` filters of the
