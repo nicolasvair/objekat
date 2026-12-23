@@ -9,6 +9,7 @@ Hors de l'app : aucun interrupteur, aucune interface. Sert à trancher les seuil
 ./compare_live.py derive PROJET.objekat SORTIE.objekat       # projet que les deux moteurs savent jouer
 ./compare_live.py run --app APP_RELEASE [--block 64] PROJET  # CPU en lecture, carte cadencée, aucun son
 build/op-proto live PROJET --hosts=2 --kill-after=2 --count-allocs
+../audio_state_guard.py run -- ./compare_live.py run --real --sr 96000 --app APP PROJET   # vraie carte, muette, à SA fréquence
 ./check_split.py --work DIR                                  # entrée live à 32, session à 512
 ```
 

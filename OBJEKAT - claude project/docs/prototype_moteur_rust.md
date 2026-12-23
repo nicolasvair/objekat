@@ -12,8 +12,8 @@ Code : `tools/moteur-rust-proto/` (≈ 1 200 lignes de Rust, 600 de C++). Hors d
 | CPU à 64 | projet A : 0,15–0,19 cœur contre 0,79–0,84 ; `dense` : 0,13–0,15 contre 0,52–0,71 | tenu |
 | Mémoire | 0 allocation dans les fils audio, moteur et plugins Apple | tenu |
 | Sandbox | hôte tué en lecture : seuls ses objets se taisent, y compris avec chaînes dépendantes | tenu |
-| Temps réel, vraie carte | **pas mesuré** : seulement une carte simulée (0 bloc raté, pire bloc 7 à 13 % du budget) | **ouvert** |
-| Entrée live à 32, session à 512 (ajouté en route) | 0 bloc raté, 0 échantillon de retard ajouté | tenu, carte simulée |
+| Temps réel, vraie carte, 64 échantillons | 0 bloc raté, 0 xrun sur 12 lectures (pire bloc 28 % du budget) ; Tracktion : 0 à 2 xruns par lecture (§1 bis) | tenu |
+| Entrée live à 32, session à 512 (ajouté en route) | 0 bloc raté, 0 échantillon de retard ajouté | tenu, carte simulée seulement |
 
 - Le CPU de Tracktion comprend le processus de l'app (0,55–0,68 cœur au repos) : l'écart ne vient pas du moteur seul.
 - Avec 2 processus de plugins : +0,03 à 0,05 cœur, et un bloc d'avance de plus. Les 17 projets passent aussi.
@@ -21,6 +21,23 @@ Code : `tools/moteur-rust-proto/` (≈ 1 200 lignes de Rust, 600 de C++). Hors d
 - Le projet A est **dérivé** de BOULEAU : 1 530 objets, 27 plugins remplacés par des plugins Apple, boucles de groupe
   déroulées, MIDI et automations retirés. Sur 118 s d'export, 0,006 % des échantillons s'écartent de plus de -100 dBFS :
   les 320 premiers (début abîmé par Tracktion) et 34 à -69 dBFS (enfant qui s'ouvre avant son groupe).
+
+### 1 bis. Vraie carte
+
+Haut-parleurs du Mac, sortie muette, blocs de 64 **à 96 kHz** (0,67 ms, deux fois plus dur qu'à 48) : l'app de
+l'utilisateur tenait la carte à cette fréquence, qu'on n'a pas changée. 3 passages de 8 s par projet, sans build en cours.
+
+| | Tracktion | Rust | Rust, 2 hôtes |
+|---|---|---|---|
+| `dense` : cœurs | 0,67–0,68 | 0,13–0,16 | 0,18–0,23 |
+| `dense` : pire bloc | 13–17 % | 11–14 % | 10–15 % |
+| projet A : cœurs | 0,73–0,82 | 0,21–0,27 | 0,32–0,42 |
+| projet A : pire bloc | 22–25 % | 15–17 % | 14–28 % |
+| xruns par passage | 0 (`dense`), 2 (projet A) | 0 | 0 |
+
+- Les xruns de Tracktion sont comptés depuis l'appui sur lecture, ceux du Rust après 0,5 s : ces 2 xruns peuvent venir
+  du démarrage. Aucun des deux n'a de rappel en retard. Le seuil est tenu, la supériorité du Rust n'est pas prouvée.
+- Une seule carte, interne ; pas d'interface externe, pas de passage long.
 
 ## 2. Deux tailles de bloc
 
@@ -62,11 +79,10 @@ Les trois premiers n'apparaissaient pas avec des projets à rapports simples : l
 
 ## 5. Pas fait
 
-- Vraie carte son ; x86_64 (le script le prévoit, la cible Rust manque) ; macOS 12.
+- Interface audio externe ; entrée live à 32 sur vraie carte ; x86_64 (le script le prévoit, la cible Rust manque) ; macOS 12.
 - Aucune écoute. Aucun plugin tiers, donc rien sur leur stabilité hors processus.
 - Clips inversés, automations, courbes de vitesse, MIDI, sidechain, boucles de groupe, enregistrement : hors périmètre.
 
 ## 6. Suite
 
-Aucun seuil mesuré n'est manqué. Il reste la vraie carte avant de conclure. Ensuite : enregistrement et monitoring,
-avant de porter le reste (§8 de l'étape 0).
+Aucun seuil manqué. Étape suivante : enregistrement et monitoring, avant de porter le reste (§8 de l'étape 0).

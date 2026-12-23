@@ -9,6 +9,7 @@
 #include <juce_audio_devices/juce_audio_devices.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_audio_processors_headless/juce_audio_processors_headless.h>
+#include <CoreAudio/CoreAudio.h>
 #include <fcntl.h>
 #include <libproc.h>
 #include <signal.h>
@@ -292,6 +293,11 @@ struct DeviceCb : juce::AudioIODeviceCallback {
     void audioDeviceStopped() override {}
 };
 
+static std::vector<AudioObjectID> deviceIDs() {
+    AudioObjectPropertyAddress at { kAudioHardwarePropertyDevices, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain }; UInt32 sz = 0;
+    AudioObjectGetPropertyDataSize (kAudioObjectSystemObject, &at, 0, nullptr, &sz); std::vector<AudioObjectID> v (sz / sizeof (AudioObjectID));
+    AudioObjectGetPropertyData (kAudioObjectSystemObject, &at, 0, nullptr, &sz, v.data()); return v;
+}
 #include "split.h"
 
 int main (int argc, char** argv) {
@@ -324,7 +330,15 @@ int main (int argc, char** argv) {
         juce::BigInteger outs; outs.setRange (0, 2, true);
         const auto err = dev->open ({}, outs, sr, block);
         if (err.isNotEmpty() || dev->getCurrentBufferSizeSamples() != block || dev->getCurrentSampleRate() != sr) { fprintf (stderr, "carte: %s %d %f\n", err.toRawUTF8(), dev->getCurrentBufferSizeSamples(), dev->getCurrentSampleRate()); return 4; }
-        dev->getWorkgroup();
+        // Le groupe temps réel de la carte : nos fils et les hôtes le rejoignent, comme ceux de Tracktion.
+        for (auto id : deviceIDs()) {
+            CFStringRef nm = nullptr; UInt32 sz = sizeof nm; AudioObjectPropertyAddress at { kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+            if (AudioObjectGetPropertyData (id, &at, 0, nullptr, &sz, &nm) != 0 || ! nm) continue;
+            const bool same = juce::String::fromCFString (nm) == want; CFRelease (nm);
+            at.mSelector = kAudioDevicePropertyIOThreadOSWorkgroup; sz = sizeof ctx.wg;
+            if (same && AudioObjectGetPropertyData (id, &at, 0, nullptr, &sz, &ctx.wg) == 0) break;
+        }
+        if (! ctx.wg || os_workgroup_copy_port (ctx.wg, &wgPort) != 0) { fprintf (stderr, "pas de groupe temps réel\n"); return 4; }
     } else if (! render) {
         wgi = AudioWorkIntervalCreate ("op", OS_CLOCK_MACH_ABSOLUTE_TIME, nullptr);
         if (! wgi || os_workgroup_copy_port (wgi, &wgPort) != 0) { fprintf (stderr, "no audio workgroup\n"); return 4; }

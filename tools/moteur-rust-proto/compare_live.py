@@ -68,12 +68,21 @@ def PS(pid):
     return v
 
 def tracktion(o, proj):
+    assert not o.real or os.environ.get("OBJEKAT_AUDIO_GUARD"), "vraie carte : lancer sous audio_state_guard.py run"
     from objekat_cli import ObjekatClient
     import cpu_threads as T
     w = "/tmp/olive-%d" % os.getpid(); shutil.rmtree(w, ignore_errors=True); os.makedirs(w + "/h/Library")
     subprocess.run(["cp", "-Rc", os.path.expanduser("~/Library/objekat"), w + "/h/Library/objekat"], stderr=subprocess.DEVNULL)
     env = dict(os.environ, HOME=w + "/h", CFFIXED_USER_HOME=w + "/h", OBJ_AUDIO_PROBE="1", OBJ_AUDIO_PROBE_MUTE="1")
-    p = subprocess.Popen([o.app + "/Contents/MacOS/objekat", "--headless", "--api", "--no-recent", "--language=en", "--virtual-audio=sr:48000,bs:%d" % o.block, "--socket=" + w + "/s"],
+    card = ["--virtual-audio=sr:%d,bs:%d" % (o.sr, o.block)]
+    if o.real:                                        # vraie carte, sortie MUETTE : bloc et fréquence dans une COPIE des réglages
+        import re
+        card = []; f = w + "/h/Library/objekat/Settings.xml"; t = open(f).read()
+        def fix(m):
+            d = re.sub(r'\s(audioDeviceRate|audioDeviceBufferSize|audioInputDeviceName|audioDeviceInChans)="[^"]*"', "", m.group(0))
+            return d.replace("<DEVICESETUP", '<DEVICESETUP audioDeviceRate="%d.0" audioDeviceBufferSize="%d"' % (o.sr, o.block), 1)
+        t, n = re.subn(r"<DEVICESETUP[^>]*>", fix, t); assert n == 1; open(f, "w").write(t)
+    p = subprocess.Popen([o.app + "/Contents/MacOS/objekat", "--headless", "--api", "--no-recent", "--language=en", *card, "--socket=" + w + "/s"],
                          env=env, stdout=open(w + "/log", "w"), stderr=subprocess.STDOUT, start_new_session=True)
     try:
         t = time.time()
@@ -82,6 +91,7 @@ def tracktion(o, proj):
             time.sleep(.1)
         time.sleep(.5)
         with ObjekatClient(w + "/s", timeout=120) as c:
+            st = c.send("audio.status"); print("  carte de l'app :", {k: v for k, v in st.items() if "device" in k or "rate" in k or "buffer" in k or "block" in k})
             c.send("project.open", {"path": os.path.abspath(proj)}); c.send("wait_idle"); time.sleep(2)
             def window(sec):
                 q = T.LibprocSource(p.pid); a, t0 = q.sample(), time.time(); time.sleep(sec); b, t1 = q.sample(), time.time()
@@ -103,7 +113,7 @@ def tracktion(o, proj):
 
 if __name__ == "__main__":
     a = argparse.ArgumentParser(); a.add_argument("cmd", choices=["derive", "run"]); a.add_argument("args", nargs="+"); a.add_argument("--app"); a.add_argument("--block", type=int, default=64)
-    a.add_argument("--from", dest="start", type=float, default=0); a.add_argument("--seconds", type=float, default=6); a.add_argument("--hosts", default="0"); a.add_argument("--repeat", type=int, default=1); a.add_argument("-v", dest="verbose", action="store_true")
+    a.add_argument("--from", dest="start", type=float, default=0); a.add_argument("--seconds", type=float, default=6); a.add_argument("--hosts", default="0"); a.add_argument("--repeat", type=int, default=1); a.add_argument("--sr", type=int, default=48000); a.add_argument("--real", action="store_true", help="vraie carte, muette ; à lancer sous tools/audio_state_guard.py run --"); a.add_argument("-v", dest="verbose", action="store_true")
     o = a.parse_intermixed_args()
     if o.cmd == "derive": derive(*o.args); sys.exit()
     for proj in o.args:
@@ -112,6 +122,6 @@ if __name__ == "__main__":
             tracktion(o, proj)
             for h in o.hosts.split(","):
                 if subprocess.run(["pgrep", "-x", "xcodebuild"], capture_output=True).stdout: print("ATTENTION : un build tourne, mesure à refaire")
-                r = subprocess.run([HERE + "/build/op-proto", "live", proj, "--block=%d" % o.block, "--from=%g" % o.start, "--seconds=%g" % o.seconds, "--hosts=" + h, "--count-allocs"], capture_output=True, text=True)
-                try: j = json.loads(r.stdout); print("{'moteur': 'rust', 'hotes': %s," % h, " ".join("%s=%s" % (k, j[k]) for k in ("cores_app", "cores_hosts", "p50", "p99", "max", "over_budget", "late_callbacks", "alloc_engine", "alloc_plugin")), flush=True)
+                r = subprocess.run([HERE + "/build/op-proto", "live", proj, "--block=%d" % o.block, "--from=%g" % o.start, "--seconds=%g" % o.seconds, "--hosts=" + h, "--sr=%d" % o.sr, "--count-allocs"] + ["--device=real"] * o.real, capture_output=True, text=True)
+                try: j = json.loads(r.stdout); print("{'moteur': 'rust', 'hotes': %s," % h, " ".join("%s=%s" % (k, j[k]) for k in ("cores_app", "cores_hosts", "p50", "p99", "max", "over_budget", "late_chains_blocks", "late_callbacks", "xruns", "join_failures", "alloc_engine", "alloc_plugin")), flush=True)
                 except ValueError: print(r.stderr[-300:])
