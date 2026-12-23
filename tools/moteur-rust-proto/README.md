@@ -28,11 +28,16 @@ en direct ne peut pas être avancée.
 
 ## `--compat`
 
-Reproduit deux particularités de Tracktion, pour prouver d'où vient l'écart. Éteint par défaut.
+Reproduit des particularités de Tracktion, pour prouver d'où vient l'écart. Éteint par défaut.
 
 1. Un envoi pré-fader n'est pas coupé à la fin de l'objet, mais à la fin du bloc où elle tombe.
 2. La tête de lecture est arrondie à un échantillon de source sur la grille des blocs : la phase d'un fichier
    rééchantillonné dépend du bloc (±½ échantillon). Le bloc de l'export est celui de la carte (`--block` de `verify.py`, 512 par défaut).
+3. MIDI : extinctions 0,1 ms plus tôt, notes reprises 0,1 ms plus tard, notes en avance au tour d'un groupe bouclé, expressions en avance
+   dans un objet bouclé à IN > 0. Détail : `midi_moteur_rust.md`.
+
+`--midi-log=CHEMIN` écrit les messages reçus par les instruments (`render`) ; `--start=S` part d'ailleurs ; `--stall=N` endort l'hôte un bloc sur N.
+Parties MIDI de `check_session.py` : `size resume stuck alike late`. Vrais projets : `../moteur-rust-etape0/essais/reel_midi.py`.
 
 Sans `--compat`, la position est exacte : le son ne dépend ni du bloc ni du point de départ.
 

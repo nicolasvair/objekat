@@ -23,7 +23,7 @@ use auto::{ticks, ticks_in, Auto, OPCurve, OPTick, DB, PAN, PARAMS, TICKS};
 use clip::{Clip, OPKnot, Phases, Source, Table, Warp};
 use dsp::{pan_gains, Compressor, Envelope, Ramp};
 use map::{local, Fold, Map, Runs};
-use midi::{Events, MidiClip, MidiIn, OPMidi, Player};
+use midi::{Events, MidiClip, MidiIn, OPMidi, OPNote, Player, Post};
 use wait::{now_ticks, relax, Waiter};
 
 #[repr(C)]
@@ -38,7 +38,7 @@ const RACK: i32 = 5;
 pub struct OPNode {
     kind: i32, parent: i32, start: f64, duration: f64, source: i32, muted: i32, offset: f64, speed: f64,
     loop_in: f64, loop_out: f64, fade_in: f64, fade_out: f64, curve_in: i32, curve_out: i32,
-    bend_in: f32, bend_out: f32, gain_db: f32, pan: f32, fx: *const OPFx, num_fx: i32, lead: i32, channels: i32, key: i32, midi: *const OPMidi, num_midi: i32, num_curves: i32, curves: *const OPCurve,
+    bend_in: f32, bend_out: f32, gain_db: f32, pan: f32, fx: *const OPFx, num_fx: i32, lead: i32, channels: i32, key: i32, midi: *const OPNote, num_midi: i32, num_curves: i32, curves: *const OPCurve,
     warp: *const OPKnot, num_warp: i32, reversed: i32, folds: *const OPFold, num_folds: i32, _pad: i32,
 }
 /// Un groupe borné vu par son contenu : ses bords sur sa timeline, et la boucle (vide = aucune) dans le temps du contenu.
@@ -50,7 +50,9 @@ pub struct OPFold { start: f64, end: f64, loop_in: f64, loop_out: f64 }
 pub struct OPSend { from: i32, to: i32, tap: i32, level_db: f32, curve: *const OPCurve, mark: i32, bare: i32, key: i32, _pad: i32 }
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct OPSlot { sreq: *const AtomicU32, sdone: *const AtomicU32, input: [*mut f32; 2], output: [*const f32; 2], side: [*mut f32; 2], ticks: *mut OPTick, num_ticks: *mut i32 }
+pub struct OPSlot { sreq: *const AtomicU32, sdone: *const AtomicU32, input: [*mut f32; 2], output: [*const f32; 2], side: [*mut f32; 2], ticks: *mut OPTick, num_ticks: *mut i32, midi: *mut OPMidi, num_midi: *mut i32 }
+/// La place des messages d'un bloc dans l'emplacement partagé avec un hôte.
+const POST: usize = 2048;
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct OPHost { req: *const AtomicU32, dead: *const AtomicI32, slots: *const OPSlot, num_slots: i32, _pad: i32 }
@@ -144,7 +146,7 @@ enum Fx {
     Instrument(i32, Stereo),
     Comp(Compressor),
     /// Chaîne isolée. `asked` : le bloc confié à l'hôte, dont on lira la réponse au bloc suivant.
-    Remote { host: usize, slot: OPSlot, asked: Option<i64>, muted: bool },
+    Remote { host: usize, slot: OPSlot, asked: Option<i64>, muted: bool, post: Option<Post> },
     Gain([Ramp; 2]),
     /// Un seul canal sur les deux côtés : 1 gauche, 2 droite, 3 somme.
     Pick(i32),
@@ -193,7 +195,7 @@ unsafe fn build_fx(fx: &[OPFx], sides: &[i32], hosts: &[OPHost], sr: f64, n: usi
     fx.iter().map(|f| {
         let entry = phase;
         phase = phase.map(|p| p - latency_of(std::slice::from_ref(f), 0)); let fx = match (f.host, f.kind) {
-        (h, _) if h >= 0 => Fx::Remote { host: h as usize, slot: *hosts[h as usize].slots.add(f.slot as usize), asked: None, muted: false },
+        (h, _) if h >= 0 => Fx::Remote { host: h as usize, slot: *hosts[h as usize].slots.add(f.slot as usize), asked: None, muted: false, post: (f.kind == 2).then(Post::new) },
         (_, 1) => Fx::Comp(Compressor::new(f.p, sr)),
         (_, 2) => Fx::Instrument(f.id, stereo(n)),
         (_, 3) => { let g = if f.p[2] != 0.0 { (0.0, 0.0) } else { pan_gains(f.p[0], f.p[1]) }; Fx::Gain([Ramp::new(g.0), Ramp::new(g.1)]) }
@@ -262,6 +264,8 @@ struct Node {
     events: Events,
     played: Events,
     player: Option<Player>,
+    /// `compat` : la fenêtre des notes, ouverte dès le bloc de Tracktion.
+    gate: Option<Envelope>,
 }
 
 #[repr(align(64))]
@@ -387,7 +391,7 @@ impl Shared {
                 if from.player.is_none() { for x in &from.events.v { nd.events.add(*x); } }
             }
         }
-        if let Some(p) = &mut nd.player { p.run(&r_in, nd.env.as_ref(), &mut nd.events, &mut nd.played); }
+        if let Some(p) = &mut nd.player { p.run(&r_in, nd.gate.as_ref().or(nd.env.as_ref()), &mut nd.events, &mut nd.played); }
         if nd.kind == INPUT {
             // Aucune avance possible : ce qui vient d'arriver, quel que soit `lout`.
             for (c, d) in [&mut *l, &mut *r].into_iter().enumerate() {
@@ -542,9 +546,9 @@ impl Shared {
                         None => part(c, 0, n),
                     }
                 }
-                Fx::Remote { host, slot, asked, muted } => {
+                Fx::Remote { host, slot, asked, muted, post } => {
                     *any = true;
-                    self.run_remote(folds, side, *host, slot, asked, muted, pos, entry, lags, *phase, l, r);
+                    self.run_remote(folds, side, *host, slot, asked, muted, post.as_mut().map(|p| (p, notes)), pos, entry, lags, *phase, l, r);
                     *lost |= *muted;
                 }
                 Fx::Gain(g) => match auto { Some(a) => a.run(g, pos, &k[..m], l, r), None => { g[0].apply(l); g[1].apply(r); } },
@@ -581,7 +585,7 @@ impl Shared {
     /// Une chaîne isolée : relève la réponse au bloc d'avant, confie le bloc courant. Un hôte mort
     /// ou en retard ne rend muette que cette chaîne-ci.
     #[allow(clippy::too_many_arguments)]
-    unsafe fn run_remote(&self, folds: &[Fold], side: Option<&Stereo>, h: usize, s: &OPSlot, asked: &mut Option<i64>, muted: &mut bool, pos: i64, clock: i64, lags: &[i32], phase: Option<i64>, l: &mut [f32], r: &mut [f32]) {
+    unsafe fn run_remote(&self, folds: &[Fold], side: Option<&Stereo>, h: usize, s: &OPSlot, asked: &mut Option<i64>, muted: &mut bool, post: Option<(&mut Post, &[OPMidi])>, pos: i64, clock: i64, lags: &[i32], phase: Option<i64>, l: &mut [f32], r: &mut [f32]) {
         let (host, sreq, sdone) = (&self.hosts[h], &*s.sreq, &*s.sdone);
         let t = sreq.load(Relaxed);
         let dead = || (*host.dead).load(Acquire) != 0;
@@ -597,6 +601,7 @@ impl Shared {
         *muted = !good && asked.is_some();
         if *muted { self.misses.0.fetch_add(1, Relaxed); }
         let n = self.n;
+        if let Some((p, notes)) = post { if free { *s.num_midi = p.send(notes, std::slice::from_raw_parts_mut(s.midi, POST)) as i32; } else { p.miss(notes); } }
         if free {
             // L'hôte ne touche à rien avant `sreq` : on dépose l'entrée, puis on relève la sortie.
             std::slice::from_raw_parts_mut(s.input[0], n).copy_from_slice(l);
@@ -847,8 +852,9 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
             if let Some(a) = &mut taps.last_mut().unwrap().auto { a.phase = first.map_or(0, |p| p - behind(s, 0)); }
             outs.push(Out { buf: stereo(n), silent: true });
         }
-        let notes = (x.kind == MIDI).then(|| MidiClip { ev: sl(x.midi, x.num_midi).to_vec(), looped: (x.loop_out > x.loop_in).then(|| (dsp::to_samples(x.loop_in, sr), dsp::to_samples(x.loop_out, sr))), follow: Default::default(), held: 0 });
+        let notes = (x.kind == MIDI).then(|| MidiClip { ev: sl(x.midi, x.num_midi).to_vec(), start: x.start, sr, looped: (x.loop_out > x.loop_in).then_some(((x.loop_out - x.loop_in).max(1.0 / sr), x.offset)), late: if c.compat != 0 { dsp::to_samples(0.0001, sr) } else { 0 }, grid: if c.compat != 0 { n as i64 } else { 0 }, edge: 0, cut: if c.compat != 0 { dsp::to_samples(x.start + x.duration - 0.0001, sr) } else { i64::MAX }, follow: Default::default(), held: 0 });
         let player = sl(x.fx, x.num_fx).iter().any(|f| f.kind == 2).then(Player::default);
+        let gate = (c.compat != 0 && player.is_some() && env.is_some()).then(|| { let mut e = Envelope::new(x.start, x.start + x.duration, sr, 0.0, 0.0, 0, 0, 0.0, 0.0); e.s_in = e.s_in.div_euclid(n as i64) * n as i64; e });
         let folds = sl(x.folds, x.num_folds).iter().map(|f| {
             let (inn, len, from) = (dsp::to_samples(f.loop_in, sr), dsp::to_samples(f.loop_out, sr) - dsp::to_samples(f.loop_in, sr), f.start.min(f.loop_in));
             let per = if c.compat != 0 { len as f64 / sr } else { f.loop_out - f.loop_in };
@@ -856,7 +862,7 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
             let (start, end, b) = (dsp::to_samples(f.start, sr), dsp::to_samples(f.end, sr), if c.compat != 0 { n as i64 } else { 1 });
             Fold { start, end, open: start.div_euclid(b) * b, close: (end + b - 1).div_euclid(b) * b, inn, len: if f.loop_out > f.loop_in { len.max(1) } else { 0 }, from, per: per.max(1.0 / sr), sr }
         }).collect();
-        built.push(Node { folds, notes, player, keys: std::ptr::null(), events: Events::new(notey[i]), played: Events::new(notey[i]), kind: x.kind, lout: lout[i], lat: lat[i], slack: 0, muted: x.muted != 0, always: live[i] || x.duration >= 1e5, env, clip, edges: vec![], sides: side_keys.iter().map(|_| stereo(n)).collect(), fx,
+        built.push(Node { folds, notes, player, gate, keys: std::ptr::null(), events: Events::new(notey[i]), played: Events::new(notey[i]), kind: x.kind, lout: lout[i], lat: lat[i], slack: 0, muted: x.muted != 0, always: live[i] || x.duration >= 1e5, env, clip, edges: vec![], sides: side_keys.iter().map(|_| stereo(n)).collect(), fx,
                           gain: [Ramp::new(g.0), Ramp::new(g.1)], auto, taps, outs, lost: false, ring: std::ptr::null(),
                           input: (x.source.max(0) as usize, x.channels.max(1) as usize) });
     }

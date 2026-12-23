@@ -63,6 +63,7 @@ struct alignas (64) PSlot {
     float out[2][kHostBlock], key[2][kHostBlock];
     int32_t numLags = 0, lags[kMaxAutos] {}, numTicks[kMaxAutos] {};
     OPTick ticks[kMaxAutos][OP_TICKS] {};
+    double tail = 0; int32_t numMidi = 0; std::atomic<int32_t> held { 0 }; OPMidi midi[OP_POST];      // la queue de l'instrument, ses messages, les notes qu'il tient
 };
 struct PRegion {
     std::atomic<int32_t> ready { 0 }, quit { 0 }, dead { 0 };
@@ -82,7 +83,7 @@ struct Plan {
     std::vector<OPNode> nodes; std::vector<OPSend> sends; std::vector<std::vector<FxDef>> fx;
     std::vector<PluginDef> plugins; std::vector<std::vector<int>> chains;
     std::vector<std::unique_ptr<Sound>> sounds; std::map<juce::String, int> soundIndex, stems, ids;
-    std::map<juce::String, int> skipped; std::map<juce::String, juce::var> links; std::vector<std::unique_ptr<std::vector<OPMidi>>> notes; double sr = 48000, tempo = 120;
+    std::map<juce::String, int> skipped; std::map<juce::String, juce::var> links; std::vector<std::unique_ptr<std::vector<OPNote>>> notes; std::vector<int> tails; double sr = 48000, tempo = 120;
     std::vector<SendDef> pending; std::vector<juce::String> keySources; std::map<juce::String, int> marks;     // la source de chaque clé (numéro - 1), un numéro par aux visé d'un marqueur
     std::deque<std::vector<OPPoint>> points; std::deque<std::vector<OPCurve>> curves; std::deque<std::vector<OPKnot>> warps; std::deque<std::vector<OPFold>> folds; juce::var lanes; double origin = 0; bool compat = false;   // lanes, origin : ceux de l'objet en cours
     juce::File folder; bool loadAudio = true;
@@ -233,19 +234,61 @@ static int addNode (Plan& p, OPNode n) {
     }
     p.nodes.push_back (n); p.fx.push_back ({}); return (int) p.nodes.size() - 1; }
 
-// Un clip MIDI : ses notes et ses expressions, en échantillons depuis son bord gauche.
+// Un clip MIDI, réduit à ce qu'il JOUE. Les règles sont celles de l'app (syncMidiNotes, MidiContentWindow, MidiExpressions.played) : une note
+// commencée avant le bord gauche est masquée, une note à cheval sur IN part de IN ; une expression entre avec sa valeur en cours et sort au repos.
 static OPNode midiNode (Plan& p, const juce::var& it, OPNode n) {
-    const auto kind = it["kind"]; const double beat = 60.0 / p.tempo, len = num (kind, "lengthBeats", 1e9); auto ev = std::make_unique<std::vector<OPMidi>>();
-    auto add = [&] (double b, int x, int y, int z) { ev->push_back ({ (int64_t) std::llround (b * beat * p.sr), { (uint8_t) x, (uint8_t) y, (uint8_t) z }, 0 }); };
-    for (int i = 0; i < kind["notes"].size(); ++i) { const auto& q = kind["notes"][i]; if ((bool) q["disabled"]) continue; const double a = num (q, "startBeat"), b = std::min (len, a + num (q, "lengthBeats")); if (b <= a) continue; add (a, 0x90, (int) num (q, "pitch"), (int) num (q, "velocity")); add (b, 0x80, (int) num (q, "pitch"), 0); }
-    for (int i = 0; i < it["midiExpressions"].size(); ++i) {
-        const auto& e = it["midiExpressions"][i]; const auto k = e["kind"].toString(); const auto& pt = e["points"];
-        for (int j = 0; j + 1 < pt.size(); j += 2) { const int v = (int) pt[j + 1]; if (k == "bend") add ((double) pt[j], 0xe0, v & 127, v >> 7); else if (k.startsWith ("cc")) add ((double) pt[j], 0xb0, k.substring (2).getIntValue(), v); else p.skipped["expression " + k]++; }
-    }
-    std::stable_sort (ev->begin(), ev->end(), [] (auto& a, auto& b) { return a.at != b.at ? a.at < b.at : ((a.b[0] & 0xf0) == 0x80) > ((b.b[0] & 0xf0) == 0x80); });
+    const auto kind = it["kind"]; const double beat = 60.0 / p.tempo, eps = 1e-9; auto ev = std::make_unique<std::vector<OPNote>>();
     OPNode m {}; m.kind = OP_MIDI; m.start = n.start; m.duration = n.duration; m.speed = 1; m.muted = n.muted;
-    if ((bool) it["loopEnabled"]) { m.loop_in = num (it, "loopRangeStart"); m.loop_out = num (it, "loopRangeEnd", n.duration); }
+    double from = 0, to = n.duration / beat; const double in = num (it, "loopRangeStart") / beat, out = num (it, "loopRangeEnd", n.duration) / beat; const bool loop = (bool) it["loopEnabled"] && out - in > 1e-6;
+    if (loop) { from = in; to = out; m.loop_out = (out - in) * beat; m.offset = in < 0 ? std::fmod (-in, out - in) * beat : 0; }
+    auto add = [&] (double b, int x, int y, int z) { ev->push_back ({ (b - from) * beat, { (uint8_t) x, (uint8_t) y, (uint8_t) z }, {} }); };
+    for (int i = 0; i < it["midiExpressions"].size(); ++i) {
+        const auto& e = it["midiExpressions"][i]; const auto k = e["kind"].toString(); const auto& q = e["points"]; const int number = k.retainCharacters ("0123456789").getIntValue();
+        const int status = k == "bend" ? 0xe0 : k == "pressure" ? 0xd0 : k.startsWith ("cc") ? 0xb0 : k.startsWith ("poly") ? 0xa0 : 0; if (status == 0) { p.skipped["expression " + k]++; continue; }
+        const int rest = status == 0xe0 ? 8192 : status != 0xb0 || number == 1 || (number >= 64 && number <= 69) ? 0 : -1;
+        std::vector<std::pair<double, int>> all, v; for (int j = 0; j + 1 < q.size(); j += 2) all.push_back ({ (double) q[j], juce::jlimit (0, status == 0xe0 ? 16383 : 127, (int) q[j + 1]) });
+        std::stable_sort (all.begin(), all.end(), [] (auto& a, auto& b) { return a.first < b.first; });
+        int now = -1; for (auto& x : all) { if (x.first <= from + eps) now = x.second; else if (x.first < to) v.push_back (x); }
+        if (now >= 0) v.insert (v.begin(), { from, now }); if (v.empty()) continue;
+        if (const double end = std::max (from, to - 0.002); rest >= 0 && v.back().second != rest) { while (! v.empty() && v.back().first >= end) v.pop_back(); v.push_back ({ end, rest }); }
+        for (auto& [b, x] : v) if (status == 0xe0) add (b, status, x & 127, x >> 7); else if (status == 0xd0) add (b, status, x, 0); else add (b, status, number, x);
+    }
+    struct N { double a, b; int pitch, vel; }; std::vector<N> l;
+    for (int i = 0; i < kind["notes"].size(); ++i) {
+        const auto& q = kind["notes"][i]; if ((bool) q["disabled"]) continue; double a = num (q, "startBeat"); const double b = a + num (q, "lengthBeats");
+        if (loop ? a >= out - eps || b <= in + eps : a < 0 || a >= to - 1e-6) continue;
+        if (loop) a = std::max (a, in);
+        if (b - a > 1e-5) l.push_back ({ a, b, (int) num (q, "pitch"), (int) num (q, "velocity") });
+    }
+    std::stable_sort (l.begin(), l.end(), [] (auto& x, auto& y) { return x.a < y.a; });
+    // Une note que la suivante, à la même hauteur, vient recouvrir ne s'éteint pas elle-même. Tracktion éteint les autres 0,1 ms trop tôt
+    // (MidiNote::getPlaybackTime) : inaudible, mais un synthé qui range ses messages par bloc le montre.
+    const double early = p.compat ? 0.0001 / beat : 0;
+    for (size_t i = 0; i < l.size(); ++i) {
+        bool covered = false; for (size_t j = i + 1; j < l.size() && l[j].a < l[i].b && ! covered; ++j) covered = l[j].pitch == l[i].pitch;
+        const double off = std::min (l[i].b, to) - early; if (! covered && off <= l[i].a) continue;
+        add (l[i].a, 0x90, l[i].pitch, l[i].vel); if (! covered && (! loop || off < out)) add (off, 0x80, l[i].pitch, 0);
+    }
+    // Tracktion retranche IN deux fois aux contrôleurs d'un clip bouclé (MidiControllerEvent::getEditBeats) : ils jouent en avance de IN sur les notes.
+    if (p.compat && loop && in > 0) {
+        std::vector<OPNote> all; const double per = m.loop_out;
+        for (int k = 0; k < (int) std::ceil (n.duration / per); ++k) for (auto x : *ev) { const bool note = (x.b[0] & 0xe0) == 0x80; x.t += k * per; if (! note) x.t = std::max (0.0, x.t - in * beat); all.push_back (x); }
+        *ev = std::move (all); m.loop_out = 0;
+    }
+    auto rank = [] (const OPNote& x) { const int k = x.b[0] & 0xf0; return k == 0x80 ? 1 : k == 0x90 ? 2 : 0; };
+    std::stable_sort (ev->begin(), ev->end(), [&] (auto& a, auto& b) { return a.t != b.t ? a.t < b.t : rank (a) < rank (b); });
     m.midi = ev->data(); m.num_midi = (int) ev->size(); p.notes.push_back (std::move (ev)); return m;
+}
+
+// La queue d'un objet MIDI (règle de l'app, midiTailForKey:) : le synthé sonne encore après la fin, 3 s s'il n'annonce rien, 10 au plus, et 50 ms pour fermer.
+// La fenêtre du nœud s'allonge, celle de ses notes non. `tailOf (i)` : ce qu'annonce l'instrument du nœud i.
+template <typename F> static void openTails (Plan& p, F&& tailOf) {
+    for (int i : p.tails) {
+        const double said = tailOf (i), tail = said > 0 && std::isfinite (said) ? std::min (10.0, said) : 3.0;
+        auto longer = [&] (OPNode& n) { n.duration += tail; n.fade_out = std::min (0.05, tail); n.curve_out = 0; };
+        longer (p.nodes[(size_t) i]); for (auto& s : p.sends) if (s.from == i && p.nodes[(size_t) s.to].kind == OP_SEND) longer (p.nodes[(size_t) s.to]);
+    }
+    p.tails.clear();
 }
 
 // Les nœuds de l'app (SpeedWarp.swift) : 32 morceaux par segment courbe, 3 par marche. La durée des objets en dépend : ne pas affiner.
@@ -262,6 +305,8 @@ static std::vector<OPKnot> speedKnots (const juce::var& lane) {
     return out;
 }
 
+// Un groupe range le sien sous une autre clé.
+static juce::var instrumentsOf (const juce::var& it) { const auto a = it["instruments"]; return a.size() > 0 ? a : it["zoneInstruments"]; }
 static void addItem (Plan& p, const juce::var& it, int parent, bool underHost = false) {
     const auto kind = it["kind"]; const auto type = kind["type"].toString();
     OPNode n {};
@@ -316,18 +361,18 @@ static void addItem (Plan& p, const juce::var& it, int parent, bool underHost = 
         if ((bool) it["loopEnabled"] && ! (bool) it["isInfinite"]) { n.loop_in = n.start + num (it, "loopRangeStart"); n.loop_out = n.start + num (it, "loopRangeEnd", n.duration); }
     } else if (type == "midiClip") {
         // Avec son propre instrument, c'est un groupe d'un seul clip ; sans, ses notes vont à celui du parent.
-        if (it["instruments"].size() == 0) { auto m = midiNode (p, it, n); m.parent = parent; addNode (p, m); return; }
+        if (instrumentsOf (it).size() == 0) { auto m = midiNode (p, it, n); m.parent = parent; addNode (p, m); return; }
         n.kind = OP_GROUP; n.loop_in = n.loop_out = 0;
     } else if (type == "aux") n.kind = OP_AUX;
     else { p.skipped[type]++; return; }
     const int me = addNode (p, n);
     p.ids[it["id"].toString()] = me;
-    auto& fx = p.fx[(size_t) me]; const bool host = it["instruments"].size() > 0;
+    auto& fx = p.fx[(size_t) me]; const bool host = instrumentsOf (it).size() > 0;
     if (const int m = juce::StringArray { "l", "r", "c" }.indexOf (it["channelMode"].toString()); m >= 0) { FxDef f; f.kind = OP_FX_PICK; f.id = m + 1; fx.push_back (f); }
-    addPlugins (p, fx, it["instruments"], true);
+    addPlugins (p, fx, instrumentsOf (it), true);
     // Un sous-groupe sous un instrument ne porte que des notes : ses effets dorment.
     if (type != "group" || host || ! underHost) addPlugins (p, fx, it["plugins"]);
-    if (type == "midiClip") { auto m = midiNode (p, it, n); m.parent = me; addNode (p, m); }
+    if (type == "midiClip") { auto m = midiNode (p, it, n); m.parent = me; addNode (p, m); if (n.fade_out <= 0) p.tails.push_back (me); }
     for (int i = 0; i < it["sends"].size(); ++i) {
         const auto& s = it["sends"][i]; const auto tap = s["tap"].toString();
         if (! s["enabled"].isVoid() && ! (bool) s["enabled"]) continue;
@@ -506,12 +551,13 @@ static void threadStop (void* c, int32_t) {
     if (tlJoined) { os_workgroup_leave (((Ctx*) c)->wg, &tlToken); tlJoined = false; }
 }
 // Les notes qui sonnent dans chaque instrument, vues d'ici : à la fin il ne doit en rester aucune.
-struct Tally { std::bitset<128> on; int now = 0; }; static Tally gTally[64]; static std::atomic<int> gHeld { 0 }, gHeldMax { 0 };
+struct Tally { std::bitset<128> on; std::atomic<int> now { 0 }; }; static Tally gTally[64]; static std::atomic<int> gHeld { 0 }, gHeldMax { 0 };
+static FILE* gMidiLog = nullptr; static int64_t gClock = 0;      // --midi-log : chaque message donné à un instrument, à son horloge
 static void fillMidi (int32_t id, const OPMidi* ev, int32_t nev) {
     tlMidi->clear();
     for (int i = 0; i < nev; ++i) {
-        const auto* b = ev[i].b; const int hi = b[0] & 0xf0; tlMidi->addEvent (b, hi == 0xc0 || hi == 0xd0 ? 2 : 3, (int) ev[i].at);
-        if ((hi == 0x90 || hi == 0x80) && id < 64) { auto& t = gTally[id]; const bool on = hi == 0x90 && b[2] > 0; if (t.on[b[1]] != on) { t.on[b[1]] = on; const int h = gHeld.fetch_add (on ? 1 : -1) + (on ? 1 : -1); if (h > gHeldMax.load()) gHeldMax.store (h); } }
+        const auto* b = ev[i].b; const int hi = b[0] & 0xf0; if (gMidiLog) fprintf (gMidiLog, "%lld %d %02x %d %d\n", (long long) (gClock + ev[i].at), id, b[0], b[1], b[2]); tlMidi->addEvent (b, hi == 0xc0 || hi == 0xd0 ? 2 : 3, (int) ev[i].at);
+        if ((hi == 0x90 || hi == 0x80) && id < 64) { auto& t = gTally[id]; const bool on = hi == 0x90 && b[2] > 0; if (t.on[b[1]] != on) { t.on[b[1]] = on; t.now += on ? 1 : -1; const int h = gHeld.fetch_add (on ? 1 : -1) + (on ? 1 : -1); if (h > gHeldMax.load()) gHeldMax.store (h); } }
     }
 }
 static void processCb (void* c, int32_t id, float* const* ch, const float* const* key, int32_t n, const OPMidi* ev, int32_t nev, const OPTick* ticks, int32_t nticks) {
@@ -546,17 +592,17 @@ static int plughost (std::map<std::string, std::string>& a) {
         }
     }
     for (size_t s = 0; s < mine.size(); ++s) for (auto& p : chains[s]) {
-        auto& x = r->slots[s]; x.latency += p->getLatencySamples(); if (p.autos.empty()) continue;
+        auto& x = r->slots[s]; x.latency += p->getLatencySamples(); if (&p == &chains[s][0]) x.tail = p->getTailLengthSeconds(); if (p.autos.empty()) continue;
         if (x.numLags < kMaxAutos) x.lags[x.numLags++] = x.latency; else { p.autos.clear(); fprintf (stderr, "trop de plugins automatisés dans une chaîne\n"); }
     }
-    const int warm = atoi (a["warm"].c_str()), extra = atoi (a["warm-samples"].c_str());
+    const int stall = atoi (a["stall"].c_str()), warm = atoi (a["warm"].c_str()), extra = atoi (a["warm-samples"].c_str());
     for (auto& c : chains) for (auto& p : c) for (int k = 0; k <= warm; ++k) if (const int len = k < warm ? block : extra) { juce::MidiBuffer m; juce::AudioBuffer<float> z (2, len); z.clear(); runPlugin (p, z, m); }
     std::vector<std::thread> pool;
     for (int t = 0; t < threads; ++t) pool.emplace_back ([&] {
         if (a["rt"] == "1") makeRealtime (1000.0 * block / sr);
         flushDenormals();
         os_workgroup_join_token_s token; const bool joined = wg && os_workgroup_join (wg, &token) == 0;
-        juce::MidiBuffer midi; uint32_t seen = 0; tlSlice = &midi;
+        juce::MidiBuffer midi, slice; midi.ensureSize (32768); slice.ensureSize (32768); uint32_t seen = 0; tlSlice = &slice; tlMidi = &midi;
         while (! r->quit.load (std::memory_order_relaxed)) {
             const uint32_t e = r->req.load (std::memory_order_acquire);
             bool did = false;
@@ -567,7 +613,9 @@ static int plughost (std::map<std::string, std::string>& a) {
                 for (int k = 0; k < 2; ++k) memcpy (x.out[k], x.in[k], sizeof (float) * (size_t) block);
                 float* ch[2] = { x.out[0], x.out[1] }; juce::AudioBuffer<float> b (ch, 2, block);
                 const float* kc[2] = { x.key[0], x.key[1] }; const float* const* key = x.keyed ? kc : nullptr;
-                int at = 0; for (auto& p : chains[s]) { midi.clear(); if (p.autos.empty()) runPlugin (p, b, midi, nullptr, 0, key); else { runPlugin (p, b, midi, x.ticks[at], x.numTicks[at], key); ++at; } key = nullptr; }
+                if (stall > 0 && q % (uint32_t) stall == 0) usleep (20000);
+                fillMidi ((int32_t) s, x.midi, x.numMidi); if (s < 64) x.held.store (gTally[s].now.load());
+                int at = 0; for (auto& p : chains[s]) { if (&p != &chains[s][0]) midi.clear(); if (p.autos.empty()) runPlugin (p, b, midi, nullptr, 0, key); else { runPlugin (p, b, midi, x.ticks[at], x.numTicks[at], key); ++at; } key = nullptr; }
                 x.sdone.store (q, std::memory_order_release); wakeShared (x.sdone, kWait);
             }
             if (! did && e == seen) waitChangeShared (r->req, e, 0, kWait);
@@ -670,9 +718,9 @@ int main (int argc, char** argv) {
         void* m = mmap (nullptr, pregionBytes (n), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0); close (fd);
         if (m == MAP_FAILED) { cleanup(); return 4; }
         h.r = new (m) PRegion();
-        for (int s = 0; s < n; ++s) { auto* x = new (h.r->slots + s) PSlot(); h.slots.push_back ({ (uint32_t*) &x->sreq, (uint32_t*) &x->sdone, { x->in[0], x->in[1] }, { x->out[0], x->out[1] }, { x->key[0], x->key[1] }, x->ticks[0], x->numTicks }); }
+        for (int s = 0; s < n; ++s) { auto* x = new (h.r->slots + s) PSlot(); h.slots.push_back ({ (uint32_t*) &x->sreq, (uint32_t*) &x->sdone, { x->in[0], x->in[1] }, { x->out[0], x->out[1] }, { x->key[0], x->key[1] }, x->ticks[0], x->numTicks, x->midi, &x->numMidi }); }
         std::vector<std::string> v = { argv[0], "plughost", "--project=" + project.getFullPathName().toStdString(), "--shm=" + h.name, "--index=" + std::to_string (g), "--hosts=" + std::to_string (hosts),
-            "--block=" + std::to_string (block), "--sr=" + std::to_string ((int) sr), "--threads=" + std::to_string ((int) opt ("host-threads", 2)), std::string ("--rt=") + (render ? "0" : "1"), std::string ("--compat=") + (a.count ("compat") ? "1" : "0"), "--warm=" + std::to_string ((int) opt ("warm", 0)), "--warm-samples=" + std::to_string ((int) opt ("warm-samples", 0)) };
+            "--block=" + std::to_string (block), "--sr=" + std::to_string ((int) sr), "--threads=" + std::to_string ((int) opt ("host-threads", 2)), std::string ("--rt=") + (render ? "0" : "1"), std::string ("--compat=") + (a.count ("compat") ? "1" : "0"), "--warm=" + std::to_string ((int) opt ("warm", 0)), "--warm-samples=" + std::to_string ((int) opt ("warm-samples", 0)), "--stall=" + std::to_string ((int) opt ("stall", 0)) };
         std::vector<char*> av; for (auto& s : v) av.push_back (s.data()); av.push_back (nullptr);
         if (wgPort != MACH_PORT_NULL) mach_ports_register (mach_task_self(), &wgPort, 1);
         if (posix_spawn (&h.pid, argv[0], nullptr, nullptr, av.data(), environ) != 0) { perror ("spawn"); cleanup(); return 5; }
@@ -698,6 +746,7 @@ int main (int argc, char** argv) {
         if (! built.make (plan.fx[i], fx[i], leaf)) { cleanup(); return 3; }
         plan.nodes[i].fx = fx[i].data(); plan.nodes[i].num_fx = (int) fx[i].size();
     }
+    openTails (plan, [&] (int i) { for (auto& f : fx[(size_t) i]) if (f.kind == OP_FX_INSTRUMENT) return f.host >= 0 ? hp[(size_t) f.host].r->slots[f.slot].tail : ctx.plugins[(size_t) f.id]->getTailLengthSeconds(); return 0.0; });
     // `--warm=N` : N blocs de silence dans chaque plugin. Une réverb à modulation interne n'est pas invariante
     // dans le temps : pour la comparer à Tracktion, il faut l'amorcer aussi longtemps que lui.
     { juce::MidiBuffer m; juce::AudioBuffer<float> z (2, block); for (int k = 0; k < (int) opt ("warm", 0); ++k) for (auto& p : ctx.plugins) { z.clear(); m.clear(); runPlugin (p, z, m); }
@@ -715,6 +764,9 @@ int main (int argc, char** argv) {
     c.sinc = op_sinc_table (best, &c.sinc_len, &c.sinc_inc); c.ctx = &ctx; c.process = processCb; c.thread_start = threadStart; c.thread_stop = threadStop;
     if (countAllocs) malloc_logger = onMalloc;
     void* eng = op_create (&c);
+    // `--start=S` (render) : la timeline est arrêtée jusqu'à l'horloge 0, puis part de S. `--from`, lui, joue aussi l'amorce.
+    void* map = nullptr; if (render && a.count ("start")) { map = op_map_create(); const int64_t t = std::llround (opt ("start", 0) * sr); OPSeg g { -(int64_t (1) << 40), t, 0, 0, 0, 0 }; op_map_push (map, &g); g.clock = 0; g.playing = 1; op_map_push (map, &g); op_set_map (eng, map); }
+    if (render && a.count ("midi-log")) gMidiLog = fopen (a["midi-log"].c_str(), "w");
     const int pre = op_preroll (eng); const long from = std::lround (opt ("from", 0) * sr / block);
     std::string skipped; for (auto& [k, v] : plan.skipped) skipped += (skipped.empty() ? "\"" : ",\"") + k.toStdString() + "\":" + std::to_string (v);
     auto head = [&] { printf ("{\"nodes\":%zu,\"plugins\":%zu,\"chains\":%zu,\"sends\":%zu,\"hosts\":%d,\"block\":%d,\"preroll\":%d,\"skipped\":{%s}", plan.nodes.size(), plan.plugins.size(), plan.chains.size(), plan.sends.size(), hosts, block, pre, skipped.c_str()); };
@@ -723,12 +775,12 @@ int main (int argc, char** argv) {
         threadStart (&ctx, -1);
         const size_t total = (size_t) (seconds * sr); std::vector<float> L (total + (size_t) block), R (total + (size_t) block), jl ((size_t) block), jr ((size_t) block);
         const double t0 = ticksToMs (mach_absolute_time()); long missed = 0;
-        for (long b = -pre; b < 0; ++b) missed += op_process (eng, (from + b) * block, jl.data(), jr.data(), 0);
-        for (size_t p = 0; p < total; p += (size_t) block) missed += op_process (eng, from * block + (long) p, L.data() + p, R.data() + p, 0);
+        for (long b = -pre; b < 0; ++b) gClock = (from + b) * block, missed += op_process (eng, (from + b) * block, jl.data(), jr.data(), 0);
+        for (size_t p = 0; p < total; p += (size_t) block) gClock = from * block + (long) p, missed += op_process (eng, from * block + (long) p, L.data() + p, R.data() + p, 0);
         const double ms = ticksToMs (mach_absolute_time()) - t0;
         L.resize (total); R.resize (total); threadStop (&ctx, -1);
         head(); printf (",\"render_ms\":%.1f,\"missed\":%ld}\n", ms, missed);
-        op_destroy (eng); cleanup(); ctx.plugins.clear();
+        op_destroy (eng); cleanup(); ctx.plugins.clear(); if (map) op_map_destroy (map); if (gMidiLog) fclose (gMidiLog);
         return writeWav (pos[2], L, R, sr) ? 0 : 7;
     }
 
@@ -781,13 +833,14 @@ int main (int argc, char** argv) {
     }
     if (rt.joinable()) rt.join();
     if (dev) { dev->stop(); dev->close(); }
+    int held = gHeld.load(); for (auto& h : hp) for (size_t k = 0; k < h.slots.size(); ++k) held += h.r->slots[k].held.load();
     op_destroy (eng); malloc_logger = nullptr; cleanup();
     if (pct.empty()) return 8;
     std::sort (pct.begin(), pct.end()); auto q = [&] (double f) { return pct[(size_t) std::min ((double) pct.size() - 1, f * (double) pct.size())]; };
     double hostCpu = 0; for (size_t g = 0; g < hp.size(); ++g) if (! hp[g].reaped || ! killed) hostCpu += hc1[g] - hc0[g];
     const double wall = (w1 - w0) / 1000; head();
-    printf (",\"device\":\"%s\",\"budget_ms\":%.3f,\"blocks\":%zu,\"p50\":%.1f,\"p99\":%.1f,\"p999\":%.1f,\"max\":%.1f,\"over_budget\":%ld,\"late_chains_blocks\":%ld,\"late_callbacks\":%ld,\"xruns\":%ld,\"cores_app\":%.3f,\"cores_hosts\":%.3f,\"rms\":%.6f,\"join_failures\":%d",
-            real ? dev->getName().toRawUTF8() : "paced", periodMs, pct.size(), q (.5), q (.99), q (.999), pct.back(), over, late, lateGaps, xrun1 - xrun0, (cpu1 - cpu0) / wall, hostCpu / wall, std::sqrt (energy / (2.0 * block * (double) pct.size())), ctx.joinFailures.load());
+    printf (",\"device\":\"%s\",\"budget_ms\":%.3f,\"blocks\":%zu,\"p50\":%.1f,\"p99\":%.1f,\"p999\":%.1f,\"max\":%.1f,\"over_budget\":%ld,\"late_chains_blocks\":%ld,\"late_callbacks\":%ld,\"xruns\":%ld,\"cores_app\":%.3f,\"cores_hosts\":%.3f,\"rms\":%.6f,\"join_failures\":%d,\"held\":%d",
+            real ? dev->getName().toRawUTF8() : "paced", periodMs, pct.size(), q (.5), q (.99), q (.999), pct.back(), over, late, lateGaps, xrun1 - xrun0, (cpu1 - cpu0) / wall, hostCpu / wall, std::sqrt (energy / (2.0 * block * (double) pct.size())), ctx.joinFailures.load(), held);
     if (countAllocs) printf (",\"alloc_selftest\":%ld,\"alloc_engine\":%ld,\"alloc_plugin\":%ld", selfTest, gAllocEngine.load(), gAllocPlugin.load());
     if (killed) printf (",\"blocks_after_death\":%ld,\"other_chains_bad_blocks\":%ld", afterDeath, badAfter);
     printf ("}\n"); ctx.plugins.clear();

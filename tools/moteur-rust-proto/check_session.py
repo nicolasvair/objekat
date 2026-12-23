@@ -262,6 +262,49 @@ def shifted(n):
     for i in p["items"]: mv(i)
     a, b = render(n, 5), render(write(n.split("+")[0], p), 5); d = a[:, :150000] - b[:, 49152:49152 + 150000]; say(db(d) <= -100, n, "décalé de 1,024 s : écart %s dB" % db(d))
 
+MIDI = "midi midi_expr midi_boucle boucle_midi midi_bords midi_latence midi_boucle_in midi_groupe midi_tour midi_presse"
+def log(n, *x):
+    """Chaque message donné à un instrument : [(horloge, instrument, octets)], par instrument et par instant."""
+    run("render", proj(n), T + "/m.f32", "--seconds=6", "--midi-log=" + T + "/m.log", *x)
+    return [(int(a), int(i), int(s, 16), int(b), int(c)) for a, i, s, b, c in map(str.split, open(T + "/m.log"))]
+def size():
+    """M2 : les mêmes messages, au même échantillon et dans le même ordre, quelle que soit la taille de bloc."""
+    for n in MIDI.split():
+        ref = {}
+        for b in (512, 32, 100, 128):
+            by = {}
+            for m in log(n, "--block=%d" % b): by.setdefault(m[1], []).append(m)
+            ref = ref or by; same = {k: [m for m in v if m[0] < 280000] for k, v in ref.items()} == {k: [m for m in v if m[0] < 280000] for k, v in by.items()}
+            if b != 512: say(same and ref, "%s, bloc %d : %d messages, %s" % (n, b, sum(map(len, by.values())), "identiques" if same else "DIFFÉRENTS"))
+def state(ms):
+    """Les notes en cours (avec leur vélocité) et les expressions hors repos, après ces messages."""
+    on, ex = {}, {}
+    for _, i, s, b, c in ms:
+        if s == 0x90: on[i, b] = c
+        elif s == 0x80: on.pop((i, b), None)
+        elif s in (0xb0, 0xa0): ex[i, s, b] = c
+        else: ex[i, s, 0] = (b, c)
+    return on, {k: v for k, v in ex.items() if v not in (0, (0, 0), (0, 64))}
+def resume():
+    """M3 : un départ n'importe où. À l'échantillon du départ, tout ce qui sonnait sonne ; ensuite, rien ne diffère de la lecture d'une traite."""
+    rng = np.random.RandomState(7)
+    for n in MIDI.replace("midi_latence ", "").split():
+        full = log(n, "--block=512"); bad_ = held = 0; at = sorted(rng.randint(2000, 200000, 12))
+        for k, c in enumerate(at):
+            got = log(n, "--block=%d" % (32, 100, 512)[k % 3], "--start=%.9f" % (c / 48000)); first = [m for m in got if m[0] == 0]; end = 200000
+            a, b = state([m for m in full if m[0] <= c]), state([m for m in first]); held += len(a[0])
+            rest = lambda v, z: sorted((m[0] - z, *m[1:]) for m in v if z < m[0] < z + end and m[0] - z < 280000 - c)
+            # ce qu'a laissé un clip déjà fini n'est pas repris (Tracktion non plus) : un contrôleur sans repos (volume…), ou n'importe lequel sur un instrument muet
+            gone = {k: v for k, v in a[1].items() if k not in b[1]}
+            ok = a[0] == b[0] and {**b[1], **gone} == a[1] and all(k[1:] == (0xb0, 7) or not any(i == k[0] for i, _ in a[0]) for k in gone) and rest(full, c) == rest(got, 0); bad_ += not ok
+            if not ok: print("   ", n, c, a, b, [m for m in rest(full, c) if m not in rest(got, 0)][:4], [m for m in rest(got, 0) if m not in rest(full, c)][:4])
+        say(bad_ == 0 and held > 0, "%s : %d départs, %d notes reprises, %d faux" % (n, len(at), held, bad_))
+def late():
+    """M6 : un hôte qui s'endort 20 ms de temps en temps. Des blocs se perdent, aucune note ne reste."""
+    for n, k in (("midi_boucle_in", 5), ("midi_boucle_in", 9), ("midi_presse", 7), ("midi_groupe", 11)):
+        j = run("live", proj(n), "--device=paced", "--hosts=2", "--block=128", "--seconds=5", "--stall=%d" % k)
+        say(j["held"] == 0 and j["late_chains_blocks"] > 50, "%s, hôte endormi un bloc sur %d : %d blocs manqués, %d note(s) restée(s)" % (n, k, j["late_chains_blocks"], j["held"]))
+
 for part in o.parts:
     f, *x = part.split(":"); globals()[f](*x)
 shutil.rmtree(T); print("%d problème(s)" % bad); sys.exit(bad > 0)

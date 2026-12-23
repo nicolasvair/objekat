@@ -23,6 +23,8 @@ pub struct Run {
     pub pre: bool,
     /// `compat` : ce qu'il faut ajouter à `t` pour retrouver la timeline du projet, et le dernier recommencement, en temps local.
     pub skew: i64, pub floor: i64,
+    /// `compat` : où, dans le bloc, un groupe bouclé a recommencé. Tracktion date les notes de la suite depuis là, donc trop tôt d'autant.
+    pub split: usize,
 }
 
 pub struct Runs { a: [Run; 32], n: usize }
@@ -103,14 +105,15 @@ impl Runs {
     fn fold(&self, f: &Fold) -> Runs {
         let mut r = Runs { a: Default::default(), n: 0 };
         for u in self.iter() {
-            let mut done = 0;
+            let (mut done, mut split) = (0, u.split);
             while done < u.len && r.n < r.a.len() {
                 let t = u.t + if u.playing { done as i64 } else { 0 };
                 let (x, left, turn) = f.at(t);
                 let len = if u.playing { left.min((u.len - done) as i64) as usize } else { u.len };
                 let last = done + len == u.len;
+                if f.len > 0 && u.playing && (turn || t == f.start) { split = u.off + done; }
                 r.a[r.n] = Run { off: u.off + done, len, t: x, playing: u.playing && x != NOWHERE, seg: u.seg,
-                                 turn: turn && u.playing || u.turn && done == 0, end: u.playing && t >= f.start && len as i64 == left || u.end && last, pre: u.pre || t < f.open, skew: u.skew + t - x,
+                                 turn: turn && u.playing || u.turn && done == 0, end: u.playing && t >= f.start && len as i64 == left || u.end && last, pre: u.pre || t < f.open, skew: u.skew + t - x, split,
                                  floor: x - t + if f.len > 0 && t >= f.start { u.floor.max(t - x + f.inn) } else { u.floor } };
                 r.n += 1;
                 done += len;
@@ -164,7 +167,7 @@ pub unsafe extern "C" fn op_map_journal(m: *const Map, a: i64, b: i64, out: *mut
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::midi::{Events, MidiClip, OPMidi};
+    use crate::midi::{Events, MidiClip, OPNote};
     const SR: f64 = 48000.0;
     /// Une boucle de `per` secondes, de IN à l'échantillon `inn`, dans un groupe qui part à `from`.
     fn fold(from: f64, end: f64, inn: i64, per: f64) -> Fold {
@@ -208,8 +211,8 @@ mod tests {
         for per in [0.02, 0.0213337] {
             let f = [fold(0.0, 0.1, 0, per)];
             let e = crate::dsp::Envelope::new(0.0, 1.0, SR, 0.0, 0.0, 0, 0, 0.0, 0.0);
-            let on = OPMidi { at: 10, b: [0x90, 60, 100], live: 0 };
-            let mut m = MidiClip { ev: vec![on, OPMidi { at: 9000, b: [0x80, 60, 0], live: 0 }], looped: None, follow: Default::default(), held: 0 };
+            let on = OPNote { t: 10.0 / SR, b: [0x90, 60, 100], pad: [0; 5] };
+            let mut m = MidiClip { ev: vec![on, OPNote { t: 0.1875, b: [0x80, 60, 0], ..on }], start: 0.0, sr: SR, late: 0, grid: 0, edge: 0, cut: i64::MAX, looped: None, follow: Default::default(), held: 0 };
             let (mut held, mut count) = (false, 0);
             for b in 0..100 {
                 let mut out = Events::new(true);

@@ -31,7 +31,9 @@ typedef struct OPFx {
     int32_t num_lags, key;       // choix de canal : `id` = 1 gauche, 2 droite, 3 somme ; key > 0 : son entrée latérale (OPSend.key), pour le premier plugin d'une chaîne
 } OPFx;
 
-typedef struct OPMidi { int64_t at; uint8_t b[3], live; } OPMidi;
+typedef struct OPMidi { int64_t at; uint8_t b[3], live; } OPMidi;     // un message dans un bloc
+typedef struct OPNote { double t; uint8_t b[3], pad[5]; } OPNote;    // un message d'un clip : secondes depuis son bord gauche (bouclé : depuis IN)
+enum { OP_POST = 2048 };                                            // messages par bloc vers un hôte
 
 typedef struct OPKnot { double t, st; } OPKnot;    // vitesse : demi-tons, droite entre deux nœuds, `t` depuis le bord gauche, croissant
 // Un groupe borné vu par son contenu : ses bords sur sa timeline, et la boucle (vide = aucune) dans le temps du contenu. Secondes.
@@ -49,7 +51,7 @@ typedef struct OPNode {
     int32_t lead;                // avance d'une racine qui n'est pas le master (le double d'un nœud live)
     int32_t channels;            // OP_INPUT : `source` = premier canal de la carte, `channels` = 1 ou 2
     int32_t key;                 // pour op_adopt : paire = ce nœud, impaire = son double ; 0 = aucune
-    const struct OPMidi* midi; int32_t num_midi, num_curves;   // OP_MIDI : triés, en échantillons depuis le bord gauche
+    const OPNote* midi; int32_t num_midi, num_curves;          // OP_MIDI : triés ; bouclé : loop_out - loop_in = la période, `offset` = où elle en est au bord gauche
     const OPCurve* curves;
     const OPKnot* warp; int32_t num_warp, reversed;            // courbe de vitesse (remplace `speed`) ; source lue à rebours, `offset` compté depuis sa fin
     const struct OPFold* folds; int32_t num_folds, pad;       // les groupes bornés qui contiennent ce nœud, du plus grand au plus petit
@@ -57,7 +59,7 @@ typedef struct OPNode {
 
 typedef struct OPSend { int32_t from, to, tap; float level_db; const OPCurve* curve; int32_t mark, bare, key, pad; } OPSend;   // mark : l'effet MARK d'où il part ; bare : ni fenêtre ni niveau ; key > 0 : va à l'entrée latérale de l'effet qui porte ce numéro
 
-typedef struct OPSlot { uint32_t* sreq; uint32_t* sdone; float* in[2]; float* out[2]; float* key[2]; OPTick* ticks; int32_t* num_ticks; } OPSlot;   // ticks : OP_TICKS par plugin automatisé
+typedef struct OPSlot { uint32_t* sreq; uint32_t* sdone; float* in[2]; float* out[2]; float* key[2]; OPTick* ticks; int32_t* num_ticks; OPMidi* midi; int32_t* num_midi; } OPSlot;   // ticks : OP_TICKS par plugin automatisé
 typedef struct OPHost { uint32_t* req; int32_t* dead; const OPSlot* slots; int32_t num_slots, pad; } OPHost;
 
 typedef struct OPConfig {

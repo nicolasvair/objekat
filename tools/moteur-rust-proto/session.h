@@ -68,6 +68,7 @@ struct Session {
             }
             return true;
         });
+        openTails (plan, [&] (int i) { for (auto& f : fx[(size_t) i]) if (f.kind == OP_FX_INSTRUMENT) return owned[(size_t) f.id]->getTailLengthSeconds(); return 0.0; });
         seg.clock = -(int64_t (1) << 40); op_map_push (map, &seg);
         return true;
     }

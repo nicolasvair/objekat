@@ -208,6 +208,30 @@ def midi(b, loop=False):
     b("instrument.set", id=i, identifier=DLS, format="AudioUnit"); return i
 def midi_expr(b): i = midi(b); b("midi.set_expression", id=i, kind="bend", points=[[0, 0], [2, 4000], [4, -4000]]); b("midi.set_expression", id=i, kind="cc1", points=[[0, 0], [3, 127]])
 def midi_boucle(b): i = midi(b); b("object.set_loop", id=i, enabled=True); b("object.set_duration", id=i, duration=7)
+def notes(b, i, *l):
+    for p, at, n in l: b("midi.add_note", id=i, pitch=p, start_beat=at, length_beats=n, velocity=50 + p % 60)
+def clip_midi(b, lane, start, end, *l): i = b("midi.create_clip", start=start, end=end, lane=lane)["id"]; notes(b, i, *l); return i
+def dls(b, i): b("instrument.set", id=i, identifier=DLS, format="AudioUnit"); return i
+def midi_bords(b):      # rogné à gauche (note masquée), note au-delà de la fin, départ hors grille, même hauteur qui se chevauche, fondu de sortie, envoi, effet
+    i = dls(b, clip_midi(b, 0, .3107, 2.7, (60, 0, 1), (64, .5, 1.4), (67, 1.3, .7), (67, 1.6, 1), (55, 3, 4))); b("object.trim", id=i, start=.7331, duration=1.4)
+    a = b.aux(0, 5, 6); b.par(b.fx(a, LOWPASS), "cut", .3); j = dls(b, clip_midi(b, 1, 1.0113, 3, (72, 0, .7), (48, 1, 6))); b("object.set_fade", id=j, **{"in": .1, "out": .3}); b.send(j, a, -6)
+def midi_latence(b):    # un synthé suivi d'un effet à latence : comparé blocs alignés (verify.py)
+    b.fx(dls(b, clip_midi(b, 1, 1, 3, (72, 0, .7), (48, 1, 6))), LIMITER)
+def midi_boucle_in(b):  # IN et OUT hors grille, note à cheval sur les deux ; puis rogné : IN avant le bord gauche
+    for n, at in enumerate((.1037, .5)):
+        i = dls(b, clip_midi(b, n, at, at + 2, (60 + n, 0, 1), (64, .8, .5), (71, 1.3, 2), (52, 2.4, .3))); b("midi.set_expression", id=i, kind="cc1", points=[[0, 20], [1, 90], [2, 0]])
+        b("object.set_loop", id=i, enabled=True); b("object.set_loop_range", id=i, start=.31, end=.9371); b("object.set_duration", id=i, duration=3.1)
+        if n: b("object.trim", id=i, start=.8893, duration=2.2)
+def midi_groupe(b):     # l'instrument sur un groupe rogné au milieu d'une note : deux clips, un sous-groupe
+    c = clip_midi(b, 0, .2, 2, (60, 0, 3), (67, 1, .5)); b("midi.set_expression", id=c, kind="bend", points=[[0, 9000], [1, 12000], [3, 5000]])
+    d = b.group(clip_midi(b, 1, .5, 2.6, (48, 0, 1), (72, 1.2, 1.7)), clip_midi(b, 2, 1, 2, (76, .3, .4)))
+    g = dls(b, b.group(c, d)); b("object.trim", id=g, start=.7113, duration=1.6)
+def midi_tour(b):       # groupe bouclé à instrument, une note pile sur IN : elle tombe à chaque tour au milieu d'un bloc
+    g = b.group(clip_midi(b, 0, .2137, 1.3, (60, 0, .5), (64, 1, .6)), clip_midi(b, 1, .2137, 1.3, (48, 0, 1.9))); dls(b, g); b("object.set_loop", id=g, enabled=True, **{"in": 0, "out": 1.0863}); b("object.trim", id=g, start=.2137, duration=4)
+def midi_presse(b):     # pressions, pédale, autres contrôleurs ; un clip désaccordé puis un clip nu sur le même instrument
+    c = clip_midi(b, 0, 0, 1.5, (60, 0, 1), (64, .5, .2), (67, 1, .5))
+    for k, v in (("pressure", [[0, 0], [1, 100]]), ("poly60", [[.2, 90], [.8, 10]]), ("cc64", [[.4, 127], [2, 0], [2.5, 127]]), ("cc7", [[0, 100], [1.5, 60]]), ("bend", [[1, 16000]])): b("midi.set_expression", id=c, kind=k, points=v)
+    dls(b, b.group(c, clip_midi(b, 0, 1.6, 3, (62, 0, 1), (65, 1.2, .5))))
 def consolide(b): g = b.group(b.add("tone", 0, 0), b.add("burst", 1, .5)); b.par(b.fx(g, LOWPASS), "cut", .2); b("consolidate.make", id=g); b("wait_idle")
 def bus_infini(b): a = b.aux(0, 2, 3); b("object.set_infinite", id=a, on=True); b.fx(a, DELAY); b.send(b.add("burst", 0, 1), a, -3)
 def temps_negatif(b): g = b.group(b.add("tone", 0, 1), b.add("click", 1, 1.5, 1)); b("object.move", id=g, start=-.8)
@@ -265,7 +289,7 @@ def cle_main(b):           # le Main poussé par un objet
     k = b.add("burst", 0, .1, 2.4); b("object.set_gain", ids=[k], db=6); b.add("tone", 1, 0); m = next(s["id"] for s in b("stem.list")["stems"] if s["name"] == "Main"); cle(b, m, b.comp(m), k)
 PROJECTS = [clip_brut, clip_44k, fondus, gain_pan_mute, canaux, chaine, latence, etage_gain, groupes, groupe_latence, groupe_fenetre,
             envois, aux_vers_aux, stems, sidechain, parallele, rack_imbrique, rack_muet, rack_envois, bacs, trims, mono, automation, automation_groupe, auto_envoi, auto_etages, auto_points, auto_latence, varispeed, vitesses, inverse, inverse_varie, courbe_vitesse, courbe_varie,
-            boucle, boucle_groupe, boucle_periode, boucle_fx, boucle_imbriquee, boucle_midi, groupe_rogne, cle_croisee, cle_stems, cle_rack, cle_boucle, cle_groupe_enfant, cle_stem_membre, cle_main, envois_fx, envois_fx_groupe, envoi_marque, muets_herites, midi, midi_expr, midi_boucle, consolide, bus_infini, temps_negatif, dense]
+            boucle, boucle_groupe, boucle_periode, boucle_fx, boucle_imbriquee, boucle_midi, groupe_rogne, cle_croisee, cle_stems, cle_rack, cle_boucle, cle_groupe_enfant, cle_stem_membre, cle_main, envois_fx, envois_fx_groupe, envoi_marque, muets_herites, midi, midi_expr, midi_boucle, midi_bords, midi_latence, midi_boucle_in, midi_groupe, midi_tour, midi_presse, consolide, bus_infini, temps_negatif, dense]
 
 # ---------------------------------------------------------------- instance neuve et isolée
 class App:
