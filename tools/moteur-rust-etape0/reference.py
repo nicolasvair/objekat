@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Rendus de référence du moteur : petits projets, un par fonction, rendus par l'API en headless.
+
+    ./reference.py build   --app X.app --work DIR [nom ...]   crée les projets (DIR/projects/<nom>/)
+    ./reference.py render  --app X.app --work DIR --tag A     rend chaque projet dans DIR/A/<nom>.wav
+    ./reference.py compare --work DIR A B                     compare deux séries, échantillon par échantillon
+    ./reference.py selftest --work DIR A                      le comparateur doit VOIR 1 échantillon et 0,1 dB
+
+Rendu : export.run, WAV 24 bits 48 kHz, sans dithering, background=true (copie du projet, sincBest), une
+instance NEUVE par projet. Plugins : maison, Tracktion (compressor) et Apple seulement.
+"""
+import argparse, hashlib, json, os, shutil, signal, subprocess, sys, time, wave
+from concurrent.futures import ThreadPoolExecutor
+import numpy as np
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
+from objekat_cli import ObjekatClient, ObjekatError
+SR = 48000
+LOWPASS, DELAY = "AudioUnit:Effects/aufx,lpas,appl", "AudioUnit:Effects/aufx,dely,appl"
+REVERB, LIMITER = "AudioUnit:Effects/aufx,mrev,appl", "AudioUnit:Effects/aufx,lmtr,appl"
+DLS = "AudioUnit:Synths/aumu,dls ,appl"
+
+# ---------------------------------------------------------------- sources, déterministes
+def write(path, x, sr):
+    x = np.atleast_2d(np.asarray(x)); i = np.round(np.clip(x.T, -1, 1) * 32767).astype("<i2")
+    with wave.open(path, "wb") as w:
+        w.setnchannels(x.shape[0]); w.setsampwidth(2); w.setframerate(sr); w.writeframes(i.tobytes())
+
+def sources(d):
+    os.makedirs(d, exist_ok=True); r = np.random.RandomState(1)
+    for name, sr in (("tone", SR), ("tone44", 44100)):
+        t = np.arange(3 * sr) / sr
+        write(d + "/%s.wav" % name, [.2 * np.sin(2 * np.pi * (80 * t + 650 * t ** 2)) + .01 * r.randn(len(t)),
+                                     0.15 * np.sin(2 * np.pi * 330 * t) * (1 + .5 * np.sin(2 * np.pi * 3 * t))], sr)
+    n = np.zeros(3 * SR); n[::SR // 4] = .25; write(d + "/click.wav", n, SR)
+    b = .08 * r.randn(3 * SR); b[(np.arange(3 * SR) // (SR // 4)) % 2 == 1] = 0; write(d + "/burst.wav", b, SR)
+
+# ---------------------------------------------------------------- projets
+class B:
+    def __init__(s, c, d): s.c, s.d = c, d
+    def __call__(s, n, **p): return s.c.send(n, p or None)
+    def add(s, f, lane, start, dur=None, **k):
+        p = dict(path=s.d + "/samples/" + f + ".wav", lane=lane, start=start, **k)
+        if dur: p["duration"] = dur
+        return s("object.add", **p)["id"]
+    def fx(s, host, ident, fmt="AudioUnit"): return s("plugin.add", host=host, identifier=ident, format=fmt)["plugin"]["id"]
+    def comp(s, host):
+        p = s.fx(host, "compressor", "TracktionInternal"); q = s("plugin.get_params", plugin=p)["params"]
+        for x in q:
+            n = x["name"].lower(); lo, hi = x.get("min", 0), x.get("max", 1)
+            if "thresh" in n: s("plugin.set_param", plugin=p, index=x["index"], value=lo + .1 * (hi - lo))
+        return p
+    def par(s, plugin, word, frac):
+        for x in s("plugin.get_params", plugin=plugin)["params"]:
+            if word in x["name"].lower():
+                lo, hi = x.get("min", 0), x.get("max", 1); s("plugin.set_param", plugin=plugin, index=x["index"], value=lo + frac * (hi - lo)); return
+        raise KeyError(word)
+    def group(s, *ids): return s("group.create", ids=list(ids))["id"]
+    def aux(s, a, b, lane): return s("aux.create", start=a, end=b, lane=lane)["id"]
+    def send(s, i, a, db, pos="post_fader"): s("send.create", id=i, aux=a, position=pos); s("send.set_level", id=i, aux=a, db=db)
+    def auto(s, i, param, pts): s("automation.set_points", id=i, param=param, points=[dict(zip("tvc", p)) for p in pts])
+
+def clip_brut(b): b.add("tone", 0, 0); b.add("click", 1, .5003, 1.2); i = b.add("burst", 2, 1.1, 1.0); b("object.set_source_offset", id=i, offset=.73)
+def clip_44k(b): b.add("tone44", 0, 0); b.add("tone44", 1, .2501, 1.3)
+def fondus(b):
+    for n, f in enumerate(("linear", "convex", "concave", "sCurve", "sCurveInverse")):
+        i = b.add("tone", n, n * .8, 1.5); b("object.set_fade", id=i, **{"in": .4, "out": .5}); b("object.set_fade_curve", id=i, **{"in": f, "out": f, "in_bend": 1, "out_bend": .5})
+def gain_pan_mute(b):
+    for n, (g, p, m) in enumerate(((-6, -1, 0), (3, .4, 0), (0, 0, 1), (-20, 1, 0))):
+        i = b.add("tone", n, n * .7, 1.5); b("object.set_gain", ids=[i], db=g); b("object.set_pan", ids=[i], pan=p); b("object.set_mute", ids=[i], muted=bool(m))
+def canaux(b):
+    for n, m in enumerate(("lr", "l", "r", "c")): b("object.set_channel_mode", id=b.add("tone", n, n * .8, .75), mode=m)
+def chaine(b): i = b.add("tone", 0, 0); b.par(b.fx(i, LOWPASS), "cut", .1); b.comp(i); b.fx(i, DELAY)
+def latence(b):
+    b.add("click", 0, 0); i = b.add("click", 1, 0); b.fx(i, LIMITER); j = b.add("click", 2, 0); b.fx(j, LIMITER); b.fx(j, LIMITER)
+def etage_gain(b): i = b.add("tone", 0, 0); b("plugin.add_gain_stage", host=i, face="gain_pan_mute", gain_db=-7.5, pan=.3); b.comp(i); b("plugin.add_gain_stage", host=i, face="gain", gain_db=4)
+def groupes(b):
+    a = b.add("tone", 0, 0, 2); c = b.add("click", 1, .5, 2); g = b.group(a, c); b.par(b.fx(g, LOWPASS), "cut", .2)
+    d = b.add("burst", 2, .2, 2); h = b.group(g, d); b("object.set_gain", ids=[h], db=-4); b("object.set_fade", id=h, **{"in": .3, "out": .6})
+    k = b.group(h, b.add("tone", 3, 1, 2)); b.comp(k); b("object.set_pan", ids=[k], pan=-.3)
+def groupe_latence(b):
+    g = b.group(b.add("click", 0, 0), b.add("click", 1, .1, 2)); b.fx(g, LIMITER); b.group(g, b.add("click", 2, .05, 2)); b.add("click", 3, .02)
+def groupe_fenetre(b): g = b.group(b.add("tone", 0, 0), b.add("burst", 1, 0)); b("object.trim", id=g, start=.61, duration=1.37)
+def envois(b):
+    a = b.aux(0, 5, 4); b.fx(a, REVERB)
+    for n, p in enumerate(("input", "pre_fader", "post_fader")):
+        i = b.add("burst", n, n * .5, 1.5); b("object.set_gain", ids=[i], db=-9); b.par(b.fx(i, LOWPASS), "cut", .3); b.send(i, a, -6, p)
+def aux_vers_aux(b):
+    x = b.aux(0, 5, 3); y = b.aux(0, 5, 4); b.fx(y, DELAY); b.fx(x, LIMITER); i = b.add("burst", 0, 0); b.send(i, x, -3); b.send(x, y, -6)
+def stems(b):
+    ids = []
+    for n, nm in enumerate("ABC"):
+        r = b("stem.add", name=nm); s = r.get("id") or r["stem"]["id"]; ids.append(s); b("stem.assign", stem=s, ids=[b.add("tone" if n else "burst", n, n * .5)])
+    b("stem.set_gain", id=ids[0], db=-5); b.par(b.fx(ids[0], LOWPASS), "cut", .2); b("stem.mute", id=ids[2], muted=True)
+def sidechain(b): i = b.add("tone", 0, 0); p = b.comp(i); k = b.add("burst", 1, .3, 2.5); b("plugin.set_sidechain", host=i, plugin=p, source=k)
+def parallele(b, lat=False):
+    i = b.add("burst", 0, 0); b.par(b.fx(i, LOWPASS), "cut", .3); b("plugin.branch", host=i)
+    blk = next(x for x in walk(b("plugin.list", host=i)) if isinstance(x, dict) and (x.get("voices") or x.get("branches")))
+    kk = blk.get("id"); b("plugin.set_voice", host=i, block=kk, voice=1, gain_db=-8)
+    b("plugin.add_gain_stage", host=i, face="gain_pan_mute", series={"voice": {"block": kk, "index": 1}}, gain_db=-3, pan=.6)
+def walk(x):
+    yield x
+    for y in (x.values() if isinstance(x, dict) else x if isinstance(x, list) else ()): yield from walk(y)
+def automation(b):
+    i = b.add("tone", 0, 0); b.auto(i, "volume", ((0, -30), (1, 0, .6), (2, -12), (3, 0))); b.auto(i, "pan", ((0, -1), (1.5, 1), (3, 0)))
+    j = b.add("burst", 1, 0); p = b.fx(j, LOWPASS); q = b("plugin.get_params", plugin=p)["params"][0]; lo, hi = q.get("min", 0), q.get("max", 1)
+    b.auto(j, "plugin:%s:%s" % (p, q.get("id", q.get("param_id", q["index"]))), ((0, lo + .05 * (hi - lo)), (2.5, lo + .8 * (hi - lo))))
+def automation_groupe(b): g = b.group(b.add("tone", 0, 0), b.add("burst", 1, .5, 2)); b.auto(g, "volume", ((0, 0), (1, -24), (2, 0)))
+def varispeed(b):
+    for n, r in enumerate((.5, 1.5, 1.0594630943592953)): b("object.set_speed", id=b.add("tone", n, n * .5, 1.0), ratio=r)
+def inverse(b): b("object.set_reversed", id=b.add("tone", 0, 0), reversed=True); i = b.add("tone44", 1, 1, 1.5); b("object.set_reversed", id=i, reversed=True); b("object.set_speed", id=i, ratio=.75)
+def courbe_vitesse(b): b.auto(b.add("tone", 0, 0), "speed", ((0, 0), (1, 12, .5), (2, -5)))
+def boucle(b):
+    i = b.add("tone", 0, 0, 1); b("object.set_loop", id=i, enabled=True); b("object.set_loop_range", id=i, start=.2, end=.7); b("object.set_duration", id=i, duration=4)
+    j = b.add("burst", 1, .3, 1); b("object.set_speed", id=j, ratio=1.25); b("object.set_loop", id=j, enabled=True); b("object.set_duration", id=j, duration=3)
+def boucle_groupe(b): g = b.group(b.add("click", 0, 0, 1), b.add("tone", 1, .25, .75)); b("object.set_loop", id=g, enabled=True); b("object.set_duration", id=g, duration=3.7)
+def midi(b, loop=False):
+    i = b("midi.create_clip", start=0, end=3, lane=0)["id"]
+    for n, p in enumerate((60, 64, 67, 72, 48)): b("midi.add_note", id=i, pitch=p, start_beat=n * .75, length_beats=1, velocity=60 + 12 * n)
+    b("instrument.set", id=i, identifier=DLS, format="AudioUnit"); return i
+def midi_expr(b): i = midi(b); b("midi.set_expression", id=i, kind="bend", points=[[0, 0], [2, 4000], [4, -4000]]); b("midi.set_expression", id=i, kind="cc1", points=[[0, 0], [3, 127]])
+def midi_boucle(b): i = midi(b); b("object.set_loop", id=i, enabled=True); b("object.set_duration", id=i, duration=7)
+def consolide(b): g = b.group(b.add("tone", 0, 0), b.add("burst", 1, .5)); b.par(b.fx(g, LOWPASS), "cut", .2); b("consolidate.make", id=g); b("wait_idle")
+def bus_infini(b): a = b.aux(0, 2, 3); b("object.set_infinite", id=a, on=True); b.fx(a, DELAY); b.send(b.add("burst", 0, 1), a, -3)
+def temps_negatif(b): g = b.group(b.add("tone", 0, 1), b.add("click", 1, 1.5, 1)); b("object.move", id=g, start=-.8)
+def dense(b):
+    a = b.aux(0, 8, 14); b.fx(a, REVERB); ids = []
+    for n in range(24):
+        i = b.add(("tone", "burst", "click", "tone44")[n % 4], n % 12, (n * .37) % 5, 1 + n % 3 * .6); ids.append(i)
+        b("object.set_gain", ids=[i], db=-14 - n % 5); b("object.set_pan", ids=[i], pan=(n % 7 - 3) / 3); b("object.set_fade", id=i, **{"in": .05, "out": .1})
+        if n % 3 == 0: b.par(b.fx(i, LOWPASS), "cut", .2 + n / 60)
+        if n % 6 == 1: b.fx(i, LIMITER)
+        if n % 4 == 2: b.send(i, a, -12)
+    g = b.group(*ids[:6]); b.comp(g); b.group(g, *ids[6:9])
+PROJECTS = [clip_brut, clip_44k, fondus, gain_pan_mute, canaux, chaine, latence, etage_gain, groupes, groupe_latence, groupe_fenetre,
+            envois, aux_vers_aux, stems, sidechain, parallele, automation, automation_groupe, varispeed, inverse, courbe_vitesse,
+            boucle, boucle_groupe, midi, midi_expr, midi_boucle, consolide, bus_infini, temps_negatif, dense]
+
+# ---------------------------------------------------------------- instance neuve et isolée
+class App:
+    def __init__(s, o, name):
+        s.w = "/tmp/oref-%d-%s" % (os.getpid(), name); shutil.rmtree(s.w, ignore_errors=True); os.makedirs(s.w + "/h/Library")
+        subprocess.run(["cp", "-Rc", os.path.expanduser("~/Library/objekat"), s.w + "/h/Library/objekat"], stderr=subprocess.DEVNULL)
+        env = dict(os.environ, HOME=s.w + "/h", CFFIXED_USER_HOME=s.w + "/h", LLVM_PROFILE_FILE="/dev/null")
+        s.p = subprocess.Popen([o.app + "/Contents/MacOS/objekat", "--headless", "--api", "--no-audio", "--no-recent", "--language=en",
+            "--socket=" + s.w + "/s"], env=env, stdout=open(s.w + "/log", "w"), stderr=subprocess.STDOUT, start_new_session=True)
+    def __enter__(s):
+        t = time.time()
+        while not os.path.exists(s.w + "/s"):
+            if time.time() - t > 120 or s.p.poll() is not None: raise RuntimeError("l'app ne démarre pas : " + s.w)
+            time.sleep(.1)
+        time.sleep(.5); s.c = ObjekatClient(s.w + "/s", timeout=300); s.c.__enter__(); return s.c
+    def __exit__(s, *e):
+        try: s.c.__exit__(None, None, None)
+        except Exception: pass
+        try: os.killpg(s.p.pid, signal.SIGTERM); s.p.wait(8)
+        except (OSError, subprocess.TimeoutExpired):
+            try: os.killpg(s.p.pid, signal.SIGKILL)
+            except OSError: pass
+        if e[0] is None: shutil.rmtree(s.w, ignore_errors=True)
+
+def build(o, f):
+    n = f.__name__; d = o.work + "/projects/" + n; shutil.rmtree(d, ignore_errors=True); sources(d + "/samples")
+    with App(o, "b" + n) as c:
+        c.send("project.new"); c.send("project.save_as", {"path": d + "/" + n + ".objekat"}); b = B(c, d); f(b)
+        c.send("wait_idle"); c.send("project.save"); objs = c.send("object.list")
+    return "%d objets" % len(objs.get("objects", objs.get("items", [])))
+
+def render(o, f):
+    n = f.__name__; os.makedirs(o.work + "/" + o.tag, exist_ok=True); out = o.work + "/%s/%s.wav" % (o.tag, n)
+    d = o.work + "/projects/" + n; src = d + "/" + n + ".objekat"
+    if not os.path.exists(src): src = d + "/" + n + "/" + n + ".objekat"
+    if os.path.exists(out): os.remove(out)
+    with App(o, o.tag + n) as c:
+        c.send("project.open", {"path": src}); c.send("wait_idle")
+        j = c.send("export.run", {"path": out, "format": "wav", "sample_rate": SR, "bit_depth": 24, "dithering": False, "start": 0, "end": 8 if n in ("dense", "midi_boucle") else 5, "background": True})
+        r = c.send("job.wait", {"id": j["job_id"], "timeout_ms": 240000})
+    if not os.path.exists(out): raise RuntimeError("pas de fichier : %s" % json.dumps(r)[:400])
+    x, sr = read(out); return "%d éch., crête %.1f dBFS, %s" % (x.shape[1], db(np.abs(x).max()), hashlib.sha256(x.tobytes()).hexdigest()[:12])
+
+# ---------------------------------------------------------------- comparaison
+def read(p):
+    with wave.open(p, "rb") as w: ch, sw, sr, n = w.getparams()[:4]; raw = np.frombuffer(w.readframes(n), np.uint8)
+    assert sw == 3, "attendu 24 bits"
+    b = raw.reshape(-1, 3).astype(np.int32); i = b[:, 0] | b[:, 1] << 8 | b[:, 2] << 16; i -= (i & 0x800000) << 1
+    return i.reshape(-1, ch).T / 2.0 ** 23, sr
+def db(v): return 20 * np.log10(v) if v > 0 else float("-inf")
+def diff(a, b):
+    """dict : identique ?, écart max et RMS (dBFS), 1er échantillon différent, décalage et gain apparents."""
+    if a.shape != b.shape: return {"same": False, "note": "tailles %s / %s" % (a.shape, b.shape), "max": 0.}
+    d = np.abs(a - b)
+    if not d.any(): return {"same": True, "max": float("-inf")}
+    m = a.sum(0); k = b.sum(0); N = 1 << int(np.ceil(np.log2(2 * len(m))))
+    x = np.fft.irfft(np.conj(np.fft.rfft(m, N)) * np.fft.rfft(k, N), N); l = int(np.argmax(np.abs(x))); l = l - N if l > N // 2 else l
+    return {"same": False, "max": round(db(d.max()), 1), "rms": round(db(np.sqrt((d ** 2).mean())), 1), "first": int(np.argmax(d.max(0) > 0)),
+            "lag": l, "gain_db": round(db(np.sqrt((b ** 2).mean() / max((a ** 2).mean(), 1e-30))), 4)}
+
+if __name__ == "__main__":
+    a = argparse.ArgumentParser(); a.add_argument("cmd", choices=["build", "render", "compare", "selftest"]); a.add_argument("names", nargs="*")
+    a.add_argument("--app"); a.add_argument("--work", required=True); a.add_argument("--tag", default="A"); a.add_argument("--jobs", type=int, default=3)
+    a.add_argument("--tol", type=float, default=float("-inf"), help="écart max toléré, dBFS (défaut : identique au bit près)")
+    a.add_argument("--skip", type=int, default=0, help="ignorer les N premiers échantillons (voir « début d'export » dans le rapport)")
+    o = a.parse_intermixed_args(); o.work = os.path.abspath(o.work); bad = 0
+    if o.cmd in ("build", "render"):
+        o.app = os.path.abspath(o.app); fs = [f for f in PROJECTS if not o.names or f.__name__ in o.names]
+        def go(f):
+            t = time.time()
+            try: return f.__name__, True, (build if o.cmd == "build" else render)(o, f), time.time() - t
+            except Exception as e: return f.__name__, False, "%s %s" % (repr(e), getattr(e, "details", "") or ""), time.time() - t
+        with ThreadPoolExecutor(o.jobs) as ex:
+            for n, ok, m, s in ex.map(go, fs): bad += not ok; print("%-5s %-18s %5.1fs  %s" % ("ok" if ok else "ÉCHEC", n, s, m), flush=True)
+    elif o.cmd == "compare":
+        A, C = o.names[:2]
+        for f in PROJECTS:
+            p, q = (o.work + "/%s/%s.wav" % (t, f.__name__) for t in (A, C))
+            if not (os.path.exists(p) and os.path.exists(q)): bad += 1; print("ABSENT %s" % f.__name__); continue
+            r = diff(read(p)[0][:, o.skip:], read(q)[0][:, o.skip:]); ok = r["same"] or r["max"] <= o.tol; bad += not ok; print("%-5s %-18s %s" % ("ok" if ok else "DIFF", f.__name__, "identique" if r["same"] else r))
+    else:
+        for f in PROJECTS:
+            p = o.work + "/%s/%s.wav" % (o.names[0], f.__name__)
+            if not os.path.exists(p): continue
+            x = read(p)[0]; q = lambda y: np.round(y * 2 ** 23) / 2 ** 23
+            r1 = diff(x, np.roll(x, 1, 1)); r2 = diff(x, q(x * 10 ** (.1 / 20))); one = x.copy(); one[0, x.shape[1] // 2] += 2 ** -23; r3 = diff(x, one)
+            ok = not r1["same"] and r1["lag"] == 1 and not r2["same"] and abs(r2["gain_db"] - .1) < .002 and not r3["same"]
+            bad += not ok; print("%-5s %-18s décalage vu %s, gain vu %s dB, 1 LSB vu %s" % ("ok" if ok else "RATÉ", f.__name__, r1.get("lag"), r2.get("gain_db"), not r3["same"]))
+    print("%d problème(s)" % bad); sys.exit(bad > 0)
