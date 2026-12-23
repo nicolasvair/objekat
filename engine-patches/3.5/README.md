@@ -696,8 +696,8 @@ Checked as still biting: `develop` still had the linear `std::find`.
   clip's chain the reader now declares the host's input as one of its own, shared with the direct side through a
   `ForwardingNode` (a `SummingNode` absorbs the inputs of a sum it is given, and would free the shared one).
   Every key on a bus gets that edge, whatever its source. **A project holding such a key sounds different from before**:
-  it is now compressed. Commit `237c1a93c5a` (local branch `objekat-patches-0062`, on top of 0061), **NOT published on
-  the fork yet**. The next free number is `0063`.
+  it is now compressed. Commit `237c1a93c5a` (local branch `objekat-patches-0062`, on top of 0061), published on the fork
+  23 December 2026. The next free number is `0063`.
 
 **Not carried over:** the 3.2 series' `0002-wavenode-dynamic-offset-time-for-varispeed` (the
 `.patch` file no longer exists anywhere; the commit it carried survives only on the local engine
