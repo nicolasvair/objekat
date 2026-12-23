@@ -83,7 +83,7 @@ struct Plan {
     std::vector<std::unique_ptr<Sound>> sounds; std::map<juce::String, int> soundIndex, stems, ids;
     std::map<juce::String, int> skipped; std::map<juce::String, juce::var> links; std::vector<std::unique_ptr<std::vector<OPMidi>>> notes; double sr = 48000, tempo = 120;
     std::vector<std::tuple<int, juce::String, int, float, const OPCurve*>> pendingSends;
-    std::deque<std::vector<OPPoint>> points; std::deque<std::vector<OPCurve>> curves; juce::var lanes; double origin = 0; bool compat = false;   // lanes, origin : ceux de l'objet en cours
+    std::deque<std::vector<OPPoint>> points; std::deque<std::vector<OPCurve>> curves; std::deque<std::vector<OPKnot>> warps; juce::var lanes; double origin = 0; bool compat = false;   // lanes, origin : ceux de l'objet en cours
     juce::File folder; bool loadAudio = true;
 };
 static double num (const juce::var& v, const char* k, double d = 0) { auto x = v[k]; return x.isVoid() ? d : (double) x; }
@@ -239,6 +239,20 @@ static OPNode midiNode (Plan& p, const juce::var& it, OPNode n) {
     m.midi = ev->data(); m.num_midi = (int) ev->size(); p.notes.push_back (std::move (ev)); return m;
 }
 
+// Les nœuds de l'app (SpeedWarp.swift) : 32 morceaux par segment courbe, 3 par marche. La durée des objets en dépend : ne pas affiner.
+static std::vector<OPKnot> speedKnots (const juce::var& lane) {
+    std::vector<OPPoint> in; std::vector<OPKnot> out; if (auto* a = lane["points"].getArray()) for (auto& q : *a) in.push_back ({ num (q, "t"), (float) num (q, "v"), (float) num (q, "c") });
+    std::stable_sort (in.begin(), in.end(), [] (auto& a, auto& b) { return a.t < b.t; });
+    auto push = [&] (double t, double v) { v = juce::jlimit (-48.0, 48.0, v); if (! out.empty() && t <= out.back().t) { if (t == out.back().t) out.back().st = v; return; } out.push_back ({ t, v }); };
+    for (size_t i = 0; i < in.size(); ++i) {
+        const auto p = in[i]; push (p.t, p.v); if (i + 1 == in.size()) break;
+        const auto q = in[i + 1]; const double c = p.c; if (c == 0 || p.v == q.v || q.t <= p.t) continue;
+        auto at = [&] (double u) { push (p.t + u * (q.t - p.t), p.v + ((double) q.v - p.v) * (c >= 1 ? 0 : c <= -1 ? 1 : bendAt (u, c))); };
+        if (std::abs (c) >= 1) { at (1e-6); at (1 - 1e-6); } else for (int k = 1; k < 32; ++k) at (k / 32.0);
+    }
+    return out;
+}
+
 static void addItem (Plan& p, const juce::var& it, int parent, bool underHost = false) {
     const auto kind = it["kind"]; const auto type = kind["type"].toString();
     OPNode n {};
@@ -249,14 +263,13 @@ static void addItem (Plan& p, const juce::var& it, int parent, bool underHost = 
     n.bend_in = (float) num (it["fadeInCurve"], "amount", 1); n.bend_out = (float) num (it["fadeOutCurve"], "amount", 1);
     n.speed = 1;
     p.lanes = it["automation"]; p.origin = (bool) it["isInfinite"] ? 0 : n.start;
-    if (laneOf (p, "speed").isObject()) p.skipped["courbe de vitesse"]++;
     { std::vector<OPCurve> v; OPCurve c; if (curveFrom (p, laneOf (p, "volume"), -96, 40, -96, 40, 0, c)) v.push_back (c); if (curveFrom (p, laneOf (p, "pan"), -1, 1, -1, 1, 1, c)) v.push_back (c);
       if (! v.empty()) { p.curves.push_back (std::move (v)); n.curves = p.curves.back().data(); n.num_curves = (int32_t) p.curves.back().size(); } }
     if ((bool) it["isInfinite"]) { n.start = -1e5; n.duration = 2e5; }
     if (type == "clip") {
-        if ((bool) kind["isReversed"]) { p.skipped["clip inversé"]++; return; }
-        n.kind = OP_CLIP; n.offset = num (kind, "sourceOffset"); n.speed = num (kind, "speedRatio", 1);
-        if ((bool) it["loopEnabled"]) {
+        n.kind = OP_CLIP; n.offset = num (kind, "sourceOffset"); n.speed = num (kind, "speedRatio", 1); n.reversed = (bool) kind["isReversed"];
+        if (auto k = speedKnots (laneOf (p, "speed")); ! k.empty()) { p.warps.push_back (std::move (k)); n.warp = p.warps.back().data(); n.num_warp = (int32_t) p.warps.back().size(); n.speed = 1; }
+        if ((bool) it["loopEnabled"] && ! n.reversed) {
             // Bornes en secondes LOCALES à l'objet dans le projet, en secondes du FICHIER dans le moteur
             // (même conversion que EditViewModel.clipLoopFileBounds) ; la phase au bord gauche est offset - IN.
             const double so = n.offset, len = num (kind, "fileDuration", 1e9);
@@ -283,6 +296,11 @@ static void addItem (Plan& p, const juce::var& it, int parent, bool underHost = 
         }
         n.source = found->second;
         if (p.loadAudio && p.sounds[(size_t) n.source]->sr <= 0) return;
+        // À rebours, l'entrée se compte depuis la fin du fichier, et c'est le bord DROIT de l'objet qui la fixe.
+        if (n.reversed && p.loadAudio) {
+            const auto& s = *p.sounds[(size_t) n.source];
+            n.offset = std::max (0.0, s.data.getNumSamples() / s.sr - n.offset - (n.num_warp ? op_warp_source (n.warp, n.num_warp, n.duration) : n.duration * n.speed));
+        }
     } else if (type == "group") {
         n.kind = OP_GROUP;
         if ((bool) it["loopEnabled"]) p.skipped["boucle de groupe"]++;

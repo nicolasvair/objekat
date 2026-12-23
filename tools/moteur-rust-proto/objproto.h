@@ -33,6 +33,7 @@ typedef struct OPFx {
 
 typedef struct OPMidi { int64_t at; uint8_t b[3], live; } OPMidi;
 
+typedef struct OPKnot { double t, st; } OPKnot;    // vitesse : demi-tons, droite entre deux nœuds, `t` depuis le bord gauche, croissant
 typedef struct OPNode {
     int32_t kind, parent;        // parent : indice du groupe, du stem ou du master
     double  start, duration;
@@ -48,6 +49,7 @@ typedef struct OPNode {
     int32_t key;                 // pour op_adopt : paire = ce nœud, impaire = son double ; 0 = aucune
     const struct OPMidi* midi; int32_t num_midi, num_curves;   // OP_MIDI : triés, en échantillons depuis le bord gauche
     const OPCurve* curves;
+    const OPKnot* warp; int32_t num_warp, reversed;            // courbe de vitesse (remplace `speed`) ; source lue à rebours, `offset` compté depuis sa fin
 } OPNode;
 
 typedef struct OPSend { int32_t from, to, tap; float level_db; const OPCurve* curve; } OPSend;
@@ -70,6 +72,7 @@ typedef struct OPConfig {
 
 void*   op_create  (const OPConfig*);
 float   op_curve_value (const OPPoint*, int32_t num, double t);
+double op_warp_source (const OPKnot*, int32_t n, double t);   // secondes de source parcourues
 int32_t op_preroll (void*);                            // blocs à jouer avant le départ pour amorcer les latences
 int32_t op_process (void*, int64_t clock, float* l, float* r, uint64_t deadline);  // rend le nombre de chaînes en retard ou mortes
 int32_t op_adopt (void* dst, void* src, int64_t clock);                         // dst continue ce que src a laissé à cette horloge

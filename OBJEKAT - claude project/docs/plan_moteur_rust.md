@@ -21,7 +21,8 @@ Raisons : un plugin qui plante emporte l'app ; parallélisme ; changer d'onglet 
 | 2. Enregistrement, écoute, MIDI minimal | fini, sauf le placement à travers une vraie carte (entrée à ouvrir : accord requis) | `enregistrement_moteur_rust.md` |
 | 2 quater. Racks, bacs, gains de chaîne | fini, 26 projets sur 26 | `racks_moteur_rust.md` |
 | 3. Automations | fini, 32 projets sur 32, trois vrais projets comparés | `automations_moteur_rust.md` |
-| 4 et suivantes | à faire | §4 |
+| 4. Clips inversés, courbes de vitesse | fini, 36 projets sur 36, un vrai projet comparé | `inverses_vitesse_moteur_rust.md` |
+| 5 et suivantes | à faire | §4 |
 
 - Worktree `Objekat/objekat-moteur-rust`, branche `feat/moteur-rust-etape0`. Rien n'est poussé ni mergé.
 - Étape 2 : les retards à 32 venaient très probablement du banc (échéance non annoncée à macOS) ; un plugin tiers, TDR Prism, bloque
@@ -69,7 +70,7 @@ soit le bloc (hors plugins), 0 allocation, et tous les contrôles des étapes pr
 | 2 ter | **Fini** : binaire universel, même son sous Rosetta à un pas de 24 bits près. Vrai Mac Intel et macOS 12 non testés | |
 | 2 quater | **Fini** : racks, bacs, étages de gain, trims, choix de canal, repli mono | 26 projets verts, isolés ou non |
 | 3 | **Fini** : automations du gain, du pan, des plugins et des envois, objets et groupes | 32 projets verts, isolés ou non |
-| 4 | Clips inversés, courbes de vitesse | `inverse`, `courbe_vitesse` |
+| 4 | **Fini** : clips inversés, courbes de vitesse | 36 projets verts, isolés ou non |
 | 5 | Boucles de groupe, consolidés, aux infinis | `boucle_groupe`, `consolide`, `bus_infini` |
 | 6 | Sidechain, envois avec leurs plugins | `sidechain` |
 | 7 | MIDI complet : clips, boucles, expressions, instruments de groupe | `midi`, `midi_expr`, `midi_boucle` |

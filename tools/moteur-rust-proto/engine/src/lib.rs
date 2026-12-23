@@ -20,7 +20,7 @@ mod midi;
 mod rec;
 mod wait;
 use auto::{ticks, Auto, OPCurve, OPTick, DB, PAN, PARAMS, TICKS};
-use clip::{Clip, Phases, Source, Table};
+use clip::{Clip, OPKnot, Phases, Source, Table, Warp};
 use dsp::{pan_gains, Compressor, Envelope, Ramp};
 use map::{runs, Map, Runs};
 use midi::{Events, MidiClip, MidiIn, OPMidi, Player};
@@ -39,6 +39,7 @@ pub struct OPNode {
     kind: i32, parent: i32, start: f64, duration: f64, source: i32, muted: i32, offset: f64, speed: f64,
     loop_in: f64, loop_out: f64, fade_in: f64, fade_out: f64, curve_in: i32, curve_out: i32,
     bend_in: f32, bend_out: f32, gain_db: f32, pan: f32, fx: *const OPFx, num_fx: i32, lead: i32, channels: i32, key: i32, midi: *const OPMidi, num_midi: i32, num_curves: i32, curves: *const OPCurve,
+    warp: *const OPKnot, num_warp: i32, reversed: i32,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -747,7 +748,7 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
                 opens = opens.max(nodes[up as usize].start);
                 up = nodes[up as usize].parent;
             }
-            Clip::new(Source { ch: s.ch, frames: s.frames, sr: s.sr }, x.start, opens, x.offset, x.speed, lp, sr, n, table, ph)
+            Clip::new(Source { ch: s.ch, frames: s.frames, sr: s.sr }, x.start, opens, x.offset, x.speed, lp, Warp::new(sl(x.warp, x.num_warp)), x.reversed != 0, (c.compat != 0).then_some(x.start + x.duration), sr, n, table, ph)
         });
         let env = (x.kind < STEM || x.kind == MIDI).then(|| Envelope::new(x.start, x.start + x.duration, sr, x.fade_in, x.fade_out, x.curve_in, x.curve_out, x.bend_in, x.bend_out));
         let first = (c.compat != 0).then_some(-above[i]);

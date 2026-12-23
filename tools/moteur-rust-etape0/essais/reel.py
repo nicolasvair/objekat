@@ -1,4 +1,4 @@
-# vrais projets : leurs objets, courbes, groupes, fondus et envois ; sans plugins externes, MIDI, inversions ni boucles de groupe
+# vrais projets : leurs objets, courbes, groupes, fondus et envois ; inversions et vitesses comprises ; sans plugins externes, MIDI ni boucles de groupe
 import json,os,sys,shutil,types,glob,subprocess
 R=os.getcwd()+"/../moteur-rust-etape0"; sys.path.insert(0,R); import reference as ref, numpy as np
 S=os.environ["OP_WORK"]   # dossier de travail : dd-main/ (app Release de main) et ref/ (références)
@@ -7,10 +7,9 @@ os.makedirs(D+"/"+n,exist_ok=True); p=json.load(open(src)); home=os.path.dirname
 ok=lambda q: q.get("identifier") in ("objGainStage","objGainPanMute","compressor")
 def it(i):
     k=i["kind"]; t=k["type"]
-    if t not in ("clip","group","aux") or k.get("isReversed"): return None
+    if t not in ("clip","group","aux"): return None
     i["plugins"]=[q for q in i.get("plugins",[]) if ok(q)]; i["instruments"]=[]
     for s in i.get("sends",[]): s["plugins"]=[]
-    i["automation"]=[l for l in i.get("automation",[]) if l["param"]["type"]!="speed"]
     if t=="group": i["loopEnabled"]=False; k["children"]=[c for c in map(it,k["children"]) if c]
     if t=="clip":
         f=k["filePath"]

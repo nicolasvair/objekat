@@ -171,6 +171,17 @@ def vitesses(b):   # rapports quelconques, départs hors grille et au ras d'un b
     i = b.add("tone44", 8, 2.5071, 1.2); b("object.set_speed", id=i, ratio=.5413515151031325); g = b.group(i, b.add("burst", 9, 2.6, 1)); b("object.trim", id=g, start=2.7113, duration=1.4)
 def inverse(b): b("object.set_reversed", id=b.add("tone", 0, 0), reversed=True); i = b.add("tone44", 1, 1, 1.5); b("object.set_reversed", id=i, reversed=True); b("object.set_speed", id=i, ratio=.75)
 def courbe_vitesse(b): b.auto(b.add("tone", 0, 0), "speed", ((0, 0), (1, 12, .5), (2, -5)))
+def inverse_varie(b):   # rogné des deux côtés, 44,1 kHz à vitesse quelconque, sous un groupe rogné, départ sous le zéro
+    r = lambda i: b("object.set_reversed", id=i, reversed=True)
+    i = b.add("burst", 0, .2071, 2); b("object.set_source_offset", id=i, offset=.313); b("object.set_speed", id=i, ratio=1.2183956); r(i); b("object.trim", id=i, start=.5133, duration=1.1)
+    j = b.add("tone44", 1, 1.1037, 1.4); b("object.set_speed", id=j, ratio=.8127); r(j); g = b.group(j, b.add("click", 2, 1.3, 1)); b("object.trim", id=g, start=1.4139, duration=1.2)
+    k = b.add("tone", 3, .4, 2); r(k); h = b.group(k, b.add("click", 4, .9, 1)); b("object.move", id=h, start=-.7)
+def courbe_varie(b):    # courbures, marches, deux octaves, inversé, rogné à gauche, 44,1 kHz, sous un groupe
+    b.auto(b.add("tone44", 0, .1037, 2), "speed", ((0, -7), (.5, 5, .8), (1, -3, -.6), (1.4, 12)))
+    b.auto(b.add("burst", 1, 0, 2), "speed", ((.2, 0, 1), (.6, 7, -1), (1, -5), (1.5, 3)))
+    i = b.add("tone", 2, .7071, 2); b("object.set_reversed", id=i, reversed=True); b.auto(i, "speed", ((0, 0), (.8, 24), (1.2, -12)))
+    j = b.add("tone", 3, 1.3, 2); b.auto(j, "speed", ((0, 4), (1.2, -8, .4))); b("object.trim", id=j, start=1.6133, duration=1)
+    k = b.add("burst", 4, 2.0307, 2); b.auto(k, "speed", ((0, -2), (1, 6))); g = b.group(k, b.add("click", 5, 2.1, 1)); b("object.trim", id=g, start=2.25, duration=1.4)
 def boucle(b):
     i = b.add("tone", 0, 0, 1); b("object.set_loop", id=i, enabled=True); b("object.set_loop_range", id=i, start=.2, end=.7); b("object.set_duration", id=i, duration=4)
     j = b.add("burst", 1, .3, 1); b("object.set_speed", id=j, ratio=1.25); b("object.set_loop", id=j, enabled=True); b("object.set_duration", id=j, duration=3)
@@ -194,7 +205,7 @@ def dense(b):
         if n % 4 == 2: b.send(i, a, -12)
     g = b.group(*ids[:6]); b.comp(g); b.group(g, *ids[6:9])
 PROJECTS = [clip_brut, clip_44k, fondus, gain_pan_mute, canaux, chaine, latence, etage_gain, groupes, groupe_latence, groupe_fenetre,
-            envois, aux_vers_aux, stems, sidechain, parallele, rack_imbrique, rack_muet, rack_envois, bacs, trims, mono, automation, automation_groupe, auto_envoi, auto_etages, auto_points, auto_latence, varispeed, vitesses, inverse, courbe_vitesse,
+            envois, aux_vers_aux, stems, sidechain, parallele, rack_imbrique, rack_muet, rack_envois, bacs, trims, mono, automation, automation_groupe, auto_envoi, auto_etages, auto_points, auto_latence, varispeed, vitesses, inverse, inverse_varie, courbe_vitesse, courbe_varie,
             boucle, boucle_groupe, midi, midi_expr, midi_boucle, consolide, bus_infini, temps_negatif, dense]
 
 # ---------------------------------------------------------------- instance neuve et isolée

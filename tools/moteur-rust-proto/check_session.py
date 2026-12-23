@@ -179,7 +179,8 @@ def listen(n, g=0):
     rest = resting(n, g)
     j, base = sess(n, play, 4, "--input=silence", "--listen=%s:0" % g); p = clocks(j, "play")[0]; k = base.shape[1] - p
     d = base[:, p:] - m[:, :k]; say(db(d) < -120 and not j["feed_missed"], name, "écoute du groupe %s, %d nœuds en direct : écart avec le rendu %s dB, manqués %d" % (g, j["live_nodes"], db(d), j["feed_missed"]))
-    for script, what in ((play, "en lecture"), (rest, "à l'arrêt")):
+    G = top(json.load(open(n))); t = G[int(g)]["startTime"] if int(g) >= 0 and G else 0; inside = "0 play %d" % (48000 * max(0, t - .9)) if t > 1 else play      # l'impulsion arrive à 1 s : le groupe doit être ouvert
+    for script, what in ((inside, "en lecture"), (rest, "à l'arrêt")):
         if script == rest: _, base = sess(n, script, 4, "--input=silence", "--listen=%s:0" % g)
         for where in ([g, -1] if int(g) >= 0 else [g]):
             _, y = sess(n, script, 4, "--input=impulse", "--listen=%s:0" % where); _, b = sess(n, script, 4, "--input=silence", "--listen=%s:0" % where)

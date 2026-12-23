@@ -74,7 +74,137 @@ impl Phases {
     }
 }
 
+/// Un nœud d'une courbe de vitesse : demi-tons, droite entre deux nœuds.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct OPKnot { pub t: f64, pub st: f64 }
+
+/// W(t) : la source parcourue depuis le bord gauche, intégrale de la vitesse. Le miroir de SpeedWarp.swift.
+pub struct Warp { k: Vec<OPKnot>, sum: Vec<f64>, origin: f64 }
+
+fn rate(st: f64) -> f64 { (st / 12.0).exp2() }
+
+impl Warp {
+    pub fn new(k: &[OPKnot]) -> Option<Warp> {
+        let mut w = Warp { k: Vec::with_capacity(k.len()), sum: vec![], origin: 0.0 };
+        for k in k {
+            if w.k.last().is_none_or(|l| k.t > l.t) { w.k.push(OPKnot { t: k.t, st: k.st.clamp(-48.0, 48.0) }); }
+        }
+        if w.k.is_empty() { return None; }
+        w.sum.push(0.0);
+        for i in 1..w.k.len() { let s = w.sum[i - 1] + w.part(i - 1, w.k[i].t); w.sum.push(s); }
+        w.origin = w.total(0.0).0;
+        Some(w)
+    }
+    fn part(&self, i: usize, t: f64) -> f64 {
+        let (a, b) = (self.k[i], self.k[i + 1]);
+        let d = t - a.t;
+        if (b.st - a.st).abs() < 1e-9 { return rate(a.st) * d; }
+        let s = (b.st - a.st) / (b.t - a.t);
+        12.0 / (s * std::f64::consts::LN_2) * (rate(a.st + s * d) - rate(a.st))
+    }
+    /// L'intégrale depuis le premier nœud, et la vitesse à cet instant.
+    fn total(&self, t: f64) -> (f64, f64) {
+        let (a, n) = (self.k[0], self.k.len());
+        if t <= a.t { let r = rate(a.st); return (r * (t - a.t), r); }
+        let z = self.k[n - 1];
+        if t >= z.t { let r = rate(z.st); return (self.sum[n - 1] + r * (t - z.t), r); }
+        let i = self.k.partition_point(|k| k.t <= t) - 1;
+        let (a, b) = (self.k[i], self.k[i + 1]);
+        (self.sum[i] + self.part(i, t), rate(a.st + (b.st - a.st) * (t - a.t) / (b.t - a.t)))
+    }
+    pub fn at(&self, t: f64) -> (f64, f64) { let (s, r) = self.total(t); (s - self.origin, r) }
+    pub fn fastest(&self) -> f64 { self.k.iter().map(|k| rate(k.st)).fold(0.0, f64::max) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn op_warp_source(k: *const OPKnot, n: i32, t: f64) -> f64 { Warp::new(std::slice::from_raw_parts(k, n as usize)).map_or(t, |w| w.at(t).0) }
+
+/// Un échantillon à calculer : centre du filtre, et rapport de cadence de sortie sur celle de la source.
+#[derive(Clone, Copy)]
+struct Spot { p: i64, frac: f64, out: f64, head: i64 }
+
+/// `compat` : la suite exacte des positions de Tracktion sous une courbe de vitesse. Il donne à libsamplerate la vitesse moyenne de
+/// chaque bloc ; elle y glisse depuis la précédente, par paquets de 256, et repart à chaque remplissage de son tampon.
+#[allow(clippy::too_many_arguments)]
+fn replay(w: &Warp, t: Table, src: &Source, start: f64, offset: f64, first: i64, end: f64, n: usize, sr: f64) -> Vec<Spot> {
+    let ch = 1 + !src.ch[1].is_null() as i64;
+    let half_len = t.c.len() as f64 - 2.0;
+    let round = |x: f64| x.round_ties_even() as i64;
+    let blen = (3 * round((half_len + 2.0) / t.inc as f64 * 256.0 + 1.0)).max(4096) * ch + 1;
+    let (mut out, mut read) = (vec![], 0.0f64);
+    let (mut p, mut frac, mut head, mut last, mut cur, mut fill, mut saved) = (0i64, 0.0f64, 0i64, 0.0f64, 0i64, 0i64, 0i64);
+    let mut b = first;
+    while (b * n as i64) as f64 / sr < end {
+        let at = |b: i64| offset + w.at((b * n as i64) as f64 / sr - start).0;
+        let (a, z) = (at(b), at(b + 1));
+        let speed = (z - a) / (n as f64 / sr);
+        let to = to_samples(a, sr);
+        if (to - (read + 0.5) as i64).abs() > 1 {
+            read = to as f64;
+            head = to_samples(to as f64 / sr, src.sr);
+            (p, frac, last, cur, fill, saved) = (head, 0.0, 0.0, 0, 0, 0);
+        }
+        let want = 1.0 / (src.sr / sr * speed);
+        let mut left = n as i64;
+        while left > 0 {
+            let m = left.min(256);
+            let mut done = 0;
+            while done < m {
+                if saved == 0 { saved = 256 * ch; }
+                if last < 1.0 / 256.0 { last = want; }
+                let mut used = 0;
+                let low = last.min(want);
+                let mut count = (half_len + 2.0) / t.inc as f64;
+                if low < 1.0 { count /= low; }
+                let half = ch * (round(count) + 1);
+                let (todo, mut gen, mut r) = (m - done, 0, last);
+                while gen < todo {
+                    if (fill - cur + blen) % blen <= half {
+                        let mut len;
+                        if cur == 0 {
+                            len = blen - 2 * half;
+                            cur = half;
+                            fill = half;
+                        } else {
+                            if fill + half + ch >= blen { fill = half + fill - cur; cur = half; }
+                            len = (blen - cur - half).max(0);
+                        }
+                        len = len.min(saved - used);
+                        len -= len % ch;
+                        fill += len;
+                        used += len;
+                        if (fill - cur + blen) % blen <= half { break; }
+                    }
+                    if (last - want).abs() > 1e-10 { r = last + (gen * ch) as f64 * (want - last) / (todo * ch) as f64; }
+                    out.push(Spot { p, frac, out: r, head });
+                    gen += 1;
+                    let x = frac + 1.0 / r;
+                    let f = x - x.round_ties_even();
+                    let f = if f < 0.0 { f + 1.0 } else { f };
+                    let step = round(x - f);
+                    p += step;
+                    cur += ch * step;
+                    frac = f;
+                }
+                last = r;
+                saved -= used;
+                done += gen;
+            }
+            left -= m;
+            read += m as f64 * speed;
+        }
+        b += 1;
+    }
+    out
+}
+
 pub struct Clip {
+    warp: Option<Warp>,
+    /// La source est lue à rebours : tout le reste compte depuis sa fin.
+    rev: bool,
+    /// `compat` : les positions de Tracktion, à partir de l'échantillon de timeline `.0`.
+    spots: (i64, Vec<Spot>),
     src: Source,
     start: f64,
     /// Quand il devient audible : son départ, ou celui du groupe qui s'ouvre après lui.
@@ -86,6 +216,9 @@ pub struct Clip {
     table: Table,
     phases: Option<Arc<Phases>>,
     read_pos: f64,
+    /// Où lire au bord gauche, et l'échantillon de timeline où il tombe. À vitesse quelconque chaque position en est
+    /// recalculée : cumulées, elles dépendraient du découpage en blocs.
+    base: (f64, i64),
     /// Lecture en cours : centre du filtre, et premier échantillon existant depuis la dernière
     /// pose (libsamplerate part d'un historique à zéro).
     p: i64,
@@ -118,15 +251,24 @@ fn dot(c: &[f32], x: &[f32]) -> f32 {
 
 impl Clip {
     #[allow(clippy::too_many_arguments)]
-    pub fn new(src: Source, start: f64, opens: f64, offset: f64, speed: f64, looped: Option<(f64, f64)>, sr: f64, block: usize,
+    pub fn new(src: Source, start: f64, opens: f64, offset: f64, speed: f64, looped: Option<(f64, f64)>, warp: Option<Warp>, rev: bool, compat: Option<f64>, sr: f64, block: usize,
                table: Table, phases: Option<Arc<Phases>>) -> Self {
-        let ratio = src.sr / sr * speed;
+        let ratio = src.sr / sr * warp.as_ref().map_or(speed, |w| w.fastest());
+        let spots = match (&warp, compat) {
+            (Some(w), Some(end)) => {
+                let at = |b: i64| (b * block as i64) as f64 / sr;
+                let mut b = (opens * sr / block as f64).floor() as i64;
+                if at(b) > opens { b -= 1 } else if at(b + 1) <= opens { b += 1 }
+                (b * block as i64, replay(w, table, &src, start, offset, b, end + at(2), block, sr))
+            }
+            _ => (0, vec![]),
+        };
         let taps = max_taps(table, 1.0 / ratio) + 8;
         let win = taps + (block as f64 * ratio) as usize + 8;
         Clip {
-            src, start, opens, offset, speed, ratio, table, phases,
+            warp, rev, spots, src, start, opens, offset, speed, ratio, table, phases,
             looped: looped.map(|(a, b)| (to_samples(a, src.sr), to_samples(b, src.sr))).filter(|(a, b)| b > a),
-            read_pos: -1e15, p: 0, // jamais posé
+            base: (0.0, 0), read_pos: -1e15, p: 0, // jamais posé
             frac: 0.0, head: 0,
             win: [vec![0.0; win], vec![0.0; win]],
             coef: vec![0.0; taps],
@@ -142,6 +284,7 @@ impl Clip {
                 for (i, w) in w.iter_mut().enumerate() {
                     let k = from + i as i64;
                     let j = if k < self.head { -1 } else { a + k.rem_euclid(b - a) };
+                    let j = if self.rev { self.src.frames - 1 - j } else { j };
                     *w = if j >= 0 && j < self.src.frames { s[j as usize] } else { 0.0 };
                 }
                 continue;
@@ -149,7 +292,10 @@ impl Clip {
             let lo = (self.head.max(0) - from).clamp(0, n as i64) as usize;
             let hi = (self.src.frames - from).clamp(lo as i64, n as i64) as usize;
             w[..lo].fill(0.0);
-            if hi > lo {
+            if hi > lo && self.rev {
+                let z = self.src.frames - (from + lo as i64);
+                for (w, x) in w[lo..hi].iter_mut().zip(s[..z as usize].iter().rev()) { *w = *x; }
+            } else if hi > lo {
                 w[lo..hi].copy_from_slice(&s[(from + lo as i64) as usize..(from + hi as i64) as usize]);
             }
             w[hi..].fill(0.0);
@@ -159,6 +305,7 @@ impl Clip {
     /// Rend un bloc commençant à `pos` (échantillons, temps local du parent).
     pub unsafe fn render(&mut self, pos: i64, sr: f64, l: &mut [f32], r: &mut [f32], compat: bool) {
         let n = l.len();
+        if self.warp.is_some() { return self.render_warped(pos, sr, l, r); }
         let t = to_samples((pos as f64 / sr - self.start) * self.speed + self.offset, sr);
         if (t - (self.read_pos + 0.5) as i64).abs() > 1 {
             let x = if compat {
@@ -183,12 +330,15 @@ impl Clip {
                 // La fraction d'échantillon du départ compte aussi ; à rapport entier, elle s'arrondit et la copie reste exacte.
                 let first = ((self.offset * self.src.sr + (s_in as f64 - self.start * sr) * self.ratio) * q).round() / q;
                 self.head = i64::MIN; // le filtre voit la vraie matière d'avant la coupe
+                self.base = (first, s_in);
                 first + (pos - s_in) as f64 * self.ratio
             };
             self.p = x.floor() as i64;
             self.frac = x - x.floor();
         }
         self.read_pos += n as f64 * self.speed;
+        let exact = !compat && self.phases.is_none();
+        if exact { let x = self.base.0 + (pos - self.base.1) as f64 * self.ratio; self.p = x.floor() as i64; self.frac = x - x.floor(); }
 
         let stereo = !self.src.ch[1].is_null();
         let chans = 1 + stereo as usize;
@@ -226,6 +376,12 @@ impl Clip {
                     }
                 }
             }
+            if exact {
+                let x = self.base.0 + (pos + i as i64 + 1 - self.base.1) as f64 * self.ratio;
+                self.p = x.floor() as i64;
+                self.frac = x - x.floor();
+                continue;
+            }
             let x = self.frac + self.ratio;
             let f = x - x.round_ties_even();
             let f = if f < 0.0 { f + 1.0 } else { f };
@@ -235,5 +391,38 @@ impl Clip {
         if !stereo {
             r.copy_from_slice(l);
         }
+    }
+
+    /// Où lire la source pour l'échantillon `pos` de la timeline : calculé, jamais cumulé.
+    fn spot(&self, w: &Warp, pos: i64, sr: f64) -> Spot {
+        if !self.spots.1.is_empty() {
+            let i = (pos - self.spots.0).clamp(0, self.spots.1.len() as i64 - 1);
+            return self.spots.1[i as usize];
+        }
+        let (s, v) = w.at(pos as f64 / sr - self.start);
+        let x = (self.offset + s) * self.src.sr;
+        Spot { p: x.floor() as i64, frac: x - x.floor(), out: sr / (self.src.sr * v), head: i64::MIN }
+    }
+
+    unsafe fn render_warped(&mut self, pos: i64, sr: f64, l: &mut [f32], r: &mut [f32]) {
+        let n = l.len();
+        let w = self.warp.take().unwrap();
+        let stereo = !self.src.ch[1].is_null();
+        let left = self.coef.len() / 2;
+        let a = self.spot(&w, pos, sr);
+        let z = self.spot(&w, pos + n as i64 - 1, sr);
+        self.head = a.head;
+        let from = a.p + 1 - left as i64;
+        let len = ((z.p - a.p) as usize + self.coef.len()).min(self.win[0].len());
+        self.gather(from, len, 1 + stereo as usize);
+        for i in 0..n {
+            let s = self.spot(&w, pos + i as i64, sr);
+            let (nl, m) = fill(self.table, s.out, s.frac, &mut self.coef);
+            let o = (s.p + 1 - nl as i64 - from) as usize;
+            l[i] = dot(&self.coef[..m], &self.win[0][o..o + m]);
+            if stereo { r[i] = dot(&self.coef[..m], &self.win[1][o..o + m]); }
+        }
+        if !stereo { r.copy_from_slice(l); }
+        self.warp = Some(w);
     }
 }
