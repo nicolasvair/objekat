@@ -13,7 +13,7 @@ pub struct OPCurve { pub param: i32, pub num: i32, pub points: *const OPPoint }
 /// Une tranche de bloc, et l'instant (échantillons de timeline) auquel y lire les courbes.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
-pub struct OPTick { pub t: i64, pub off: i32, pub len: i32 }
+pub struct OPTick { pub t: i64, pub off: i32, pub len: i32, pub turn: i32, pub run: i32 }
 
 pub const TICKS: usize = 64;
 /// Les paramètres d'un gain (étage ou fader), et le seul d'un envoi.
@@ -41,15 +41,23 @@ pub fn value(p: &[OPPoint], t: f64) -> f32 {
 pub unsafe extern "C" fn op_curve_value(p: *const OPPoint, n: i32, t: f64) -> f32 { value(std::slice::from_raw_parts(p, n as usize), t) }
 
 /// Découpe un bloc sur la grille. `phase` décale la grille (0, sauf pour imiter Tracktion). À l'arrêt, une seule tranche.
-pub fn ticks(runs: &[Run], g: i64, phase: i64, out: &mut [OPTick]) -> usize {
+pub fn ticks(runs: &[Run], g: i64, phase: i64, out: &mut [OPTick]) -> usize { ticks_in(runs, g, phase, 0, out) }
+/// `block` > 0 : comme Tracktion sous une boucle, la grille repart à chaque tour, puis retrouve celle des blocs du projet.
+pub fn ticks_in(runs: &[Run], g: i64, phase: i64, block: i64, out: &mut [OPTick]) -> usize {
     let mut k = 0;
-    for u in runs {
+    for (i, u) in runs.iter().enumerate() {
         let mut done = 0;
         while done < u.len && k < out.len() {
             let t = u.t + if u.playing { done as i64 } else { 0 };
+            let (mut phase, mut room) = (phase, i64::MAX);
+            if block > 0 {
+                phase -= u.skew;
+                let b = (t - phase).div_euclid(block) * block + phase;
+                if u.floor > b { (phase, room) = (u.floor, b + block - t); }
+            }
             let base = (t - phase).div_euclid(g) * g + phase;
-            let len = if u.playing && k + 1 < out.len() { ((base + g - t) as usize).min(u.len - done) } else { u.len - done };
-            out[k] = OPTick { t: if u.playing { base } else { t }, off: (u.off + done) as i32, len: len as i32 };
+            let len = if u.playing && k + 1 < out.len() { ((base + g - t).min(room) as usize).min(u.len - done) } else { u.len - done };
+            out[k] = OPTick { turn: (u.turn && done == 0) as i32, run: i as i32, t: if u.playing { base } else { t }, off: (u.off + done) as i32, len: len as i32 };
             k += 1;
             done += len;
         }
@@ -71,12 +79,15 @@ pub struct Auto {
     hold: i64,
     /// Le pas sur lequel se cale l'ouverture : la grille, ou le bloc de Tracktion avec `compat`.
     pub snap: i64,
+    /// `compat`, sous une boucle de groupe : le fader de Tracktion garde d'un tour à l'autre le niveau où il est resté. Où lire le tout
+    /// premier.
+    pub carry: Option<i64>,
 }
 
 impl Auto {
     pub unsafe fn new(c: &[OPCurve], base: [f32; PARAMS], send: bool, sr: f64, g: i64, opens: i64) -> Option<Auto> {
         let curves: Vec<_> = c.iter().filter(|c| c.num > 0).map(|c| (c.param as usize, std::slice::from_raw_parts(c.points, c.num as usize).to_vec())).collect();
-        (!curves.is_empty()).then_some(Auto { curves, base, send, sr, g, phase: 0, opens, next: i64::MIN, hold: i64::MIN, snap: g })
+        (!curves.is_empty()).then_some(Auto { curves, base, send, sr, g, phase: 0, opens, next: i64::MIN, hold: i64::MIN, snap: g, carry: None })
     }
     pub fn read(&self, t: i64) -> [f32; PARAMS] {
         let mut v = self.base;
@@ -125,11 +136,15 @@ impl Auto {
     }
 
     pub fn run(&mut self, r: &mut [Ramp; 2], clock: i64, ticks: &[OPTick], a: &mut [f32], b: &mut [f32]) {
-        if clock != self.next { self.seed(r, ticks[0].t); }
+        if let Some(t) = self.carry {
+            if self.next == i64::MIN { self.aim(r, t); for r in r.iter_mut() { r.land(); } }
+        } else if clock != self.next { self.seed(r, ticks[0].t); }
         self.next = clock + a.len() as i64;
         for k in ticks {
+            // Chaque tour d'une boucle de groupe part au niveau exact, comme le premier.
+            if k.turn > 0 && self.carry.is_none() { self.seed(r, k.t); }
             let w = k.off as usize..(k.off + k.len) as usize;
-            if k.t >= self.hold {
+            if k.t >= self.hold && k.turn >= 0 {
                 self.hold = i64::MIN;
                 self.aim(r, k.t);
                 r[0].apply(&mut a[w.clone()]);

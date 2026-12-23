@@ -16,7 +16,7 @@ typedef struct OPSource { const float* ch[2]; int64_t frames; double sr; } OPSou
 // Automations. `t` en secondes de timeline ; `c` = courbure du segment qui part du point, ±1 = marche.
 typedef struct OPPoint { double t; float v, c; } OPPoint;
 typedef struct OPCurve { int32_t param, num; const OPPoint* points; } OPCurve;   // gain : 0 dB, 1 pan, 2 muet ; compresseur : son rang dans p
-typedef struct OPTick { int64_t t; int32_t off, len; } OPTick;                    // une tranche de bloc, et l'instant où y lire les courbes
+typedef struct OPTick { int64_t t; int32_t off, len, turn, run; } OPTick;                    // une tranche de bloc, et l'instant où y lire les courbes
 enum { OP_TICKS = 64 };
 
 typedef struct OPFx {
@@ -34,12 +34,14 @@ typedef struct OPFx {
 typedef struct OPMidi { int64_t at; uint8_t b[3], live; } OPMidi;
 
 typedef struct OPKnot { double t, st; } OPKnot;    // vitesse : demi-tons, droite entre deux nœuds, `t` depuis le bord gauche, croissant
+// Un groupe borné vu par son contenu : ses bords sur sa timeline, et la boucle (vide = aucune) dans le temps du contenu. Secondes.
+typedef struct OPFold { double start, end, loop_in, loop_out; } OPFold;
 typedef struct OPNode {
     int32_t kind, parent;        // parent : indice du groupe, du stem ou du master
     double  start, duration;
     int32_t source, muted;
     double  offset, speed;       // offset : secondes de SOURCE
-    double  loop_in, loop_out;   // secondes de source, vides = pas de boucle
+    double  loop_in, loop_out;   // secondes de source (groupe : du temps de son contenu), vides = pas de boucle
     double  fade_in, fade_out;
     int32_t curve_in, curve_out;
     float   bend_in, bend_out, gain_db, pan;
@@ -50,6 +52,7 @@ typedef struct OPNode {
     const struct OPMidi* midi; int32_t num_midi, num_curves;   // OP_MIDI : triés, en échantillons depuis le bord gauche
     const OPCurve* curves;
     const OPKnot* warp; int32_t num_warp, reversed;            // courbe de vitesse (remplace `speed`) ; source lue à rebours, `offset` compté depuis sa fin
+    const struct OPFold* folds; int32_t num_folds, pad;       // les groupes bornés qui contiennent ce nœud, du plus grand au plus petit
 } OPNode;
 
 typedef struct OPSend { int32_t from, to, tap; float level_db; const OPCurve* curve; } OPSend;

@@ -186,6 +186,22 @@ def boucle(b):
     i = b.add("tone", 0, 0, 1); b("object.set_loop", id=i, enabled=True); b("object.set_loop_range", id=i, start=.2, end=.7); b("object.set_duration", id=i, duration=4)
     j = b.add("burst", 1, .3, 1); b("object.set_speed", id=j, ratio=1.25); b("object.set_loop", id=j, enabled=True); b("object.set_duration", id=j, duration=3)
 def boucle_groupe(b): g = b.group(b.add("click", 0, 0, 1), b.add("tone", 1, .25, .75)); b("object.set_loop", id=g, enabled=True); b("object.set_duration", id=g, duration=3.7)
+def boucle_periode(b):  # période non entière, départ hors grille, enfants à cheval sur IN et OUT, 44,1 kHz, vitesse, inversé, fondus
+    ids = [b.add("tone", 0, .5037, 2), b.add("tone44", 1, .9071, .9), b.add("click", 2, 1.0137, 1)]
+    i = b.add("burst", 3, .7, 1.1); b("object.set_speed", id=i, ratio=1.25); b("object.set_fade", id=i, **{"in": .1, "out": .2}); ids.append(i)
+    i = b.add("tone", 4, 1.2, .3); b("object.set_reversed", id=i, reversed=True); ids.append(i)
+    g = b.group(*ids); b("object.set_loop", id=g, enabled=True); b("object.set_loop_range", id=g, start=.30001, end=.93337); b("object.set_duration", id=g, duration=3.9); b("object.set_fade", id=g, **{"in": .3, "out": .4})
+def boucle_fx(b):       # latence dans un enfant et sur le groupe, courbes de l'enfant et du groupe, envoi vers un aux du dehors
+    a = b.aux(0, 5, 6); b.par(b.fx(a, LOWPASS), "cut", .3); i = b.add("burst", 0, .25, 1.2); b.fx(i, LIMITER); j = b.add("tone", 1, .4, 1); b.auto(j, "volume", ((0, -12), (.5, 0), (.9, -12, 1)))
+    k = b.add("click", 2, .25, 1); b.send(k, a, -3); g = b.group(i, j, k); b.fx(g, LIMITER); b("object.set_loop", id=g, enabled=True); b("object.set_duration", id=g, duration=4.1); b.auto(g, "pan", ((0, -1), (4, 1)))
+def boucle_imbriquee(b):  # une boucle dans une boucle, le tout sous le zéro
+    g = b.group(b.add("click", 0, .5, .3), b.add("tone", 1, .6, .2)); b("object.set_loop", id=g, enabled=True); b("object.set_duration", id=g, duration=1.3)
+    h = b.group(g, b.add("burst", 3, .9, 1.4)); b("object.set_loop", id=h, enabled=True); b("object.set_duration", id=h, duration=5); b("object.move", id=h, start=-.77)
+def boucle_midi(b):     # aucune note tenue à la jointure : Tracktion ne l'éteint pas quand l'objet porte l'instrument
+    i = midi(b); g = b.group(i, b.add("click", 1, 0, 1)); b("object.set_loop", id=g, enabled=True); b("object.set_loop_range", id=g, start=0, end=2.56); b("object.set_duration", id=g, duration=4.9)
+def groupe_rogne(b):    # groupe rogné sans boucle : l'envoi et l'effet d'un enfant s'arrêtent avec lui
+    a = b.aux(0, 5, 4); b.par(b.fx(a, LOWPASS), "cut", .3); i = b.add("tone", 0, 0, 3); b.send(i, a, -6); j = b.add("burst", 1, 0, 3); b.fx(j, LIMITER); b.send(j, a, -9, "pre_fader")
+    g = b.group(i, j); b("object.trim", id=g, start=.6123, duration=1.2391)
 def midi(b, loop=False):
     i = b("midi.create_clip", start=0, end=3, lane=0)["id"]
     for n, p in enumerate((60, 64, 67, 72, 48)): b("midi.add_note", id=i, pitch=p, start_beat=n * .75, length_beats=1, velocity=60 + 12 * n)
@@ -206,7 +222,7 @@ def dense(b):
     g = b.group(*ids[:6]); b.comp(g); b.group(g, *ids[6:9])
 PROJECTS = [clip_brut, clip_44k, fondus, gain_pan_mute, canaux, chaine, latence, etage_gain, groupes, groupe_latence, groupe_fenetre,
             envois, aux_vers_aux, stems, sidechain, parallele, rack_imbrique, rack_muet, rack_envois, bacs, trims, mono, automation, automation_groupe, auto_envoi, auto_etages, auto_points, auto_latence, varispeed, vitesses, inverse, inverse_varie, courbe_vitesse, courbe_varie,
-            boucle, boucle_groupe, midi, midi_expr, midi_boucle, consolide, bus_infini, temps_negatif, dense]
+            boucle, boucle_groupe, boucle_periode, boucle_fx, boucle_imbriquee, boucle_midi, groupe_rogne, midi, midi_expr, midi_boucle, consolide, bus_infini, temps_negatif, dense]
 
 # ---------------------------------------------------------------- instance neuve et isolée
 class App:

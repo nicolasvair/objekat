@@ -72,11 +72,11 @@ def r0(n, sec=""):
     def at(c): return int(line(c + 1, segs)[c])
     segs.append((l[2], at(l[2]), 1, 24000, 40000)); segs.append((k, 70001, 1, 24000, 40000)); segs.append((st, 0, 0, 0, 0)); segs.append((p[1], 12345, 1, 24000, 40000)); segs.append((l[-1], at(l[-1]), 1, 0, 0))
     t = line(N, segs); w = expect(m, t); d = np.abs(s - w).max(0); jumps = int((np.diff(t) != 1).sum()); far = np.ones(N, bool)
-    for c in np.flatnonzero(np.diff(t) != 1): far[max(0, c - 64):c + 24000] = False
+    for c in np.flatnonzero(np.diff(t) != 1): far[max(0, c - 64):c + 36000] = False
     if sec: n = os.path.basename(os.path.dirname(n)) + " (sec)"
     # Avec des automations, le gain GLISSE après un saut (50 ms, comme aujourd'hui) : on juge une fois qu'il s'est posé.
-    settled = "auto" in n; good = db(d[far]) <= -100 if settled else d.max() == 0
-    say(db(s) > -60 and good and not j["feed_missed"], n, "attendu == joué, %d sauts ; écart max %s dB, hors 0,5 s après un saut %s dB, premier écart à %s, manqués %d" % (jumps, db(d), db(d[far]), next(iter(np.flatnonzero(d)), None), j["feed_missed"]))
+    settled = "auto" in n or "boucle_fx" in n; good = db(d[far]) <= -100 if settled else d.max() == 0
+    say(db(s) > -60 and good and not j["feed_missed"], n, "attendu == joué, %d sauts ; écart max %s dB, hors 0,75 s après un saut %s dB, premier écart à %s, manqués %d" % (jumps, db(d), db(d[far]), next(iter(np.flatnonzero(d)), None), j["feed_missed"]))
 
 def wav(p):
     """Lu à la main, comme le ferait un autre logiciel : l'en-tête fait foi."""

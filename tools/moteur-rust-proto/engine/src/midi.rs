@@ -90,6 +90,8 @@ impl MidiClip {
             t += n;
         }
         if u.t < e.s_out && u.t + u.len as i64 >= e.s_out { let_go(&mut self.held, (u.off as i64 + e.s_out - u.t).min((u.off + u.len) as i64 - 1), 0, out); }
+        // Une boucle de groupe ne se voit que d'ici, si l'instrument est plus haut.
+        if u.end { let_go(&mut self.held, (u.off + u.len) as i64 - 1, 0, out); }
     }
 }
 

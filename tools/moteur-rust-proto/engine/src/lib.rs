@@ -19,10 +19,10 @@ mod map;
 mod midi;
 mod rec;
 mod wait;
-use auto::{ticks, Auto, OPCurve, OPTick, DB, PAN, PARAMS, TICKS};
+use auto::{ticks, ticks_in, Auto, OPCurve, OPTick, DB, PAN, PARAMS, TICKS};
 use clip::{Clip, OPKnot, Phases, Source, Table, Warp};
 use dsp::{pan_gains, Compressor, Envelope, Ramp};
-use map::{runs, Map, Runs};
+use map::{local, Fold, Map, Runs};
 use midi::{Events, MidiClip, MidiIn, OPMidi, Player};
 use wait::{now_ticks, relax, Waiter};
 
@@ -39,8 +39,12 @@ pub struct OPNode {
     kind: i32, parent: i32, start: f64, duration: f64, source: i32, muted: i32, offset: f64, speed: f64,
     loop_in: f64, loop_out: f64, fade_in: f64, fade_out: f64, curve_in: i32, curve_out: i32,
     bend_in: f32, bend_out: f32, gain_db: f32, pan: f32, fx: *const OPFx, num_fx: i32, lead: i32, channels: i32, key: i32, midi: *const OPMidi, num_midi: i32, num_curves: i32, curves: *const OPCurve,
-    warp: *const OPKnot, num_warp: i32, reversed: i32,
+    warp: *const OPKnot, num_warp: i32, reversed: i32, folds: *const OPFold, num_folds: i32, _pad: i32,
 }
+/// Un groupe borné vu par son contenu : ses bords sur sa timeline, et la boucle (vide = aucune) dans le temps du contenu.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct OPFold { start: f64, end: f64, loop_in: f64, loop_out: f64 }
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct OPSend { from: i32, to: i32, tap: i32, level_db: f32, curve: *const OPCurve }
@@ -218,6 +222,7 @@ struct Node {
     /// Tourne aussi transport arrêté : en aval d'une entrée, ou bus sans fin.
     always: bool,
     env: Option<Envelope>,
+    folds: Vec<Fold>,
     clip: Option<Clip>,
     edges: Vec<Edge>,
     fx: Vec<Slot>,
@@ -334,7 +339,7 @@ impl Shared {
         let t_out = pos + nd.lout;
         let t_in = t_out + nd.lat;
         let map = self.map.load(Acquire);
-        let (r_in, r_out): (Runs, Runs) = (runs(map, t_in, n), runs(map, t_out, n));
+        let (r_in, r_out): (Runs, Runs) = (local(map, t_in, n, &nd.folds), local(map, t_out, n, &nd.folds));
         let (main, sends) = nd.outs.split_first_mut().unwrap();
         let [bl, br] = &mut main.buf;
         let (l, r) = (&mut bl[..], &mut br[..]);
@@ -346,7 +351,7 @@ impl Shared {
         if let Some(c) = &mut nd.clip {
             let e = nd.env.as_ref().unwrap();
             for u in r_in.iter().filter(|u| u.playing && u.t + u.len as i64 > e.s_in && u.t < e.s_out) {
-                c.render(u.t, sr, &mut l[u.off..u.off + u.len], &mut r[u.off..u.off + u.len], self.compat);
+                c.render(u, sr, &mut l[u.off..u.off + u.len], &mut r[u.off..u.off + u.len], self.compat);
                 any = true;
             }
         }
@@ -401,6 +406,7 @@ impl Shared {
             ol.copy_from_slice(l);
             or.copy_from_slice(r);
             if let Some((e, u)) = env { e.apply_runs(u, sr, ol, or); }
+            for u in time.iter().filter(|u| u.pre) { for c in [&mut *ol, &mut *or] { c[u.off..u.off + u.len].fill(0.0); } }
             if let Some(a) = &mut tap.auto {
                 let mut two = [tap.level; 2];
                 let mut k = [OPTick::default(); TICKS];
@@ -419,7 +425,7 @@ impl Shared {
 
         // --- la chaîne
         nd.lost = false;
-        self.run_series(&mut nd.fx, l, r, pos, t_in, &nd.played.v, &mut any, &mut nd.lost);
+        self.run_series(&nd.folds, &mut nd.fx, l, r, pos, t_in, &nd.played.v, &mut any, &mut nd.lost);
 
         // --- fader, fenêtre, envois
         for (t, o) in nd.taps.iter_mut().zip(sends.iter_mut()).filter(|(t, _)| t.kind == TAP_PRE) {
@@ -432,7 +438,8 @@ impl Shared {
             let steps = (GAIN_RAMP * sr) as i32;
             if let Some(a) = &mut nd.auto {
                 let mut k = [OPTick::default(); TICKS];
-                let m = ticks(&r_out, a.g, a.phase, &mut k);
+                let m = ticks_in(&r_out, a.g, a.phase, if a.carry.is_some() { n as i64 } else { 0 }, &mut k);
+                if a.carry.is_some() { for x in &mut k[..m] { let (a, b) = nd.env.as_ref().unwrap().inside(&r_out[x.run as usize]); x.turn = -((a == b) as i32); } }
                 a.run(&mut nd.gain, pos, &k[..m], l, r);
             } else {
                 nd.gain[0].set(f32::from_bits(g[0].load(Relaxed)), steps);
@@ -450,7 +457,7 @@ impl Shared {
     }
 
     #[allow(clippy::too_many_arguments)]
-    unsafe fn run_series(&self, fx: &mut [Slot], l: &mut [f32], r: &mut [f32], pos: i64, mut clock: i64, notes: &[OPMidi], any: &mut bool, lost: &mut bool) {
+    unsafe fn run_series(&self, folds: &[Fold], fx: &mut [Slot], l: &mut [f32], r: &mut [f32], pos: i64, mut clock: i64, notes: &[OPMidi], any: &mut bool, lost: &mut bool) {
         let n = self.n;
         for Slot { fx, lat, auto, lags, phase } in fx {
             // L'horloge de ce qui entre ; un plugin lit ses courbes à celle de ce qui sort de lui.
@@ -459,8 +466,8 @@ impl Shared {
             let mut k = [OPTick::default(); TICKS];
             let map = self.map.load(Acquire);
             let m = match (&*auto, lags.first()) {
-                (Some(a), _) => ticks(&runs(map, clock, n), a.g, a.phase, &mut k),
-                (None, Some(&d)) => ticks(&runs(map, entry - d as i64, n), auto::grid(self.sr), phase.map_or(0, |p| p - d as i64), &mut k),
+                (Some(a), _) => ticks(&local(map, clock, n, folds), a.g, a.phase, &mut k),
+                (None, Some(&d)) => ticks(&local(map, entry - d as i64, n, folds), auto::grid(self.sr), phase.map_or(0, |p| p - d as i64), &mut k),
                 _ => 0,
             };
             match fx {
@@ -484,7 +491,7 @@ impl Shared {
                 },
                 Fx::Remote { host, slot, asked, muted } => {
                     *any = true;
-                    self.run_remote(*host, slot, asked, muted, pos, entry, lags, *phase, l, r);
+                    self.run_remote(folds, *host, slot, asked, muted, pos, entry, lags, *phase, l, r);
                     *lost |= *muted;
                 }
                 Fx::Gain(g) => match auto { Some(a) => a.run(g, pos, &k[..m], l, r), None => { g[0].apply(l); g[1].apply(r); } },
@@ -501,7 +508,7 @@ impl Shared {
                         a.copy_from_slice(l);
                         b.copy_from_slice(r);
                         let mut some = *any;
-                        self.run_series(&mut v.fx, a, b, pos, entry, notes, &mut some, lost);
+                        self.run_series(folds, &mut v.fx, a, b, pos, entry, notes, &mut some, lost);
                         match &mut v.delay {
                             Some(d) => out |= d.run(pos, some.then_some(&v.buf), [&mut *sl, &mut *sr]),
                             None if some => { add(sl, a); add(sr, b); out = true; }
@@ -519,7 +526,7 @@ impl Shared {
     /// Une chaîne isolée : relève la réponse au bloc d'avant, confie le bloc courant. Un hôte mort
     /// ou en retard ne rend muette que cette chaîne-ci.
     #[allow(clippy::too_many_arguments)]
-    unsafe fn run_remote(&self, h: usize, s: &OPSlot, asked: &mut Option<i64>, muted: &mut bool, pos: i64, clock: i64, lags: &[i32], phase: Option<i64>, l: &mut [f32], r: &mut [f32]) {
+    unsafe fn run_remote(&self, folds: &[Fold], h: usize, s: &OPSlot, asked: &mut Option<i64>, muted: &mut bool, pos: i64, clock: i64, lags: &[i32], phase: Option<i64>, l: &mut [f32], r: &mut [f32]) {
         let (host, sreq, sdone) = (&self.hosts[h], &*s.sreq, &*s.sdone);
         let t = sreq.load(Relaxed);
         let dead = || (*host.dead).load(Acquire) != 0;
@@ -541,7 +548,7 @@ impl Shared {
             std::slice::from_raw_parts_mut(s.input[1], n).copy_from_slice(r);
             for (j, d) in lags.iter().enumerate() {
                 let k = std::slice::from_raw_parts_mut(s.ticks.add(j * TICKS), TICKS);
-                *s.num_ticks.add(j) = ticks(&runs(self.map.load(Acquire), clock - *d as i64, n), auto::grid(self.sr), phase.map_or(0, |p| p - *d as i64), k) as i32;
+                *s.num_ticks.add(j) = ticks(&local(self.map.load(Acquire), clock - *d as i64, n, folds), auto::grid(self.sr), phase.map_or(0, |p| p - *d as i64), k) as i32;
             }
         }
         if good {
@@ -638,8 +645,10 @@ impl Shared {
             }
             if let (true, Some(e)) = (on, &nd.env) {
                 let late = (self.compat && nd.taps.iter().any(|t| t.kind == TAP_PRE)) as i64;
-                on = runs(map, pos + nd.lout, (nd.lat + nd.slack) as usize + self.n).iter()
-                    .any(|u| if u.playing { u.t + u.len as i64 > e.s_in && u.t < e.s_out + late } else { nd.always && u.t >= e.s_in && u.t < e.s_out });
+                let span = (nd.lat + nd.slack) as usize + self.n;
+                let r = local(map, pos + nd.lout, span, &nd.folds);
+                // Trop de tours pour les compter tous : dans le doute, il joue.
+                on = r.covered() < span || r.iter().any(|u| if u.pre && !nd.taps.is_empty() { false } else if u.playing { u.t + u.len as i64 > e.s_in && u.t < e.s_out + late } else { nd.always && u.t >= e.s_in && u.t < e.s_out });
             }
             // Une note qui sonne se fait éteindre avant que le nœud ne s'arrête.
             on |= nd.player.as_ref().is_some_and(|p| p.sounding());
@@ -745,7 +754,9 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
             let lp = (x.loop_out > x.loop_in).then_some((x.loop_in, x.loop_out));
             let (mut opens, mut up) = (x.start, x.parent);
             while up >= 0 && nodes[up as usize].kind < STEM {
-                opens = opens.max(nodes[up as usize].start);
+                let g = &nodes[up as usize];
+                if g.kind == GROUP && g.loop_out > g.loop_in { opens = opens.max(g.loop_in); break; }   // au-delà, un autre temps
+                opens = opens.max(g.start);
                 up = nodes[up as usize].parent;
             }
             Clip::new(Source { ch: s.ch, frames: s.frames, sr: s.sr }, x.start, opens, x.offset, x.speed, lp, Warp::new(sl(x.warp, x.num_warp)), x.reversed != 0, (c.compat != 0).then_some(x.start + x.duration), sr, n, table, ph)
@@ -759,7 +770,10 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
         let mut base = [0.0; PARAMS];
         (base[DB], base[PAN]) = (x.gain_db, x.pan);
         let mut auto = Auto::new(sl(x.curves, x.num_curves), base, false, sr, auto::grid(sr), opens);
-        if let Some(a) = &mut auto { a.phase = last; if c.compat != 0 { a.snap = n as i64; } }
+        if let Some(a) = &mut auto { a.phase = last; if c.compat != 0 {
+            a.snap = n as i64;
+            if let Some(f) = sl(x.folds, x.num_folds).iter().rev().find(|f| f.loop_out > f.loop_in) { let s = dsp::to_samples(f.start, sr); a.carry = Some(dsp::to_samples(f.loop_out, sr) - s.rem_euclid(n as i64)); }
+        } }
         let g = pan_gains(x.gain_db, x.pan);
         let mut outs = vec![Out { buf: stereo(n), silent: true }];
         let mut taps = vec![];
@@ -771,7 +785,14 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
         }
         let notes = (x.kind == MIDI).then(|| MidiClip { ev: sl(x.midi, x.num_midi).to_vec(), looped: (x.loop_out > x.loop_in).then(|| (dsp::to_samples(x.loop_in, sr), dsp::to_samples(x.loop_out, sr))), follow: Default::default(), held: 0 });
         let player = sl(x.fx, x.num_fx).iter().any(|f| f.kind == 2).then(Player::default);
-        built.push(Node { notes, player, keys: std::ptr::null(), events: Events::new(notey[i]), played: Events::new(notey[i]), kind: x.kind, lout: lout[i], lat: lat[i], slack: 0, muted: x.muted != 0, always: live[i] || x.duration >= 1e5, env, clip, edges: vec![], fx,
+        let folds = sl(x.folds, x.num_folds).iter().map(|f| {
+            let (inn, len, from) = (dsp::to_samples(f.loop_in, sr), dsp::to_samples(f.loop_out, sr) - dsp::to_samples(f.loop_in, sr), f.start.min(f.loop_in));
+            let per = if c.compat != 0 { len as f64 / sr } else { f.loop_out - f.loop_in };
+            let from = if c.compat != 0 { dsp::to_samples(from, sr) as f64 / sr } else { from };
+            let (start, end, b) = (dsp::to_samples(f.start, sr), dsp::to_samples(f.end, sr), if c.compat != 0 { n as i64 } else { 1 });
+            Fold { start, end, open: start.div_euclid(b) * b, close: (end + b - 1).div_euclid(b) * b, inn, len: if f.loop_out > f.loop_in { len.max(1) } else { 0 }, from, per: per.max(1.0 / sr), sr }
+        }).collect();
+        built.push(Node { folds, notes, player, keys: std::ptr::null(), events: Events::new(notey[i]), played: Events::new(notey[i]), kind: x.kind, lout: lout[i], lat: lat[i], slack: 0, muted: x.muted != 0, always: live[i] || x.duration >= 1e5, env, clip, edges: vec![], fx,
                           gain: [Ramp::new(g.0), Ramp::new(g.1)], auto, taps, outs, lost: false, ring: std::ptr::null(),
                           input: (x.source.max(0) as usize, x.channels.max(1) as usize) });
     }

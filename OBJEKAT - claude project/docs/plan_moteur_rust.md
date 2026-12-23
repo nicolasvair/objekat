@@ -22,7 +22,8 @@ Raisons : un plugin qui plante emporte l'app ; parallélisme ; changer d'onglet 
 | 2 quater. Racks, bacs, gains de chaîne | fini, 26 projets sur 26 | `racks_moteur_rust.md` |
 | 3. Automations | fini, 32 projets sur 32, trois vrais projets comparés | `automations_moteur_rust.md` |
 | 4. Clips inversés, courbes de vitesse | fini, 36 projets sur 36, un vrai projet comparé | `inverses_vitesse_moteur_rust.md` |
-| 5 et suivantes | à faire | §4 |
+| 5. Boucles de groupe, consolidés, aux infinis | fini, 44 projets sur 44, deux vrais projets comparés | `boucles_groupe_moteur_rust.md` |
+| 6 et suivantes | à faire | §4 |
 
 - Worktree `Objekat/objekat-moteur-rust`, branche `feat/moteur-rust-etape0`. Rien n'est poussé ni mergé.
 - Étape 2 : les retards à 32 venaient très probablement du banc (échéance non annoncée à macOS) ; un plugin tiers, TDR Prism, bloque
@@ -71,9 +72,9 @@ soit le bloc (hors plugins), 0 allocation, et tous les contrôles des étapes pr
 | 2 quater | **Fini** : racks, bacs, étages de gain, trims, choix de canal, repli mono | 26 projets verts, isolés ou non |
 | 3 | **Fini** : automations du gain, du pan, des plugins et des envois, objets et groupes | 32 projets verts, isolés ou non |
 | 4 | **Fini** : clips inversés, courbes de vitesse | 36 projets verts, isolés ou non |
-| 5 | Boucles de groupe, consolidés, aux infinis | `boucle_groupe`, `consolide`, `bus_infini` |
+| 5 | **Fini** : boucles de groupe, consolidés, aux infinis | 44 projets verts ; isolés : 43, sans `boucle_midi` |
 | 6 | Sidechain, envois avec leurs plugins | `sidechain` |
-| 7 | MIDI complet : clips, boucles, expressions, instruments de groupe | `midi`, `midi_expr`, `midi_boucle` |
+| 7 | MIDI complet : clips, boucles, expressions, instruments de groupe ; reprise d'une note commencée avant la tête ou avant IN ; notes vers un hôte isolé | `midi`, `midi_expr`, `midi_boucle`, `boucle_midi --hosts 2` |
 | 8 | Modifier pendant la lecture : ajouter, déplacer, couper, changer un plugin sans trou | 0 bloc raté, 0 clic, pendant une rafale de gestes sur un vrai projet |
 | 9 | Plugins tiers et isolation : état, éditeurs hors processus, relance d'un hôte tué | copies de ses projets ouvertes, son ≤ -100 dBFS pour les plugins déterministes |
 | 10 | Branchement derrière `OBJEngineCore`, interrupteur **éteint** par défaut, sur la branche | interrupteur éteint : app identique ; allumé : les scénarios verts sous Tracktion le sont aussi |

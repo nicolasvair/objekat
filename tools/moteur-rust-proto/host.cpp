@@ -83,7 +83,7 @@ struct Plan {
     std::vector<std::unique_ptr<Sound>> sounds; std::map<juce::String, int> soundIndex, stems, ids;
     std::map<juce::String, int> skipped; std::map<juce::String, juce::var> links; std::vector<std::unique_ptr<std::vector<OPMidi>>> notes; double sr = 48000, tempo = 120;
     std::vector<std::tuple<int, juce::String, int, float, const OPCurve*>> pendingSends;
-    std::deque<std::vector<OPPoint>> points; std::deque<std::vector<OPCurve>> curves; std::deque<std::vector<OPKnot>> warps; juce::var lanes; double origin = 0; bool compat = false;   // lanes, origin : ceux de l'objet en cours
+    std::deque<std::vector<OPPoint>> points; std::deque<std::vector<OPCurve>> curves; std::deque<std::vector<OPKnot>> warps; std::deque<std::vector<OPFold>> folds; juce::var lanes; double origin = 0; bool compat = false;   // lanes, origin : ceux de l'objet en cours
     juce::File folder; bool loadAudio = true;
 };
 static double num (const juce::var& v, const char* k, double d = 0) { auto x = v[k]; return x.isVoid() ? d : (double) x; }
@@ -222,7 +222,12 @@ static bool onHost (const OPFx* f, int n, int host) {
     }
     return false;
 }
-static int addNode (Plan& p, OPNode n) { p.nodes.push_back (n); p.fx.push_back ({}); return (int) p.nodes.size() - 1; }
+static int addNode (Plan& p, OPNode n) {
+    if (n.parent >= 0) {
+        const auto& g = p.nodes[(size_t) n.parent]; n.folds = g.folds; n.num_folds = g.num_folds;
+        if (g.kind == OP_GROUP && g.duration < 1e5) { std::vector<OPFold> f (g.folds, g.folds + g.num_folds); f.push_back ({ g.start, g.start + g.duration, g.loop_in, g.loop_out }); p.folds.push_back (std::move (f)); n.folds = p.folds.back().data(); n.num_folds = (int32_t) p.folds.back().size(); }
+    }
+    p.nodes.push_back (n); p.fx.push_back ({}); return (int) p.nodes.size() - 1; }
 
 // Un clip MIDI : ses notes et ses expressions, en échantillons depuis son bord gauche.
 static OPNode midiNode (Plan& p, const juce::var& it, OPNode n) {
@@ -303,11 +308,12 @@ static void addItem (Plan& p, const juce::var& it, int parent, bool underHost = 
         }
     } else if (type == "group") {
         n.kind = OP_GROUP;
-        if ((bool) it["loopEnabled"]) p.skipped["boucle de groupe"]++;
+        // Le contenu garde ses positions de projet : la boucle aussi. Un groupe infini n'a pas de fenêtre à répéter.
+        if ((bool) it["loopEnabled"] && ! (bool) it["isInfinite"]) { n.loop_in = n.start + num (it, "loopRangeStart"); n.loop_out = n.start + num (it, "loopRangeEnd", n.duration); }
     } else if (type == "midiClip") {
         // Avec son propre instrument, c'est un groupe d'un seul clip ; sans, ses notes vont à celui du parent.
         if (it["instruments"].size() == 0) { auto m = midiNode (p, it, n); m.parent = parent; addNode (p, m); return; }
-        n.kind = OP_GROUP;
+        n.kind = OP_GROUP; n.loop_in = n.loop_out = 0;
     } else if (type == "aux") n.kind = OP_AUX;
     else { p.skipped[type]++; return; }
     const int me = addNode (p, n);

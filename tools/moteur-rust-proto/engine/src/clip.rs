@@ -1,5 +1,6 @@
 //! Lecture d'un clip : le sinc de libsamplerate (mêmes tables, même arrondi des index), sans son
 //! tampon circulaire. Les sources sont en mémoire : on lit directement autour de chaque position.
+use crate::map::Run;
 use crate::dsp::to_samples;
 use std::sync::Arc;
 
@@ -206,6 +207,7 @@ pub struct Clip {
     /// `compat` : les positions de Tracktion, à partir de l'échantillon de timeline `.0`.
     spots: (i64, Vec<Spot>),
     src: Source,
+    block: i64,
     start: f64,
     /// Quand il devient audible : son départ, ou celui du groupe qui s'ouvre après lui.
     opens: f64,
@@ -266,7 +268,7 @@ impl Clip {
         let taps = max_taps(table, 1.0 / ratio) + 8;
         let win = taps + (block as f64 * ratio) as usize + 8;
         Clip {
-            warp, rev, spots, src, start, opens, offset, speed, ratio, table, phases,
+            warp, rev, spots, src, block: block as i64, start, opens, offset, speed, ratio, table, phases,
             looped: looped.map(|(a, b)| (to_samples(a, src.sr), to_samples(b, src.sr))).filter(|(a, b)| b > a),
             base: (0.0, 0), read_pos: -1e15, p: 0, // jamais posé
             frac: 0.0, head: 0,
@@ -303,22 +305,26 @@ impl Clip {
     }
 
     /// Rend un bloc commençant à `pos` (échantillons, temps local du parent).
-    pub unsafe fn render(&mut self, pos: i64, sr: f64, l: &mut [f32], r: &mut [f32], compat: bool) {
+    pub unsafe fn render(&mut self, u: &Run, sr: f64, l: &mut [f32], r: &mut [f32], compat: bool) {
+        let pos = u.t;
         let n = l.len();
         if self.warp.is_some() { return self.render_warped(pos, sr, l, r); }
         let t = to_samples((pos as f64 / sr - self.start) * self.speed + self.offset, sr);
-        if (t - (self.read_pos + 0.5) as i64).abs() > 1 {
+        if (t - (self.read_pos + 0.5) as i64).abs() > 1 || compat && u.floor == pos {
             let x = if compat {
                 // Tracktion arrondit la tête de lecture à un échantillon de source au début du bloc (de SA grille)
                 // où le clip s'ouvre : la phase, à ±½ échantillon près, dépend du bloc. Notre avance décale la
                 // pose, on retrouve la sienne. Le bloc se cherche en secondes, comme chez lui.
-                let at = |b: i64| (b * n as i64) as f64 / sr;
+                // Sous une boucle de groupe, chaque tour ouvre un bloc à lui.
+                let (n, floor) = (self.block, u.floor as f64 / sr);
+                let at = |b: i64| (b * n - u.skew) as f64 / sr;
                 let o = if pos <= to_samples(self.opens, sr) { self.opens } else { pos as f64 / sr };
-                let mut b = (o * sr / n as f64).floor() as i64;
+                let mut b = ((o * sr + u.skew as f64) / n as f64).floor() as i64;
                 if at(b) > o { b -= 1 } else if at(b + 1) <= o { b += 1 }
-                let mut t = to_samples((at(b) - self.start) * self.speed + self.offset, sr);
+                let from = at(b).max(floor);
+                let mut t = to_samples((from - self.start) * self.speed + self.offset, sr);
                 if t.abs() <= 1 { t = 0 } // sa tête neuve se croit déjà posée en 0
-                let d = (pos - b * n as i64) as f64;
+                let d = (pos - (b * n - u.skew).max(u.floor)) as f64;
                 self.read_pos = t as f64 + d * self.speed;
                 self.head = to_samples(t as f64 / sr, self.src.sr);
                 self.head as f64 + d * self.ratio
