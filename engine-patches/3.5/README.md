@@ -688,7 +688,7 @@ Checked as still biting: `develop` still had the linear `std::find`.
   touched even with IN on its edge. Both bounds are multiplied now, as the old `WaveNode` did. Nothing compensated
   for it, neither the bridge nor the drawing, so nothing else changes; speed 1 is identical to the bit. **A project
   holding such a loop sounds different from before**: it now plays what its waveform shows. Commit `c42c6c7be9a`
-  (local branch `objekat-patches-0061`, on top of 0060), **not published on the fork yet**. The next free number is `0062`.
+  (local branch `objekat-patches-0061`, on top of 0060), published on the fork 23 December 2026. The next free number is `0062`.
 
 **Not carried over:** the 3.2 series' `0002-wavenode-dynamic-offset-time-for-varispeed` (the
 `.patch` file no longer exists anywhere; the commit it carried survives only on the local engine
