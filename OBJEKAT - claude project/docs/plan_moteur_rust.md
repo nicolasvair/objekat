@@ -67,7 +67,7 @@ soit le bloc (hors plugins), 0 allocation, et tous les contrôles des étapes pr
 | 2 bis | **Fini** : banc aligné sur `main` (0060, 0061), références refaites | 17 projets verts, une seule exclusion |
 | 2 ter | **Fini** : binaire universel, même son sous Rosetta à un pas de 24 bits près. Vrai Mac Intel et macOS 12 non testés | |
 | 2 quater | **Fini** : racks, bacs, étages de gain, trims, choix de canal, repli mono | 26 projets verts, isolés ou non |
-| 3 | **Prochaine étape.** Automations : gain, pan, paramètres de plugin, envois ; objets et groupes | `automation`, `automation_groupe` + un projet réel |
+| 3 | **En cours** : conception arrêtée dans `automations_moteur_rust.md`, code à écrire. Automations : gain, pan, paramètres de plugin, envois ; objets et groupes | `automation`, `automation_groupe` + un projet réel |
 | 4 | Clips inversés, courbes de vitesse | `inverse`, `courbe_vitesse` |
 | 5 | Boucles de groupe, consolidés, aux infinis | `boucle_groupe`, `consolide`, `bus_infini` |
 | 6 | Sidechain, envois avec leurs plugins | `sidechain` |
