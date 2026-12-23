@@ -42,6 +42,9 @@ Parties MIDI de `check_session.py` : `size resume stuck alike late`. Vrais proje
 Modifier pendant la lecture : ordre `HORLOGE edit FICHIER` du `--script` de `session`. Parties : `same joint neutral seam voices notes` (geste par
 geste), `burst clicks` (rafales, chemin d'une COPIE de vrai projet : elles écrivent à côté, puis effacent), `mixed` (avec transport et prise), `leak`.
 
+Isoler les plugins sans latence ajoutée : `--isole=N` (`render` et `session`), `remote.h`. Pannes et gestes, dans le `--script` de `session` : `kill HÔTE`,
+`crash RANG`, `hang RANG`, `touch RANG RÉGLAGE VALEUR` (rang : dans `names`). Parties : `isole panne panne3 etat touche`. `--hosts=N` est l'ancienne voie, une chaîne par hôte et un bloc de latence.
+
 Sans `--compat`, la position est exacte : le son ne dépend ni du bloc ni du point de départ.
 
 Un défaut est exclu et compté (`KNOWN` dans `verify.py`) : la fin d'un groupe coupée de sa latence. Les références doivent

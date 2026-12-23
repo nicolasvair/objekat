@@ -15,6 +15,7 @@
 #include <execinfo.h>
 #include <fcntl.h>
 #include <libproc.h>
+#include <mach-o/dyld.h>
 #include <signal.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
@@ -611,14 +612,14 @@ static Plug makePlugin (juce::AudioPluginFormatManager& fm, const PluginDef& d, 
     return q;
 }
 
-struct Ctx { std::vector<Plug> plugins; double periodMs = 0; bool rt = false; os_workgroup_t wg = nullptr; std::atomic<int> joinFailures { 0 }; };
+struct Ctx { std::vector<Plug> plugins; double periodMs = 0, budgetMs = 0, wakeMs = 1e9; bool rt = false; os_workgroup_t wg = nullptr; std::atomic<int> joinFailures { 0 }; };
 static thread_local juce::MidiBuffer* tlMidi = nullptr;
 static thread_local os_workgroup_join_token_s tlToken;
 static thread_local bool tlJoined = false;
 static void threadStart (void* c, int32_t) {
     auto& x = *(Ctx*) c;
-    if (x.rt) makeRealtime (x.periodMs);
-    flushDenormals();
+    if (x.rt) makeRealtime (std::min (x.periodMs, x.wakeMs));
+    tlBudgetMs = x.budgetMs; flushDenormals();
     if (x.wg) { tlJoined = os_workgroup_join (x.wg, &tlToken) == 0; if (! tlJoined) x.joinFailures++; }
     tlMidi = new juce::MidiBuffer(); tlMidi->ensureSize (32768); tlSlice = new juce::MidiBuffer(); tlSlice->ensureSize (32768); setRole (1);
 }

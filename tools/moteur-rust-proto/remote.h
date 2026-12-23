@@ -11,12 +11,13 @@ struct alignas (64) Lane {
     alignas (64) std::atomic<uint32_t> req { 0 };
     alignas (64) std::atomic<uint32_t> done { 0 };
     struct Set { int32_t index; float v; };
-    alignas (64) int32_t id = -1, chans = 0, n = 0, numMidi = 0, numSets = 0, num = 4, den = 4; Head head; double bpm = 120;
+    alignas (64) uint64_t in = 0, out = 0; int32_t id = -1, chans = 0, n = 0, numMidi = 0, numSets = 0, num = 4, den = 4; Head head; double bpm = 120;
     Set sets[kSets]; OPMidi midi[OP_POST]; float audio[kMaxChannels][kMaxLen];
 };
-struct PlugRegion { std::atomic<int32_t> quit { 0 }, culprit { -1 }; Lane lanes[kLanes]; };
+struct PlugRegion { std::atomic<int32_t> quit { 0 }, culprit { -1 }, victim { -1 }, how { 0 };      // victim, how : les pannes du banc, à l'appel près
+    Lane lanes[kLanes]; };
 
-enum : int32_t { kOpen = 1, kClose, kSetState, kTouch, kSabotage, kEditor, kReply = 100, kTouched, kDirty };
+enum : int32_t { kOpen = 1, kClose, kSetState, kTouch, kEditor, kReply = 100, kTouched, kDirty };
 struct Msg { int32_t op = 0, id = 0, seq = 0, a = 0; float v = 0; uint32_t size = 0; };
 struct Info { int32_t ok = 0, ins = 0, outs = 0, mainIn = 0, mainOut = 0, latency = 0, params = 0; double tail = 0; char name[128] = {}, err[256] = {}; };
 static bool readAll (int fd, void* p, size_t n) { for (auto* c = (char*) p; n > 0;) { const auto k = ::read (fd, c, n); if (k < 0 && errno == EINTR) continue; if (k <= 0) return false; c += k; n -= (size_t) k; } return true; }
@@ -25,7 +26,7 @@ static bool sendMsg (int fd, std::mutex& m, Msg h, const void* data = nullptr, s
 
 // ---------------------------------------------------------------- dans l'hôte
 struct Hosted : juce::AudioProcessorListener {
-    std::unique_ptr<juce::AudioPluginInstance> p; int id = 0, latency = 0; std::unique_ptr<std::atomic<float>[]> ours; int num = 0; std::atomic<double> dirtyAt { 0 }; std::atomic<int> busy { 0 }, sabotage { 0 };
+    std::unique_ptr<juce::AudioPluginInstance> p; int id = 0, latency = 0; std::unique_ptr<std::atomic<float>[]> ours; int num = 0; std::atomic<double> dirtyAt { 0 }; std::atomic<int> busy { 0 };
     std::function<void (int, float)> touched;
     // Un réglage qui bouge sans que nous l'ayons demandé vient de la fenêtre du plugin.
     void audioProcessorParameterChanged (juce::AudioProcessor*, int i, float v) override {
@@ -51,7 +52,7 @@ static int pluginHost (std::map<std::string, std::string>& a) {
     static std::atomic<Hosted*> table[kInst]; std::mutex out; std::map<int, std::unique_ptr<Hosted>> all;
     std::vector<std::thread> pool;
     for (int k = 0; k < kLanes; ++k) pool.emplace_back ([&, k] {
-        if (a["rt"] == "1") makeRealtime (1000.0 * block / sr);
+        if (a["rt"] == "1") makeRealtime (std::min (1000.0 * block / sr, atof (a["wake"].c_str())));      // l'échéance promise au système : il s'autorise ce retard à chaque réveil, et une chaîne en compte des dizaines
         flushDenormals(); os_workgroup_join_token_s token; const bool joined = wg && os_workgroup_join (wg, &token) == 0;
         juce::MidiBuffer midi; midi.ensureSize (32768); auto& l = r->lanes[k]; uint32_t seen = l.req.load();
         while (! r->quit.load (std::memory_order_relaxed)) {
@@ -60,11 +61,11 @@ static int pluginHost (std::map<std::string, std::string>& a) {
             float* ch[kMaxChannels]; for (int c = 0; c < kMaxChannels; ++c) ch[c] = l.audio[c];
             if (x) {
                 x->busy.fetch_add (1); tlHosted = l.id;
-                if (const int s = x->sabotage.exchange (0)) { if (s == 1) *(volatile int*) 8 = 1; else if (s == 2) for (;;) usleep (1000); }      // les pannes du banc
+                if (const int s = r->victim.load (std::memory_order_relaxed) == l.id ? r->how.load() : 0) { if (s == 1) *(volatile int*) 8 = 1; else if (s == 2) for (;;) usleep (1000); }      // les pannes du banc
                 const auto& ps = x->p->getParameters();
                 for (int i = 0; i < l.numSets; ++i) if (const int q = l.sets[i].index; q >= 0 && q < x->num) { x->ours[(size_t) q].store (l.sets[i].v); ps[q]->setValue (l.sets[i].v); }
                 midi.clear(); for (int i = 0; i < l.numMidi; ++i) { const int hi = l.midi[i].b[0] & 0xf0; midi.addEvent (l.midi[i].b, hi == 0xc0 || hi == 0xd0 ? 2 : 3, (int) l.midi[i].at); }
-                juce::AudioBuffer<float> b (ch, l.chans, l.n); x->p->processBlock (b, midi);
+                juce::AudioBuffer<float> b (ch, l.chans, l.n); const uint64_t t0 = mach_absolute_time(); x->p->processBlock (b, midi); l.in = t0; l.out = mach_absolute_time();
                 tlHosted = -1; x->busy.fetch_sub (1);
             } else for (int c = 0; c < l.chans; ++c) memset (ch[c], 0, sizeof (float) * (size_t) l.n);
             l.done.store (seen, std::memory_order_release); wakeShared (l.done, kWait);
@@ -100,7 +101,6 @@ static int pluginHost (std::map<std::string, std::string>& a) {
                 h->touched = [&, id = h->id] (int q, float v) { Msg m; m.op = kTouched; m.id = id; m.a = q; m.v = v; sendMsg (sock, out, m); };
                 const auto i = info (*h); sendMsg (sock, out, re, &i, sizeof i);
             } else if (x.m.op == kTouch && h) h->p->getParameters()[x.m.a]->setValueNotifyingHost (x.m.v);      // comme une main sur la fenêtre du plugin
-            else if (x.m.op == kSabotage && h) h->sabotage.store (x.m.a);
             tlHosted = -1;
         }
         // Un réglage touché, 300 ms de calme : l'état entier remonte, c'est lui qui servira après un plantage.
@@ -113,7 +113,7 @@ static int pluginHost (std::map<std::string, std::string>& a) {
 // ---------------------------------------------------------------- ici
 struct Hosts;
 struct HostLink {
-    std::string shm; PlugRegion* r = nullptr; pid_t pid = -1; int sock = -1, index = 0; bool alone = false; std::atomic<bool> dead { false }, gone { false }; std::mutex out; std::atomic<bool> busy[kLanes] {}; std::atomic<uint64_t> since[kLanes] {}; std::atomic<int> asking { 0 }, load { 0 }; std::thread reader;
+    std::string shm; bool unlinked = false; PlugRegion* r = nullptr; pid_t pid = -1; int sock = -1, index = 0; bool alone = false; std::atomic<bool> dead { false }, gone { false }; std::mutex out; std::atomic<bool> busy[kLanes] {}; std::atomic<uint64_t> since[kLanes] {}; std::atomic<int> asking { 0 }, load { 0 }; std::thread reader;
 };
 static thread_local double tlBudgetMs = 0;      // 0 : on attend la réponse, sans limite (rendu)
 struct Remote : juce::AudioPluginInstance {
@@ -123,8 +123,8 @@ struct Remote : juce::AudioPluginInstance {
         void setValue (float x) override { v.store (x, std::memory_order_relaxed); if (r.numSets < kSets) r.sets[r.numSets++] = { i, x }; }
         juce::String getName (int) const override { return juce::String (i); } juce::String getLabel() const override { return {}; } juce::String getParameterID() const override { return juce::String (i); } float getValueForText (const juce::String&) const override { return 0; }
     };
-    Hosts& pool; PluginDef def; int id; Info info; std::vector<Knob*> knobs; std::atomic<HostLink*> host { nullptr }; std::mutex stateLock; juce::MemoryBlock state; int crashes = 0; std::atomic<int> touches { 0 }; std::atomic<double> touchedMs { 0 };
-    Lane::Set sets[kSets]; int numSets = 0; HostLink* lateHost = nullptr; int lateLane = -1; uint32_t lateReq = 0; bool fresh = false; std::atomic<long> misses { 0 }; long calls = 0, back = 0;
+    Hosts& pool; PluginDef def; int id; Info info; std::vector<Knob*> knobs; std::atomic<HostLink*> host { nullptr }; std::mutex stateLock; juce::MemoryBlock state; int crashes = 0; std::atomic<int> touches { 0 }; std::atomic<double> pokedMs { 0 };
+    Lane::Set sets[kSets]; int numSets = 0; HostLink* lateHost = nullptr; int lateLane = -1; uint32_t lateReq = 0; bool fresh = false; std::atomic<long> misses { 0 }; long calls = 0, back = 0; double worstMs = 0, worstIn = 0, worstGo = 0, worstBack = 0; long worstCall = 0, longs = 0;      // le pire aller-retour, et la part passée dans le plugin
     static BusesProperties buses (const Info& i) {
         BusesProperties b; auto put = [&] (bool in, int main, int all) { if (main > 0) b.addBus (in, "m", juce::AudioChannelSet::canonicalChannelSet (main), true); if (all > main) b.addBus (in, "s", juce::AudioChannelSet::canonicalChannelSet (all - main), true); };
         put (true, i.mainIn, i.ins); put (false, i.mainOut, i.outs); return b;
@@ -147,7 +147,7 @@ struct Remote : juce::AudioPluginInstance {
 
 // Les hôtes. Les instances d'une même sorte vont ensemble : certains plugins se parlent (Pro-Q 4). Le coupable d'un plantage part seul dans le sien.
 struct Hosts {
-    std::string exe; int count; double sr; int block; bool rt; mach_port_t port; double hangMs;
+    std::string exe; int count; double sr; int block; bool rt; mach_port_t port; double hangMs; double wakeMs = 1;
     std::vector<std::unique_ptr<HostLink>> hosts;      // jamais raccourcie : le fil audio garde des pointeurs
     std::map<std::string, HostLink*> home; std::map<int, Remote*> remotes; std::mutex lock; int ids = 0, seqs = 0, made = 0;
     std::mutex got; std::condition_variable cv; std::map<int, juce::MemoryBlock> replies; std::map<juce::String, std::deque<std::tuple<int, int, HostLink*>>> ahead;
@@ -157,7 +157,7 @@ struct Hosts {
     Hosts (std::string e, int n, double s, int b, bool r, mach_port_t p, double hang) : exe (std::move (e)), count (n), sr (s), block (b), rt (r), port (p), hangMs (hang) { signal (SIGPIPE, SIG_IGN); hosts.reserve (256); watch = std::thread ([this] { survey(); }); }
     ~Hosts() {
         quit.store (true); watch.join();
-        for (auto& h : hosts) { h->r->quit.store (1); shutdown (h->sock, SHUT_RDWR); int st; if (! h->gone.load()) { kill (h->pid, SIGKILL); waitpid (h->pid, &st, 0); } if (h->reader.joinable()) h->reader.join(); close (h->sock); munmap (h->r, sizeof (PlugRegion)); }
+        for (auto& h : hosts) { h->r->quit.store (1); shutdown (h->sock, SHUT_RDWR); int st; if (! h->gone.load()) { kill (h->pid, SIGKILL); waitpid (h->pid, &st, 0); } if (h->reader.joinable()) h->reader.join(); close (h->sock); shm_unlink (h->shm.c_str()); munmap (h->r, sizeof (PlugRegion)); }
     }
     void say (const std::string& s) { std::lock_guard<std::mutex> g (got); log.push_back (s); }
     HostLink* spawn (bool alone) {          // `lock` tenu
@@ -166,7 +166,7 @@ struct Hosts {
         void* m = mmap (nullptr, sizeof (PlugRegion), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0); close (fd); if (m == MAP_FAILED) return nullptr;
         h->r = new (m) PlugRegion; int sv[2]; if (socketpair (AF_UNIX, SOCK_STREAM, 0, sv) != 0) return nullptr; h->sock = sv[0]; fcntl (sv[0], F_SETFD, FD_CLOEXEC);
         for (int s : sv) { int big = 1 << 20; setsockopt (s, SOL_SOCKET, SO_SNDBUF, &big, sizeof big); setsockopt (s, SOL_SOCKET, SO_RCVBUF, &big, sizeof big); }
-        std::vector<std::string> v = { exe, "pluginhost", "--shm=" + h->shm, "--fd=" + std::to_string (sv[1]), "--block=" + std::to_string (block), "--sr=" + std::to_string (sr), std::string ("--rt=") + (rt ? "1" : "0"), std::string ("--offline=") + (gOffline ? "1" : "0") };
+        std::vector<std::string> v = { exe, "pluginhost", "--shm=" + h->shm, "--fd=" + std::to_string (sv[1]), "--block=" + std::to_string (block), "--sr=" + std::to_string (sr), std::string ("--rt=") + (rt ? "1" : "0"), "--wake=" + std::to_string (wakeMs), std::string ("--offline=") + (gOffline ? "1" : "0") };
         std::vector<char*> av; for (auto& s : v) av.push_back (s.data()); av.push_back (nullptr);
         if (port != MACH_PORT_NULL) mach_ports_register (mach_task_self(), &port, 1);
         if (posix_spawn (&h->pid, exe.c_str(), nullptr, nullptr, av.data(), environ) != 0) return nullptr;
@@ -175,9 +175,10 @@ struct Hosts {
     void listen (HostLink* h) {
         for (Msg m; readAll (h->sock, &m, sizeof m);) {
             juce::MemoryBlock b (m.size); if (m.size && ! readAll (h->sock, b.getData(), m.size)) return;
+            if (! h->unlinked) { h->unlinked = true; shm_unlink (h->shm.c_str()); }      // il l'a ouverte : le nom ne sert plus, et rien ne reste même après un kill -9
             if (m.op == kReply) { std::lock_guard<std::mutex> g (got); replies[m.seq] = std::move (b); cv.notify_all(); continue; }
             std::lock_guard<std::mutex> g (lock); auto it = remotes.find (m.id); if (it == remotes.end()) continue; auto& r = *it->second;
-            if (m.op == kTouched) { if (m.a < (int) r.knobs.size()) r.knobs[(size_t) m.a]->v.store (m.v); r.touches++; r.touchedMs.store (ticksToMs (mach_absolute_time())); }
+            if (m.op == kTouched) { if (m.a < (int) r.knobs.size()) r.knobs[(size_t) m.a]->v.store (m.v); r.touches++; if (const double t = r.pokedMs.exchange (0); t > 0) say ("{\"touched\":" + std::to_string (m.a) + ",\"ms\":" + std::to_string (ticksToMs (mach_absolute_time()) - t) + "}"); }
             else if (m.op == kDirty) { std::lock_guard<std::mutex> s (r.stateLock); r.state = std::move (b); }
         }
     }
@@ -210,13 +211,18 @@ struct Hosts {
         memcpy (&i, b.getData(), std::min (sizeof i, b.getSize())); if (! i.ok) { err = i.err; return nullptr; }
         auto r = std::make_unique<Remote> (*this, d, id, i, h); std::lock_guard<std::mutex> g (lock); remotes[id] = r.get(); return r;
     }
+    // ---------------- le banc : pannes et gestes sur la fenêtre d'un plugin
+    void killHost (int k) { std::lock_guard<std::mutex> g (lock); int i = 0; for (auto& h : hosts) if (! h->gone.load() && i++ == k) { h->dead.store (true); kill (h->pid, SIGKILL); return; } }
+    void sabotage (Remote& r, int how) { if (auto* h = r.host.load()) { h->r->how.store (how); h->r->victim.store (r.id); } }
+    void poke (Remote& r, int op, int a, float v) { if (auto* h = r.host.load()) { r.pokedMs.store (ticksToMs (mach_absolute_time())); Msg m; m.op = op; m.id = r.id; m.a = a; m.v = v; sendMsg (h->sock, h->out, m); } }
+    double cpu() { double t = 0; std::lock_guard<std::mutex> g (lock); for (auto& h : hosts) if (! h->gone.load()) t += cpuOf (h->pid); return t; }
     // ---------------- la surveillance
     void survey() {
         while (! quit.load()) {
             usleep (3000); std::vector<HostLink*> v; { std::lock_guard<std::mutex> g (lock); for (auto& h : hosts) if (! h->gone.load()) v.push_back (h.get()); }
             for (auto* h : v) {
                 const uint64_t t = mach_absolute_time(); int st;
-                for (int k = 0; k < kLanes; ++k) if (const uint64_t s = h->since[k].load(); s && h->r->lanes[k].req.load() != h->r->lanes[k].done.load() && ticksToMs (t - std::min (s, t)) > (h->asking.load() ? 10 * hangMs : hangMs)) {
+                for (int k = 0; k < kLanes && ! h->dead.load(); ++k) if (const uint64_t s = h->since[k].load(); s && h->r->lanes[k].req.load() != h->r->lanes[k].done.load() && ticksToMs (t - std::min (s, t)) > (h->asking.load() ? 10 * hangMs : hangMs)) {
                     h->r->culprit.store (h->r->lanes[k].id); h->dead.store (true); kill (h->pid, SIGKILL); say ("{\"hung\":" + std::to_string (h->index) + "}"); break;
                 }
                 if (waitpid (h->pid, &st, WNOHANG) == h->pid) revive (h, t);
@@ -269,6 +275,7 @@ inline void Remote::processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffer&
         const uint64_t t = mach_absolute_time(); if (h->dead.load() || t >= end) { lateHost = h; lateLane = k; lateReq = ask; hush(); return; }
         sleepShared (l.done, was, std::min<uint64_t> (end == UINT64_MAX ? 20000000ull : (uint64_t) (ticksToMs (end - t) * 1.0e6) + 1000, 20000000ull), kWait);
     }
+    if (const double ms = ticksToMs (mach_absolute_time() - t0); ms > worstMs) { worstMs = ms; { const uint64_t t = mach_absolute_time(); worstIn = ticksToMs (l.out - l.in); worstGo = ticksToMs (l.in - std::min (l.in, t0)); worstBack = ticksToMs (t - l.out); } worstCall = calls; longs += ms > 3; } else longs += ms > 3;
     for (int q = 0; q < c; ++q) memcpy (b.getWritePointer (q), l.audio[q], sizeof (float) * (size_t) n);
     h->since[k].store (0); h->busy[k].store (false, std::memory_order_release); m.clear();
     if (fresh) { b.applyGainRamp (0, n, 0, 1); fresh = false; back = 0; }

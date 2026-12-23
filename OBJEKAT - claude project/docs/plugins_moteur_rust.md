@@ -61,11 +61,33 @@ En cours, 2026-12-23. Tout est mesuré, sauf mention contraire. Bancs : `essais/
 - Vrais plugins : 46 identiques à ≤ -140 dBFS ; 8 aléatoires, où l'écart isolé reste dans celui de rendus locaux répétés ; 2 muets (ci-dessus).
 - Corrigé en route : le numéro de programme du plugin n'était pas transmis à l'hôte.
 
+**Isolé dans la session (lecture, sauts, gestes), `session --isole=N`**, parties `isole panne panne3 etat touche` de `check_session.py`
+
+- Projets de synthèse : écart nul, sauts et gestes compris. Quatre vrais projets entiers (92, 70, 26 et 25 plugins actifs, aléatoires éteints), hors ligne :
+  trois à écart nul ; BOULEAU à -133,6 dBFS, dû à Saturn 2, qui varie d'autant sans isolation (sans lui : écart nul).
+- Hôte tué, planté ou bloqué (hors ligne) : le reste du projet est identique à l'échantillon ; coupable nommé si le plugin plante ou bloque ; relance en
+  45 à 60 ms avec AULowpass ; après le retour, écart nul. Trois plantages : abandonné, muet, le reste joue. Un `kill -9` ne désigne pas de coupable.
+  Les autres plugins du **même** hôte se taisent aussi, le temps de la relance.
+- Changer un état en lecture : même instance, échos gardés (-54 dB du nouvel état dans les 0,2 s, contre -15 avec une instance neuve), écart nul 2 s après.
+- Réglage bougé côté hôte : remonté à l'app en moins de 1 ms, gardé après la mort de l'hôte (écart nul).
+- Coût, projet de 96 plugins, bloc 512, carte simulée : 0,85 cœur sans isolation, 0,98 avec (0,18 + 0,81). Seuil : +0,5.
+
+**Seuil NON tenu, ou pas conclu : aucun bloc manqué.** Isolé en 4 hôtes, sur le même projet : de 0 à 340 manques selon l'essai (0 à chaque essai sans isolation).
+Le plugin calcule en moins de 1 ms, mais l'aller-retour prend parfois 5 à 28 ms : c'est le réveil d'un fil qui traîne. Mesures faites pendant que
+`coreaudiod` occupait environ deux cœurs même sans essai en cours (cause inconnue) ; sans isolation, des blocs montaient déjà à 17 ms. À refaire au calme.
+
+- Échéance des fils ramenée de 10,7 à 1 ms (`--wake`, 1 par défaut) : les longs retards à l'aller ne sont plus apparus, mais effet **pas prouvé** sur les manques.
+- Donner le groupe temps réel de la carte aux hôtes (`--host-wg=1`) : pire à l'unique essai. Éteint.
+- Budget d'un appel : la moitié de l'avance pour la session, 60 % du bloc pour l'écoute ; au-delà, le plugin se tait et revient en fondu.
+
 **Pièges du banc, pas de l'app**
 
+- Un plugin aléatoire peut l'être selon l'heure : ValhallaDelay, FutureVerb et Saturn 2 donnent le même son deux fois de suite, puis un autre. Espacer les rendus.
+- Une panne demandée par messagerie arrive trop tard hors ligne : elle passe par la mémoire partagée.
 - Avec un dossier personnel vide, Valhalla et elysia ne trouvent pas leur licence ou leurs dossiers. `OREF_VENDORS=1` les copie le temps du test.
 - Un AUv3 (pecheMeasure) ne s'ouvre qu'en rendant la main au fil principal.
 - Réverbs modulées : `--amorce` refait ce que l'export de Tracktion joue dans chaque plugin avant le premier son.
 - Deux rendus identiques ne prouvent pas qu'un plugin est déterministe : FutureVerb donne deux fois le même son, puis un autre. En faire au moins quatre.
 
-**Pas fait** : isolation dans la session (lecture, écoute, gestes), coût sur un projet chargé, hôte tué, changement d'état, éditeur, projets entiers.
+**Pas fait** : manques en temps réel au calme ; écoute en direct isolée (bloc 32) ; allocations et verrous du fil audio avec isolation ; pannes en
+cadencé sur un vrai projet ; éditeur hors processus ; projets entiers avec plugins contre Tracktion ; les 7 plugins différents.

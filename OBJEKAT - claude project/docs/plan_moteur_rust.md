@@ -26,7 +26,7 @@ Raisons : un plugin qui plante emporte l'app ; parallélisme ; changer d'onglet 
 | 6. Sidechain, envois avec leurs plugins | fini, 56 projets sur 56, quatre vrais projets comparés | `sidechain_envois_moteur_rust.md` |
 | 7. MIDI complet | fini, 65 projets sur 65 isolés ou non, les notes de cinq vrais projets comparées | `midi_moteur_rust.md` |
 | 8. Modifier pendant la lecture | fini, rafales sur cinq vrais projets ; un seuil manqué, à l'ajout d'un plugin à latence | `edition_moteur_rust.md` |
-| 9. Plugins tiers et isolation | **en cours** (2026-12-23) : isolation sans latence faite hors ligne, même son sur 124 projets ; 7 plugins encore différents de Tracktion ; lecture, coût et plantages à faire | `plugins_moteur_rust.md` |
+| 9. Plugins tiers et isolation | **en cours** (2026-12-23) : isolation sans latence, dans la session aussi : même son sur quatre vrais projets, pannes et changement d'état tenus hors ligne ; **manques en temps réel à refaire au calme** ; 7 plugins encore différents de Tracktion ; éditeur à faire | `plugins_moteur_rust.md` |
 | 10 et suivantes | à faire | §4 |
 
 - Worktree `Objekat/objekat-moteur-rust`, branche `feat/moteur-rust-etape0`. Rien n'est poussé ni mergé.

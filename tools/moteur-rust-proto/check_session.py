@@ -509,6 +509,55 @@ def mixed(n="groupes", seed="1", *x):
     c = [[open(q, "rb").read()[4096:] for q in sorted(glob.glob(v + "_*.wav"))] for v in P]; m = min(map(len, c[0] + c[1])); c = [[z[:m] for z in v] for v in c]      # un arrêt attend la fin d'un raccord : la prise peut être plus longue
     at = edits(j)[-1] + 96000; same = [e for e in j["log"] if "edited" not in e] == [e for e in k["log"] if "edited" not in e]
     say(len(c[0]) > 0 and c[0] == c[1] and (n.startswith("midi") or db((y - b)[:, 360000:415000]) <= -100) and j["feed_missed"] == 0 and j.get("held", 0) == 0, "%s %s, tirage %s : %d gestes, %d ordres de transport ; %d prise(s) de %.1f s identiques %s, fin %s dB (son %s dB), manqués %d, à deux passages %d, mêmes horloges %s" % (n, " ".join(x), seed, len(ed), len(tr), len(c[0]), m / 144000, c[0] == c[1], db((y - b)[:, 360000:415000]), db(b[:, 360000:415000]), j["feed_missed"], j["twice"], same))
+def isole(*names):
+    """Étape 9 : la session, plugins dans deux hôtes ou ici : même son, au saut et au geste près."""
+    for n in names or ("chaine", "latence"):
+        f = write(n.split("+")[0], geste(json.load(open(proj(n))), "plugin")); c = "0 play 0; 60000 seek 30000; 110000 edit %s; 160000 stop; 170000 play 12345" % f
+        _, a = sess(n, c, 5); j, b = sess(n, c, 5, "--isole=2"); d = a - b
+        say(db(a) > -60 and db(d) <= -140 and j["feed_missed"] == 0 and not any(j["silent_calls"]), "%s : isolé contre non isolé %s dB, %d plugins, latence %s" % (n, db(d), j["plugins"], j["latencies"]))
+def duo():
+    """Deux objets longs, chacun son plugin (deux sortes, donc deux hôtes) : le projet entier, sans le premier objet, et le rang du plugin du premier."""
+    p = json.load(open(proj("clip_brut"))); i = max(p["items"], key=lambda x: x["duration"]); lim = limiter(json.load(open(proj("latence")))); u = lambda: str(uuid.uuid4()).upper()
+    x, y = copy.deepcopy(i), copy.deepcopy(i); x["id"], y["id"] = u(), u(); x["plugins"] = [plug()]; y["plugins"] = [dict(copy.deepcopy(lim), id=u())]; y["startTime"] = x["startTime"] = 0; y["volumeDb"] = -6
+    return write("clip_brut", dict(p, items=[x, y])), write("clip_brut", dict(p, items=[dict(x, isMuted=True), y])), i["duration"]
+def panne(kind="crash", back="20"):
+    """Étape 9, hors ligne : l'hôte du premier objet meurt en lecture. Pendant la panne, le son est EXACTEMENT celui du projet sans cet objet ; après, celui du projet entier."""
+    f, sans, long = duo(); play, s = "0 play 0", min(long, 5); _, a = sess(f, play, s, "--isole=2"); _, b = sess(sans, play, s, "--isole=2"); j0, _ = sess(f, play, .2, "--isole=2"); k = next(i for i, n in enumerate(j0["names"]) if "imiter" not in n)
+    j, y = sess(f, play + "; 48000 %s %d" % (kind, k), s, "--isole=2", "--back=" + back, "--hang-ms=300"); e, g = np.abs(y - a).max(0), np.abs(y - b).max(0); w = np.flatnonzero(e > 1e-5); N = 512 * int(back)
+    if not len(w): return say(False, kind, "aucune panne vue", j["hosts"])
+    c = int(w[0]); mid = slice((c // 512 + 1) * 512 + 512, c + N - 1024); died = [h for h in j["hosts"] if "died" in h]
+    say(db(a[:, mid] - b[:, mid]) > -60 and db(y[:, mid] - b[:, mid]) <= -120 and db((y - a)[:, c + N + 4800:]) <= -100 and len(died) == 1 and (kind == "kill" or died[0]["culprit"] == j0["names"][k]), "%s : panne à %d ; pendant, écart au projet sans l'objet %s dB (l'objet pèse %s dB) ; 0,1 s après le retour, écart au projet entier %s dB ; appels muets %s ; %s" % (kind, c, db(y[:, mid] - b[:, mid]), db(a[:, mid] - b[:, mid]), db((y - a)[:, c + N + 4800:]), j["silent_calls"], j["hosts"]))
+def panne3():
+    """Trois plantages du même plugin : il reste muet, nommé, et le reste joue."""
+    f, sans, long = duo(); play, s = "0 play 0", min(long, 5); j0, _ = sess(f, play, .2, "--isole=2"); k = next(i for i, n in enumerate(j0["names"]) if "imiter" not in n); _, b = sess(sans, play, s, "--isole=2")
+    j, y = sess(f, play + "".join("; %d crash %d" % (24000 + 36000 * q, k) for q in range(3)), s, "--isole=2", "--back=10"); d = (y - b)[:, 24000 + 72000 + 4800:]
+    say(any("given_up" in h for h in j["hosts"]) and db(d) <= -120, "trois plantages : abandonné %s, écart ensuite au projet sans l'objet %s dB, %d hôtes morts" % ([h["given_up"] for h in j["hosts"] if "given_up" in h], db(d), sum("died" in h for h in j["hosts"])))
+B64 = ".ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+"      # celui de juce::MemoryBlock : six bits à la fois, poids faible d'abord
+def unb64(s): n, d = s.split(".", 1); v = sum(B64.index(c) << 6 * i for i, c in enumerate(d)); return (v & ((1 << 8 * int(n)) - 1)).to_bytes(int(n), "little")
+def tob64(b): v = int.from_bytes(b, "little"); return "%d." % len(b) + "".join(B64[v >> 6 * i & 63] for i in range((8 * len(b) + 5) // 6))
+def reglage(q, **k):
+    """Le même effet d'Apple, ces réglages-là changés dans son état enregistré (paires numéro, valeur)."""
+    import plistlib, re, struct
+    q = copy.deepcopy(q); m = re.search(r'state="([^"]*)"', q["stateXML"]); d = plistlib.loads(unb64(m[1])); x = bytearray(d["data"])
+    for at in range(12, len(x), 8):
+        i = "p%d" % struct.unpack(">I", x[at:at + 4]); x[at + 4:at + 8] = struct.pack(">f", k.pop(i)) if i in k else x[at + 4:at + 8]
+    assert not k, k; d["data"] = bytes(x); q["stateXML"] = q["stateXML"].replace(m[1], tob64(plistlib.dumps(d, fmt=plistlib.FMT_BINARY if unb64(m[1])[:6] == b"bplist" else plistlib.FMT_XML))); return q
+def etat(*x):
+    """Étape 9 : un délai change d'état en lecture. Même instance ; ses échos restent (témoin : instance neuve) ; une fois posé, le son de l'état ouvert à neuf."""
+    x = [y.replace("@", ":") for y in x]; p = json.load(open(proj("clip_brut"))); i = max(p["items"], key=lambda v: v["duration"]); found = []
+    def look(v):
+        if isinstance(v, dict): found.extend([v] if v.get("name") == "AUDelay" else []); v = list(v.values())
+        for y in v if isinstance(v, list) else []: look(y)
+    look(json.load(open(proj("chaine")))); q = fresh(found[0]); f = []
+    for back in (10.0, 11.0): f.append(write("clip_brut", dict(p, items=[dict(i, startTime=0, plugins=[reglage(q, p1=.2, p2=back)])])))
+    play, s = "0 play 0", min(i["duration"], 5); _, a = sess(f[0], play, s, *x); _, b = sess(f[1], play, s, *x); c = play + "; 72000 edit " + f[1]; j, y = sess(f[0], c, s, *x); k, z = sess(f[0], c, s, "--restate=0", *x)
+    w = edits(j)[0]; near = slice(w + 1024, w + 9000); keep, new = db((y - b)[:, near]), db((z - b)[:, near]); own = db((a - b)[:, near])
+    say(j["restated"] == 1 and k["restated"] == 0 and j["instances"] == 1 and keep <= new - 20 and db((y - b)[:, w + 96000:]) <= -100 and db(a[:, w:]) > -60 and not j["feed_missed"], "état changé en lecture %s : même instance (%d) ; 0,2 s après, écart au nouvel état %s dB (instance neuve : %s dB ; les deux états entre eux : %s dB) ; 2 s après %s dB" % (" ".join(x), j["instances"], keep, new, own, db((y - b)[:, w + 96000:])))
+def touche():
+    """Étape 9, cadencé : un réglage bougé dans la fenêtre du plugin remonte à l'app, et survit à la mort de l'hôte."""
+    f, _, _ = duo(); j0, _ = sess(f, "0 play 0", .2, "--isole=2"); k = next(i for i, n in enumerate(j0["names"]) if "imiter" not in n); x = ("--isole=2", "--device=paced"); c = "0 play 0; 24000 touch %d 0 0.3" % k
+    _, a = sess(f, "0 play 0", 4, *x); _, b = sess(f, c, 4, *x); j, y = sess(f, c + "; 72000 kill 0", 4, *x); ms = [h["ms"] for h in j["hosts"] if "touched" in h]; end = slice(130000, 190000)
+    say(ms and max(ms) <= 50 and any("died" in h for h in j["hosts"]) and sum(j["silent_calls"]) > 0 and db((y - b)[:, end]) <= -100 and db((a - b)[:, end]) > -60, "réglage touché : remonté en %s ms ; hôte tué ensuite (%d appels muets), 1,2 s après écart au même réglage sans panne %s dB (le réglage pèse %s dB) ; %s" % ([round(m, 1) for m in ms], sum(j["silent_calls"]), db((y - b)[:, end]), db((a - b)[:, end]), j["hosts"]))
 for part in o.parts:
     f, *x = part.split(":"); globals()[f](*x)
 shutil.rmtree(T); print("%d problème(s)" % bad); sys.exit(bad > 0)
