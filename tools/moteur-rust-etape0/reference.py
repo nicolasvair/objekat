@@ -220,9 +220,52 @@ def dense(b):
         if n % 6 == 1: b.fx(i, LIMITER)
         if n % 4 == 2: b.send(i, a, -12)
     g = b.group(*ids[:6]); b.comp(g); b.group(g, *ids[6:9])
+def cle(b, host, plugin, source): b("plugin.set_sidechain", host=host, plugin=plugin, source=source)
+def wet(b, i, aux): return next(x["chain_host"] for x in b("send.list", id=i)["sends"] if x["aux"] == aux)
+def cle_croisee(b):     # d'un groupe à l'autre, latence des deux côtés, effet à clé au milieu de sa chaîne, source rognée et fondue
+    i = b.add("tone", 0, 0); b.fx(i, LIMITER); p = b.comp(i); b.par(b.fx(i, LOWPASS), "cut", .4); g = b.group(i, b.add("click", 1, .1, 2)); b.fx(g, LIMITER)
+    k = b.add("burst", 2, .3, 2.2); b.fx(k, LIMITER); b.fx(k, LIMITER); b("object.set_fade", id=k, **{"in": .3, "out": .4}); b("object.set_gain", ids=[k], db=4); h = b.group(k, b.add("click", 3, .5, 1)); cle(b, i, p, k)
+    q = b.comp(h); cle(b, h, q, b.add("burst", 5, .5, 1.3)); b("object.trim", id=h, start=.448, duration=1.9)
+def cle_stems(b):       # un stem poussé par un autre, une piste par un stem
+    ids = []
+    for n, nm in enumerate("AB"): r = b("stem.add", name=nm); ids.append(r.get("id") or r["stem"]["id"])
+    x = b.add("burst", 0, .2, 2.4); y = b.add("tone", 1, 0); b("stem.assign", stem=ids[0], ids=[x]); b("stem.assign", stem=ids[1], ids=[y]); b("stem.set_gain", id=ids[0], db=5)
+    b.fx(ids[0], LIMITER); cle(b, ids[1], b.comp(ids[1]), ids[0]); z = b.add("tone", 2, 0, 2.4); cle(b, z, b.comp(z), ids[1])
+    b.group(b.add("click", 3, .05, 2.5), b.add("burst", 4, .6, 1))
+def cle_rack(b):        # dans une voix de rack, après une latence
+    i = b.add("tone", 0, 0); b.par(b.fx(i, LOWPASS), "cut", .5); b.fx(i, LIMITER); k = block(b("plugin.branch", host=i)); b.drop(i, b.fx(i, LIMITER), k); p = b.comp(i); b("plugin.drop_at", **{"from": i}, host=i, plugin=p, series={"voice": k, "index": 1}, at=1)
+    cle(b, i, p, b.add("burst", 1, .3, 2.5))
+def cle_boucle(b):      # la source tourne dans un groupe bouclé, l'effet est dehors ; puis l'inverse
+    g = b.group(b.add("burst", 0, .1, .6), b.add("click", 1, 0, .7)); b("object.set_loop", id=g, enabled=True); b("object.set_duration", id=g, duration=3.3)
+    i = b.add("tone", 3, 0); b.fx(i, LIMITER); cle(b, i, b.comp(i), g)
+    j = b.add("tone", 4, .2, .8); p = b.comp(j); h = b.group(j, b.add("click", 5, .2, .8)); b("object.set_loop", id=h, enabled=True); b("object.set_duration", id=h, duration=2.5); cle(b, j, p, b.add("burst", 7, 0, 2.9))
+def envois_fx(b):       # des plugins sur l'envoi, à chacune des quatre positions : latence, queue, courbe de niveau
+    a = b.aux(0, 5, 6); b.par(b.fx(a, LOWPASS), "cut", .5)
+    for n, p in enumerate(("input", "pre_fader", "post_fader", "chain")):
+        i = b.add("burst", n, n * .3, 1.5); b("object.set_gain", ids=[i], db=-9); b("object.set_pan", ids=[i], pan=.4 * n - .5); b("object.set_fade", id=i, **{"in": .2, "out": .3}); q = b.fx(i, LOWPASS); b.par(q, "cut", .3); b.fx(i, LIMITER)
+        b("send.create", id=i, aux=a, position=p, **({"after_plugin": q} if p == "chain" else {})); b("send.set_level", id=i, aux=a, db=-6); w = wet(b, i, a)
+        b.fx(w, (LIMITER, DELAY, LIMITER, LOWPASS)[n]); n % 2 and b.comp(w)
+def envois_fx_groupe(b):  # un groupe rogné et un enfant émettent ; niveau sous courbe
+    a = b.aux(0, 5, 6); i = b.add("tone", 0, 0, 3); b.send(i, a, -6); w = wet(b, i, a); b.fx(w, LIMITER); b.auto(i, "send:" + a, ((0, -6), (.9, -6), (1.5, 0), (2.5, -20)))
+    g = b.group(i, b.add("burst", 1, 0, 3)); b.send(g, a, -9, "pre_fader"); b.par(b.fx(wet(b, g, a), LOWPASS), "cut", .3); b("object.trim", id=g, start=.608, duration=1.7391)
+def envoi_marque(b):    # entre deux plugins, sans plugin d'envoi ; et un envoi muet, un éteint
+    a = b.aux(0, 5, 4); i = b.add("burst", 0, .2, 2); q = b.fx(i, LIMITER); b.comp(i); b.fx(i, LIMITER); b("send.create", id=i, aux=a, position="chain", after_plugin=q); b("send.set_level", id=i, aux=a, db=-4)
+    j = b.add("tone", 1, 0, 2); b.send(j, a, -6); b("send.enable", id=j, aux=a, enabled=False); b.add("click", 2, .01)
+def muets_herites(b):   # muet : l'enfant, son groupe, son stem ; ce que deviennent son envoi et la clé qu'il donne
+    a = b.aux(0, 5, 9); ids = []
+    for n in range(3): i = b.add("burst", n, n * .4, 1.5); b.send(i, a, -6 - n); ids.append(i)
+    b("object.set_mute", ids=[ids[0]], muted=True); g = b.group(ids[1], b.add("click", 3, 0, 1)); b("object.set_mute", ids=[g], muted=True)
+    r = b("stem.add", name="M"); s = r.get("id") or r["stem"]["id"]; b("stem.assign", stem=s, ids=[ids[2]]); b("stem.mute", id=s, muted=True)
+    for n, k in enumerate(ids): j = b.add("tone", 5 + n, n * .8, .7); b("object.set_gain", ids=[j], db=-3 * n); cle(b, j, b.comp(j), k)
+def cle_groupe_enfant(b):  # un groupe poussé par son propre enfant
+    k = b.add("burst", 0, .1, 2.4); b("object.set_gain", ids=[k], db=6); g = b.group(k, b.add("tone", 1, 0)); cle(b, g, b.comp(g), k)
+def cle_stem_membre(b):    # un stem poussé par un de ses objets
+    k = b.add("burst", 0, .1, 2.4); b("object.set_gain", ids=[k], db=6); y = b.add("tone", 1, 0); r = b("stem.add", name="A"); s = r.get("id") or r["stem"]["id"]; b("stem.assign", stem=s, ids=[k, y]); cle(b, s, b.comp(s), k)
+def cle_main(b):           # le Main poussé par un objet
+    k = b.add("burst", 0, .1, 2.4); b("object.set_gain", ids=[k], db=6); b.add("tone", 1, 0); m = next(s["id"] for s in b("stem.list")["stems"] if s["name"] == "Main"); cle(b, m, b.comp(m), k)
 PROJECTS = [clip_brut, clip_44k, fondus, gain_pan_mute, canaux, chaine, latence, etage_gain, groupes, groupe_latence, groupe_fenetre,
             envois, aux_vers_aux, stems, sidechain, parallele, rack_imbrique, rack_muet, rack_envois, bacs, trims, mono, automation, automation_groupe, auto_envoi, auto_etages, auto_points, auto_latence, varispeed, vitesses, inverse, inverse_varie, courbe_vitesse, courbe_varie,
-            boucle, boucle_groupe, boucle_periode, boucle_fx, boucle_imbriquee, boucle_midi, groupe_rogne, midi, midi_expr, midi_boucle, consolide, bus_infini, temps_negatif, dense]
+            boucle, boucle_groupe, boucle_periode, boucle_fx, boucle_imbriquee, boucle_midi, groupe_rogne, cle_croisee, cle_stems, cle_rack, cle_boucle, cle_groupe_enfant, cle_stem_membre, cle_main, envois_fx, envois_fx_groupe, envoi_marque, muets_herites, midi, midi_expr, midi_boucle, consolide, bus_infini, temps_negatif, dense]
 
 # ---------------------------------------------------------------- instance neuve et isolée
 class App:

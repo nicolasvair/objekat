@@ -7,9 +7,9 @@
 extern "C" {
 #endif
 
-enum { OP_CLIP = 0, OP_GROUP = 1, OP_AUX = 2, OP_STEM = 3, OP_MASTER = 4, OP_FEED = 5, OP_INPUT = 6, OP_MIDI = 7, OP_KEYS = 8 };
-enum { OP_FX_PLUGIN = 0, OP_FX_COMPRESSOR = 1, OP_FX_INSTRUMENT = 2, OP_FX_GAIN = 3, OP_FX_PICK = 4, OP_FX_RACK = 5 };
-enum { OP_TAP_INPUT = 0, OP_TAP_PRE = 1, OP_TAP_POST = 2 };
+enum { OP_CLIP = 0, OP_GROUP = 1, OP_AUX = 2, OP_STEM = 3, OP_MASTER = 4, OP_FEED = 5, OP_INPUT = 6, OP_MIDI = 7, OP_KEYS = 8, OP_SEND = 9 };   // OP_SEND : les plugins d'un envoi, enfant de l'aux, fenêtre et boucles de l'émetteur
+enum { OP_FX_PLUGIN = 0, OP_FX_COMPRESSOR = 1, OP_FX_INSTRUMENT = 2, OP_FX_GAIN = 3, OP_FX_PICK = 4, OP_FX_RACK = 5, OP_FX_MARK = 6 };   // MARK : ne fait rien, un envoi part d'ici (`id`)
+enum { OP_TAP_INPUT = 0, OP_TAP_PRE = 1, OP_TAP_POST = 2, OP_TAP_MARK = 3 };
 
 typedef struct OPSource { const float* ch[2]; int64_t frames; double sr; } OPSource;   // ch[1] nul = mono
 
@@ -28,7 +28,7 @@ typedef struct OPFx {
     const int32_t* counts;       // rack : combien d'effets dans chaque voix
     int32_t num_voices, num_curves; const OPCurve* curves;
     const int32_t* lags;         // un par plugin automatisé de la chaîne : la latence cumulée jusqu'à sa sortie
-    int32_t num_lags, pad;       // choix de canal : `id` = 1 gauche, 2 droite, 3 somme
+    int32_t num_lags, key;       // choix de canal : `id` = 1 gauche, 2 droite, 3 somme ; key > 0 : son entrée latérale (OPSend.key), pour le premier plugin d'une chaîne
 } OPFx;
 
 typedef struct OPMidi { int64_t at; uint8_t b[3], live; } OPMidi;
@@ -55,9 +55,9 @@ typedef struct OPNode {
     const struct OPFold* folds; int32_t num_folds, pad;       // les groupes bornés qui contiennent ce nœud, du plus grand au plus petit
 } OPNode;
 
-typedef struct OPSend { int32_t from, to, tap; float level_db; const OPCurve* curve; } OPSend;
+typedef struct OPSend { int32_t from, to, tap; float level_db; const OPCurve* curve; int32_t mark, bare, key, pad; } OPSend;   // mark : l'effet MARK d'où il part ; bare : ni fenêtre ni niveau ; key > 0 : va à l'entrée latérale de l'effet qui porte ce numéro
 
-typedef struct OPSlot { uint32_t* sreq; uint32_t* sdone; float* in[2]; float* out[2]; OPTick* ticks; int32_t* num_ticks; } OPSlot;   // ticks : OP_TICKS par plugin automatisé
+typedef struct OPSlot { uint32_t* sreq; uint32_t* sdone; float* in[2]; float* out[2]; float* key[2]; OPTick* ticks; int32_t* num_ticks; } OPSlot;   // ticks : OP_TICKS par plugin automatisé
 typedef struct OPHost { uint32_t* req; int32_t* dead; const OPSlot* slots; int32_t num_slots, pad; } OPHost;
 
 typedef struct OPConfig {
@@ -68,7 +68,7 @@ typedef struct OPConfig {
     int32_t num_nodes, num_sends, num_sources, num_hosts;
     const float* sinc; int32_t sinc_len, sinc_inc;     // table de libsamplerate (sincMedium ou sincBest)
     void* ctx;
-    void (*process) (void* ctx, int32_t id, float* const* ch, int32_t n, const struct OPMidi*, int32_t num_midi, const OPTick*, int32_t num_ticks);
+    void (*process) (void* ctx, int32_t id, float* const* ch, const float* const* key, int32_t n, const struct OPMidi*, int32_t num_midi, const OPTick*, int32_t num_ticks);
     void (*thread_start) (void* ctx, int32_t worker);
     void (*thread_stop) (void* ctx, int32_t worker);
 } OPConfig;

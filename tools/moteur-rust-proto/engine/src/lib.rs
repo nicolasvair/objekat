@@ -31,7 +31,7 @@ use wait::{now_ticks, relax, Waiter};
 pub struct OPSource { ch: [*const f32; 2], frames: i64, sr: f64 }
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct OPFx { kind: i32, id: i32, latency: i32, host: i32, slot: i32, p: [f32; 6], voices: *const OPFx, counts: *const i32, num_voices: i32, num_curves: i32, curves: *const OPCurve, lags: *const i32, num_lags: i32, _pad: i32 }
+pub struct OPFx { kind: i32, id: i32, latency: i32, host: i32, slot: i32, p: [f32; 6], voices: *const OPFx, counts: *const i32, num_voices: i32, num_curves: i32, curves: *const OPCurve, lags: *const i32, num_lags: i32, key: i32 }
 const RACK: i32 = 5;
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -47,14 +47,14 @@ pub struct OPNode {
 pub struct OPFold { start: f64, end: f64, loop_in: f64, loop_out: f64 }
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct OPSend { from: i32, to: i32, tap: i32, level_db: f32, curve: *const OPCurve }
+pub struct OPSend { from: i32, to: i32, tap: i32, level_db: f32, curve: *const OPCurve, mark: i32, bare: i32, key: i32, _pad: i32 }
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct OPSlot { sreq: *const AtomicU32, sdone: *const AtomicU32, input: [*mut f32; 2], output: [*const f32; 2], ticks: *mut OPTick, num_ticks: *mut i32 }
+pub struct OPSlot { sreq: *const AtomicU32, sdone: *const AtomicU32, input: [*mut f32; 2], output: [*const f32; 2], side: [*mut f32; 2], ticks: *mut OPTick, num_ticks: *mut i32 }
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct OPHost { req: *const AtomicU32, dead: *const AtomicI32, slots: *const OPSlot, num_slots: i32, _pad: i32 }
-type ProcessFn = extern "C" fn(*mut c_void, i32, *const *mut f32, i32, *const OPMidi, i32, *const OPTick, i32);
+type ProcessFn = extern "C" fn(*mut c_void, i32, *const *mut f32, *const *const f32, i32, *const OPMidi, i32, *const OPTick, i32);
 type ThreadFn = extern "C" fn(*mut c_void, i32);
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -74,8 +74,11 @@ const INPUT: i32 = 6;
 /// Un clip MIDI, et le clavier en direct : ils ne sortent pas de son, mais des messages pour l'instrument au-dessus.
 const MIDI: i32 = 7;
 const KEYS: i32 = 8;
+const SEND: i32 = 9;
+const MARK: i32 = 6;
 const TAP_INPUT: i32 = 0;
-const TAP_PRE: i32 = 1;
+const TAP_POST: i32 = 2;
+const TAP_MARK: i32 = 3;
 const GAIN_RAMP: f64 = 0.05;
 
 type Stereo = [Vec<f32>; 2];
@@ -133,7 +136,7 @@ struct Out { buf: Stereo, silent: bool }
 /// Retard d'une arête : quand un nœud alimente deux destinations qui n'ont pas la même avance.
 struct Delay { n: usize, ring: Stereo, at: usize, next_pos: i64, quiet: usize }
 
-struct Edge { from: usize, out: usize, delay: Option<Delay>, key: i32 }
+struct Edge { from: usize, out: usize, delay: Option<Delay>, key: i32, side: Option<usize>, ahead: i64 }
 
 enum Fx {
     Plugin(i32),
@@ -147,10 +150,14 @@ enum Fx {
     Pick(i32),
     /// Des chaînes en parallèle, additionnées. La plus lente ne retarde pas la sortie du rack : les autres l'attendent.
     Rack { voices: Vec<Voice>, sum: Stereo },
+    /// Un envoi part d'ici.
+    Mark,
 }
 
 /// Un effet dans sa chaîne : sa latence, ce qui le pilote, et (plugins) le retard de lecture de chaque plugin automatisé.
 struct Slot { fx: Fx, lat: i64, auto: Option<Auto>, lags: Vec<i32>,
+    /// Son entrée latérale, dans `Node::sides`.
+    side: Option<usize>,
     /// `compat` : Tracktion coupe ses tranches sur le bloc de SORTIE, donc décalées de la latence déjà traversée.
     phase: Option<i64> }
 
@@ -171,7 +178,18 @@ fn latency_of(fx: &[OPFx], n: usize) -> i64 {
                       else { f.latency as i64 + if f.host >= 0 { n as i64 } else { 0 } }).sum()
 }
 
-unsafe fn build_fx(fx: &[OPFx], hosts: &[OPHost], sr: f64, n: usize, opens: i64, mut phase: Option<i64>) -> Vec<Slot> {
+/// La latence traversée avant l'effet qui porte cette clé (`mark` faux), ou avant ce marqueur.
+fn before(fx: &[OPFx], id: i32, mark: bool, n: usize) -> Option<i64> {
+    let mut at = 0;
+    for f in fx {
+        if if mark { f.kind == MARK && f.id == id } else { f.key == id } { return Some(at); }
+        for v in voices_of(f) { if let Some(x) = before(v, id, mark, n) { return Some(at + x); } }
+        at += latency_of(std::slice::from_ref(f), n);
+    }
+    None
+}
+
+unsafe fn build_fx(fx: &[OPFx], sides: &[i32], hosts: &[OPHost], sr: f64, n: usize, opens: i64, mut phase: Option<i64>) -> Vec<Slot> {
     fx.iter().map(|f| {
         let entry = phase;
         phase = phase.map(|p| p - latency_of(std::slice::from_ref(f), 0)); let fx = match (f.host, f.kind) {
@@ -180,11 +198,12 @@ unsafe fn build_fx(fx: &[OPFx], hosts: &[OPHost], sr: f64, n: usize, opens: i64,
         (_, 2) => Fx::Instrument(f.id, stereo(n)),
         (_, 3) => { let g = if f.p[2] != 0.0 { (0.0, 0.0) } else { pan_gains(f.p[0], f.p[1]) }; Fx::Gain([Ramp::new(g.0), Ramp::new(g.1)]) }
         (_, 4) => Fx::Pick(f.id),
+        (_, MARK) => Fx::Mark,
         (_, RACK) => {
             let worst = latency_of(std::slice::from_ref(f), n);
             Fx::Rack { sum: stereo(n), voices: voices_of(f).into_iter().map(|v| {
                 let d = (worst - latency_of(v, n)) as usize;
-                Voice { fx: build_fx(v, hosts, sr, n, opens, entry), delay: (d > 0).then(|| Delay::new(d, n)), buf: stereo(n) }
+                Voice { fx: build_fx(v, sides, hosts, sr, n, opens, entry), delay: (d > 0).then(|| Delay::new(d, n)), buf: stereo(n) }
             }).collect() }
         }
         _ => Fx::Plugin(f.id),
@@ -192,7 +211,7 @@ unsafe fn build_fx(fx: &[OPFx], hosts: &[OPHost], sr: f64, n: usize, opens: i64,
         let mut auto = if f.num_curves > 0 { Auto::new(std::slice::from_raw_parts(f.curves, f.num_curves as usize), f.p, false, sr, auto::grid(sr), opens) } else { None };
         let lags = if f.num_lags > 0 { std::slice::from_raw_parts(f.lags, f.num_lags as usize).to_vec() } else { vec![] };
         if let (Some(a), Some(p)) = (&mut auto, phase) { a.phase = p; a.snap = n as i64; }
-        Slot { fx, lat: latency_of(std::slice::from_ref(f), n), auto, lags, phase: entry }
+        Slot { fx, lat: latency_of(std::slice::from_ref(f), n), auto, lags, phase: entry, side: sides.iter().position(|&k| k == f.key && k > 0) }
     }).collect()
 }
 
@@ -211,7 +230,8 @@ fn adopt_fx(a: &mut [Slot], b: &[Slot], clock: i64) {
     }
 }
 
-struct Tap { kind: i32, level: Ramp, auto: Option<Auto> }
+/// `at` : combien d'effets l'envoi a derrière lui. `bare` : ni fenêtre ni niveau, un nœud SEND s'en charge.
+struct Tap { kind: i32, at: usize, bare: bool, level: Ramp, auto: Option<Auto> }
 
 struct Node {
     kind: i32,
@@ -225,6 +245,8 @@ struct Node {
     folds: Vec<Fold>,
     clip: Option<Clip>,
     edges: Vec<Edge>,
+    /// Ce que reçoivent les entrées latérales de ses effets : une clé chacune.
+    sides: Vec<Stereo>,
     fx: Vec<Slot>,
     gain: [Ramp; 2],
     auto: Option<Auto>,
@@ -374,10 +396,23 @@ impl Shared {
             }
             any = true;
         }
+        let window = nd.env.as_ref().filter(|_| nd.kind == CLIP || nd.kind == GROUP);
         for e in &mut nd.edges {
             let from = &*self.nodes[e.from].get();
             let o = &from.outs[e.out];
             let on = self.active[e.from].load(Relaxed) && !o.silent;
+            if let Some(k) = e.side {
+                let [a, b] = &mut nd.sides[k];
+                a.fill(0.0);
+                b.fill(0.0);
+                match &mut e.delay { Some(d) => { d.run(pos, on.then_some(&o.buf), [a, b]); } None if on => { a.copy_from_slice(&o.buf[0]); b.copy_from_slice(&o.buf[1]); } None => {} }
+                // On n'écoute une clé que dans sa propre fenêtre, sinon l'état du compresseur dépendrait de la taille de bloc.
+                if let (Some(w), false) = (window, self.compat) { for u in local(map, t_in - e.ahead, n, &nd.folds).iter() {
+                    let (x, y) = w.inside(u);
+                    for c in [&mut *a, &mut *b] { c[u.off..u.off + x].fill(0.0); c[u.off + y..u.off + u.len].fill(0.0); }
+                } }
+                continue;
+            }
             match &mut e.delay {
                 Some(d) => any |= d.run(pos, on.then_some(&o.buf), [&mut *l, &mut *r]),
                 None if on => {
@@ -401,10 +436,12 @@ impl Shared {
 
         let send = |tap: &mut Tap, o: &mut Out, l: &[f32], r: &[f32], env: Option<(&Envelope, &Runs)>, time: &Runs, silent: bool| {
             o.silent = silent || (tap.auto.is_none() && tap.level.silent());
+            if tap.bare { o.silent = silent; }
             if o.silent { return; }
             let [ol, or] = &mut o.buf;
             ol.copy_from_slice(l);
             or.copy_from_slice(r);
+            if tap.bare { return; }
             if let Some((e, u)) = env { e.apply_runs(u, sr, ol, or); }
             for u in time.iter().filter(|u| u.pre) { for c in [&mut *ol, &mut *or] { c[u.off..u.off + u.len].fill(0.0); } }
             if let Some(a) = &mut tap.auto {
@@ -419,20 +456,22 @@ impl Shared {
             tap.level.apply(ol);
             again.apply(or);
         };
-        for (t, o) in nd.taps.iter_mut().zip(sends.iter_mut()).filter(|(t, _)| t.kind == TAP_INPUT) {
-            send(t, o, l, r, nd.env.as_ref().map(|e| (e, &r_in)), &r_in, !any);
-        }
 
         // --- la chaîne
         nd.lost = false;
-        self.run_series(&nd.folds, &mut nd.fx, l, r, pos, t_in, &nd.played.v, &mut any, &mut nd.lost);
+        let (mut at, mut clock) = (0, t_in);
+        loop {
+            for (t, o) in nd.taps.iter_mut().zip(sends.iter_mut()).filter(|(t, _)| t.kind != TAP_POST && t.at == at) {
+                let time = local(map, clock, n, &nd.folds);
+                send(t, o, l, r, nd.env.as_ref().map(|e| (e, &time)), &time, !any);
+            }
+            if at == nd.fx.len() { break; }
+            let to = nd.taps.iter().filter(|t| t.kind != TAP_POST && t.at > at).map(|t| t.at).min().unwrap_or(nd.fx.len());
+            clock = self.run_series(&nd.folds, window.filter(|_| !self.compat), &mut nd.fx[at..to], &nd.sides, l, r, pos, clock, &nd.played.v, &mut any, &mut nd.lost);
+            at = to;
+        }
 
         // --- fader, fenêtre, envois
-        for (t, o) in nd.taps.iter_mut().zip(sends.iter_mut()).filter(|(t, _)| t.kind == TAP_PRE) {
-            // `compat` : Tracktion ne coupe pas l'envoi dans le bloc où l'objet finit ; il passe jusqu'au bout de ce bloc.
-            let leak = self.compat && nd.env.as_ref().is_some_and(|e| t_out >= e.s_in && t_out <= e.s_out && e.s_out < t_out + n as i64);
-            send(t, o, l, r, nd.env.as_ref().filter(|_| !leak).map(|e| (e, &r_out)), &r_out, !any);
-        }
         if any {
             let g = &self.gains[i];
             let steps = (GAIN_RAMP * sr) as i32;
@@ -447,9 +486,12 @@ impl Shared {
                 nd.gain[0].apply(l);
                 nd.gain[1].apply(r);
             }
+            // Les plugins d'un envoi reçoivent le signal du fader, avant la fenêtre : elle vient après eux.
+            for (t, o) in nd.taps.iter_mut().zip(sends.iter_mut()).filter(|(t, _)| t.kind == TAP_POST && t.bare) { send(t, o, l, r, None, &r_out, false); }
             if let Some(e) = &nd.env { e.apply_runs(&r_out, sr, l, r); }
+            if nd.kind == SEND { for u in r_out.iter().filter(|u| u.pre) { for c in [&mut *l, &mut *r] { c[u.off..u.off + u.len].fill(0.0); } } }
         }
-        for (t, o) in nd.taps.iter_mut().zip(sends.iter_mut()).filter(|(t, _)| t.kind > TAP_PRE) {
+        for (t, o) in nd.taps.iter_mut().zip(sends.iter_mut()).filter(|(t, _)| t.kind == TAP_POST && !(t.bare && any)) {
             send(t, o, l, r, None, &r_out, !any);
         }
         main.silent = !any;
@@ -457,9 +499,10 @@ impl Shared {
     }
 
     #[allow(clippy::too_many_arguments)]
-    unsafe fn run_series(&self, folds: &[Fold], fx: &mut [Slot], l: &mut [f32], r: &mut [f32], pos: i64, mut clock: i64, notes: &[OPMidi], any: &mut bool, lost: &mut bool) {
+    unsafe fn run_series(&self, folds: &[Fold], window: Option<&Envelope>, fx: &mut [Slot], sides: &[Stereo], l: &mut [f32], r: &mut [f32], pos: i64, mut clock: i64, notes: &[OPMidi], any: &mut bool, lost: &mut bool) -> i64 {
         let n = self.n;
-        for Slot { fx, lat, auto, lags, phase } in fx {
+        for Slot { fx, lat, auto, lags, phase, side } in fx {
+            let side = side.map(|k| &sides[k]);
             // L'horloge de ce qui entre ; un plugin lit ses courbes à celle de ce qui sort de lui.
             let entry = clock;
             clock -= *lat;
@@ -473,28 +516,39 @@ impl Shared {
             match fx {
                 Fx::Plugin(id) => {
                     let ch = [l.as_mut_ptr(), r.as_mut_ptr()];
-                    (self.process)(self.ctx, *id, ch.as_ptr(), n as i32, std::ptr::null(), 0, k.as_ptr(), m as i32);
+                    let key = side.map(|s| [s[0].as_ptr(), s[1].as_ptr()]);
+                    (self.process)(self.ctx, *id, ch.as_ptr(), key.as_ref().map_or(std::ptr::null(), |k| k.as_ptr()), n as i32, std::ptr::null(), 0, k.as_ptr(), m as i32);
                     *any = true;
                 }
                 Fx::Instrument(id, [a, b]) => {
                     a.fill(0.0);
                     b.fill(0.0);
                     let ch = [a.as_mut_ptr(), b.as_mut_ptr()];
-                    (self.process)(self.ctx, *id, ch.as_ptr(), n as i32, notes.as_ptr(), notes.len() as i32, k.as_ptr(), m as i32);
+                    (self.process)(self.ctx, *id, ch.as_ptr(), std::ptr::null(), n as i32, notes.as_ptr(), notes.len() as i32, k.as_ptr(), m as i32);
                     add(l, a);
                     add(r, b);
                     *any = true;
                 }
-                Fx::Comp(c) => match auto {
-                    Some(a) => for k in &k[..m] { let w = k.off as usize..(k.off + k.len) as usize; c.set(a.read(k.t)); c.process(&mut l[w.clone()], &mut r[w]); },
-                    None => c.process(l, r),
-                },
+                Fx::Comp(c) => {
+                    // Hors de la fenêtre rien ne s'entend : l'état s'y fige, au lieu de courir jusqu'au bord du bloc.
+                    let mut go = |c: &mut Compressor, a: usize, b: usize| if a < b { c.process(&mut l[a..b], &mut r[a..b], side.map(|s| [&s[0][a..b], &s[1][a..b]])) };
+                    let runs = window.map(|w| (w, local(map, entry, n, folds))).filter(|(_, u)| u.covered() >= n);
+                    let mut part = |c: &mut Compressor, a: usize, b: usize| match &runs {
+                        Some((w, runs)) => for u in runs.iter() { let (x, y) = w.inside(u); go(c, a.max(u.off + x), b.min(u.off + y)); },
+                        None => go(c, a, b),
+                    };
+                    match auto {
+                        Some(a) => for k in &k[..m] { c.set(a.read(k.t)); part(c, k.off as usize, (k.off + k.len) as usize); },
+                        None => part(c, 0, n),
+                    }
+                }
                 Fx::Remote { host, slot, asked, muted } => {
                     *any = true;
-                    self.run_remote(folds, *host, slot, asked, muted, pos, entry, lags, *phase, l, r);
+                    self.run_remote(folds, side, *host, slot, asked, muted, pos, entry, lags, *phase, l, r);
                     *lost |= *muted;
                 }
                 Fx::Gain(g) => match auto { Some(a) => a.run(g, pos, &k[..m], l, r), None => { g[0].apply(l); g[1].apply(r); } },
+                Fx::Mark => {}
                 Fx::Pick(1) => r.copy_from_slice(l),
                 Fx::Pick(2) => l.copy_from_slice(r),
                 Fx::Pick(_) => for (a, b) in l.iter_mut().zip(r.iter_mut()) { *a = 0.5 * (*a + *b); *b = *a; },
@@ -508,7 +562,7 @@ impl Shared {
                         a.copy_from_slice(l);
                         b.copy_from_slice(r);
                         let mut some = *any;
-                        self.run_series(folds, &mut v.fx, a, b, pos, entry, notes, &mut some, lost);
+                        self.run_series(folds, window, &mut v.fx, sides, a, b, pos, entry, notes, &mut some, lost);
                         match &mut v.delay {
                             Some(d) => out |= d.run(pos, some.then_some(&v.buf), [&mut *sl, &mut *sr]),
                             None if some => { add(sl, a); add(sr, b); out = true; }
@@ -521,12 +575,13 @@ impl Shared {
                 }
             }
         }
+        clock
     }
 
     /// Une chaîne isolée : relève la réponse au bloc d'avant, confie le bloc courant. Un hôte mort
     /// ou en retard ne rend muette que cette chaîne-ci.
     #[allow(clippy::too_many_arguments)]
-    unsafe fn run_remote(&self, folds: &[Fold], h: usize, s: &OPSlot, asked: &mut Option<i64>, muted: &mut bool, pos: i64, clock: i64, lags: &[i32], phase: Option<i64>, l: &mut [f32], r: &mut [f32]) {
+    unsafe fn run_remote(&self, folds: &[Fold], side: Option<&Stereo>, h: usize, s: &OPSlot, asked: &mut Option<i64>, muted: &mut bool, pos: i64, clock: i64, lags: &[i32], phase: Option<i64>, l: &mut [f32], r: &mut [f32]) {
         let (host, sreq, sdone) = (&self.hosts[h], &*s.sreq, &*s.sdone);
         let t = sreq.load(Relaxed);
         let dead = || (*host.dead).load(Acquire) != 0;
@@ -546,6 +601,7 @@ impl Shared {
             // L'hôte ne touche à rien avant `sreq` : on dépose l'entrée, puis on relève la sortie.
             std::slice::from_raw_parts_mut(s.input[0], n).copy_from_slice(l);
             std::slice::from_raw_parts_mut(s.input[1], n).copy_from_slice(r);
+            if let Some(k) = side { for (d, k) in s.side.iter().zip(k) { std::slice::from_raw_parts_mut(*d, n).copy_from_slice(k); } }
             for (j, d) in lags.iter().enumerate() {
                 let k = std::slice::from_raw_parts_mut(s.ticks.add(j * TICKS), TICKS);
                 *s.num_ticks.add(j) = ticks(&local(self.map.load(Acquire), clock - *d as i64, n, folds), auto::grid(self.sr), phase.map_or(0, |p| p - *d as i64), k) as i32;
@@ -644,11 +700,10 @@ impl Shared {
                 on = self.active[self.parent[i]].load(Relaxed);
             }
             if let (true, Some(e)) = (on, &nd.env) {
-                let late = (self.compat && nd.taps.iter().any(|t| t.kind == TAP_PRE)) as i64;
                 let span = (nd.lat + nd.slack) as usize + self.n;
                 let r = local(map, pos + nd.lout, span, &nd.folds);
                 // Trop de tours pour les compter tous : dans le doute, il joue.
-                on = r.covered() < span || r.iter().any(|u| if u.pre && !nd.taps.is_empty() { false } else if u.playing { u.t + u.len as i64 > e.s_in && u.t < e.s_out + late } else { nd.always && u.t >= e.s_in && u.t < e.s_out });
+                on = r.covered() < span || r.iter().any(|u| if u.pre && !nd.taps.is_empty() { false } else if u.playing { u.t + u.len as i64 > e.s_in && u.t < e.s_out } else { nd.always && u.t >= e.s_in && u.t < e.s_out });
             }
             // Une note qui sonne se fait éteindre avant que le nœud ne s'arrête.
             on |= nd.player.as_ref().is_some_and(|p| p.sounding());
@@ -722,6 +777,11 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
     }
     assert!(order.len() == count, "cycle d'envois");
 
+    // La latence que le signal d'un envoi a déjà traversée, et ce qui attend celui qu'il va trouver.
+    let fx_of = |i: usize| sl(nodes[i].fx, nodes[i].num_fx);
+    let behind = |s: &OPSend, m: usize| { let f = fx_of(s.from as usize); match s.tap { TAP_INPUT => 0, TAP_MARK => before(f, s.mark, true, m).expect("marqueur"), _ => latency_of(f, m) } };
+    let ahead = |s: &OPSend| if s.key > 0 { before(fx_of(s.to as usize), s.key, false, n).expect("clé") } else { 0 };
+
     // L'avance de chacun, en partant du master.
     let lat: Vec<i64> = nodes.iter().map(|x| latency_of(sl(x.fx, x.num_fx), n)).collect();
     let mut lout = vec![0i64; count];
@@ -729,7 +789,7 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
         let lin = |j: usize| lout[j] + lat[j];
         let mut m = if nodes[i].parent >= 0 { lin(nodes[i].parent as usize) } else { nodes[i].lead as i64 };
         for s in sends.iter().filter(|s| s.from as usize == i) {
-            m = m.max(lin(s.to as usize) - if s.tap == TAP_INPUT { lat[i] } else { 0 });
+            m = m.max(lin(s.to as usize) - ahead(s) - (lat[i] - behind(s, n)));
         }
         lout[i] = m;
     }
@@ -741,7 +801,8 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
     for &i in &order { if notey[i] && !has(&nodes[i]) && nodes[i].parent >= 0 { notey[nodes[i].parent as usize] = true; } }
     // La latence déjà traversée à l'entrée de chaque nœud (pour `compat`).
     let mut above = vec![0i64; count];
-    for &i in &order { if nodes[i].parent >= 0 { let t = nodes[i].parent as usize; above[t] = above[t].max(above[i] + latency_of(sl(nodes[i].fx, nodes[i].num_fx), 0)); } }
+    for &i in &order { if nodes[i].parent >= 0 && nodes[i].kind != SEND { let t = nodes[i].parent as usize; above[t] = above[t].max(above[i] + latency_of(sl(nodes[i].fx, nodes[i].num_fx), 0)); }
+        for s in sends.iter().filter(|s| s.from as usize == i && nodes[s.to as usize].kind == SEND) { above[s.to as usize] = above[i] + behind(s, 0); } }
     let mut phases: Vec<(u64, Option<Arc<Phases>>)> = vec![];
     let mut built: Vec<Node> = Vec::with_capacity(count);
     for (i, x) in nodes.iter().enumerate() {
@@ -761,26 +822,29 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
             }
             Clip::new(Source { ch: s.ch, frames: s.frames, sr: s.sr }, x.start, opens, x.offset, x.speed, lp, Warp::new(sl(x.warp, x.num_warp)), x.reversed != 0, (c.compat != 0).then_some(x.start + x.duration), sr, n, table, ph)
         });
-        let env = (x.kind < STEM || x.kind == MIDI).then(|| Envelope::new(x.start, x.start + x.duration, sr, x.fade_in, x.fade_out, x.curve_in, x.curve_out, x.bend_in, x.bend_out));
+        let env = (x.kind < STEM || x.kind == MIDI || x.kind == SEND).then(|| Envelope::new(x.start, x.start + x.duration, sr, x.fade_in, x.fade_out, x.curve_in, x.curve_out, x.bend_in, x.bend_out));
         let first = (c.compat != 0).then_some(-above[i]);
         let plain = |x: &OPNode| latency_of(sl(x.fx, x.num_fx), 0);
         let last = first.map_or(0, |p| p - plain(x));
-        let fx = build_fx(sl(x.fx, x.num_fx), &hosts, sr, n, dsp::to_samples(x.start, sr), first);
+        let side_keys: Vec<i32> = sends.iter().filter(|s| s.to as usize == i && s.key > 0).map(|s| s.key).collect();
+        let fx = build_fx(sl(x.fx, x.num_fx), &side_keys, &hosts, sr, n, dsp::to_samples(x.start, sr), first);
         let opens = env.as_ref().map_or(i64::MIN / 4, |e| e.s_in);
         let mut base = [0.0; PARAMS];
         (base[DB], base[PAN]) = (x.gain_db, x.pan);
-        let mut auto = Auto::new(sl(x.curves, x.num_curves), base, false, sr, auto::grid(sr), opens);
+        let mut auto = Auto::new(sl(x.curves, x.num_curves), base, x.kind == SEND, sr, if c.compat != 0 && x.kind == SEND { n as i64 } else { auto::grid(sr) }, opens);
         if let Some(a) = &mut auto { a.phase = last; if c.compat != 0 {
             a.snap = n as i64;
-            if let Some(f) = sl(x.folds, x.num_folds).iter().rev().find(|f| f.loop_out > f.loop_in) { let s = dsp::to_samples(f.start, sr); a.carry = Some(dsp::to_samples(f.loop_out, sr) - s.rem_euclid(n as i64)); }
+            if x.kind == SEND {} else if let Some(f) = sl(x.folds, x.num_folds).iter().rev().find(|f| f.loop_out > f.loop_in) { let s = dsp::to_samples(f.start, sr); a.carry = Some(dsp::to_samples(f.loop_out, sr) - s.rem_euclid(n as i64)); }
         } }
         let g = pan_gains(x.gain_db, x.pan);
         let mut outs = vec![Out { buf: stereo(n), silent: true }];
         let mut taps = vec![];
         for s in sends.iter().filter(|s| s.from as usize == i) {
-            taps.push(Tap { kind: s.tap, level: Ramp::new(if s.level_db <= -60.0 { 0.0 } else { dsp::db_gain(s.level_db) }),
+            let f = sl(x.fx, x.num_fx);
+            let at = match s.tap { TAP_INPUT => 0, TAP_MARK => f.iter().position(|f| f.kind == MARK && f.id == s.mark).expect("marqueur"), _ => f.len() };
+            taps.push(Tap { kind: s.tap, at, bare: s.bare != 0, level: Ramp::new(if s.level_db <= -60.0 { 0.0 } else { dsp::db_gain(s.level_db) }),
                              auto: if s.curve.is_null() { None } else { Auto::new(std::slice::from_ref(&*s.curve), [0.0; PARAMS], true, sr, if c.compat != 0 { n as i64 } else { auto::grid(sr) }, opens) } });
-            if let Some(a) = &mut taps.last_mut().unwrap().auto { a.phase = if s.tap == TAP_INPUT { first.unwrap_or(0) } else { last }; }
+            if let Some(a) = &mut taps.last_mut().unwrap().auto { a.phase = first.map_or(0, |p| p - behind(s, 0)); }
             outs.push(Out { buf: stereo(n), silent: true });
         }
         let notes = (x.kind == MIDI).then(|| MidiClip { ev: sl(x.midi, x.num_midi).to_vec(), looped: (x.loop_out > x.loop_in).then(|| (dsp::to_samples(x.loop_in, sr), dsp::to_samples(x.loop_out, sr))), follow: Default::default(), held: 0 });
@@ -792,20 +856,21 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
             let (start, end, b) = (dsp::to_samples(f.start, sr), dsp::to_samples(f.end, sr), if c.compat != 0 { n as i64 } else { 1 });
             Fold { start, end, open: start.div_euclid(b) * b, close: (end + b - 1).div_euclid(b) * b, inn, len: if f.loop_out > f.loop_in { len.max(1) } else { 0 }, from, per: per.max(1.0 / sr), sr }
         }).collect();
-        built.push(Node { folds, notes, player, keys: std::ptr::null(), events: Events::new(notey[i]), played: Events::new(notey[i]), kind: x.kind, lout: lout[i], lat: lat[i], slack: 0, muted: x.muted != 0, always: live[i] || x.duration >= 1e5, env, clip, edges: vec![], fx,
+        built.push(Node { folds, notes, player, keys: std::ptr::null(), events: Events::new(notey[i]), played: Events::new(notey[i]), kind: x.kind, lout: lout[i], lat: lat[i], slack: 0, muted: x.muted != 0, always: live[i] || x.duration >= 1e5, env, clip, edges: vec![], sides: side_keys.iter().map(|_| stereo(n)).collect(), fx,
                           gain: [Ramp::new(g.0), Ramp::new(g.1)], auto, taps, outs, lost: false, ring: std::ptr::null(),
                           input: (x.source.max(0) as usize, x.channels.max(1) as usize) });
     }
     for i in 0..count {
-        let mut link = |to: usize, out: usize, lead: i64| {
-            let d = lead - (lout[to] + lat[to]);
+        let mut link = |to: usize, out: usize, lead: i64, ahead: i64, side: Option<usize>| {
+            let d = lead - (lout[to] + lat[to] - ahead);
             assert!(d >= 0);
             let delay = (d > 0).then(|| Delay::new(d as usize, n));
-            built[to].edges.push(Edge { from: i, out, delay, key: nodes[i].key / 2 });
+            built[to].edges.push(Edge { from: i, out, delay, key: nodes[i].key / 2, side, ahead });
         };
-        if nodes[i].parent >= 0 { link(nodes[i].parent as usize, 0, lout[i]); }
+        if nodes[i].parent >= 0 { link(nodes[i].parent as usize, 0, lout[i], 0, None); }
         for (k, s) in sends.iter().filter(|s| s.from as usize == i).enumerate() {
-            link(s.to as usize, k + 1, lout[i] + if s.tap == TAP_INPUT { lat[i] } else { 0 });
+            let side = (s.key > 0).then(|| sends.iter().filter(|x| x.to == s.to && x.key > 0).position(|x| x.key == s.key).unwrap());
+            link(s.to as usize, k + 1, lout[i] + lat[i] - behind(s, n), ahead(s), side);
         }
     }
     // Marge d'ouverture : un groupe tourne dès que l'un de ses descendants a une latence à amorcer, avant sa fenêtre
@@ -813,7 +878,7 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
     for &i in &order {
         let deep = lat[i] + built[i].slack;
         if nodes[i].parent >= 0 { let t = nodes[i].parent as usize; built[t].slack = built[t].slack.max(lout[i] + deep - lout[t] - lat[t]); }
-        for s in sends.iter().filter(|s| s.from as usize == i) { let t = s.to as usize; built[t].slack = built[t].slack.max(lout[i] + deep - lout[t] - lat[t]); }
+        for s in sends.iter().filter(|s| s.from as usize == i && s.key <= 0) { let t = s.to as usize; built[t].slack = built[t].slack.max(lout[i] + deep - lout[t] - lat[t]); }
     }
     let lead = (0..count).map(|i| lout[i] + lat[i] + built[i].slack).max().unwrap_or(0);
     let mut keys: Vec<(i32, usize)> = nodes.iter().enumerate().filter(|(_, x)| x.key > 0).map(|(i, x)| (x.key / 2, i)).collect();
@@ -871,8 +936,11 @@ pub unsafe extern "C" fn op_adopt(dst: *mut Engine, src: *mut Engine, clock: i64
         }
         for e in &mut a.edges {
             let Some(x) = &mut e.delay else { continue };
-            let Some(y) = b.edges.iter().find(|f| f.key == e.key && f.out == e.out && e.key > 0).and_then(|f| f.delay.as_ref()) else { continue };
-            x.adopt(y, clock);
+            // Le double d'un nœud peut en avoir un second, pour sa clé : la ligne est dans l'un des deux.
+            for &(_, j) in s.keys[s.keys.partition_point(|x| x.0 < key)..].iter().take_while(|x| x.0 == key) {
+                let y = (*s.nodes[j].get()).edges.iter().find(|f| f.key == e.key && f.out == e.out && e.key > 0).and_then(|f| f.delay.as_ref());
+                if let Some(y) = y { x.adopt(y, clock); }
+            }
         }
     }
     count

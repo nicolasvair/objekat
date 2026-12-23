@@ -21,10 +21,10 @@ static CoreCounts counts() { static auto f = (int (*) (int, void*, size_t)) dlsy
 static long pageFaults() { task_events_info_data_t e; mach_msg_type_number_t n = TASK_EVENTS_INFO_COUNT; return task_info (mach_task_self(), TASK_EVENTS_INFO, (task_info_t) &e, &n) == KERN_SUCCESS ? e.faults : 0; }
 
 struct GraphCtx { Ctx base; std::vector<Plug>* plugs = nullptr; };
-static void sessionProcess (void* c, int32_t id, float* const* ch, int32_t n, const OPMidi* ev, int32_t nev, const OPTick* ticks, int32_t nticks) {
+static void sessionProcess (void* c, int32_t id, float* const* ch, const float* const* key, int32_t n, const OPMidi* ev, int32_t nev, const OPTick* ticks, int32_t nticks) {
     setRole (2);
     juce::AudioBuffer<float> b (const_cast<float**> (ch), 2, n);
-    fillMidi (id, ev, nev); const uint64_t t = mach_absolute_time(); runPlugin ((*((GraphCtx*) c)->plugs)[(size_t) id], b, *tlMidi, ticks, nticks); { const uint64_t d = mach_absolute_time() - t; tlPlugin += d; if (d > tlWorst) { tlWorst = d; tlWorstId = id; } }
+    fillMidi (id, ev, nev); const uint64_t t = mach_absolute_time(); runPlugin ((*((GraphCtx*) c)->plugs)[(size_t) id], b, *tlMidi, ticks, nticks, key); { const uint64_t d = mach_absolute_time() - t; tlPlugin += d; if (d > tlWorst) { tlWorst = d; tlWorstId = id; } }
     setRole (1);
 }
 
@@ -64,7 +64,7 @@ struct Session {
             OPFx o {}; o.host = -1; o.kind = f.kind;
             for (int k : f.plugins) {
                 juce::String err; auto q = makePlugin (fm, plan.plugins[(size_t) k], sr, S, err); if (! q) { fprintf (stderr, "plugin absent, laissé de côté : %s (%s) %s\n", plan.plugins[(size_t) k].name.toRawUTF8(), plan.plugins[(size_t) k].identifier.toRawUTF8(), err.toRawUTF8()); continue; }
-                o.id = (int) owned.size(); o.latency = q->getLatencySamples(); built.lag (o, q); to.push_back (o); owned.push_back (std::move (q));
+                o.key = k == f.plugins[0] ? f.key : 0; o.id = (int) owned.size(); o.latency = q->getLatencySamples(); built.lag (o, q); to.push_back (o); owned.push_back (std::move (q));
             }
             return true;
         });
@@ -78,6 +78,11 @@ struct Session {
         for (size_t k = 0; k < plan.nodes.size(); ++k) if (plan.nodes[k].parent == (int) i && emits (k)) return true;
         return false;
     }
+    static void lay (Graph& g, OPSend s, const std::vector<int>& in) { s.from = in[(size_t) s.from]; s.to = in[(size_t) s.to]; g.sends.push_back (s); }
+    static OPNode keyDouble (const OPSend& s) { OPNode d {}; d.kind = OP_GROUP; d.parent = -1; d.start = -1e5; d.duration = 2e5; d.speed = 1; d.key = realKey (s.to) + 1; return d; }
+    static OPNode keyFeed() { OPNode f {}; f.kind = OP_FEED; f.parent = -1; f.speed = 1; return f; }
+    static void keyIn (Graph& g, OPSend s, const std::vector<int>& in, int to) { s.from = in[(size_t) s.from]; s.to = to; s.key = 0; g.sends.push_back (s); }
+    static void keyOut (Graph& g, OPSend s, int from, const std::vector<int>& in) { s.from = from; s.to = in[(size_t) s.to]; g.sends.push_back (s); }
     std::unique_ptr<Pair> build (const std::vector<Listen>& listens, bool fadeIn = false) {
         auto P = std::make_unique<Pair>(); P->listens = listens; auto& ses = P->ses; auto& path = P->path; const size_t N = plan.nodes.size();
         std::vector<char> live (N); std::vector<int> todo; for (auto& l : listens) todo.push_back (l.node);
@@ -100,9 +105,14 @@ struct Session {
             OPNode f {}; f.kind = OP_FEED; f.parent = live[i] ? inL[i] : 0; f.speed = 1; feeds.push_back ({ inS[i], path.put (f, -1), (int) i });
         }
         for (auto& l : listens) { OPNode in {}; in.kind = l.keys() ? OP_KEYS : OP_INPUT; in.parent = l.node < 0 ? 0 : inL[(size_t) l.node]; in.speed = 1; in.source = l.first; in.channels = l.count; in.key = inputKey (l); in.gain_db = fadeIn ? -96.0f : 0.0f; P->inputs.push_back (path.put (in, -1)); }
-        for (auto s : plan.sends) { auto& g = live[(size_t) s.from] ? path : ses; auto& in = live[(size_t) s.from] ? inL : inS; g.sends.push_back ({ in[(size_t) s.from], in[(size_t) s.to], s.tap, s.level_db, s.curve }); }
+        for (size_t k = 0; k < plan.sends.size(); ++k) {
+            const auto s = plan.sends[k]; const bool a = live[(size_t) s.from], b = live[(size_t) s.to];
+            if (s.key <= 0 || a == b) { lay (a ? path : ses, s, a ? inL : inS); continue; }
+            // Une clé calculée par la session pour un effet du trajet : un double la dépose dans son anneau à elle, un FEED la relit.
+            const int d = ses.put (keyDouble (s), -1), f = path.put (keyFeed(), -1); keyIn (ses, s, inS, d); keyOut (path, s, f, inL); feeds.push_back ({ d, f, (int) (N + k) });
+        }
         create (path, H, 0); for (size_t k = 0; k < listens.size(); ++k) if (listens[k].keys()) op_set_keys (path.eng, P->inputs[k], keys);
-        for (auto& [s, f, i] : feeds) { auto& n = ses.nodes[(size_t) s]; n.lead = n.parent < 0 ? op_node_lead (path.eng, path.nodes[(size_t) f].parent) : 0; P->lead = std::max<int64_t> (P->lead, n.lead); }
+        for (auto& [s, f, i] : feeds) { auto& n = ses.nodes[(size_t) s]; n.lead = n.parent < 0 ? op_node_lead (path.eng, f) : 0; P->lead = std::max<int64_t> (P->lead, n.lead); }
         create (ses, S, workers);
         for (auto& [s, f, i] : feeds) { void* r = op_ring_create ((int) (8 * S + 2 * P->lead)); P->rings[i] = r; op_set_ring (ses.eng, s, r); op_set_ring (path.eng, f, r); }
         if (fadeIn) for (int i : P->inputs) op_set_gain (path.eng, i, 0, 0);       // 50 ms, à partir du premier bloc
@@ -153,7 +163,13 @@ struct Session {
             if (! b.live[i] && plan.nodes[i].parent >= 0) g->nodes[(size_t) in[i]].parent = in[(size_t) plan.nodes[i].parent];
             OPNode f {}; f.kind = OP_FEED; f.parent = in[i]; f.speed = 1; rings.push_back ({ g->put (f, -1), a.rings[(int) i] });
         }
-        for (auto s : plan.sends) if (a.live[(size_t) s.from] && ! b.live[(size_t) s.from]) g->sends.push_back ({ in[(size_t) s.from], in[(size_t) s.to], s.tap, s.level_db, s.curve });
+        for (size_t k = 0; k < plan.sends.size(); ++k) {
+            const auto s = plan.sends[k]; const int id = (int) (in.size() + k); const bool from = a.live[(size_t) s.from], to = a.live[(size_t) s.to];
+            if (from && ! b.live[(size_t) s.from]) {
+                if (s.key > 0 && b.live[(size_t) s.to]) { const int d = g->put (keyDouble (s), -1); keyIn (*g, s, in, d); rings.push_back ({ d, b.rings[id] }); }
+                else lay (*g, s, in);
+            } else if (! from && to && s.key > 0 && ! b.live[(size_t) s.to]) { const int f = g->put (keyFeed(), -1); keyOut (*g, s, f, in); rings.push_back ({ f, a.rings[id] }); }
+        }
         create (*g, H, 0); for (auto& [i, r] : rings) op_set_ring (g->eng, i, r);
         return g;
     }

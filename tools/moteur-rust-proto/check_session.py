@@ -75,7 +75,7 @@ def r0(n, sec=""):
     for c in np.flatnonzero(np.diff(t) != 1): far[max(0, c - 64):c + 36000] = False
     if sec: n = os.path.basename(os.path.dirname(n)) + " (sec)"
     # Avec des automations, le gain GLISSE après un saut (50 ms, comme aujourd'hui) : on juge une fois qu'il s'est posé.
-    settled = "auto" in n or "boucle_fx" in n; good = db(d[far]) <= -100 if settled else d.max() == 0
+    settled = "auto" in n or "boucle_fx" in n or "envois_fx_groupe" in n; good = db(d[far]) <= -100 if settled else d.max() == 0
     say(db(s) > -60 and good and not j["feed_missed"], n, "attendu == joué, %d sauts ; écart max %s dB, hors 0,75 s après un saut %s dB, premier écart à %s, manqués %d" % (jumps, db(d), db(d[far]), next(iter(np.flatnonzero(d)), None), j["feed_missed"]))
 
 def wav(p):
@@ -184,17 +184,17 @@ def listen(n, g=0):
         if script == rest: _, base = sess(n, script, 4, "--input=silence", "--listen=%s:0" % g)
         for where in ([g, -1] if int(g) >= 0 else [g]):
             _, y = sess(n, script, 4, "--input=impulse", "--listen=%s:0" % where); _, b = sess(n, script, 4, "--input=silence", "--listen=%s:0" % where)
-            x = np.abs(y - b).max(0); i = np.flatnonzero(x > 1e-5); want = 0 if where == -1 else latency(n)
+            x = np.abs(y - b).max(0); i = np.flatnonzero(x > 1e-5); want = 0 if where == -1 else latency(n, g)
             say(len(i) and i[0] - 48005 == want, "   %s, %s : retard ajouté %s, plugins traversés %s, niveau %s dB" % (what, "par le groupe et le Main" if where != -1 else "après le Main", i[0] - 48005 if len(i) else "rien entendu", want, db(x)))
-def latency(n):
+def latency(n, k=0):
     """AUPeakLimiter annonce 96 échantillons à 48 kHz ; compté dans le fichier, sur le chemin groupe 0 → stem → Main."""
-    p = json.load(open(proj(n))); g = top(p)[0]; chain = g.get("plugins", []) + [x for s in p.get("stems", []) if s["name"] == "Main" or s["id"] == g.get("stemID") for x in s.get("plugins", [])]
+    p = json.load(open(proj(n))); g = top(p)[int(k)]; chain = g.get("plugins", []) + [x for s in p.get("stems", []) if s["name"] == "Main" or s["id"] == g.get("stemID") for x in s.get("plugins", [])]
     def lat(c): return sum(max(map(lat, x["rack"]["voices"])) if x.get("rack") else 96 * (x["name"] == "AUPeakLimiter") for x in c)
     return lat(chain)
 
 def toggle(n, g=0, mode="offline", keep="", want=1):
     """E9 : l'écoute allumée et coupée sans arrêt pendant une lecture en boucle, comparée à la même session jamais basculée."""
-    name, n, want = n, proj(n), int(want); extra = ["--listen=%s:1" % keep] if keep else []; head = "0 loop 24000 60000; 0 play 0"; sw = "; ".join("%d %s %s 0" % (20000 + 14000 * k + 37 * k * k, ("listen", "unlisten")[k % 2], g) for k in range(12)); dev = "--device=" + mode; S = 5
+    name, n, want = n, proj(n), int(want); extra = ["--listen=%s:1" % keep] if keep else []; head = "0 loop %d 60000; 0 play 0" % (36000 if "fx_groupe" in n else 24000); sw = "; ".join("%d %s %s 0" % (20000 + 14000 * k + 37 * k * k, ("listen", "unlisten")[k % 2], g) for k in range(12)); dev = "--device=" + mode; S = 5
     ja, a_ = sess(n, head, S, "--input=silence", dev, *extra); j, b = sess(n, head + "; " + sw, S, "--input=silence", dev, *extra); t = [e for e in j["log"] if "toggled" in e]
     if mode == "offline": d = b - a_
     else:   # en temps réel, seul le départ peut tomber sur une autre horloge

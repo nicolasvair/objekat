@@ -23,7 +23,8 @@ Raisons : un plugin qui plante emporte l'app ; parallélisme ; changer d'onglet 
 | 3. Automations | fini, 32 projets sur 32, trois vrais projets comparés | `automations_moteur_rust.md` |
 | 4. Clips inversés, courbes de vitesse | fini, 36 projets sur 36, un vrai projet comparé | `inverses_vitesse_moteur_rust.md` |
 | 5. Boucles de groupe, consolidés, aux infinis | fini, 44 projets sur 44, deux vrais projets comparés | `boucles_groupe_moteur_rust.md` |
-| 6 et suivantes | à faire | §4 |
+| 6. Sidechain, envois avec leurs plugins | fini, 56 projets sur 56, quatre vrais projets comparés | `sidechain_envois_moteur_rust.md` |
+| 7 et suivantes | à faire | §4 |
 
 - Worktree `Objekat/objekat-moteur-rust`, branche `feat/moteur-rust-etape0`. Rien n'est poussé ni mergé.
 - Étape 2 : les retards à 32 venaient très probablement du banc (échéance non annoncée à macOS) ; un plugin tiers, TDR Prism, bloque
@@ -73,10 +74,10 @@ soit le bloc (hors plugins), 0 allocation, et tous les contrôles des étapes pr
 | 3 | **Fini** : automations du gain, du pan, des plugins et des envois, objets et groupes | 32 projets verts, isolés ou non |
 | 4 | **Fini** : clips inversés, courbes de vitesse | 36 projets verts, isolés ou non |
 | 5 | **Fini** : boucles de groupe, consolidés, aux infinis | 44 projets verts ; isolés : 43, sans `boucle_midi` |
-| 6 | Sidechain, envois avec leurs plugins | `sidechain` |
+| 6 | **Fini** : sidechain, envois avec leurs plugins | 56 projets verts ; isolés : 55, sans `boucle_midi` |
 | 7 | MIDI complet : clips, boucles, expressions, instruments de groupe ; reprise d'une note commencée avant la tête ou avant IN ; notes vers un hôte isolé | `midi`, `midi_expr`, `midi_boucle`, `boucle_midi --hosts 2` |
 | 8 | Modifier pendant la lecture : ajouter, déplacer, couper, changer un plugin sans trou | 0 bloc raté, 0 clic, pendant une rafale de gestes sur un vrai projet |
-| 9 | Plugins tiers et isolation : état, éditeurs hors processus, relance d'un hôte tué | copies de ses projets ouvertes, son ≤ -100 dBFS pour les plugins déterministes |
+| 9 | Plugins tiers et isolation : queue d'un plugin dont l'objet se rouvre après un saut (`sidechain_envois_moteur_rust.md`) ; état, éditeurs hors processus, relance d'un hôte tué | copies de ses projets ouvertes, son ≤ -100 dBFS pour les plugins déterministes |
 | 10 | Branchement derrière `OBJEngineCore`, interrupteur **éteint** par défaut, sur la branche | interrupteur éteint : app identique ; allumé : les scénarios verts sous Tracktion le sont aussi |
 | 11 | Export, rendus en tâche de fond, FX link, vu-mètres, sondes | scénarios de ces familles |
 | 12 | ARA | à décider avec l'utilisateur : porter ou garder en C++ |
@@ -85,7 +86,8 @@ Familles, nombre de méthodes et difficulté : `etape0_moteur_rust.md` §4. Scé
 prendre pour des régressions : même document §6. Le découpage des étapes 8 à 11 est une proposition, à préciser en arrivant.
 
 **À tenir en dehors du code** : la liste des différences audibles avec Tracktion (`prototype_moteur_rust.md` §3), à faire
-écouter avant l'étape 10. Un défaut de Tracktion reste dans `main` : la fin d'un groupe est coupée de la latence de sa chaîne.
+écouter avant l'étape 10. Défauts restés dans `main` : la fin d'un groupe est coupée de la latence de sa
+chaîne ; envois et clés, `sidechain_envois_moteur_rust.md`.
 
 ## 5. Vérifier
 
@@ -103,6 +105,8 @@ python3 tools/moteur-rust-proto/verify.py --work DIR --compat --hosts 2
 - `APP_RELEASE` : `objekat.app` compilée en Release, avec un `-derivedDataPath` à part, depuis un `main` qui a 0060 et 0061 :
   la branche elle-même ne les a pas. `git archive main` dans un dossier à part, plus une copie des sous-modules `tracktion_engine`,
   `ARA_SDK/ARA_API` et `ARA_SDK/ARA_Library`, suffit.
+- Les références de l'étape 6 demandent une app corrigée : appliquer `essais/app_envois_et_cles.patch` à la copie de `main` avant de
+  la compiler. Sans lui, `cle_main`, `cle_stem_membre`, `envois_fx`, `envois_fx_groupe` et `muets_herites` s'écartent.
 - Enregistrement et écoute : `check_session.py`. CPU et carte : `compare_live.py`. Détail : `tools/moteur-rust-proto/README.md`.
 - `tools/moteur-rust-etape0/essais/` : scripts jetables gardés comme modèles, chemins à adapter. `iso.py` son selon le bloc,
   objet par objet ; `theo.py` moteurs contre la théorie ; `full.py` et `cmpA.py` projet entier ; `calme.py` carte réelle hors builds.

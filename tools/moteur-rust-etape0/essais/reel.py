@@ -4,12 +4,14 @@ R=os.getcwd()+"/../moteur-rust-etape0"; sys.path.insert(0,R); import reference a
 S=os.environ["OP_WORK"]   # dossier de travail : dd-main/ (app Release de main) et ref/ (références)
 D=S+"/reel"; n,src,end=sys.argv[1],sys.argv[2],float(sys.argv[3])
 os.makedirs(D+"/"+n,exist_ok=True); p=json.load(open(src)); home=os.path.dirname(src); miss=[]
+WET=os.environ.get("OP_WET")   # garder les plugins posés sur les envois
 ok=lambda q: q.get("identifier") in ("objGainStage","objGainPanMute","compressor")
 def it(i):
     k=i["kind"]; t=k["type"]
     if t not in ("clip","group","aux"): return None
     i["plugins"]=[q for q in i.get("plugins",[]) if ok(q)]; i["instruments"]=[]
-    for s in i.get("sends",[]): s["plugins"]=[]
+    for s in i.get("sends",[]):
+        if not WET: s["plugins"]=[]
     if t=="group": k["children"]=[c for c in map(it,k["children"]) if c]
     if t=="clip":
         f=k["filePath"]

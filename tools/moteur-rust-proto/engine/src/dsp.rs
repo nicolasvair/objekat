@@ -156,13 +156,14 @@ pub struct Compressor {
     level: f64,
     last: f32,
     out: f32,
+    input: f32,
     p: [f32; 6],
     sr: f64,
 }
 
 impl Compressor {
     pub fn new(p: [f32; 6], sr: f64) -> Self {
-        let mut c = Compressor { thresh: 0.0, ratio: 0.0, attack: 0.0, release: 0.0, level: 0.0, last: 0.0, out: 1.0, p: [f32::NAN; 6], sr };
+        let mut c = Compressor { thresh: 0.0, ratio: 0.0, attack: 0.0, release: 0.0, level: 0.0, last: 0.0, out: 1.0, input: 1.0, p: [f32::NAN; 6], sr };
         c.set(p);
         c
     }
@@ -172,16 +173,21 @@ impl Compressor {
         let f = |ms: f32| 10f64.powf(0.01f64.log10() / (ms as f64 * self.sr / 1000.0));
         (self.thresh, self.ratio, self.attack, self.release) = (p[0], p[1], f(p[2]), f(p[3]));
         self.out = 10f32.powf(p[4] * 0.05);
+        self.input = 10f32.powf(p[5] * 0.05);
         self.p = p;
     }
     pub fn resume(&mut self, o: &Self) { self.level = o.level; self.last = o.last; }
-    pub fn process(&mut self, l: &mut [f32], r: &mut [f32]) {
+    /// Avec une clé, c'est elle qu'on mesure : ses deux côtés additionnés, après le gain d'entrée p[5].
+    pub fn process(&mut self, l: &mut [f32], r: &mut [f32], key: Option<[&[f32]; 2]>) {
         const PRE: f32 = 0.9;
         let thresh = self.thresh as f64;
         for i in 0..l.len() {
             let a = (l[i] + 1.0) - 1.0;
             let b = (r[i] + 1.0) - 1.0;
-            let mut avg = self.last * PRE + (a + b).abs() * ((1.0 - PRE) * 0.5);
+            let mut avg = self.last * PRE + match key {
+                Some([x, y]) => ((x[i] + y[i]) * self.input).abs() * (1.0 - PRE),
+                None => (a + b).abs() * ((1.0 - PRE) * 0.5),
+            };
             if cfg!(target_arch = "x86_64") {
                 avg = (avg + 0.1) - 0.1; // JUCE_UNDENORMALISE : Intel seulement
             }
