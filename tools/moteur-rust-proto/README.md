@@ -10,10 +10,13 @@ Hors de l'app : aucun interrupteur, aucune interface. Sert à trancher les seuil
 ./compare_live.py run --app APP_RELEASE [--block 64] PROJET  # CPU en lecture, carte cadencée, aucun son
 build/op-proto live PROJET --hosts=2 --kill-after=2 --count-allocs
 ../audio_state_guard.py run -- ./compare_live.py run --real --sr 96000 --app APP PROJET   # vraie carte, muette, à SA fréquence
-./check_split.py --work DIR                                  # entrée live à 32, session à 512
+./check_session.py --work DIR PARTIE...                      # transport, écoute, enregistrement, MIDI (parties : les fonctions du fichier)
 ```
 
 - `objproto.h` : l'interface C. `engine/` : le moteur Rust (`lib.rs` graphe, `clip.rs` lecture, `dsp.rs`, `wait.rs` réveil).
+  `map.rs` table horloge → timeline, `rec.rs` enregistrement, `midi.rs` notes et clavier.
+- `session.h` : deux moteurs (gros bloc en avance, petit bloc sur la carte), transport, bascule de l'écoute. Résultats :
+  `OBJEKAT - claude project/docs/enregistrement_moteur_rust.md`. `spy.c` : compte verrous et accès fichier du fil audio.
 - `host.cpp` : JUCE (fichiers, AU, carte), l'hôte de plugins isolé, la mesure. `sinc_tables.c` : les tables de libsamplerate.
 
 ## L'avance

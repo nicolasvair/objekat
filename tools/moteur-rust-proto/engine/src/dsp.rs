@@ -1,6 +1,8 @@
 //! Les traitements « maison » : enveloppe (fenêtre et fondus), gain/pan lissé, compresseur.
 //! Chaque formule suit celle du moteur actuel, arrondis compris : c'est lui la référence.
 
+use crate::map::Run;
+
 /// `tracktion::toSamples` : au plus proche, symétrique autour de zéro.
 #[inline]
 pub fn to_samples(t: f64, sr: f64) -> i64 {
@@ -39,6 +41,22 @@ impl Envelope {
         Envelope {
             start, end, s_in: to_samples(start, sr), s_out: to_samples(end, sr),
             fade_in: fi, fade_out: fo, curve_in: ci, curve_out: co, exp_in: exp(bi), exp_out: exp(bo),
+        }
+    }
+
+    /// La part d'un morceau qui tombe dans la fenêtre.
+    pub fn inside(&self, u: &Run) -> (usize, usize) {
+        let n = u.len as i64;
+        if !u.playing { return if u.t >= self.s_in && u.t < self.s_out { (0, u.len) } else { (0, 0) }; }
+        let a = (self.s_in - u.t).clamp(0, n);
+        (a as usize, (self.s_out - u.t).clamp(a, n) as usize)
+    }
+
+    /// Un bloc que la timeline coupe en morceaux. À l'arrêt, la fenêtre ouvre ou ferme, sans fondu.
+    pub fn apply_runs(&self, runs: &[Run], sr: f64, l: &mut [f32], r: &mut [f32]) {
+        for u in runs {
+            let (l, r) = (&mut l[u.off..u.off + u.len], &mut r[u.off..u.off + u.len]);
+            if u.playing { self.apply(u.t, sr, l, r); } else if self.inside(u).1 == 0 { l.fill(0.0); r.fill(0.0); }
         }
     }
 
@@ -138,6 +156,7 @@ impl Compressor {
         let f = |ms: f32| 10f64.powf(0.01f64.log10() / (ms as f64 * sr / 1000.0));
         Compressor { thresh: p[0], ratio: p[1], attack: f(p[2]), release: f(p[3]), level: 0.0, last: 0.0 }
     }
+    pub fn resume(&mut self, o: &Self) { self.level = o.level; self.last = o.last; }
     pub fn process(&mut self, l: &mut [f32], r: &mut [f32]) {
         const PRE: f32 = 0.9;
         let thresh = self.thresh as f64;

@@ -1,0 +1,243 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Preuves du transport, de l'écoute et de l'enregistrement, sans Tracktion :  ./check_session.py --work DIR PARTIE...
+La timeline attendue est recalculée ICI, à partir des gestes, et comparée au rendu d'une traite du même projet."""
+import argparse, atexit, json, os, shutil, subprocess, sys, tempfile
+import numpy as np
+HERE = os.path.dirname(os.path.abspath(__file__)); BUILD = os.environ.get("OP_BUILD", HERE + "/build"); BIN = BUILD + "/op-proto"
+a = argparse.ArgumentParser(); a.add_argument("--work", required=True); a.add_argument("parts", nargs="+"); o = a.parse_args()
+bad = 0; T = tempfile.mkdtemp(prefix="opsess"); os.environ["TMPDIR"] = T
+def say(ok, *m):
+    global bad; bad += not ok; print("ok " if ok else "NON", *m, flush=True)
+made = []
+def write(n, p):
+    """Un projet dérivé, écrit à côté de l'original pour retrouver ses fichiers son ; effacé à la fin."""
+    q = "%s/projects/%s/_%d_%d.objekat" % (o.work, n, os.getpid(), len(made)); json.dump(p, open(q, "w")); made.append(q); return q
+atexit.register(lambda: [os.remove(q) for q in made])
+def dry(n):
+    """Le même projet, sans les effets qui ont une mémoire (les latents restent)."""
+    def w(x):
+        if isinstance(x, dict): return {k: [w(y) for y in v if "AUPeakLimiter" in json.dumps(y)] if k == "plugins" and isinstance(v, list) else w(v) for k, v in x.items()}
+        return [w(y) for y in x] if isinstance(x, list) else x
+    f = proj(n); return write(os.path.basename(os.path.dirname(f)), w(json.load(open(f))))
+def limiter(x):
+    if isinstance(x, dict):
+        if x.get("name") == "AUPeakLimiter" and "stateXML" in x: return x
+        x = list(x.values())
+    return next((r for r in map(limiter, x if isinstance(x, list) else []) if r), None)
+def top(p): return [i for i in p["items"] if "children" in i["kind"]]
+def proj(n):
+    """NOM, ou NOM+groupe+main : le même avec un limiteur Apple (96 échantillons de latence) en plus, là."""
+    if "/" in n: return n
+    n, *more = n.split("+"); f = "%s/projects/%s/%s.objekat" % (o.work, n, n)
+    if not more: return f
+    p = json.load(open(f)); lim = limiter(json.load(open(proj("latence"))))
+    for w in [w for w in more if w.startswith("tiers")]:      # +tiers034 : sur le groupe, ces plugins-là de WORK/tiers.json (une liste recopiée d'un vrai projet)
+        t = json.load(open(o.work + "/tiers.json")); g = top(p)[0]; g["plugins"] = g.get("plugins", []) + [dict(t[int(k)], id="2222222%s-1111-1111-1111-111111111111" % k) for k in w[5:]]
+    more = [w for w in more if not w.startswith("tiers")]
+    for i, w in enumerate(more):
+        x = top(p)[0] if w == "groupe" else next(s for s in p["stems"] if s["name"] == "Main"); x["plugins"] = x.get("plugins", []) + [dict(lim, id="1111111%d-1111-1111-1111-111111111111" % i)]
+    return write(n, p)
+def f32(p): return np.fromfile(p, "<f4").reshape(-1, 2).T
+def run(*x):
+    p = subprocess.run([BIN, *map(str, x)], capture_output=True, text=True); assert p.returncode == 0, (x, p.returncode, p.stderr[-400:]); return json.loads(p.stdout)
+def render(n, seconds=8, *x):
+    run("render", proj(n), T + "/r.f32", "--seconds=%g" % seconds, "--block=512", *x); return f32(T + "/r.f32")
+def sess(n, script, seconds, *x):
+    j = run("session", proj(n), "--script=" + script, "--seconds=%g" % seconds, "--out=" + T + "/s.f32", *x); return j, f32(T + "/s.f32")
+def line(n, segs):
+    """segs = [(horloge, timeline, joue, in, out)] ; rend la timeline de chaque échantillon, -1 à l'arrêt."""
+    t = np.full(n, -1, np.int64)
+    for i, (c, at, on, a, b) in enumerate(segs):
+        e = min(n, segs[i + 1][0] if i + 1 < len(segs) else n)
+        if not on or e <= c: t[c:max(c, e)] = -1; continue
+        p = at
+        for k in range(c, e):
+            t[k] = p; p += 1
+            if b > a and at < b and p == b: p = a
+    return t
+def expect(m, t): return np.where(t >= 0, m[:, np.clip(t, 0, m.shape[1] - 1)], 0)
+def db(x): return round(20 * np.log10(max(np.abs(x).max(initial=0), 1e-12)), 1)
+def clocks(j, name): return [e["clock"] for e in j["log"] if e.get("event") == name]
+
+def r0(n, sec=""):
+    """Boucle, saut, arrêt, reprise, bornes changées en route."""
+    if sec: n = dry(n)
+    m = render(n); script = "0 loop 24000 48000; 0 play 0; 100000 loop 24000 40000; 140000 seek 70001; 160000 stop; 175000 play 12345; 200000 loop 0 0"
+    j, s = sess(n, script, 5.2); N = s.shape[1]
+    # `loop` prend effet à ce qui n'est pas encore calculé : l'horloge est lue, la timeline qui en découle est recalculée ici.
+    p, l, k, st = clocks(j, "play"), j["maps"], clocks(j, "seek")[0], clocks(j, "stop")[0]
+    segs = [(p[0], 0, 1, 24000, 48000)]
+    def at(c): return int(line(c + 1, segs)[c])
+    segs.append((l[2], at(l[2]), 1, 24000, 40000)); segs.append((k, 70001, 1, 24000, 40000)); segs.append((st, 0, 0, 0, 0)); segs.append((p[1], 12345, 1, 24000, 40000)); segs.append((l[-1], at(l[-1]), 1, 0, 0))
+    t = line(N, segs); w = expect(m, t); d = np.abs(s - w).max(0); jumps = int((np.diff(t) != 1).sum()); far = np.ones(N, bool)
+    for c in np.flatnonzero(np.diff(t) != 1): far[max(0, c - 64):c + 24000] = False
+    if sec: n = os.path.basename(os.path.dirname(n)) + " (sec)"
+    say(db(s) > -60 and d.max() == 0 and not j["feed_missed"], n, "attendu == joué, %d sauts ; écart max %s dB, hors 0,5 s après un saut %s dB, premier écart à %s, manqués %d" % (jumps, db(d), db(d[far]), next(iter(np.flatnonzero(d)), None), j["feed_missed"]))
+
+def wav(p):
+    """Lu à la main, comme le ferait un autre logiciel : l'en-tête fait foi."""
+    b = open(p, "rb").read(); assert b[:4] in (b"RIFF", b"RF64") and b[8:12] == b"WAVE"; i, info = 12, {}
+    while i + 8 <= len(b):
+        k, n = b[i:i + 4], int.from_bytes(b[i + 4:i + 8], "little"); info[k] = (i + 8, n); i += 8 + n + n % 2
+    f, d = info[b"fmt "][0], info[b"data"]; ch, sr = b[f + 2], int.from_bytes(b[f + 4:f + 8], "little"); assert b[f] == 3 and d[0] + d[1] <= len(b)
+    return np.frombuffer(b[d[0]:d[0] + d[1]], "<f4").reshape(-1, ch).T, sr
+def noise(c, ch):
+    c = np.asarray(c, np.int64).astype(np.uint64); x = c * np.uint64(0x9E3779B97F4A7C15) + np.uint64(((ch + 1) * 0xD1B54A32D192ED03) & (2**64 - 1)); x ^= x >> np.uint64(32); x *= np.uint64(0xD6E8FEB86659FD93); x ^= x >> np.uint64(32)
+    return ((x & np.uint64(0xffffff)).astype(np.int64) - 0x800000).astype(np.float32) / np.float32(8388608) * np.float32(0.25)
+def takes(j): return [e for e in j["log"] if "frames" in e]
+def walk(journal, c0, n):
+    """La timeline de chaque image du fichier, d'après le seul journal."""
+    t = np.zeros(n, np.int64)
+    for i, (c, at) in enumerate(journal):
+        e = journal[i + 1][0] if i + 1 < len(journal) else c0 + n; t[c - c0:e - c0] = at + np.arange(e - c)
+    return t
+
+def place(n, H=32, S=512, sr=48000):
+    """E1 : ce qui a été joué revient par l'entrée ; chaque image du fichier doit être celle de la timeline que le journal annonce."""
+    H, S, sr = int(H), int(S), int(sr); q = dry(n); m = render(q, 8, "--sr=%d" % sr); P = T + "/p"
+    # à froid ; au vol avec sortie en route ; en boucle ; arrêt
+    for name, script in (("à froid", "0 seek 30011; 20001 rec %s 0:2,2:1; 120000 stop"), ("au vol", "0 play 0; 50003 rec %s 0:2,2:1; 90017 recstop"), ("boucle", "0 loop 24000 48000; 0 play 1234; 30000 rec %s 0:2,2:1; 190000 stop")):
+        j, s = sess(q, script % P, 5, "--input=loopback", "--sr=%d" % sr, "--block=%d" % H, "--session-block=%d" % S, "--inlat=71", "--outlat=203"); k = takes(j); ok = len(k) == 2
+        x, r = wav(k[0]["rec"]); c0, N = k[0]["c0"], x.shape[1]; t = walk(k[0]["journal"], c0, N); y, _ = wav(k[1]["rec"])
+        same = np.array_equal(x, m[:, t]) and np.array_equal(x, s[:, c0:c0 + N]) and np.array_equal(y[0], noise(np.arange(c0, c0 + N) + j["delay"], 2))
+        say(ok and same and r == sr and N == k[0]["c1"] - c0 and not k[0]["lost"] and db(x) > -60, "%s %s, %d/%d à %d : %d images, %d point(s) au journal, début à %d, niveau %s dB, identique %s" % (n, name, H, S, sr, N, len(k[0]["journal"]), t[0], db(x), same))
+
+def bounds(n):
+    """E3 : 20 tours, bornes changées en route."""
+    q = dry(n); m = render(q); P = T + "/p"; j, s = sess(q, "0 loop 24000 36000; 0 play 24000; 1000 rec %s 0:2; 100000 loop 24000 40000; 200000 loop 30000 40000; 290000 stop" % P, 7, "--input=loopback")
+    k = takes(j)[0]; x, _ = wav(k["rec"]); t = walk(k["journal"], k["c0"], x.shape[1]); w = line(x.shape[1] + k["c0"], [(j["maps"][1], 24000, 1, 24000, 36000)])
+    turns = len(k["journal"]) - 1; lens = [int(b[0] - a[0]) for a, b in zip(k["journal"], k["journal"][1:])]
+    say(turns >= 20 and np.array_equal(x, m[:, t]) and np.array_equal(w[k["c0"]:k["c0"] + 90000], t[:90000]) and set(lens[1:]) >= {12000, 16000, 10000} and set(lens[1:]) <= {12000, 16000, 10000}, "%s : %d tours, durées %s, identique %s" % (n, turns, sorted(set(lens[1:])), np.array_equal(x, m[:, t])))
+
+def noise_ok(e, j, x, i):
+    return np.array_equal(x[0], noise(np.arange(e["c0"], e["c0"] + x.shape[1]) + j["delay"], i))
+def eight(P): return P + " " + ",".join(str(i) for i in range(8))
+SPY = dict(os.environ, DYLD_INSERT_LIBRARIES=BUILD + "/spy.dylib")
+def long(n, seconds, *x):
+    """E2, E5, E7 : 8 entrées, en temps réel, écoute comprise si demandée ; espion d'allocations et de verrous."""
+    seconds = float(seconds); P = T + "/p"; x = [y.replace("@", ":") for y in x]; stall = any("stall" in y for y in x); b = [BIN, "session", proj(n), "--device=paced", "--seconds=%g" % seconds, "--count-allocs", "--script=0 loop 4704000 5174400; 0 play 4704000; 9600 arm %s; 24000 rec; %d stop" % (eight(P), (seconds - .5) * 48000), *x]
+    p = subprocess.run(b, capture_output=True, text=True, env=SPY); assert p.returncode == 0, p.stderr[-300:]; j = json.loads(p.stdout); k = takes(j); same = []
+    for i, e in enumerate(k): x_, _ = wav(e["rec"]); same.append(noise_ok(e, j, x_, i) and x_.shape[1] == e["c1"] - e["c0"]); os.remove(e["rec"])
+    wit = "--witness" in x; good = len(k) == 8 and all(same) and not any(e["lost"] for e in k)
+    say(good and (stall or j["feed_missed"] == 0) and j["over_budget"] == 0 and (j["alloc_engine"], j["locks"], j["file_io"]) == ((2, 1, 1) if wit else (0, 0, 0)), "%s %g s : 8 fichiers de %d images identiques %s ; blocs de session manqués %d%s, blocs live hors budget %d, rappels tardifs %d, p99,9 %s %%, max %s %%, %s cœur ; allocations moteur %d (plugins %d), verrous %d, fichier %d%s" % (n, seconds, k[0]["frames"] if k else 0, "%s, trous %d" % (all(same), sum(e["lost"] for e in k)), j["feed_missed"], " (%d blocages)" % j["stalls"] if stall else "", j["over_budget"], j["late_callbacks"], j["p999"], j["max"], j["cores"], j["alloc_engine"], j["alloc_plugin"], j["locks"], j["file_io"], " (témoin attendu : 2, 1, 1)" if wit else ""))
+    for q in j["slow"]: print("      à %.2f s : %.0f %% du budget, dont calcul %.0f ; entrée du banc %.0f, prise %.0f, moteur %.0f (plugins %.0f), fin du banc %.0f ; défauts de page %d" % (q[0] / 48000, *q[1:9]))
+
+def cpu(n, where, seconds=6):
+    """E10 : la session seule, contre session + écoute + 8 entrées enregistrées. En alternance, médianes."""
+    r = {0: [], 1: []}; go = "0 loop 4704000 5174400; 0 play 4704000"
+    for k in range(6): r[k % 2].append(run("session", proj(n), "--device=paced", "--seconds=%s" % seconds, *(["--script=%s; 9600 arm %s; 12000 rec" % (go, eight(T + "/p")), "--listen=" + where.replace("@", ":")] if k % 2 else ["--script=" + go]))["cores"])
+    a, b = np.median(r[0]), np.median(r[1]); say(b - a <= .05, "%s : session seule %.3f cœur, avec écoute et 8 entrées %.3f, soit %+.3f (%s / %s)" % (n, a, b, b - a, r[0], r[1]))
+
+def disk(n, ms):
+    """E4 : l'écriture bloquée `ms`."""
+    ms = int(ms); P = T + "/p"; j = run("session", proj(n), "--device=paced", "--seconds=%g" % (ms / 1000 + 7), "--script=0 play 0; 9600 arm %s; 24000 rec; 72000 diskstall %d; %d stop" % (eight(P), ms, (ms / 1000 + 6) * 48000)); k = takes(j); ok = len(k) == 8; holes = 0
+    for i, e in enumerate(k):
+        x, _ = wav(e["rec"]); w = noise(np.arange(e["c0"], e["c0"] + x.shape[1]) + j["delay"], i); z = x[0] != w; holes = int(z.sum()); g = np.flatnonzero(z)
+        ok &= x.shape[1] == e["c1"] - e["c0"] and abs(holes - e["lost"]) <= 2 and (holes == 0 or (np.all(x[0][g] == 0) and g[-1] - g[0] + 1 - holes <= 2))
+    say(ok and (holes == 0) == (ms <= 9000), "disque bloqué %g s : longueur exacte, %d image(s) perdue(s) (%.2f s), d'un seul tenant, comptées %s, le reste en place %s" % (ms / 1000, holes, holes / 48000, k[-1]["lost"], ok))
+
+def kill(n):
+    """E4 : l'app tuée net pendant la prise."""
+    import time
+    P = T + "/p"; p = subprocess.Popen([BIN, "session", proj(n), "--device=paced", "--seconds=30", "--script=0 play 0; 9600 arm " + eight(P) + "; 24000 rec"], stdout=subprocess.PIPE)
+    while not os.path.exists(P + "_7.wav"): time.sleep(.002)
+    time.sleep(.3)
+    t = time.time(); time.sleep(6.3); p.kill(); t = time.time() - t; p.wait(); worst = 0; ok = True
+    for i in range(8):
+        x, _ = wav(P + "_%d.wav" % i); c = np.arange(x.shape[1]); s = next((s for s in range(24000, 27000) if np.array_equal(x[0][:64], noise(np.arange(64) + s, i))), None)
+        ok &= s is not None and np.array_equal(x[0], noise(c + (s or 0), i)); worst = max(worst, t - x.shape[1] / 48000)
+    say(ok and worst <= 1.05, "kill -9 après %.2f s : 8 fichiers relus, contenu exact %s, perdu au pire %.2f s" % (t, ok, worst))
+
+def full(n):
+    """E4 : le disque refuse (taille de fichier bornée) : la prise s'arrête, ce qui est écrit reste lisible."""
+    import resource, signal
+    P = T + "/p"; signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+    p = subprocess.run([BIN, "session", proj(n), "--device=paced", "--seconds=5", "--script=0 play 0; 9600 arm %s; 24000 rec; 200000 stop" % eight(P)], capture_output=True, text=True, restore_signals=False, preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (300000, 300000)))
+    j = json.loads(p.stdout); k = takes(j); ok = len(k) == 8 and all(e["status"] < 0 for e in k)
+    for i, e in enumerate(k): x, _ = wav(e["rec"]); ok &= noise_ok(e, j, x, i) and x.shape[1] == e["frames"] > 60000
+    say(ok, "disque plein : état %s, %d images lisibles et exactes par fichier, la lecture continue (manqués %d)" % (k[0]["status"], k[0]["frames"], j["feed_missed"]))
+
+def space(n):
+    """E4 : trop peu de place libre. Avant : rien ne s'arme. Pendant : la prise s'arrête, lisible, la lecture continue."""
+    huge = 1 << 30
+    j, _ = sess(n, "0 play 0; 4800 minfree %d; 9600 arm %s; 24000 rec" % (huge, eight(T + "/p")), 3, "--device=paced"); say(not takes(j), "place insuffisante avant : aucune prise armée")
+    j, _ = sess(n, "0 play 0; 9600 arm %s; 24000 rec; 96000 minfree %d" % (eight(T + "/p"), huge), 6, "--device=paced"); k = takes(j); ok = len(k) == 8 and all(e["status"] == -28 for e in k)
+    for i, e in enumerate(k): x, _ = wav(e["rec"]); ok &= noise_ok(e, j, x, i) and x.shape[1] == e["frames"] > 60000
+    say(ok, "place insuffisante pendant : état %s, %s images lisibles et exactes par fichier, manqués %d" % (k and k[0]["status"], k and k[0]["frames"], j["feed_missed"]))
+
+def listen(n, g=0):
+    """E6 et « deux blocs = un bloc » : le contenu ne bouge pas, l'entrée n'a que la latence des plugins traversés."""
+    name, n = n, proj(n); m = render(n, 5); play = "0 play 0"
+    j, base = sess(n, play, 4, "--input=silence", "--listen=%s:0" % g); p = clocks(j, "play")[0]; k = base.shape[1] - p
+    d = base[:, p:] - m[:, :k]; say(db(d) < -120 and not j["feed_missed"], name, "écoute du groupe %s, %d nœuds en direct : écart avec le rendu %s dB, manqués %d" % (g, j["live_nodes"], db(d), j["feed_missed"]))
+    for script, what in ((play, "en lecture"), ("0 stop", "à l'arrêt")):
+        if script == "0 stop": _, base = sess(n, script, 4, "--input=silence", "--listen=%s:0" % g)
+        for where in ([g, -1] if int(g) >= 0 else [g]):
+            _, y = sess(n, script, 4, "--input=impulse", "--listen=%s:0" % where); _, b = sess(n, script, 4, "--input=silence", "--listen=%s:0" % where)
+            x = np.abs(y - b).max(0); i = np.flatnonzero(x > 1e-5); want = 0 if where == -1 else latency(n)
+            say(len(i) and i[0] - 48005 == want, "   %s, %s : retard ajouté %s, plugins traversés %s, niveau %s dB" % (what, "par le groupe et le Main" if where != -1 else "après le Main", i[0] - 48005 if len(i) else "rien entendu", want, db(x)))
+def latency(n):
+    """AUPeakLimiter annonce 96 échantillons à 48 kHz ; compté dans le fichier, sur le chemin groupe 0 → stem → Main."""
+    p = json.load(open(proj(n))); g = top(p)[0]; chain = g.get("plugins", []) + [x for s in p.get("stems", []) if s["name"] == "Main" or s["id"] == g.get("stemID") for x in s.get("plugins", [])]
+    return 96 * sum(x["name"] == "AUPeakLimiter" for x in chain)
+
+def toggle(n, g=0, mode="offline", keep="", want=1):
+    """E9 : l'écoute allumée et coupée sans arrêt pendant une lecture en boucle, comparée à la même session jamais basculée."""
+    name, n, want = n, proj(n), int(want); extra = ["--listen=%s:1" % keep] if keep else []; head = "0 loop 24000 60000; 0 play 0"; sw = "; ".join("%d %s %s 0" % (20000 + 14000 * k + 37 * k * k, ("listen", "unlisten")[k % 2], g) for k in range(12)); dev = "--device=" + mode; S = 5
+    ja, a_ = sess(n, head, S, "--input=silence", dev, *extra); j, b = sess(n, head + "; " + sw, S, "--input=silence", dev, *extra); t = [e for e in j["log"] if "toggled" in e]
+    if mode == "offline": d = b - a_
+    else:   # en temps réel, seul le départ peut tomber sur une autre horloge
+        s = clocks(j, "play")[0] - clocks(ja, "play")[0]; d = b[:, max(s, 0):b.shape[1] + min(s, 0)] - a_[:, max(-s, 0):a_.shape[1] - max(s, 0)]
+    same = db(d) < -120
+    if not want: say(not same and len(t) == 12, "%s, témoin : sans transmettre l'état, l'écart est de %s dB, donc le banc entend une bascule ratée" % (name, db(d))); return
+    say(len(t) == 12 and j["feed_missed"] == 0 and same and db(a_) > -40, "%s groupe %s%s, %s : %d bascules, écart avec la même lecture sans bascule %s dB, manqués %d" % (name, g, " (groupe %s écouté en continu)" % keep if keep else "", mode, len(t), db(d), j["feed_missed"]))
+    # l'entrée elle-même : une sinusoïde qui entre et sort sans marche
+    if keep: return
+    j, y = sess(n, "0 stop; " + sw, S, "--input=sine", dev, *extra); step = np.abs(np.diff(y[0])).max(); peak = np.abs(y).max(); say(peak > .01 and step < peak * 2 * np.pi * 220 / 48000 * 1.1, "   entrée sinus à l'arrêt : niveau %s dB, plus grande marche %.5f (pente d'un sinus continu %.5f)" % (db(y), step, peak * 2 * np.pi * 220 / 48000))
+
+def piano(more=()):
+    """Un groupe qui porte l'instrument, avec deux clips MIDI dedans ; dérivé du projet `midi`."""
+    p = json.load(open(proj("midi"))); c = p["items"][0]; ins = c.pop("instruments"); d = json.loads(json.dumps(c)); d["id"] = "22222222-2222-2222-2222-222222222222"; d["startTime"] = 3.5
+    c["instruments"] = []; d["instruments"] = []; g = {k: v for k, v in c.items() if k not in ("kind", "id")}; g.update(id="33333333-3333-3333-3333-333333333333", startTime=0, duration=6.5, instruments=ins, kind={"type": "group", "children": [c, d]}); p["items"] = [g, *more]
+    return write("midi", p)
+def midi_ref():
+    """Pour mémoire : les trois projets MIDI du banc contre Tracktion (DLS d'Apple ; hors des seuils du plan)."""
+    sys.path.insert(0, HERE + "/../moteur-rust-etape0"); from reference import read, diff
+    for n in ("midi", "midi_boucle", "midi_expr"):
+        r, _ = read("%s/A/%s.wav" % (o.work, n)); run("render", proj(n), T + "/m.wav", "--seconds=%g" % (r.shape[1] / 48000), "--block=512"); x, _ = read(T + "/m.wav"); k = min(r.shape[1], x.shape[1]); print("   ", n, "contre Tracktion :", diff(r[:, :k], x[:, :k]))
+def keys(mode="paced"):
+    """E8 : une touche jouée exactement avec ce qu'on entend est écrite à sa place, boucle comprise ; rien ne reste tenu."""
+    n = piano(); rng = np.random.RandomState(4); at = np.sort(rng.randint(9000, 330000, 60)) if mode == "paced" else np.sort(rng.randint(9000, 330000, 200))
+    j, s = sess(n, "0 loop 24000 96000; 0 play 0; 200000 listen 0 keys; 280000 unlisten 0 keys; 340000 stop", 8, "--device=" + mode, "--input=silence", "--keys=" + ",".join("%d:%d:%d" % (c, 40 + k % 40, 3000 + 700 * (k % 9)) for k, c in enumerate(at)))
+    t = line(400000, [(clocks(j, "play")[0], 0, 1, 24000, 96000)]); on = [x for x in j["played"] if x[2] == 0x90]; e = np.array([x[1] for x in on]) - t[at]; dt = np.array([x[0] for x in on]) - at
+    say(len(on) == len(at) and np.abs(dt).max() <= 48 and np.array_equal(t[[x[0] for x in on]], [x[1] for x in on]), "clavier, %s : %d touches, écart entre la note écrite et le son entendu : pire %.3f ms, moyenne %.3f ms (seuil 1 ms)" % (mode, len(on), np.abs(dt).max() / 48, dt.mean() / 48))
+    say(j["held"] == 0 and j["held_max"] >= 3, "   notes tenues à la fin %d (au plus %d en route), manqués %d" % (j["held"], j["held_max"], j["feed_missed"]))
+def stuck():
+    """E8 : des touches et des notes de clip encore enfoncées à chaque geste. `never` : jamais relâchées à la main."""
+    n = piano(); hold = lambda *c: "--keys=" + ",".join("%d:%d:9999999" % (x, 90 + i) for i, x in enumerate(c)); one = "0 listen 0 keys; 4000 play 0"
+    for what, script, k in (("arrêt", one + "; 60000 stop", hold(20000, 50000)), ("saut", one + "; 60000 seek 200000", hold(20000)), ("sortie du groupe", one + "; 60000 seek 290000", hold(80000)), ("saut hors du groupe", one + "; 60000 seek 400000", hold(50000)),
+                            ("écoute coupée", one + "; 60000 unlisten 0 keys", hold(20000, 50000)), ("bornes de boucle", one + "; 30000 loop 0 60000; 150000 loop 0 0; 160000 stop", hold(20000)), ("boucle qui coupe une note", "0 loop 0 30000; 0 play 0; 170000 stop", "--keys=")):
+        j, s = sess(n, script, 6, "--input=silence", k); say(j["held"] == 0 and j["held_max"] > 0, "note tenue puis %s : %d restante(s), %d en route au plus" % (what, j["held"], j["held_max"]))
+    j, s = sess(n, one + "; 30000 loop 0 60000", 4, "--input=silence", hold(20000)); say(j["held"] >= 1, "   une touche tenue survit au tour de boucle (%d tenue(s) à la fin, voulu ≥ 1)" % j["held"])
+def alike():
+    """Une touche et une note de clip donnent le même son ; l'écoute du clavier allumée ne change pas les clips."""
+    n = piano(); a = "0 listen 0 keys; 4000 play 0"; j, x = sess(n, a, 3, "--input=silence"); p = clocks(j, "play")[0]; q = json.load(open(n)); extra = json.loads(json.dumps(q["items"][0]["kind"]["children"][0])); extra.update(id="4" * 8 + "-4444-4444-4444-444444444444"); extra["kind"]["notes"] = [dict(extra["kind"]["notes"][0], pitch=50, velocity=100, startBeat=1 + 10 / 24000, lengthBeats=.5)]
+    q["items"][0]["kind"]["children"].append(extra); _, y = sess(write("midi", q), a, 3, "--input=silence"); _, z = sess(n, a, 3, "--input=silence", "--keys=%d:50:12000" % (p + 24010 - 32 - 128)); d = y - z
+    say(db(y - x) > -40 and db(d) < -120, "touche = note de clip au même instant : écart %s dB (la note elle-même : %s dB) ; arrivée → son : 32 échantillons, un bloc" % (db(d), db(y - x)))
+def spy(what):
+    """E7, là où le fil audio fait autre chose que jouer : bascules, sauts, boucle, clavier."""
+    if what == "midi": n = piano(); sw = "20000 listen 0 keys; 60000 unlisten 0 keys; 90000 listen 0 keys; 120000 seek 30000; 150000 stop; 160000 play 0"; k = "--keys=" + ",".join("%d:%d:5000" % (25000 + 1500 * i, 40 + i % 30) for i in range(90))
+    else: n = proj(what); sw = "; ".join("%d %s 0 0" % (20000 + 14000 * k, ("listen", "unlisten")[k % 2]) for k in range(10)) + "; 170000 seek 5000"; k = "--keys="
+    p = subprocess.run([BIN, "session", n, "--device=paced", "--seconds=5", "--count-allocs", "--script=0 loop 24000 60000; 0 play 0; " + sw, k], capture_output=True, text=True, env=SPY); j = json.loads(p.stdout)
+    say(j["alloc_engine"] == j["locks"] == j["file_io"] == 0 and j["over_budget"] == 0, "%s : %d bascules, %d touches ; allocations moteur %d (plugins %d), verrous %d, fichier %d ; hors budget %d, pire bloc %s %%, manqués %d" % (what, sum("toggled" in e for e in j["log"]), len(j["played"]), j["alloc_engine"], j["alloc_plugin"], j["locks"], j["file_io"], j["over_budget"], j["max"], j["feed_missed"]))
+def shifted(n):
+    """Début des rendus : le même projet décalé de 1,024 s donne le même son (un amorçage manqué se verrait ici)."""
+    p = json.load(open(proj(n)))
+    def mv(i): i["startTime"] += 1.024; [mv(c) for c in i["kind"].get("children", [])]
+    for i in p["items"]: mv(i)
+    a, b = render(n, 5), render(write(n.split("+")[0], p), 5); d = a[:, :150000] - b[:, 49152:49152 + 150000]; say(db(d) <= -100, n, "décalé de 1,024 s : écart %s dB" % db(d))
+
+for part in o.parts:
+    f, *x = part.split(":"); globals()[f](*x)
+shutil.rmtree(T); print("%d problème(s)" % bad); sys.exit(bad > 0)

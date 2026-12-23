@@ -14,9 +14,14 @@ use std::thread::JoinHandle;
 
 mod clip;
 mod dsp;
+mod map;
+mod midi;
+mod rec;
 mod wait;
 use clip::{Clip, Phases, Source, Table};
-use dsp::{pan_gains, to_samples, Compressor, Envelope, Ramp};
+use dsp::{pan_gains, Compressor, Envelope, Ramp};
+use map::{runs, Map, Runs};
+use midi::{Events, MidiClip, MidiIn, OPMidi, Player};
 use wait::{now_ticks, relax, Waiter};
 
 #[repr(C)]
@@ -30,7 +35,7 @@ pub struct OPFx { kind: i32, id: i32, latency: i32, host: i32, slot: i32, p: [f3
 pub struct OPNode {
     kind: i32, parent: i32, start: f64, duration: f64, source: i32, muted: i32, offset: f64, speed: f64,
     loop_in: f64, loop_out: f64, fade_in: f64, fade_out: f64, curve_in: i32, curve_out: i32,
-    bend_in: f32, bend_out: f32, gain_db: f32, pan: f32, fx: *const OPFx, num_fx: i32, _pad: i32,
+    bend_in: f32, bend_out: f32, gain_db: f32, pan: f32, fx: *const OPFx, num_fx: i32, lead: i32, channels: i32, key: i32, midi: *const OPMidi, num_midi: i32, _pad: i32,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -41,7 +46,7 @@ pub struct OPSlot { sreq: *const AtomicU32, sdone: *const AtomicU32, input: [*mu
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct OPHost { req: *const AtomicU32, dead: *const AtomicI32, slots: *const OPSlot, num_slots: i32, _pad: i32 }
-type ProcessFn = extern "C" fn(*mut c_void, i32, *const *mut f32, i32);
+type ProcessFn = extern "C" fn(*mut c_void, i32, *const *mut f32, i32, *const OPMidi, i32);
 type ThreadFn = extern "C" fn(*mut c_void, i32);
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -58,21 +63,25 @@ const GROUP: i32 = 1;
 const STEM: i32 = 3;
 const FEED: i32 = 5;
 const INPUT: i32 = 6;
+/// Un clip MIDI, et le clavier en direct : ils ne sortent pas de son, mais des messages pour l'instrument au-dessus.
+const MIDI: i32 = 7;
+const KEYS: i32 = 8;
 const TAP_INPUT: i32 = 0;
 const TAP_PRE: i32 = 1;
 const GAIN_RAMP: f64 = 0.05;
 
 type Stereo = [Vec<f32>; 2];
 
-/// Passage du gros bloc au petit : un anneau indexé par la position dans la timeline. La session écrit en avance,
+/// Passage du gros bloc au petit : un anneau indexé par l'horloge, qui ne recule jamais (la timeline, elle, boucle). La session écrit en avance,
 /// le trajet en direct lit et n'attend JAMAIS : ce qui manque est du silence, compté.
-pub struct Ring { c: [Vec<UnsafeCell<f32>>; 2], end: Pad<AtomicI64>, missed: AtomicU32 }
+pub struct Ring { c: [Vec<UnsafeCell<f32>>; 2], end: Pad<AtomicI64>, floor: AtomicI64, missed: AtomicU32 }
 unsafe impl Sync for Ring {}
 impl Ring {
     unsafe fn write(&self, pos: i64, b: Option<&Stereo>, n: usize) {
         let m = self.c[0].len() - 1;
-        for c in 0..2 { for i in 0..n { *self.c[c][(pos + i as i64) as usize & m].get() = b.map_or(0.0, |b| b[c][i]); } }
-        self.end.0.store(pos + n as i64, Release);
+        let from = (self.floor.load(Relaxed) - pos).clamp(0, n as i64) as usize;
+        for c in 0..2 { for i in from..n { *self.c[c][(pos + i as i64) as usize & m].get() = b.map_or(0.0, |b| b[c][i]); } }
+        self.end.0.store((pos + n as i64).max(self.floor.load(Relaxed)), Release);
     }
     unsafe fn read(&self, pos: i64, l: &mut [f32], r: &mut [f32]) -> bool {
         let (m, end) = (self.c[0].len() - 1, self.end.0.load(Acquire));
@@ -85,20 +94,30 @@ impl Ring {
 #[no_mangle]
 pub extern "C" fn op_ring_create(len: i32) -> *mut Ring {
     let v = || (0..(len as usize).next_power_of_two()).map(|_| UnsafeCell::new(0.0)).collect();
-    Box::into_raw(Box::new(Ring { c: [v(), v()], end: Pad(AtomicI64::new(i64::MIN / 2)), missed: AtomicU32::new(0) }))
+    Box::into_raw(Box::new(Ring { c: [v(), v()], end: Pad(AtomicI64::new(i64::MIN / 2)), floor: AtomicI64::new(i64::MIN / 2), missed: AtomicU32::new(0) }))
 }
 #[no_mangle]
 pub unsafe extern "C" fn op_ring_missed(r: *const Ring) -> u32 { (*r).missed.load(Relaxed) }
+/// Un geste de transport refait ce qui était prêt d'avance : l'anneau oublie tout à partir de `clock`, garde ce qui précède.
+#[no_mangle]
+pub unsafe extern "C" fn op_ring_rewind(r: *const Ring, clock: i64) { (*r).floor.store(clock, Relaxed); (*r).end.0.store(clock, Release); }
 #[no_mangle]
 pub unsafe extern "C" fn op_ring_destroy(r: *mut Ring) { drop(Box::from_raw(r)); }
 /// Un FEED lit l'anneau, tout autre nœud y dépose sa sortie. À poser avant le premier bloc.
 #[no_mangle]
 pub unsafe extern "C" fn op_set_ring(e: *mut Engine, node: i32, r: *const Ring) { let s: &Shared = &(*e).s; (*s.nodes[node as usize].get()).ring = r; }
-/// L'entrée en direct du bloc à venir (le fil audio, juste avant `op_process`).
+/// Le clavier que ce nœud écoute.
 #[no_mangle]
-pub unsafe extern "C" fn op_set_input(e: *mut Engine, l: *const f32, r: *const f32) {
-    let s: &Shared = &(*e).s; s.input[0].store(l as *mut f32, Relaxed); s.input[1].store(r as *mut f32, Relaxed);
-}
+pub unsafe extern "C" fn op_set_keys(e: *mut Engine, node: i32, m: *const MidiIn) { let s: &Shared = &(*e).s; (*s.nodes[node as usize].get()).keys = m; }
+/// La table horloge → timeline, partagée entre moteurs. À poser avant le premier bloc.
+#[no_mangle]
+pub unsafe extern "C" fn op_set_map(e: *mut Engine, m: *const Map) { let s: &Shared = &(*e).s; s.map.store(m as *mut Map, Release); }
+/// L'entrée en direct du bloc à venir : tous les canaux de la carte (le fil audio, juste avant `op_process`).
+#[no_mangle]
+pub unsafe extern "C" fn op_set_input(e: *mut Engine, ch: *const *const f32) { let s: &Shared = &(*e).s; s.input.store(ch as *mut *const f32, Relaxed); }
+/// L'avance à laquelle un nœud lit ses sources : celle de l'anneau qui l'alimente.
+#[no_mangle]
+pub unsafe extern "C" fn op_node_lead(e: *mut Engine, node: i32) -> i32 { let s: &Shared = &(*e).s; let n = &*s.nodes[node as usize].get(); (n.lout + n.lat) as i32 }
 
 /// Une sortie de nœud (la principale, puis une par envoi). `silent` : rien à additionner.
 struct Out { buf: Stereo, silent: bool }
@@ -106,10 +125,12 @@ struct Out { buf: Stereo, silent: bool }
 /// Retard d'une arête : quand un nœud alimente deux destinations qui n'ont pas la même avance.
 struct Delay { n: usize, ring: Stereo, at: usize, next_pos: i64, quiet: usize }
 
-struct Edge { from: usize, out: usize, delay: Option<Delay> }
+struct Edge { from: usize, out: usize, delay: Option<Delay>, key: i32 }
 
 enum Fx {
     Plugin(i32),
+    /// Rend dans un tampon à part, ajouté au contenu : un instrument écrase ce qu'on lui tend.
+    Instrument(i32, Stereo),
     Comp(Compressor),
     /// Chaîne isolée. `asked` : le bloc confié à l'hôte, dont on lira la réponse au bloc suivant.
     Remote { host: usize, slot: OPSlot, asked: Option<i64>, muted: bool },
@@ -123,6 +144,8 @@ struct Node {
     lat: i64,
     slack: i64,
     muted: bool,
+    /// Tourne aussi transport arrêté : en aval d'une entrée, ou bus sans fin.
+    always: bool,
     env: Option<Envelope>,
     clip: Option<Clip>,
     edges: Vec<Edge>,
@@ -132,6 +155,14 @@ struct Node {
     outs: Vec<Out>,
     lost: bool,
     ring: *const Ring,
+    /// Une entrée : son premier canal sur la carte, et combien.
+    input: (usize, usize),
+    notes: Option<MidiClip>,
+    keys: *const MidiIn,
+    /// Messages reçus ou produits ce bloc-ci, et ceux donnés à l'instrument.
+    events: Events,
+    played: Events,
+    player: Option<Player>,
 }
 
 #[repr(align(64))]
@@ -170,7 +201,11 @@ struct Shared {
     deadline: AtomicU64,
     quit: AtomicBool,
     root: usize,
-    input: [AtomicPtr<f32>; 2],
+    input: AtomicPtr<*const f32>,
+    /// (clé / 2, nœud), triés : retrouver le même nœud dans un autre moteur.
+    keys: Vec<(i32, usize)>,
+    key: Vec<i32>,
+    map: AtomicPtr<Map>,
 }
 unsafe impl Sync for Shared {}
 unsafe impl Send for Shared {}
@@ -215,8 +250,11 @@ impl Shared {
         let nd = &mut *self.nodes[i].get();
         let (n, sr) = (self.n, self.sr);
         let pos = self.pos.load(Relaxed) as i64;
+        // Horloges de l'entrée et de la sortie du nœud, et ce que la timeline y fait.
         let t_out = pos + nd.lout;
         let t_in = t_out + nd.lat;
+        let map = self.map.load(Acquire);
+        let (r_in, r_out): (Runs, Runs) = (runs(map, t_in, n), runs(map, t_out, n));
         let (main, sends) = nd.outs.split_first_mut().unwrap();
         let [bl, br] = &mut main.buf;
         let (l, r) = (&mut bl[..], &mut br[..]);
@@ -227,16 +265,27 @@ impl Shared {
         r.fill(0.0);
         if let Some(c) = &mut nd.clip {
             let e = nd.env.as_ref().unwrap();
-            if t_in + n as i64 > e.s_in && t_in < e.s_out {
-                c.render(t_in, sr, l, r, self.compat);
+            for u in r_in.iter().filter(|u| u.playing && u.t + u.len as i64 > e.s_in && u.t < e.s_out) {
+                c.render(u.t, sr, &mut l[u.off..u.off + u.len], &mut r[u.off..u.off + u.len], self.compat);
                 any = true;
             }
         }
         if nd.kind == FEED { any = (*nd.ring).read(t_out, l, r); }
+        if let Some(p) = &mut nd.notes { nd.events.v.clear(); for u in r_in.iter() { p.render(u, nd.env.as_ref().unwrap(), &mut nd.events); } }
+        if nd.kind == KEYS { nd.events.v.clear(); if !nd.keys.is_null() { (*nd.keys).pull(pos, n, &mut nd.events); } }
+        if nd.notes.is_none() && nd.kind != KEYS {
+            nd.events.v.clear();
+            for e in nd.edges.iter().filter(|e| e.out == 0 && self.active[e.from].load(Relaxed)) {
+                let from = &*self.nodes[e.from].get();
+                if from.player.is_none() { for x in &from.events.v { nd.events.add(*x); } }
+            }
+        }
+        if let Some(p) = &mut nd.player { p.run(&r_in, nd.env.as_ref(), &mut nd.events, &mut nd.played); }
         if nd.kind == INPUT {
             // Aucune avance possible : ce qui vient d'arriver, quel que soit `lout`.
             for (c, d) in [&mut *l, &mut *r].into_iter().enumerate() {
-                d.copy_from_slice(std::slice::from_raw_parts(self.input[c].load(Relaxed), n));
+                let k = nd.input.0 + c.min(nd.input.1 - 1);
+                d.copy_from_slice(std::slice::from_raw_parts(*self.input.load(Relaxed).add(k), n));
             }
             any = true;
         }
@@ -256,27 +305,28 @@ impl Shared {
         }
         if any && (nd.kind == CLIP || nd.kind == GROUP) {
             let e = nd.env.as_ref().unwrap();
-            let a = (e.s_in - t_in).clamp(0, n as i64) as usize;
-            let b = (e.s_out - t_in).clamp(a as i64, n as i64) as usize;
-            for c in [&mut *l, &mut *r] {
-                c[..a].fill(0.0);
-                c[b..].fill(0.0);
+            for u in r_in.iter() {
+                let (a, b) = e.inside(u);
+                for c in [&mut *l, &mut *r] {
+                    c[u.off..u.off + a].fill(0.0);
+                    c[u.off + b..u.off + u.len].fill(0.0);
+                }
             }
         }
 
-        let send = |tap: &mut Tap, o: &mut Out, l: &[f32], r: &[f32], env: Option<(&Envelope, i64)>, silent: bool| {
+        let send = |tap: &mut Tap, o: &mut Out, l: &[f32], r: &[f32], env: Option<(&Envelope, &Runs)>, silent: bool| {
             o.silent = silent || tap.level.silent();
             if o.silent { return; }
             let [ol, or] = &mut o.buf;
             ol.copy_from_slice(l);
             or.copy_from_slice(r);
-            if let Some((e, t)) = env { e.apply(t, sr, ol, or); }
+            if let Some((e, u)) = env { e.apply_runs(u, sr, ol, or); }
             let mut again = tap.level;
             tap.level.apply(ol);
             again.apply(or);
         };
         for (t, o) in nd.taps.iter_mut().zip(sends.iter_mut()).filter(|(t, _)| t.kind == TAP_INPUT) {
-            send(t, o, l, r, nd.env.as_ref().map(|e| (e, t_in)), !any);
+            send(t, o, l, r, nd.env.as_ref().map(|e| (e, &r_in)), !any);
         }
 
         // --- la chaîne
@@ -285,7 +335,16 @@ impl Shared {
             match fx {
                 Fx::Plugin(id) => {
                     let ch = [l.as_mut_ptr(), r.as_mut_ptr()];
-                    (self.process)(self.ctx, *id, ch.as_ptr(), n as i32);
+                    (self.process)(self.ctx, *id, ch.as_ptr(), n as i32, std::ptr::null(), 0);
+                    any = true;
+                }
+                Fx::Instrument(id, [a, b]) => {
+                    a.fill(0.0);
+                    b.fill(0.0);
+                    let ch = [a.as_mut_ptr(), b.as_mut_ptr()];
+                    (self.process)(self.ctx, *id, ch.as_ptr(), n as i32, nd.played.v.as_ptr(), nd.played.v.len() as i32);
+                    add(l, a);
+                    add(r, b);
                     any = true;
                 }
                 Fx::Comp(c) => c.process(l, r),
@@ -301,7 +360,7 @@ impl Shared {
         for (t, o) in nd.taps.iter_mut().zip(sends.iter_mut()).filter(|(t, _)| t.kind == TAP_PRE) {
             // `compat` : Tracktion laisse passer un bloc entier après la fin de l'objet.
             let leak = self.compat && nd.env.as_ref().is_some_and(|e| t_out >= e.s_out);
-            send(t, o, l, r, nd.env.as_ref().filter(|_| !leak).map(|e| (e, t_out)), !any);
+            send(t, o, l, r, nd.env.as_ref().filter(|_| !leak).map(|e| (e, &r_out)), !any);
         }
         if any {
             let g = &self.gains[i];
@@ -310,7 +369,7 @@ impl Shared {
             nd.gain[1].set(f32::from_bits(g[1].load(Relaxed)), steps);
             nd.gain[0].apply(l);
             nd.gain[1].apply(r);
-            if let Some(e) = &nd.env { e.apply(t_out, sr, l, r); }
+            if let Some(e) = &nd.env { e.apply_runs(&r_out, sr, l, r); }
         }
         for (t, o) in nd.taps.iter_mut().zip(sends.iter_mut()).filter(|(t, _)| t.kind > TAP_PRE) {
             send(t, o, l, r, None, !any);
@@ -426,6 +485,7 @@ impl Shared {
         self.pos.store(pos as u64, Relaxed);
         self.deadline.store(deadline, Relaxed);
         self.misses.0.store(0, Relaxed);
+        let map = self.map.load(Acquire);
         // Qui joue ? Du master vers les clips : un groupe hors fenêtre éteint son contenu.
         let mut count = 0;
         for &i in self.order.iter().rev() {
@@ -435,9 +495,12 @@ impl Shared {
                 on = self.active[self.parent[i]].load(Relaxed);
             }
             if let (true, Some(e)) = (on, &nd.env) {
-                let t = pos + nd.lout;
-                on = t + nd.lat + nd.slack + self.n as i64 > e.s_in && t < e.s_out + if self.compat && nd.taps.iter().any(|t| t.kind == TAP_PRE) { self.n as i64 } else { 0 };
+                let late = if self.compat && nd.taps.iter().any(|t| t.kind == TAP_PRE) { self.n as i64 } else { 0 };
+                on = runs(map, pos + nd.lout, (nd.lat + nd.slack) as usize + self.n).iter()
+                    .any(|u| if u.playing { u.t + u.len as i64 > e.s_in && u.t < e.s_out + late } else { nd.always && u.t >= e.s_in && u.t < e.s_out });
             }
+            // Une note qui sonne se fait éteindre avant que le nœud ne s'arrête.
+            on |= nd.player.as_ref().is_some_and(|p| p.sounding());
             self.active[i].store(on, Relaxed);
             count += on as i32;
         }
@@ -513,12 +576,18 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
     let mut lout = vec![0i64; count];
     for &i in order.iter().rev() {
         let lin = |j: usize| lout[j] + lat[j];
-        let mut m = if nodes[i].parent >= 0 { lin(nodes[i].parent as usize) } else { 0 };
+        let mut m = if nodes[i].parent >= 0 { lin(nodes[i].parent as usize) } else { nodes[i].lead as i64 };
         for s in sends.iter().filter(|s| s.from as usize == i) {
             m = m.max(lin(s.to as usize) - if s.tap == TAP_INPUT { lat[i] } else { 0 });
         }
         lout[i] = m;
     }
+    let mut live: Vec<bool> = nodes.iter().map(|x| x.kind == INPUT || x.kind == KEYS).collect();
+    for &i in &order { if live[i] { for &t in &consumers[i] { live[t] = true; } } }
+    // Où passent des messages : du clip ou du clavier jusqu'à l'instrument.
+    let has = |x: &OPNode| sl(x.fx, x.num_fx).iter().any(|f| f.kind == 2);
+    let mut notey: Vec<bool> = nodes.iter().map(|x| x.kind == MIDI || x.kind == KEYS || has(x)).collect();
+    for &i in &order { if notey[i] && !has(&nodes[i]) && nodes[i].parent >= 0 { notey[nodes[i].parent as usize] = true; } }
     let mut phases: Vec<(u64, Option<Arc<Phases>>)> = vec![];
     let mut built: Vec<Node> = Vec::with_capacity(count);
     for (i, x) in nodes.iter().enumerate() {
@@ -538,9 +607,10 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
             }
             Clip::new(Source { ch: s.ch, frames: s.frames, sr: s.sr }, x.start, opens, x.offset, x.speed, lp, sr, n, table, ph)
         });
-        let env = (x.kind < STEM).then(|| Envelope::new(x.start, x.start + x.duration, sr, x.fade_in, x.fade_out, x.curve_in, x.curve_out, x.bend_in, x.bend_out));
+        let env = (x.kind < STEM || x.kind == MIDI).then(|| Envelope::new(x.start, x.start + x.duration, sr, x.fade_in, x.fade_out, x.curve_in, x.curve_out, x.bend_in, x.bend_out));
         let fx = sl(x.fx, x.num_fx).iter().map(|f| match (f.host, f.kind) {
             (h, _) if h >= 0 => Fx::Remote { host: h as usize, slot: *hosts[h as usize].slots.add(f.slot as usize), asked: None, muted: false },
+            (_, 2) => Fx::Instrument(f.id, stereo(n)),
             (_, 1) => Fx::Comp(Compressor::new(f.p, sr)),
             _ => Fx::Plugin(f.id),
         }).collect();
@@ -551,15 +621,18 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
             taps.push(Tap { kind: s.tap, level: Ramp::new(if s.level_db <= -60.0 { 0.0 } else { dsp::db_gain(s.level_db) }) });
             outs.push(Out { buf: stereo(n), silent: true });
         }
-        built.push(Node { kind: x.kind, lout: lout[i], lat: lat[i], slack: 0, muted: x.muted != 0, env, clip, edges: vec![], fx,
-                          gain: [Ramp::new(g.0), Ramp::new(g.1)], taps, outs, lost: false, ring: std::ptr::null() });
+        let notes = (x.kind == MIDI).then(|| MidiClip { ev: sl(x.midi, x.num_midi).to_vec(), looped: (x.loop_out > x.loop_in).then(|| (dsp::to_samples(x.loop_in, sr), dsp::to_samples(x.loop_out, sr))), follow: Default::default(), held: 0 });
+        let player = sl(x.fx, x.num_fx).iter().any(|f| f.kind == 2).then(Player::default);
+        built.push(Node { notes, player, keys: std::ptr::null(), events: Events::new(notey[i]), played: Events::new(notey[i]), kind: x.kind, lout: lout[i], lat: lat[i], slack: 0, muted: x.muted != 0, always: live[i] || x.duration >= 1e5, env, clip, edges: vec![], fx,
+                          gain: [Ramp::new(g.0), Ramp::new(g.1)], taps, outs, lost: false, ring: std::ptr::null(),
+                          input: (x.source.max(0) as usize, x.channels.max(1) as usize) });
     }
     for i in 0..count {
         let mut link = |to: usize, out: usize, lead: i64| {
             let d = lead - (lout[to] + lat[to]);
             assert!(d >= 0);
             let delay = (d > 0).then(|| Delay::new(d as usize, n));
-            built[to].edges.push(Edge { from: i, out, delay });
+            built[to].edges.push(Edge { from: i, out, delay, key: nodes[i].key / 2 });
         };
         if nodes[i].parent >= 0 { link(nodes[i].parent as usize, 0, lout[i]); }
         for (k, s) in sends.iter().filter(|s| s.from as usize == i).enumerate() {
@@ -574,6 +647,8 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
         for s in sends.iter().filter(|s| s.from as usize == i) { let t = s.to as usize; built[t].slack = built[t].slack.max(lout[i] + deep - lout[t] - lat[t]); }
     }
     let lead = (0..count).map(|i| lout[i] + lat[i] + built[i].slack).max().unwrap_or(0);
+    let mut keys: Vec<(i32, usize)> = nodes.iter().enumerate().filter(|(_, x)| x.key > 0).map(|(i, x)| (x.key / 2, i)).collect();
+    keys.sort();
     let s = Arc::new(Shared {
         sr, n, spin: c.spin, offline: c.offline != 0, compat: c.compat != 0, ctx: c.ctx, process: c.process, thread_start: c.thread_start, thread_stop: c.thread_stop,
         waiter: Waiter::new(0),
@@ -588,7 +663,7 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
         ready: (0..(count * 2).next_power_of_two()).map(|_| AtomicU64::new(0)).collect(),
         head: Pad(AtomicU64::new(0)), tail: Pad(AtomicU64::new(0)), signal: Pad(AtomicU32::new(0)), idle: Pad(AtomicI32::new(0)),
         remaining: Pad(AtomicI32::new(0)), misses: Pad(AtomicI32::new(0)),
-        pos: AtomicU64::new(0), deadline: AtomicU64::new(0), quit: AtomicBool::new(false), root, input: Default::default(),
+        pos: AtomicU64::new(0), deadline: AtomicU64::new(0), quit: AtomicBool::new(false), root, input: Default::default(), keys, key: nodes.iter().map(|x| x.key).collect(), map: Default::default(),
     });
     let threads = (0..c.workers).map(|w| { let s = s.clone(); std::thread::spawn(move || s.worker(w)) }).collect();
     Box::into_raw(Box::new(Engine { s, threads, preroll: (lead as usize).div_ceil(n) as i32 }))
@@ -600,6 +675,41 @@ pub unsafe extern "C" fn op_preroll(e: *mut Engine) -> i32 { (*e).preroll }
 #[no_mangle]
 pub unsafe extern "C" fn op_process(e: *mut Engine, pos: i64, l: *mut f32, r: *mut f32, deadline: u64) -> i32 {
     (*e).s.process(pos, [l, r], deadline)
+}
+
+/// `dst` reprend à l'horloge `clock` ce que `src` a laissé là : rampes, compresseurs, lecteurs, lignes à retard. Les plugins,
+/// eux, sont les mêmes instances. Ni allocation ni verrou : le fil audio s'en sert. Ni l'un ni l'autre ne doit tourner.
+/// Un nœud se reconnaît à sa clé (paire : lui-même, impaire : son double sans effet, qui n'a que ses arêtes). Rend le
+/// nombre de nœuds repris.
+#[no_mangle]
+pub unsafe extern "C" fn op_adopt(dst: *mut Engine, src: *mut Engine, clock: i64) -> i32 {
+    let (d, s): (&Shared, &Shared) = (&(*dst).s, &(*src).s);
+    let mut count = 0;
+    for &(key, i) in &d.keys {
+        let Ok(k) = s.keys.binary_search_by_key(&key, |x| x.0) else { continue };
+        let j = s.keys[k].1;
+        let (a, b) = (&mut *d.nodes[i].get(), &mut *s.nodes[j].get());
+        if d.key[i] == s.key[j] && d.key[i] & 1 == 0 {
+            a.gain = b.gain;
+            for (x, y) in a.taps.iter_mut().zip(&b.taps) { x.level = y.level; }
+            for (x, y) in a.fx.iter_mut().zip(&b.fx) { if let (Fx::Comp(x), Fx::Comp(y)) = (x, y) { x.resume(y); } }
+            if a.clip.is_some() && b.clip.is_some() { std::mem::swap(&mut a.clip, &mut b.clip); }
+            a.player = b.player;
+            if let (Some(x), Some(y)) = (&mut a.notes, &b.notes) { x.follow = y.follow; x.held = y.held; }
+            for g in 0..2 { d.gains[i][g].store(s.gains[j][g].load(Relaxed), Relaxed); }
+            count += 1;
+        }
+        for e in &mut a.edges {
+            let Some(x) = &mut e.delay else { continue };
+            let Some(y) = b.edges.iter().find(|f| f.key == e.key && f.out == e.out && e.key > 0).and_then(|f| f.delay.as_ref()) else { continue };
+            if x.n != y.n || y.next_pos != clock { continue; }
+            let (lx, ly) = (x.ring[0].len(), y.ring[0].len());
+            for c in 0..2 { for q in 1..=x.n { x.ring[c][(x.at + lx - q) % lx] = y.ring[c][(y.at + ly - q) % ly]; } }
+            x.next_pos = clock;
+            x.quiet = y.quiet;
+        }
+    }
+    count
 }
 
 #[no_mangle]

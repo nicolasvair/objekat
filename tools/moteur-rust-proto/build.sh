@@ -24,4 +24,5 @@ for A in $ARCHS; do
   for p in $pids; do wait $p; done
   clang++ -arch $A -mmacosx-version-min=12.0 $O/*.o $HERE/engine/target/$T/release/libobjproto.a $FW -o $O/op-proto; BINS+=$O/op-proto
 done
+AA=(); for A in $ARCHS; do AA+=(-arch $A); done; clang -dynamiclib -O2 -w $AA -mmacosx-version-min=12.0 $HERE/spy.c -o $OUT/spy.dylib
 lipo -create $BINS -output $OUT/op-proto; codesign -s - -f $OUT/op-proto 2>/dev/null; echo "ok: $OUT/op-proto ($(lipo -archs $OUT/op-proto))"

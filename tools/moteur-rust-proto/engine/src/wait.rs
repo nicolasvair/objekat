@@ -39,11 +39,6 @@ fn timebase() -> Timebase {
     t
 }
 
-pub fn ticks_to_ns(t: u64) -> u64 {
-    let b = timebase();
-    t * b.numer as u64 / b.denom as u64
-}
-
 /// La même instruction que `__builtin_arm_yield` côté C++ (`spin_loop` émettrait `isb`, bien plus
 /// long : les deux moteurs n'attendraient pas le même temps avant de dormir).
 #[inline(always)]

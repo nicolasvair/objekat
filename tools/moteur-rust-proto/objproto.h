@@ -7,8 +7,8 @@
 extern "C" {
 #endif
 
-enum { OP_CLIP = 0, OP_GROUP = 1, OP_AUX = 2, OP_STEM = 3, OP_MASTER = 4, OP_FEED = 5, OP_INPUT = 6 };
-enum { OP_FX_PLUGIN = 0, OP_FX_COMPRESSOR = 1 };
+enum { OP_CLIP = 0, OP_GROUP = 1, OP_AUX = 2, OP_STEM = 3, OP_MASTER = 4, OP_FEED = 5, OP_INPUT = 6, OP_MIDI = 7, OP_KEYS = 8 };
+enum { OP_FX_PLUGIN = 0, OP_FX_COMPRESSOR = 1, OP_FX_INSTRUMENT = 2 };
 enum { OP_TAP_INPUT = 0, OP_TAP_PRE = 1, OP_TAP_POST = 2 };
 
 typedef struct OPSource { const float* ch[2]; int64_t frames; double sr; } OPSource;   // ch[1] nul = mono
@@ -20,6 +20,8 @@ typedef struct OPFx {
     float   p[4];                // compresseur : seuil, ratio, attaque ms, relâche ms
 } OPFx;
 
+typedef struct OPMidi { int64_t at; uint8_t b[3], live; } OPMidi;
+
 typedef struct OPNode {
     int32_t kind, parent;        // parent : indice du groupe, du stem ou du master
     double  start, duration;
@@ -29,7 +31,11 @@ typedef struct OPNode {
     double  fade_in, fade_out;
     int32_t curve_in, curve_out;
     float   bend_in, bend_out, gain_db, pan;
-    const OPFx* fx; int32_t num_fx, pad;
+    const OPFx* fx; int32_t num_fx;
+    int32_t lead;                // avance d'une racine qui n'est pas le master (le double d'un nœud live)
+    int32_t channels;            // OP_INPUT : `source` = premier canal de la carte, `channels` = 1 ou 2
+    int32_t key;                 // pour op_adopt : paire = ce nœud, impaire = son double ; 0 = aucune
+    const struct OPMidi* midi; int32_t num_midi, pad2;   // OP_MIDI : triés, en échantillons depuis le bord gauche
 } OPNode;
 
 typedef struct OPSend { int32_t from, to, tap; float level_db; } OPSend;
@@ -45,23 +51,50 @@ typedef struct OPConfig {
     int32_t num_nodes, num_sends, num_sources, num_hosts;
     const float* sinc; int32_t sinc_len, sinc_inc;     // table de libsamplerate (sincMedium ou sincBest)
     void* ctx;
-    void (*process) (void* ctx, int32_t id, float* const* ch, int32_t n);
+    void (*process) (void* ctx, int32_t id, float* const* ch, int32_t n, const struct OPMidi*, int32_t num_midi);
     void (*thread_start) (void* ctx, int32_t worker);
     void (*thread_stop) (void* ctx, int32_t worker);
 } OPConfig;
 
 void*   op_create  (const OPConfig*);
 int32_t op_preroll (void*);                            // blocs à jouer avant le départ pour amorcer les latences
-int32_t op_process (void*, int64_t pos, float* l, float* r, uint64_t deadline);  // rend le nombre de chaînes en retard ou mortes
+int32_t op_process (void*, int64_t clock, float* l, float* r, uint64_t deadline);  // rend le nombre de chaînes en retard ou mortes
+int32_t op_adopt (void* dst, void* src, int64_t clock);                         // dst continue ce que src a laissé à cette horloge
 void    op_set_gain (void*, int32_t node, float db, float pan);                  // depuis n'importe quel fil
 int32_t op_node_silent (void*, int32_t node);          // diagnostic : le nœud s'est-il tu faute d'hôte au dernier bloc ?
 void    op_destroy (void*);
 // Deux tailles de bloc : un moteur au gros bloc écrit des anneaux en avance, un moteur au petit bloc les lit (OP_FEED).
 void*    op_ring_create (int32_t len);
 uint32_t op_ring_missed (const void*);
+void     op_ring_rewind (const void*, int64_t clock);  // un geste de transport refait ce qui était prêt d'avance
 void     op_ring_destroy (void*);
+// La table horloge -> timeline (map.rs). Avec elle, la position donnée à op_process est une HORLOGE, qui ne recule que
+// pour refaire une avance ; sans elle, l'horloge est la timeline.
+typedef struct OPSeg { int64_t clock, time, loop_in, loop_out; int32_t playing, pad; } OPSeg;
+void*    op_map_create (void);
+void     op_map_destroy (void*);
+void     op_map_push (const void*, const OPSeg*);
+int64_t  op_map_time (const void*, int64_t clock, int32_t* playing);
+int32_t  op_map_journal (const void*, int64_t a, int64_t b, int64_t* out, int32_t cap);   // couples (horloge, timeline)
+void     op_set_map (void*, const void* map);
 void     op_set_ring (void*, int32_t node, const void* ring);
-void     op_set_input (void*, const float* l, const float* r);
+// Le clavier en direct : un fil MIDI dépose (horloge d'arrivée, message), le nœud OP_KEYS relève.
+void*    op_midi_in_create (void);
+void     op_midi_in_destroy (void*);
+int32_t  op_midi_in_push (const void*, int64_t clock, uint8_t a, uint8_t b, uint8_t c);
+void     op_midi_in_mute (const void*, int32_t off);
+void     op_set_keys (void*, int32_t node, const void* midi_in);
+void     op_set_input (void*, const float* const* ch);
+int32_t  op_node_lead (void*, int32_t node);
+// L'enregistrement (rec.rs) : l'image f d'un fichier est à l'horloge c0 + f. `delay` = latences d'entrée + de sortie.
+void*    op_rec_open (const char* const* paths, const int32_t* first, const int32_t* count, int32_t n, double sr, double ring_seconds, int64_t delay);   // arme
+void     op_rec_start (const void*, int64_t c0);
+void     op_rec_push (const void*, int64_t clock, const float* const* input, int32_t n);     // fil audio
+void     op_rec_stop (const void*, int64_t c1);
+int32_t  op_rec_status (const void*);                                                         // 0 en cours, 1 complet, < 0 -errno
+void     op_rec_stall (const void*, int64_t ms);
+void     op_rec_min_free (int64_t mb);      // test : seuil de place libre (50 Mo)
+void     op_rec_close (void*, int64_t* frames, int64_t* lost);
 const float* op_sinc_table (int best, int* len, int* inc);
 #ifdef __cplusplus
 }
