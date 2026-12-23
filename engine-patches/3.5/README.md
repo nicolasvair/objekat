@@ -673,8 +673,7 @@ Checked as still biting: `develop` still had the linear `std::find`.
   head standing exactly on the start of a clip is outside it (`CombiningNode`, `ContainerClipNode`); for a container
   that plays live inputs, or holds one that does (`playsObjLiveInputs`), it is inside, within one sample. Every other
   clip keeps the strict edge. Commit `41896d48928` (local branch
-  `objekat-monitor-0059`, on top of 0058), **NOT published
-  on the fork yet**. The next free number is `0060`.
+  `objekat-monitor-0059`, on top of 0058), published on the fork 23 December 2026. The next free number is `0060`.
 
 **Not carried over:** the 3.2 series' `0002-wavenode-dynamic-offset-time-for-varispeed` (the
 `.patch` file no longer exists anywhere; the commit it carried survives only on the local engine
@@ -718,7 +717,7 @@ HTTPS, same repository, same commit.
 
 Verification: `git -C tracktion_engine log --oneline 494e91d2ff5..HEAD | wc -l`
 must give as many as there are archives in the active series — today **57** (`0001`→`0059`, holes at
-`0004` and `0010`). On THIS machine's branch (the fork's stops at `0058` until `0059` is published) it gives **59**: the history there also
+`0004` and `0010`). On THIS machine's branch it gives **59**: the history there also
 holds a perf patch and its revert (`a1d7c5b13ae`, `43f32a1e866`), whose sum is nothing. That number moves
 with every patch added and with every one set aside; `ls engine-patches/3.5/0*.patch | wc -l`
 says it without getting it wrong.
