@@ -680,7 +680,7 @@ Checked as still biting: `develop` still had the linear `std::find`.
   beginning instead of its end: up to one block wrong at the start of every export, consolidation or isolated
   render, on every object, as soon as one plugin had latency. `toAudioBuffer` keeps the offset. Same fault in
   `ClipEffects`' writer (not used by OBJEKAT, fixed by reading). Commit `923eeb8eff0` (local branch
-  `objekat-latency-0060`, on top of 0059), **not published on the fork yet**.
+  `objekat-latency-0060`, on top of 0059), published on the fork 23 December 2026.
 - `0061` — **a loop's start follows the clip's speed, like its length** (23 December 2026;
   `tools/scenario_loop_speed_in_point.py`). `WaveNodeRealTime` receives the loop in clip time, as it does the
   offset, and only scaled its LENGTH (`loop.rescaled (loop.getStart(), speed)`): with a speed other than 1, a loop
