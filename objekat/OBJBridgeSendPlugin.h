@@ -114,6 +114,9 @@ public:
         envelopeRaw.store (window.get(), std::memory_order_release);
     }
 
+    /// Which plugin that is (invalid = none), for the twin of this send on a render clone. Message thread.
+    EditItemID getEnvelopeSourceID() const                  { return envelope != nullptr ? envelope->itemID : EditItemID(); }
+
     bool hasEnvelopeSource() const noexcept                 { return envelopeRaw.load (std::memory_order_acquire) != nullptr; }
 
     float getLevelDb() const                                { return levelParam->getCurrentValue(); }

@@ -1322,7 +1322,10 @@ includes rank 0: accepted (report only; the sync takes stem ranks from `taps` an
 
 ### The executor's open questions, answered
 - Aux in stem S keyed by a member of S: make it minimal — S1.
-- Stem host keyed by its own member: no edge, correct (data order).
+- Stem host keyed by its own member: no edge, correct (data order). **WRONG, corrected 23 December 2026 (patch
+  `0062`)**: no RANK edge is needed, but the data order did not hold either. The reader had no input, so the player ran
+  it before the member's tap had written the block; the host was not keyed at all, in playback and in exports.
+  The reader now waits for its host's input. `tools/scenario_export_sends_keys.py`, sections K and L.
 - An AU instrument / plugin still loading answers `cannotSidechain`: accepted. The API caller waits
   (`wait_idle`) and retries; the card shows no Sidechain entry until the instance is loaded.
 - `plan.clips` order in the new cross-project assertions: safe — `placedClips` is `clipboard.clips.map`

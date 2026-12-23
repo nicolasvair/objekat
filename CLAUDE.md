@@ -28,9 +28,9 @@ rule or a trap that applies beyond itself. Its story goes to the commit message,
 - `main`, open source at `github.com/nicolasvair/objekat`. Session format **55**
   (`SessionSchema.formatVersion`), waveform cache `.wfc` format 4.
 - Engine: Tracktion 3.5 + JUCE 8 in the submodule `tracktion_engine/`, pointing at the fork
-  `nicolasvair/tracktion_engine_for_objekat`, branch `objekat-patches-3.5` (`c42c6c7be9a`, up to `0061`). 59 patches in `engine-patches/3.5/`, `0001` → `0061` (`0004` and `0010` are set aside in
+  `nicolasvair/tracktion_engine_for_objekat`, branch `objekat-patches-3.5` (`237c1a93c5a`, up to `0062`, which is NOT published yet). 60 patches in `engine-patches/3.5/`, `0001` → `0062` (`0004` and `0010` are set aside in
   `pending/`).
-- The next free number is `0062`. Publish a new patch on the fork before pushing a `main` that points at it.
+- The next free number is `0063`. Publish a new patch on the fork before pushing a `main` that points at it.
 - **Never `git push --mirror`**: a local graft (`refs/replace/`) hangs the private pre-publication history
   under the public first commit. A copy is in `../objekat-historique-avant-greffe-2026-09-04.bundle`.
 - In the local clone `tracktion_engine/`, never delete the branch `objekat-patches` (old 3.2 base): it is its
@@ -116,6 +116,8 @@ These mistakes are SILENT on a recent Mac. Run `tools/check_macos12_compat.sh` b
 - A file that cannot be opened leaves the object with no engine clip: repairing it CREATES the clip.
 - Clips resample in sinc, never Lagrange.
 - A render starts by clearing its destination: Tracktion appends otherwise.
+- A render clone is made from the TREE: a live link held outside it (trims, a send's gate and envelope) must be put
+  in the export's snapshot (`OBJExportSnapshot`) and laid again on the clone, or the export silently loses it.
 
 ## Model rules
 

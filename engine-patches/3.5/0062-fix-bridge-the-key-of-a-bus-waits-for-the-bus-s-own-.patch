@@ -1,0 +1,135 @@
+From 237c1a93c5a1ffdd88b12a004f2a57e57d86d2e4 Mon Sep 17 00:00:00 2001
+From: vair <79313360+nicolasvair@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 19:00:10 +0100
+Subject: [PATCH] fix(bridge): the key of a bus waits for the bus's own input
+ (objekat 0062)
+
+A stem or the Main can be keyed by one of its own objects. The tap is then
+upstream of the host, no rank tells them apart, and a BridgeReaderNode of
+rank 0 had no input: it was processed before the tap had written the block,
+read nothing and the plugin was not driven at all, in playback as in a
+render. Outside a clip's chain the reader now declares the host's input as
+one of its own; the two sides share it through a ForwardingNode, since a sum
+absorbs the inputs of a sum it is given.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ .../graph/tracktion_EditNodeBuilder.cpp       | 20 ++++++++++++++++++-
+ .../graph/tracktion_ObjBridgeNodes.cpp        | 18 ++++++++++++-----
+ .../playback/graph/tracktion_ObjBridgeNodes.h | 11 ++++++++--
+ 3 files changed, 41 insertions(+), 8 deletions(-)
+
+diff --git a/modules/tracktion_engine/playback/graph/tracktion_EditNodeBuilder.cpp b/modules/tracktion_engine/playback/graph/tracktion_EditNodeBuilder.cpp
+index 698edcb26a4..8afb6775ca2 100644
+--- a/modules/tracktion_engine/playback/graph/tracktion_EditNodeBuilder.cpp
++++ b/modules/tracktion_engine/playback/graph/tracktion_EditNodeBuilder.cpp
+@@ -1822,8 +1822,26 @@ std::unique_ptr<tracktion::graph::Node> createSidechainInputNodeForPlugin (Plugi
+                                                                      plugin.itemID.getRawID());
+         const int readerRank = (int) plugin.state.getProperty (objbridge_ids::rank, 0);
+ 
++        // A bus (a stem, the Main) may be keyed by one of its own objects: the reader then waits for the
++        // host's input (@see BridgeReaderNode). The two of them share it, through a node of its own on the
++        // direct side: a SummingNode absorbs the inputs of a sum it is given, and would free this one under
++        // the reader. A clip's chain needs none of it: its nodes run in the order of the data.
++        std::shared_ptr<Node> hostInput;
++
++        bool isInClip = false;      // through the racks and the sends' chains, where getOwnerClip() stops
++
++        for (auto v = plugin.state.getParent(); v.isValid() && ! isInClip; v = v.getParent())
++            isInClip = Clip::isClipState (v);
++
++        if (! isInClip)
++        {
++            hostInput = std::shared_ptr<Node> (std::move (directInput));
++            directInput = makeNode<ForwardingNode> (hostInput, hash ((size_t) 0x0B71D6E6, plugin.itemID.getRawID()));
++        }
++
+         sidechainInput = makeNode<BridgeReaderNode> (params.processState, params.bridgeBuild, readerIndex, readerRank,
+-                                                     hash ((size_t) 0x0B71D6E5, plugin.itemID.getRawID()));
++                                                     hash ((size_t) 0x0B71D6E5, plugin.itemID.getRawID()),
++                                                     std::move (hostInput));
+     }
+     else
+     {
+diff --git a/modules/tracktion_engine/playback/graph/tracktion_ObjBridgeNodes.cpp b/modules/tracktion_engine/playback/graph/tracktion_ObjBridgeNodes.cpp
+index 08e88d7371d..9d926303d11 100644
+--- a/modules/tracktion_engine/playback/graph/tracktion_ObjBridgeNodes.cpp
++++ b/modules/tracktion_engine/playback/graph/tracktion_ObjBridgeNodes.cpp
+@@ -236,12 +236,14 @@ void BridgeTapHeadNode::process (ProcessContext& pc)
+ 
+ //==============================================================================
+ BridgeReaderNode::BridgeReaderNode (ProcessState& ps, std::shared_ptr<BridgeBuild> buildToUse,
+-                                    int index, int rank, size_t id)
++                                    int index, int rank, size_t id,
++                                    std::shared_ptr<tracktion::graph::Node> hostInputToUse)
+     : TracktionEngineNode (ps),
+       build (std::move (buildToUse)),
+       readerIndex (index),
+       nodeID (id),
+-      declaredLatencyNumSamples (build->getDeclaredLatency (index))
++      declaredLatencyNumSamples (build->getDeclaredLatency (index)),
++      hostInput (std::move (hostInputToUse))
+ {
+     if (rank >= 1)
+         gate = tracktion::graph::makeNode<BridgeGateNode> (rank, nodeID ^ size_t (0x6A7E), build);
+@@ -268,15 +270,21 @@ tracktion::graph::NodeProperties BridgeReaderNode::getNodeProperties()
+ 
+ std::vector<tracktion::graph::Node*> BridgeReaderNode::getDirectInputNodes()
+ {
++    std::vector<tracktion::graph::Node*> inputs;
++
++    if (hostInput != nullptr)
++        inputs.push_back (hostInput.get());
++
+     if (gate != nullptr)
+-        return { gate.get() };
++        inputs.push_back (gate.get());
+ 
+-    return {};
++    return inputs;
+ }
+ 
+ bool BridgeReaderNode::isReadyToProcess()
+ {
+-    return gate == nullptr || gate->hasProcessed();
++    return (hostInput == nullptr || hostInput->hasProcessed())
++        && (gate == nullptr || gate->hasProcessed());
+ }
+ 
+ void BridgeReaderNode::prepareToPlay (const tracktion::graph::PlaybackInitialisationInfo&)
+diff --git a/modules/tracktion_engine/playback/graph/tracktion_ObjBridgeNodes.h b/modules/tracktion_engine/playback/graph/tracktion_ObjBridgeNodes.h
+index b8ad4d7df8b..b78933ccb29 100644
+--- a/modules/tracktion_engine/playback/graph/tracktion_ObjBridgeNodes.h
++++ b/modules/tracktion_engine/playback/graph/tracktion_ObjBridgeNodes.h
+@@ -100,12 +100,18 @@ private:
+ 
+     In a TimedNode (a clip's chain) it is a LEAF and must be ready at once; with a rank >= 1 it owns
+     a BridgeGateNode, which stays an always-ready leaf there (no ranked node lives in a clip chain —
+-    object taps report -1), and does its work when the reader sits in the root or a container graph. */
++    object taps report -1), and does its work when the reader sits in the root or a container graph.
++
++    `hostInput` (null in a clip's chain, whose nodes run in order) is the signal of the host this key is
++    for: the reader waits for it. A bus can be keyed by one of its OWN objects, whose tap is upstream of
++    the host itself: no rank tells them apart, and a reader without an input would be processed before
++    that tap has written the block. */
+ class BridgeReaderNode final : public tracktion::graph::Node,
+                                public TracktionEngineNode
+ {
+ public:
+-    BridgeReaderNode (ProcessState&, std::shared_ptr<BridgeBuild>, int readerIndex, int rank, size_t nodeID);
++    BridgeReaderNode (ProcessState&, std::shared_ptr<BridgeBuild>, int readerIndex, int rank, size_t nodeID,
++                      std::shared_ptr<tracktion::graph::Node> hostInput = {});
+ 
+     //==============================================================================
+     tracktion::graph::NodeProperties getNodeProperties() override;
+@@ -120,6 +126,7 @@ private:
+     const size_t nodeID;
+     const int declaredLatencyNumSamples;
+     std::unique_ptr<tracktion::graph::Node> gate;       // BridgeGateNode, rank >= 1 only
++    std::shared_ptr<tracktion::graph::Node> hostInput;  // waited for, never read
+     BridgeBuild::ReaderPlan plan;
+     BridgeBuild::Counters* counters = nullptr;
+ };
+-- 
+2.50.1 (Apple Git-155)
+
