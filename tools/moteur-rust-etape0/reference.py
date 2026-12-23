@@ -296,6 +296,15 @@ class App:
     def __init__(s, o, name):
         s.w = "/tmp/oref-%d-%s" % (os.getpid(), name); shutil.rmtree(s.w, ignore_errors=True); os.makedirs(s.w + "/h/Library")
         subprocess.run(["cp", "-Rc", os.path.expanduser("~/Library/objekat"), s.w + "/h/Library/objekat"], stderr=subprocess.DEVNULL)
+        # Les plugins tiers cherchent leur licence et leurs réglages dans le dossier personnel : sans elle, Valhalla et elysia laissent passer le son sec.
+        # Copie locale (clone APFS), effacée avec le reste. OREF_VENDORS=1 seulement.
+        if os.environ.get("OREF_VENDORS"):
+            H = os.path.expanduser("~/Library/"); V = ("valhalla", "plugin alliance", "com.plugin", "com.fabfilter", "fabfilter", "com.izotope", "izotope", "com.goodhertz", "com.soundtoys", "softube", "com.softube", "universal audio", "com.uaudio", "waves audio", "com.waves", "com.arturia", "arturia", "sonnox", "voxengo")
+            os.makedirs(s.w + "/h/Library/Audio/Plug-Ins", exist_ok=True)      # elysia refuse de s'ouvrir sans ce dossier
+            for d in ("Preferences", "Application Support"):
+                os.makedirs(s.w + "/h/Library/" + d, exist_ok=True)
+                for x in os.listdir(H + d):
+                    if x.lower().startswith(V): subprocess.run(["cp", "-Rc", H + d + "/" + x, s.w + "/h/Library/" + d + "/"], stderr=subprocess.DEVNULL)
         env = dict(os.environ, HOME=s.w + "/h", CFFIXED_USER_HOME=s.w + "/h", LLVM_PROFILE_FILE="/dev/null")
         s.p = subprocess.Popen([o.app + "/Contents/MacOS/objekat", "--headless", "--api", "--no-audio", "--no-recent", "--language=en",
             "--socket=" + s.w + "/s"], env=env, stdout=open(s.w + "/log", "w"), stderr=subprocess.STDOUT, start_new_session=True)

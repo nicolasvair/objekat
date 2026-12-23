@@ -31,8 +31,8 @@ struct Doc {
 };
 
 struct GraphCtx { Ctx base; std::vector<Plug>* plugs = nullptr; };
-static void sessionProcess (void* c, int32_t id, float* const* ch, const float* const* key, int32_t n, const OPMidi* ev, int32_t nev, const OPTick* ticks, int32_t nticks) {
-    setRole (2);
+static void sessionProcess (void* c, int32_t id, float* const* ch, const float* const* key, int32_t n, const OPMidi* ev, int32_t nev, const OPTick* ticks, int32_t nticks, int64_t time, int32_t playing) {
+    setRole (2); tlHead = { time, playing };
     juce::AudioBuffer<float> b (const_cast<float**> (ch), 2, n);
     auto& q = (*((GraphCtx*) c)->plugs)[(size_t) id]; fillMidi (q.serial, ev, nev); const uint64_t t = mach_absolute_time(); runPlugin (q, b, *tlMidi, ticks, nticks, key); { const uint64_t d = mach_absolute_time() - t; tlPlugin += d; if (d > tlWorst) { tlWorst = d; tlWorstId = id; } }
     setRole (1);

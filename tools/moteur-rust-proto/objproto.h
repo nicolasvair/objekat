@@ -72,7 +72,7 @@ typedef struct OPConfig {
     int32_t num_nodes, num_sends, num_sources, num_hosts;
     const float* sinc; int32_t sinc_len, sinc_inc;     // table de libsamplerate (sincMedium ou sincBest)
     void* ctx;
-    void (*process) (void* ctx, int32_t id, float* const* ch, const float* const* key, int32_t n, const struct OPMidi*, int32_t num_midi, const OPTick*, int32_t num_ticks);
+    void (*process) (void* ctx, int32_t id, float* const* ch, const float* const* key, int32_t n, const struct OPMidi*, int32_t num_midi, const OPTick*, int32_t num_ticks, int64_t time, int32_t playing);      // time : la timeline à l'entrée du bloc
     void (*thread_start) (void* ctx, int32_t worker);
     void (*thread_stop) (void* ctx, int32_t worker);
 } OPConfig;

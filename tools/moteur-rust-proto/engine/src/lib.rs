@@ -57,7 +57,7 @@ const POST: usize = 2048;
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct OPHost { req: *const AtomicU32, dead: *const AtomicI32, slots: *const OPSlot, num_slots: i32, _pad: i32 }
-type ProcessFn = extern "C" fn(*mut c_void, i32, *const *mut f32, *const *const f32, i32, *const OPMidi, i32, *const OPTick, i32);
+type ProcessFn = extern "C" fn(*mut c_void, i32, *const *mut f32, *const *const f32, i32, *const OPMidi, i32, *const OPTick, i32, i64, i32);
 type ThreadFn = extern "C" fn(*mut c_void, i32);
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -626,6 +626,8 @@ impl Shared {
             clock -= *lat;
             let mut k = [OPTick::default(); TICKS];
             let map = self.map.load(Acquire);
+            // La tête de lecture que le plugin lira : celle de ce qui entre en lui, latences d'avant déduites.
+            let at = map::runs(map, entry, 1)[0];
             let m = match (&*auto, lags.first()) {
                 (Some(a), _) => ticks(&local(map, clock, n, folds), a.g, a.phase, &mut k),
                 (None, Some(&d)) => ticks(&local(map, entry - d as i64, n, folds), auto::grid(self.sr), phase.map_or(0, |p| p - d as i64), &mut k),
@@ -635,14 +637,14 @@ impl Shared {
                 Fx::Plugin(id) => {
                     let ch = [l.as_mut_ptr(), r.as_mut_ptr()];
                     let key = side.map(|s| [s[0].as_ptr(), s[1].as_ptr()]);
-                    (self.process)(self.ctx, *id, ch.as_ptr(), key.as_ref().map_or(std::ptr::null(), |k| k.as_ptr()), n as i32, std::ptr::null(), 0, k.as_ptr(), m as i32);
+                    (self.process)(self.ctx, *id, ch.as_ptr(), key.as_ref().map_or(std::ptr::null(), |k| k.as_ptr()), n as i32, std::ptr::null(), 0, k.as_ptr(), m as i32, at.t, at.playing as i32);
                     *any = true;
                 }
                 Fx::Instrument(id, [a, b]) => {
                     a.fill(0.0);
                     b.fill(0.0);
                     let ch = [a.as_mut_ptr(), b.as_mut_ptr()];
-                    (self.process)(self.ctx, *id, ch.as_ptr(), std::ptr::null(), n as i32, notes.as_ptr(), notes.len() as i32, k.as_ptr(), m as i32);
+                    (self.process)(self.ctx, *id, ch.as_ptr(), std::ptr::null(), n as i32, notes.as_ptr(), notes.len() as i32, k.as_ptr(), m as i32, at.t, at.playing as i32);
                     add(l, a);
                     add(r, b);
                     *any = true;
