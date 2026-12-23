@@ -13,14 +13,22 @@ enum { OP_TAP_INPUT = 0, OP_TAP_PRE = 1, OP_TAP_POST = 2 };
 
 typedef struct OPSource { const float* ch[2]; int64_t frames; double sr; } OPSource;   // ch[1] nul = mono
 
+// Automations. `t` en secondes de timeline ; `c` = courbure du segment qui part du point, ±1 = marche.
+typedef struct OPPoint { double t; float v, c; } OPPoint;
+typedef struct OPCurve { int32_t param, num; const OPPoint* points; } OPCurve;   // gain : 0 dB, 1 pan, 2 muet ; compresseur : son rang dans p
+typedef struct OPTick { int64_t t; int32_t off, len; } OPTick;                    // une tranche de bloc, et l'instant où y lire les courbes
+enum { OP_TICKS = 64 };
+
 typedef struct OPFx {
     int32_t kind, id;            // id : passé à `process`
     int32_t latency;             // échantillons, celle que le plugin annonce
     int32_t host, slot;          // host >= 0 : la chaîne tourne dans l'hôte, un bloc en avance
-    float   p[4];                // compresseur : seuil, ratio, attaque ms, relâche ms ; gain : dB, pan, muet
+    float   p[6];                // compresseur : seuil, ratio, attaque ms, relâche ms, sortie dB ; gain : dB, pan, muet
     const struct OPFx* voices;   // rack : les chaînes des voix, bout à bout, chacune finie par son gain
     const int32_t* counts;       // rack : combien d'effets dans chaque voix
-    int32_t num_voices, pad;     // choix de canal : `id` = 1 gauche, 2 droite, 3 somme
+    int32_t num_voices, num_curves; const OPCurve* curves;
+    const int32_t* lags;         // un par plugin automatisé de la chaîne : la latence cumulée jusqu'à sa sortie
+    int32_t num_lags, pad;       // choix de canal : `id` = 1 gauche, 2 droite, 3 somme
 } OPFx;
 
 typedef struct OPMidi { int64_t at; uint8_t b[3], live; } OPMidi;
@@ -38,12 +46,13 @@ typedef struct OPNode {
     int32_t lead;                // avance d'une racine qui n'est pas le master (le double d'un nœud live)
     int32_t channels;            // OP_INPUT : `source` = premier canal de la carte, `channels` = 1 ou 2
     int32_t key;                 // pour op_adopt : paire = ce nœud, impaire = son double ; 0 = aucune
-    const struct OPMidi* midi; int32_t num_midi, pad2;   // OP_MIDI : triés, en échantillons depuis le bord gauche
+    const struct OPMidi* midi; int32_t num_midi, num_curves;   // OP_MIDI : triés, en échantillons depuis le bord gauche
+    const OPCurve* curves;
 } OPNode;
 
-typedef struct OPSend { int32_t from, to, tap; float level_db; } OPSend;
+typedef struct OPSend { int32_t from, to, tap; float level_db; const OPCurve* curve; } OPSend;
 
-typedef struct OPSlot { uint32_t* sreq; uint32_t* sdone; float* in[2]; float* out[2]; } OPSlot;
+typedef struct OPSlot { uint32_t* sreq; uint32_t* sdone; float* in[2]; float* out[2]; OPTick* ticks; int32_t* num_ticks; } OPSlot;   // ticks : OP_TICKS par plugin automatisé
 typedef struct OPHost { uint32_t* req; int32_t* dead; const OPSlot* slots; int32_t num_slots, pad; } OPHost;
 
 typedef struct OPConfig {
@@ -54,12 +63,13 @@ typedef struct OPConfig {
     int32_t num_nodes, num_sends, num_sources, num_hosts;
     const float* sinc; int32_t sinc_len, sinc_inc;     // table de libsamplerate (sincMedium ou sincBest)
     void* ctx;
-    void (*process) (void* ctx, int32_t id, float* const* ch, int32_t n, const struct OPMidi*, int32_t num_midi);
+    void (*process) (void* ctx, int32_t id, float* const* ch, int32_t n, const struct OPMidi*, int32_t num_midi, const OPTick*, int32_t num_ticks);
     void (*thread_start) (void* ctx, int32_t worker);
     void (*thread_stop) (void* ctx, int32_t worker);
 } OPConfig;
 
 void*   op_create  (const OPConfig*);
+float   op_curve_value (const OPPoint*, int32_t num, double t);
 int32_t op_preroll (void*);                            // blocs à jouer avant le départ pour amorcer les latences
 int32_t op_process (void*, int64_t clock, float* l, float* r, uint64_t deadline);  // rend le nombre de chaînes en retard ou mortes
 int32_t op_adopt (void* dst, void* src, int64_t clock);                         // dst continue ce que src a laissé à cette horloge

@@ -21,10 +21,10 @@ static CoreCounts counts() { static auto f = (int (*) (int, void*, size_t)) dlsy
 static long pageFaults() { task_events_info_data_t e; mach_msg_type_number_t n = TASK_EVENTS_INFO_COUNT; return task_info (mach_task_self(), TASK_EVENTS_INFO, (task_info_t) &e, &n) == KERN_SUCCESS ? e.faults : 0; }
 
 struct GraphCtx { Ctx base; std::vector<Plug>* plugs = nullptr; };
-static void sessionProcess (void* c, int32_t id, float* const* ch, int32_t n, const OPMidi* ev, int32_t nev) {
+static void sessionProcess (void* c, int32_t id, float* const* ch, int32_t n, const OPMidi* ev, int32_t nev, const OPTick* ticks, int32_t nticks) {
     setRole (2);
     juce::AudioBuffer<float> b (const_cast<float**> (ch), 2, n);
-    fillMidi (id, ev, nev); const uint64_t t = mach_absolute_time(); runPlugin ((*((GraphCtx*) c)->plugs)[(size_t) id], b, *tlMidi); { const uint64_t d = mach_absolute_time() - t; tlPlugin += d; if (d > tlWorst) { tlWorst = d; tlWorstId = id; } }
+    fillMidi (id, ev, nev); const uint64_t t = mach_absolute_time(); runPlugin ((*((GraphCtx*) c)->plugs)[(size_t) id], b, *tlMidi, ticks, nticks); { const uint64_t d = mach_absolute_time() - t; tlPlugin += d; if (d > tlWorst) { tlWorst = d; tlWorstId = id; } }
     setRole (1);
 }
 
@@ -64,7 +64,7 @@ struct Session {
             OPFx o {}; o.host = -1; o.kind = f.kind;
             for (int k : f.plugins) {
                 juce::String err; auto q = makePlugin (fm, plan.plugins[(size_t) k], sr, S, err); if (! q) { fprintf (stderr, "plugin absent, laissé de côté : %s (%s) %s\n", plan.plugins[(size_t) k].name.toRawUTF8(), plan.plugins[(size_t) k].identifier.toRawUTF8(), err.toRawUTF8()); continue; }
-                o.id = (int) owned.size(); o.latency = q->getLatencySamples(); to.push_back (o); owned.push_back (std::move (q));
+                o.id = (int) owned.size(); o.latency = q->getLatencySamples(); built.lag (o, q); to.push_back (o); owned.push_back (std::move (q));
             }
             return true;
         });
@@ -100,7 +100,7 @@ struct Session {
             OPNode f {}; f.kind = OP_FEED; f.parent = live[i] ? inL[i] : 0; f.speed = 1; feeds.push_back ({ inS[i], path.put (f, -1), (int) i });
         }
         for (auto& l : listens) { OPNode in {}; in.kind = l.keys() ? OP_KEYS : OP_INPUT; in.parent = l.node < 0 ? 0 : inL[(size_t) l.node]; in.speed = 1; in.source = l.first; in.channels = l.count; in.key = inputKey (l); in.gain_db = fadeIn ? -96.0f : 0.0f; P->inputs.push_back (path.put (in, -1)); }
-        for (auto s : plan.sends) { auto& g = live[(size_t) s.from] ? path : ses; auto& in = live[(size_t) s.from] ? inL : inS; g.sends.push_back ({ in[(size_t) s.from], in[(size_t) s.to], s.tap, s.level_db }); }
+        for (auto s : plan.sends) { auto& g = live[(size_t) s.from] ? path : ses; auto& in = live[(size_t) s.from] ? inL : inS; g.sends.push_back ({ in[(size_t) s.from], in[(size_t) s.to], s.tap, s.level_db, s.curve }); }
         create (path, H, 0); for (size_t k = 0; k < listens.size(); ++k) if (listens[k].keys()) op_set_keys (path.eng, P->inputs[k], keys);
         for (auto& [s, f, i] : feeds) { auto& n = ses.nodes[(size_t) s]; n.lead = n.parent < 0 ? op_node_lead (path.eng, path.nodes[(size_t) f].parent) : 0; P->lead = std::max<int64_t> (P->lead, n.lead); }
         create (ses, S, workers);
@@ -153,7 +153,7 @@ struct Session {
             if (! b.live[i] && plan.nodes[i].parent >= 0) g->nodes[(size_t) in[i]].parent = in[(size_t) plan.nodes[i].parent];
             OPNode f {}; f.kind = OP_FEED; f.parent = in[i]; f.speed = 1; rings.push_back ({ g->put (f, -1), a.rings[(int) i] });
         }
-        for (auto s : plan.sends) if (a.live[(size_t) s.from] && ! b.live[(size_t) s.from]) g->sends.push_back ({ in[(size_t) s.from], in[(size_t) s.to], s.tap, s.level_db });
+        for (auto s : plan.sends) if (a.live[(size_t) s.from] && ! b.live[(size_t) s.from]) g->sends.push_back ({ in[(size_t) s.from], in[(size_t) s.to], s.tap, s.level_db, s.curve });
         create (*g, H, 0); for (auto& [i, r] : rings) op_set_ring (g->eng, i, r);
         return g;
     }

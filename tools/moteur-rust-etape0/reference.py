@@ -140,6 +140,26 @@ def automation(b):
     j = b.add("burst", 1, 0); p = b.fx(j, LOWPASS); q = b("plugin.get_params", plugin=p)["params"][0]; lo, hi = q.get("min", 0), q.get("max", 1)
     b.auto(j, "plugin:%s:%s" % (p, q.get("id", q.get("param_id", q["index"]))), ((0, lo + .05 * (hi - lo)), (2.5, lo + .8 * (hi - lo))))
 def automation_groupe(b): g = b.group(b.add("tone", 0, 0), b.add("burst", 1, .5, 2)); b.auto(g, "volume", ((0, 0), (1, -24), (2, 0)))
+def auto_envoi(b):      # niveau d'envoi automatisé aux trois prises, aux lui-même automatisé
+    a = b.aux(0, 5, 4); b.fx(a, DELAY); b.auto(a, "volume", ((0, 0), (2, -9, -.5), (4, 0)))
+    for n, p in enumerate(("input", "pre_fader", "post_fader")):
+        i = b.add("tone" if n else "burst", n, n * .7313, 2.2); b.send(i, a, -6, p); b.auto(i, "send:%s" % a, ((0, -60), (.5, 0, .4), (1.1, -20), (1.3, 3, 1), (2, -12)))
+        if n: b.auto(i, "volume", ((0, 0), (1, -20), (2, 0)))
+def auto_etages(b):     # étage de gain (gain, pan, mute) et compresseur interne
+    i = b.add("tone", 0, 0); p = b("plugin.add_gain_stage", host=i, face="gain_pan_mute", gain_db=-7.5, pan=.3)["plugin"]["id"]
+    b.auto(i, "plugin:%s:gain" % p, ((0, .3), (1, .7, -.6), (2, .4))); b.auto(i, "plugin:%s:pan" % p, ((.5, .1), (1.7, .9))); b.auto(i, "plugin:%s:mute" % p, ((0, 0), (1.2, 0, 1), (1.5, 1, 1), (1.8, 0)))
+    c = b.comp(i); b.auto(i, "plugin:%s:threshold" % c, ((0, .05), (2, .6))); b.auto(i, "plugin:%s:output gain" % c, ((0, .3), (3, .5)))
+def auto_points(b):     # points avant le bord gauche, avant le zéro, courbures fortes, marches, groupe rogné, départs hors grille
+                        # (le groupe s'ouvre à plus de 40 éch. d'un bord de bloc : Tracktion adoucit les 40 premiers d'un enfant déjà ouvert)
+    i = b.add("tone", 0, 0); b.auto(i, "volume", ((0, -40), (1, 0, .95), (1.5, -30, -.9), (2, 0, 1), (2.3, -10, -1), (2.7, -3), (2.7, -20), (3, 0)))
+    j = b.add("burst", 1, .3107); b.auto(j, "volume", ((0, -60), (1.5, 6), (2.5, -20))); b.auto(j, "pan", ((0, -1), (2, 1))); b("object.trim", id=j, start=1.0333, duration=1.7)
+    g = b.group(b.add("tone", 3, .2, 2.5), b.add("click", 4, .5, 2)); b.auto(g, "volume", ((0, -50), (1.5, 0, .7), (2.5, -24))); b.auto(g, "pan", ((0, 1), (2, -1))); b("object.trim", id=g, start=.93, duration=1.6)
+    k = b.add("tone", 6, .4, 2); b.auto(k, "volume", ((0, -30), (1.4, 0, .5), (1.9, -12))); b("object.move", id=k, start=-.9)
+def auto_latence(b):    # fader et plugins derrière de la latence, seuls et dans un groupe ; niveau sec et traité
+    i = b.add("tone", 0, 0); b.fx(i, LIMITER); p = b.fx(i, LOWPASS); b.auto(i, "plugin:%s:0" % p, ((0, .1), (2, .8))); b.auto(i, "plugin:%s:dry level" % p, ((0, 0), (1, .5), (2, .1))); b.auto(i, "plugin:%s:wet level" % p, ((1, 1), (3, .4)))
+    b.auto(i, "volume", ((0, -30), (1, 0), (2, -20))); q = b.fx(i, LOWPASS); b.auto(i, "plugin:%s:0" % q, ((0, .9), (1.5, .3)))
+    j = b.add("burst", 1, .4, 2); b.fx(j, LIMITER); b.auto(j, "volume", ((0, -20), (1, 0), (2, -30))); g = b.group(j, b.add("tone", 2, .4, 2)); b.auto(g, "volume", ((0, 0), (1, -24), (2, 0)))
+    b.fx(g, LIMITER); h = b.group(g, b.add("click", 3, .4, 2)); b.auto(h, "volume", ((0, -12), (.8, 0), (1.6, -18)))
 def varispeed(b):
     for n, r in enumerate((.5, 1.5, 1.0594630943592953)): b("object.set_speed", id=b.add("tone", n, n * .5, 1.0), ratio=r)
 def vitesses(b):   # rapports quelconques, départs hors grille et au ras d'un bord de bloc, boucles, enfant ouvert avant son groupe
@@ -174,7 +194,7 @@ def dense(b):
         if n % 4 == 2: b.send(i, a, -12)
     g = b.group(*ids[:6]); b.comp(g); b.group(g, *ids[6:9])
 PROJECTS = [clip_brut, clip_44k, fondus, gain_pan_mute, canaux, chaine, latence, etage_gain, groupes, groupe_latence, groupe_fenetre,
-            envois, aux_vers_aux, stems, sidechain, parallele, rack_imbrique, rack_muet, rack_envois, bacs, trims, mono, automation, automation_groupe, varispeed, vitesses, inverse, courbe_vitesse,
+            envois, aux_vers_aux, stems, sidechain, parallele, rack_imbrique, rack_muet, rack_envois, bacs, trims, mono, automation, automation_groupe, auto_envoi, auto_etages, auto_points, auto_latence, varispeed, vitesses, inverse, courbe_vitesse,
             boucle, boucle_groupe, midi, midi_expr, midi_boucle, consolide, bus_infini, temps_negatif, dense]
 
 # ---------------------------------------------------------------- instance neuve et isolée

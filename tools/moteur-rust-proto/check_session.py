@@ -74,7 +74,9 @@ def r0(n, sec=""):
     t = line(N, segs); w = expect(m, t); d = np.abs(s - w).max(0); jumps = int((np.diff(t) != 1).sum()); far = np.ones(N, bool)
     for c in np.flatnonzero(np.diff(t) != 1): far[max(0, c - 64):c + 24000] = False
     if sec: n = os.path.basename(os.path.dirname(n)) + " (sec)"
-    say(db(s) > -60 and d.max() == 0 and not j["feed_missed"], n, "attendu == joué, %d sauts ; écart max %s dB, hors 0,5 s après un saut %s dB, premier écart à %s, manqués %d" % (jumps, db(d), db(d[far]), next(iter(np.flatnonzero(d)), None), j["feed_missed"]))
+    # Avec des automations, le gain GLISSE après un saut (50 ms, comme aujourd'hui) : on juge une fois qu'il s'est posé.
+    settled = "auto" in n; good = db(d[far]) <= -100 if settled else d.max() == 0
+    say(db(s) > -60 and good and not j["feed_missed"], n, "attendu == joué, %d sauts ; écart max %s dB, hors 0,5 s après un saut %s dB, premier écart à %s, manqués %d" % (jumps, db(d), db(d[far]), next(iter(np.flatnonzero(d)), None), j["feed_missed"]))
 
 def wav(p):
     """Lu à la main, comme le ferait un autre logiciel : l'en-tête fait foi."""
@@ -167,13 +169,18 @@ def space(n):
     for i, e in enumerate(k): x, _ = wav(e["rec"]); ok &= noise_ok(e, j, x, i) and x.shape[1] == e["frames"] > 60000
     say(ok, "place insuffisante pendant : état %s, %s images lisibles et exactes par fichier, manqués %d" % (k and k[0]["status"], k and k[0]["frames"], j["feed_missed"]))
 
+def resting(n, g):
+    """À l'arrêt, la tête dans le groupe écouté : un groupe se tait hors de sa fenêtre."""
+    G = top(json.load(open(n))); t = G[int(g)]["startTime"] if int(g) >= 0 and G else 0
+    return "0 stop" + ("; 0 seek %d" % (48000 * (t + .1)) if t > 0 else "")
 def listen(n, g=0):
     """E6 et « deux blocs = un bloc » : le contenu ne bouge pas, l'entrée n'a que la latence des plugins traversés."""
     name, n = n, proj(n); m = render(n, 5); play = "0 play 0"
+    rest = resting(n, g)
     j, base = sess(n, play, 4, "--input=silence", "--listen=%s:0" % g); p = clocks(j, "play")[0]; k = base.shape[1] - p
     d = base[:, p:] - m[:, :k]; say(db(d) < -120 and not j["feed_missed"], name, "écoute du groupe %s, %d nœuds en direct : écart avec le rendu %s dB, manqués %d" % (g, j["live_nodes"], db(d), j["feed_missed"]))
-    for script, what in ((play, "en lecture"), ("0 stop", "à l'arrêt")):
-        if script == "0 stop": _, base = sess(n, script, 4, "--input=silence", "--listen=%s:0" % g)
+    for script, what in ((play, "en lecture"), (rest, "à l'arrêt")):
+        if script == rest: _, base = sess(n, script, 4, "--input=silence", "--listen=%s:0" % g)
         for where in ([g, -1] if int(g) >= 0 else [g]):
             _, y = sess(n, script, 4, "--input=impulse", "--listen=%s:0" % where); _, b = sess(n, script, 4, "--input=silence", "--listen=%s:0" % where)
             x = np.abs(y - b).max(0); i = np.flatnonzero(x > 1e-5); want = 0 if where == -1 else latency(n)
@@ -196,7 +203,7 @@ def toggle(n, g=0, mode="offline", keep="", want=1):
     say(len(t) == 12 and j["feed_missed"] == 0 and same and db(a_) > -40, "%s groupe %s%s, %s : %d bascules, écart avec la même lecture sans bascule %s dB, manqués %d" % (name, g, " (groupe %s écouté en continu)" % keep if keep else "", mode, len(t), db(d), j["feed_missed"]))
     # l'entrée elle-même : une sinusoïde qui entre et sort sans marche
     if keep: return
-    j, y = sess(n, "0 stop; " + sw, S, "--input=sine", dev, *extra); step = np.abs(np.diff(y[0])).max(); peak = np.abs(y).max(); say(peak > .01 and step < peak * 2 * np.pi * 220 / 48000 * 1.1, "   entrée sinus à l'arrêt : niveau %s dB, plus grande marche %.5f (pente d'un sinus continu %.5f)" % (db(y), step, peak * 2 * np.pi * 220 / 48000))
+    j, y = sess(n, resting(n, g) + "; " + sw, S, "--input=sine", dev, *extra); step = np.abs(np.diff(y[0])).max(); peak = np.abs(y).max(); say(peak > .01 and step < peak * 2 * np.pi * 220 / 48000 * 1.1, "   entrée sinus à l'arrêt : niveau %s dB, plus grande marche %.5f (pente d'un sinus continu %.5f)" % (db(y), step, peak * 2 * np.pi * 220 / 48000))
 
 def tiers(k):
     """Un plugin de WORK/tiers.json, écouté et basculé. Beaucoup ne rendent pas deux fois le même son, ou changent avec la taille du bloc :

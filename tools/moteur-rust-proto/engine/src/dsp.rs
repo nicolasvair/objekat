@@ -126,6 +126,12 @@ impl Ramp {
             }
         }
     }
+    pub fn land(&mut self) { *self = Ramp::new(self.target); }
+    /// Avance sans rien traiter.
+    pub fn skip(&mut self, n: i32) {
+        if self.left <= n { self.land() } else { self.left -= n; self.cur += self.step * n as f32; }
+    }
+    pub fn still(&self, b: &mut [f32]) { for x in b { *x *= self.cur; } }
     pub fn silent(&self) -> bool {
         self.left == 0 && self.target == 0.0
     }
@@ -149,12 +155,24 @@ pub struct Compressor {
     release: f64,
     level: f64,
     last: f32,
+    out: f32,
+    p: [f32; 6],
+    sr: f64,
 }
 
 impl Compressor {
-    pub fn new(p: [f32; 4], sr: f64) -> Self {
-        let f = |ms: f32| 10f64.powf(0.01f64.log10() / (ms as f64 * sr / 1000.0));
-        Compressor { thresh: p[0], ratio: p[1], attack: f(p[2]), release: f(p[3]), level: 0.0, last: 0.0 }
+    pub fn new(p: [f32; 6], sr: f64) -> Self {
+        let mut c = Compressor { thresh: 0.0, ratio: 0.0, attack: 0.0, release: 0.0, level: 0.0, last: 0.0, out: 1.0, p: [f32::NAN; 6], sr };
+        c.set(p);
+        c
+    }
+    /// Seuil, ratio, attaque ms, relâche ms, sortie dB.
+    pub fn set(&mut self, p: [f32; 6]) {
+        if p == self.p { return; }
+        let f = |ms: f32| 10f64.powf(0.01f64.log10() / (ms as f64 * self.sr / 1000.0));
+        (self.thresh, self.ratio, self.attack, self.release) = (p[0], p[1], f(p[2]), f(p[3]));
+        self.out = 10f32.powf(p[4] * 0.05);
+        self.p = p;
     }
     pub fn resume(&mut self, o: &Self) { self.level = o.level; self.last = o.last; }
     pub fn process(&mut self, l: &mut [f32], r: &mut [f32]) {
@@ -170,9 +188,9 @@ impl Compressor {
             self.last = avg;
             let x = avg as f64;
             self.level = (self.level - x) * (if avg > self.thresh { self.attack } else { self.release }) + x;
-            let mut g = 1f32;
+            let mut g = self.out;
             if self.level > thresh {
-                g = ((thresh + (self.level - thresh) * self.ratio as f64) / self.level) as f32;
+                g *= ((thresh + (self.level - thresh) * self.ratio as f64) / self.level) as f32;
             }
             l[i] = a * g;
             r[i] = b * g;

@@ -20,7 +20,8 @@ Raisons : un plugin qui plante emporte l'app ; parallélisme ; changer d'onglet 
 | 1. Prototype | fini, tous seuils tenus, `09f40cda` puis `149aa973` | `prototype_moteur_rust.md` |
 | 2. Enregistrement, écoute, MIDI minimal | fini, sauf le placement à travers une vraie carte (entrée à ouvrir : accord requis) | `enregistrement_moteur_rust.md` |
 | 2 quater. Racks, bacs, gains de chaîne | fini, 26 projets sur 26 | `racks_moteur_rust.md` |
-| 3 et suivantes | à faire | §4 |
+| 3. Automations | fini, 32 projets sur 32, trois vrais projets comparés | `automations_moteur_rust.md` |
+| 4 et suivantes | à faire | §4 |
 
 - Worktree `Objekat/objekat-moteur-rust`, branche `feat/moteur-rust-etape0`. Rien n'est poussé ni mergé.
 - Étape 2 : les retards à 32 venaient très probablement du banc (échéance non annoncée à macOS) ; un plugin tiers, TDR Prism, bloque
@@ -67,7 +68,7 @@ soit le bloc (hors plugins), 0 allocation, et tous les contrôles des étapes pr
 | 2 bis | **Fini** : banc aligné sur `main` (0060, 0061), références refaites | 17 projets verts, une seule exclusion |
 | 2 ter | **Fini** : binaire universel, même son sous Rosetta à un pas de 24 bits près. Vrai Mac Intel et macOS 12 non testés | |
 | 2 quater | **Fini** : racks, bacs, étages de gain, trims, choix de canal, repli mono | 26 projets verts, isolés ou non |
-| 3 | **En cours** : conception arrêtée dans `automations_moteur_rust.md`, code à écrire. Automations : gain, pan, paramètres de plugin, envois ; objets et groupes | `automation`, `automation_groupe` + un projet réel |
+| 3 | **Fini** : automations du gain, du pan, des plugins et des envois, objets et groupes | 32 projets verts, isolés ou non |
 | 4 | Clips inversés, courbes de vitesse | `inverse`, `courbe_vitesse` |
 | 5 | Boucles de groupe, consolidés, aux infinis | `boucle_groupe`, `consolide`, `bus_infini` |
 | 6 | Sidechain, envois avec leurs plugins | `sidechain` |
@@ -103,6 +104,7 @@ python3 tools/moteur-rust-proto/verify.py --work DIR --compat --hosts 2
 - Enregistrement et écoute : `check_session.py`. CPU et carte : `compare_live.py`. Détail : `tools/moteur-rust-proto/README.md`.
 - `tools/moteur-rust-etape0/essais/` : scripts jetables gardés comme modèles, chemins à adapter. `iso.py` son selon le bloc,
   objet par objet ; `theo.py` moteurs contre la théorie ; `full.py` et `cmpA.py` projet entier ; `calme.py` carte réelle hors builds.
+- Vrais projets : `essais/reel.py NOM CHEMIN SECONDES` copie, simplifie, rend avec les deux moteurs et compare.
 - Projet A : une copie de BOULEAU simplifiée par `compare_live.py derive`.
 
 ## 6. Pièges déjà payés
@@ -116,4 +118,5 @@ python3 tools/moteur-rust-proto/verify.py --work DIR --compat --hosts 2
 - Une réverbe modulée (AUMatrixReverb) ne se compare qu'avec le même nombre de blocs d'amorçage (`WARM`).
 - Quelques secondes de lecture ne montrent pas un défaut rare : compter en dizaines de minutes pour le temps réel.
 - Un faux `HOME` ne suffit pas à isoler l'app : il faut `CFFIXED_USER_HOME`, et `UserDefaults` reste le vrai.
+- La plage d'un paramètre d'AU se lit APRÈS `prepareToPlay` : elle peut dépendre de la fréquence.
 - Sur vraie carte, les fils doivent rejoindre le groupe temps réel (workgroup) de la carte.

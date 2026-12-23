@@ -1,6 +1,6 @@
 # Moteur Rust — automations (étape 3)
 
-23 décembre 2026. Suite de `plan_moteur_rust.md` §4. **État : lecture faite, conception arrêtée, AUCUN code écrit.**
+23 décembre 2026. Suite de `plan_moteur_rust.md` §4. **État : FINI, tous seuils tenus.** Jamais écouté.
 
 ## Ce que fait Tracktion (lu dans le code, pas mesuré)
 
@@ -41,10 +41,39 @@
 Envoi automatisé ; groupe rogné ; plugin à latence avant le fader ; étage de gain et compresseur automatisés ; points à temps négatif ;
 courbures fortes ; marches ±1 ; pan et volume ensemble. Existants : `automation`, `automation_groupe`.
 
-## Différence audible à signaler
+## Résultats (mesurés, bloc 512, références de `main` d7742142)
 
-La courbe exacte au lieu des droites : au plus 0,14 dB d'écart sur le volume (calculé, pas mesuré).
+| Contrôle | Résultat |
+|---|---|
+| 32 projets de référence, `--compat` | 32 sur 32, pire écart -115,6 dBFS, décalage 0 ; pareil avec `--hosts 2` |
+| Son à 32, 100, 128, 512 sans `--compat` | identique au bit près sur les 6 projets d'automation |
+| Allocations, verrous, fichiers sur le fil audio | 0, avec bascules et sauts |
+| Réécoute après saut | le gain glisse (50 ms, comme aujourd'hui), puis ≤ -102 dB du rendu |
+| BOULEAU, 145 s, 255 nœuds, 14 envois | identique (rms -131 dBFS) sauf 33 échantillons à 43,73 s (voir plus bas) |
+| CEDRE, 60 s, et PEUPLIER, 75 s | -126,4 dBFS |
 
-## Trouvé en route, à corriger
+Les trois vrais projets sont des copies **sans** plugins externes, instruments, clips MIDI, clips inversés ni boucles de groupe
+(étapes 4 à 9). La courbe de plugin de BOULEAU n'est donc pas couverte par eux ; elle l'est par `auto_latence` (filtre d'Apple).
 
-Le compresseur du prototype ignore son gain de sortie (`outputDb`), et l'hôte ignore `dry` / `wet` enregistrés avec un plugin externe.
+## Particularités de Tracktion trouvées
+
+Imitées par `--compat` :
+- la grille de tranches part du bloc de sortie : elle est décalée de la latence déjà traversée, groupes compris ;
+- le lissage part de la valeur de la courbe au bloc où l'objet s'ouvre.
+
+Exclues ou évitées, comptées :
+- un groupe qui s'ouvre au milieu d'un clip déjà en cours : les 40 premiers échantillons sont adoucis. 33 échantillons dans BOULEAU,
+  à -69 dBFS. Existe sans aucune automation (`w_groupe_sans`). Le moteur Rust coupe net ;
+- la fin d'un groupe est coupée de la latence de sa chaîne (déjà connu) : 192 échantillons d'`auto_latence`.
+
+## Différences audibles
+
+- Courbe exacte au lieu de droites : au plus 0,14 dB sur le volume (calculé). Mesuré sur `automation` : -56,8 dBFS.
+- Envoi automatisé lu toutes les 128 images au lieu d'une fois par bloc.
+
+## Corrigé en route
+
+- Le compresseur ignorait son gain de sortie ; l'hôte ignorait `dry` / `wet` d'un plugin externe.
+- La plage d'un paramètre d'AU peut dépendre de la fréquence (la coupure d'un filtre va à sr / 2) : l'hôte la relit après
+  `prepareToPlay`, sinon le réglage arrive décalé (-30 dBFS d'écart).
+- `check_session.py` posait la tête à 0 pour tester l'entrée à l'arrêt : hors de la fenêtre d'un groupe qui commence plus tard.

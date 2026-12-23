@@ -4,7 +4,7 @@
 //   op-proto session PROJET ...   (session.h : transport, écoute en direct, enregistrement)
 //   op-proto plughost ...            (lancé par les deux premiers quand --hosts > 0)
 // Lit un .objekat (format 55). Hors du périmètre du prototype, donc ignorés et COMPTÉS dans le JSON rendu :
-// MIDI, automations, clips inversés, courbes de vitesse, plugins internes autres que le compresseur.
+// clips inversés, courbes de vitesse, plugins internes autres que le compresseur.
 #include "objproto.h"
 #include "../moteur-rust-bench/common.h"
 #include <juce_audio_devices/juce_audio_devices.h>
@@ -53,7 +53,7 @@ static double cpuOf (pid_t pid) {
 }
 
 // ---------------------------------------------------------------- mémoire partagée avec un hôte
-constexpr int kHostBlock = 1024;
+constexpr int kHostBlock = 1024, kMaxAutos = 16;     // plugins automatisés par chaîne isolée
 struct alignas (64) PSlot {
     alignas (64) std::atomic<uint32_t> sreq { 0 };
     alignas (64) std::atomic<uint32_t> sdone { 0 };
@@ -61,6 +61,8 @@ struct alignas (64) PSlot {
     int32_t latency = 0;
     alignas (64) float in[2][kHostBlock];
     float out[2][kHostBlock];
+    int32_t numLags = 0, lags[kMaxAutos] {}, numTicks[kMaxAutos] {};
+    OPTick ticks[kMaxAutos][OP_TICKS] {};
 };
 struct PRegion {
     std::atomic<int32_t> ready { 0 }, quit { 0 }, dead { 0 };
@@ -71,20 +73,69 @@ struct PRegion {
 static size_t pregionBytes (int n) { return offsetof (PRegion, slots) + sizeof (PSlot) * (size_t) std::max (1, n); }
 
 // ---------------------------------------------------------------- le projet
-struct PluginDef { juce::String identifier, state, name; bool instrument = false; juce::String layout {}; float in = 1, out = 1; int fold = 3; };   // trims, et ce qu'une paire devient pour une entrée mono (1 L, 2 R, 3 somme)
-struct FxDef { int kind = OP_FX_PLUGIN, id = 0; float p[4] {}; std::vector<int> plugins; std::vector<std::vector<FxDef>> voices; bool isPlugins() const { return kind == OP_FX_PLUGIN || kind == OP_FX_INSTRUMENT; } };        // une suite de plugins = une chaîne
+struct ParamDef { int index; OPCurve curve; };      // -1 : le son sec, -2 : le son traité
+struct PluginDef { juce::String identifier, state, name; bool instrument = false; juce::String layout {}; float in = 1, out = 1, dry = 0, wet = 1; int fold = 3; std::vector<ParamDef> autos {}; };   // trims, et ce qu'une paire devient pour une entrée mono (1 L, 2 R, 3 somme)
+struct FxDef { int kind = OP_FX_PLUGIN, id = 0; float p[6] {}; std::vector<OPCurve> curves; std::vector<int> plugins; std::vector<std::vector<FxDef>> voices; bool isPlugins() const { return kind == OP_FX_PLUGIN || kind == OP_FX_INSTRUMENT; } };        // une suite de plugins = une chaîne
 struct Sound { juce::AudioBuffer<float> data; double sr = 0; };
 struct Plan {
     std::vector<OPNode> nodes; std::vector<OPSend> sends; std::vector<std::vector<FxDef>> fx;
     std::vector<PluginDef> plugins; std::vector<std::vector<int>> chains;
     std::vector<std::unique_ptr<Sound>> sounds; std::map<juce::String, int> soundIndex, stems, ids;
     std::map<juce::String, int> skipped; std::map<juce::String, juce::var> links; std::vector<std::unique_ptr<std::vector<OPMidi>>> notes; double sr = 48000, tempo = 120;
-    std::vector<std::tuple<int, juce::String, int, float>> pendingSends;
+    std::vector<std::tuple<int, juce::String, int, float, const OPCurve*>> pendingSends;
+    std::deque<std::vector<OPPoint>> points; std::deque<std::vector<OPCurve>> curves; juce::var lanes; double origin = 0; bool compat = false;   // lanes, origin : ceux de l'objet en cours
     juce::File folder; bool loadAudio = true;
 };
 static double num (const juce::var& v, const char* k, double d = 0) { auto x = v[k]; return x.isVoid() ? d : (double) x; }
 static int curveOf (const juce::var& v) {
     return std::max (0, juce::StringArray { "linear", "convex", "concave", "sCurve", "sCurveInverse" }.indexOf (v["shape"].toString()));
+}
+// ---------------- les courbes d'un objet
+// Comme l'app avant l'envoi à Tracktion (AutomationCurveShape.engineSegments, clippedAtZero) : pour la comparaison seulement.
+static double bendAt (double u, double c) { return u * (1 - c) / (1 + c - 2 * c * u); }
+static std::vector<OPPoint> asTracktion (const std::vector<OPPoint>& in, double span, double origin) {
+    std::vector<OPPoint> out;
+    for (size_t i = 0; i < in.size(); ++i) {
+        const auto p = in[i]; if (i + 1 == in.size()) { out.push_back ({ p.t, p.v, std::abs (p.c) >= 1 ? p.c : 0 }); break; }
+        const auto q = in[i + 1]; const double c = p.c;
+        if (std::abs (c) >= 1 || c == 0 || p.v == q.v || q.t <= p.t) { out.push_back ({ p.t, p.v, std::abs (c) >= 1 && p.v != q.v ? p.c : 0 }); continue; }
+        out.push_back ({ p.t, p.v, 0 });
+        const double dur = q.t - p.t, tol = 0.001 * span / std::abs ((double) (q.v - p.v)), least = 0.001 / dur, r = (1 + c) / (1 - c);
+        std::function<void (double, double, int)> cut = [&] (double a, double b, int depth) {
+            if (depth >= 12 || b - a <= least) return;
+            auto f = [&] (double u) { return u / (u + (1 - u) * r); }; const double slope = (f (b) - f (a)) / (b - a); double u = (a + b) / 2, err = 0;
+            if (slope > 0) { u = (std::sqrt (r / slope) - r) / (1 - r); if (! (u > a && u < b)) u = (a + b) / 2; err = std::abs (f (u) - (f (a) + slope * (u - a))); }
+            if (err <= tol) return;
+            cut (a, u, depth + 1); out.push_back ({ p.t + u * dur, (float) (p.v + (double) (q.v - p.v) * bendAt (u, c)), 0 }); cut (u, b, depth + 1);
+        };
+        cut (0, 1, 0);
+    }
+    for (auto& p : out) p.t += origin;
+    if (! out.empty() && out[0].t < 0) {
+        size_t k = 0; while (k < out.size() && out[k].t < 0) ++k;
+        OPPoint z { 0, op_curve_value (out.data(), (int) out.size(), 0), k < out.size() ? (out[k].t > 0 ? out[k - 1].c : out[k].c) : out.back().c };
+        while (k < out.size() && out[k].t <= 0) ++k;
+        out.erase (out.begin(), out.begin() + (long) k); out.insert (out.begin(), z);
+    }
+    return out;
+}
+// Les points de `lane`, en temps du projet. `lo`, `hi` : la plage du modèle ; `to0`, `to1` : celle du paramètre.
+static bool curveFrom (Plan& p, const juce::var& lane, float lo, float hi, float to0, float to1, int param, OPCurve& c) {
+    std::vector<OPPoint> v; const auto& q = lane["points"];
+    for (int i = 0; i < q.size(); ++i) v.push_back ({ num (q[i], "t"), juce::jlimit (lo, hi, (float) num (q[i], "v")), juce::jlimit (-1.0f, 1.0f, (float) num (q[i], "c")) });
+    if (v.empty()) return false;
+    std::stable_sort (v.begin(), v.end(), [] (auto& a, auto& b) { return a.t < b.t; });
+    if (p.compat) v = asTracktion (v, hi - lo, p.origin); else for (auto& x : v) x.t += p.origin;
+    if (lo != to0 || hi != to1) for (auto& x : v) x.v = to0 + (x.v - lo) / (hi - lo) * (to1 - to0);
+    p.points.push_back (std::move (v)); c = { param, (int32_t) p.points.back().size(), p.points.back().data() }; return true;
+}
+static juce::var laneOf (const Plan& p, const char* type, const char* key = nullptr, const juce::String& id = {}, const juce::String& paramID = {}) {
+    for (int i = 0; i < p.lanes.size(); ++i) { const auto q = p.lanes[i]["param"]; if (q["type"].toString() == type && (! key || q[key].toString() == id) && (paramID.isEmpty() || q["paramID"].toString() == paramID)) return p.lanes[i]; }
+    return {};
+}
+struct Knob { const char* id; float lo, hi; int index; };
+static void addKnobs (Plan& p, FxDef& f, const juce::String& plugin, std::initializer_list<Knob> knobs) {
+    OPCurve c; for (auto& k : knobs) if (curveFrom (p, laneOf (p, "plugin", "pluginKey", plugin, k.id), 0, 1, k.lo, k.hi, k.index, c)) f.curves.push_back (c);
 }
 static FxDef gainFx (float db, float pan = 0, bool muted = false) { FxDef f; f.kind = OP_FX_GAIN; f.p[0] = db; f.p[1] = pan; f.p[2] = muted; return f; }
 static int foldOf (const juce::String& m) { return 1 + std::max (0, juce::StringArray { "left", "right", "sum" }.indexOf (m)); }
@@ -120,17 +171,25 @@ static void addPlugins (Plan& p, std::vector<FxDef>& out, const juce::var& list,
             PluginDef d { id, xml ? xml->getStringAttribute ("state") : juce::String(), q["name"].toString(), instrument };
             if (xml) d.layout = xml->getStringAttribute ("base64:layout");
             d.in = juce::Decibels::decibelsToGain (in); d.out = juce::Decibels::decibelsToGain (end);
+            d.dry = a ("dry", 0); d.wet = a ("wet", 1);
+            for (int k = 0; k < p.lanes.size(); ++k) if (const auto t = p.lanes[k]["param"]; t["type"].toString() == "plugin" && t["pluginKey"].toString() == q["id"].toString()) {
+                const auto n = t["paramID"].toString(); OPCurve c; if (curveFrom (p, p.lanes[k], 0, 1, 0, 1, 0, c)) d.autos.push_back ({ n == "dry level" ? -1 : n == "wet level" ? -2 : n.getIntValue(), c });
+            }
             d.fold = after ? 1 : q["monoFold"].isVoid() ? 3 : foldOf (q["monoFold"].toString());
             p.plugins.push_back (d); const int k = (int) p.plugins.size() - 1;
             if (out.empty() || out.back().kind != OP_FX_PLUGIN || instrument) { out.push_back ({}); if (instrument) out.back().kind = OP_FX_INSTRUMENT; }
             out.back().plugins.push_back (k);
         } else if (id == "compressor") {
             FxDef f; f.kind = OP_FX_COMPRESSOR;
-            f.p[0] = a ("threshold", juce::Decibels::decibelsToGain (-6.0f)); f.p[1] = a ("ratio", 0.5); f.p[2] = a ("attack", 100); f.p[3] = a ("release", 100);
+            f.p[0] = a ("threshold", juce::Decibels::decibelsToGain (-6.0f)); f.p[1] = a ("ratio", 0.5); f.p[2] = a ("attack", 100); f.p[3] = a ("release", 100); f.p[4] = a ("outputDb", 0);
+            addKnobs (p, f, q["id"].toString(), { { "threshold", 0.01f, 1, 0 }, { "ratio", 0, 0.95f, 1 }, { "attack", 0.3f, 200, 2 }, { "release", 10, 300, 3 }, { "output gain", -10, 24, 4 } });
             if (in != 0) out.push_back (gainFx (in));
             out.push_back (f);
             if (end != 0) out.push_back (gainFx (end));
-        } else if (id == "objGainStage" || id == "objGainPanMute") out.push_back (gainFx (a ("gainDb", 0), a ("pan", 0), a ("muted", 0) != 0));
+        } else if (id == "objGainStage" || id == "objGainPanMute") {
+            auto f = gainFx (a ("gainDb", 0), a ("pan", 0), a ("muted", 0) != 0);
+            addKnobs (p, f, q["id"].toString(), { { "gain", -24, 24, 0 }, { "pan", -1, 1, 1 }, { "mute", 0, 1, 2 } }); out.push_back (std::move (f));
+        }
         else p.skipped["plugin " + id]++;
     }
 }
@@ -141,10 +200,11 @@ static void collectChains (Plan& p, const std::vector<FxDef>& list) {
 // Des définitions à la forme du moteur. `leaf (f, out)` pose les effets d'une suite de plugins, et rend faux pour tout arrêter.
 struct FxBuild {
     std::deque<std::vector<OPFx>> fx; std::deque<std::vector<int32_t>> counts;
+    template <typename P> void lag (OPFx& o, const P& p) { o.lags = nullptr; o.num_lags = 0; if (p.autos.empty()) return; counts.push_back ({ o.latency }); o.lags = counts.back().data(); o.num_lags = 1; }
     template <typename Leaf> bool make (const std::vector<FxDef>& list, std::vector<OPFx>& out, Leaf&& leaf) {
         for (auto& f : list) {
             if (f.isPlugins()) { if (! leaf (f, out)) return false; continue; }
-            OPFx o {}; o.kind = f.kind; o.host = -1; o.id = f.id; memcpy (o.p, f.p, sizeof f.p);
+            OPFx o {}; o.kind = f.kind; o.host = -1; o.id = f.id; memcpy (o.p, f.p, sizeof f.p); o.curves = f.curves.data(); o.num_curves = (int32_t) f.curves.size();
             if (f.kind == OP_FX_RACK) {
                 std::vector<OPFx> all; std::vector<int32_t> n;
                 for (auto& v : f.voices) { std::vector<OPFx> one; if (! make (v, one, leaf)) return false; n.push_back ((int32_t) one.size()); all.insert (all.end(), one.begin(), one.end()); }
@@ -188,7 +248,10 @@ static void addItem (Plan& p, const juce::var& it, int parent, bool underHost = 
     n.curve_in = curveOf (it["fadeInCurve"]); n.curve_out = curveOf (it["fadeOutCurve"]);
     n.bend_in = (float) num (it["fadeInCurve"], "amount", 1); n.bend_out = (float) num (it["fadeOutCurve"], "amount", 1);
     n.speed = 1;
-    if (it["automation"].size() > 0) p.skipped["automation"]++;
+    p.lanes = it["automation"]; p.origin = (bool) it["isInfinite"] ? 0 : n.start;
+    if (laneOf (p, "speed").isObject()) p.skipped["courbe de vitesse"]++;
+    { std::vector<OPCurve> v; OPCurve c; if (curveFrom (p, laneOf (p, "volume"), -96, 40, -96, 40, 0, c)) v.push_back (c); if (curveFrom (p, laneOf (p, "pan"), -1, 1, -1, 1, 1, c)) v.push_back (c);
+      if (! v.empty()) { p.curves.push_back (std::move (v)); n.curves = p.curves.back().data(); n.num_curves = (int32_t) p.curves.back().size(); } }
     if ((bool) it["isInfinite"]) { n.start = -1e5; n.duration = 2e5; }
     if (type == "clip") {
         if ((bool) kind["isReversed"]) { p.skipped["clip inversé"]++; return; }
@@ -242,7 +305,8 @@ static void addItem (Plan& p, const juce::var& it, int parent, bool underHost = 
         if (! s["enabled"].isVoid() && ! (bool) s["enabled"]) continue;
         const int t = tap == "input" ? OP_TAP_INPUT : tap == "preFader" ? OP_TAP_PRE : OP_TAP_POST;
         if (tap.isNotEmpty() && tap != "input" && tap != "preFader" && tap != "postFader") p.skipped["envoi " + tap]++;
-        p.pendingSends.emplace_back (me, s["auxID"].toString(), t, (float) num (s, "levelDb"));
+        const OPCurve* level = nullptr; if (OPCurve c; curveFrom (p, laneOf (p, "send", "auxID", s["auxID"].toString()), -60, 6, -60, 6, 0, c)) { p.curves.push_back ({ c }); level = p.curves.back().data(); }
+        p.pendingSends.emplace_back (me, s["auxID"].toString(), t, (float) num (s, "levelDb"), level);
     }
     if (type == "group") for (int i = 0; i < kind["children"].size(); ++i) addItem (p, kind["children"][i], me, underHost || host);
 }
@@ -265,9 +329,9 @@ static bool loadPlan (Plan& p, const juce::File& f, bool audio) {
         const auto it = d["items"][i]; auto s = p.stems.find (it["stemID"].toString());
         addItem (p, it, s == p.stems.end() ? master : s->second);
     }
-    for (auto& [from, id, tap, db] : p.pendingSends) {
+    for (auto& [from, id, tap, db, level] : p.pendingSends) {
         auto t = p.ids.find (id);
-        if (t != p.ids.end()) p.sends.push_back ({ from, t->second, tap, db }); else p.skipped["envoi sans cible"]++;
+        if (t != p.ids.end()) p.sends.push_back ({ from, t->second, tap, db, level }); else p.skipped["envoi sans cible"]++;
     }
     for (auto& list : p.fx) collectChains (p, list);
     return true;
@@ -275,7 +339,8 @@ static bool loadPlan (Plan& p, const juce::File& f, bool audio) {
 
 // ---------------------------------------------------------------- plugins
 struct Plug {
-    std::unique_ptr<juce::AudioPluginInstance> p; float in = 1, out = 1; int foldIn = 0; bool foldOut = false;
+    std::unique_ptr<juce::AudioPluginInstance> p; float in = 1, out = 1; int foldIn = 0; bool foldOut = false; float dry = 0, wet = 1; double sr = 48000;
+    struct Param { juce::AudioProcessorParameter* p; int index; OPCurve c; float last; }; std::vector<Param> autos {};
     juce::AudioPluginInstance* operator->() const { return p.get(); } explicit operator bool() const { return p != nullptr; }
 };
 // La largeur enregistrée avec le plugin, comme la relit Tracktion.
@@ -307,11 +372,32 @@ static void runInstance (juce::AudioPluginInstance& p, juce::AudioBuffer<float>&
     for (int k = 2; k < c; ++k) memset (ch[k] = tlExtra[k - 2], 0, sizeof (float) * (size_t) n);
     juce::AudioBuffer<float> w (ch, c, n); p.processBlock (w, m);
 }
-static void runPlugin (Plug& q, juce::AudioBuffer<float>& b, juce::MidiBuffer& m) {
+static thread_local juce::MidiBuffer* tlSlice = nullptr;
+static thread_local float tlDry[2][kMaxLen];
+static void runMixed (Plug& q, juce::AudioBuffer<float>& b, juce::MidiBuffer& m) {
+    const size_t bytes = sizeof (float) * (size_t) b.getNumSamples(); const bool dry = q.dry > 0.00004f;
+    if (dry) for (int c = 0; c < 2; ++c) memcpy (tlDry[c], b.getReadPointer (c), bytes);
+    runInstance (*q.p, b, m);
+    if (q.wet < 0.999f) b.applyGain (q.wet);
+    if (dry) for (int c = 0; c < 2; ++c) b.addFrom (c, 0, tlDry[c], b.getNumSamples(), q.dry);
+}
+// Un plugin automatisé tourne par tranches : ses paramètres ne changent qu'entre deux.
+static void runPlugin (Plug& q, juce::AudioBuffer<float>& b, juce::MidiBuffer& m, const OPTick* ticks = nullptr, int numTicks = 0) {
     float *l = b.getWritePointer (0), *r = b.getWritePointer (1); const int n = b.getNumSamples();
     if (q.foldIn == 2) memcpy (l, r, sizeof (float) * (size_t) n); else if (q.foldIn == 3) for (int i = 0; i < n; ++i) l[i] = 0.5f * (l[i] + r[i]);
     if (q.in != 1) b.applyGain (q.in);
-    runInstance (*q.p, b, m);
+    if (q.autos.empty() || numTicks == 0) runMixed (q, b, m);
+    else for (int k = 0; k < numTicks; ++k) {
+        for (auto& a : q.autos) {
+            const float v = op_curve_value (a.c.points, a.c.num, (double) ticks[k].t / q.sr);
+            if (a.index == -1) q.dry = v; else if (a.index == -2) q.wet = v; else if (v != a.last) a.p->setValue (v);
+            a.last = v;
+        }
+        float* ch[2] = { l + ticks[k].off, r + ticks[k].off }; juce::AudioBuffer<float> part (ch, 2, ticks[k].len);
+        if (numTicks == 1) { runMixed (q, part, m); break; }
+        tlSlice->clear(); if (! m.isEmpty()) tlSlice->addEvents (m, ticks[k].off, ticks[k].len, -ticks[k].off);
+        runMixed (q, part, *tlSlice);
+    }
     if (q.out != 1) b.applyGain (q.out);
     if (q.foldOut) memcpy (r, l, sizeof (float) * (size_t) n);
 }
@@ -325,9 +411,15 @@ static Plug makePlugin (juce::AudioPluginFormatManager& fm, const PluginDef& d, 
     if (d.state.isNotEmpty()) { juce::MemoryBlock mb; if (mb.fromBase64Encoding (d.state)) p->setStateInformation (mb.getData(), (int) mb.getSize()); }
     if (d.layout.isNotEmpty() && ! d.instrument) p->setBusesLayout (readLayout (*p, d.layout));
     p->prepareToPlay (sr, block);
+    // La plage d'un paramètre peut dépendre de la fréquence (la coupure d'un filtre d'Apple va à sr / 2) : relue une fois préparé.
+    if (! d.autos.empty()) p->refreshParameterList();
     if (p->getTotalNumInputChannels() > kMaxChannels || p->getTotalNumOutputChannels() > kMaxChannels) { err = d.name + " : " + juce::String (p->getTotalNumInputChannels()) + " entrées, " + juce::String (p->getTotalNumOutputChannels()) + " sorties"; return {}; }
     const bool mono = ! d.instrument && p->getMainBusNumInputChannels() == 1, monoOut = p->getMainBusNumOutputChannels() <= 1;
-    return { std::move (p), d.in, d.out, mono && d.fold > 1 ? d.fold : 0, mono && monoOut };
+    Plug q { std::move (p), d.in, d.out, mono && d.fold > 1 ? d.fold : 0, mono && monoOut, d.dry, d.wet, sr };
+    const auto& all = q.p->getParameters();
+    for (auto& a : d.autos) if (a.index < all.size()) q.autos.push_back ({ a.index < 0 ? nullptr : all[a.index], a.index, a.curve, NAN });
+                            else fprintf (stderr, "%s : paramètre %d absent\n", d.name.toRawUTF8(), a.index);
+    return q;
 }
 
 struct Ctx { std::vector<Plug> plugins; double periodMs = 0; bool rt = false; os_workgroup_t wg = nullptr; std::atomic<int> joinFailures { 0 }; };
@@ -339,10 +431,10 @@ static void threadStart (void* c, int32_t) {
     if (x.rt) makeRealtime (x.periodMs);
     flushDenormals();
     if (x.wg) { tlJoined = os_workgroup_join (x.wg, &tlToken) == 0; if (! tlJoined) x.joinFailures++; }
-    tlMidi = new juce::MidiBuffer(); tlMidi->ensureSize (32768); setRole (1);
+    tlMidi = new juce::MidiBuffer(); tlMidi->ensureSize (32768); tlSlice = new juce::MidiBuffer(); tlSlice->ensureSize (32768); setRole (1);
 }
 static void threadStop (void* c, int32_t) {
-    setRole (0); delete tlMidi; tlMidi = nullptr;
+    setRole (0); delete tlMidi; delete tlSlice; tlMidi = tlSlice = nullptr;
     if (tlJoined) { os_workgroup_leave (((Ctx*) c)->wg, &tlToken); tlJoined = false; }
 }
 // Les notes qui sonnent dans chaque instrument, vues d'ici : à la fin il ne doit en rester aucune.
@@ -354,10 +446,10 @@ static void fillMidi (int32_t id, const OPMidi* ev, int32_t nev) {
         if ((hi == 0x90 || hi == 0x80) && id < 64) { auto& t = gTally[id]; const bool on = hi == 0x90 && b[2] > 0; if (t.on[b[1]] != on) { t.on[b[1]] = on; const int h = gHeld.fetch_add (on ? 1 : -1) + (on ? 1 : -1); if (h > gHeldMax.load()) gHeldMax.store (h); } }
     }
 }
-static void processCb (void* c, int32_t id, float* const* ch, int32_t n, const OPMidi* ev, int32_t nev) {
+static void processCb (void* c, int32_t id, float* const* ch, int32_t n, const OPMidi* ev, int32_t nev, const OPTick* ticks, int32_t nticks) {
     setRole (2);
     juce::AudioBuffer<float> b (const_cast<float**> (ch), 2, n);
-    fillMidi (id, ev, nev); runPlugin (((Ctx*) c)->plugins[(size_t) id], b, *tlMidi);
+    fillMidi (id, ev, nev); runPlugin (((Ctx*) c)->plugins[(size_t) id], b, *tlMidi, ticks, nticks);
     setRole (1);
 }
 
@@ -365,7 +457,7 @@ static void processCb (void* c, int32_t id, float* const* ch, int32_t n, const O
 static int plughost (std::map<std::string, std::string>& a) {
     const int index = atoi (a["index"].c_str()), total = atoi (a["hosts"].c_str()), block = atoi (a["block"].c_str()), threads = atoi (a["threads"].c_str());
     const double sr = atof (a["sr"].c_str());
-    Plan plan; if (! loadPlan (plan, juce::File (a["project"]), false)) return 2;
+    Plan plan; plan.sr = sr; plan.compat = a["compat"] == "1"; if (! loadPlan (plan, juce::File (a["project"]), false)) return 2;
     std::vector<std::vector<int>> mine;
     for (size_t k = 0; k < plan.chains.size(); ++k) if ((int) k % total == index) mine.push_back (plan.chains[k]);
     const int fd = shm_open (a["shm"].c_str(), O_RDWR, 0600);
@@ -385,7 +477,10 @@ static int plughost (std::map<std::string, std::string>& a) {
             chains[s].push_back (std::move (p));
         }
     }
-    for (size_t s = 0; s < mine.size(); ++s) for (auto& p : chains[s]) r->slots[s].latency += p->getLatencySamples();
+    for (size_t s = 0; s < mine.size(); ++s) for (auto& p : chains[s]) {
+        auto& x = r->slots[s]; x.latency += p->getLatencySamples(); if (p.autos.empty()) continue;
+        if (x.numLags < kMaxAutos) x.lags[x.numLags++] = x.latency; else { p.autos.clear(); fprintf (stderr, "trop de plugins automatisés dans une chaîne\n"); }
+    }
     const int warm = atoi (a["warm"].c_str()), extra = atoi (a["warm-samples"].c_str());
     for (auto& c : chains) for (auto& p : c) for (int k = 0; k <= warm; ++k) if (const int len = k < warm ? block : extra) { juce::MidiBuffer m; juce::AudioBuffer<float> z (2, len); z.clear(); runPlugin (p, z, m); }
     std::vector<std::thread> pool;
@@ -393,7 +488,7 @@ static int plughost (std::map<std::string, std::string>& a) {
         if (a["rt"] == "1") makeRealtime (1000.0 * block / sr);
         flushDenormals();
         os_workgroup_join_token_s token; const bool joined = wg && os_workgroup_join (wg, &token) == 0;
-        juce::MidiBuffer midi; uint32_t seen = 0;
+        juce::MidiBuffer midi; uint32_t seen = 0; tlSlice = &midi;
         while (! r->quit.load (std::memory_order_relaxed)) {
             const uint32_t e = r->req.load (std::memory_order_acquire);
             bool did = false;
@@ -403,7 +498,7 @@ static int plughost (std::map<std::string, std::string>& a) {
                 did = true;
                 for (int k = 0; k < 2; ++k) memcpy (x.out[k], x.in[k], sizeof (float) * (size_t) block);
                 float* ch[2] = { x.out[0], x.out[1] }; juce::AudioBuffer<float> b (ch, 2, block);
-                for (auto& p : chains[s]) { midi.clear(); runPlugin (p, b, midi); }
+                int at = 0; for (auto& p : chains[s]) { midi.clear(); if (p.autos.empty()) runPlugin (p, b, midi); else { runPlugin (p, b, midi, x.ticks[at], x.numTicks[at]); ++at; } }
                 x.sdone.store (q, std::memory_order_release); wakeShared (x.sdone, kWait);
             }
             if (! did && e == seen) waitChangeShared (r->req, e, 0, kWait);
@@ -465,7 +560,7 @@ int main (int argc, char** argv) {
     juce::MessageManager::getInstance()->setCurrentThreadAsMessageThread();
     juce::ScopedNoDenormals nd;
     const auto project = juce::File::getCurrentWorkingDirectory().getChildFile (pos[1]);
-    Plan plan; plan.sr = sr; if (! loadPlan (plan, project, true)) { fprintf (stderr, "projet illisible\n"); return 2; }
+    Plan plan; plan.sr = sr; plan.compat = a.count ("compat"); if (! loadPlan (plan, project, true)) { fprintf (stderr, "projet illisible\n"); return 2; }
 
     // --- la carte, ou une horloge
     std::unique_ptr<juce::AudioIODeviceType> type; std::unique_ptr<juce::AudioIODevice> dev;
@@ -506,9 +601,9 @@ int main (int argc, char** argv) {
         void* m = mmap (nullptr, pregionBytes (n), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0); close (fd);
         if (m == MAP_FAILED) { cleanup(); return 4; }
         h.r = new (m) PRegion();
-        for (int s = 0; s < n; ++s) { auto* x = new (h.r->slots + s) PSlot(); h.slots.push_back ({ (uint32_t*) &x->sreq, (uint32_t*) &x->sdone, { x->in[0], x->in[1] }, { x->out[0], x->out[1] } }); }
+        for (int s = 0; s < n; ++s) { auto* x = new (h.r->slots + s) PSlot(); h.slots.push_back ({ (uint32_t*) &x->sreq, (uint32_t*) &x->sdone, { x->in[0], x->in[1] }, { x->out[0], x->out[1] }, x->ticks[0], x->numTicks }); }
         std::vector<std::string> v = { argv[0], "plughost", "--project=" + project.getFullPathName().toStdString(), "--shm=" + h.name, "--index=" + std::to_string (g), "--hosts=" + std::to_string (hosts),
-            "--block=" + std::to_string (block), "--sr=" + std::to_string ((int) sr), "--threads=" + std::to_string ((int) opt ("host-threads", 2)), std::string ("--rt=") + (render ? "0" : "1"), "--warm=" + std::to_string ((int) opt ("warm", 0)), "--warm-samples=" + std::to_string ((int) opt ("warm-samples", 0)) };
+            "--block=" + std::to_string (block), "--sr=" + std::to_string ((int) sr), "--threads=" + std::to_string ((int) opt ("host-threads", 2)), std::string ("--rt=") + (render ? "0" : "1"), std::string ("--compat=") + (a.count ("compat") ? "1" : "0"), "--warm=" + std::to_string ((int) opt ("warm", 0)), "--warm-samples=" + std::to_string ((int) opt ("warm-samples", 0)) };
         std::vector<char*> av; for (auto& s : v) av.push_back (s.data()); av.push_back (nullptr);
         if (wgPort != MACH_PORT_NULL) mach_ports_register (mach_task_self(), &wgPort, 1);
         if (posix_spawn (&h.pid, argv[0], nullptr, nullptr, av.data(), environ) != 0) { perror ("spawn"); cleanup(); return 5; }
@@ -522,11 +617,11 @@ int main (int argc, char** argv) {
     std::vector<std::vector<OPFx>> fx (plan.nodes.size()); FxBuild built; int chain = 0;
     auto leaf = [&] (const FxDef& f, std::vector<OPFx>& to) {
         OPFx o {}; o.kind = f.kind;
-        if (hosts > 0) { o.host = chain % hosts; o.slot = chain / hosts; o.latency = hp[(size_t) o.host].r->slots[o.slot].latency; to.push_back (o); ++chain; return true; }
+        if (hosts > 0) { o.host = chain % hosts; o.slot = chain / hosts; { auto& x = hp[(size_t) o.host].r->slots[o.slot]; o.latency = x.latency; o.lags = x.lags; o.num_lags = x.numLags; } to.push_back (o); ++chain; return true; }
         for (int k : f.plugins) {
             juce::String err; auto p = makePlugin (fm, plan.plugins[(size_t) k], sr, block, err);
             if (! p) { fprintf (stderr, "plugin %s: %s\n", plan.plugins[(size_t) k].name.toRawUTF8(), err.toRawUTF8()); return false; }
-            o.host = -1; o.id = (int) ctx.plugins.size(); o.latency = p->getLatencySamples(); to.push_back (o); ctx.plugins.push_back (std::move (p));
+            o.host = -1; o.id = (int) ctx.plugins.size(); o.latency = p->getLatencySamples(); built.lag (o, p); to.push_back (o); ctx.plugins.push_back (std::move (p));
         }
         return true;
     };
