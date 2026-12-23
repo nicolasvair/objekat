@@ -674,15 +674,21 @@ Checked as still biting: `develop` still had the linear `std::find`.
   that plays live inputs, or holds one that does (`playsObjLiveInputs`), it is inside, within one sample. Every other
   clip keeps the strict edge. Commit `41896d48928` (local branch
   `objekat-monitor-0059`, on top of 0058), published on the fork 23 December 2026.
+- `0060` — **the block in which the latency ends is written from its middle** (23 December 2026;
+  `tools/scenario_render_latency_start.py`). A render drops the graph's latency from its start; when that latency
+  ended inside a block, `NodeRenderContext::writeAudioBlock` ignored the view's offset and wrote the block's
+  beginning instead of its end: up to one block wrong at the start of every export, consolidation or isolated
+  render, on every object, as soon as one plugin had latency. `toAudioBuffer` keeps the offset. Same fault in
+  `ClipEffects`' writer (not used by OBJEKAT, fixed by reading). Commit `923eeb8eff0` (local branch
+  `objekat-latency-0060`, on top of 0059), **not published on the fork yet**.
 - `0061` — **a loop's start follows the clip's speed, like its length** (23 December 2026;
   `tools/scenario_loop_speed_in_point.py`). `WaveNodeRealTime` receives the loop in clip time, as it does the
   offset, and only scaled its LENGTH (`loop.rescaled (loop.getStart(), speed)`): with a speed other than 1, a loop
   that does not start at 0 in the file played the right period from IN / speed. A clip trimmed on its left was
   touched even with IN on its edge. Both bounds are multiplied now, as the old `WaveNode` did. Nothing compensated
   for it, neither the bridge nor the drawing, so nothing else changes; speed 1 is identical to the bit. **A project
-  holding such a loop sounds different from before**: it now plays what its waveform shows. Commit `d1117131d97`
-  (local branch `objekat-loopspeed-0061`, on top of 0059), **not published on the fork yet**. `0060` is taken by
-  the branch `fix/export-latency-start` (another file, the two apply in either order). The next free number is `0062`.
+  holding such a loop sounds different from before**: it now plays what its waveform shows. Commit `c42c6c7be9a`
+  (local branch `objekat-patches-0061`, on top of 0060), **not published on the fork yet**. The next free number is `0062`.
 
 **Not carried over:** the 3.2 series' `0002-wavenode-dynamic-offset-time-for-varispeed` (the
 `.patch` file no longer exists anywhere; the commit it carried survives only on the local engine
@@ -725,8 +731,8 @@ does not go through the script. Patch `0031` settles it in the branch itself: ju
 HTTPS, same repository, same commit.
 
 Verification: `git -C tracktion_engine log --oneline 494e91d2ff5..HEAD | wc -l`
-must give as many as there are archives in the active series — today **58** (`0001`→`0061`, holes at
-`0004`, `0010` and `0060`). On THIS machine's branch it gives **60**: the history there also
+must give as many as there are archives in the active series — today **59** (`0001`→`0061`, holes at
+`0004` and `0010`). On THIS machine's branch it gives **61**: the history there also
 holds a perf patch and its revert (`a1d7c5b13ae`, `43f32a1e866`), whose sum is nothing. That number moves
 with every patch added and with every one set aside; `ls engine-patches/3.5/0*.patch | wc -l`
 says it without getting it wrong.

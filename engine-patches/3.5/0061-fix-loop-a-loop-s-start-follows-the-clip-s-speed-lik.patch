@@ -1,4 +1,4 @@
-From d1117131d97981258341191ff4a068ac6b1853b1 Mon Sep 17 00:00:00 2001
+From c42c6c7be9a9a5f60268ee4fc586dae7aea9f190 Mon Sep 17 00:00:00 2001
 From: vair <79313360+nicolasvair@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 13:31:02 +0100
 Subject: [PATCH] fix(loop): a loop's start follows the clip's speed, like its
