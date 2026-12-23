@@ -108,6 +108,13 @@ def automation(b):
 def automation_groupe(b): g = b.group(b.add("tone", 0, 0), b.add("burst", 1, .5, 2)); b.auto(g, "volume", ((0, 0), (1, -24), (2, 0)))
 def varispeed(b):
     for n, r in enumerate((.5, 1.5, 1.0594630943592953)): b("object.set_speed", id=b.add("tone", n, n * .5, 1.0), ratio=r)
+def vitesses(b):   # rapports quelconques, départs hors grille et au ras d'un bord de bloc, boucles, enfant ouvert avant son groupe
+    for n, (f, r, at) in enumerate((("tone", .950034965666011, .30726), ("tone44", 1.2183956016516229, .7031), ("tone", .76, 1.2799987457877), ("tone44", 1, 1.70665757))):
+        b("object.set_speed", id=b.add(f, n, at, .9), ratio=r)
+    for n, (f, r) in enumerate((("tone44", 1.2203123230242), ("tone", .8127))):
+        i = b.add(f, 5 + n, .1137 * (n + 1), 1.5); b("object.set_source_offset", id=i, offset=.31); b("object.set_speed", id=i, ratio=r)
+        b("object.set_loop", id=i, enabled=True); b("object.set_loop_range", id=i, start=.05, end=.61); b("object.set_duration", id=i, duration=4)
+    i = b.add("tone44", 8, 2.5071, 1.2); b("object.set_speed", id=i, ratio=.5413515151031325); g = b.group(i, b.add("burst", 9, 2.6, 1)); b("object.trim", id=g, start=2.7113, duration=1.4)
 def inverse(b): b("object.set_reversed", id=b.add("tone", 0, 0), reversed=True); i = b.add("tone44", 1, 1, 1.5); b("object.set_reversed", id=i, reversed=True); b("object.set_speed", id=i, ratio=.75)
 def courbe_vitesse(b): b.auto(b.add("tone", 0, 0), "speed", ((0, 0), (1, 12, .5), (2, -5)))
 def boucle(b):
@@ -133,7 +140,7 @@ def dense(b):
         if n % 4 == 2: b.send(i, a, -12)
     g = b.group(*ids[:6]); b.comp(g); b.group(g, *ids[6:9])
 PROJECTS = [clip_brut, clip_44k, fondus, gain_pan_mute, canaux, chaine, latence, etage_gain, groupes, groupe_latence, groupe_fenetre,
-            envois, aux_vers_aux, stems, sidechain, parallele, automation, automation_groupe, varispeed, inverse, courbe_vitesse,
+            envois, aux_vers_aux, stems, sidechain, parallele, automation, automation_groupe, varispeed, vitesses, inverse, courbe_vitesse,
             boucle, boucle_groupe, midi, midi_expr, midi_boucle, consolide, bus_infini, temps_negatif, dense]
 
 # ---------------------------------------------------------------- instance neuve et isolée

@@ -1,0 +1,622 @@
+//! Prototype du moteur Rust d'Objekat : le graphe et son ordonnancement. Aucune dépendance.
+//!
+//! L'idée centrale est l'AVANCE. Un objet lu connaît son futur : au lieu de retarder tout le monde
+//! pour s'aligner sur la chaîne la plus lente, chaque nœud lit sa source en avance d'exactement la
+//! latence qu'il y a après lui. La sortie n'a donc aucun retard. La même règle porte la sandbox :
+//! une chaîne isolée est un traitement d'un bloc de latence de plus, sans attente pendant le bloc.
+//!
+//! `op_process` et les fils n'allouent pas, ne prennent aucun verrou.
+use std::cell::UnsafeCell;
+use std::ffi::c_void;
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicPtr, AtomicU32, AtomicU64, Ordering::*};
+use std::sync::Arc;
+use std::thread::JoinHandle;
+
+mod clip;
+mod dsp;
+mod wait;
+use clip::{Clip, Phases, Source, Table};
+use dsp::{pan_gains, to_samples, Compressor, Envelope, Ramp};
+use wait::{now_ticks, relax, Waiter};
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct OPSource { ch: [*const f32; 2], frames: i64, sr: f64 }
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct OPFx { kind: i32, id: i32, latency: i32, host: i32, slot: i32, p: [f32; 4] }
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct OPNode {
+    kind: i32, parent: i32, start: f64, duration: f64, source: i32, muted: i32, offset: f64, speed: f64,
+    loop_in: f64, loop_out: f64, fade_in: f64, fade_out: f64, curve_in: i32, curve_out: i32,
+    bend_in: f32, bend_out: f32, gain_db: f32, pan: f32, fx: *const OPFx, num_fx: i32, _pad: i32,
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct OPSend { from: i32, to: i32, tap: i32, level_db: f32 }
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct OPSlot { sreq: *const AtomicU32, sdone: *const AtomicU32, input: [*mut f32; 2], output: [*const f32; 2] }
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct OPHost { req: *const AtomicU32, dead: *const AtomicI32, slots: *const OPSlot, num_slots: i32, _pad: i32 }
+type ProcessFn = extern "C" fn(*mut c_void, i32, *const *mut f32, i32);
+type ThreadFn = extern "C" fn(*mut c_void, i32);
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct OPConfig {
+    sr: f64, block: i32, workers: i32, spin: i32, offline: i32, compat: i32,
+    nodes: *const OPNode, sends: *const OPSend, sources: *const OPSource, hosts: *const OPHost,
+    num_nodes: i32, num_sends: i32, num_sources: i32, num_hosts: i32,
+    sinc: *const f32, sinc_len: i32, sinc_inc: i32,
+    ctx: *mut c_void, process: ProcessFn, thread_start: ThreadFn, thread_stop: ThreadFn,
+}
+
+const CLIP: i32 = 0;
+const GROUP: i32 = 1;
+const STEM: i32 = 3;
+const FEED: i32 = 5;
+const INPUT: i32 = 6;
+const TAP_INPUT: i32 = 0;
+const TAP_PRE: i32 = 1;
+const GAIN_RAMP: f64 = 0.05;
+
+type Stereo = [Vec<f32>; 2];
+
+/// Passage du gros bloc au petit : un anneau indexé par la position dans la timeline. La session écrit en avance,
+/// le trajet en direct lit et n'attend JAMAIS : ce qui manque est du silence, compté.
+pub struct Ring { c: [Vec<UnsafeCell<f32>>; 2], end: Pad<AtomicI64>, missed: AtomicU32 }
+unsafe impl Sync for Ring {}
+impl Ring {
+    unsafe fn write(&self, pos: i64, b: Option<&Stereo>, n: usize) {
+        let m = self.c[0].len() - 1;
+        for c in 0..2 { for i in 0..n { *self.c[c][(pos + i as i64) as usize & m].get() = b.map_or(0.0, |b| b[c][i]); } }
+        self.end.0.store(pos + n as i64, Release);
+    }
+    unsafe fn read(&self, pos: i64, l: &mut [f32], r: &mut [f32]) -> bool {
+        let (m, end) = (self.c[0].len() - 1, self.end.0.load(Acquire));
+        // Pas encore écrit, ou déjà recouvert.
+        if pos + l.len() as i64 > end || pos < end - self.c[0].len() as i64 { self.missed.fetch_add(1, Relaxed); return false; }
+        for (c, d) in [l, r].into_iter().enumerate() { for (i, d) in d.iter_mut().enumerate() { *d = *self.c[c][(pos + i as i64) as usize & m].get(); } }
+        true
+    }
+}
+#[no_mangle]
+pub extern "C" fn op_ring_create(len: i32) -> *mut Ring {
+    let v = || (0..(len as usize).next_power_of_two()).map(|_| UnsafeCell::new(0.0)).collect();
+    Box::into_raw(Box::new(Ring { c: [v(), v()], end: Pad(AtomicI64::new(i64::MIN / 2)), missed: AtomicU32::new(0) }))
+}
+#[no_mangle]
+pub unsafe extern "C" fn op_ring_missed(r: *const Ring) -> u32 { (*r).missed.load(Relaxed) }
+#[no_mangle]
+pub unsafe extern "C" fn op_ring_destroy(r: *mut Ring) { drop(Box::from_raw(r)); }
+/// Un FEED lit l'anneau, tout autre nœud y dépose sa sortie. À poser avant le premier bloc.
+#[no_mangle]
+pub unsafe extern "C" fn op_set_ring(e: *mut Engine, node: i32, r: *const Ring) { let s: &Shared = &(*e).s; (*s.nodes[node as usize].get()).ring = r; }
+/// L'entrée en direct du bloc à venir (le fil audio, juste avant `op_process`).
+#[no_mangle]
+pub unsafe extern "C" fn op_set_input(e: *mut Engine, l: *const f32, r: *const f32) {
+    let s: &Shared = &(*e).s; s.input[0].store(l as *mut f32, Relaxed); s.input[1].store(r as *mut f32, Relaxed);
+}
+
+/// Une sortie de nœud (la principale, puis une par envoi). `silent` : rien à additionner.
+struct Out { buf: Stereo, silent: bool }
+
+/// Retard d'une arête : quand un nœud alimente deux destinations qui n'ont pas la même avance.
+struct Delay { n: usize, ring: Stereo, at: usize, next_pos: i64, quiet: usize }
+
+struct Edge { from: usize, out: usize, delay: Option<Delay> }
+
+enum Fx {
+    Plugin(i32),
+    Comp(Compressor),
+    /// Chaîne isolée. `asked` : le bloc confié à l'hôte, dont on lira la réponse au bloc suivant.
+    Remote { host: usize, slot: OPSlot, asked: Option<i64>, muted: bool },
+}
+
+struct Tap { kind: i32, level: Ramp }
+
+struct Node {
+    kind: i32,
+    lout: i64,
+    lat: i64,
+    slack: i64,
+    muted: bool,
+    env: Option<Envelope>,
+    clip: Option<Clip>,
+    edges: Vec<Edge>,
+    fx: Vec<Fx>,
+    gain: [Ramp; 2],
+    taps: Vec<Tap>,
+    outs: Vec<Out>,
+    lost: bool,
+    ring: *const Ring,
+}
+
+#[repr(align(64))]
+struct Pad<T>(T);
+
+struct Shared {
+    sr: f64,
+    n: usize,
+    spin: i32,
+    offline: bool,
+    compat: bool,
+    ctx: *mut c_void,
+    process: ProcessFn,
+    thread_start: ThreadFn,
+    thread_stop: ThreadFn,
+    waiter: Waiter,
+    /// Un nœud n'est touché que par le fil qui a pris sa tâche ; ses lecteurs passent après lui.
+    nodes: Vec<UnsafeCell<Node>>,
+    order: Vec<usize>,
+    consumers: Vec<Vec<usize>>,
+    parent: Vec<usize>,
+    pending: Vec<AtomicI32>,
+    active: Vec<AtomicBool>,
+    gains: Vec<[AtomicU32; 2]>,
+    hosts: Vec<OPHost>,
+    dirty: Vec<AtomicBool>,
+    /// File des tâches prêtes : indices croissants, jamais remis à zéro, donc pas d'ABA.
+    ready: Vec<AtomicU64>,
+    head: Pad<AtomicU64>,
+    tail: Pad<AtomicU64>,
+    signal: Pad<AtomicU32>,
+    idle: Pad<AtomicI32>,
+    remaining: Pad<AtomicI32>,
+    misses: Pad<AtomicI32>,
+    pos: AtomicU64,
+    deadline: AtomicU64,
+    quit: AtomicBool,
+    root: usize,
+    input: [AtomicPtr<f32>; 2],
+}
+unsafe impl Sync for Shared {}
+unsafe impl Send for Shared {}
+
+pub struct Engine { s: Arc<Shared>, threads: Vec<JoinHandle<()>>, preroll: i32 }
+
+fn stereo(n: usize) -> Stereo { [vec![0.0; n], vec![0.0; n]] }
+
+fn add(d: &mut [f32], s: &[f32]) {
+    for (d, s) in d.iter_mut().zip(s) { *d += *s; }
+}
+
+impl Delay {
+    fn new(n: usize, block: usize) -> Self {
+        Delay { n, ring: stereo(n + block), at: 0, next_pos: i64::MIN, quiet: usize::MAX / 2 }
+    }
+    /// Ajoute à `d` la source retardée. `src` None = silence. Rend faux si rien n'a été ajouté.
+    fn run(&mut self, pos: i64, src: Option<&Stereo>, d: [&mut [f32]; 2]) -> bool {
+        let (len, n) = (self.ring[0].len(), d[0].len());
+        if self.next_pos != pos {
+            for r in &mut self.ring { r.fill(0.0); }
+            self.quiet = usize::MAX / 2;
+        }
+        self.next_pos = pos + n as i64;
+        self.quiet = if src.is_some() { 0 } else { self.quiet.saturating_add(n) };
+        let audible = self.quiet <= self.n + n;
+        for (c, d) in d.into_iter().enumerate() {
+            let r = &mut self.ring[c];
+            for i in 0..n {
+                let w = (self.at + i) % len;
+                r[w] = src.map_or(0.0, |s| s[c][i]);
+                if audible { d[i] += r[(self.at + i + len - self.n) % len]; }
+            }
+        }
+        self.at = (self.at + n) % len;
+        audible
+    }
+}
+
+impl Shared {
+    unsafe fn run_node(&self, i: usize) {
+        let nd = &mut *self.nodes[i].get();
+        let (n, sr) = (self.n, self.sr);
+        let pos = self.pos.load(Relaxed) as i64;
+        let t_out = pos + nd.lout;
+        let t_in = t_out + nd.lat;
+        let (main, sends) = nd.outs.split_first_mut().unwrap();
+        let [bl, br] = &mut main.buf;
+        let (l, r) = (&mut bl[..], &mut br[..]);
+
+        // --- le contenu
+        let mut any = false;
+        l.fill(0.0);
+        r.fill(0.0);
+        if let Some(c) = &mut nd.clip {
+            let e = nd.env.as_ref().unwrap();
+            if t_in + n as i64 > e.s_in && t_in < e.s_out {
+                c.render(t_in, sr, l, r, self.compat);
+                any = true;
+            }
+        }
+        if nd.kind == FEED { any = (*nd.ring).read(t_out, l, r); }
+        if nd.kind == INPUT {
+            // Aucune avance possible : ce qui vient d'arriver, quel que soit `lout`.
+            for (c, d) in [&mut *l, &mut *r].into_iter().enumerate() {
+                d.copy_from_slice(std::slice::from_raw_parts(self.input[c].load(Relaxed), n));
+            }
+            any = true;
+        }
+        for e in &mut nd.edges {
+            let from = &*self.nodes[e.from].get();
+            let o = &from.outs[e.out];
+            let on = self.active[e.from].load(Relaxed) && !o.silent;
+            match &mut e.delay {
+                Some(d) => any |= d.run(pos, on.then_some(&o.buf), [&mut *l, &mut *r]),
+                None if on => {
+                    add(l, &o.buf[0]);
+                    add(r, &o.buf[1]);
+                    any = true;
+                }
+                None => {}
+            }
+        }
+        if any && (nd.kind == CLIP || nd.kind == GROUP) {
+            let e = nd.env.as_ref().unwrap();
+            let a = (e.s_in - t_in).clamp(0, n as i64) as usize;
+            let b = (e.s_out - t_in).clamp(a as i64, n as i64) as usize;
+            for c in [&mut *l, &mut *r] {
+                c[..a].fill(0.0);
+                c[b..].fill(0.0);
+            }
+        }
+
+        let send = |tap: &mut Tap, o: &mut Out, l: &[f32], r: &[f32], env: Option<(&Envelope, i64)>, silent: bool| {
+            o.silent = silent || tap.level.silent();
+            if o.silent { return; }
+            let [ol, or] = &mut o.buf;
+            ol.copy_from_slice(l);
+            or.copy_from_slice(r);
+            if let Some((e, t)) = env { e.apply(t, sr, ol, or); }
+            let mut again = tap.level;
+            tap.level.apply(ol);
+            again.apply(or);
+        };
+        for (t, o) in nd.taps.iter_mut().zip(sends.iter_mut()).filter(|(t, _)| t.kind == TAP_INPUT) {
+            send(t, o, l, r, nd.env.as_ref().map(|e| (e, t_in)), !any);
+        }
+
+        // --- la chaîne
+        nd.lost = false;
+        for fx in &mut nd.fx {
+            match fx {
+                Fx::Plugin(id) => {
+                    let ch = [l.as_mut_ptr(), r.as_mut_ptr()];
+                    (self.process)(self.ctx, *id, ch.as_ptr(), n as i32);
+                    any = true;
+                }
+                Fx::Comp(c) => c.process(l, r),
+                Fx::Remote { host, slot, asked, muted } => {
+                    any = true;
+                    self.run_remote(*host, slot, asked, muted, pos, l, r);
+                    nd.lost |= *muted;
+                }
+            }
+        }
+
+        // --- fader, fenêtre, envois
+        for (t, o) in nd.taps.iter_mut().zip(sends.iter_mut()).filter(|(t, _)| t.kind == TAP_PRE) {
+            // `compat` : Tracktion laisse passer un bloc entier après la fin de l'objet.
+            let leak = self.compat && nd.env.as_ref().is_some_and(|e| t_out >= e.s_out);
+            send(t, o, l, r, nd.env.as_ref().filter(|_| !leak).map(|e| (e, t_out)), !any);
+        }
+        if any {
+            let g = &self.gains[i];
+            let steps = (GAIN_RAMP * sr) as i32;
+            nd.gain[0].set(f32::from_bits(g[0].load(Relaxed)), steps);
+            nd.gain[1].set(f32::from_bits(g[1].load(Relaxed)), steps);
+            nd.gain[0].apply(l);
+            nd.gain[1].apply(r);
+            if let Some(e) = &nd.env { e.apply(t_out, sr, l, r); }
+        }
+        for (t, o) in nd.taps.iter_mut().zip(sends.iter_mut()).filter(|(t, _)| t.kind > TAP_PRE) {
+            send(t, o, l, r, None, !any);
+        }
+        main.silent = !any;
+        if nd.kind != FEED && !nd.ring.is_null() { (*nd.ring).write(t_out, any.then_some(&main.buf), n); }
+    }
+
+    /// Une chaîne isolée : relève la réponse au bloc d'avant, confie le bloc courant. Un hôte mort
+    /// ou en retard ne rend muette que cette chaîne-ci.
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn run_remote(&self, h: usize, s: &OPSlot, asked: &mut Option<i64>, muted: &mut bool, pos: i64, l: &mut [f32], r: &mut [f32]) {
+        let (host, sreq, sdone) = (&self.hosts[h], &*s.sreq, &*s.sdone);
+        let t = sreq.load(Relaxed);
+        let dead = || (*host.dead).load(Acquire) != 0;
+        let mut free = sdone.load(Acquire) == t;
+        while !free && !dead() {
+            let dl = self.deadline.load(Relaxed);
+            if !self.offline && now_ticks() >= dl { break; }
+            let ms = now_ticks() + 24_000;
+            free = self.waiter.wait_until(sdone, t, if self.offline { ms } else { dl.min(ms) }, self.spin, true);
+        }
+        free &= !dead();
+        let good = free && *asked == Some(pos - self.n as i64);
+        *muted = !good && asked.is_some();
+        if *muted { self.misses.0.fetch_add(1, Relaxed); }
+        let n = self.n;
+        if free {
+            // L'hôte ne touche à rien avant `sreq` : on dépose l'entrée, puis on relève la sortie.
+            std::slice::from_raw_parts_mut(s.input[0], n).copy_from_slice(l);
+            std::slice::from_raw_parts_mut(s.input[1], n).copy_from_slice(r);
+        }
+        if good {
+            l.copy_from_slice(std::slice::from_raw_parts(s.output[0], n));
+            r.copy_from_slice(std::slice::from_raw_parts(s.output[1], n));
+        } else {
+            l.fill(0.0);
+            r.fill(0.0);
+        }
+        if free {
+            sreq.store(t.wrapping_add(1), Release);
+            (*host.req).fetch_add(1, AcqRel);
+            if !self.dirty[h].swap(true, Relaxed) { self.waiter.wake_one(&*host.req, true); }
+        }
+        // Un bloc refusé reste « demandé » : le suivant comptera une perte, pas un simple démarrage.
+        *asked = Some(if free { pos } else { i64::MIN });
+    }
+
+    fn push(&self, task: usize) {
+        let t = self.tail.0.fetch_add(1, SeqCst);
+        let m = self.ready.len() as u64 - 1;
+        self.ready[(t & m) as usize].store((t + 1) << 16 | task as u64, Release);
+        if self.idle.0.load(SeqCst) > 0 {
+            self.signal.0.fetch_add(1, SeqCst);
+            self.waiter.wake_one(&self.signal.0, false);
+        }
+    }
+
+    fn pop(&self) -> Option<usize> {
+        let m = self.ready.len() as u64 - 1;
+        let mut h = self.head.0.load(SeqCst);
+        while h < self.tail.0.load(SeqCst) {
+            match self.head.0.compare_exchange_weak(h, h + 1, SeqCst, SeqCst) {
+                Ok(_) => loop {
+                    let v = self.ready[(h & m) as usize].load(Acquire);
+                    if v >> 16 == (h + 1) & 0xffff_ffff_ffff { return Some((v & 0xffff) as usize); }
+                    relax();
+                },
+                Err(x) => h = x,
+            }
+        }
+        None
+    }
+
+    /// Exécute une tâche puis, sans repasser par la file, celle qu'elle vient de libérer.
+    fn run_from(&self, first: usize) {
+        let mut next = Some(first);
+        while let Some(i) = next.take() {
+            // SAFETY : une tâche n'est prête qu'une fois par bloc, ses entrées sont finies.
+            unsafe { self.run_node(i) };
+            for &c in &self.consumers[i] {
+                if self.active[c].load(Relaxed) && self.pending[c].fetch_sub(1, AcqRel) == 1 {
+                    if next.is_none() { next = Some(c) } else { self.push(c) }
+                }
+            }
+            if self.remaining.0.fetch_sub(1, SeqCst) == 1 {
+                self.signal.0.fetch_add(1, SeqCst);
+                self.waiter.wake_all(&self.signal.0, false);
+            }
+        }
+    }
+
+    fn worker(&self, w: i32) {
+        (self.thread_start)(self.ctx, w);
+        while !self.quit.load(Relaxed) {
+            if let Some(t) = self.pop() {
+                self.run_from(t);
+                continue;
+            }
+            let s = self.signal.0.load(SeqCst);
+            self.idle.0.fetch_add(1, SeqCst);
+            if self.head.0.load(SeqCst) >= self.tail.0.load(SeqCst) && !self.quit.load(SeqCst) {
+                // On ne guette que tant qu'un bloc est en cours : entre deux blocs, on dort.
+                let spin = if self.remaining.0.load(Relaxed) > 0 { self.spin } else { 0 };
+                self.waiter.wait_change(&self.signal.0, s, spin, false);
+            }
+            self.idle.0.fetch_sub(1, SeqCst);
+        }
+        (self.thread_stop)(self.ctx, w);
+    }
+
+    unsafe fn process(&self, pos: i64, out: [*mut f32; 2], deadline: u64) -> i32 {
+        self.pos.store(pos as u64, Relaxed);
+        self.deadline.store(deadline, Relaxed);
+        self.misses.0.store(0, Relaxed);
+        // Qui joue ? Du master vers les clips : un groupe hors fenêtre éteint son contenu.
+        let mut count = 0;
+        for &i in self.order.iter().rev() {
+            let nd = &*self.nodes[i].get();
+            let mut on = !nd.muted;
+            if on && self.parent[i] != usize::MAX && nd.taps.is_empty() {
+                on = self.active[self.parent[i]].load(Relaxed);
+            }
+            if let (true, Some(e)) = (on, &nd.env) {
+                let t = pos + nd.lout;
+                on = t + nd.lat + nd.slack + self.n as i64 > e.s_in && t < e.s_out + if self.compat && nd.taps.iter().any(|t| t.kind == TAP_PRE) { self.n as i64 } else { 0 };
+            }
+            self.active[i].store(on, Relaxed);
+            count += on as i32;
+        }
+        self.remaining.0.store(count, SeqCst);
+        for &i in &self.order {
+            if !self.active[i].load(Relaxed) { continue; }
+            let nd = &*self.nodes[i].get();
+            let p = nd.edges.iter().filter(|e| self.active[e.from].load(Relaxed)).count();
+            // +1 : personne ne part avant que tous les compteurs soient posés.
+            self.pending[i].store(p as i32 + 1, Release);
+        }
+        for &i in &self.order {
+            if self.active[i].load(Relaxed) && self.pending[i].fetch_sub(1, AcqRel) == 1 { self.push(i); }
+        }
+        let mut spins = 0;
+        while self.remaining.0.load(SeqCst) > 0 {
+            if let Some(t) = self.pop() {
+                self.run_from(t);
+                spins = 0;
+                continue;
+            }
+            let s = self.signal.0.load(SeqCst);
+            spins += 1;
+            if spins < self.spin { relax(); continue; }
+            self.idle.0.fetch_add(1, SeqCst);
+            if self.remaining.0.load(SeqCst) > 0 && self.head.0.load(SeqCst) >= self.tail.0.load(SeqCst) {
+                self.waiter.wait_change(&self.signal.0, s, 0, false);
+            }
+            self.idle.0.fetch_sub(1, SeqCst);
+        }
+        for (h, d) in self.dirty.iter().enumerate() {
+            if d.swap(false, Relaxed) { self.waiter.wake_all(&*self.hosts[h].req, true); }
+        }
+        let root = &*self.nodes[self.root].get();
+        for c in 0..2 {
+            let o = std::slice::from_raw_parts_mut(out[c], self.n);
+            if root.outs[0].silent || root.muted { o.fill(0.0) } else { o.copy_from_slice(&root.outs[0].buf[c]) }
+        }
+        self.misses.0.load(Relaxed)
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
+    let c = *cfg;
+    let (sr, n, count) = (c.sr, c.block as usize, c.num_nodes as usize);
+    assert!(n <= 4096 && count < 65536);
+    let nodes = std::slice::from_raw_parts(c.nodes, count);
+    fn sl<'a, T>(p: *const T, n: i32) -> &'a [T] { if n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(p, n as usize) } } }
+    let sends = sl(c.sends, c.num_sends);
+    let hosts = sl(c.hosts, c.num_hosts).to_vec();
+    let table = Table { c: std::slice::from_raw_parts(c.sinc, c.sinc_len as usize), inc: c.sinc_inc };
+    let root = nodes.iter().position(|x| x.parent < 0 && x.kind == 4).expect("pas de master");
+
+    // Ordre : sources d'abord. Une arête vers le parent, une par envoi.
+    let mut consumers: Vec<Vec<usize>> = nodes.iter().map(|x| if x.parent >= 0 { vec![x.parent as usize] } else { vec![] }).collect();
+    for s in sends { consumers[s.from as usize].push(s.to as usize); }
+    let mut left = vec![0usize; count];
+    for &t in consumers.iter().flatten() { left[t] += 1; }
+    let mut order: Vec<usize> = (0..count).filter(|&i| left[i] == 0).collect();
+    let mut k = 0;
+    while k < order.len() {
+        for &t in &consumers[order[k]] {
+            left[t] -= 1;
+            if left[t] == 0 { order.push(t); }
+        }
+        k += 1;
+    }
+    assert!(order.len() == count, "cycle d'envois");
+
+    // L'avance de chacun, en partant du master.
+    let lat: Vec<i64> = nodes.iter().map(|x| sl(x.fx, x.num_fx).iter().map(|f| f.latency as i64 + if f.host >= 0 { n as i64 } else { 0 }).sum()).collect();
+    let mut lout = vec![0i64; count];
+    for &i in order.iter().rev() {
+        let lin = |j: usize| lout[j] + lat[j];
+        let mut m = if nodes[i].parent >= 0 { lin(nodes[i].parent as usize) } else { 0 };
+        for s in sends.iter().filter(|s| s.from as usize == i) {
+            m = m.max(lin(s.to as usize) - if s.tap == TAP_INPUT { lat[i] } else { 0 });
+        }
+        lout[i] = m;
+    }
+    let mut phases: Vec<(u64, Option<Arc<Phases>>)> = vec![];
+    let mut built: Vec<Node> = Vec::with_capacity(count);
+    for (i, x) in nodes.iter().enumerate() {
+        let clip = (x.kind == CLIP).then(|| {
+            let s = *c.sources.add(x.source as usize);
+            let ratio = s.sr / sr * x.speed;
+            let key = ratio.to_bits();
+            if !phases.iter().any(|p| p.0 == key) { phases.push((key, Phases::new(table, ratio).map(Arc::new))); }
+            let ph = phases.iter().find(|p| p.0 == key).unwrap().1.clone();
+            // Tracktion oublie la vitesse sur le début de boucle (WaveNodeRealTime, `loop.rescaled`) : il joue depuis IN / vitesse.
+            let lp_in = if c.compat != 0 { x.loop_in / x.speed } else { x.loop_in };
+            let lp = (x.loop_out > x.loop_in).then_some((lp_in, lp_in + (x.loop_out - x.loop_in)));
+            let (mut opens, mut up) = (x.start, x.parent);
+            while up >= 0 && nodes[up as usize].kind < STEM {
+                opens = opens.max(nodes[up as usize].start);
+                up = nodes[up as usize].parent;
+            }
+            Clip::new(Source { ch: s.ch, frames: s.frames, sr: s.sr }, x.start, opens, x.offset, x.speed, lp, sr, n, table, ph)
+        });
+        let env = (x.kind < STEM).then(|| Envelope::new(x.start, x.start + x.duration, sr, x.fade_in, x.fade_out, x.curve_in, x.curve_out, x.bend_in, x.bend_out));
+        let fx = sl(x.fx, x.num_fx).iter().map(|f| match (f.host, f.kind) {
+            (h, _) if h >= 0 => Fx::Remote { host: h as usize, slot: *hosts[h as usize].slots.add(f.slot as usize), asked: None, muted: false },
+            (_, 1) => Fx::Comp(Compressor::new(f.p, sr)),
+            _ => Fx::Plugin(f.id),
+        }).collect();
+        let g = pan_gains(x.gain_db, x.pan);
+        let mut outs = vec![Out { buf: stereo(n), silent: true }];
+        let mut taps = vec![];
+        for s in sends.iter().filter(|s| s.from as usize == i) {
+            taps.push(Tap { kind: s.tap, level: Ramp::new(if s.level_db <= -60.0 { 0.0 } else { dsp::db_gain(s.level_db) }) });
+            outs.push(Out { buf: stereo(n), silent: true });
+        }
+        built.push(Node { kind: x.kind, lout: lout[i], lat: lat[i], slack: 0, muted: x.muted != 0, env, clip, edges: vec![], fx,
+                          gain: [Ramp::new(g.0), Ramp::new(g.1)], taps, outs, lost: false, ring: std::ptr::null() });
+    }
+    for i in 0..count {
+        let mut link = |to: usize, out: usize, lead: i64| {
+            let d = lead - (lout[to] + lat[to]);
+            assert!(d >= 0);
+            let delay = (d > 0).then(|| Delay::new(d as usize, n));
+            built[to].edges.push(Edge { from: i, out, delay });
+        };
+        if nodes[i].parent >= 0 { link(nodes[i].parent as usize, 0, lout[i]); }
+        for (k, s) in sends.iter().filter(|s| s.from as usize == i).enumerate() {
+            link(s.to as usize, k + 1, lout[i] + if s.tap == TAP_INPUT { lat[i] } else { 0 });
+        }
+    }
+    // Marge d'ouverture : un groupe tourne dès que l'un de ses descendants a une latence à amorcer, avant sa fenêtre
+    // (qui le tient muet jusque-là). Sources d'abord, donc la marge d'un enfant est déjà complète.
+    for &i in &order {
+        let deep = lat[i] + built[i].slack;
+        if nodes[i].parent >= 0 { let t = nodes[i].parent as usize; built[t].slack = built[t].slack.max(lout[i] + deep - lout[t] - lat[t]); }
+        for s in sends.iter().filter(|s| s.from as usize == i) { let t = s.to as usize; built[t].slack = built[t].slack.max(lout[i] + deep - lout[t] - lat[t]); }
+    }
+    let lead = (0..count).map(|i| lout[i] + lat[i] + built[i].slack).max().unwrap_or(0);
+    let s = Arc::new(Shared {
+        sr, n, spin: c.spin, offline: c.offline != 0, compat: c.compat != 0, ctx: c.ctx, process: c.process, thread_start: c.thread_start, thread_stop: c.thread_stop,
+        waiter: Waiter::new(0),
+        gains: nodes.iter().map(|x| { let g = pan_gains(x.gain_db, x.pan); [AtomicU32::new(g.0.to_bits()), AtomicU32::new(g.1.to_bits())] }).collect(),
+        parent: nodes.iter().map(|x| if x.parent >= 0 { x.parent as usize } else { usize::MAX }).collect(),
+        nodes: built.into_iter().map(UnsafeCell::new).collect(),
+        order, consumers,
+        pending: (0..count).map(|_| AtomicI32::new(0)).collect(),
+        active: (0..count).map(|_| AtomicBool::new(false)).collect(),
+        dirty: hosts.iter().map(|_| AtomicBool::new(false)).collect(),
+        hosts,
+        ready: (0..(count * 2).next_power_of_two()).map(|_| AtomicU64::new(0)).collect(),
+        head: Pad(AtomicU64::new(0)), tail: Pad(AtomicU64::new(0)), signal: Pad(AtomicU32::new(0)), idle: Pad(AtomicI32::new(0)),
+        remaining: Pad(AtomicI32::new(0)), misses: Pad(AtomicI32::new(0)),
+        pos: AtomicU64::new(0), deadline: AtomicU64::new(0), quit: AtomicBool::new(false), root, input: Default::default(),
+    });
+    let threads = (0..c.workers).map(|w| { let s = s.clone(); std::thread::spawn(move || s.worker(w)) }).collect();
+    Box::into_raw(Box::new(Engine { s, threads, preroll: (lead as usize).div_ceil(n) as i32 }))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn op_preroll(e: *mut Engine) -> i32 { (*e).preroll }
+
+#[no_mangle]
+pub unsafe extern "C" fn op_process(e: *mut Engine, pos: i64, l: *mut f32, r: *mut f32, deadline: u64) -> i32 {
+    (*e).s.process(pos, [l, r], deadline)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn op_set_gain(e: *mut Engine, node: i32, db: f32, pan: f32) {
+    let (g, s) = (pan_gains(db, pan), &(&(*e).s).gains[node as usize]);
+    s[0].store(g.0.to_bits(), Relaxed);
+    s[1].store(g.1.to_bits(), Relaxed);
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn op_node_silent(e: *mut Engine, node: i32) -> i32 { { let s: &Shared = &(*e).s; (*s.nodes[node as usize].get()).lost as i32 } }
+
+#[no_mangle]
+pub unsafe extern "C" fn op_destroy(e: *mut Engine) {
+    let e = Box::from_raw(e);
+    e.s.quit.store(true, SeqCst);
+    e.s.signal.0.fetch_add(1, SeqCst);
+    e.s.waiter.wake_all(&e.s.signal.0, false);
+    for t in e.threads { let _ = t.join(); }
+}
