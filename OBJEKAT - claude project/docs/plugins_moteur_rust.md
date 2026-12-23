@@ -132,4 +132,4 @@ Fini, 2026-12-24. Tout est mesuré, sauf mention contraire. Bancs : `essais/plug
 - Réverbs modulées : `--amorce` refait ce que l'export de Tracktion joue dans chaque plugin avant le premier son.
 - Deux rendus identiques ne prouvent pas qu'un plugin est déterministe : FutureVerb donne deux fois le même son, puis un autre. En faire au moins quatre.
 
-**Pas fait** : manques machine chargée ; fenêtre d'un plugin isolé affichée à l'écran (à l'utilisateur) ; projets entiers à grilles mêlées (FRENE, CHENE).
+**Pas fait** : queue d'un plugin gardée quand son objet se rouvre après un saut (`sidechain_envois_moteur_rust.md`, repoussé à l'étape 10) ; manques machine chargée ; fenêtre d'un plugin isolé affichée à l'écran (à l'utilisateur) ; projets entiers à grilles mêlées (FRENE, CHENE).
