@@ -18,12 +18,12 @@ Raisons : un plugin qui plante emporte l'app ; parallélisme ; changer d'onglet 
 | Banc de latence | fini | `banc_latence_rust_2026-12-23.md` |
 | 0. Ce que Tracktion fait pour nous | fini, `3ea172a1` | `etape0_moteur_rust.md` |
 | 1. Prototype | fini, tous seuils tenus, `09f40cda` puis `149aa973` | `prototype_moteur_rust.md` |
-| 2. Enregistrement, écoute, MIDI minimal | **en cours**, code pas commité au 23 décembre | `plan_moteur_rust_enregistrement.md`, `enregistrement_moteur_rust.md` |
+| 2. Enregistrement, écoute, MIDI minimal | fini, sauf le placement à travers une vraie carte (entrée à ouvrir : accord requis) | `enregistrement_moteur_rust.md` |
 | 3 et suivantes | à faire | §4 |
 
 - Worktree `Objekat/objekat-moteur-rust`, branche `feat/moteur-rust-etape0`. Rien n'est poussé ni mergé.
-- Étape 2, point dur : à blocs de 32, quelques blocs d'écoute en retard sur des dizaines de minutes (seuil E5). Le reste
-  des seuils mesurés est tenu. Les essais sur vraie carte et avec plugins tiers étaient en route : voir le document de résultats.
+- Étape 2 : les retards à 32 venaient très probablement du banc (échéance non annoncée à macOS) ; un plugin tiers, TDR Prism, bloque
+  à lui seul le fil audio. **Les racks ne sont pas joués** : ses vrais projets en sont pleins, à placer tôt au §4.
 - Le code vit dans `tools/moteur-rust-proto/`, hors de l'app. L'app n'appelle encore rien de tout cela.
 
 ## 2. Reprendre

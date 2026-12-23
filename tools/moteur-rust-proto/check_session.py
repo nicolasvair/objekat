@@ -40,7 +40,7 @@ def proj(n):
     return write(n, p)
 def f32(p): return np.fromfile(p, "<f4").reshape(-1, 2).T
 def run(*x):
-    p = subprocess.run([BIN, *map(str, x)], capture_output=True, text=True); assert p.returncode == 0, (x, p.returncode, p.stderr[-400:]); return json.loads(p.stdout)
+    p = subprocess.run([BIN, *map(str, x)], capture_output=True, text=True); assert p.returncode == 0, (x, p.returncode, p.stderr[-400:]); return json.loads(p.stdout[p.stdout.index('{"'):])      # certains plugins écrivent aussi là
 def render(n, seconds=8, *x):
     run("render", proj(n), T + "/r.f32", "--seconds=%g" % seconds, "--block=512", *x); return f32(T + "/r.f32")
 def sess(n, script, seconds, *x):
@@ -161,7 +161,7 @@ def full(n):
 def space(n):
     """E4 : trop peu de place libre. Avant : rien ne s'arme. Pendant : la prise s'arrête, lisible, la lecture continue."""
     huge = 1 << 30
-    j, _ = sess(n, "0 play 0; 4800 minfree %d; 9600 arm %s; 24000 rec" % (huge, eight(T + "/p")), 3, "--device=paced"); say(not takes(j), "place insuffisante avant : aucune prise armée")
+    j, _ = sess(n, "0 play 0; 4800 minfree %d; 9600 arm %s; 24000 rec" % (huge, eight(T + "/p")), 3, "--device=paced"); say(not takes(j) and not os.path.exists(T + "/p_0.wav"), "place insuffisante avant : aucune prise armée, aucun fichier laissé")
     j, _ = sess(n, "0 play 0; 9600 arm %s; 24000 rec; 96000 minfree %d" % (eight(T + "/p"), huge), 6, "--device=paced"); k = takes(j); ok = len(k) == 8 and all(e["status"] == -28 for e in k)
     for i, e in enumerate(k): x, _ = wav(e["rec"]); ok &= noise_ok(e, j, x, i) and x.shape[1] == e["frames"] > 60000
     say(ok, "place insuffisante pendant : état %s, %s images lisibles et exactes par fichier, manqués %d" % (k and k[0]["status"], k and k[0]["frames"], j["feed_missed"]))
@@ -195,6 +195,20 @@ def toggle(n, g=0, mode="offline", keep="", want=1):
     # l'entrée elle-même : une sinusoïde qui entre et sort sans marche
     if keep: return
     j, y = sess(n, "0 stop; " + sw, S, "--input=sine", dev, *extra); step = np.abs(np.diff(y[0])).max(); peak = np.abs(y).max(); say(peak > .01 and step < peak * 2 * np.pi * 220 / 48000 * 1.1, "   entrée sinus à l'arrêt : niveau %s dB, plus grande marche %.5f (pente d'un sinus continu %.5f)" % (db(y), step, peak * 2 * np.pi * 220 / 48000))
+
+def tiers(k):
+    """Un plugin de WORK/tiers.json, écouté et basculé. Beaucoup ne rendent pas deux fois le même son, ou changent avec la taille du bloc :
+    la bascule est jugée contre ces deux écarts-là, pas contre zéro. Écarts en dB sous la crête du son."""
+    n = proj("groupes+tiers" + k); name = " + ".join(json.load(open(o.work + "/tiers.json"))[int(i)]["name"] for i in k); head = "0 loop 24000 60000; 0 play 0"; S = 5
+    at = [20000 + 14000 * q + 37 * q * q for q in range(12)]; sw = "; ".join("%d %s 0 0" % (c, ("listen", "unlisten")[q % 2]) for q, c in enumerate(at)); q = "--input=silence"
+    ja, a = sess(n, head, S, q); _, a2 = sess(n, head, S, q); jl, l = sess(n, head, S, q, "--listen=0:0"); j, b = sess(n, head + "; " + sw, S, q)
+    s = clocks(jl, "play")[0] - clocks(ja, "play")[0]; ln = l[:, max(s, 0):]; k0 = min(ln.shape[1], a.shape[1] - max(-s, 0)); ld = ln[:, :k0] - a[:, max(-s, 0):][:, :k0]      # le départ de la lecture attend la latence du chemin écouté
+    rel = lambda d: round(db(d) - db(a), 1); again, block, tog = rel(a2 - a), rel(ld), rel(b - a); st = lambda y: max(np.abs(np.diff(y[:, max(c - 600, 0):c + 4800], 2)).max() for c in at); click = st(b) / max(st(a), st(l))
+    say(len([e for e in j["log"] if "toggled" in e]) == 12 and tog <= max(again, block, -120) + 3 and click < 1.3, "%s : rejoué %s dB, bloc 32 au lieu de 512 %s dB, 12 bascules %s dB ; marche la plus raide × %.2f" % (name, again, block, tog, click))
+    ann = sum(ja["latencies"][:len(k)]); imp = [sess(n, "0 stop", 3, "--input=" + i, "--listen=0:0")[1] for i in ("impulse", "silence")]; x = np.abs(imp[0] - imp[1]).max(0); first = np.flatnonzero(x > 1e-5)
+    print("       latence annoncée %d ; l'impulsion : première trace à %s, sommet à %d ; écouté, le départ glisse de %d" % (ann, first[0] - 48005 if len(first) else "-", int(x.argmax()) - 48005, s))
+    p = subprocess.run([BIN, "session", n, "--device=paced", "--seconds=10", "--count-allocs", "--listen=0:0", "--script=" + head], capture_output=True, text=True, env=SPY); r = json.loads(p.stdout[p.stdout.index('{"'):])
+    say(r["over_budget"] == 0 and r["alloc_engine"] == 0, "   temps réel, 10 s à 32 : 99,9 %% %s, pire %s %% du budget, hors budget %d ; allocations moteur %d, plugins %d" % (r["p999"], r["max"], r["over_budget"], r["alloc_engine"], r["alloc_plugin"]))
 
 def piano(more=()):
     """Un groupe qui porte l'instrument, avec deux clips MIDI dedans ; dérivé du projet `midi`."""

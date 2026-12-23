@@ -1,6 +1,6 @@
 # Moteur Rust : enregistrement et monitoring — plan (23 décembre 2026)
 
-**Validé le 23 décembre 2026, MIDI compris. R0 à R4 faits, E5 manqué ; résultats : `enregistrement_moteur_rust.md`. Reste R5 (vraie carte).**
+**Validé le 23 décembre 2026, MIDI compris. R0 à R5 faits, sauf le placement à travers une vraie carte (entrée à ouvrir) ; résultats : `enregistrement_moteur_rust.md`.**
 
 **État : proposé, à valider. Rien n'est codé.** Base : `prototype_moteur_rust.md`, `etape0_moteur_rust.md` §8.
 Marques : **[mesuré]** (déjà, ici ou dans un document cité), **[lu]** dans le code, **[estimé]**, **[à vérifier]**.

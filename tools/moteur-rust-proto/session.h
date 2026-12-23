@@ -24,7 +24,7 @@ struct GraphCtx { Ctx base; const std::vector<juce::AudioPluginInstance*>* plugs
 static void sessionProcess (void* c, int32_t id, float* const* ch, int32_t n, const OPMidi* ev, int32_t nev) {
     setRole (2);
     juce::AudioBuffer<float> b (const_cast<float**> (ch), 2, n);
-    fillMidi (id, ev, nev); const uint64_t t = mach_absolute_time(); (*((GraphCtx*) c)->plugs)[(size_t) id]->processBlock (b, *tlMidi); { const uint64_t d = mach_absolute_time() - t; tlPlugin += d; if (d > tlWorst) { tlWorst = d; tlWorstId = id; } }
+    fillMidi (id, ev, nev); const uint64_t t = mach_absolute_time(); runPlugin (*(*((GraphCtx*) c)->plugs)[(size_t) id], b, *tlMidi); { const uint64_t d = mach_absolute_time() - t; tlPlugin += d; if (d > tlWorst) { tlWorst = d; tlWorstId = id; } }
     setRole (1);
 }
 
@@ -64,10 +64,11 @@ struct Session {
             OPFx o {}; o.host = -1; o.kind = f.instrument ? OP_FX_INSTRUMENT : OP_FX_PLUGIN;
             if (f.comp) { o.kind = OP_FX_COMPRESSOR; memcpy (o.p, f.p, sizeof f.p); fx[i].push_back (o); continue; }
             for (int k : f.plugins) {
-                juce::String err; auto q = makePlugin (fm, plan.plugins[(size_t) k], sr, S, err); if (! q) { error = err.toStdString(); return false; }
-                o.id = (int) owned.size(); o.latency = q->getLatencySamples(); fx[i].push_back (o); plugs.push_back (q.get()); owned.push_back (std::move (q));
+                juce::String err; auto q = makePlugin (fm, plan.plugins[(size_t) k], sr, S, err); if (! q) { fprintf (stderr, "plugin absent, laissé de côté : %s (%s) %s\n", plan.plugins[(size_t) k].name.toRawUTF8(), plan.plugins[(size_t) k].identifier.toRawUTF8(), err.toRawUTF8()); continue; }
+                o.id = (int) owned.size(); fx[i].push_back (o); plugs.push_back (q.get()); owned.push_back (std::move (q));
             }
         }
+        for (auto& v : fx) for (auto& o : v) if (o.kind != OP_FX_COMPRESSOR) o.latency = owned[(size_t) o.id]->getLatencySamples();
         seg.clock = -(int64_t (1) << 40); op_map_push (map, &seg);
         return true;
     }
@@ -244,7 +245,7 @@ struct Session {
         if (w[0] == "play" || w[0] == "seek") c = cue (n (1), w[0] == "play" || seg.playing);
         else if (w[0] == "stop") { c = cue (-1, false); stopRec (c); }
         else if (w[0] == "loop") loop (n (1), n (2));
-        else if (w[0] == "rec") { if (run.rec || arm (w[1], w[2])) { c = seg.playing ? now.load() : cue (-1, true); run.c0 = c; op_rec_start (run.rec, c); } }
+        else if (w[0] == "rec") { if (run.rec || (w.size() > 2 && arm (w[1], w[2]))) { c = seg.playing ? now.load() : cue (-1, true); run.c0 = c; op_rec_start (run.rec, c); } }
         else if (w[0] == "arm") arm (w[1], w[2]);
         else if (w[0] == "recstop") stopRec (c);
         else if (w[0] == "minfree") op_rec_min_free (n (1));
@@ -395,6 +396,7 @@ static int session (std::map<std::string, std::string>& a, const std::vector<std
     auto pc = [&] (uint64_t t) { return 100.0 * (double) t / (double) msToTicks (period); };
     printf (",\"xrun_at\":["); for (size_t i = 0; i < xrunAt.size(); ++i) printf ("%s%.3f", i ? "," : "", xrunAt[i]); printf ("]");
     printf (",\"xruns\":%d,\"on_e\":%ld,\"blocks\":%zu,\"names\":[", xruns, onE, pct.size()); for (size_t i = 0; i < x.owned.size(); ++i) printf ("%s\"%s\"", i ? "," : "", x.owned[i]->getName().toRawUTF8());
+    printf ("],\"latencies\":["); for (size_t i = 0; i < x.owned.size(); ++i) printf ("%s%d", i ? "," : "", x.owned[i]->getLatencySamples());
     printf ("],\"slow\":["); for (size_t i = 0; i < slow.size(); ++i) { auto& q = slow[i]; printf ("%s[%ld,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%ld,%d,%.1f,%llu,%llu,%.1f,%.1f,%llu,%llu,%llu]", i ? "," : "", q.clock, q.wall, q.cpu, q.before, q.rec, q.eng, q.plug, q.after, q.faults, q.worst, q.worstPc, q.k.c[0].ins, q.k.c[0].cyc, pc (q.k.c[0].user + q.k.c[1].user), pc (q.k.c[0].sys + q.k.c[1].sys), q.k.c[1].ins, q.k.c[1].cyc, q.when); } printf ("]");
     if (counting) printf (",\"alloc_engine\":%ld,\"alloc_plugin\":%ld", gAllocEngine.load(), gAllocPlugin.load());
     if (auto f = (void (*) (long*)) dlsym (RTLD_DEFAULT, "spy_counts")) { long v[2]; f (v); printf (",\"locks\":%ld,\"file_io\":%ld", v[0], v[1]); }

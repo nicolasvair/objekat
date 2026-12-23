@@ -51,6 +51,24 @@ qu'un bloc normal, en 100 000 à 260 000 cycles : les plugins ne travaillent pas
 **Réserve** : les 11 retards ne se sont pas reproduits, même sans l'annonce et même avec 6 calculs lourds à côté (40 s ; macOS passe
 alors de lui-même sur les cœurs rapides). Le lien avec l'annonce est donc **très probable, pas démontré**.
 
+### Avec de vrais plugins tiers
+
+**Neuf plugins, un par un**, avec leurs réglages tirés de CHENE, sur un groupe écouté : Pro-Q 4, Pro-C 2, Pro-L 2,
+ValhallaDelay, ValhallaFutureVerb, elysia karacter, UADx 1176, UADx API 2500, TDR Prism. 12 bascules chacun : pas plus d'écart
+qu'entre deux lectures identiques, aucune marche ; latence entendue = latence annoncée (32, 86, 2 880) ; 0 bloc hors budget en 10 s.
+
+**Le projet entier**, copié : 31 plugins joués, 8 entrées enregistrées, un groupe écouté à travers le Main.
+- Quelques blocs hors budget par minute, jusqu'à 850 %, à 32 comme à 64, **tous les gros dans TDR Prism**, posé sur le Main. Prises intactes.
+- Cause **prouvée** : son code attend son propre verrou (3,3 ms relevées à l'espion) pendant que le fil audio l'appelle. Il alloue aussi
+  à chaque bloc. Sans lui : 0 hors budget en 2 × 50 s. Aucun moteur ne peut l'éviter tant qu'il est sur le chemin écouté.
+- Vraie carte, 96 kHz, blocs de 64, 20 s, lecture seule, racks retirés des deux côtés : Tracktion perd 15 280 blocs, le prototype 0.
+  Pas une mesure d'écart entre moteurs : l'app a pu ouvrir plus de plugins (71 activés dans le fichier, 31 joués ici). Le critère
+  « pas plus que Tracktion » est tenu.
+- Pro-L 2 sur le Main ajoute 60 ms à l'écoute d'un groupe : c'est le prix du choix A, l'app devra l'afficher.
+
+Corrigé en route : un plugin à entrée sidechain faisait planter le prototype (2 canaux donnés, 4 lus), rendu compris ; les
+identifiants AU sans préfixe des vieux projets sont acceptés.
+
 ## 4. Ce que ça apprend
 
 - **L'option B (après le Main) n'a pas de sens pour un groupe** : l'entrée et ce qui y est déjà enregistré passent par la même
@@ -64,7 +82,8 @@ alors de lui-même sur les cœurs rapides). Le lien avec l'annonce est donc **tr
 ## 5. Pas prouvé
 
 - Placement d'une prise à travers une vraie carte (ses latences annoncées), agrégat, Bluetooth, interface externe.
-- Plugins tiers : seuls des plugins Apple ont été essayés, à 32 comme à 512.
+- **Racks** : pas joués du tout (36 dans CHENE). À faire avant tout essai complet sur ses projets.
+- Plugins tiers contre Tracktion : leur son n'a pas été comparé, seulement leur comportement dans l'écoute.
 - Deux écoutes à la fois : une seule combinaison (un clavier de bascule, un groupe écouté en continu), sur un projet simple.
 - Le son du MIDI contre Tracktion s'écarte de -30 à -54 dB au pire sur les trois projets du banc. Cause non cherchée, hors seuils.
 - Expressions MIDI : jouées, mais leur capture depuis le clavier n'a pas de test. Une note déjà commencée n'est pas rattrapée après un saut.
@@ -78,6 +97,13 @@ cd tools/moteur-rust-proto && ./build.sh
 ./check_session.py --work DIR r0:groupes:sec place:latence bounds:latence kill:clip_44k disk:clip_44k:5000
 ./check_session.py --work DIR listen:groupes+groupe+main toggle:groupes+groupe+main:0:paced keys:paced stuck spy:midi
 ./check_session.py --work DIR long:PROJET:600:--listen=72@0
+./check_session.py --work DIR tiers:0      # DIR/tiers.json : une liste de plugins recopiée du champ `plugins` d'un vrai projet
 ./check_session.py --work DIR space:clip_44k full:clip_44k
 ../audio_state_guard.py run -- build/op-proto session PROJET --device=real --sr=96000 --block=32 --session-block=1024 --seconds=20 --script="0 play 0"   # vraie carte, muette, à SA fréquence
 ```
+
+## 7. Reste à faire
+
+1. À l'utilisateur : écouter ; accorder l'ouverture d'une entrée (BlackHole) pour prouver le placement à travers une vraie carte.
+2. Racks, automations, inversions, courbes de vitesse, boucles de groupe, sidechain : étapes suivantes du plan général.
+3. Au branchement dans l'app : afficher la latence du chemin écouté, et signaler un plugin qui bloque le fil audio.

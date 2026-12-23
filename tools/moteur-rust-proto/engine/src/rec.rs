@@ -183,17 +183,20 @@ impl Shared {
 /// Nul si un fichier ne s'ouvre pas, ou s'il reste trop peu de place.
 #[no_mangle]
 pub unsafe extern "C" fn op_rec_open(paths: *const *const c_char, first: *const i32, count: *const i32, n: i32, sr: f64, seconds: f64, delay: i64) -> *mut Rec {
-    let mut tracks = vec![];
+    // Un refus ne laisse pas de fichier vide derrière lui.
+    fn refuse(made: &[String]) -> *mut Rec { for p in made { let _ = std::fs::remove_file(p); } std::ptr::null_mut() }
+    let (mut tracks, mut made) = (vec![], Vec::<String>::new());
     for i in 0..n as usize {
         let path = CStr::from_ptr(*paths.add(i)).to_string_lossy().into_owned();
-        let Ok(file) = File::create(path) else { return std::ptr::null_mut() };
+        let Ok(file) = File::create(&path) else { return refuse(&made) };
+        made.push(path);
         let (cap, ch) = ((sr * seconds) as i64, *count.add(i) as usize);
         // Écrit d'avance : sinon la première copie toucherait des pages neuves dans le fil audio.
         let ring = (0..cap as usize * ch).map(|k| UnsafeCell::new(k as f32)).collect();
         let t = Track { first: *first.add(i) as usize, count: ch, cap, ring, end: AtomicI64::new(0), read: AtomicI64::new(0),
                         gaps: std::array::from_fn(|_| UnsafeCell::new((0, 0))), gap_w: AtomicU32::new(0), gap_r: AtomicU32::new(0),
                         next: UnsafeCell::new(0), hole: UnsafeCell::new(None), lost: AtomicI64::new(0), file };
-        if !enough_space(&t.file) || t.header(sr as u32).is_err() { return std::ptr::null_mut(); }
+        if !enough_space(&t.file) || t.header(sr as u32).is_err() { return refuse(&made); }
         tracks.push(t);
     }
     let s = Arc::new(Shared { tracks, c0: AtomicI64::new(i64::MAX), delay, stop: AtomicI64::new(i64::MAX), sr: sr as u32, done: AtomicBool::new(false), quit: AtomicBool::new(false),

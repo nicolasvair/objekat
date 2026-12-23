@@ -212,13 +212,26 @@ static bool loadPlan (Plan& p, const juce::File& f, bool audio) {
 
 // ---------------------------------------------------------------- plugins
 struct Instance { std::unique_ptr<juce::AudioPluginInstance> p; };
+// Un plugin à sidechain garde ce bus ouvert et lit au-delà de la stéréo : il y trouve du silence (étape sidechain à venir).
+constexpr int kMaxChannels = 16, kMaxLen = 4096;
+static thread_local float tlExtra[kMaxChannels - 2][kMaxLen];
+static void runPlugin (juce::AudioPluginInstance& p, juce::AudioBuffer<float>& b, juce::MidiBuffer& m) {
+    const int n = b.getNumSamples(), c = std::max (p.getTotalNumInputChannels(), p.getTotalNumOutputChannels());
+    if (c <= 2) { p.processBlock (b, m); return; }
+    float* ch[kMaxChannels] = { b.getWritePointer (0), b.getWritePointer (1) };
+    for (int k = 2; k < c; ++k) memset (ch[k] = tlExtra[k - 2], 0, sizeof (float) * (size_t) n);
+    juce::AudioBuffer<float> w (ch, c, n); p.processBlock (w, m);
+}
 static std::unique_ptr<juce::AudioPluginInstance> makePlugin (juce::AudioPluginFormatManager& fm, const PluginDef& d, double sr, int block, juce::String& err) {
-    juce::PluginDescription desc; desc.pluginFormatName = "AudioUnit"; desc.fileOrIdentifier = d.identifier; desc.name = d.name;
+    juce::PluginDescription desc; desc.pluginFormatName = "AudioUnit"; desc.fileOrIdentifier = d.identifier.startsWith ("AudioUnit:") ? d.identifier : "AudioUnit:Effects/" + d.identifier;      // les vieux projets n'ont que « aumf,FQ4p,FabF »
+    desc.name = d.name;
     auto p = fm.createPluginInstance (desc, sr, block, err);
     if (! p) return {};
-    p->enableAllBuses(); p->setPlayConfigDetails (d.instrument ? 0 : 2, 2, sr, block);
+    p->enableAllBuses();
+    p->setPlayConfigDetails (d.instrument ? 0 : 2, 2, sr, block);
     if (d.state.isNotEmpty()) { juce::MemoryBlock mb; if (mb.fromBase64Encoding (d.state)) p->setStateInformation (mb.getData(), (int) mb.getSize()); }
     p->prepareToPlay (sr, block);
+    if (p->getTotalNumInputChannels() > kMaxChannels || p->getTotalNumOutputChannels() > kMaxChannels) { err = d.name + " : " + juce::String (p->getTotalNumInputChannels()) + " entrées, " + juce::String (p->getTotalNumOutputChannels()) + " sorties"; return {}; }
     return p;
 }
 
@@ -249,7 +262,7 @@ static void fillMidi (int32_t id, const OPMidi* ev, int32_t nev) {
 static void processCb (void* c, int32_t id, float* const* ch, int32_t n, const OPMidi* ev, int32_t nev) {
     setRole (2);
     juce::AudioBuffer<float> b (const_cast<float**> (ch), 2, n);
-    fillMidi (id, ev, nev); ((Ctx*) c)->plugins[(size_t) id]->processBlock (b, *tlMidi);
+    fillMidi (id, ev, nev); runPlugin (*((Ctx*) c)->plugins[(size_t) id], b, *tlMidi);
     setRole (1);
 }
 
@@ -274,11 +287,12 @@ static int plughost (std::map<std::string, std::string>& a) {
         for (int k : mine[s]) {
             juce::String err; auto p = makePlugin (fm, plan.plugins[(size_t) k], sr, block, err);
             if (! p) { snprintf (r->error, sizeof r->error, "%s", err.toRawUTF8()); r->ready.store (-1); return 3; }
-            r->slots[s].latency += p->getLatencySamples(); chains[s].push_back (std::move (p));
+            chains[s].push_back (std::move (p));
         }
     }
+    for (size_t s = 0; s < mine.size(); ++s) for (auto& p : chains[s]) r->slots[s].latency += p->getLatencySamples();
     const int warm = atoi (a["warm"].c_str()), extra = atoi (a["warm-samples"].c_str());
-    for (auto& c : chains) for (auto& p : c) for (int k = 0; k <= warm; ++k) if (const int len = k < warm ? block : extra) { juce::MidiBuffer m; juce::AudioBuffer<float> z (2, len); z.clear(); p->processBlock (z, m); }
+    for (auto& c : chains) for (auto& p : c) for (int k = 0; k <= warm; ++k) if (const int len = k < warm ? block : extra) { juce::MidiBuffer m; juce::AudioBuffer<float> z (2, len); z.clear(); runPlugin (*p, z, m); }
     std::vector<std::thread> pool;
     for (int t = 0; t < threads; ++t) pool.emplace_back ([&] {
         if (a["rt"] == "1") makeRealtime (1000.0 * block / sr);
@@ -294,7 +308,7 @@ static int plughost (std::map<std::string, std::string>& a) {
                 did = true;
                 for (int k = 0; k < 2; ++k) memcpy (x.out[k], x.in[k], sizeof (float) * (size_t) block);
                 float* ch[2] = { x.out[0], x.out[1] }; juce::AudioBuffer<float> b (ch, 2, block);
-                for (auto& p : chains[s]) { midi.clear(); p->processBlock (b, midi); }
+                for (auto& p : chains[s]) { midi.clear(); runPlugin (*p, b, midi); }
                 x.sdone.store (q, std::memory_order_release); wakeShared (x.sdone, kWait);
             }
             if (! did && e == seen) waitChangeShared (r->req, e, 0, kWait);
@@ -418,15 +432,16 @@ int main (int argc, char** argv) {
             for (int k : f.plugins) {
                 juce::String err; auto p = makePlugin (fm, plan.plugins[(size_t) k], sr, block, err);
                 if (! p) { fprintf (stderr, "plugin %s: %s\n", plan.plugins[(size_t) k].name.toRawUTF8(), err.toRawUTF8()); return 3; }
-                OPFx o {}; o.host = -1; o.kind = f.instrument ? OP_FX_INSTRUMENT : OP_FX_PLUGIN; o.id = (int) ctx.plugins.size(); o.latency = p->getLatencySamples(); fx[i].push_back (o); ctx.plugins.push_back (std::move (p));
+                OPFx o {}; o.host = -1; o.kind = f.instrument ? OP_FX_INSTRUMENT : OP_FX_PLUGIN; o.id = (int) ctx.plugins.size(); fx[i].push_back (o); ctx.plugins.push_back (std::move (p));
             }
         }
         plan.nodes[i].fx = fx[i].data(); plan.nodes[i].num_fx = (int) fx[i].size();
     }
+    for (auto& v : fx) for (auto& o : v) if (o.kind != OP_FX_COMPRESSOR && o.host < 0) o.latency = ctx.plugins[(size_t) o.id]->getLatencySamples();
     // `--warm=N` : N blocs de silence dans chaque plugin. Une réverb à modulation interne n'est pas invariante
     // dans le temps : pour la comparer à Tracktion, il faut l'amorcer aussi longtemps que lui.
-    { juce::MidiBuffer m; juce::AudioBuffer<float> z (2, block); for (int k = 0; k < (int) opt ("warm", 0); ++k) for (auto& p : ctx.plugins) { z.clear(); m.clear(); p->processBlock (z, m); }
-      if (const int x = (int) opt ("warm-samples", 0)) for (auto& p : ctx.plugins) { juce::AudioBuffer<float> y (2, x); y.clear(); m.clear(); p->processBlock (y, m); } }
+    { juce::MidiBuffer m; juce::AudioBuffer<float> z (2, block); for (int k = 0; k < (int) opt ("warm", 0); ++k) for (auto& p : ctx.plugins) { z.clear(); m.clear(); runPlugin (*p, z, m); }
+      if (const int x = (int) opt ("warm-samples", 0)) for (auto& p : ctx.plugins) { juce::AudioBuffer<float> y (2, x); y.clear(); m.clear(); runPlugin (*p, y, m); } }
     // Preuve d'isolement (render) : `--dead=G` déclare l'hôte G mort d'avance, `--mute-host=G` rend muets les nœuds dont il
     // tient une chaîne. Les deux rendus doivent être identiques : la mort ne touche rien d'autre.
     if (const int g = (int) opt ("dead", -1); g >= 0 && g < hosts) hp[(size_t) g].r->dead.store (1);

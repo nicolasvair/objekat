@@ -123,5 +123,5 @@ if __name__ == "__main__":
             for h in o.hosts.split(","):
                 if subprocess.run(["pgrep", "-x", "xcodebuild"], capture_output=True).stdout: print("ATTENTION : un build tourne, mesure à refaire")
                 r = subprocess.run([HERE + "/build/op-proto", "live", proj, "--block=%d" % o.block, "--from=%g" % o.start, "--seconds=%g" % o.seconds, "--hosts=" + h, "--sr=%d" % o.sr, "--count-allocs"] + ["--device=real"] * o.real, capture_output=True, text=True)
-                try: j = json.loads(r.stdout); print("{'moteur': 'rust', 'hotes': %s," % h, " ".join("%s=%s" % (k, j[k]) for k in ("cores_app", "cores_hosts", "p50", "p99", "max", "over_budget", "late_chains_blocks", "late_callbacks", "xruns", "join_failures", "alloc_engine", "alloc_plugin")), flush=True)
+                try: j = json.loads(r.stdout[r.stdout.index('{"'):]); print("{'moteur': 'rust', 'hotes': %s," % h, " ".join("%s=%s" % (k, j[k]) for k in ("cores_app", "cores_hosts", "p50", "p99", "max", "over_budget", "late_chains_blocks", "late_callbacks", "xruns", "join_failures", "alloc_engine", "alloc_plugin")), flush=True)
                 except ValueError: print(r.stderr[-300:])
