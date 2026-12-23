@@ -6,6 +6,8 @@ import json,os,sys,types,subprocess,re,uuid,collections,time
 H=os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0,H+"/.."); import reference as ref, numpy as np
 W=os.environ["OP_WORK"]; D=os.environ.get("OP_PLUG",W+"/plug"); BIN=os.environ.get("OP_BUILD",H+"/../../moteur-rust-proto/build")+"/op-proto"; os.makedirs(D,exist_ok=True)
 cmd,*arg=sys.argv[1:]; db=ref.db
+# Sans sortie audio, l'app ne prépare pas ses plugins et certains perdent leur état (ValhallaDelay, Devil-Loc) : sa carte virtuelle, muette, suffit.
+os.environ.setdefault("OREF_AUDIO","--virtual-audio=out:2,sr:48000,bs:512")
 if cmd=="list":
     best={}; n=collections.Counter()
     for f in dict.fromkeys(re.sub(r":\d+$","",l.strip()) for l in open(arg[0]) if l.strip()):
@@ -44,7 +46,7 @@ for i,x in enumerate(L):
             if os.path.exists(v): os.remove(v)
         if not keep: 
          with ref.App(o,"P%d"%i) as c:
-            c.send("project.open",{"path":f}); c.send("wait_idle")
+            c.send("project.open",{"path":f}); c.send("wait_idle"); time.sleep(1.5)
             for v in w[:2]:
                 j=c.send("export.run",{"path":v,"format":"wav","sample_rate":48000,"bit_depth":24,"dithering":False,"start":0,"end":5,"background":True}); c.send("job.wait",{"id":j["job_id"],"timeout_ms":120000})
         for v in w[2:]:

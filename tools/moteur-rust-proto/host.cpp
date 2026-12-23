@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <cmath>
 #include <bitset>
+#include <set>
 #include <deque>
 #include <future>
 #include <map>
@@ -507,7 +508,7 @@ static std::vector<uint64_t> prints (const Plan& p) {
 
 // ---------------------------------------------------------------- plugins
 struct Plug {
-    std::shared_ptr<juce::AudioPluginInstance> p; float in = 1, out = 1; int foldIn = 0; bool foldOut = false; float dry = 0, wet = 1; double sr = 48000;
+    std::shared_ptr<juce::AudioPluginInstance> p; float in = 1, out = 1; int foldIn = 0; bool foldOut = false; float dry = 0, wet = 1; double sr = 48000; int node = -1;
     struct Param { juce::AudioProcessorParameter* p; int index; OPCurve c; float last; }; std::vector<Param> autos {}; std::shared_ptr<std::array<float, 4>> last {}; int serial = 0;     // last : les gains d'entrée, de sortie, sec et mouillé du bloc d'avant, d'où glisser ; serial : l'instance, quel que soit le projet qui l'emploie
     juce::AudioPluginInstance* operator->() const { return p.get(); } explicit operator bool() const { return p != nullptr; }
 };
@@ -576,7 +577,7 @@ static void runPlugin (Plug& q, juce::AudioBuffer<float>& b, juce::MidiBuffer& m
     if (q.foldOut) memcpy (r, l, sizeof (float) * (size_t) n);
 }
 static void setProgram (juce::AudioPluginInstance& p, int k) { if (const int n = p.getNumPrograms(); n > 1) { k = juce::jlimit (0, n - 1, k); if (k != p.getCurrentProgram()) p.setCurrentProgram (k); } }
-static int gProg = 1, gTrip = 0; static bool gOffline = false;      // un rendu : certains plugins calculent alors plus finement (Tracktion le leur dit aussi)
+static int gProg = 1, gTrip = 0, gEtat = 1; static bool gOffline = false;      // un rendu : certains plugins calculent alors plus finement (Tracktion le leur dit aussi)
 static std::unique_ptr<juce::AudioPluginInstance> openInstance (juce::AudioPluginFormatManager& fm, const PluginDef& d, double sr, int block, juce::String& err) {
     juce::PluginDescription desc; const bool vst = d.identifier.endsWith (".vst3"); desc.pluginFormatName = vst ? "VST3" : "AudioUnit"; desc.uniqueId = d.hash; desc.deprecatedUid = d.oldHash;
     desc.fileOrIdentifier = vst || d.identifier.startsWith ("AudioUnit:") ? d.identifier : "AudioUnit:Effects/" + d.identifier;      // les vieux projets n'ont que « aumf,FQ4p,FabF »
@@ -596,6 +597,19 @@ static std::unique_ptr<juce::AudioPluginInstance> openInstance (juce::AudioPlugi
         if (gTrip) { juce::MemoryBlock x; if (gTrip > 1) p->prepareToPlay (sr, block); p->getStateInformation (x); auto q = fm.createPluginInstance (desc, sr, block, err); q->enableAllBuses(); q->setPlayHead (&gTransport); q->setNonRealtime (gOffline); if (gProg) setProgram (*q, d.program); q->setPlayConfigDetails (d.instrument ? 0 : 2, 2, sr, block); q->setStateInformation (x.getData(), (int) x.getSize()); p = std::move (q); } }
     if (d.layout.isNotEmpty() && ! d.instrument) p->setBusesLayout (readLayout (*p, d.layout));
     p->prepareToPlay (sr, block);
+    // Certains (Devil-Loc) n'acceptent leur état qu'une fois préparés : relu, et redonné s'il n'a pas pris. D'autres (ValhallaDelay) réécrivent leur
+    // état à leur façon et glissent si on le leur redonne : quand l'état demandé n'est toujours pas pris tel quel, on rouvre à neuf et on ne le refait plus pour ce plugin.
+    static std::set<juce::String> inert;
+    if (const auto& want = d.bytes ? *d.bytes : mb; gEtat && want.getSize() > 0 && ! inert.count (d.identifier)) {
+        juce::MemoryBlock got, now; p->getStateInformation (got);
+        if (got != want) {
+            if (gProg) setProgram (*p, d.program);
+            p->setStateInformation (want.getData(), (int) want.getSize()); p->getStateInformation (now);
+            if (const char* o = getenv ("OP_ETAT")) { int k = 0; for (const auto* x : { &want, static_cast<const juce::MemoryBlock*> (&got), static_cast<const juce::MemoryBlock*> (&now) }) juce::File (o).getChildFile (d.name + "_" + juce::String (k++)).replaceWithData (x->getData(), x->getSize()); }
+            if (now != want) { inert.insert (d.identifier); p.reset(); return openInstance (fm, d, sr, block, err); }
+            p->releaseResources(); p->prepareToPlay (sr, block);
+        }
+    }
     // La plage d'un paramètre peut dépendre de la fréquence (la coupure d'un filtre d'Apple va à sr / 2) : relue une fois préparé.
     p->refreshParameterList(); return p;
 }
@@ -757,7 +771,7 @@ int main (int argc, char** argv) {
     if (pos.size() < (render ? 3u : 2u)) return 2;
     const int block = (int) opt ("block", render ? 256 : 64); int hosts = (int) opt ("hosts", 0); const double sr = opt ("sr", 48000), seconds = opt ("seconds", render ? 5 : 10);
     const bool best = opt ("best", render), real = a["device"] == "real", countAllocs = a.count ("count-allocs"); const double periodMs = 1000.0 * block / sr;
-    if (block > kHostBlock) return 2; gOffline = render && ! a.count ("realtime"); gProg = (int) opt ("prog", 1); gTrip = (int) opt ("trip", 0);
+    if (block > kHostBlock) return 2; gOffline = render && ! a.count ("realtime"); gProg = (int) opt ("prog", 1); gTrip = (int) opt ("trip", 0); gEtat = (int) opt ("etat", 1);
     juce::MessageManager::getInstance()->setCurrentThreadAsMessageThread();
     juce::ScopedNoDenormals nd;
     const auto project = juce::File::getCurrentWorkingDirectory().getChildFile (pos[1]);
@@ -817,6 +831,7 @@ int main (int argc, char** argv) {
     juce::AudioPluginFormatManager fm; juce::addHeadlessDefaultFormatsToManager (fm);
     if (const int g = (int) opt ("isole", 0)) { gHosts = std::make_unique<Hosts> (argv[0], g, sr, block, ! render, wgPort, opt ("hang-ms", render ? 20000 : 1500)); gHosts->prefetch (plan.plugins, [] (auto&) { return true; }); }
     std::vector<std::vector<OPFx>> fx (plan.nodes.size()); FxBuild built; int chain = 0; std::vector<std::unique_ptr<juce::AudioPluginInstance>> older;
+    int nodeNow = 0;
     auto leaf = [&] (const FxDef& f, std::vector<OPFx>& to) {
         OPFx o {}; o.kind = f.kind;
         if (hosts > 0) { o.host = chain % hosts; o.slot = chain / hosts; o.key = f.key; { auto& x = hp[(size_t) o.host].r->slots[o.slot]; o.latency = x.latency; o.lags = x.lags; o.num_lags = x.numLags; x.keyed = f.key > 0; } to.push_back (o); ++chain; return true; }
@@ -825,29 +840,19 @@ int main (int argc, char** argv) {
             juce::String err; for (int q = 0; q < (int) opt ("before", 0); ++q) older.push_back (openInstance (fm, plan.plugins[(size_t) k], sr, block, err));
             auto p = makePlugin (fm, plan.plugins[(size_t) k], sr, block, err);
             if (! p) { fprintf (stderr, "plugin %s: %s\n", plan.plugins[(size_t) k].name.toRawUTF8(), err.toRawUTF8()); return false; }
-            o.host = -1; o.key = k == f.plugins[0] ? f.key : 0; o.id = (int) ctx.plugins.size(); o.latency = p->getLatencySamples(); built.lag (o, p); to.push_back (o); ctx.plugins.push_back (std::move (p));
+            o.host = -1; o.key = k == f.plugins[0] ? f.key : 0; o.id = (int) ctx.plugins.size(); o.latency = p->getLatencySamples(); built.lag (o, p); p.node = nodeNow; to.push_back (o); ctx.plugins.push_back (std::move (p));
         }
         return true;
     };
     for (size_t i = 0; i < plan.nodes.size(); ++i) {
+        nodeNow = (int) i;
         if (! built.make (plan.fx[i], fx[i], leaf)) { cleanup(); return 3; }
         plan.nodes[i].fx = fx[i].data(); plan.nodes[i].num_fx = (int) fx[i].size();
     }
     openTails (plan, [&] (int i) { for (auto& f : fx[(size_t) i]) if (f.kind == OP_FX_INSTRUMENT) return f.host >= 0 ? hp[(size_t) f.host].r->slots[f.slot].tail : ctx.plugins[(size_t) f.id]->getTailLengthSeconds(); return 0.0; });
     if (a.count ("params")) for (auto& p : ctx.plugins) if (p.p) { printf ("PARAMS prog %d/%d lat %d in %d out %d", p.p->getCurrentProgram(), p.p->getNumPrograms(), p.p->getLatencySamples(), p.p->getTotalNumInputChannels(), p.p->getTotalNumOutputChannels()); for (auto* q : p.p->getParameters()) printf (" | %s=%.5f", q->getName (24).toRawUTF8(), q->getValue()); printf ("\n"); }
     // `--pump=MS` : la boucle d'événements du fil principal, où certains plugins finissent d'appliquer leur état.
-    if (const double ms = opt ("pump", 0)) CFRunLoopRunInMode (kCFRunLoopDefaultMode, ms / 1000, false);
-    // `--amorce` : ce que l'export de Tracktion fait à chaque plugin avant le premier son (reset, silence jusqu'à ce qu'il se taise, une demi-seconde d'avance).
-    if (a.count ("amorce")) {
-        juce::AudioBuffer<float> z (2, block); juce::MidiBuffer m; const int pre = (int) (sr / 2 / block + 1); const int64_t start = (int64_t) (opt ("from", 0) * sr);
-        for (auto& p : ctx.plugins) if (p.p && p.p->getTotalNumInputChannels() > 0) {      // un synthé n'y passe pas : ses oscillateurs partent d'ailleurs, vérifié sur Prophet-VS et CMI
-            auto run = [&] (int64_t t, int on) { tlHead = { t, on }; z.clear(); m.clear(); runInstance (*p.p, z, m, nullptr); };
-            p.p->reset();
-            for (int k = 0; k <= (int) (20 * sr / block); ++k) { run (0, 0); const auto* d = z.getReadPointer (0); const float e = 1.0f / 8000; if (z.getMagnitude (0, 0, block) <= e && std::abs (d[0]) <= e) break; }
-            for (int k = pre; k > 0; --k) run (start - (int64_t) k * block, k <= pre / 2);
-        }
-        tlHead = {};
-    }
+    if (const double ms = opt ("pump", a.count ("amorce") ? 300 : 0)) CFRunLoopRunInMode (kCFRunLoopDefaultMode, ms / 1000, false);
     // `--warm=N` : N blocs de silence dans chaque plugin. Une réverb à modulation interne n'est pas invariante
     // dans le temps : pour la comparer à Tracktion, il faut l'amorcer aussi longtemps que lui.
     { juce::MidiBuffer m; juce::AudioBuffer<float> z (2, block); for (int k = 0; k < (int) opt ("warm", 0); ++k) for (auto& p : ctx.plugins) { z.clear(); m.clear(); runPlugin (p, z, m); }
@@ -869,6 +874,22 @@ int main (int argc, char** argv) {
     void* map = nullptr; if (render && a.count ("start")) { map = op_map_create(); const int64_t t = std::llround (opt ("start", 0) * sr); OPSeg g { -(int64_t (1) << 40), t, 0, 0, 0, 0 }; op_map_push (map, &g); g.clock = 0; g.playing = 1; op_map_push (map, &g); op_set_map (eng, map); }
     if (render && a.count ("midi-log")) gMidiLog = fopen (a["midi-log"].c_str(), "w");
     const int pre = op_preroll (eng); const long from = std::lround (opt ("from", 0) * sr / block);
+    // `--amorce` : ce que l'export de Tracktion joue dans un plugin avant le premier son : reset, silence jusqu'à ce qu'il se taise, une demi-seconde d'avance.
+    // Seuls un stem, le Main, un aux et un objet infini y passent ; l'effet d'un clip ou d'un groupe part à neuf à l'ouverture de l'objet. L'aux de Tracktion
+    // tourne aussi avant son ouverture, le nôtre non : ces blocs-là sont ajoutés. Ceux que le moteur joue lui-même d'avance, pour la latence, sont retirés.
+    if (a.count ("amorce")) {
+        juce::AudioBuffer<float> z (2, block); juce::MidiBuffer m; const int half = (int) (sr / 2 / block + 1); const int64_t start = (int64_t) (opt ("from", 0) * sr);
+        for (auto& p : ctx.plugins) if (p.p && p.p->getTotalNumInputChannels() > 0) {      // un synthé n'y passe pas : ses oscillateurs partent d'ailleurs, vérifié sur Prophet-VS et CMI
+            const auto& n = plan.nodes[(size_t) p.node]; const bool always = n.kind == OP_STEM || n.kind == OP_MASTER || n.start < -1000;
+            if (! always && (n.kind != OP_AUX || plan.nodes[(size_t) std::max (0, n.parent)].kind == OP_GROUP)) continue;
+            const int before = always ? 0 : std::max (0, (int) std::floor ((n.start * sr - (double) start) / block)), first = always ? pre : 0;
+            auto run = [&] (int64_t t, int on) { tlHead = { t, on }; z.clear(); m.clear(); runInstance (*p.p, z, m, nullptr); };
+            p.p->reset();
+            for (int k = 0; k <= (int) (20 * sr / block); ++k) { run (0, 0); const auto* d = z.getReadPointer (0); const float e = 1.0f / 8000; if (z.getMagnitude (0, 0, block) <= e && std::abs (d[0]) <= e) break; }
+            for (int k = half; k > first - before; --k) run (start - (int64_t) k * block, k <= half / 2);
+        }
+        tlHead = {};
+    }
     std::string skipped; for (auto& [k, v] : plan.skipped) skipped += (skipped.empty() ? "\"" : ",\"") + k.toStdString() + "\":" + std::to_string (v);
     auto head = [&] { printf ("{\"nodes\":%zu,\"plugins\":%zu,\"chains\":%zu,\"sends\":%zu,\"hosts\":%d,\"block\":%d,\"preroll\":%d,\"skipped\":{%s}", plan.nodes.size(), plan.plugins.size(), plan.chains.size(), plan.sends.size(), hosts, block, pre, skipped.c_str()); };
 
