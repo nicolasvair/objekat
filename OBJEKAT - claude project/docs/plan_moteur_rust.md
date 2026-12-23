@@ -1,0 +1,115 @@
+# Moteur Rust — plan général et reprise
+
+**À lire en premier par tout agent qui reprend le chantier.** Ce fichier dit où on en est, quoi faire ensuite et comment
+savoir que c'est fini. Le tenir à jour à chaque étape finie (§1 et §4). Dernière mise à jour : 23 décembre 2026.
+
+## 0. But
+
+Remplacer à terme Tracktion Engine par un moteur audio maison en Rust. JUCE reste pour les plugins AU/VST3 et les
+entrées/sorties. ARA en dernier, peut-être laissé en C++. Les deux moteurs cohabitent derrière un interrupteur jusqu'à
+parité. La couture est `OBJEngineCore` ; l'interface ne change pas.
+
+Raisons : un plugin qui plante emporte l'app ; parallélisme ; changer d'onglet pendant un rendu ; sûreté mémoire ; gels.
+
+## 1. Où on en est
+
+| Étape | État | Document |
+|---|---|---|
+| Banc de latence | fini | `banc_latence_rust_2026-12-23.md` |
+| 0. Ce que Tracktion fait pour nous | fini, `3ea172a1` | `etape0_moteur_rust.md` |
+| 1. Prototype | fini, tous seuils tenus, `09f40cda` puis `149aa973` | `prototype_moteur_rust.md` |
+| 2. Enregistrement, écoute, MIDI minimal | **en cours**, code pas commité au 23 décembre | `plan_moteur_rust_enregistrement.md`, `enregistrement_moteur_rust.md` |
+| 3 et suivantes | à faire | §4 |
+
+- Worktree `Objekat/objekat-moteur-rust`, branche `feat/moteur-rust-etape0`. Rien n'est poussé ni mergé.
+- Étape 2, point dur : à blocs de 32, quelques blocs d'écoute en retard sur des dizaines de minutes (seuil E5). Le reste
+  des seuils mesurés est tenu. Les essais sur vraie carte et avec plugins tiers étaient en route : voir le document de résultats.
+- Le code vit dans `tools/moteur-rust-proto/`, hors de l'app. L'app n'appelle encore rien de tout cela.
+
+## 2. Reprendre
+
+1. Lire `CLAUDE.md`, ce fichier, puis le document de l'étape en cours.
+2. `git status` et `git log -8`. Du travail non commité peut être celui d'une autre session : regarder s'il y en a une
+   active avant d'écrire dans `tools/moteur-rust-proto/`. **Un seul auteur à la fois dans ce dossier.**
+3. Vérifier que la base est saine avec les commandes du §5, puis continuer au premier point non fini du §4.
+
+## 3. Règles
+
+Validées par l'utilisateur le 23 décembre 2026 : « oui je valide tout, continue en autonomie ».
+
+- Seuil manqué : chercher et corriger sans demander. S'arrêter seulement si on fait moins bien que Tracktion dans les
+  mêmes conditions, sans piste sérieuse restante. Repli : Tracktion hors processus (`etape0_moteur_rust.md` §7).
+- Retards rares à 32 : viser zéro ; arrêt si plus que Tracktion sur la même durée ; blocs de 64 si 32 ne tient pas.
+- Écoute par le Main pour un groupe, après le Main pour l'onglet Entrées.
+- Ne pas recopier les défauts de Tracktion ; lister chaque différence audible.
+- Tests sur des copies de ses projets, jamais les originaux, avec ses vrais plugins tiers.
+- Un commit local et un message court par étape finie. En français, très synthétique, mesuré et estimé séparés.
+- Autorisé : essais **muets** sur la carte son, sans changer sa fréquence, sous `tools/audio_state_guard.py run --`.
+
+**Toujours à l'utilisateur** : écouter, ouvrir le micro, faire sortir du son, pousser, merger, publier, changer l'interface,
+supprimer des fichiers que l'agent n'a pas créés.
+
+**Technique** : ni `main` ni le sous-module du dossier principal ne sont modifiés ; un seul build à la fois sur la machine
+(`pgrep -x xcodebuild cargo`) ; app lancée en `--headless --no-recent`, arguments `--clé=valeur`, instance neuve par essai ;
+performance en Release ; sur le fil audio, ni allocation, ni verrou, ni accès disque ; un AU ne s'instancie que sur le fil
+principal ; dépendances compatibles AGPLv3.
+
+## 4. Suite, dans l'ordre
+
+Chaque étape : plan court dans son document, seuils écrits **avant** de coder, code, preuves, commit local.
+Seuil commun : écart ≤ -100 dBFS et 0 échantillon de décalage contre Tracktion, le rendu identique au bit près quel que
+soit le bloc (hors plugins), 0 allocation, et tous les contrôles des étapes précédentes encore verts.
+
+| | Contenu | Fini quand |
+|---|---|---|
+| 2 | Finir enregistrement, écoute, MIDI minimal | seuils E1 à E11 conclus, commité |
+| 2 bis | Aligner le banc sur `main` : patchs 0060 (début d'export) et 0061 (boucle × vitesse) corrigés dans Tracktion. Refaire les références, retirer de `--compat` l'imitation de la boucle, vider `KNOWN` de ce qui est corrigé | 17 projets verts, exclusions réduites à la fin de groupe coupée |
+| 2 ter | Binaire universel : `./build.sh arm64 x86_64` (cible Rust déjà installée) | même son en arm64 et sous Rosetta. Vrai Mac Intel et macOS 12 : à signaler non testés |
+| 3 | Automations : gain, pan, paramètres de plugin, envois ; objets et groupes | `automation`, `automation_groupe` + un projet réel |
+| 4 | Clips inversés, courbes de vitesse, canaux, trims de plugin | `inverse`, `courbe_vitesse`, `canaux`, `etage_gain` |
+| 5 | Boucles de groupe, consolidés, aux infinis | `boucle_groupe`, `consolide`, `bus_infini` |
+| 6 | Sidechain, plugins en parallèle, envois avec leurs plugins | `sidechain`, `parallele` |
+| 7 | MIDI complet : clips, boucles, expressions, instruments de groupe | `midi`, `midi_expr`, `midi_boucle` |
+| 8 | Modifier pendant la lecture : ajouter, déplacer, couper, changer un plugin sans trou | 0 bloc raté, 0 clic, pendant une rafale de gestes sur un vrai projet |
+| 9 | Plugins tiers et isolation : état, éditeurs hors processus, relance d'un hôte tué | copies de ses projets ouvertes, son ≤ -100 dBFS pour les plugins déterministes |
+| 10 | Branchement derrière `OBJEngineCore`, interrupteur **éteint** par défaut, sur la branche | interrupteur éteint : app identique ; allumé : les scénarios verts sous Tracktion le sont aussi |
+| 11 | Export, rendus en tâche de fond, FX link, vu-mètres, sondes | scénarios de ces familles |
+| 12 | ARA | à décider avec l'utilisateur : porter ou garder en C++ |
+
+Familles, nombre de méthodes et difficulté : `etape0_moteur_rust.md` §4. Scénarios déjà rouges sous Tracktion, à ne pas
+prendre pour des régressions : même document §6. Le découpage des étapes 8 à 11 est une proposition, à préciser en arrivant.
+
+**À tenir en dehors du code** : la liste des différences audibles avec Tracktion (`prototype_moteur_rust.md` §3), à faire
+écouter avant l'étape 10. Un défaut de Tracktion reste dans `main` : la fin d'un groupe est coupée de la latence de sa chaîne.
+
+## 5. Vérifier
+
+`DIR` : dossier de travail au choix. Les références d'origine étaient dans un dossier temporaire, **elles peuvent avoir
+disparu** : les deux premières commandes les refont.
+
+```bash
+python3 tools/moteur-rust-etape0/reference.py build --app APP_RELEASE --work DIR
+python3 tools/moteur-rust-etape0/reference.py render --app APP_RELEASE --work DIR --tag A
+tools/moteur-rust-proto/build.sh
+python3 tools/moteur-rust-proto/verify.py --work DIR --compat
+python3 tools/moteur-rust-proto/verify.py --work DIR --compat --hosts 2
+```
+
+- `APP_RELEASE` : `objekat.app` compilée en Release, avec un `-derivedDataPath` à part.
+- Enregistrement et écoute : `check_session.py`. CPU et carte : `compare_live.py`. Détail : `tools/moteur-rust-proto/README.md`.
+- `tools/moteur-rust-etape0/essais/` : scripts jetables gardés comme modèles, chemins à adapter. `iso.py` son selon le bloc,
+  objet par objet ; `theo.py` moteurs contre la théorie ; `full.py` et `cmpA.py` projet entier ; `calme.py` carte réelle hors builds.
+- Projet A : une copie de BOULEAU simplifiée par `compare_live.py derive`.
+
+## 6. Pièges déjà payés
+
+- L'export de Tracktion tourne à la taille de bloc de la carte et son son en dépend (-34 dBFS entre 256 et 512). Noter le
+  bloc de toute référence (`BLOCK` dans `verify.py`).
+- Des projets à vitesses simples (0,5 ; 1,5) cachent les erreurs de phase : garder `vitesses` et un vrai projet.
+- Dans le projet : temps des enfants de groupe **absolus** ; bornes de boucle **locales** à l'objet, en secondes ; le moteur
+  les veut en secondes du fichier.
+- `toSamples` arrondit de façon symétrique autour de zéro : attention aux temps négatifs.
+- Une réverbe modulée (AUMatrixReverb) ne se compare qu'avec le même nombre de blocs d'amorçage (`WARM`).
+- Quelques secondes de lecture ne montrent pas un défaut rare : compter en dizaines de minutes pour le temps réel.
+- Un faux `HOME` ne suffit pas à isoler l'app : il faut `CFFIXED_USER_HOME`, et `UserDefaults` reste le vrai.
+- Sur vraie carte, les fils doivent rejoindre le groupe temps réel (workgroup) de la carte.
