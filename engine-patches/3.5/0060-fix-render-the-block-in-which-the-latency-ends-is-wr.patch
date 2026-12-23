@@ -1,0 +1,55 @@
+From 923eeb8eff0bb15c641a8d355af4c057957e8f29 Mon Sep 17 00:00:00 2001
+From: vair <79313360+nicolasvair@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 12:38:07 +0100
+Subject: [PATCH] fix(render): the block in which the latency ends is written
+ from its middle (objekat 0060)
+
+A render drops the graph's latency from the start of what it writes. When that
+latency ends inside a block, renderNextBlock hands writeAudioBlock a view that
+starts at an offset, but the AudioBuffer was built from data.channels alone:
+the block's beginning was written instead of its end, and the first samples of
+the whole mix were wrong as soon as one plugin had latency. The buffer now
+carries the view's offset, so the dither, the peak and RMS measures, the
+thumbnail and the writer all see the right samples.
+
+Same fault, same fix, in ClipEffects' writer (fromFrame on the latency).
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ .../tracktion_engine/model/clips/tracktion_ClipEffects.cpp   | 3 ++-
+ .../playback/graph/tracktion_NodeRenderContext.cpp           | 5 ++++-
+ 2 files changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/modules/tracktion_engine/model/clips/tracktion_ClipEffects.cpp b/modules/tracktion_engine/model/clips/tracktion_ClipEffects.cpp
+index fe13c9746b4..d583cc36edf 100644
+--- a/modules/tracktion_engine/model/clips/tracktion_ClipEffects.cpp
++++ b/modules/tracktion_engine/model/clips/tracktion_ClipEffects.cpp
+@@ -584,7 +584,8 @@ private:
+             if (! writer->isOpen())
+                 return false;
+ 
+-            juce::AudioBuffer<float> buffer (bufferToWrite.data.channels, (int) bufferToWrite.getNumChannels(), (int) bufferToWrite.getNumFrames());
++            // Patch local Objekat — 0060: keeps the view's offset, set in the block where the latency ends.
++            auto buffer = toAudioBuffer (bufferToWrite);
+             return writer->appendBuffer (buffer, buffer.getNumSamples());
+         }
+ 
+diff --git a/modules/tracktion_engine/playback/graph/tracktion_NodeRenderContext.cpp b/modules/tracktion_engine/playback/graph/tracktion_NodeRenderContext.cpp
+index d66f9cbf4b9..07f413774c7 100644
+--- a/modules/tracktion_engine/playback/graph/tracktion_NodeRenderContext.cpp
++++ b/modules/tracktion_engine/playback/graph/tracktion_NodeRenderContext.cpp
+@@ -402,7 +402,10 @@ NodeRenderContext::WriteResult NodeRenderContext::writeAudioBlock (choc::buffer:
+     // Prepare buffer to use
+     auto blockSizeSamples = (int) block.getNumFrames();
+ 
+-    juce::AudioBuffer<float> buffer (block.data.channels, numOutputChans, blockSizeSamples);
++    // Patch local Objekat — 0060: the view may start inside its buffer (the block in which the latency
++    // ends), an offset the channel pointers alone do not carry.
++    jassert ((int) block.getNumChannels() >= numOutputChans);
++    auto buffer = toAudioBuffer (block.getFirstChannels ((choc::buffer::ChannelCount) numOutputChans));
+ 
+     // Apply dithering and mag/rms analysis
+     if (r.ditheringEnabled && r.bitDepth < 32)
+-- 
+2.50.1 (Apple Git-155)
+
