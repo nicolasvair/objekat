@@ -10,6 +10,7 @@
 #include <juce_audio_devices/juce_audio_devices.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_audio_processors_headless/juce_audio_processors_headless.h>
+#include <juce_data_structures/juce_data_structures.h>
 #include <CoreAudio/CoreAudio.h>
 #include <execinfo.h>
 #include <fcntl.h>
@@ -20,6 +21,7 @@
 #include <algorithm>
 #include <cmath>
 #include <bitset>
+#include <deque>
 #include <future>
 #include <map>
 #include <thread>
@@ -69,14 +71,14 @@ struct PRegion {
 static size_t pregionBytes (int n) { return offsetof (PRegion, slots) + sizeof (PSlot) * (size_t) std::max (1, n); }
 
 // ---------------------------------------------------------------- le projet
-struct PluginDef { juce::String identifier, state, name; bool instrument = false; };
-struct FxDef { bool comp = false, instrument = false; float p[4] {}; std::vector<int> plugins; };        // une suite de plugins = une chaîne
+struct PluginDef { juce::String identifier, state, name; bool instrument = false; juce::String layout {}; float in = 1, out = 1; int fold = 3; };   // trims, et ce qu'une paire devient pour une entrée mono (1 L, 2 R, 3 somme)
+struct FxDef { int kind = OP_FX_PLUGIN, id = 0; float p[4] {}; std::vector<int> plugins; std::vector<std::vector<FxDef>> voices; bool isPlugins() const { return kind == OP_FX_PLUGIN || kind == OP_FX_INSTRUMENT; } };        // une suite de plugins = une chaîne
 struct Sound { juce::AudioBuffer<float> data; double sr = 0; };
 struct Plan {
     std::vector<OPNode> nodes; std::vector<OPSend> sends; std::vector<std::vector<FxDef>> fx;
     std::vector<PluginDef> plugins; std::vector<std::vector<int>> chains;
     std::vector<std::unique_ptr<Sound>> sounds; std::map<juce::String, int> soundIndex, stems, ids;
-    std::map<juce::String, int> skipped; std::vector<std::unique_ptr<std::vector<OPMidi>>> notes; double sr = 48000, tempo = 120;
+    std::map<juce::String, int> skipped; std::map<juce::String, juce::var> links; std::vector<std::unique_ptr<std::vector<OPMidi>>> notes; double sr = 48000, tempo = 120;
     std::vector<std::tuple<int, juce::String, int, float>> pendingSends;
     juce::File folder; bool loadAudio = true;
 };
@@ -84,25 +86,81 @@ static double num (const juce::var& v, const char* k, double d = 0) { auto x = v
 static int curveOf (const juce::var& v) {
     return std::max (0, juce::StringArray { "linear", "convex", "concave", "sCurve", "sCurveInverse" }.indexOf (v["shape"].toString()));
 }
-static void addPlugins (Plan& p, int node, const juce::var& list, bool instrument = false) {
-    auto& out = p.fx[(size_t) node];
+static FxDef gainFx (float db, float pan = 0, bool muted = false) { FxDef f; f.kind = OP_FX_GAIN; f.p[0] = db; f.p[1] = pan; f.p[2] = muted; return f; }
+static int foldOf (const juce::String& m) { return 1 + std::max (0, juce::StringArray { "left", "right", "sum" }.indexOf (m)); }
+// Une série du projet. Les racks gardent leur forme ; un bac FX est déplié à sa place, éteint d'un coup par son propre interrupteur.
+static void addPlugins (Plan& p, std::vector<FxDef>& out, const juce::var& list, bool instrument = false) {
+    bool picked = false;                            // un choix de canal juste avant : la paire est déjà L = R
     for (int i = 0; i < list.size(); ++i) {
         const auto& q = list[i];
+        if (q["channelPick"].isObject()) { if ((bool) q["isEnabled"]) { FxDef f; f.kind = OP_FX_PICK; f.id = foldOf (q["channelPick"]["mode"].toString()); out.push_back (f); picked = true; } continue; }
+        if (! q["sendMarker"].isVoid()) continue;
+        const bool after = std::exchange (picked, false);
+        if (const auto r = q["rack"]; r.isObject()) {
+            FxDef f; f.kind = OP_FX_RACK;
+            for (int v = 0; v < r["voices"].size(); ++v) {
+                f.voices.emplace_back(); addPlugins (p, f.voices.back(), r["voices"][v], instrument);
+                const bool m = v < r["voiceMutes"].size() && (bool) r["voiceMutes"][v];
+                f.voices.back().push_back (gainFx (m ? -96.0f : v < r["wetDb"].size() ? (float) (double) r["wetDb"][v] : 0.0f));
+            }
+            out.push_back (std::move (f)); continue;
+        }
+        if (const auto b = q["fxBlock"]; b.isObject()) {
+            const auto def = p.links.find (b["linkID"].toString());
+            const juce::var o = (bool) b["isDetached"] ? b["local"] : def == p.links.end() ? juce::var() : def->second;
+            if (o["isEnabled"].isVoid() || (bool) o["isEnabled"]) addPlugins (p, out, b["plugins"], instrument);
+            continue;
+        }
         if (! (bool) q["isEnabled"]) continue;
         const auto id = q["identifier"].toString();
         auto xml = juce::parseXML (q["stateXML"].toString());
+        auto a = [&] (const char* n, double d) { return (float) (xml ? xml->getDoubleAttribute (n, d) : d); };
+        const float in = (float) num (q, "inputTrimDb"), end = (float) (num (q, "outputTrimDb") + num (q, "compensationDb"));
         if (q["formatName"].toString() == "AudioUnit") {
-            p.plugins.push_back ({ id, xml ? xml->getStringAttribute ("state") : juce::String(), q["name"].toString(), instrument });
-            const int k = (int) p.plugins.size() - 1;
-            if (out.empty() || out.back().comp || out.back().instrument || instrument) { out.push_back ({}); out.back().instrument = instrument; }
+            PluginDef d { id, xml ? xml->getStringAttribute ("state") : juce::String(), q["name"].toString(), instrument };
+            if (xml) d.layout = xml->getStringAttribute ("base64:layout");
+            d.in = juce::Decibels::decibelsToGain (in); d.out = juce::Decibels::decibelsToGain (end);
+            d.fold = after ? 1 : q["monoFold"].isVoid() ? 3 : foldOf (q["monoFold"].toString());
+            p.plugins.push_back (d); const int k = (int) p.plugins.size() - 1;
+            if (out.empty() || out.back().kind != OP_FX_PLUGIN || instrument) { out.push_back ({}); if (instrument) out.back().kind = OP_FX_INSTRUMENT; }
             out.back().plugins.push_back (k);
         } else if (id == "compressor") {
-            FxDef f; f.comp = true;
-            auto a = [&] (const char* n, double d) { return (float) (xml ? xml->getDoubleAttribute (n, d) : d); };
+            FxDef f; f.kind = OP_FX_COMPRESSOR;
             f.p[0] = a ("threshold", juce::Decibels::decibelsToGain (-6.0f)); f.p[1] = a ("ratio", 0.5); f.p[2] = a ("attack", 100); f.p[3] = a ("release", 100);
+            if (in != 0) out.push_back (gainFx (in));
             out.push_back (f);
-        } else p.skipped["plugin " + id]++;
+            if (end != 0) out.push_back (gainFx (end));
+        } else if (id == "objGainStage" || id == "objGainPanMute") out.push_back (gainFx (a ("gainDb", 0), a ("pan", 0), a ("muted", 0) != 0));
+        else p.skipped["plugin " + id]++;
     }
+}
+// Les chaînes isolables, dans l'ordre où `FxBuild` les rencontre.
+static void collectChains (Plan& p, const std::vector<FxDef>& list) {
+    for (auto& f : list) { for (auto& v : f.voices) collectChains (p, v); if (f.isPlugins()) p.chains.push_back (f.plugins); }
+}
+// Des définitions à la forme du moteur. `leaf (f, out)` pose les effets d'une suite de plugins, et rend faux pour tout arrêter.
+struct FxBuild {
+    std::deque<std::vector<OPFx>> fx; std::deque<std::vector<int32_t>> counts;
+    template <typename Leaf> bool make (const std::vector<FxDef>& list, std::vector<OPFx>& out, Leaf&& leaf) {
+        for (auto& f : list) {
+            if (f.isPlugins()) { if (! leaf (f, out)) return false; continue; }
+            OPFx o {}; o.kind = f.kind; o.host = -1; o.id = f.id; memcpy (o.p, f.p, sizeof f.p);
+            if (f.kind == OP_FX_RACK) {
+                std::vector<OPFx> all; std::vector<int32_t> n;
+                for (auto& v : f.voices) { std::vector<OPFx> one; if (! make (v, one, leaf)) return false; n.push_back ((int32_t) one.size()); all.insert (all.end(), one.begin(), one.end()); }
+                fx.push_back (std::move (all)); counts.push_back (std::move (n)); o.voices = fx.back().data(); o.counts = counts.back().data(); o.num_voices = (int32_t) f.voices.size();
+            }
+            out.push_back (o);
+        }
+        return true;
+    }
+};
+static bool onHost (const OPFx* f, int n, int host) {
+    for (int i = 0; i < n; ++i) {
+        if (f[i].host == host) return true;
+        const OPFx* v = f[i].voices; for (int k = 0; k < f[i].num_voices; v += f[i].counts[k++]) if (onHost (v, f[i].counts[k], host)) return true;
+    }
+    return false;
 }
 static int addNode (Plan& p, OPNode n) { p.nodes.push_back (n); p.fx.push_back ({}); return (int) p.nodes.size() - 1; }
 
@@ -110,7 +168,7 @@ static int addNode (Plan& p, OPNode n) { p.nodes.push_back (n); p.fx.push_back (
 static OPNode midiNode (Plan& p, const juce::var& it, OPNode n) {
     const auto kind = it["kind"]; const double beat = 60.0 / p.tempo, len = num (kind, "lengthBeats", 1e9); auto ev = std::make_unique<std::vector<OPMidi>>();
     auto add = [&] (double b, int x, int y, int z) { ev->push_back ({ (int64_t) std::llround (b * beat * p.sr), { (uint8_t) x, (uint8_t) y, (uint8_t) z }, 0 }); };
-    for (int i = 0; i < kind["notes"].size(); ++i) { const auto& q = kind["notes"][i]; if ((bool) q["isDisabled"]) continue; const double a = num (q, "startBeat"), b = std::min (len, a + num (q, "lengthBeats")); if (b <= a) continue; add (a, 0x90, (int) num (q, "pitch"), (int) num (q, "velocity")); add (b, 0x80, (int) num (q, "pitch"), 0); }
+    for (int i = 0; i < kind["notes"].size(); ++i) { const auto& q = kind["notes"][i]; if ((bool) q["disabled"]) continue; const double a = num (q, "startBeat"), b = std::min (len, a + num (q, "lengthBeats")); if (b <= a) continue; add (a, 0x90, (int) num (q, "pitch"), (int) num (q, "velocity")); add (b, 0x80, (int) num (q, "pitch"), 0); }
     for (int i = 0; i < it["midiExpressions"].size(); ++i) {
         const auto& e = it["midiExpressions"][i]; const auto k = e["kind"].toString(); const auto& pt = e["points"];
         for (int j = 0; j + 1 < pt.size(); j += 2) { const int v = (int) pt[j + 1]; if (k == "bend") add ((double) pt[j], 0xe0, v & 127, v >> 7); else if (k.startsWith ("cc")) add ((double) pt[j], 0xb0, k.substring (2).getIntValue(), v); else p.skipped["expression " + k]++; }
@@ -121,7 +179,7 @@ static OPNode midiNode (Plan& p, const juce::var& it, OPNode n) {
     m.midi = ev->data(); m.num_midi = (int) ev->size(); p.notes.push_back (std::move (ev)); return m;
 }
 
-static void addItem (Plan& p, const juce::var& it, int parent) {
+static void addItem (Plan& p, const juce::var& it, int parent, bool underHost = false) {
     const auto kind = it["kind"]; const auto type = kind["type"].toString();
     OPNode n {};
     n.parent = parent; n.start = num (it, "startTime"); n.duration = num (it, "duration");
@@ -173,7 +231,11 @@ static void addItem (Plan& p, const juce::var& it, int parent) {
     else { p.skipped[type]++; return; }
     const int me = addNode (p, n);
     p.ids[it["id"].toString()] = me;
-    addPlugins (p, me, it["instruments"], true); addPlugins (p, me, it["plugins"]);
+    auto& fx = p.fx[(size_t) me]; const bool host = it["instruments"].size() > 0;
+    if (const int m = juce::StringArray { "l", "r", "c" }.indexOf (it["channelMode"].toString()); m >= 0) { FxDef f; f.kind = OP_FX_PICK; f.id = m + 1; fx.push_back (f); }
+    addPlugins (p, fx, it["instruments"], true);
+    // Un sous-groupe sous un instrument ne porte que des notes : ses effets dorment.
+    if (type != "group" || host || ! underHost) addPlugins (p, fx, it["plugins"]);
     if (type == "midiClip") { auto m = midiNode (p, it, n); m.parent = me; addNode (p, m); }
     for (int i = 0; i < it["sends"].size(); ++i) {
         const auto& s = it["sends"][i]; const auto tap = s["tap"].toString();
@@ -182,18 +244,19 @@ static void addItem (Plan& p, const juce::var& it, int parent) {
         if (tap.isNotEmpty() && tap != "input" && tap != "preFader" && tap != "postFader") p.skipped["envoi " + tap]++;
         p.pendingSends.emplace_back (me, s["auxID"].toString(), t, (float) num (s, "levelDb"));
     }
-    if (type == "group") for (int i = 0; i < kind["children"].size(); ++i) addItem (p, kind["children"][i], me);
+    if (type == "group") for (int i = 0; i < kind["children"].size(); ++i) addItem (p, kind["children"][i], me, underHost || host);
 }
 
 static bool loadPlan (Plan& p, const juce::File& f, bool audio) {
     p.folder = f.getParentDirectory(); p.loadAudio = audio;
     const auto d = juce::JSON::parse (f);
     if (! d.isObject()) return false;
+    for (int i = 0; i < d["fxLinks"].size(); ++i) p.links[d["fxLinks"][i]["id"].toString()] = d["fxLinks"][i];
     p.tempo = num (d, "tempo", 120); const auto stems = d["stems"]; int master = -1;
     auto stem = [&] (const juce::var& s, int parent) {
         OPNode n {}; n.kind = parent < 0 ? OP_MASTER : OP_STEM; n.parent = parent; n.speed = 1;
         n.muted = (bool) s["muted"]; n.gain_db = (float) num (s, "gainDb");
-        const int k = addNode (p, n); addPlugins (p, k, s["plugins"]); p.stems[s["id"].toString()] = k; return k;
+        const int k = addNode (p, n); addPlugins (p, p.fx[(size_t) k], s["plugins"]); p.stems[s["id"].toString()] = k; return k;
     };
     for (int i = 0; i < stems.size(); ++i) if (stems[i]["name"].toString() == "Main") master = stem (stems[i], -1);
     if (master < 0) return false;
@@ -206,23 +269,53 @@ static bool loadPlan (Plan& p, const juce::File& f, bool audio) {
         auto t = p.ids.find (id);
         if (t != p.ids.end()) p.sends.push_back ({ from, t->second, tap, db }); else p.skipped["envoi sans cible"]++;
     }
-    for (auto& list : p.fx) for (auto& f2 : list) if (! f2.comp) p.chains.push_back (f2.plugins);
+    for (auto& list : p.fx) collectChains (p, list);
     return true;
 }
 
 // ---------------------------------------------------------------- plugins
-struct Instance { std::unique_ptr<juce::AudioPluginInstance> p; };
+struct Plug {
+    std::unique_ptr<juce::AudioPluginInstance> p; float in = 1, out = 1; int foldIn = 0; bool foldOut = false;
+    juce::AudioPluginInstance* operator->() const { return p.get(); } explicit operator bool() const { return p != nullptr; }
+};
+// La largeur enregistrée avec le plugin, comme la relit Tracktion.
+static juce::AudioProcessor::BusesLayout readLayout (juce::AudioPluginInstance& p, const juce::String& base64) {
+    juce::AudioProcessor::BusesLayout l = p.getBusesLayout(); juce::MemoryBlock mb; if (! mb.fromBase64Encoding (base64)) return l;
+    const auto v = juce::ValueTree::readFromData (mb.getData(), mb.getSize());
+    for (bool in : { true, false }) {
+        const auto buses = v.getChildWithName (in ? "INPUTS" : "OUTPUTS"); auto& to = in ? l.inputBuses : l.outputBuses; int most = 0;
+        for (auto b : buses) {
+            const int k = b["index"]; while (p.getBusCount (in) <= k && p.addBus (in)) {}
+            if (k >= p.getBusCount (in)) continue;
+            most = std::max (most, k + 1); while (to.size() <= k) to.add (p.getChannelLayoutOfBus (in, to.size()));
+            if (const auto s = b["layout"].toString(); s.isNotEmpty()) to.getReference (k) = juce::AudioChannelSet::fromAbbreviatedString (s);
+        }
+        while (p.getBusCount (in) > most && p.removeBus (in)) {}
+        while (to.size() > p.getBusCount (in)) to.removeLast();
+        while (to.size() < p.getBusCount (in)) to.add (p.getChannelLayoutOfBus (in, to.size()));
+    }
+    return l;
+}
 // Un plugin à sidechain garde ce bus ouvert et lit au-delà de la stéréo : il y trouve du silence (étape sidechain à venir).
 constexpr int kMaxChannels = 16, kMaxLen = 4096;
 static thread_local float tlExtra[kMaxChannels - 2][kMaxLen];
-static void runPlugin (juce::AudioPluginInstance& p, juce::AudioBuffer<float>& b, juce::MidiBuffer& m) {
+static void runInstance (juce::AudioPluginInstance& p, juce::AudioBuffer<float>& b, juce::MidiBuffer& m) {
     const int n = b.getNumSamples(), c = std::max (p.getTotalNumInputChannels(), p.getTotalNumOutputChannels());
-    if (c <= 2) { p.processBlock (b, m); return; }
+    if (c == 2) { p.processBlock (b, m); return; }
+    if (c < 2) { float* one[1] = { b.getWritePointer (0) }; juce::AudioBuffer<float> w (one, 1, n); p.processBlock (w, m); return; }
     float* ch[kMaxChannels] = { b.getWritePointer (0), b.getWritePointer (1) };
     for (int k = 2; k < c; ++k) memset (ch[k] = tlExtra[k - 2], 0, sizeof (float) * (size_t) n);
     juce::AudioBuffer<float> w (ch, c, n); p.processBlock (w, m);
 }
-static std::unique_ptr<juce::AudioPluginInstance> makePlugin (juce::AudioPluginFormatManager& fm, const PluginDef& d, double sr, int block, juce::String& err) {
+static void runPlugin (Plug& q, juce::AudioBuffer<float>& b, juce::MidiBuffer& m) {
+    float *l = b.getWritePointer (0), *r = b.getWritePointer (1); const int n = b.getNumSamples();
+    if (q.foldIn == 2) memcpy (l, r, sizeof (float) * (size_t) n); else if (q.foldIn == 3) for (int i = 0; i < n; ++i) l[i] = 0.5f * (l[i] + r[i]);
+    if (q.in != 1) b.applyGain (q.in);
+    runInstance (*q.p, b, m);
+    if (q.out != 1) b.applyGain (q.out);
+    if (q.foldOut) memcpy (r, l, sizeof (float) * (size_t) n);
+}
+static Plug makePlugin (juce::AudioPluginFormatManager& fm, const PluginDef& d, double sr, int block, juce::String& err) {
     juce::PluginDescription desc; desc.pluginFormatName = "AudioUnit"; desc.fileOrIdentifier = d.identifier.startsWith ("AudioUnit:") ? d.identifier : "AudioUnit:Effects/" + d.identifier;      // les vieux projets n'ont que « aumf,FQ4p,FabF »
     desc.name = d.name;
     auto p = fm.createPluginInstance (desc, sr, block, err);
@@ -230,12 +323,14 @@ static std::unique_ptr<juce::AudioPluginInstance> makePlugin (juce::AudioPluginF
     p->enableAllBuses();
     p->setPlayConfigDetails (d.instrument ? 0 : 2, 2, sr, block);
     if (d.state.isNotEmpty()) { juce::MemoryBlock mb; if (mb.fromBase64Encoding (d.state)) p->setStateInformation (mb.getData(), (int) mb.getSize()); }
+    if (d.layout.isNotEmpty() && ! d.instrument) p->setBusesLayout (readLayout (*p, d.layout));
     p->prepareToPlay (sr, block);
     if (p->getTotalNumInputChannels() > kMaxChannels || p->getTotalNumOutputChannels() > kMaxChannels) { err = d.name + " : " + juce::String (p->getTotalNumInputChannels()) + " entrées, " + juce::String (p->getTotalNumOutputChannels()) + " sorties"; return {}; }
-    return p;
+    const bool mono = ! d.instrument && p->getMainBusNumInputChannels() == 1, monoOut = p->getMainBusNumOutputChannels() <= 1;
+    return { std::move (p), d.in, d.out, mono && d.fold > 1 ? d.fold : 0, mono && monoOut };
 }
 
-struct Ctx { std::vector<std::unique_ptr<juce::AudioPluginInstance>> plugins; double periodMs = 0; bool rt = false; os_workgroup_t wg = nullptr; std::atomic<int> joinFailures { 0 }; };
+struct Ctx { std::vector<Plug> plugins; double periodMs = 0; bool rt = false; os_workgroup_t wg = nullptr; std::atomic<int> joinFailures { 0 }; };
 static thread_local juce::MidiBuffer* tlMidi = nullptr;
 static thread_local os_workgroup_join_token_s tlToken;
 static thread_local bool tlJoined = false;
@@ -262,7 +357,7 @@ static void fillMidi (int32_t id, const OPMidi* ev, int32_t nev) {
 static void processCb (void* c, int32_t id, float* const* ch, int32_t n, const OPMidi* ev, int32_t nev) {
     setRole (2);
     juce::AudioBuffer<float> b (const_cast<float**> (ch), 2, n);
-    fillMidi (id, ev, nev); runPlugin (*((Ctx*) c)->plugins[(size_t) id], b, *tlMidi);
+    fillMidi (id, ev, nev); runPlugin (((Ctx*) c)->plugins[(size_t) id], b, *tlMidi);
     setRole (1);
 }
 
@@ -282,7 +377,7 @@ static int plughost (std::map<std::string, std::string>& a) {
       if (mach_ports_lookup (mach_task_self(), &ports, &n) == KERN_SUCCESS && n > 0 && MACH_PORT_VALID (ports[0])) wg = os_workgroup_create_with_port ("op", ports[0]); }
     juce::MessageManager::getInstance()->setCurrentThreadAsMessageThread();
     juce::AudioPluginFormatManager fm; juce::addHeadlessDefaultFormatsToManager (fm);
-    std::vector<std::vector<std::unique_ptr<juce::AudioPluginInstance>>> chains (mine.size());
+    std::vector<std::vector<Plug>> chains (mine.size());
     for (size_t s = 0; s < mine.size(); ++s) {
         for (int k : mine[s]) {
             juce::String err; auto p = makePlugin (fm, plan.plugins[(size_t) k], sr, block, err);
@@ -292,7 +387,7 @@ static int plughost (std::map<std::string, std::string>& a) {
     }
     for (size_t s = 0; s < mine.size(); ++s) for (auto& p : chains[s]) r->slots[s].latency += p->getLatencySamples();
     const int warm = atoi (a["warm"].c_str()), extra = atoi (a["warm-samples"].c_str());
-    for (auto& c : chains) for (auto& p : c) for (int k = 0; k <= warm; ++k) if (const int len = k < warm ? block : extra) { juce::MidiBuffer m; juce::AudioBuffer<float> z (2, len); z.clear(); runPlugin (*p, z, m); }
+    for (auto& c : chains) for (auto& p : c) for (int k = 0; k <= warm; ++k) if (const int len = k < warm ? block : extra) { juce::MidiBuffer m; juce::AudioBuffer<float> z (2, len); z.clear(); runPlugin (p, z, m); }
     std::vector<std::thread> pool;
     for (int t = 0; t < threads; ++t) pool.emplace_back ([&] {
         if (a["rt"] == "1") makeRealtime (1000.0 * block / sr);
@@ -308,7 +403,7 @@ static int plughost (std::map<std::string, std::string>& a) {
                 did = true;
                 for (int k = 0; k < 2; ++k) memcpy (x.out[k], x.in[k], sizeof (float) * (size_t) block);
                 float* ch[2] = { x.out[0], x.out[1] }; juce::AudioBuffer<float> b (ch, 2, block);
-                for (auto& p : chains[s]) { midi.clear(); runPlugin (*p, b, midi); }
+                for (auto& p : chains[s]) { midi.clear(); runPlugin (p, b, midi); }
                 x.sdone.store (q, std::memory_order_release); wakeShared (x.sdone, kWait);
             }
             if (! did && e == seen) waitChangeShared (r->req, e, 0, kWait);
@@ -424,28 +519,29 @@ int main (int argc, char** argv) {
 
     // --- les plugins d'ici, puis le graphe
     juce::AudioPluginFormatManager fm; juce::addHeadlessDefaultFormatsToManager (fm);
-    std::vector<std::vector<OPFx>> fx (plan.nodes.size()); int chain = 0;
-    for (size_t i = 0; i < plan.nodes.size(); ++i) {
-        for (auto& f : plan.fx[i]) {
-            if (f.comp) { OPFx o {}; o.kind = OP_FX_COMPRESSOR; o.host = -1; memcpy (o.p, f.p, sizeof f.p); fx[i].push_back (o); continue; }
-            if (hosts > 0) { OPFx o {}; o.host = chain % hosts; o.slot = chain / hosts; o.latency = hp[(size_t) o.host].r->slots[o.slot].latency; fx[i].push_back (o); ++chain; continue; }
-            for (int k : f.plugins) {
-                juce::String err; auto p = makePlugin (fm, plan.plugins[(size_t) k], sr, block, err);
-                if (! p) { fprintf (stderr, "plugin %s: %s\n", plan.plugins[(size_t) k].name.toRawUTF8(), err.toRawUTF8()); return 3; }
-                OPFx o {}; o.host = -1; o.kind = f.instrument ? OP_FX_INSTRUMENT : OP_FX_PLUGIN; o.id = (int) ctx.plugins.size(); fx[i].push_back (o); ctx.plugins.push_back (std::move (p));
-            }
+    std::vector<std::vector<OPFx>> fx (plan.nodes.size()); FxBuild built; int chain = 0;
+    auto leaf = [&] (const FxDef& f, std::vector<OPFx>& to) {
+        OPFx o {}; o.kind = f.kind;
+        if (hosts > 0) { o.host = chain % hosts; o.slot = chain / hosts; o.latency = hp[(size_t) o.host].r->slots[o.slot].latency; to.push_back (o); ++chain; return true; }
+        for (int k : f.plugins) {
+            juce::String err; auto p = makePlugin (fm, plan.plugins[(size_t) k], sr, block, err);
+            if (! p) { fprintf (stderr, "plugin %s: %s\n", plan.plugins[(size_t) k].name.toRawUTF8(), err.toRawUTF8()); return false; }
+            o.host = -1; o.id = (int) ctx.plugins.size(); o.latency = p->getLatencySamples(); to.push_back (o); ctx.plugins.push_back (std::move (p));
         }
+        return true;
+    };
+    for (size_t i = 0; i < plan.nodes.size(); ++i) {
+        if (! built.make (plan.fx[i], fx[i], leaf)) { cleanup(); return 3; }
         plan.nodes[i].fx = fx[i].data(); plan.nodes[i].num_fx = (int) fx[i].size();
     }
-    for (auto& v : fx) for (auto& o : v) if (o.kind != OP_FX_COMPRESSOR && o.host < 0) o.latency = ctx.plugins[(size_t) o.id]->getLatencySamples();
     // `--warm=N` : N blocs de silence dans chaque plugin. Une réverb à modulation interne n'est pas invariante
     // dans le temps : pour la comparer à Tracktion, il faut l'amorcer aussi longtemps que lui.
-    { juce::MidiBuffer m; juce::AudioBuffer<float> z (2, block); for (int k = 0; k < (int) opt ("warm", 0); ++k) for (auto& p : ctx.plugins) { z.clear(); m.clear(); runPlugin (*p, z, m); }
-      if (const int x = (int) opt ("warm-samples", 0)) for (auto& p : ctx.plugins) { juce::AudioBuffer<float> y (2, x); y.clear(); m.clear(); runPlugin (*p, y, m); } }
+    { juce::MidiBuffer m; juce::AudioBuffer<float> z (2, block); for (int k = 0; k < (int) opt ("warm", 0); ++k) for (auto& p : ctx.plugins) { z.clear(); m.clear(); runPlugin (p, z, m); }
+      if (const int x = (int) opt ("warm-samples", 0)) for (auto& p : ctx.plugins) { juce::AudioBuffer<float> y (2, x); y.clear(); m.clear(); runPlugin (p, y, m); } }
     // Preuve d'isolement (render) : `--dead=G` déclare l'hôte G mort d'avance, `--mute-host=G` rend muets les nœuds dont il
     // tient une chaîne. Les deux rendus doivent être identiques : la mort ne touche rien d'autre.
     if (const int g = (int) opt ("dead", -1); g >= 0 && g < hosts) hp[(size_t) g].r->dead.store (1);
-    if (const int g = (int) opt ("mute-host", -1); g >= 0) for (size_t i = 0; i < fx.size(); ++i) for (auto& f : fx[i]) if (f.host == g) plan.nodes[i].muted = 1;
+    if (const int g = (int) opt ("mute-host", -1); g >= 0) for (size_t i = 0; i < fx.size(); ++i) if (onHost (fx[i].data(), (int) fx[i].size(), g)) plan.nodes[i].muted = 1;
     std::vector<OPSource> src;
     for (auto& s : plan.sounds) src.push_back ({ { s->data.getNumChannels() > 0 ? s->data.getReadPointer (0) : nullptr, s->data.getNumChannels() > 1 ? s->data.getReadPointer (1) : nullptr }, s->data.getNumSamples(), s->sr });
     std::vector<OPHost> oh; for (auto& h : hp) oh.push_back ({ (uint32_t*) &h.r->req, (int32_t*) &h.r->dead, h.slots.data(), (int) h.slots.size(), 0 });
@@ -477,7 +573,7 @@ int main (int argc, char** argv) {
     std::vector<float> l ((size_t) block), r ((size_t) block);
     long b = 0, over = 0, late = 0, lateGaps = 0, afterDeath = 0, badAfter = 0, xrun0 = 0, xrun1 = 0; double cpu0 = 0, cpu1 = 0, w0 = 0, w1 = 0, energy = 0; uint64_t last = 0; const uint64_t period = msToTicks (periodMs);
     std::vector<double> hc0 (hp.size()), hc1 (hp.size()); std::atomic<bool> finished { false }; long selfTest = -1; std::vector<char> onDead (plan.nodes.size());
-    if (hosts) for (size_t i = 0; i < fx.size(); ++i) for (auto& f : fx[i]) if (f.host == 0) onDead[i] = 1;
+    if (hosts) for (size_t i = 0; i < fx.size(); ++i) if (onHost (fx[i].data(), (int) fx[i].size(), 0)) onDead[i] = 1;
     std::vector<long> lostOther (1);
     auto step = [&] {
         if (b >= total) { return; }

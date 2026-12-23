@@ -19,11 +19,12 @@ Raisons : un plugin qui plante emporte l'app ; parallélisme ; changer d'onglet 
 | 0. Ce que Tracktion fait pour nous | fini, `3ea172a1` | `etape0_moteur_rust.md` |
 | 1. Prototype | fini, tous seuils tenus, `09f40cda` puis `149aa973` | `prototype_moteur_rust.md` |
 | 2. Enregistrement, écoute, MIDI minimal | fini, sauf le placement à travers une vraie carte (entrée à ouvrir : accord requis) | `enregistrement_moteur_rust.md` |
+| 2 quater. Racks, bacs, gains de chaîne | fini, 26 projets sur 26 | `racks_moteur_rust.md` |
 | 3 et suivantes | à faire | §4 |
 
 - Worktree `Objekat/objekat-moteur-rust`, branche `feat/moteur-rust-etape0`. Rien n'est poussé ni mergé.
 - Étape 2 : les retards à 32 venaient très probablement du banc (échéance non annoncée à macOS) ; un plugin tiers, TDR Prism, bloque
-  à lui seul le fil audio. **Les racks ne sont pas joués** : ses vrais projets en sont pleins, à placer tôt au §4.
+  à lui seul le fil audio. Les racks sont joués depuis (2 quater).
 - Le code vit dans `tools/moteur-rust-proto/`, hors de l'app. L'app n'appelle encore rien de tout cela.
 
 ## 2. Reprendre
@@ -65,9 +66,9 @@ soit le bloc (hors plugins), 0 allocation, et tous les contrôles des étapes pr
 | 2 | Finir enregistrement, écoute, MIDI minimal | seuils E1 à E11 conclus, commité |
 | 2 bis | **Fini** : banc aligné sur `main` (0060, 0061), références refaites | 17 projets verts, une seule exclusion |
 | 2 ter | **Fini** : binaire universel, même son sous Rosetta à un pas de 24 bits près. Vrai Mac Intel et macOS 12 non testés | |
-| 2 quater | **Prochaine étape.** Racks et plugins en parallèle : ses vrais projets en sont pleins, rien ne se compare sans eux | `parallele`, `etage_gain`, un rack imbriqué, avec et sans latence dans une branche |
-| 3 | Automations : gain, pan, paramètres de plugin, envois ; objets et groupes | `automation`, `automation_groupe` + un projet réel |
-| 4 | Clips inversés, courbes de vitesse, canaux | `inverse`, `courbe_vitesse`, `canaux` |
+| 2 quater | **Fini** : racks, bacs, étages de gain, trims, choix de canal, repli mono | 26 projets verts, isolés ou non |
+| 3 | **Prochaine étape.** Automations : gain, pan, paramètres de plugin, envois ; objets et groupes | `automation`, `automation_groupe` + un projet réel |
+| 4 | Clips inversés, courbes de vitesse | `inverse`, `courbe_vitesse` |
 | 5 | Boucles de groupe, consolidés, aux infinis | `boucle_groupe`, `consolide`, `bus_infini` |
 | 6 | Sidechain, envois avec leurs plugins | `sidechain` |
 | 7 | MIDI complet : clips, boucles, expressions, instruments de groupe | `midi`, `midi_expr`, `midi_boucle` |

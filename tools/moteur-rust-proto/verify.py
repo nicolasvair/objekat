@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE + "/../moteur-rust-etape0")
 import numpy as np
 from reference import read, diff, db
-NAMES = "clip_brut clip_44k fondus gain_pan_mute chaine latence groupes groupe_latence groupe_fenetre envois aux_vers_aux stems varispeed vitesses boucle temps_negatif dense".split()
+NAMES = "clip_brut clip_44k fondus gain_pan_mute canaux chaine latence etage_gain parallele rack_imbrique rack_muet rack_envois bacs trims mono groupes groupe_latence groupe_fenetre envois aux_vers_aux stems varispeed vitesses boucle temps_negatif dense".split()
 a = argparse.ArgumentParser(); a.add_argument("names", nargs="*"); a.add_argument("--work", required=True); a.add_argument("--ref", default="A")
 a.add_argument("--hosts", type=int, default=0); a.add_argument("--skip", type=int, default=0); a.add_argument("--block", type=int, default=512); a.add_argument("--warm", type=int, default=0); a.add_argument("--compat", action="store_true"); a.add_argument("--jobs", type=int, default=3)
 o = a.parse_args(); out = o.work + "/rust%s" % ((o.hosts or ""), ); os.makedirs(out, exist_ok=True)

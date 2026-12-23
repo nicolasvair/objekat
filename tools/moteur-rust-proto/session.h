@@ -20,11 +20,11 @@ struct Counts { uint64_t ins, cyc, user, sys; }; struct CoreCounts { Counts c[2]
 static CoreCounts counts() { static auto f = (int (*) (int, void*, size_t)) dlsym (RTLD_DEFAULT, "thread_selfcounts"); CoreCounts r; if (f) f (4, r.c, sizeof r.c); return r; }
 static long pageFaults() { task_events_info_data_t e; mach_msg_type_number_t n = TASK_EVENTS_INFO_COUNT; return task_info (mach_task_self(), TASK_EVENTS_INFO, (task_info_t) &e, &n) == KERN_SUCCESS ? e.faults : 0; }
 
-struct GraphCtx { Ctx base; const std::vector<juce::AudioPluginInstance*>* plugs = nullptr; };
+struct GraphCtx { Ctx base; std::vector<Plug>* plugs = nullptr; };
 static void sessionProcess (void* c, int32_t id, float* const* ch, int32_t n, const OPMidi* ev, int32_t nev) {
     setRole (2);
     juce::AudioBuffer<float> b (const_cast<float**> (ch), 2, n);
-    fillMidi (id, ev, nev); const uint64_t t = mach_absolute_time(); runPlugin (*(*((GraphCtx*) c)->plugs)[(size_t) id], b, *tlMidi); { const uint64_t d = mach_absolute_time() - t; tlPlugin += d; if (d > tlWorst) { tlWorst = d; tlWorstId = id; } }
+    fillMidi (id, ev, nev); const uint64_t t = mach_absolute_time(); runPlugin ((*((GraphCtx*) c)->plugs)[(size_t) id], b, *tlMidi); { const uint64_t d = mach_absolute_time() - t; tlPlugin += d; if (d > tlWorst) { tlWorst = d; tlWorstId = id; } }
     setRole (1);
 }
 
@@ -47,7 +47,7 @@ struct RecRun { void* rec = nullptr; int64_t c0 = 0, c1 = -1; std::vector<Take> 
 struct Session {
     Plan& plan; double sr; int H, S; bool offline; int workers;
     int64_t delay = 0, margin = 256, ahead = 0;
-    std::vector<std::unique_ptr<juce::AudioPluginInstance>> owned; std::vector<juce::AudioPluginInstance*> plugs;
+    std::vector<Plug> owned; FxBuild built;
     std::vector<std::vector<OPFx>> fx; std::vector<OPSource> src;
     void* keys = op_midi_in_create(); void* map = op_map_create(); std::unique_ptr<Pair> pair;
     std::atomic<int64_t> now { 0 }; int64_t written = 0; OPSeg seg {};
@@ -60,22 +60,21 @@ struct Session {
     bool open (juce::AudioPluginFormatManager& fm) {
         for (auto& s : plan.sounds) src.push_back ({ { s->data.getNumChannels() > 0 ? s->data.getReadPointer (0) : nullptr, s->data.getNumChannels() > 1 ? s->data.getReadPointer (1) : nullptr }, s->data.getNumSamples(), s->sr });
         fx.resize (plan.nodes.size());
-        for (size_t i = 0; i < plan.nodes.size(); ++i) for (auto& f : plan.fx[i]) {
-            OPFx o {}; o.host = -1; o.kind = f.instrument ? OP_FX_INSTRUMENT : OP_FX_PLUGIN;
-            if (f.comp) { o.kind = OP_FX_COMPRESSOR; memcpy (o.p, f.p, sizeof f.p); fx[i].push_back (o); continue; }
+        for (size_t i = 0; i < plan.nodes.size(); ++i) built.make (plan.fx[i], fx[i], [&] (const FxDef& f, std::vector<OPFx>& to) {
+            OPFx o {}; o.host = -1; o.kind = f.kind;
             for (int k : f.plugins) {
                 juce::String err; auto q = makePlugin (fm, plan.plugins[(size_t) k], sr, S, err); if (! q) { fprintf (stderr, "plugin absent, laissé de côté : %s (%s) %s\n", plan.plugins[(size_t) k].name.toRawUTF8(), plan.plugins[(size_t) k].identifier.toRawUTF8(), err.toRawUTF8()); continue; }
-                o.id = (int) owned.size(); fx[i].push_back (o); plugs.push_back (q.get()); owned.push_back (std::move (q));
+                o.id = (int) owned.size(); o.latency = q->getLatencySamples(); to.push_back (o); owned.push_back (std::move (q));
             }
-        }
-        for (auto& v : fx) for (auto& o : v) if (o.kind != OP_FX_COMPRESSOR) o.latency = owned[(size_t) o.id]->getLatencySamples();
+            return true;
+        });
         seg.clock = -(int64_t (1) << 40); op_map_push (map, &seg);
         return true;
     }
 
     bool emits (size_t i) const {
         if (plan.nodes[i].kind == OP_MIDI) return true;
-        if (plan.nodes[i].kind != OP_GROUP || (! plan.fx[i].empty() && plan.fx[i][0].instrument)) return false;
+        if (plan.nodes[i].kind != OP_GROUP || (! plan.fx[i].empty() && plan.fx[i][0].kind == OP_FX_INSTRUMENT)) return false;
         for (size_t k = 0; k < plan.nodes.size(); ++k) if (plan.nodes[k].parent == (int) i && emits (k)) return true;
         return false;
     }
@@ -110,7 +109,7 @@ struct Session {
         P->live = std::move (live); return P;
     }
     void create (Graph& g, int block, int w) {
-        g.ctx.base.periodMs = 1000.0 * block / sr; g.ctx.base.rt = ! offline; g.ctx.plugs = &plugs;
+        g.ctx.base.periodMs = 1000.0 * block / sr; g.ctx.base.rt = ! offline; g.ctx.plugs = &owned;
         for (size_t i = 0; i < g.nodes.size(); ++i) { g.nodes[i].fx = nullptr; g.nodes[i].num_fx = 0; if (g.from[i] >= 0) { auto& f = fx[(size_t) g.from[i]]; g.nodes[i].fx = f.data(); g.nodes[i].num_fx = (int) f.size(); } }
         OPConfig c {}; c.sr = sr; c.block = block; c.workers = w; c.spin = 1000; c.offline = offline; c.nodes = g.nodes.data(); c.num_nodes = (int) g.nodes.size(); c.sends = g.sends.data(); c.num_sends = (int) g.sends.size();
         c.sources = src.data(); c.num_sources = (int) src.size(); c.sinc = op_sinc_table (offline, &c.sinc_len, &c.sinc_inc); c.ctx = &g.ctx; c.process = sessionProcess; c.thread_start = threadStart; c.thread_stop = threadStop;
@@ -169,7 +168,7 @@ struct Session {
             if (on) l.push_back (x); else l.erase (std::remove_if (l.begin(), l.end(), [x = x] (auto& y) { return inputKey (y) == inputKey (x); }), l.end());
             if (l.size() == pair->listens.size()) return;
             if (! on) for (size_t k = 0; k < pair->listens.size(); ++k) if (inputKey (pair->listens[k]) == inputKey (x)) { if (x.keys()) { keysOn = false; op_midi_in_mute (keys, 1); } else op_set_gain (pair->path.eng, pair->inputs[k], -96, 0); }
-            mark = now.load() + (int64_t) (sr * 0.05) + 2 * H;
+            mark = now.load() + (int64_t) (sr * 0.05) + 2 * H + pair->lead;       // les plugins rendent d'abord ce qu'ils retiennent de l'entrée
             auto job = [this, l] { next = build (l, on); if (! on) trans = buildTransit (*pair, *next); };
             if (offline) job(); else work = std::async (std::launch::async, job);
             step = building;
@@ -390,7 +389,7 @@ static int session (std::map<std::string, std::string>& a, const std::vector<std
         rt.join(); player.join(); quit.store (true); tick++; wakeShared (tick, kWait); driver.join(); if (wgErr) { fprintf (stderr, "intervalle audio refusé : %d\n", wgErr); return 4; }
     }
     const long missed = x.missed() - m0; malloc_logger = nullptr; x.finishRec (true);
-    printf ("{\"live_block\":%d,\"session_block\":%d,\"live_nodes\":%zu,\"session_nodes\":%zu,\"plugins\":%zu,\"lead\":%lld,\"delay\":%lld,\"feed_missed\":%ld,\"rms\":%.6f", H, S, x.pair->path.nodes.size(), x.pair->ses.nodes.size(), x.plugs.size(), (long long) x.pair->lead, (long long) x.delay, missed, std::sqrt (energy / (2.0 * (double) total)));
+    printf ("{\"live_block\":%d,\"session_block\":%d,\"live_nodes\":%zu,\"session_nodes\":%zu,\"plugins\":%zu,\"lead\":%lld,\"delay\":%lld,\"feed_missed\":%ld,\"rms\":%.6f", H, S, x.pair->path.nodes.size(), x.pair->ses.nodes.size(), x.owned.size(), (long long) x.pair->lead, (long long) x.delay, missed, std::sqrt (energy / (2.0 * (double) total)));
     if (! pct.empty()) { std::sort (pct.begin(), pct.end()); auto q = [&] (double f) { return pct[(size_t) std::min ((double) pct.size() - 1, f * (double) pct.size())]; }; long over = 0; for (double p : pct) over += p > 100;
         printf (",\"budget_ms\":%.3f,\"blocks\":%zu,\"p50\":%.1f,\"p99\":%.1f,\"p999\":%.1f,\"max\":%.1f,\"over_budget\":%ld,\"late_callbacks\":%ld,\"stalls\":%ld,\"cores\":%.3f", period, pct.size(), q (.5), q (.99), q (.999), pct.back(), over, late, x.stalls, cores); }
     auto pc = [&] (uint64_t t) { return 100.0 * (double) t / (double) msToTicks (period); };

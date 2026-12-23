@@ -29,7 +29,8 @@ use wait::{now_ticks, relax, Waiter};
 pub struct OPSource { ch: [*const f32; 2], frames: i64, sr: f64 }
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct OPFx { kind: i32, id: i32, latency: i32, host: i32, slot: i32, p: [f32; 4] }
+pub struct OPFx { kind: i32, id: i32, latency: i32, host: i32, slot: i32, p: [f32; 4], voices: *const OPFx, counts: *const i32, num_voices: i32, _pad: i32 }
+const RACK: i32 = 5;
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct OPNode {
@@ -134,6 +135,60 @@ enum Fx {
     Comp(Compressor),
     /// Chaîne isolée. `asked` : le bloc confié à l'hôte, dont on lira la réponse au bloc suivant.
     Remote { host: usize, slot: OPSlot, asked: Option<i64>, muted: bool },
+    Gain([Ramp; 2]),
+    /// Un seul canal sur les deux côtés : 1 gauche, 2 droite, 3 somme.
+    Pick(i32),
+    /// Des chaînes en parallèle, additionnées. La plus lente ne retarde pas la sortie du rack : les autres l'attendent.
+    Rack { voices: Vec<Voice>, sum: Stereo },
+}
+
+struct Voice { fx: Vec<Fx>, delay: Option<Delay>, buf: Stereo }
+
+fn voices_of(f: &OPFx) -> Vec<&'static [OPFx]> {
+    if f.kind != RACK || f.num_voices == 0 { return vec![]; }
+    let mut at = f.voices;
+    unsafe { std::slice::from_raw_parts(f.counts, f.num_voices as usize) }.iter().map(|&n| {
+        let v = if n == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(at, n as usize) } };
+        at = at.wrapping_add(n as usize);
+        v
+    }).collect()
+}
+
+fn latency_of(fx: &[OPFx], n: usize) -> i64 {
+    fx.iter().map(|f| if f.kind == RACK { voices_of(f).into_iter().map(|v| latency_of(v, n)).max().unwrap_or(0) }
+                      else { f.latency as i64 + if f.host >= 0 { n as i64 } else { 0 } }).sum()
+}
+
+unsafe fn build_fx(fx: &[OPFx], hosts: &[OPHost], sr: f64, n: usize) -> Vec<Fx> {
+    fx.iter().map(|f| match (f.host, f.kind) {
+        (h, _) if h >= 0 => Fx::Remote { host: h as usize, slot: *hosts[h as usize].slots.add(f.slot as usize), asked: None, muted: false },
+        (_, 1) => Fx::Comp(Compressor::new(f.p, sr)),
+        (_, 2) => Fx::Instrument(f.id, stereo(n)),
+        (_, 3) => { let g = if f.p[2] != 0.0 { (0.0, 0.0) } else { pan_gains(f.p[0], f.p[1]) }; Fx::Gain([Ramp::new(g.0), Ramp::new(g.1)]) }
+        (_, 4) => Fx::Pick(f.id),
+        (_, RACK) => {
+            let worst = latency_of(std::slice::from_ref(f), n);
+            Fx::Rack { sum: stereo(n), voices: voices_of(f).into_iter().map(|v| {
+                let d = (worst - latency_of(v, n)) as usize;
+                Voice { fx: build_fx(v, hosts, sr, n), delay: (d > 0).then(|| Delay::new(d, n)), buf: stereo(n) }
+            }).collect() }
+        }
+        _ => Fx::Plugin(f.id),
+    }).collect()
+}
+
+fn adopt_fx(a: &mut [Fx], b: &[Fx], clock: i64) {
+    for (x, y) in a.iter_mut().zip(b) {
+        match (x, y) {
+            (Fx::Comp(x), Fx::Comp(y)) => x.resume(y),
+            (Fx::Gain(x), Fx::Gain(y)) => *x = *y,
+            (Fx::Rack { voices: x, .. }, Fx::Rack { voices: y, .. }) => for (x, y) in x.iter_mut().zip(y) {
+                adopt_fx(&mut x.fx, &y.fx, clock);
+                if let (Some(x), Some(y)) = (&mut x.delay, &y.delay) { x.adopt(y, clock); }
+            },
+            _ => {}
+        }
+    }
 }
 
 struct Tap { kind: i32, level: Ramp }
@@ -221,6 +276,14 @@ fn add(d: &mut [f32], s: &[f32]) {
 impl Delay {
     fn new(n: usize, block: usize) -> Self {
         Delay { n, ring: stereo(n + block), at: 0, next_pos: i64::MIN, quiet: usize::MAX / 2 }
+    }
+    /// Reprend ce qu'une autre ligne, de même longueur mais peut-être d'un autre bloc, contient à cette horloge.
+    fn adopt(&mut self, y: &Delay, clock: i64) {
+        if self.n != y.n || y.next_pos != clock { return; }
+        let (lx, ly) = (self.ring[0].len(), y.ring[0].len());
+        for c in 0..2 { for q in 1..=self.n { self.ring[c][(self.at + lx - q) % lx] = y.ring[c][(y.at + ly - q) % ly]; } }
+        self.next_pos = clock;
+        self.quiet = y.quiet;
     }
     /// Ajoute à `d` la source retardée. `src` None = silence. Rend faux si rien n'a été ajouté.
     fn run(&mut self, pos: i64, src: Option<&Stereo>, d: [&mut [f32]; 2]) -> bool {
@@ -331,30 +394,7 @@ impl Shared {
 
         // --- la chaîne
         nd.lost = false;
-        for fx in &mut nd.fx {
-            match fx {
-                Fx::Plugin(id) => {
-                    let ch = [l.as_mut_ptr(), r.as_mut_ptr()];
-                    (self.process)(self.ctx, *id, ch.as_ptr(), n as i32, std::ptr::null(), 0);
-                    any = true;
-                }
-                Fx::Instrument(id, [a, b]) => {
-                    a.fill(0.0);
-                    b.fill(0.0);
-                    let ch = [a.as_mut_ptr(), b.as_mut_ptr()];
-                    (self.process)(self.ctx, *id, ch.as_ptr(), n as i32, nd.played.v.as_ptr(), nd.played.v.len() as i32);
-                    add(l, a);
-                    add(r, b);
-                    any = true;
-                }
-                Fx::Comp(c) => c.process(l, r),
-                Fx::Remote { host, slot, asked, muted } => {
-                    any = true;
-                    self.run_remote(*host, slot, asked, muted, pos, l, r);
-                    nd.lost |= *muted;
-                }
-            }
-        }
+        self.run_series(&mut nd.fx, l, r, pos, &nd.played.v, &mut any, &mut nd.lost);
 
         // --- fader, fenêtre, envois
         for (t, o) in nd.taps.iter_mut().zip(sends.iter_mut()).filter(|(t, _)| t.kind == TAP_PRE) {
@@ -376,6 +416,60 @@ impl Shared {
         }
         main.silent = !any;
         if nd.kind != FEED && !nd.ring.is_null() { (*nd.ring).write(t_out, any.then_some(&main.buf), n); }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn run_series(&self, fx: &mut [Fx], l: &mut [f32], r: &mut [f32], pos: i64, notes: &[OPMidi], any: &mut bool, lost: &mut bool) {
+        let n = self.n;
+        for fx in fx {
+            match fx {
+                Fx::Plugin(id) => {
+                    let ch = [l.as_mut_ptr(), r.as_mut_ptr()];
+                    (self.process)(self.ctx, *id, ch.as_ptr(), n as i32, std::ptr::null(), 0);
+                    *any = true;
+                }
+                Fx::Instrument(id, [a, b]) => {
+                    a.fill(0.0);
+                    b.fill(0.0);
+                    let ch = [a.as_mut_ptr(), b.as_mut_ptr()];
+                    (self.process)(self.ctx, *id, ch.as_ptr(), n as i32, notes.as_ptr(), notes.len() as i32);
+                    add(l, a);
+                    add(r, b);
+                    *any = true;
+                }
+                Fx::Comp(c) => c.process(l, r),
+                Fx::Remote { host, slot, asked, muted } => {
+                    *any = true;
+                    self.run_remote(*host, slot, asked, muted, pos, l, r);
+                    *lost |= *muted;
+                }
+                Fx::Gain([a, b]) => { a.apply(l); b.apply(r); }
+                Fx::Pick(1) => r.copy_from_slice(l),
+                Fx::Pick(2) => l.copy_from_slice(r),
+                Fx::Pick(_) => for (a, b) in l.iter_mut().zip(r.iter_mut()) { *a = 0.5 * (*a + *b); *b = *a; },
+                Fx::Rack { voices, .. } if voices.is_empty() => {}
+                Fx::Rack { voices, sum: [sl, sr] } => {
+                    sl.fill(0.0);
+                    sr.fill(0.0);
+                    let mut out = false;
+                    for v in voices {
+                        let [a, b] = &mut v.buf;
+                        a.copy_from_slice(l);
+                        b.copy_from_slice(r);
+                        let mut some = *any;
+                        self.run_series(&mut v.fx, a, b, pos, notes, &mut some, lost);
+                        match &mut v.delay {
+                            Some(d) => out |= d.run(pos, some.then_some(&v.buf), [&mut *sl, &mut *sr]),
+                            None if some => { add(sl, a); add(sr, b); out = true; }
+                            None => {}
+                        }
+                    }
+                    l.copy_from_slice(sl);
+                    r.copy_from_slice(sr);
+                    *any = out;
+                }
+            }
+        }
     }
 
     /// Une chaîne isolée : relève la réponse au bloc d'avant, confie le bloc courant. Un hôte mort
@@ -572,7 +666,7 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
     assert!(order.len() == count, "cycle d'envois");
 
     // L'avance de chacun, en partant du master.
-    let lat: Vec<i64> = nodes.iter().map(|x| sl(x.fx, x.num_fx).iter().map(|f| f.latency as i64 + if f.host >= 0 { n as i64 } else { 0 }).sum()).collect();
+    let lat: Vec<i64> = nodes.iter().map(|x| latency_of(sl(x.fx, x.num_fx), n)).collect();
     let mut lout = vec![0i64; count];
     for &i in order.iter().rev() {
         let lin = |j: usize| lout[j] + lat[j];
@@ -606,12 +700,7 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
             Clip::new(Source { ch: s.ch, frames: s.frames, sr: s.sr }, x.start, opens, x.offset, x.speed, lp, sr, n, table, ph)
         });
         let env = (x.kind < STEM || x.kind == MIDI).then(|| Envelope::new(x.start, x.start + x.duration, sr, x.fade_in, x.fade_out, x.curve_in, x.curve_out, x.bend_in, x.bend_out));
-        let fx = sl(x.fx, x.num_fx).iter().map(|f| match (f.host, f.kind) {
-            (h, _) if h >= 0 => Fx::Remote { host: h as usize, slot: *hosts[h as usize].slots.add(f.slot as usize), asked: None, muted: false },
-            (_, 2) => Fx::Instrument(f.id, stereo(n)),
-            (_, 1) => Fx::Comp(Compressor::new(f.p, sr)),
-            _ => Fx::Plugin(f.id),
-        }).collect();
+        let fx = build_fx(sl(x.fx, x.num_fx), &hosts, sr, n);
         let g = pan_gains(x.gain_db, x.pan);
         let mut outs = vec![Out { buf: stereo(n), silent: true }];
         let mut taps = vec![];
@@ -690,7 +779,7 @@ pub unsafe extern "C" fn op_adopt(dst: *mut Engine, src: *mut Engine, clock: i64
         if d.key[i] == s.key[j] && d.key[i] & 1 == 0 {
             a.gain = b.gain;
             for (x, y) in a.taps.iter_mut().zip(&b.taps) { x.level = y.level; }
-            for (x, y) in a.fx.iter_mut().zip(&b.fx) { if let (Fx::Comp(x), Fx::Comp(y)) = (x, y) { x.resume(y); } }
+            adopt_fx(&mut a.fx, &b.fx, clock);
             if a.clip.is_some() && b.clip.is_some() { std::mem::swap(&mut a.clip, &mut b.clip); }
             a.player = b.player;
             if let (Some(x), Some(y)) = (&mut a.notes, &b.notes) { x.follow = y.follow; x.held = y.held; }
@@ -700,11 +789,7 @@ pub unsafe extern "C" fn op_adopt(dst: *mut Engine, src: *mut Engine, clock: i64
         for e in &mut a.edges {
             let Some(x) = &mut e.delay else { continue };
             let Some(y) = b.edges.iter().find(|f| f.key == e.key && f.out == e.out && e.key > 0).and_then(|f| f.delay.as_ref()) else { continue };
-            if x.n != y.n || y.next_pos != clock { continue; }
-            let (lx, ly) = (x.ring[0].len(), y.ring[0].len());
-            for c in 0..2 { for q in 1..=x.n { x.ring[c][(x.at + lx - q) % lx] = y.ring[c][(y.at + ly - q) % ly]; } }
-            x.next_pos = clock;
-            x.quiet = y.quiet;
+            x.adopt(y, clock);
         }
     }
     count

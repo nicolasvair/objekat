@@ -17,7 +17,8 @@ atexit.register(lambda: [os.remove(q) for q in made])
 def dry(n):
     """Le même projet, sans les effets qui ont une mémoire (les latents restent)."""
     def w(x):
-        if isinstance(x, dict): return {k: [w(y) for y in v if "AUPeakLimiter" in json.dumps(y)] if k == "plugins" and isinstance(v, list) else w(v) for k, v in x.items()}
+        keep = lambda v: [w(y) for y in v if "AUPeakLimiter" in json.dumps(y) or y.get("rack") or "objGain" in y.get("identifier", "")]
+        if isinstance(x, dict): return {k: keep(v) if k == "plugins" and isinstance(v, list) else [keep(y) for y in v] if k == "voices" else w(v) for k, v in x.items()}
         return [w(y) for y in x] if isinstance(x, list) else x
     f = proj(n); return write(os.path.basename(os.path.dirname(f)), w(json.load(open(f))))
 def limiter(x):
@@ -180,7 +181,8 @@ def listen(n, g=0):
 def latency(n):
     """AUPeakLimiter annonce 96 échantillons à 48 kHz ; compté dans le fichier, sur le chemin groupe 0 → stem → Main."""
     p = json.load(open(proj(n))); g = top(p)[0]; chain = g.get("plugins", []) + [x for s in p.get("stems", []) if s["name"] == "Main" or s["id"] == g.get("stemID") for x in s.get("plugins", [])]
-    return 96 * sum(x["name"] == "AUPeakLimiter" for x in chain)
+    def lat(c): return sum(max(map(lat, x["rack"]["voices"])) if x.get("rack") else 96 * (x["name"] == "AUPeakLimiter") for x in c)
+    return lat(chain)
 
 def toggle(n, g=0, mode="offline", keep="", want=1):
     """E9 : l'écoute allumée et coupée sans arrêt pendant une lecture en boucle, comparée à la même session jamais basculée."""

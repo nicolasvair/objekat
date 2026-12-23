@@ -8,7 +8,7 @@ extern "C" {
 #endif
 
 enum { OP_CLIP = 0, OP_GROUP = 1, OP_AUX = 2, OP_STEM = 3, OP_MASTER = 4, OP_FEED = 5, OP_INPUT = 6, OP_MIDI = 7, OP_KEYS = 8 };
-enum { OP_FX_PLUGIN = 0, OP_FX_COMPRESSOR = 1, OP_FX_INSTRUMENT = 2 };
+enum { OP_FX_PLUGIN = 0, OP_FX_COMPRESSOR = 1, OP_FX_INSTRUMENT = 2, OP_FX_GAIN = 3, OP_FX_PICK = 4, OP_FX_RACK = 5 };
 enum { OP_TAP_INPUT = 0, OP_TAP_PRE = 1, OP_TAP_POST = 2 };
 
 typedef struct OPSource { const float* ch[2]; int64_t frames; double sr; } OPSource;   // ch[1] nul = mono
@@ -17,7 +17,10 @@ typedef struct OPFx {
     int32_t kind, id;            // id : passé à `process`
     int32_t latency;             // échantillons, celle que le plugin annonce
     int32_t host, slot;          // host >= 0 : la chaîne tourne dans l'hôte, un bloc en avance
-    float   p[4];                // compresseur : seuil, ratio, attaque ms, relâche ms
+    float   p[4];                // compresseur : seuil, ratio, attaque ms, relâche ms ; gain : dB, pan, muet
+    const struct OPFx* voices;   // rack : les chaînes des voix, bout à bout, chacune finie par son gain
+    const int32_t* counts;       // rack : combien d'effets dans chaque voix
+    int32_t num_voices, pad;     // choix de canal : `id` = 1 gauche, 2 droite, 3 somme
 } OPFx;
 
 typedef struct OPMidi { int64_t at; uint8_t b[3], live; } OPMidi;

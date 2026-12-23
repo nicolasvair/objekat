@@ -58,6 +58,7 @@ class B:
     def group(s, *ids): return s("group.create", ids=list(ids))["id"]
     def aux(s, a, b, lane): return s("aux.create", start=a, end=b, lane=lane)["id"]
     def send(s, i, a, db, pos="post_fader"): s("send.create", id=i, aux=a, position=pos); s("send.set_level", id=i, aux=a, db=db)
+    def drop(s, h, p, rack, voice=1): s("plugin.drop_at", **{"from": h}, host=h, plugin=p, series={"voice": rack, "index": voice})
     def auto(s, i, param, pts): s("automation.set_points", id=i, param=param, points=[dict(zip("tvc", p)) for p in pts])
 
 def clip_brut(b): b.add("tone", 0, 0); b.add("click", 1, .5003, 1.2); i = b.add("burst", 2, 1.1, 1.0); b("object.set_source_offset", id=i, offset=.73)
@@ -101,6 +102,39 @@ def parallele(b, lat=False):
 def walk(x):
     yield x
     for y in (x.values() if isinstance(x, dict) else x if isinstance(x, list) else ()): yield from walk(y)
+def block(r): return r["block"]
+def rack_imbrique(b):   # un rack dans une voix d'un rack, trois voix, de la latence au fond d'une seule branche
+    i = b.add("burst", 0, 0); j = b.add("click", 1, .1, 2.5); g = b.group(i, j); b.par(b.fx(g, LOWPASS), "cut", .5)
+    k = block(b("plugin.branch", host=g)); b("plugin.branch", host=g)
+    v = lambda n: {"voice": {"block": k, "index": n}}
+    b("plugin.add_gain_stage", host=g, face="gain_pan_mute", series=v(1), gain_db=-2, pan=-.5)
+    q = block(b("plugin.branch", host=g, series={"voice": k, "index": 1}, at=0)); b.drop(g, b.fx(g, LIMITER), q)
+    b("plugin.set_voice", host=g, block=k, voice=1, gain_db=-4); b("plugin.set_voice", host=g, block=q, voice=0, gain_db=-9)
+    b.comp(g); b.add("click", 3, .02)
+def rack_muet(b):       # voix vide, voix muette avec de la latence : elle retarde les autres sans s'entendre
+    i = b.add("click", 0, 0); b.par(b.fx(i, LOWPASS), "cut", .4); k = block(b("plugin.branch", host=i))
+    l = b.fx(i, LIMITER); b.drop(i, l, k); b("plugin.branch", host=i, plugin=l)
+    b("plugin.set_voice", host=i, block=k, voice=1, muted=True); b.add("click", 1, .02)
+def rack_envois(b):     # un rack à latence sur l'émetteur et sur un aux
+    a = b.aux(0, 5, 3); r = []
+    for h in (a, b.add("burst", 0, .2)):
+        b.par(b.fx(h, LOWPASS), "cut", .3); k = block(b("plugin.branch", host=h)); b.drop(h, b.fx(h, LIMITER), k); r.append(h)
+    b.send(r[1], a, -6, "pre_fader"); b.send(r[1], a, -9, "input"); b.add("click", 1, .05)
+def bacs(b):            # bac partagé, éteint, détaché puis éteint chez un seul, avec un rack dedans
+    ids = [b.add("burst", n, n * .4, 1.8) for n in range(4)]
+    p = [b.fx(ids[0], LOWPASS), b.comp(ids[0])]; b.par(p[0], "cut", .3); link = b("fxlink.create", host=ids[0], plugins=p)["id"]
+    for i in ids[1:]: b("fxlink.attach", link=link, host=i)
+    b("plugin.add_gain_stage", host=ids[1], face="gain", gain_db=-3)
+    b("fxlink.detach", host=ids[2], link=link); b("fxlink.set_local_output", host=ids[2], link=link, enabled=False)
+    m = next(x for x in b("fxlink.get", link=link)["members"] if x["host"] == ids[1]); b("plugin.branch", host=ids[1], series={"block": m["block"]})
+    o = b.add("tone", 5, 1, 2); f = b.comp(o); off = b("fxlink.create", host=o, plugins=[f])["id"]; b("fxlink.set_enabled", link=off, enabled=False)
+def trims(b):
+    i = b.add("tone", 0, 0); p = b.fx(i, LOWPASS); b.par(p, "cut", .3); b("plugin.set_trims", plugin=p, input=5, output=-3, compensation=1.5); b("plugin.set_trims", plugin=b.comp(i), input=6, output=-8, compensation=2)
+    j = b.add("burst", 1, .5, 2); q = b.fx(j, LOWPASS); b("plugin.set_trims", plugin=q, input=-12, output=6); b("plugin.toggle", host=j, plugin=q)
+def mono(b):            # plugins à une entrée, choix de canal sur les câbles
+    for n, f in enumerate(("left", "right", "sum")):
+        i = b.add("tone", n, n * .9, .85); p = b.fx(i, LOWPASS); b.par(p, "cut", .4); b("plugin.set_channel_layout", host=i, plugin=p, variant="mono"); b("plugin.set_mono_fold", host=i, plugin=p, fold=f)
+    i = b.add("tone", 3, 2.8, 2); b.comp(i); b.fx(i, DELAY); b("chain.set_cable", host=i, index=1, choice="right")
 def automation(b):
     i = b.add("tone", 0, 0); b.auto(i, "volume", ((0, -30), (1, 0, .6), (2, -12), (3, 0))); b.auto(i, "pan", ((0, -1), (1.5, 1), (3, 0)))
     j = b.add("burst", 1, 0); p = b.fx(j, LOWPASS); q = b("plugin.get_params", plugin=p)["params"][0]; lo, hi = q.get("min", 0), q.get("max", 1)
@@ -140,7 +174,7 @@ def dense(b):
         if n % 4 == 2: b.send(i, a, -12)
     g = b.group(*ids[:6]); b.comp(g); b.group(g, *ids[6:9])
 PROJECTS = [clip_brut, clip_44k, fondus, gain_pan_mute, canaux, chaine, latence, etage_gain, groupes, groupe_latence, groupe_fenetre,
-            envois, aux_vers_aux, stems, sidechain, parallele, automation, automation_groupe, varispeed, vitesses, inverse, courbe_vitesse,
+            envois, aux_vers_aux, stems, sidechain, parallele, rack_imbrique, rack_muet, rack_envois, bacs, trims, mono, automation, automation_groupe, varispeed, vitesses, inverse, courbe_vitesse,
             boucle, boucle_groupe, midi, midi_expr, midi_boucle, consolide, bus_infini, temps_negatif, dense]
 
 # ---------------------------------------------------------------- instance neuve et isolée
