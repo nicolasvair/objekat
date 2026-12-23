@@ -680,7 +680,7 @@ Checked as still biting: `develop` still had the linear `std::find`.
   beginning instead of its end: up to one block wrong at the start of every export, consolidation or isolated
   render, on every object, as soon as one plugin had latency. `toAudioBuffer` keeps the offset. Same fault in
   `ClipEffects`' writer (not used by OBJEKAT, fixed by reading). Commit `923eeb8eff0` (local branch
-  `objekat-latency-0060`, on top of 0059), **not published on the fork yet**. The next free number is `0061`.
+  `objekat-latency-0060`, on top of 0059), published on the fork 23 December 2026. The next free number is `0061`.
 
 **Not carried over:** the 3.2 series' `0002-wavenode-dynamic-offset-time-for-varispeed` (the
 `.patch` file no longer exists anywhere; the commit it carried survives only on the local engine
