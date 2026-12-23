@@ -63,12 +63,13 @@ soit le bloc (hors plugins), 0 allocation, et tous les contrôles des étapes pr
 | | Contenu | Fini quand |
 |---|---|---|
 | 2 | Finir enregistrement, écoute, MIDI minimal | seuils E1 à E11 conclus, commité |
-| 2 bis | Aligner le banc sur `main` : patchs 0060 (début d'export) et 0061 (boucle × vitesse) corrigés dans Tracktion. Refaire les références, retirer de `--compat` l'imitation de la boucle, vider `KNOWN` de ce qui est corrigé | 17 projets verts, exclusions réduites à la fin de groupe coupée |
-| 2 ter | Binaire universel : `./build.sh arm64 x86_64` (cible Rust déjà installée) | même son en arm64 et sous Rosetta. Vrai Mac Intel et macOS 12 : à signaler non testés |
+| 2 bis | **Fini** : banc aligné sur `main` (0060, 0061), références refaites | 17 projets verts, une seule exclusion |
+| 2 ter | **Fini** : binaire universel, même son sous Rosetta à un pas de 24 bits près. Vrai Mac Intel et macOS 12 non testés | |
+| 2 quater | **Prochaine étape.** Racks et plugins en parallèle : ses vrais projets en sont pleins, rien ne se compare sans eux | `parallele`, `etage_gain`, un rack imbriqué, avec et sans latence dans une branche |
 | 3 | Automations : gain, pan, paramètres de plugin, envois ; objets et groupes | `automation`, `automation_groupe` + un projet réel |
-| 4 | Clips inversés, courbes de vitesse, canaux, trims de plugin | `inverse`, `courbe_vitesse`, `canaux`, `etage_gain` |
+| 4 | Clips inversés, courbes de vitesse, canaux | `inverse`, `courbe_vitesse`, `canaux` |
 | 5 | Boucles de groupe, consolidés, aux infinis | `boucle_groupe`, `consolide`, `bus_infini` |
-| 6 | Sidechain, plugins en parallèle, envois avec leurs plugins | `sidechain`, `parallele` |
+| 6 | Sidechain, envois avec leurs plugins | `sidechain` |
 | 7 | MIDI complet : clips, boucles, expressions, instruments de groupe | `midi`, `midi_expr`, `midi_boucle` |
 | 8 | Modifier pendant la lecture : ajouter, déplacer, couper, changer un plugin sans trou | 0 bloc raté, 0 clic, pendant une rafale de gestes sur un vrai projet |
 | 9 | Plugins tiers et isolation : état, éditeurs hors processus, relance d'un hôte tué | copies de ses projets ouvertes, son ≤ -100 dBFS pour les plugins déterministes |
@@ -95,7 +96,9 @@ python3 tools/moteur-rust-proto/verify.py --work DIR --compat
 python3 tools/moteur-rust-proto/verify.py --work DIR --compat --hosts 2
 ```
 
-- `APP_RELEASE` : `objekat.app` compilée en Release, avec un `-derivedDataPath` à part.
+- `APP_RELEASE` : `objekat.app` compilée en Release, avec un `-derivedDataPath` à part, depuis un `main` qui a 0060 et 0061 :
+  la branche elle-même ne les a pas. `git archive main` dans un dossier à part, plus une copie des sous-modules `tracktion_engine`,
+  `ARA_SDK/ARA_API` et `ARA_SDK/ARA_Library`, suffit.
 - Enregistrement et écoute : `check_session.py`. CPU et carte : `compare_live.py`. Détail : `tools/moteur-rust-proto/README.md`.
 - `tools/moteur-rust-etape0/essais/` : scripts jetables gardés comme modèles, chemins à adapter. `iso.py` son selon le bloc,
   objet par objet ; `theo.py` moteurs contre la théorie ; `full.py` et `cmpA.py` projet entier ; `calme.py` carte réelle hors builds.
@@ -104,7 +107,7 @@ python3 tools/moteur-rust-proto/verify.py --work DIR --compat --hosts 2
 ## 6. Pièges déjà payés
 
 - L'export de Tracktion tourne à la taille de bloc de la carte et son son en dépend (-34 dBFS entre 256 et 512). Noter le
-  bloc de toute référence (`BLOCK` dans `verify.py`).
+  bloc de toute référence et le passer à `verify.py --block` : le bloc de la carte change d'une heure à l'autre.
 - Des projets à vitesses simples (0,5 ; 1,5) cachent les erreurs de phase : garder `vitesses` et un vrai projet.
 - Dans le projet : temps des enfants de groupe **absolus** ; bornes de boucle **locales** à l'objet, en secondes ; le moteur
   les veut en secondes du fichier.

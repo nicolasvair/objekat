@@ -53,6 +53,13 @@ par ses propres fils et déposée dans des anneaux. Le trajet live n'attend jama
 
 ## 3. Ce que la comparaison a trouvé dans Tracktion
 
+> **Mise à jour du 23 décembre, après les patchs 0060 et 0061 dans `main`** (références refaites avec `d7742142`, bloc 512) :
+> les points 1 et 4 sont corrigés dans Tracktion, et le prototype ne les imite ni ne les exclut plus. Restent 2, 3 et 5.
+> Point 3 précisé : l'envoi n'est pas coupé à la fin de l'objet mais à la fin du bloc où elle tombe.
+> `verify.py --compat` : 17 projets sur 17 ≤ -128,9 dBFS, décalage 0, avec et sans hôtes isolés ; seule exclusion : 183 échantillons
+> de `dense` (point 5). Binaire universel : arm64 et x86_64 sous Rosetta, 17 projets, écart au pire d'un pas de 24 bits
+> (15 projets à -138,5 ou -132,5 dBFS, 2 identiques). Vrai Mac Intel et macOS 12 : non testés.
+
 1. **Boucle au mauvais endroit, bug de l'app actuelle, non corrigé.** Clip bouclé, vitesse ≠ 1, point IN ≠ début du
    fichier : la boucle joue depuis IN ÷ vitesse. Reproduit sur projet neuf et rouvert (IN 0,300 s, joué 0,200 s).
    Cause : `tracktion_WaveNode.cpp:1941`, `loop.rescaled (loop.getStart(), speed)` ne met à l'échelle que la longueur.

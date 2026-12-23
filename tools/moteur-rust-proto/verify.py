@@ -5,7 +5,8 @@
     ./verify.py --work DIR [nom ...] [--hosts N] [--skip N] [--ref A]
 
 DIR est le dossier de travail de reference.py (projects/, A/). `--skip` ignore le début, que Tracktion exporte
-abîmé dès qu'un plugin a de la latence (voir le rapport de l'étape 0). Le seuil est -100 dBFS et 0 de décalage.
+abîmé dès qu'un plugin a de la latence (voir le rapport de l'étape 0). L'export de Tracktion tourne au bloc de la carte et son son en
+dépend : `--block` doit être celui du jour de la référence. Le seuil est -100 dBFS et 0 de décalage.
 """
 import argparse, json, os, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
@@ -14,19 +15,18 @@ import numpy as np
 from reference import read, diff, db
 NAMES = "clip_brut clip_44k fondus gain_pan_mute chaine latence groupes groupe_latence groupe_fenetre envois aux_vers_aux stems varispeed vitesses boucle temps_negatif dense".split()
 a = argparse.ArgumentParser(); a.add_argument("names", nargs="*"); a.add_argument("--work", required=True); a.add_argument("--ref", default="A")
-a.add_argument("--hosts", type=int, default=0); a.add_argument("--skip", type=int, default=0); a.add_argument("--block", type=int, default=256); a.add_argument("--warm", type=int, default=0); a.add_argument("--compat", action="store_true"); a.add_argument("--jobs", type=int, default=3)
+a.add_argument("--hosts", type=int, default=0); a.add_argument("--skip", type=int, default=0); a.add_argument("--block", type=int, default=512); a.add_argument("--warm", type=int, default=0); a.add_argument("--compat", action="store_true"); a.add_argument("--jobs", type=int, default=3)
 o = a.parse_args(); out = o.work + "/rust%s" % ((o.hosts or ""), ); os.makedirs(out, exist_ok=True)
 
-# Défauts de l'export de Tracktion, établis un par un (voir README). Passages comptés à part avec --compat, jamais tus.
-KNOWN = {"latence": [(0, 256)], "groupe_latence": [(0, 256)], "aux_vers_aux": [(0, 256)],   # début abîmé par la latence
-         "dense": [(0, 256), (194304, 194400), (247584, 247680)]}                          # + fin de groupe coupée de 96
-WARM = {"envois": (95, 0), "dense": (95, 96)}   # réverbs à modulation interne : amorcées aussi longtemps que chez Tracktion (un hôte isolé apporte déjà un bloc)
-
-BLOCK = {"vitesses": 512}   # l'export de Tracktion tourne au bloc de la carte, et son son en dépend : celui du jour de la référence
+# Défaut de l'export de Tracktion, établi (voir README). Passages comptés à part avec --compat, jamais tus.
+KNOWN = {"dense": [(194304, 194400), (247584, 247680)]}   # fin de groupe coupée de sa latence, 96
+# Réverbs à modulation interne : amorcées aussi longtemps que chez Tracktion (un hôte isolé apporte déjà un bloc).
+BLOCKS = {256: 95, 512: 48}   # mesuré, par taille de bloc
+WARM = {"envois": (BLOCKS.get(o.block, 0), 0), "dense": (BLOCKS.get(o.block, 0), 96)}
 
 def go(n):
     p = subprocess.run([HERE + "/build/op-proto", "render", "%s/projects/%s/%s.objekat" % (o.work, n, n), "%s/%s.wav" % (out, n), "--seconds=%d" % (8 if n == "dense" else 5),
-                        "--hosts=%d" % o.hosts, "--block=%d" % (BLOCK.get(n, o.block) if o.compat else o.block), "--warm=%d" % (max(0, WARM.get(n, (0, 0))[0] - (o.hosts > 0)) if o.compat else o.warm), "--warm-samples=%d" % (WARM.get(n, (0, 0))[1] if o.compat else 0)] + ["--compat"] * o.compat, capture_output=True, text=True, timeout=120)
+                        "--hosts=%d" % o.hosts, "--block=%d" % o.block, "--warm=%d" % (max(0, WARM.get(n, (0, 0))[0] - (o.hosts > 0)) if o.compat else o.warm), "--warm-samples=%d" % (WARM.get(n, (0, 0))[1] if o.compat else 0)] + ["--compat"] * o.compat, capture_output=True, text=True, timeout=120)
     if p.returncode: return n, None, p.stderr.strip()[-300:]
     r, _ = read("%s/%s/%s.wav" % (o.work, o.ref, n)); x, _ = read("%s/%s.wav" % (out, n)); s = o.skip
     if r.shape != x.shape: return n, None, "longueurs %s %s" % (r.shape, x.shape)

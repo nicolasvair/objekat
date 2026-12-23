@@ -358,8 +358,8 @@ impl Shared {
 
         // --- fader, fenêtre, envois
         for (t, o) in nd.taps.iter_mut().zip(sends.iter_mut()).filter(|(t, _)| t.kind == TAP_PRE) {
-            // `compat` : Tracktion laisse passer un bloc entier après la fin de l'objet.
-            let leak = self.compat && nd.env.as_ref().is_some_and(|e| t_out >= e.s_out);
+            // `compat` : Tracktion ne coupe pas l'envoi dans le bloc où l'objet finit ; il passe jusqu'au bout de ce bloc.
+            let leak = self.compat && nd.env.as_ref().is_some_and(|e| t_out >= e.s_in && t_out <= e.s_out && e.s_out < t_out + n as i64);
             send(t, o, l, r, nd.env.as_ref().filter(|_| !leak).map(|e| (e, &r_out)), !any);
         }
         if any {
@@ -495,7 +495,7 @@ impl Shared {
                 on = self.active[self.parent[i]].load(Relaxed);
             }
             if let (true, Some(e)) = (on, &nd.env) {
-                let late = if self.compat && nd.taps.iter().any(|t| t.kind == TAP_PRE) { self.n as i64 } else { 0 };
+                let late = (self.compat && nd.taps.iter().any(|t| t.kind == TAP_PRE)) as i64;
                 on = runs(map, pos + nd.lout, (nd.lat + nd.slack) as usize + self.n).iter()
                     .any(|u| if u.playing { u.t + u.len as i64 > e.s_in && u.t < e.s_out + late } else { nd.always && u.t >= e.s_in && u.t < e.s_out });
             }
@@ -597,9 +597,7 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
             let key = ratio.to_bits();
             if !phases.iter().any(|p| p.0 == key) { phases.push((key, Phases::new(table, ratio).map(Arc::new))); }
             let ph = phases.iter().find(|p| p.0 == key).unwrap().1.clone();
-            // Tracktion oublie la vitesse sur le début de boucle (WaveNodeRealTime, `loop.rescaled`) : il joue depuis IN / vitesse.
-            let lp_in = if c.compat != 0 { x.loop_in / x.speed } else { x.loop_in };
-            let lp = (x.loop_out > x.loop_in).then_some((lp_in, lp_in + (x.loop_out - x.loop_in)));
+            let lp = (x.loop_out > x.loop_in).then_some((x.loop_in, x.loop_out));
             let (mut opens, mut up) = (x.start, x.parent);
             while up >= 0 && nodes[up as usize].kind < STEM {
                 opens = opens.max(nodes[up as usize].start);

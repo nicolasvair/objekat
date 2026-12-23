@@ -28,14 +28,13 @@ en direct ne peut pas être avancée.
 
 ## `--compat`
 
-Reproduit trois particularités de Tracktion, pour prouver d'où vient l'écart. Éteint par défaut.
+Reproduit deux particularités de Tracktion, pour prouver d'où vient l'écart. Éteint par défaut.
 
-1. Un envoi pré-fader laisse passer un bloc entier après la fin de l'objet.
+1. Un envoi pré-fader n'est pas coupé à la fin de l'objet, mais à la fin du bloc où elle tombe.
 2. La tête de lecture est arrondie à un échantillon de source sur la grille des blocs : la phase d'un fichier
-   rééchantillonné dépend du bloc (±½ échantillon). Le bloc de l'export est celui de la carte (`BLOCK` dans `verify.py`).
-3. Boucle d'un clip à vitesse ≠ 1 : jouée depuis IN / vitesse (bug de Tracktion).
+   rééchantillonné dépend du bloc (±½ échantillon). Le bloc de l'export est celui de la carte (`--block` de `verify.py`, 512 par défaut).
 
 Sans `--compat`, la position est exacte : le son ne dépend ni du bloc ni du point de départ.
 
-Deux défauts sont exclus et comptés (`KNOWN` dans `verify.py`) : le début d'export abîmé par la latence, et la fin
-d'un groupe coupée de sa latence.
+Un défaut est exclu et compté (`KNOWN` dans `verify.py`) : la fin d'un groupe coupée de sa latence. Les références doivent
+venir d'une app qui a les patchs moteur 0060 et 0061 (début d'export, boucle × vitesse).
