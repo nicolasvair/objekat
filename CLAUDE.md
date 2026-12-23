@@ -28,9 +28,10 @@ rule or a trap that applies beyond itself. Its story goes to the commit message,
 - `main`, open source at `github.com/nicolasvair/objekat`. Session format **55**
   (`SessionSchema.formatVersion`), waveform cache `.wfc` format 4.
 - Engine: Tracktion 3.5 + JUCE 8 in the submodule `tracktion_engine/`, pointing at the fork
-  `nicolasvair/tracktion_engine_for_objekat`, branch `objekat-patches-3.5` (`41896d48928`, up to `0059`). 57 patches in
-  `engine-patches/3.5/`, `0001` → `0059` (`0004` and `0010` are set aside in `pending/`).
-- The next free number is `0060`. Publish a new patch on the fork before pushing a `main` that points at it.
+  `nicolasvair/tracktion_engine_for_objekat`, branch `objekat-patches-3.5` (`d1117131d97`, `0061` on top of `0059`, not
+  published yet). 58 patches in `engine-patches/3.5/`, `0001` → `0061` (`0004` and `0010` are set aside in `pending/`,
+  `0060` is on `fix/export-latency-start`).
+- The next free number is `0062`. Publish a new patch on the fork before pushing a `main` that points at it.
 - **Never `git push --mirror`**: a local graft (`refs/replace/`) hangs the private pre-publication history
   under the public first commit. A copy is in `../objekat-historique-avant-greffe-2026-09-04.bundle`.
 - In the local clone `tracktion_engine/`, never delete the branch `objekat-patches` (old 3.2 base): it is its

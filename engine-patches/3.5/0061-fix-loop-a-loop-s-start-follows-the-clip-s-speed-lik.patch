@@ -1,0 +1,37 @@
+From d1117131d97981258341191ff4a068ac6b1853b1 Mon Sep 17 00:00:00 2001
+From: vair <79313360+nicolasvair@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 13:31:02 +0100
+Subject: [PATCH] fix(loop): a loop's start follows the clip's speed, like its
+ length (objekat 0061)
+
+WaveNodeRealTime receives the loop in clip time, as it does the offset, and
+scaled it with loop.rescaled (loop.getStart(), speed): the anchor being the
+start, only the length was multiplied. A looping clip whose speed is not 1 and
+whose loop does not start at 0 in the file played the right period from
+IN / speed. Both bounds are multiplied, as the old WaveNode does.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ .../tracktion_engine/playback/graph/tracktion_WaveNode.cpp  | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/modules/tracktion_engine/playback/graph/tracktion_WaveNode.cpp b/modules/tracktion_engine/playback/graph/tracktion_WaveNode.cpp
+index 719df2a1ca1..c3b5905f0ce 100644
+--- a/modules/tracktion_engine/playback/graph/tracktion_WaveNode.cpp
++++ b/modules/tracktion_engine/playback/graph/tracktion_WaveNode.cpp
+@@ -1938,7 +1938,11 @@ WaveNodeRealTime::WaveNodeRealTime (const AudioFile& af,
+                                     std::shared_ptr<AudioClipPlayhead> playheadToUse)
+     : TracktionEngineNode (ps),
+       editPositionTime (editTime),
+-      loopSectionTime (loop.rescaled (loop.getStart(), speed)),
++      // Patch local Objekat — 0061 : la boucle arrive en temps-CLIP, comme l'offset ; ses DEUX bornes se
++      // multiplient par la vitesse, comme dans l'ancien WaveNode. `rescaled` ancré sur le début ne
++      // mettait à l'échelle que la longueur : la boucle jouait depuis IN ÷ vitesse.
++      loopSectionTime (TimePosition::fromSeconds (loop.getStart().inSeconds() * speed),
++                       TimePosition::fromSeconds (loop.getEnd().inSeconds() * speed)),
+       offsetTime (off),
+       speedRatio (speed),
+       editItemID (itemIDToUse),
+-- 
+2.50.1 (Apple Git-155)
+
