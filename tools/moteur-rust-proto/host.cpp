@@ -5,11 +5,13 @@
 //   op-proto plughost ...            (lancé par les deux premiers quand --hosts > 0)
 // Lit un .objekat (format 55). Hors du périmètre du prototype, donc ignorés et COMPTÉS dans le JSON rendu :
 // clips inversés, courbes de vitesse, plugins internes autres que le compresseur.
+#import <AppKit/AppKit.h>
 #include "objproto.h"
 #include "../moteur-rust-bench/common.h"
 #include <juce_audio_devices/juce_audio_devices.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_audio_processors_headless/juce_audio_processors_headless.h>
+#include <juce_audio_processors/juce_audio_processors.h>      // les fenêtres des plugins, dans l'hôte seulement
 #include <juce_data_structures/juce_data_structures.h>
 #include <CoreAudio/CoreAudio.h>
 #include <execinfo.h>
@@ -746,6 +748,10 @@ int main (int argc, char** argv) {
     if (pos.empty()) { fprintf (stderr, "op-proto render|live PROJET ...\n"); return 2; }
     if (pos[0] == "plughost") return plughost (a);
     if (pos[0] == "pluginhost") return pluginHost (a);
+    if (pos[0] == "editeurs" && pos.size() > 1) {
+        Plan plan; if (! loadPlan (plan, juce::File::getCurrentWorkingDirectory().getChildFile (pos[1]), false)) return 2; juce::MessageManager::getInstance()->setCurrentThreadAsMessageThread();
+        juce::AudioPluginFormatManager fm; char exe[4096]; uint32_t len = sizeof exe; _NSGetExecutablePath (exe, &len); Hosts hs (exe, (int) opt ("isole", 1), 48000, 512, false, MACH_PORT_NULL, 30000); return editors (fm, hs, plan.plugins);
+    }
     if (pos[0] == "session" && pos.size() > 1) return session (a, pos);
     const bool render = pos[0] == "render";
     if (pos.size() < (render ? 3u : 2u)) return 2;

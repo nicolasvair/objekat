@@ -558,6 +558,10 @@ def touche():
     f, _, _ = duo(); j0, _ = sess(f, "0 play 0", .2, "--isole=2"); k = next(i for i, n in enumerate(j0["names"]) if "imiter" not in n); x = ("--isole=2", "--device=paced"); c = "0 play 0; 24000 touch %d 0 0.3" % k
     _, a = sess(f, "0 play 0", 4, *x); _, b = sess(f, c, 4, *x); j, y = sess(f, c + "; 72000 kill 0", 4, *x); ms = [h["ms"] for h in j["hosts"] if "touched" in h]; end = slice(130000, 190000)
     say(ms and max(ms) <= 50 and any("died" in h for h in j["hosts"]) and sum(j["silent_calls"]) > 0 and db((y - b)[:, end]) <= -100 and db((a - b)[:, end]) > -60, "réglage touché : remonté en %s ms ; hôte tué ensuite (%d appels muets), 1,2 s après écart au même réglage sans panne %s dB (le réglage pèse %s dB) ; %s" % ([round(m, 1) for m in ms], sum(j["silent_calls"]), db((y - b)[:, end]), db((a - b)[:, end]), j["hosts"]))
+def direct(n="chaine", seconds="5", *x):
+    """Étape 9, cadencé au bloc 32 : tout le trajet écouté passe par des plugins isolés ; un hôte meurt au milieu. Le fil audio n'alloue ni ne verrouille, et ne dépasse jamais."""
+    p = subprocess.run([BIN, "session", proj(n), "--device=paced", "--seconds=" + seconds, "--count-allocs", "--isole=2", "--listen=0:0", "--script=0 loop 24000 60000; 0 play 0; 120000 kill 0; 170000 seek 5000"] + [y.replace("@", ":") for y in x], capture_output=True, text=True, env=SPY); assert p.returncode == 0, p.stderr[-400:]; j = json.loads(p.stdout[p.stdout.index('{"live'):])
+    say(j["alloc_engine"] == j["locks"] == j["file_io"] == 0 and j["over_budget"] == 0 and any("died" in h for h in j["hosts"]), "%s : %d nœuds en direct, %d plugins isolés ; allocations moteur %d, verrous %d, fichier %d ; bloc p99 %s %%, pire %s %%, hors budget %d ; hôte tué puis revenu %s ; appels muets %s" % (n, j["live_nodes"], j["plugins"], j["alloc_engine"], j["locks"], j["file_io"], j["p99"], j["max"], j["over_budget"], [h for h in j["hosts"] if "died" in h], j["silent_calls"]))
 for part in o.parts:
     f, *x = part.split(":"); globals()[f](*x)
 shutil.rmtree(T); print("%d problème(s)" % bad); sys.exit(bad > 0)

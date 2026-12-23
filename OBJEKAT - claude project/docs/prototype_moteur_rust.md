@@ -69,7 +69,7 @@ par ses propres fils et déposée dans des anneaux. Le trajet live n'attend jama
    Décalage mesuré contre la théorie : jusqu'à 0,2 échantillon ; Rust : 0,008 au pire, quel que soit le bloc.
 3. Envoi pré-fader : un bloc entier passe après la fin de l'objet.
 4. Début d'export abîmé par la latence : corrigé sur `fix/export-latency-start` (patch 0060), non mergé.
-5. Fin d'un groupe coupée de la latence de sa chaîne.
+5. Fin d'un groupe coupée de la latence de sa chaîne : corrigé sur `fix/fin-groupe-envoi-courbe` (patch 0063), non mergé.
 
 `--compat` reproduit 1, 2 et 3 ; 4 et 5 sont exclus et comptés (64 à 335 échantillons selon le projet).
 **Sans `--compat`, 10 projets sur 17 dépassent -100 dBFS.** Le son changera donc un peu au passage au nouveau moteur :

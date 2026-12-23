@@ -80,6 +80,22 @@ Le plugin calcule en moins de 1 ms, mais l'aller-retour prend parfois 5 à 28 ms
 - Donner le groupe temps réel de la carte aux hôtes (`--host-wg=1`) : pire à l'unique essai. Éteint.
 - Budget d'un appel : la moitié de l'avance pour la session, 60 % du bloc pour l'écoute ; au-delà, le plugin se tait et revient en fondu.
 
+**Écoute en direct isolée (bloc 32), cadencée**, partie `direct` de `check_session.py`, machine chargée par deux exports
+
+- Quatre projets de synthèse (2 à 13 plugins) : 0 allocation, 0 verrou, 0 accès fichier côté moteur ; 0 bloc hors budget, hôte tué au milieu compris.
+- Un seul des quatre a un plugin isolé sur le trajet écouté lui-même (`envois_fx_groupe`) : bloc à 6 % du budget au 99ᵉ, soit 40 µs en tout ; pire 11,7 %.
+- Hôte tué : le plugin se tait 71 à 88 ms, puis revient.
+
+**Fenêtre d'un plugin hors de l'app**, `op-proto editeurs PROJET` et `essais/editeurs.py` : créée et tenue par l'hôte, jamais montrée
+
+- 55 plugins sur 56 créent leur fenêtre dans l'hôte, en 51 ms à 2 s (Weiss Deess : 9,4 s). Aucune affichée. Aucun hôte mort.
+- 44 sont dessinées en mémoire (> 8 couleurs). 10 ont leur taille mais une image vide : dessin par la carte graphique, supposé et non vérifié
+  (Pro-Q 4, Ozone Imager 2, pecheMeasure, Weiss Deess, Lossy 3, MiniBrute V, CMI V, Tape). ShaperBox reste à 1 × 1 : taille donnée plus tard, supposé.
+- Un réglage bougé remonte à l'app en 0,3 à 31 ms pour 51 plugins sur 55. Seuil de 50 ms dépassé juste après l'ouverture pour ShaperBox (248 ms),
+  Pure LoFi (234), Modular V3 (131) et Vocoder V (84) : le fil principal du plugin est encore occupé.
+- UAD Teletronix LA-3A (carte UAD absente) ouvre une alerte bloquante. Isolé, il ne fige que son hôte. **Écarté du banc : l'alerte peut apparaître à l'écran.**
+- **Reste à voir par l'utilisateur** : la fenêtre affichée par-dessus l'app, le clavier, le passage d'une app à l'autre, les écrans multiples. Rien de cela n'a été essayé.
+
 **Pièges du banc, pas de l'app**
 
 - Un plugin aléatoire peut l'être selon l'heure : ValhallaDelay, FutureVerb et Saturn 2 donnent le même son deux fois de suite, puis un autre. Espacer les rendus.
@@ -89,5 +105,4 @@ Le plugin calcule en moins de 1 ms, mais l'aller-retour prend parfois 5 à 28 ms
 - Réverbs modulées : `--amorce` refait ce que l'export de Tracktion joue dans chaque plugin avant le premier son.
 - Deux rendus identiques ne prouvent pas qu'un plugin est déterministe : FutureVerb donne deux fois le même son, puis un autre. En faire au moins quatre.
 
-**Pas fait** : manques en temps réel au calme ; écoute en direct isolée (bloc 32) ; allocations et verrous du fil audio avec isolation ; pannes en
-cadencé sur un vrai projet ; éditeur hors processus ; projets entiers avec plugins contre Tracktion ; les 7 plugins différents.
+**Pas fait** : manques en temps réel au calme ; pannes en cadencé sur un vrai projet ; projets entiers avec plugins contre Tracktion ; les 7 plugins différents.

@@ -340,10 +340,10 @@ struct Session {
     }
     void more (const Event& e, int64_t&) {
         auto& w = e.w; Listen l { groupNode (w.size() > 1 ? atoi (w[1].c_str()) : 0), w.size() > 2 ? atoi (w[2].c_str()) : 0, w.size() > 3 ? atoi (w[3].c_str()) : 1 }; if (w.size() > 2 && w[2] == "keys") l.count = 0; if (l.node >= 0) { l.name = doc->plan.names[(size_t) l.node]; l.slot = doc->slot[(size_t) l.node]; }
-        // Pannes d'un plugin isolé, et main sur sa fenêtre : `kill HÔTE` | `crash RANG` | `hang RANG` | `touch RANG RÉGLAGE VALEUR` (rang : dans `names`).
-        if (gHosts && (w[0] == "kill" || w[0] == "crash" || w[0] == "hang" || w[0] == "touch") && w.size() > 1) {
+        // Pannes d'un plugin isolé, et main sur sa fenêtre : `kill HÔTE` | `crash RANG` | `hang RANG` | `touch RANG RÉGLAGE VALEUR` | `editor RANG` (sa fenêtre, jamais montrée) (rang : dans `names`).
+        if (gHosts && (w[0] == "kill" || w[0] == "crash" || w[0] == "hang" || w[0] == "touch" || w[0] == "editor") && w.size() > 1) {
             const size_t k = (size_t) atoi (w[1].c_str()); if (w[0] == "kill") { gHosts->killHost ((int) k); return; }
-            if (k < doc->owned.size()) if (auto* r = dynamic_cast<Remote*> (doc->owned[k].p.get())) { if (w[0] != "touch") gHosts->sabotage (*r, w[0] == "crash" ? 1 : 2); else if (w.size() > 3) gHosts->poke (*r, kTouch, atoi (w[2].c_str()), (float) atof (w[3].c_str())); }
+            if (k < doc->owned.size()) if (auto* r = dynamic_cast<Remote*> (doc->owned[k].p.get())) { if (w[0] == "editor") gHosts->poke (*r, kEditor, 1, 0); else if (w[0] != "touch") gHosts->sabotage (*r, w[0] == "crash" ? 1 : 2); else if (w.size() > 3) gHosts->poke (*r, kTouch, atoi (w[2].c_str()), (float) atof (w[3].c_str())); }
             return;
         }
         if (w[0] == "edit") { if (offline) { prune(); if (auto D = open (juce::File::getCurrentWorkingDirectory().getChildFile (w[1]), ! asked.empty() && asked.back().doc ? asked.back().doc : doc)) change (D); } else { std::lock_guard<std::mutex> g (wantLock); wanted.push_back (w[1]); } return; }

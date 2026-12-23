@@ -69,8 +69,13 @@ Avec ces corrections, l'app rend comme ce moteur. **`main` ne les a pas.**
    le code. De même, l'envoi d'un enfant de groupe muet s'entend à l'export.
 2. **Un stem ou le Main compressé par la clé d'un de ses propres objets ne l'est pas du tout**, en export direct ou non : la clé
    est lue avant d'être écrite, rien n'ordonne les deux. En lecture : non mesuré, probablement selon l'ordre des fils.
-3. Un envoi sous courbe, dans un groupe rogné, démarre au niveau fixe de l'envoi et rejoint la courbe en 250 ms environ
-   (mesuré à l'export ; cause non cherchée, non corrigé par le patch).
+3. ~~Un envoi sous courbe, dans un groupe rogné, démarre au niveau fixe de l'envoi.~~ **FAUX, retiré** (mesuré par la session qui
+   corrige l'app) : changer le niveau fixe ne change rien (écart 0,0). L'écart de 250 ms environ est le retard du lissage de 50 ms :
+   Rust en `--compat` l'a dès le départ, l'app non, car elle se cale sur la courbe au premier bloc. Ce n'est pas un défaut de l'app.
+4. **Fin de groupe coupée de la latence de son contenu, et envoi d'un enfant** qui débordait jusqu'à un bloc de chaque côté de la
+   fenêtre du groupe : corrigés dans l'app sur la branche locale `fix/fin-groupe-envoi-courbe` (`24080d89`, patch moteur 0063),
+   ni publiée ni mergée. Reste dans l'app : à chaque tour d'un groupe bouclé, la latence d'un enfant est encore perdue.
+   **`KNOWN` et `--compat` restent tels quels jusqu'au merge** ; ensuite, refaire les références et retirer ces masques.
 
 ## Limite connue
 

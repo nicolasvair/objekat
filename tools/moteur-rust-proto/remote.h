@@ -25,8 +25,9 @@ static bool writeAll (int fd, const void* p, size_t n) { for (auto* c = (const c
 static bool sendMsg (int fd, std::mutex& m, Msg h, const void* data = nullptr, size_t size = 0) { h.size = (uint32_t) size; std::lock_guard<std::mutex> g (m); return writeAll (fd, &h, sizeof h) && (size == 0 || writeAll (fd, data, size)); }
 
 // ---------------------------------------------------------------- dans l'hôte
+struct Editor;
 struct Hosted : juce::AudioProcessorListener {
-    std::unique_ptr<juce::AudioPluginInstance> p; int id = 0, latency = 0; std::unique_ptr<std::atomic<float>[]> ours; int num = 0; std::atomic<double> dirtyAt { 0 }; std::atomic<int> busy { 0 };
+    std::unique_ptr<juce::AudioPluginInstance> p; std::shared_ptr<Editor> editor; int id = 0, latency = 0; std::unique_ptr<std::atomic<float>[]> ours; int num = 0; std::atomic<double> dirtyAt { 0 }; std::atomic<int> busy { 0 };
     std::function<void (int, float)> touched;
     // Un réglage qui bouge sans que nous l'ayons demandé vient de la fenêtre du plugin.
     void audioProcessorParameterChanged (juce::AudioProcessor*, int i, float v) override {
@@ -34,6 +35,22 @@ struct Hosted : juce::AudioProcessorListener {
         ours[(size_t) i].store (NAN); dirtyAt.store (ticksToMs (mach_absolute_time())); if (touched) touched (i, v);
     }
     void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails& d) override { if (d.programChanged || d.nonParameterStateChanged || d.latencyChanged) dirtyAt.store (ticksToMs (mach_absolute_time())); }
+};
+// La fenêtre du plugin, faite et tenue dans l'hôte. Ici elle n'est JAMAIS montrée : on la crée, on la dessine en mémoire, on dit ce qu'elle vaut.
+struct Editor {
+    std::unique_ptr<juce::AudioProcessorEditor> view; NSWindow* window = nil;
+    struct Report { int32_t ok = 0, w = 0, h = 0, colors = 0, resizable = 0, shown = 0; double ms = 0; };
+    static void spin (double s) { for (const double end = ticksToMs (mach_absolute_time()) + 1000 * s; ticksToMs (mach_absolute_time()) < end;) { @autoreleasepool { CFRunLoopRunInMode (kCFRunLoopDefaultMode, 0.01, true); while (NSEvent* e = [NSApp nextEventMatchingMask: NSEventMaskAny untilDate: nil inMode: NSDefaultRunLoopMode dequeue: YES]) [NSApp sendEvent: e]; } } }
+    Report open (juce::AudioPluginInstance& p) {
+        Report r; const double t0 = ticksToMs (mach_absolute_time()); [NSApplication sharedApplication]; [NSApp setActivationPolicy: NSApplicationActivationPolicyProhibited];
+        view.reset (p.createEditorIfNeeded()); if (! view) return r;
+        window = [[NSWindow alloc] initWithContentRect: NSMakeRect (0, 0, std::max (1, view->getWidth()), std::max (1, view->getHeight())) styleMask: NSWindowStyleMaskBorderless backing: NSBackingStoreBuffered defer: NO]; [window setReleasedWhenClosed: NO];
+        view->setVisible (true); view->addToDesktop (0, (void*) [window contentView]); r.ms = ticksToMs (mach_absolute_time()) - t0; spin (0.6);
+        r.ok = 1; r.w = view->getWidth(); r.h = view->getHeight(); r.resizable = view->isResizable(); r.shown = [window isVisible]; [window setContentSize: NSMakeSize (r.w, r.h)];
+        @autoreleasepool { NSView* c = [window contentView]; [c layoutSubtreeIfNeeded]; if (NSBitmapImageRep* b = [c bitmapImageRepForCachingDisplayInRect: [c bounds]]) { [c cacheDisplayInRect: [c bounds] toBitmapImageRep: b]; std::set<uint32_t> seen; const auto* d = [b bitmapData]; const long row = [b bytesPerRow], px = [b bitsPerPixel] / 8; if (d && px >= 3) for (long y = 0; y < [b pixelsHigh]; y += 3) for (long x = 0; x < [b pixelsWide]; x += 3) seen.insert ((uint32_t) d[y * row + x * px] << 16 | (uint32_t) d[y * row + x * px + 1] << 8 | d[y * row + x * px + 2]); r.colors = (int) seen.size(); } }
+        return r;
+    }
+    ~Editor() { if (view) { view->removeFromDesktop(); view.reset(); } [window close]; [window release]; }
 };
 static thread_local int tlHosted = -1; static PlugRegion* gRegion = nullptr;
 static void onCrash (int s) { if (gRegion) gRegion->culprit.store (tlHosted); signal (s, SIG_DFL); raise (s); }
@@ -48,7 +65,7 @@ static int pluginHost (std::map<std::string, std::string>& a) {
     os_workgroup_t wg = nullptr;
     { mach_port_array_t ports = nullptr; mach_msg_type_number_t n = 0; if (mach_ports_lookup (mach_task_self(), &ports, &n) == KERN_SUCCESS && n > 0 && MACH_PORT_VALID (ports[0])) wg = os_workgroup_create_with_port ("op", ports[0]); }
     juce::MessageManager::getInstance()->setCurrentThreadAsMessageThread();
-    juce::AudioPluginFormatManager fm; juce::addHeadlessDefaultFormatsToManager (fm);
+    juce::AudioPluginFormatManager fm; juce::addDefaultFormatsToManager (fm);      // avec leurs fenêtres : seul l'hôte en a
     static std::atomic<Hosted*> table[kInst]; std::mutex out; std::map<int, std::unique_ptr<Hosted>> all;
     std::vector<std::thread> pool;
     for (int k = 0; k < kLanes; ++k) pool.emplace_back ([&, k] {
@@ -94,12 +111,15 @@ static int pluginHost (std::map<std::string, std::string>& a) {
                 sendMsg (sock, out, re, &i, sizeof i);
             } else if (x.m.op == kClose && h) {
                 table[x.m.id].store (nullptr); while (h->busy.load()) usleep (200);
-                h->p->removeListener (h); all.erase (it);
+                h->editor.reset(); h->p->removeListener (h); all.erase (it);
             } else if (x.m.op == kSetState && h) {
                 for (int q = 0; q < h->num; ++q) h->ours[(size_t) q].store (NAN);
                 h->touched = nullptr; h->p->setStateInformation (x.data.getData(), (int) x.data.getSize()); h->dirtyAt.store (0);
                 h->touched = [&, id = h->id] (int q, float v) { Msg m; m.op = kTouched; m.id = id; m.a = q; m.v = v; sendMsg (sock, out, m); };
                 const auto i = info (*h); sendMsg (sock, out, re, &i, sizeof i);
+            } else if (x.m.op == kEditor && h) {
+                h->editor.reset(); Editor::Report e; if (x.m.a) { h->editor = std::make_shared<Editor>(); e = h->editor->open (*h->p); }
+                sendMsg (sock, out, re, &e, sizeof e);
             } else if (x.m.op == kTouch && h) h->p->getParameters()[x.m.a]->setValueNotifyingHost (x.m.v);      // comme une main sur la fenêtre du plugin
             tlHosted = -1;
         }
@@ -279,4 +299,26 @@ inline void Remote::processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffer&
     for (int q = 0; q < c; ++q) memcpy (b.getWritePointer (q), l.audio[q], sizeof (float) * (size_t) n);
     h->since[k].store (0); h->busy[k].store (false, std::memory_order_release); m.clear();
     if (fresh) { b.applyGainRamp (0, n, 0, 1); fresh = false; back = 0; }
+}
+// Une demande de fenêtre : la réponse dit sa taille et si elle dessine quelque chose. Hors du fil audio, qui continue de jouer.
+static Editor::Report askEditor (Hosts& hs, Remote& r, bool on) {
+    Editor::Report e; auto* h = r.host.load(); if (! h || h->dead.load()) return e; Msg m; m.op = kEditor; m.id = r.id; m.a = on; { std::lock_guard<std::mutex> g (hs.got); m.seq = ++hs.seqs; }
+    sendMsg (h->sock, h->out, m); juce::MemoryBlock b; if (hs.wait (m.seq, h, b)) memcpy (&e, b.getData(), std::min (sizeof e, b.getSize())); return e;
+}
+static int windowsOnScreen (pid_t pid) {
+    int n = 0; if (CFArrayRef a = CGWindowListCopyWindowInfo (kCGWindowListOptionOnScreenOnly, kCGNullWindowID)) { for (NSDictionary* d in (NSArray*) a) n += [[d objectForKey: (NSString*) kCGWindowOwnerPID] intValue] == pid; CFRelease (a); } return n;
+}
+//   op-proto editeurs PROJET : la fenêtre de chaque plugin du projet, dans son hôte, sans rien montrer.
+static int editors (juce::AudioPluginFormatManager& fm, Hosts& hs, const std::vector<PluginDef>& defs) {
+    (void) fm;
+    for (auto& d : defs) {
+        juce::String err; auto p = hs.open (d, err); auto* r = dynamic_cast<Remote*> (p.get()); if (! r) { printf ("{\"name\":\"%s\",\"error\":\"%s\"}\n", d.name.toRawUTF8(), err.trim().toRawUTF8()); continue; }
+        auto* h = r->host.load(); const auto e = askEditor (hs, *r, true); const int seen = windowsOnScreen (h->pid);
+        // Un réglage bougé avec la fenêtre ouverte : le premier qui n'est pas le contournement, vers une valeur qu'il n'a pas.
+        double ms = -1; const size_t before = [&] { std::lock_guard<std::mutex> g (hs.got); return hs.log.size(); }();
+        for (int k = 0; k < std::min (6, r->info.params) && ms < 0; ++k) { hs.poke (*r, kTouch, k, 0.31f + 0.07f * (float) k); for (int q = 0; q < 200 && ms < 0; ++q) { usleep (1000); std::lock_guard<std::mutex> g (hs.got); if (hs.log.size() > before) ms = atof (hs.log.back().substr (hs.log.back().find ("\"ms\":") + 5).c_str()); } }
+        const auto x = askEditor (hs, *r, false); (void) x;
+        printf ("{\"name\":\"%s\",\"ok\":%d,\"w\":%d,\"h\":%d,\"colors\":%d,\"open_ms\":%.0f,\"touch_ms\":%.2f,\"params\":%d,\"window_visible\":%d,\"on_screen\":%d,\"alive\":%d}\n", r->info.name, e.ok, e.w, e.h, e.colors, e.ms, ms, r->info.params, e.shown, seen, (int) ! h->dead.load()); fflush (stdout);
+    }
+    return 0;
 }
