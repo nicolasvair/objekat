@@ -55,6 +55,9 @@ impl Events {
 #[derive(Clone, Copy, Default)]
 pub struct Follow { t: i64, playing: bool, seg: u64 }
 impl Follow {
+    /// La lecture arrive-t-elle là où on l'attendait ?
+    pub fn meets(&self, u: &Run) -> bool { u.t == self.t && u.playing == self.playing }
+    pub fn at(u: &Run) -> Follow { Follow { t: u.t, playing: u.playing, seg: u.seg } }
     /// (la timeline a sauté, et ce n'est pas un simple tour de boucle)
     fn step(&mut self, u: &Run) -> (bool, bool) {
         let jump = u.t != self.t || u.playing != self.playing;
@@ -66,13 +69,15 @@ impl Follow {
 
 /// Un clip : ses messages, triés, en secondes : l'arrondi vient à la fin, sinon il se répéterait à chaque tour. `looped` : la période, et où
 /// elle en est au bord gauche. `cut` : où ses notes s'éteignent. `late` : le retard avec lequel Tracktion reprend ce qui était en cours, `grid`, `edge` : la taille et le bord de ses blocs (`compat`).
-pub struct MidiClip { pub ev: Vec<OPNote>, pub start: f64, pub sr: f64, pub looped: Option<(f64, f64)>, pub late: i64, pub grid: i64, pub edge: i64, pub cut: i64, pub follow: Follow, pub held: u128 }
+pub struct MidiClip { pub ev: Vec<OPNote>, pub start: f64, pub sr: f64, pub looped: Option<(f64, f64)>, pub late: i64, pub grid: i64, pub edge: i64, pub cut: i64, pub follow: Follow, pub held: u128,
+    /// Après un raccord : jusqu'où les messages sont déjà partis. Une avance changée en laisse à rattraper, ou en ferait rejouer.
+    pub sent: Option<i64> }
 fn bit(p: u8) -> u128 { 1u128 << (p & 127) }
 fn bits(mut m: u128, mut f: impl FnMut(u8)) { while m != 0 { f(m.trailing_zeros() as u8); m &= m - 1; } }
 fn is_on(b: [u8; 3]) -> bool { b[0] & 0xf0 == 0x90 && b[2] > 0 }
 fn is_off(b: [u8; 3]) -> bool { b[0] & 0xf0 == 0x80 || b[0] & 0xf0 == 0x90 && b[2] == 0 }
 fn track(held: &mut u128, b: [u8; 3]) { if is_on(b) { *held |= bit(b[1]) } else if is_off(b) { *held &= !bit(b[1]) } }
-fn let_go(held: &mut u128, at: i64, live: u8, out: &mut Events) { bits(std::mem::take(held), |p| out.add(OPMidi { at, b: [0x80, p, 0], live })); }
+pub fn let_go(held: &mut u128, at: i64, live: u8, out: &mut Events) { bits(std::mem::take(held), |p| out.add(OPMidi { at, b: [0x80, p, 0], live })); }
 
 /// Ce que des messages ont laissé : la dernière valeur de chaque expression, la vélocité de chaque note en cours.
 struct Past { vel: [u8; 128], cc: [u8; 128], poly: [u8; 128], on: u128, ccs: u128, polys: u128, wide: [Option<[u8; 3]>; 3] }
@@ -147,6 +152,15 @@ impl MidiClip {
         let at = |x: i64| u.off as i64 - split + x - u.t;
         // Le bord gauche d'un clip bouclé peut tomber au milieu d'un tour.
         if t < end && (jump && (u.t > e.s_in || self.late > 0 && u.t == e.s_in) || self.looped.is_some() && t == e.s_in) { self.resume(t, last, at(t), if jump && u.t == t { self.late } else { 0 }, out); }
+        let mut low = i64::MIN;
+        match self.sent.take() {
+            Some(s) if !jump && s < u.t => {
+                let (base, ..) = self.turn(u.t);
+                for x in &self.ev { let k = self.at(base, x); if k >= s.max(e.s_in) && k < u.t && k < e.s_out { track(&mut self.held, x.b); out.add(OPMidi { at: at(u.t), b: x.b, live: 0 }); } }
+            }
+            Some(s) if !jump && s > u.t => { low = s; if s > u.t + u.len as i64 { self.sent = Some(s); } }
+            _ => {}
+        }
         while t < end {
             let (base, from, next) = self.turn(t);
             let mut turn = t == from && t > e.s_in;
@@ -158,6 +172,7 @@ impl MidiClip {
                 let k = self.at(base, x);
                 if turn && (k > t || is_on(x.b)) { let_go(&mut self.held, at(t), 0, out); turn = false; }
                 if k >= stop { break; }
+                if k < low { continue; }
                 track(&mut self.held, x.b);
                 out.add(OPMidi { at: at(k), b: x.b, live: 0 });
             }
@@ -278,7 +293,7 @@ mod tests {
     use crate::map::local;
     const SR: f64 = 48000.0;
     fn n(t: f64, a: u8, b: u8, c: u8) -> OPNote { OPNote { t, b: [a, b, c], pad: [0; 5] } }
-    fn clip(ev: Vec<OPNote>, start: f64, looped: Option<(f64, f64)>) -> MidiClip { MidiClip { ev, start, sr: SR, looped, late: 0, grid: 0, edge: 0, cut: i64::MAX, follow: Default::default(), held: 0 } }
+    fn clip(ev: Vec<OPNote>, start: f64, looped: Option<(f64, f64)>) -> MidiClip { MidiClip { ev, start, sr: SR, looped, late: 0, grid: 0, edge: 0, cut: i64::MAX, follow: Default::default(), held: 0, sent: None } }
     /// Joue de `from` à `to`, et rend les messages à leur échantillon absolu.
     fn play(c: &mut MidiClip, e: &Envelope, from: i64, to: i64, block: usize) -> Vec<(i64, [u8; 3])> {
         let (mut v, mut t) = (vec![], from);

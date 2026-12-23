@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """Preuves du transport, de l'écoute et de l'enregistrement, sans Tracktion :  ./check_session.py --work DIR PARTIE...
 La timeline attendue est recalculée ICI, à partir des gestes, et comparée au rendu d'une traite du même projet."""
-import argparse, atexit, json, os, shutil, subprocess, sys, tempfile
+import argparse, atexit, glob, json, os, shutil, subprocess, sys, tempfile
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); BUILD = os.environ.get("OP_BUILD", HERE + "/build"); BIN = BUILD + "/op-proto"
 a = argparse.ArgumentParser(); a.add_argument("--work", required=True); a.add_argument("parts", nargs="+"); o = a.parse_args()
@@ -305,6 +305,210 @@ def late():
         j = run("live", proj(n), "--device=paced", "--hosts=2", "--block=128", "--seconds=5", "--stall=%d" % k)
         say(j["held"] == 0 and j["late_chains_blocks"] > 50, "%s, hôte endormi un bloc sur %d : %d blocs manqués, %d note(s) restée(s)" % (n, k, j["late_chains_blocks"], j["held"]))
 
+# ---------------- étape 8 : modifier pendant la lecture
+import copy, random, uuid
+def fresh(x):
+    """Une copie aux identifiants neufs, plugins compris."""
+    x = copy.deepcopy(x)
+    def w(v):
+        if isinstance(v, dict):
+            if isinstance(v.get("id"), str): v["id"] = str(uuid.uuid4()).upper()
+            for y in v.values(): w(y)
+        elif isinstance(v, list): [w(y) for y in v]
+    w(x); return x
+def shift(i, d):
+    i["startTime"] += d; [shift(c, d) for c in i["kind"].get("children", [])]
+def every(items):
+    for i in items: yield i; yield from every(i["kind"].get("children", []))
+def crop(i, a, b):
+    """Rogner à [a, b] : la source suit le bord gauche."""
+    s = i["startTime"]; i["startTime"] = a; i["duration"] = b - a; k = i["kind"]
+    if k["type"] == "clip": k["sourceOffset"] = k.get("sourceOffset", 0) + (a - s) * k.get("speedRatio", 1)
+def plug(n="lowpass"):
+    q = {"latence": lambda: limiter(json.load(open(proj("latence"))))}.get(n)
+    return fresh(q() if q else next(x for x in json.load(open(proj("chaine")))["items"][0]["plugins"] if x["formatName"] == "AudioUnit"))
+def geste(p, name, at=1.5):
+    """Un geste de l'app, sur le projet p, l'instant `at` étant sous la tête."""
+    p = copy.deepcopy(p); L = p["items"]; under = [i for i in L if i["startTime"] < at < i["startTime"] + i["duration"]] or L[:]; i = under[0] if under else {}; main = next(s for s in p["stems"] if s["name"] == "Main")
+    if name == "ajouter": c = fresh(i); shift(c, -.137); c["lane"] = 9; L.append(c)
+    elif name == "supprimer": L.remove(i)
+    elif name == "deplacer": shift(i, .0713)
+    elif name == "couper":
+        a, b, m = i["startTime"], i["startTime"] + i["duration"], at + .11; c = fresh(i); crop(i, a, m); crop(c, m, b); L.insert(L.index(i) + 1, c)
+    elif name == "rogner": crop(i, i["startTime"], at + .02)
+    elif name == "muet": i["isMuted"] = not i.get("isMuted", False)
+    elif name == "muet-groupe": g = next((i for i in under if i in top(p)), i); g["isMuted"] = not g.get("isMuted", False)
+    elif name == "loin-groupe": shift(next((i for i in under if i in top(p)), i), 500)
+    elif name == "gain": i["volume"] = i.get("volume", 0) - 6
+    elif name == "grouper":
+        a = min(x["startTime"] for x in under); b = max(x["startTime"] + x["duration"] for x in under); g = fresh(top(json.load(open(proj("groupes"))))[0])
+        for x in under: L.remove(x)
+        g.update(startTime=a, duration=b - a, plugins=[], sends=[], automation=[], volume=0, pan=0, fadeIn=0, fadeOut=0, loopEnabled=False, isMuted=False, stemID=i.get("stemID")); g["kind"]["children"] = under; L.append(g)
+    elif name.startswith("plugin"):      # plugin[-latence][-main|-groupe]
+        x = main if "main" in name else i; x["plugins"] = x.get("plugins", []) + [plug("latence" if "latence" in name else "lowpass")]
+    elif name.startswith("retirer"): x = main if "main" in name else i; x["plugins"] = x["plugins"][:-1]
+    elif name.startswith("neutre"):      # un étage à 0 dB au milieu de la chaîne : rien ne doit bouger, ni maintenant ni un écho plus tard
+        x = main if "main" in name else next((i for i in L if i in top(p)), i) if "groupe" in name else i; v = x.get("plugins", []); x["plugins"] = v[:len(v) // 2] + [dict(id=str(uuid.uuid4()).upper(), name="Gain", identifier="objGainStage", formatName="TracktionInternal", isEnabled=True)] + v[len(v) // 2:]
+    elif name == "inverser": i["plugins"] = i["plugins"][::-1]
+    elif name == "rien": pass
+    else: raise KeyError(name)
+    return p
+def edits(j): return [e["edited"] for e in j["log"] if "edited" in e]
+
+def same(n, *x):
+    """G1 : remplacer le projet par lui-même, huit fois, en lecture : identique."""
+    x = [y.replace("@", ":") for y in x]; f = write(n, json.load(open(proj(n)))); base = "0 loop 0 100000; 0 play 0"; _, a = sess(n, base, 5, *x)
+    j, b = sess(n, base + "".join("; %d edit %s" % (20000 + 23017 * k, f) for k in range(8)), 5, *x); d = a - b
+    say(len(edits(j)) == 8 and db(a) > -60 and not d.any() and not j["feed_missed"], "%s %s : 8 remplacements par le même, écart %s dB, %d nœud(s) touché(s), %d instances, 1er %s" % (n, " ".join(x), db(d), j["touched"], j["instances"], next(iter(np.flatnonzero(np.abs(d).max(0))), None)))
+
+def joint(n, kinds="ajouter,supprimer,deplacer,couper,rogner,muet,grouper"):
+    """G2, G3, G5 : sans effets, le son est le fondu des deux projets joués d'une traite, et rien d'autre."""
+    q = dry(n); p = json.load(open(q)); play = "0 play 0"; _, a = sess(q, play, 5)
+    for g in kinds.split(","):
+        f = write(n, geste(p, g)); _, b = sess(f, play, 5); j, x = sess(q, play + "; 72000 edit " + f, 5); W = edits(j)[0]; k = np.clip((np.arange(x.shape[1]) - W + .5) / 512, 0, 1); d = np.abs(x - (a * (1 - k) + b * k)).max(0)
+        say(db(d) <= -100, "%s, %s : écart au fondu attendu %s dB, avant et 2 s après %s dB, l'autre version différait de %s dB, touchés %d" % (n, g, db(d), db(np.r_[d[:W], d[W + 96000:]]), db((a - b)[:, W:]), j["touched"]))
+
+def neutral(*names):
+    """Un geste qui ne change pas le son, là où il y a des délais, des réverbes, des racks : identique jusqu'au bout. Un plugin qui verrait
+    un bloc deux fois, ou en manquerait un, s'entendrait un écho plus tard."""
+    for n in names or "chaine latence envois_fx envois_fx_groupe rack_imbrique parallele cle_rack midi midi_latence groupe_latence boucle_fx".split():
+        play = "0 play 0"; _, a = sess(n, play, 5); p = json.load(open(proj(n)))
+        for g in "neutre,neutre-main,neutre-groupe,grouper".split(","):
+            f = write(n, geste(p, g)); _, b = sess(f, play, 5); own = db(a - b); j, y = sess(n, play + "; 60011 edit %s; 110000 edit %s" % (f, proj(n)), 5); d = np.abs(y - a).max(0)
+            say(len(edits(j)) == 2 and db(d) <= max(-110, own + 6), "%s, %s puis retour : écart %s dB (les deux projets joués d'une traite : %s), 1er %s, touchés %d, à deux passages %d" % (n, g, db(d), own, next(iter(np.flatnonzero(d > 3e-6)), None), j["touched"], j["twice"]))
+def step(y, at): return np.abs(np.diff(y[:, max(at - 600, 0):at + 6000], 2)).max()
+def level(y, at): return np.sqrt((y[:, at - 960:at + 5760] ** 2).reshape(2, -1, 96).mean((0, 2)) + 1e-12)
+def seam(n, kinds="plugin,plugin-latence,plugin-main,plugin-latence-main,ajouter,deplacer,supprimer", *x):
+    """G4, à cinq instants : ni marche plus grande que celle des sons purs, ni creux sous le plus faible des deux, sauf celui du fondu lui-même
+    (deux sons en opposition de phase s'annulent en se croisant, quel que soit le moteur ; une latence qui arrive croise un son avec lui-même :
+    ce qui la précède prend 96 échantillons d'avance, puis le plugin les rend). Un plugin qui reste ne peut pas
+    rattraper ces 96 échantillons sans les entendre : 7 dB au plus, le temps du fondu. Un objet déplacé sous un délai garde les échos d'avant : pas de creux à juger. `trou` : durée passée 6 dB sous tout ça."""
+    x = [y.replace("@", ":") for y in x]; f0 = proj(n); p0 = json.load(open(f0)); play = "0 play 0"
+    for g in kinds.split(","):      # `<geste` : dans l'autre sens, du projet changé vers l'original
+        p = p0; back = g[0] == "<"; f0, f = proj(n), write(n, geste(p, g.lstrip("<")))
+        if back: f0, f = f, f0
+        _, a = sess(f0, play, 5, *x)
+        worst, dip, raw, late, lost, hole = 0, 0, 0, -240, 0, 0; _, b = sess(f, play, 5, *([] if g == "supprimer" else x))
+        for at in (48000, 60011, 72222, 83333, 96001):
+            j, y = sess(f0, play + "; %d edit %s" % (at, f), 5, *x); W = edits(j)[-1]; lost += j["feed_missed"]; k = np.clip((np.arange(y.shape[1]) - W + .5) / 512, 0, 1)
+            k2 = np.roll(k, 96); k2[:96] = 0; early = a * (1 - k) + np.roll(a, -96, 1) * k
+            worst = max(worst, step(y, W) / max(step(a, W), step(b, W), 1e-4)); low = lambda *v: (lambda m: np.minimum(m, np.minimum(np.roll(m, 1), np.roll(m, -1)))[1:-1])(np.minimum.reduce([level(z, W) for z in v])); q = np.maximum(level(y, W)[1:-1], 1e-3)
+            miss = lambda *v: 20 * np.log10(np.maximum(low(*v), 1e-3) / q); m = miss(*([a, b, a * (1 - k) + b * k] + ([early * (1 - k2) + np.roll(early, 96, 1) * k2] if "latence" in g else [])))
+            raw = max(raw, miss(a, b).max()); dip = max(dip, m.max()); hole = max(hole, (m > 6).sum() * 2); late = max(late, db((y - b)[:, W + 96000:]))
+        say(worst < 1.3 and (dip < (7 if "latence" in g else 1) or (n, g) == ("chaine", "deplacer")) and lost == 0, "%s %s, %s : plus grande marche ×%.2f, creux %.1f dB (%.1f avec celui du fondu), trou %d ms, 2 s après %s dB, manqués %d, touchés %d" % (n, " ".join(x), g, worst, dip, raw, hole, late, lost, j["touched"]))
+
+def voices():
+    """Des gestes DANS un rack : les autres voix, et ce qui suit, n'y voient rien. Une voix neutre muette ajoutée ou retirée, un étage à 0 dB
+    glissé dans une voix : identique jusqu'au bout. Un passe-bas dans une voix : ni marche ni creux."""
+    gain = lambda **k: dict(id=str(uuid.uuid4()).upper(), name="Gain", identifier="objGainStage", formatName="TracktionInternal", isEnabled=True, **k)
+    for n in ("parallele", "rack_imbrique", "cle_rack", "rack_envois"):
+        p = json.load(open(proj(n))); play = "0 play 0"; _, a = sess(n, play, 5)
+        def racks(x):
+            if isinstance(x, dict):
+                if isinstance(x.get("rack"), dict) and x["rack"].get("voices"): yield x["rack"]
+                x = list(x.values())
+            if isinstance(x, list):
+                for y in x: yield from racks(y)
+        def go(what):
+            q = copy.deepcopy(p); r = list(racks(q))[-1 if "fond" in what else 0]; v = r["voices"]
+            if "etage" in what: v[0].append(gain())
+            elif "voix" in what: r["voiceMutes"] = (r.get("voiceMutes") or [False] * len(v)) + [True]; v.append([plug()])
+            else: v[0].append(plug())
+            return write(n, q)
+        for what in ("etage", "etage-fond", "voix", "passe-bas"):
+            f = go(what); _, b = sess(f, play, 5); own = db(a - b); j, y = sess(n, play + "; 60011 edit %s; 110000 edit %s" % (f, proj(n)), 5); W = edits(j)
+            if what != "passe-bas": d = np.abs(y - a).max(0); say(db(d) <= max(-110, own + 6), "%s, %s : écart %s dB (d'une traite %s), touchés %d, à deux passages %d" % (n, what, db(d), own, j["touched"], j["twice"]))
+            else: r = max(step(y, w) / max(step(a, w), step(b, w), 1e-4) for w in W); say(r < 1.3 and db(a - b) > -100, "%s, %s : plus grande marche ×%.2f, fin %s dB, touchés %d, à deux passages %d" % (n, what, r, db((y - a)[:, W[1] + 96000:]), j["touched"], j["twice"]))
+
+def notes():
+    """G6 : gestes sur des objets MIDI pendant que des notes sonnent ; à la fin, aucune ne reste. Un clip inchangé ne rejoue pas les siennes."""
+    for n in ("midi", "midi_groupe", "midi_expr", "midi_boucle"):
+        p = json.load(open(proj(n)))
+        for g in "supprimer,deplacer,couper,rogner,muet,plugin,plugin-latence,plugin-main,ajouter".split(","):
+            f = write(n, geste(p, g, .9)); j, _ = sess(n, "0 play 0; " + "; ".join("%d edit %s" % (30011 + 7013 * k, f if k % 2 == 0 else proj(n)) for k in range(9)) + "; 200000 stop", 5)
+            say(j["held"] == 0 and len(edits(j)) == 9, "%s, %s puis retour, 9 fois : %d note(s) restée(s), %d au plus, %d instances" % (n, g, j["held"], j["held_max"], j["instances"]))
+        f = write(n, geste(p, "plugin-latence", .9)); logs = []
+        for s in ("0 play 0", "0 play 0; 40000 edit %s" % f): sess(n, s, 4, "--midi-log=" + T + "/m.log"); logs.append(open(T + "/m.log").read().split("\n"))
+        on = [sum(" 90 " in l and not l.endswith(" 0") for l in x) for x in logs]; say(on[1] - on[0] <= 1, "%s, un limiteur ajouté après le synthé : %d notes jouées, %d sans le geste" % (n, on[1], on[0]))
+def beside(f, p):
+    """Écrit à côté d'un vrai projet (une copie) pour retrouver ses sons ; effacé à la fin."""
+    q = os.path.join(os.path.dirname(f), "_%d_%d.objekat" % (os.getpid(), len(made))); json.dump(p, open(q, "w")); made.append(q); return q
+KINDS = "ajouter supprimer deplacer couper rogner muet gain grouper plugin plugin-latence plugin-main plugin-latence-main neutre-main retirer retirer-main inverser".split()
+def gust(p, rng, t, kinds):
+    """Un geste tiré au sort, sur l'un des objets sous la tête, à toute profondeur."""
+    for _ in range(20):
+        g = kinds[rng.randint(len(kinds))]; q = copy.deepcopy(p)
+        if g == "supprimer" and sum(not i.get("isMuted") for i in q["items"]) < 3: continue
+        if rng.randint(2) and top(q) and "main" not in g:      # dans un groupe : ses enfants sont une liste comme une autre
+            h = [x for x in top(q) if x["startTime"] < t < x["startTime"] + x["duration"] and not x.get("loopEnabled") and x["kind"]["children"]]
+            if not h: continue
+            h = h[rng.randint(len(h))]; r = dict(q, items=h["kind"]["children"]); r = geste(r, g, t); h["kind"]["children"] = r["items"]; q["stems"] = r["stems"]
+        elif not any(x["startTime"] < t < x["startTime"] + x["duration"] for x in q["items"]) and "main" not in g: continue
+        else: q["items"] = [q["items"][k] for k in rng.permutation(len(q["items"]))]; q = geste(q, g, t)
+        return g, q
+    return "rien", p
+def busiest(p, span):
+    """L'instant d'où l'on entend le plus d'objets pendant `span` secondes."""
+    v = [(i["startTime"], i["startTime"] + i["duration"]) for i in every(p["items"]) if not i.get("isMuted") and i["duration"] < 1e5]; return max(range(0, int(max(b for _, b in v)) + 1), key=lambda t: sum(max(0, min(b, t + span) - max(a, t)) for a, b in v))
+def burst(f, t="", mode="paced", seconds="10", listen="", seed="1", kinds=""):
+    """G5 à G9 : un geste tous les quarts de seconde, sur un vrai projet, la tête partant de `t`. offline : les effets à mémoire ôtés, et
+    2 s après le dernier geste, le son est celui du projet final."""
+    seconds, rng = float(seconds), np.random.RandomState(int(seed)); p = json.load(open(f)); t = float(t) if t else busiest(p, seconds); kinds = kinds.split(",") if kinds else KINDS
+    if mode == "offline": kinds = [k for k in kinds if "plugin" not in k and "retirer" not in k and k != "inverser"] + ["plugin-latence", "plugin-latence-main"]
+    if mode == "offline":
+        def w(x):
+            keep = lambda v: [w(y) for y in v if "AUPeakLimiter" in json.dumps(y) or y.get("rack") or "objGain" in y.get("identifier", "")]
+            if isinstance(x, dict): return {k: keep(v) if k == "plugins" and isinstance(v, list) else [keep(y) for y in v] if k == "voices" else w(v) for k, v in x.items()}
+            return [w(y) for y in x] if isinstance(x, list) else x
+        p = w(p)
+    first = beside(f, p); names, last, script, at = [], first, "0 play %d" % (t * 48000), 24000
+    while at < (seconds - 3.5) * 48000:
+        g, p = gust(p, rng, t + at / 48000 + .15, kinds); last = beside(f, p); names.append(g); script += "; %d edit %s" % (at, last); at += int(rng.randint(4000, 20000))
+    if mode == "offline":
+        x = ["--listen=" + listen.replace("@", ":"), "--input=silence"] if listen else []; j, y = sess(first, script, seconds, *x); _, b = sess(last, "0 play %d" % (t * 48000), seconds); W = edits(j)[-1]; d = (y - b)[:, W + 96000:]
+        say(db(d) <= -100 and j["feed_missed"] == 0, "%s : %d gestes, %d raccords, manqués %d, 2 s après le dernier : écart %s dB (son %s dB), à deux passages %d, %d touchés [%s]" % (os.path.basename(f), len(names), len(edits(j)), j["feed_missed"], db(d), db(b[:, W + 96000:]), j["twice"], j["touched"], " ".join(names))); return
+    p = subprocess.run([BIN, "session", first, "--device=paced", "--seconds=%g" % seconds, "--count-allocs", "--script=" + script] + (["--listen=" + listen.replace("@", ":")] if listen else []), capture_output=True, text=True, env=SPY); assert p.returncode == 0, p.stderr[-500:]; open(T + "/../op_spy.txt", "w").write(p.stderr); j = json.loads(p.stdout[p.stdout.index('{"'):])
+    say(j["over_budget"] == j["feed_missed"] == j["alloc_engine"] == j["locks"] == j["file_io"] == 0 and len(edits(j)) > 5, "%s%s : %d gestes, %d raccords ; hors budget %d, pire bloc %s %%, manqués %d ; allocations moteur %d (plugins %d), verrous %d, fichier %d ; ouverture la plus longue %s ms, instances %d, notes tenues %d, à deux passages %d" % (os.path.basename(f), " écoute" if listen else "", len(names), len(edits(j)), j["over_budget"], j["max"], j["feed_missed"], j["alloc_engine"], j["alloc_plugin"], j["locks"], j["file_io"], j["open_ms"], j["instances"], j.get("held", 0), j["twice"]))
+def clicks(f, seed="1", seconds="7", listen=""):
+    """G4 sur une rafale : autour de chaque raccord, la marche la plus raide, comparée à celles que le projet d'avant et celui d'après ont
+    au même endroit, chacun joué seul. Un clic serait plus raide que les deux. Témoin : le même passage sans fondu, coupé net."""
+    from concurrent.futures import ThreadPoolExecutor
+    seconds, rng = float(seconds), np.random.RandomState(int(seed)); p = json.load(open(f)); t = busiest(p, seconds); go = "0 play %d" % (t * 48000); files, names, script, at = [beside(f, p)], [], go, 24000
+    x = ["--listen=" + listen.replace("@", ":"), "--input=silence"] if listen else []
+    while at < (seconds - 1) * 48000: g, p = gust(p, rng, t + at / 48000 + .15, KINDS); files.append(beside(f, p)); names.append(g); script += "; %d edit %s" % (at, files[-1]); at += int(rng.randint(9000, 20000))
+    j, y = sess(files[0], script, seconds, *x); W = edits(j)
+    def alone(k):
+        q = T + "/c%d.f32" % k; run("session", files[k], "--script=" + go, "--seconds=%g" % seconds, "--out=" + q, *x); r = f32(q); os.remove(q); return r
+    with ThreadPoolExecutor(4) as e: R = list(e.map(alone, range(len(files))))
+    def rough(v, a, b, wide=0):      # la raideur par tranches de 64 échantillons ; `wide` : la plus forte à ± 256 près, une attaque voisine ne masque pas un clic
+        m = np.abs(np.diff(v[:, a - 600:b], 2)).max(0); m = m[:len(m) // 64 * 64].reshape(-1, 64).max(1); return np.maximum.reduce([np.roll(m, q) for q in range(-wide, wide + 1)])[wide:len(m) - wide]
+    r, cut = [], []
+    for k, w in enumerate(W):
+        e = min(w + 6000, (W[k + 1] if k + 1 < len(W) else y.shape[1]) - 600); quiet = np.maximum(np.maximum(rough(R[k], w, e, 4), rough(R[k + 1], w, e, 4)), 3e-4)
+        r.append(((rough(y, w, e)[4:-4] / quiet).max(), names[k])); cut.append((rough(np.hstack([R[k][:, :w], R[k + 1][:, w:]]), w, e)[4:-4] / quiet).max())
+    say(len(W) == len(names) and max(r)[0] <= 1.3 and j["feed_missed"] == 0, "%s%s, tirage %s : %d raccords, marche la plus raide × %.2f (%s), manqués %d ; au-delà de 1,3 : %s ; témoin coupé net : × %.2f, %d au-delà" % (os.path.basename(f), " écoute" if listen else "", seed, len(W), *max(r), j["feed_missed"], [(round(a, 2), n) for a, n in r if a > 1.3], max(cut), sum(c > 1.3 for c in cut)))
+def leak(n="envois_fx"):
+    """G9 : quatre fois plus de gestes ne coûtent pas plus de mémoire, et il ne reste que les plugins du projet."""
+    p = json.load(open(proj(n))); f = [write(n, geste(p, g)) for g in ("plugin-latence", "ajouter", "grouper")] + [proj(n)]; peak = []
+    for k in (60, 240):
+        q = subprocess.run(["/usr/bin/time", "-l", BIN, "session", proj(n), "--seconds=50", "--script=0 loop 0 100000; 0 play 0; " + "; ".join("%d edit %s" % (5000 + i * 9000, f[i % 4]) for i in range(k))], capture_output=True, text=True)
+        j = json.loads(q.stdout[q.stdout.index('{"'):]); peak.append(int(next(l for l in q.stderr.split("\n") if "peak memory" in l).split()[0]) / 1e6); used = j["instances"], j["docs"], len(edits(j))
+    k0, _ = sess(n, "0 play 0", 1); say(peak[1] < peak[0] * 1.1 and used[0] == k0["instances"], "%s : pic %.0f Mo après 60 gestes, %.0f après %d ; %d instances pour %d dans le projet, %d état(s) gardé(s)" % (n, *peak, used[2], used[0], k0["instances"], used[1]))
+def mixed(n="groupes", seed="1", *x):
+    """G8 : gestes, sauts, arrêts, boucles et écoute mêlés, pendant une prise. La prise est celle qu'on ferait sans les gestes ; 2 s après le
+    dernier, le son aussi est celui du projet final suivi avec le même transport (un synthé, lui, garde la mémoire de ce
+    qu'il a joué : là, seules les notes tenues se jugent)."""
+    rng = np.random.RandomState(int(seed)); x = [y.replace("@", ":") for y in x]; p = json.load(open(dry(n))); first = write(n, p); P = [T + "/a", T + "/b"]
+    tr, ed, at, last = ["0 play 0", "9600 arm " + "%s 0,1", "12000 rec"], [], 16000, first
+    while at < 240000:
+        k = rng.randint(8); at += int(rng.randint(500, 9000))
+        if k < 5: g, p = gust(p, rng, float(rng.randint(0, 25)) / 10, [k for k in KINDS if "plugin" not in k and "retirer" not in k and k not in ("inverser", "muet")] + ["plugin-latence-main", "ajouter"]); last = write(n, p); ed.append((at, "%d edit %s" % (at, last)))
+        else: tr.append("%d %s" % (at, ("stop", "play %d" % rng.randint(0, 90000), "loop %d %d" % (rng.randint(0, 20000), rng.randint(40000, 90000)), "seek %d" % rng.randint(0, 90000))[rng.randint(4)]))
+    tr += ["250000 loop 0 0", "345600 play 4800"]; key = lambda v: int(v.split()[0])
+    j, y = sess(first, "; ".join(sorted([v % P[0] if "%s" in v else v for v in tr] + [e[1] for e in ed], key=key)) + "; 420000 stop", 9, *x); k, b = sess(last, "; ".join([v % P[1] if "%s" in v else v for v in tr]) + "; 420000 stop", 9, *x)
+    c = [[open(q, "rb").read()[4096:] for q in sorted(glob.glob(v + "_*.wav"))] for v in P]; m = min(map(len, c[0] + c[1])); c = [[z[:m] for z in v] for v in c]      # un arrêt attend la fin d'un raccord : la prise peut être plus longue
+    at = edits(j)[-1] + 96000; same = [e for e in j["log"] if "edited" not in e] == [e for e in k["log"] if "edited" not in e]
+    say(len(c[0]) > 0 and c[0] == c[1] and (n.startswith("midi") or db((y - b)[:, 360000:415000]) <= -100) and j["feed_missed"] == 0 and j.get("held", 0) == 0, "%s %s, tirage %s : %d gestes, %d ordres de transport ; %d prise(s) de %.1f s identiques %s, fin %s dB (son %s dB), manqués %d, à deux passages %d, mêmes horloges %s" % (n, " ".join(x), seed, len(ed), len(tr), len(c[0]), m / 144000, c[0] == c[1], db((y - b)[:, 360000:415000]), db(b[:, 360000:415000]), j["feed_missed"], j["twice"], same))
 for part in o.parts:
     f, *x = part.split(":"); globals()[f](*x)
 shutil.rmtree(T); print("%d problème(s)" % bad); sys.exit(bad > 0)

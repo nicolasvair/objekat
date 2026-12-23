@@ -132,6 +132,7 @@ impl Ramp {
         if self.left <= n { self.land() } else { self.left -= n; self.cur += self.step * n as f32; }
     }
     pub fn still(&self, b: &mut [f32]) { for x in b { *x *= self.cur; } }
+    pub fn target(&self) -> f32 { self.target }
     pub fn silent(&self) -> bool {
         self.left == 0 && self.target == 0.0
     }

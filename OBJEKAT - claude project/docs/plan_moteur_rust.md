@@ -25,7 +25,8 @@ Raisons : un plugin qui plante emporte l'app ; parallélisme ; changer d'onglet 
 | 5. Boucles de groupe, consolidés, aux infinis | fini, 44 projets sur 44, deux vrais projets comparés | `boucles_groupe_moteur_rust.md` |
 | 6. Sidechain, envois avec leurs plugins | fini, 56 projets sur 56, quatre vrais projets comparés | `sidechain_envois_moteur_rust.md` |
 | 7. MIDI complet | fini, 65 projets sur 65 isolés ou non, les notes de cinq vrais projets comparées | `midi_moteur_rust.md` |
-| 8 et suivantes | à faire | §4 |
+| 8. Modifier pendant la lecture | fini, rafales sur cinq vrais projets ; un seuil manqué, à l'ajout d'un plugin à latence | `edition_moteur_rust.md` |
+| 9 et suivantes | à faire | §4 |
 
 - Worktree `Objekat/objekat-moteur-rust`, branche `feat/moteur-rust-etape0`. Rien n'est poussé ni mergé.
 - Étape 2 : les retards à 32 venaient très probablement du banc (échéance non annoncée à macOS) ; un plugin tiers, TDR Prism, bloque
@@ -77,8 +78,8 @@ soit le bloc (hors plugins), 0 allocation, et tous les contrôles des étapes pr
 | 5 | **Fini** : boucles de groupe, consolidés, aux infinis | 44 projets verts ; isolés : 43, sans `boucle_midi` |
 | 6 | **Fini** : sidechain, envois avec leurs plugins | 56 projets verts ; isolés : 55, sans `boucle_midi` |
 | 7 | **Fini** : MIDI complet, notes vers un hôte isolé | 65 projets verts, isolés ou non |
-| 8 | Modifier pendant la lecture : ajouter, déplacer, couper, changer un plugin sans trou | 0 bloc raté, 0 clic, pendant une rafale de gestes sur un vrai projet |
-| 9 | Plugins tiers et isolation : queue d'un plugin dont l'objet se rouvre après un saut (`sidechain_envois_moteur_rust.md`) ; état, éditeurs hors processus, relance d'un hôte tué | copies de ses projets ouvertes, son ≤ -100 dBFS pour les plugins déterministes |
+| 8 | **Fini** : modifier pendant la lecture | 0 bloc raté, 0 clic, pendant des rafales de gestes sur de vrais projets |
+| 9 | Plugins tiers et isolation : queue d'un plugin dont l'objet se rouvre après un saut (`sidechain_envois_moteur_rust.md`) ; état (aujourd'hui, changer l'état d'un plugin recrée l'instance), gestes en lecture avec des plugins isolés, éditeurs hors processus, relance d'un hôte tué | copies de ses projets ouvertes, son ≤ -100 dBFS pour les plugins déterministes |
 | 10 | Branchement derrière `OBJEngineCore`, interrupteur **éteint** par défaut, sur la branche | interrupteur éteint : app identique ; allumé : les scénarios verts sous Tracktion le sont aussi |
 | 11 | Export, rendus en tâche de fond, FX link, vu-mètres, sondes | scénarios de ces familles |
 | 12 | ARA | à décider avec l'utilisateur : porter ou garder en C++ |
@@ -116,6 +117,10 @@ python3 tools/moteur-rust-proto/verify.py --work DIR --compat --hosts 2
 
 ## 6. Pièges déjà payés
 
+- Une instance de plugin ne doit jamais traiter deux fois un bloc, même en silence : le défaut ressort un écho plus tard.
+- Une mesure de clic demande un témoin coupé net : avec une fenêtre large, les attaques voisines cachaient presque tous les clics.
+- Des gestes tirés au sort sur de vrais projets ont trouvé quatre défauts que les essais geste par geste laissaient passer.
+- `build.sh` refuse de compiler si un autre build tourne : sans la ligne `ok:`, on teste l'ancien binaire.
 - Le synthé d'Apple change de son selon le bloc et selon son rang de création : voir la fin de `midi_moteur_rust.md`.
 - Des projets de synthèse tous verts ne prouvent pas un vrai projet : les notes de cinq vrais projets ont montré trois règles de plus.
 - L'export de Tracktion tourne à la taille de bloc de la carte et son son en dépend (-34 dBFS entre 256 et 512). Noter le

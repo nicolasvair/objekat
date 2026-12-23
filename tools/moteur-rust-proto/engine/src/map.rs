@@ -212,7 +212,7 @@ mod tests {
             let f = [fold(0.0, 0.1, 0, per)];
             let e = crate::dsp::Envelope::new(0.0, 1.0, SR, 0.0, 0.0, 0, 0, 0.0, 0.0);
             let on = OPNote { t: 10.0 / SR, b: [0x90, 60, 100], pad: [0; 5] };
-            let mut m = MidiClip { ev: vec![on, OPNote { t: 0.1875, b: [0x80, 60, 0], ..on }], start: 0.0, sr: SR, late: 0, grid: 0, edge: 0, cut: i64::MAX, looped: None, follow: Default::default(), held: 0 };
+            let mut m = MidiClip { ev: vec![on, OPNote { t: 0.1875, b: [0x80, 60, 0], ..on }], start: 0.0, sr: SR, late: 0, grid: 0, edge: 0, cut: i64::MAX, looped: None, follow: Default::default(), held: 0, sent: None };
             let (mut held, mut count) = (false, 0);
             for b in 0..100 {
                 let mut out = Events::new(true);

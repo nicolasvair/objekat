@@ -17,13 +17,14 @@ mod clip;
 mod dsp;
 mod map;
 mod midi;
+mod morph;
 mod rec;
 mod wait;
 use auto::{ticks, ticks_in, Auto, OPCurve, OPTick, DB, PAN, PARAMS, TICKS};
 use clip::{Clip, OPKnot, Phases, Source, Table, Warp};
 use dsp::{pan_gains, Compressor, Envelope, Ramp};
 use map::{local, Fold, Map, Runs};
-use midi::{Events, MidiClip, MidiIn, OPMidi, OPNote, Player, Post};
+use midi::{Events, Follow, MidiClip, MidiIn, OPMidi, OPNote, Player, Post};
 use wait::{now_ticks, relax, Waiter};
 
 #[repr(C)]
@@ -31,7 +32,7 @@ use wait::{now_ticks, relax, Waiter};
 pub struct OPSource { ch: [*const f32; 2], frames: i64, sr: f64 }
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct OPFx { kind: i32, id: i32, latency: i32, host: i32, slot: i32, p: [f32; 6], voices: *const OPFx, counts: *const i32, num_voices: i32, num_curves: i32, curves: *const OPCurve, lags: *const i32, num_lags: i32, key: i32 }
+pub struct OPFx { kind: i32, id: i32, latency: i32, host: i32, slot: i32, p: [f32; 6], voices: *const OPFx, counts: *const i32, num_voices: i32, num_curves: i32, curves: *const OPCurve, lags: *const i32, num_lags: i32, key: i32, print: u64 }
 const RACK: i32 = 5;
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -39,7 +40,7 @@ pub struct OPNode {
     kind: i32, parent: i32, start: f64, duration: f64, source: i32, muted: i32, offset: f64, speed: f64,
     loop_in: f64, loop_out: f64, fade_in: f64, fade_out: f64, curve_in: i32, curve_out: i32,
     bend_in: f32, bend_out: f32, gain_db: f32, pan: f32, fx: *const OPFx, num_fx: i32, lead: i32, channels: i32, key: i32, midi: *const OPNote, num_midi: i32, num_curves: i32, curves: *const OPCurve,
-    warp: *const OPKnot, num_warp: i32, reversed: i32, folds: *const OPFold, num_folds: i32, _pad: i32,
+    warp: *const OPKnot, num_warp: i32, reversed: i32, folds: *const OPFold, num_folds: i32, _pad: i32, print: u64,
 }
 /// Un groupe borné vu par son contenu : ses bords sur sa timeline, et la boucle (vide = aucune) dans le temps du contenu.
 #[repr(C)]
@@ -47,7 +48,7 @@ pub struct OPNode {
 pub struct OPFold { start: f64, end: f64, loop_in: f64, loop_out: f64 }
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct OPSend { from: i32, to: i32, tap: i32, level_db: f32, curve: *const OPCurve, mark: i32, bare: i32, key: i32, _pad: i32 }
+pub struct OPSend { from: i32, to: i32, tap: i32, level_db: f32, curve: *const OPCurve, mark: i32, bare: i32, key: i32, _pad: i32, print: u64 }
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct OPSlot { sreq: *const AtomicU32, sdone: *const AtomicU32, input: [*mut f32; 2], output: [*const f32; 2], side: [*mut f32; 2], ticks: *mut OPTick, num_ticks: *mut i32, midi: *mut OPMidi, num_midi: *mut i32 }
@@ -138,7 +139,18 @@ struct Out { buf: Stereo, silent: bool }
 /// Retard d'une arête : quand un nœud alimente deux destinations qui n'ont pas la même avance.
 struct Delay { n: usize, ring: Stereo, at: usize, next_pos: i64, quiet: usize }
 
-struct Edge { from: usize, out: usize, delay: Option<Delay>, key: i32, side: Option<usize>, ahead: i64 }
+/// `rise` : elle est neuve, et monte le temps du raccord (morph.rs).
+struct Edge { from: usize, out: usize, delay: Option<Delay>, key: i32, side: Option<usize>, ahead: i64, rise: bool,
+    /// La même arête, dans l'ancien graphe, avec un autre retard (nul : aucun).
+    was: Option<*mut Delay> }
+
+/// Ce qui, dans un nœud, ne peut pas changer sans raccord.
+#[derive(Clone, Copy, PartialEq)]
+struct Shape { print: u64, lout: i64, lat: i64 }
+const NORMAL: i32 = 0;
+/// Un bloc de plus de l'ancien graphe. Amorçage du neuf : ni clavier, ni notes, ni anneau lu.
+const EXTRA: i32 = 1;
+const PRIME: i32 = 2;
 
 enum Fx {
     Plugin(i32),
@@ -157,7 +169,7 @@ enum Fx {
 }
 
 /// Un effet dans sa chaîne : sa latence, ce qui le pilote, et (plugins) le retard de lecture de chaque plugin automatisé.
-struct Slot { fx: Fx, lat: i64, auto: Option<Auto>, lags: Vec<i32>,
+struct Slot { fx: Fx, print: u64, lat: i64, auto: Option<Auto>, lags: Vec<i32>,
     /// Son entrée latérale, dans `Node::sides`.
     side: Option<usize>,
     /// `compat` : Tracktion coupe ses tranches sur le bloc de SORTIE, donc décalées de la latence déjà traversée.
@@ -213,7 +225,7 @@ unsafe fn build_fx(fx: &[OPFx], sides: &[i32], hosts: &[OPHost], sr: f64, n: usi
         let mut auto = if f.num_curves > 0 { Auto::new(std::slice::from_raw_parts(f.curves, f.num_curves as usize), f.p, false, sr, auto::grid(sr), opens) } else { None };
         let lags = if f.num_lags > 0 { std::slice::from_raw_parts(f.lags, f.num_lags as usize).to_vec() } else { vec![] };
         if let (Some(a), Some(p)) = (&mut auto, phase) { a.phase = p; a.snap = n as i64; }
-        Slot { fx, lat: latency_of(std::slice::from_ref(f), n), auto, lags, phase: entry, side: sides.iter().position(|&k| k == f.key && k > 0) }
+        Slot { fx, print: f.print, lat: latency_of(std::slice::from_ref(f), n), auto, lags, phase: entry, side: sides.iter().position(|&k| k == f.key && k > 0) }
     }).collect()
 }
 
@@ -222,7 +234,7 @@ fn adopt_fx(a: &mut [Slot], b: &[Slot], clock: i64) {
         if let (Some(x), Some(y)) = (&mut x.auto, &y.auto) { x.resume(y); }
         match (&mut x.fx, &y.fx) {
             (Fx::Comp(x), Fx::Comp(y)) => x.resume(y),
-            (Fx::Gain(x), Fx::Gain(y)) => *x = *y,
+            (Fx::Gain(x), Fx::Gain(y)) => for (x, y) in x.iter_mut().zip(y) { let want = x.target(); *x = *y; x.set(want, 960); },
             (Fx::Rack { voices: x, .. }, Fx::Rack { voices: y, .. }) => for (x, y) in x.iter_mut().zip(y) {
                 adopt_fx(&mut x.fx, &y.fx, clock);
                 if let (Some(x), Some(y)) = (&mut x.delay, &y.delay) { x.adopt(y, clock); }
@@ -233,7 +245,7 @@ fn adopt_fx(a: &mut [Slot], b: &[Slot], clock: i64) {
 }
 
 /// `at` : combien d'effets l'envoi a derrière lui. `bare` : ni fenêtre ni niveau, un nœud SEND s'en charge.
-struct Tap { kind: i32, at: usize, bare: bool, level: Ramp, auto: Option<Auto> }
+struct Tap { print: u64, kind: i32, at: usize, bare: bool, level: Ramp, auto: Option<Auto> }
 
 struct Node {
     kind: i32,
@@ -266,6 +278,11 @@ struct Node {
     player: Option<Player>,
     /// `compat` : la fenêtre des notes, ouverte dès le bloc de Tracktion.
     gate: Option<Envelope>,
+    fade: Option<Box<morph::Fade>>,
+    /// Notes à éteindre au prochain bloc : leur clip n'est plus là.
+    release: u128,
+    /// Le bloc de cette horloge est déjà dans ses sorties.
+    replay: i64,
 }
 
 #[repr(align(64))]
@@ -309,6 +326,11 @@ struct Shared {
     keys: Vec<(i32, usize)>,
     key: Vec<i32>,
     map: AtomicPtr<Map>,
+    shape: Vec<Shape>,
+    /// Les arêtes de chaque nœud : source, sortie, entrée latérale, retard.
+    ins: Vec<Vec<(usize, usize, Option<usize>, i64)>>,
+    morph: UnsafeCell<Option<Box<morph::Morph>>>,
+    mode: AtomicI32,
 }
 unsafe impl Sync for Shared {}
 unsafe impl Send for Shared {}
@@ -325,13 +347,13 @@ impl Delay {
     fn new(n: usize, block: usize) -> Self {
         Delay { n, ring: stereo(n + block), at: 0, next_pos: i64::MIN, quiet: usize::MAX / 2 }
     }
-    /// Reprend ce qu'une autre ligne, de même longueur mais peut-être d'un autre bloc, contient à cette horloge.
+    /// Reprend ce qu'une autre ligne, au moins aussi longue mais peut-être d'un autre bloc, contient à cette horloge.
     fn adopt(&mut self, y: &Delay, clock: i64) {
-        if self.n != y.n || y.next_pos != clock { return; }
+        if self.n > y.n || y.next_pos != clock { return; }
         let (lx, ly) = (self.ring[0].len(), y.ring[0].len());
         for c in 0..2 { for q in 1..=self.n { self.ring[c][(self.at + lx - q) % lx] = y.ring[c][(y.at + ly - q) % ly]; } }
         self.next_pos = clock;
-        self.quiet = y.quiet;
+        self.quiet = y.quiet.saturating_sub(y.n - self.n);
     }
     /// Ajoute à `d` la source retardée. `src` None = silence. Rend faux si rien n'a été ajouté.
     fn run(&mut self, pos: i64, src: Option<&Stereo>, d: [&mut [f32]; 2]) -> bool {
@@ -361,14 +383,41 @@ impl Shared {
         let nd = &mut *self.nodes[i].get();
         let (n, sr) = (self.n, self.sr);
         let pos = self.pos.load(Relaxed) as i64;
+        let mode = self.mode.load(Relaxed);
+        if nd.replay == pos && mode == NORMAL {
+            nd.replay = i64::MIN;
+            // Une arête neuve ne s'entend qu'au bloc suivant, mais son retard se remplit déjà.
+            if let Some(f) = &mut nd.fade { for e in nd.edges.iter_mut().filter(|e| e.rise) { if let Some(x) = &mut e.delay {
+                let from: &Node = &*self.nodes[e.from].get();
+                let o = &from.outs[e.out];
+                let [a, b] = &mut f.tmp;
+                x.run(pos, (self.active[e.from].load(Relaxed) && !o.silent).then_some(&o.buf), [a, b]);
+            } } }
+            if nd.kind != FEED && !nd.ring.is_null() { (*nd.ring).write(pos + nd.lout, (!nd.outs[0].silent).then_some(&nd.outs[0].buf), n); }
+            return;
+        }
+        let mut fade = nd.fade.take();
+        let fading = mode == NORMAL && fade.as_mut().is_some_and(|f| f.step(pos, n));
         // Horloges de l'entrée et de la sortie du nœud, et ce que la timeline y fait.
         let t_out = pos + nd.lout;
         let t_in = t_out + nd.lat;
         let map = self.map.load(Acquire);
         let (r_in, r_out): (Runs, Runs) = (local(map, t_in, n, &nd.folds), local(map, t_out, n, &nd.folds));
+        // Un nœud qui a changé : ce qu'il était, et ce que la timeline faisait pour lui.
+        let first = fading && fade.as_ref().is_some_and(|f| f.done == 0);
+        let (old, was): (*const Shared, *mut Node) = match &fade { Some(f) if fading => { let o: &Shared = &*f.old; (f.old, o.nodes[f.was].get()) }, _ => (std::ptr::null(), std::ptr::null_mut()) };
+        let was_fx: *mut Vec<Slot> = if was.is_null() { std::ptr::null_mut() } else { std::ptr::addr_of_mut!((*was).fx) };
+        let was_in = if was.is_null() { t_in } else { pos + (*was).lout + (*was).lat };
+        let old_out: Option<(&Envelope, Runs)> = if first && fade.as_ref().unwrap().window { (*was).env.as_ref().map(|e| (e, local(map, pos + (*was).lout, n, &(*was).folds))) } else { None };
         let (main, sends) = nd.outs.split_first_mut().unwrap();
         let [bl, br] = &mut main.buf;
         let (l, r) = (&mut bl[..], &mut br[..]);
+        // Sa fenêtre s'ouvre ou se ferme d'un coup : le fondu de sortie suffit, un second à l'entrée des plugins creuserait le son.
+        // 0 : fondre l'entrée ; 1 : la neuve seule ; -1 : l'ancienne seule.
+        let entry = match (&old_out, &nd.env) {
+            (Some((e, u)), Some(x)) => { let open = |e: &Envelope, u: &Runs| u.iter().any(|u| { let (a, b) = e.inside(u); a < b }); open(x, &r_out) as i32 - open(e, u) as i32 }
+            _ => 0,
+        };
 
         // --- le contenu
         let mut any = false;
@@ -381,18 +430,26 @@ impl Shared {
                 any = true;
             }
         }
-        if nd.kind == FEED { any = (*nd.ring).read(t_out, l, r); }
-        if let Some(p) = &mut nd.notes { nd.events.v.clear(); for u in r_in.iter() { p.render(u, nd.env.as_ref().unwrap(), &mut nd.events); } }
-        if nd.kind == KEYS { nd.events.v.clear(); if !nd.keys.is_null() { (*nd.keys).pull(pos, n, &mut nd.events); } }
+        if let (true, Some(f)) = (first, &mut fade) { if f.source { if let (Some(c), Some(e)) = (&mut (*was).clip, &(*was).env) {
+            let [a, b] = &mut f.tmp;
+            a.fill(0.0);
+            b.fill(0.0);
+            for u in local(map, was_in, n, &(*was).folds).iter().filter(|u| u.playing && u.t + u.len as i64 > e.s_in && u.t < e.s_out) { c.render(u, sr, &mut a[u.off..u.off + u.len], &mut b[u.off..u.off + u.len], self.compat); any = true; }
+            match entry { 0 => morph::mix(l, r, &f.tmp, 0, 0, n as i64), -1 => { l.copy_from_slice(&f.tmp[0]); r.copy_from_slice(&f.tmp[1]); } _ => {} }
+        } } }
+        if nd.kind == FEED && mode != PRIME { any = (*nd.ring).read(t_out, l, r); }
+        if let Some(p) = &mut nd.notes { nd.events.v.clear(); if mode != PRIME { for u in r_in.iter() { p.render(u, nd.env.as_ref().unwrap(), &mut nd.events); } } }
+        if nd.kind == KEYS { nd.events.v.clear(); if !nd.keys.is_null() && mode != PRIME { (*nd.keys).pull(pos, n, &mut nd.events); } }
         if nd.notes.is_none() && nd.kind != KEYS {
             nd.events.v.clear();
+            if mode == NORMAL && nd.release != 0 { midi::let_go(&mut nd.release, 0, 0, &mut nd.events); }
             for e in nd.edges.iter().filter(|e| e.out == 0 && self.active[e.from].load(Relaxed)) {
                 let from = &*self.nodes[e.from].get();
                 if from.player.is_none() { for x in &from.events.v { nd.events.add(*x); } }
             }
         }
-        if let Some(p) = &mut nd.player { p.run(&r_in, nd.gate.as_ref().or(nd.env.as_ref()), &mut nd.events, &mut nd.played); }
-        if nd.kind == INPUT {
+        if let (Some(p), true) = (&mut nd.player, mode != PRIME) { p.run(&r_in, nd.gate.as_ref().or(nd.env.as_ref()), &mut nd.events, &mut nd.played); }
+        if nd.kind == INPUT && mode != PRIME {
             // Aucune avance possible : ce qui vient d'arriver, quel que soit `lout`.
             for (c, d) in [&mut *l, &mut *r].into_iter().enumerate() {
                 let k = nd.input.0 + c.min(nd.input.1 - 1);
@@ -405,6 +462,24 @@ impl Shared {
             let from = &*self.nodes[e.from].get();
             let o = &from.outs[e.out];
             let on = self.active[e.from].load(Relaxed) && !o.silent;
+            if let (true, Some(f)) = (fading, &mut fade) {
+                // Une arête neuve monte ; ce que l'ancien envoyait s'ajoute, déjà éteint.
+                if e.rise {
+                    for b in &mut f.tmp { b.fill(0.0); }
+                    let [a, b] = &mut f.tmp;
+                    let some = match &mut e.delay { Some(d) => d.run(pos, on.then_some(&o.buf), [a, b]), None if on => { a.copy_from_slice(&o.buf[0]); b.copy_from_slice(&o.buf[1]); true } None => false };
+                    if entry == 0 || e.side.is_some() || f.edge > 0 { morph::rise(&mut f.tmp, f.done, f.edge, n as i64); }
+                    else if entry < 0 { for b in &mut f.tmp { b.fill(0.0); } }
+                    match e.side { Some(k) => for c in 0..2 { nd.sides[k][c].copy_from_slice(&f.tmp[c]); if first { add(&mut nd.sides[k][c], &f.sides[k][c]); } }, None => if some { add(l, &f.tmp[0]); add(r, &f.tmp[1]); any = true; } }
+                    continue;
+                }
+                if let Some(w) = e.was {
+                    let out = match e.side { Some(k) => &mut nd.sides[k], None => &mut f.tmp };
+                    morph::cross(e.delay.as_mut(), w.as_mut(), pos, on.then_some(&o.buf), out, &mut f.env, f.done, f.edge, f.len);
+                    if e.side.is_none() { add(l, &f.tmp[0]); add(r, &f.tmp[1]); any = true; }
+                    continue;
+                }
+            }
             if let Some(k) = e.side {
                 let [a, b] = &mut nd.sides[k];
                 a.fill(0.0);
@@ -427,6 +502,13 @@ impl Shared {
                 None => {}
             }
         }
+        if let (true, Some(f)) = (first, &mut fade) {
+            if entry == 0 { morph::fall(&mut f.tail); } else if entry > 0 { for b in &mut f.tail { b.fill(0.0); } }
+            add(l, &f.tail[0]);
+            add(r, &f.tail[1]);
+            any |= f.tail.iter().any(|b| b.iter().any(|x| *x != 0.0));
+            if f.window { for c in 0..2 { f.env[c].copy_from_slice(if c == 0 { &*l } else { &*r }); } }
+        }
         if any && (nd.kind == CLIP || nd.kind == GROUP) {
             let e = nd.env.as_ref().unwrap();
             for u in r_in.iter() {
@@ -436,7 +518,19 @@ impl Shared {
                     c[u.off + b..u.off + u.len].fill(0.0);
                 }
             }
+            if let (true, Some(f)) = (first && old_out.is_some(), &mut fade) {
+                let e = (*was).env.as_ref().unwrap();
+                for u in local(map, was_in, n, &(*was).folds).iter() { let (a, b) = e.inside(u); for c in &mut f.env { c[u.off..u.off + a].fill(0.0); c[u.off + b..u.off + u.len].fill(0.0); } }
+                match entry { 0 => morph::mix(l, r, &f.env, 0, 0, n as i64), -1 => { l.copy_from_slice(&f.env[0]); r.copy_from_slice(&f.env[1]); } _ => {} }
+            }
         }
+        // Une fenêtre qui a changé : l'ancienne s'efface devant la neuve, sur le même son.
+        let spare: *mut Stereo = fade.as_mut().map_or(std::ptr::null_mut(), |f| &mut f.env);
+        let shut = |e: &Envelope, u: &Runs, old: Option<(&Envelope, &Runs)>, l: &mut [f32], r: &mut [f32]| {
+            if let Some((_, _)) = old { (&mut *spare)[0].copy_from_slice(l); (&mut *spare)[1].copy_from_slice(r); }
+            e.apply_runs(u, sr, l, r);
+            if let Some((e, u)) = old { let [a, b] = &mut *spare; e.apply_runs(u, sr, a, b); morph::mix(l, r, &*spare, 0, 0, n as i64); }
+        };
 
         let send = |tap: &mut Tap, o: &mut Out, l: &[f32], r: &[f32], env: Option<(&Envelope, &Runs)>, time: &Runs, silent: bool| {
             o.silent = silent || (tap.auto.is_none() && tap.level.silent());
@@ -446,7 +540,7 @@ impl Shared {
             ol.copy_from_slice(l);
             or.copy_from_slice(r);
             if tap.bare { return; }
-            if let Some((e, u)) = env { e.apply_runs(u, sr, ol, or); }
+            if let Some((e, u)) = env { let was_at = old_out.as_ref().map(|(e, _)| (*e, local(map, u.first().map_or(0, |_| was_in), n, &(*was).folds))); shut(e, u, was_at.as_ref().map(|(e, u)| (*e, u)), ol, or); }
             for u in time.iter().filter(|u| u.pre) { for c in [&mut *ol, &mut *or] { c[u.off..u.off + u.len].fill(0.0); } }
             if let Some(a) = &mut tap.auto {
                 let mut two = [tap.level; 2];
@@ -464,13 +558,28 @@ impl Shared {
         // --- la chaîne
         nd.lost = false;
         let (mut at, mut clock) = (0, t_in);
+        let mut mid = fade.as_mut().filter(|f| fading && f.done < f.wait + f.len).and_then(|f| { let len = f.len; f.mid.as_mut().map(|m| (m, f.done, f.wait, len)) });
+        let pass = mid.as_ref().map(|(_, done, wait, len)| morph::Pass { folds: &nd.folds, was: &(*was).folds, window: window.filter(|_| !self.compat), sides: &nd.sides, old_sides: if (*was).sides.len() == nd.sides.len() { &nd.sides } else { &(*was).sides }, pos, shift: was_in - t_in, notes: &nd.played.v, done: *done, wait: *wait, len: *len });
+        let (mut opened, mut closed) = (false, false);
         loop {
-            for (t, o) in nd.taps.iter_mut().zip(sends.iter_mut()).filter(|(t, _)| t.kind != TAP_POST && t.at == at) {
+            // Un envoi de l'entrée part avant tout ce qui change ; les autres, après.
+            let mut tap = |early: bool, at: usize, clock: i64, l: &[f32], r: &[f32], any: bool| for (t, o) in nd.taps.iter_mut().zip(sends.iter_mut()).filter(|(t, _)| t.kind != TAP_POST && t.at == at && (t.kind == TAP_INPUT) == early) {
                 let time = local(map, clock, n, &nd.folds);
                 send(t, o, l, r, nd.env.as_ref().map(|e| (e, &time)), &time, !any);
+            };
+            if at == 0 && !opened { tap(true, 0, clock, l, r, any); }
+            if let (Some((m, ..)), Some(c)) = (&mut mid, &pass) {
+                if at == m.p && !opened {
+                    opened = true;
+                    if Shared::nested(m) { clock = self.run_voices(&*old, c, m, &mut nd.fx, &mut *was_fx, l, r, clock, &mut any, &mut nd.lost); at = m.np; closed = true; }
+                    else { self.open_mid(&*old, c, m, &mut *was_fx, l, r, clock, &any); }
+                }
+                if at == m.np && !closed { closed = true; self.close_mid(c, m, l, r, &mut any); }
             }
+            tap(false, at, clock, l, r, any);
             if at == nd.fx.len() { break; }
-            let to = nd.taps.iter().filter(|t| t.kind != TAP_POST && t.at > at).map(|t| t.at).min().unwrap_or(nd.fx.len());
+            let mut to = nd.taps.iter().filter(|t| t.kind != TAP_POST && t.at > at).map(|t| t.at).min().unwrap_or(nd.fx.len());
+            if let Some((m, ..)) = &mid { for k in [m.p, m.np] { if k > at { to = to.min(k); } } }
             clock = self.run_series(&nd.folds, window.filter(|_| !self.compat), &mut nd.fx[at..to], &nd.sides, l, r, pos, clock, &nd.played.v, &mut any, &mut nd.lost);
             at = to;
         }
@@ -492,20 +601,25 @@ impl Shared {
             }
             // Les plugins d'un envoi reçoivent le signal du fader, avant la fenêtre : elle vient après eux.
             for (t, o) in nd.taps.iter_mut().zip(sends.iter_mut()).filter(|(t, _)| t.kind == TAP_POST && t.bare) { send(t, o, l, r, None, &r_out, false); }
-            if let Some(e) = &nd.env { e.apply_runs(&r_out, sr, l, r); }
+            if let Some(e) = &nd.env { shut(e, &r_out, old_out.as_ref().map(|(e, u)| (*e, u)), l, r); }
             if nd.kind == SEND { for u in r_out.iter().filter(|u| u.pre) { for c in [&mut *l, &mut *r] { c[u.off..u.off + u.len].fill(0.0); } } }
         }
         for (t, o) in nd.taps.iter_mut().zip(sends.iter_mut()).filter(|(t, _)| t.kind == TAP_POST && !(t.bare && any)) {
             send(t, o, l, r, None, &r_out, !any);
         }
-        main.silent = !any;
-        if nd.kind != FEED && !nd.ring.is_null() { (*nd.ring).write(t_out, any.then_some(&main.buf), n); }
+        if let (true, Some(f)) = (fading, &mut fade) { f.done += n as i64; }
+        let hush = fading && fade.as_ref().is_some_and(|f| f.mute != 0 && f.done <= f.len);
+        main.silent = !any || nd.muted && !hush;
+        if hush { let f = fade.as_ref().unwrap(); f.hush(&mut main.buf); for o in sends.iter_mut() { f.hush(&mut o.buf); } }
+        else if nd.muted { for o in sends.iter_mut() { o.silent = true; } }
+        nd.fade = fade;
+        if nd.kind != FEED && !nd.ring.is_null() { (*nd.ring).write(t_out, (!main.silent).then_some(&main.buf), n); }
     }
 
     #[allow(clippy::too_many_arguments)]
     unsafe fn run_series(&self, folds: &[Fold], window: Option<&Envelope>, fx: &mut [Slot], sides: &[Stereo], l: &mut [f32], r: &mut [f32], pos: i64, mut clock: i64, notes: &[OPMidi], any: &mut bool, lost: &mut bool) -> i64 {
         let n = self.n;
-        for Slot { fx, lat, auto, lags, phase, side } in fx {
+        for Slot { fx, lat, auto, lags, phase, side, .. } in fx {
             let side = side.map(|k| &sides[k]);
             // L'horloge de ce qui entre ; un plugin lit ses courbes à celle de ce qui sort de lui.
             let entry = clock;
@@ -691,7 +805,8 @@ impl Shared {
         (self.thread_stop)(self.ctx, w);
     }
 
-    unsafe fn process(&self, pos: i64, out: [*mut f32; 2], deadline: u64) -> i32 {
+    /// `only` : ces nœuds-là seulement, et rien en sortie (raccord).
+    unsafe fn process(&self, pos: i64, out: [*mut f32; 2], deadline: u64, only: Option<&[bool]>) -> i32 {
         self.pos.store(pos as u64, Relaxed);
         self.deadline.store(deadline, Relaxed);
         self.misses.0.store(0, Relaxed);
@@ -711,10 +826,13 @@ impl Shared {
                 on = r.covered() < span || r.iter().any(|u| if u.pre && !nd.taps.is_empty() { false } else if u.playing { u.t + u.len as i64 > e.s_in && u.t < e.s_out } else { nd.always && u.t >= e.s_in && u.t < e.s_out });
             }
             // Une note qui sonne se fait éteindre avant que le nœud ne s'arrête.
-            on |= nd.player.as_ref().is_some_and(|p| p.sounding());
+            on |= nd.player.as_ref().is_some_and(|p| p.sounding()) || nd.release != 0;
+            // Un raccord : ce qui jouait s'éteint, ce qui est déjà calculé se rejoue.
+            on |= self.mode.load(Relaxed) == NORMAL && nd.fade.as_ref().is_some_and(|f| f.holds(pos) || nd.replay == pos);
             self.active[i].store(on, Relaxed);
             count += on as i32;
         }
+        if let Some(m) = only { count = 0; for (a, &m) in self.active.iter().zip(m) { if !m { a.store(false, Relaxed); } count += a.load(Relaxed) as i32; } }
         self.remaining.0.store(count, SeqCst);
         for &i in &self.order {
             if !self.active[i].load(Relaxed) { continue; }
@@ -745,10 +863,11 @@ impl Shared {
         for (h, d) in self.dirty.iter().enumerate() {
             if d.swap(false, Relaxed) { self.waiter.wake_all(&*self.hosts[h].req, true); }
         }
+        if only.is_some() { return self.misses.0.load(Relaxed); }
         let root = &*self.nodes[self.root].get();
         for c in 0..2 {
             let o = std::slice::from_raw_parts_mut(out[c], self.n);
-            if root.outs[0].silent || root.muted { o.fill(0.0) } else { o.copy_from_slice(&root.outs[0].buf[c]) }
+            if root.outs[0].silent || root.muted && !self.active[self.root].load(Relaxed) { o.fill(0.0) } else { o.copy_from_slice(&root.outs[0].buf[c]) }
         }
         self.misses.0.load(Relaxed)
     }
@@ -847,12 +966,12 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
         for s in sends.iter().filter(|s| s.from as usize == i) {
             let f = sl(x.fx, x.num_fx);
             let at = match s.tap { TAP_INPUT => 0, TAP_MARK => f.iter().position(|f| f.kind == MARK && f.id == s.mark).expect("marqueur"), _ => f.len() };
-            taps.push(Tap { kind: s.tap, at, bare: s.bare != 0, level: Ramp::new(if s.level_db <= -60.0 { 0.0 } else { dsp::db_gain(s.level_db) }),
+            taps.push(Tap { print: s.print, kind: s.tap, at, bare: s.bare != 0, level: Ramp::new(if s.level_db <= -60.0 { 0.0 } else { dsp::db_gain(s.level_db) }),
                              auto: if s.curve.is_null() { None } else { Auto::new(std::slice::from_ref(&*s.curve), [0.0; PARAMS], true, sr, if c.compat != 0 { n as i64 } else { auto::grid(sr) }, opens) } });
             if let Some(a) = &mut taps.last_mut().unwrap().auto { a.phase = first.map_or(0, |p| p - behind(s, 0)); }
             outs.push(Out { buf: stereo(n), silent: true });
         }
-        let notes = (x.kind == MIDI).then(|| MidiClip { ev: sl(x.midi, x.num_midi).to_vec(), start: x.start, sr, looped: (x.loop_out > x.loop_in).then_some(((x.loop_out - x.loop_in).max(1.0 / sr), x.offset)), late: if c.compat != 0 { dsp::to_samples(0.0001, sr) } else { 0 }, grid: if c.compat != 0 { n as i64 } else { 0 }, edge: 0, cut: if c.compat != 0 { dsp::to_samples(x.start + x.duration - 0.0001, sr) } else { i64::MAX }, follow: Default::default(), held: 0 });
+        let notes = (x.kind == MIDI).then(|| MidiClip { ev: sl(x.midi, x.num_midi).to_vec(), start: x.start, sr, looped: (x.loop_out > x.loop_in).then_some(((x.loop_out - x.loop_in).max(1.0 / sr), x.offset)), late: if c.compat != 0 { dsp::to_samples(0.0001, sr) } else { 0 }, grid: if c.compat != 0 { n as i64 } else { 0 }, edge: 0, cut: if c.compat != 0 { dsp::to_samples(x.start + x.duration - 0.0001, sr) } else { i64::MAX }, follow: Default::default(), held: 0, sent: None });
         let player = sl(x.fx, x.num_fx).iter().any(|f| f.kind == 2).then(Player::default);
         let gate = (c.compat != 0 && player.is_some() && env.is_some()).then(|| { let mut e = Envelope::new(x.start, x.start + x.duration, sr, 0.0, 0.0, 0, 0, 0.0, 0.0); e.s_in = e.s_in.div_euclid(n as i64) * n as i64; e });
         let folds = sl(x.folds, x.num_folds).iter().map(|f| {
@@ -862,7 +981,7 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
             let (start, end, b) = (dsp::to_samples(f.start, sr), dsp::to_samples(f.end, sr), if c.compat != 0 { n as i64 } else { 1 });
             Fold { start, end, open: start.div_euclid(b) * b, close: (end + b - 1).div_euclid(b) * b, inn, len: if f.loop_out > f.loop_in { len.max(1) } else { 0 }, from, per: per.max(1.0 / sr), sr }
         }).collect();
-        built.push(Node { folds, notes, player, gate, keys: std::ptr::null(), events: Events::new(notey[i]), played: Events::new(notey[i]), kind: x.kind, lout: lout[i], lat: lat[i], slack: 0, muted: x.muted != 0, always: live[i] || x.duration >= 1e5, env, clip, edges: vec![], sides: side_keys.iter().map(|_| stereo(n)).collect(), fx,
+        built.push(Node { folds, notes, player, gate, keys: std::ptr::null(), events: Events::new(notey[i]), played: Events::new(notey[i]), kind: x.kind, lout: lout[i], lat: lat[i], slack: 0, fade: None, release: 0, replay: i64::MIN, muted: x.muted != 0, always: live[i] || x.duration >= 1e5, env, clip, edges: vec![], sides: side_keys.iter().map(|_| stereo(n)).collect(), fx,
                           gain: [Ramp::new(g.0), Ramp::new(g.1)], auto, taps, outs, lost: false, ring: std::ptr::null(),
                           input: (x.source.max(0) as usize, x.channels.max(1) as usize) });
     }
@@ -871,7 +990,7 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
             let d = lead - (lout[to] + lat[to] - ahead);
             assert!(d >= 0);
             let delay = (d > 0).then(|| Delay::new(d as usize, n));
-            built[to].edges.push(Edge { from: i, out, delay, key: nodes[i].key / 2, side, ahead });
+            built[to].edges.push(Edge { from: i, out, delay, key: nodes[i].key / 2, side, ahead, rise: false, was: None });
         };
         if nodes[i].parent >= 0 { link(nodes[i].parent as usize, 0, lout[i], 0, None); }
         for (k, s) in sends.iter().filter(|s| s.from as usize == i).enumerate() {
@@ -889,7 +1008,10 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
     let lead = (0..count).map(|i| lout[i] + lat[i] + built[i].slack).max().unwrap_or(0);
     let mut keys: Vec<(i32, usize)> = nodes.iter().enumerate().filter(|(_, x)| x.key > 0).map(|(i, x)| (x.key / 2, i)).collect();
     keys.sort();
+    let shape = nodes.iter().enumerate().map(|(i, x)| Shape { print: x.print, lout: lout[i], lat: lat[i] }).collect();
+    let ins = built.iter().map(|x| x.edges.iter().map(|e| (e.from, e.out, e.side, e.delay.as_ref().map_or(0, |d| d.n as i64))).collect()).collect();
     let s = Arc::new(Shared {
+        shape, ins, morph: UnsafeCell::new(None), mode: AtomicI32::new(NORMAL),
         sr, n, spin: c.spin, offline: c.offline != 0, compat: c.compat != 0, ctx: c.ctx, process: c.process, thread_start: c.thread_start, thread_stop: c.thread_stop,
         waiter: Waiter::new(0),
         gains: nodes.iter().map(|x| { let g = pan_gains(x.gain_db, x.pan); [AtomicU32::new(g.0.to_bits()), AtomicU32::new(g.1.to_bits())] }).collect(),
@@ -914,33 +1036,37 @@ pub unsafe extern "C" fn op_preroll(e: *mut Engine) -> i32 { (*e).preroll }
 
 #[no_mangle]
 pub unsafe extern "C" fn op_process(e: *mut Engine, pos: i64, l: *mut f32, r: *mut f32, deadline: u64) -> i32 {
-    (*e).s.process(pos, [l, r], deadline)
+    (*e).s.process(pos, [l, r], deadline, None)
 }
 
 /// `dst` reprend à l'horloge `clock` ce que `src` a laissé là : rampes, compresseurs, lecteurs, lignes à retard. Les plugins,
-/// eux, sont les mêmes instances. Ni allocation ni verrou : le fil audio s'en sert. Ni l'un ni l'autre ne doit tourner.
+/// eux, sont les mêmes instances. `edit` : les faders vont à leur nouvelle valeur au lieu de garder l'ancienne. Ni allocation ni verrou : le fil audio s'en sert. Ni l'un ni l'autre ne doit tourner.
 /// Un nœud se reconnaît à sa clé (paire : lui-même, impaire : son double sans effet, qui n'a que ses arêtes). Rend le
 /// nombre de nœuds repris.
 #[no_mangle]
-pub unsafe extern "C" fn op_adopt(dst: *mut Engine, src: *mut Engine, clock: i64) -> i32 {
+pub unsafe extern "C" fn op_adopt(dst: *mut Engine, src: *mut Engine, clock: i64, edit: i32) -> i32 {
     let (d, s): (&Shared, &Shared) = (&(*dst).s, &(*src).s);
     let mut count = 0;
     for &(key, i) in &d.keys {
         let Ok(k) = s.keys.binary_search_by_key(&key, |x| x.0) else { continue };
         let j = s.keys[k].1;
         let (a, b) = (&mut *d.nodes[i].get(), &mut *s.nodes[j].get());
+        let class = (*d.morph.get()).as_ref().filter(|_| edit != 0).map_or(morph::PLAIN, |m| m.class[i]);
+        if class == morph::NEW { continue; }
+        let clock = if class == morph::REPLAY || class == morph::DEFER { clock + d.n as i64 } else { clock };
         if d.key[i] == s.key[j] && d.key[i] & 1 == 0 {
             a.gain = b.gain;
-            for (x, y) in a.taps.iter_mut().zip(&b.taps) { x.level = y.level; if let (Some(x), Some(y)) = (&mut x.auto, &y.auto) { x.resume(y); } }
+            for (k, x) in a.taps.iter_mut().enumerate() { let Some(y) = (if edit != 0 { b.taps.iter().find(|y| y.print == x.print) } else { b.taps.get(k) }) else { continue }; let want = x.level.target(); x.level = y.level; if edit != 0 { x.level.set(want, (GAIN_RAMP * d.sr) as i32); } if let (Some(x), Some(y)) = (&mut x.auto, &y.auto) { x.resume(y); } }
             if let (Some(x), Some(y)) = (&mut a.auto, &b.auto) { x.resume(y); }
-            adopt_fx(&mut a.fx, &b.fx, clock);
-            if a.clip.is_some() && b.clip.is_some() { std::mem::swap(&mut a.clip, &mut b.clip); }
-            a.player = b.player;
-            if let (Some(x), Some(y)) = (&mut a.notes, &b.notes) { x.follow = y.follow; x.held = y.held; }
-            for g in 0..2 { d.gains[i][g].store(s.gains[j][g].load(Relaxed), Relaxed); }
+            morph::adopt_chain(&mut a.fx, &b.fx, a.fade.as_ref().and_then(|f| f.mid.as_ref()), clock);
+            let single = class == morph::SINGLE || class == morph::DEFER;
+            if !single && a.clip.is_some() && b.clip.is_some() { std::mem::swap(&mut a.clip, &mut b.clip); }
+            if !single { a.player = b.player; }
+            if single {} else if let (Some(x), Some(y)) = (&mut a.notes, &b.notes) { x.follow = y.follow; x.held = y.held; }
+            if edit == 0 { for g in 0..2 { d.gains[i][g].store(s.gains[j][g].load(Relaxed), Relaxed); } }
             count += 1;
         }
-        for e in &mut a.edges {
+        for e in a.edges.iter_mut().filter(|e| !e.rise) {
             let Some(x) = &mut e.delay else { continue };
             // Le double d'un nœud peut en avoir un second, pour sa clé : la ligne est dans l'un des deux.
             for &(_, j) in s.keys[s.keys.partition_point(|x| x.0 < key)..].iter().take_while(|x| x.0 == key) {

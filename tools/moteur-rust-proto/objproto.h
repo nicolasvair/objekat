@@ -29,6 +29,7 @@ typedef struct OPFx {
     int32_t num_voices, num_curves; const OPCurve* curves;
     const int32_t* lags;         // un par plugin automatisé de la chaîne : la latence cumulée jusqu'à sa sortie
     int32_t num_lags, key;       // choix de canal : `id` = 1 gauche, 2 droite, 3 somme ; key > 0 : son entrée latérale (OPSend.key), pour le premier plugin d'une chaîne
+    uint64_t print;              // pour op_morph : ce qui fait de lui le même effet, son état compris (un plugin : son instance)
 } OPFx;
 
 typedef struct OPMidi { int64_t at; uint8_t b[3], live; } OPMidi;     // un message dans un bloc
@@ -55,9 +56,10 @@ typedef struct OPNode {
     const OPCurve* curves;
     const OPKnot* warp; int32_t num_warp, reversed;            // courbe de vitesse (remplace `speed`) ; source lue à rebours, `offset` compté depuis sa fin
     const struct OPFold* folds; int32_t num_folds, pad;       // les groupes bornés qui contiennent ce nœud, du plus grand au plus petit
+    uint64_t print;              // pour op_morph : deux nœuds de même clé et de même empreinte jouent la même chose, gain, pan, envois et effets mis à part
 } OPNode;
 
-typedef struct OPSend { int32_t from, to, tap; float level_db; const OPCurve* curve; int32_t mark, bare, key, pad; } OPSend;   // mark : l'effet MARK d'où il part ; bare : ni fenêtre ni niveau ; key > 0 : va à l'entrée latérale de l'effet qui porte ce numéro
+typedef struct OPSend { int32_t from, to, tap; float level_db; const OPCurve* curve; int32_t mark, bare, key, pad; uint64_t print; } OPSend;   // mark : l'effet MARK d'où il part ; bare : ni fenêtre ni niveau ; key > 0 : va à l'entrée latérale de l'effet qui porte ce numéro
 
 typedef struct OPSlot { uint32_t* sreq; uint32_t* sdone; float* in[2]; float* out[2]; float* key[2]; OPTick* ticks; int32_t* num_ticks; OPMidi* midi; int32_t* num_midi; } OPSlot;   // ticks : OP_TICKS par plugin automatisé
 typedef struct OPHost { uint32_t* req; int32_t* dead; const OPSlot* slots; int32_t num_slots, pad; } OPHost;
@@ -80,7 +82,10 @@ float   op_curve_value (const OPPoint*, int32_t num, double t);
 double op_warp_source (const OPKnot*, int32_t n, double t);   // secondes de source parcourues
 int32_t op_preroll (void*);                            // blocs à jouer avant le départ pour amorcer les latences
 int32_t op_process (void*, int64_t clock, float* l, float* r, uint64_t deadline);  // rend le nombre de chaînes en retard ou mortes
-int32_t op_adopt (void* dst, void* src, int64_t clock);                         // dst continue ce que src a laissé à cette horloge
+int32_t op_adopt (void* dst, void* src, int64_t clock, int32_t edit);                         // dst continue ce que src a laissé à cette horloge
+// Même chose quand le graphe a changé (morph.rs) : ce qui est touché est raccordé en un bloc, le reste continue au bit près.
+int32_t op_morph_prepare (void* dst, void* src, int32_t* twice);                // à l'avance, anneaux posés ; rend le nombre de nœuds touchés ; twice : ceux dont les plugins verront un bloc deux fois
+int64_t op_morph (void* dst, void* src, int64_t clock, int32_t prime);             // rend l'horloge jusqu'où dst se sert encore de src
 void    op_set_gain (void*, int32_t node, float db, float pan);                  // depuis n'importe quel fil
 int32_t op_node_silent (void*, int32_t node);          // diagnostic : le nœud s'est-il tu faute d'hôte au dernier bloc ?
 void    op_destroy (void*);

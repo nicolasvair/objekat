@@ -14,7 +14,7 @@ build/op-proto live PROJET --hosts=2 --kill-after=2 --count-allocs
 ```
 
 - `objproto.h` : l'interface C. `engine/` : le moteur Rust (`lib.rs` graphe, `clip.rs` lecture, `dsp.rs`, `wait.rs` réveil).
-  `map.rs` table horloge → timeline, `rec.rs` enregistrement, `midi.rs` notes et clavier.
+  `morph.rs` passage d'un graphe à l'autre pendant la lecture, `map.rs` table horloge → timeline, `rec.rs` enregistrement, `midi.rs` notes et clavier.
 - `session.h` : deux moteurs (gros bloc en avance, petit bloc sur la carte), transport, bascule de l'écoute. Résultats :
   `OBJEKAT - claude project/docs/enregistrement_moteur_rust.md`. `spy.c` : compte verrous et accès fichier du fil audio.
 - `host.cpp` : JUCE (fichiers, AU, carte), l'hôte de plugins isolé, la mesure. `sinc_tables.c` : les tables de libsamplerate.
@@ -38,6 +38,9 @@ Reproduit des particularités de Tracktion, pour prouver d'où vient l'écart. �
 
 `--midi-log=CHEMIN` écrit les messages reçus par les instruments (`render`) ; `--start=S` part d'ailleurs ; `--stall=N` endort l'hôte un bloc sur N.
 Parties MIDI de `check_session.py` : `size resume stuck alike late`. Vrais projets : `../moteur-rust-etape0/essais/reel_midi.py`.
+
+Modifier pendant la lecture : ordre `HORLOGE edit FICHIER` du `--script` de `session`. Parties : `same joint neutral seam voices notes` (geste par
+geste), `burst clicks` (rafales, chemin d'une COPIE de vrai projet : elles écrivent à côté, puis effacent), `mixed` (avec transport et prise), `leak`.
 
 Sans `--compat`, la position est exacte : le son ne dépend ni du bloc ni du point de départ.
 
