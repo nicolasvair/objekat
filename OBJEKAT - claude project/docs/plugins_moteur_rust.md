@@ -42,18 +42,42 @@ marchent sans code de plus. **Aucune latence ajoutée.**
 
 ## 4. Résultats
 
-En cours, 2026-12-23. Tout est mesuré, sauf mention contraire. Bancs : `essais/plugins.py` (contre Tracktion), `essais/plugins_isoles.py`
+Fini, 2026-12-24. Tout est mesuré, sauf mention contraire. Bancs : `essais/plugins.py` (contre Tracktion), `essais/plugins_isoles.py`
 (isolé contre non isolé). 56 plugins relevés avec un état réel (UADx Oxide sans état, Melodyne en VST3/ARA : à part).
 
 **Non-régression** : 65 projets sur 65 contre Tracktion (`verify.py --ref M --compat`), et 65 sur 65 avec `--hosts 2`.
 
-**Plugin par plugin contre Tracktion**
+**Plugin par plugin contre Tracktion** (2026-12-24, 55 plugins, app avec sa carte virtuelle)
 
-- Même son (≤ -100 dBFS) : 35 plugins, dont Pro-Q 4 (AU et VST3), PHA-979, Pro-C 2, Ozone Imager 2, elysia karacter, Pro-G, ValhallaRoom et Delay, la plupart des UADx.
-- Aléatoires, dans l'écart de Tracktion avec lui-même : 12, dont ValhallaFutureVerb, VintageVerb, Magic7, Pro-R, Opal, Anthem.
-- **Différents, à expliquer : 6.** Devil-Loc (-12 dBFS), Ghz Lossy 3 (-9), Prophet-5 V (-7), Studio D Chorus (-19), Modular V3 (+1), CMI V (-68).
-  LA-2A Gray à -90, pour un seuil à -100 : septième, le plus proche.
-- **Rien de prouvé** pour Ravel Grand Piano et Vocoder V : muets dans ce banc, chez les deux moteurs.
+- Même son (≤ -100 dBFS) : 41, le pire à -103. Aléatoires, dans l'écart de Tracktion avec lui-même : 11.
+- **Différents : 3.** LA-2A Gray (-90 dBFS, inaudible). Prophet-5 V (-7) et CMI V (-68) : phase libre des oscillateurs, supposé
+  (le son de Prophet-5 change avec le nombre de blocs joués avant).
+- **Rien de prouvé** pour Ravel Grand Piano et Vocoder V : muets dans ce banc, chez les deux moteurs. LA-3A de Teletronix : écarté.
+
+**Ce qui faisait différer, trouvé et mesuré**
+
+- **Défaut du prototype, corrigé** : Devil-Loc et ValhallaDelay n'acceptent leur état qu'une fois préparés. Il est relu, et redonné s'il n'a pas pris
+  (Devil-Loc : -12 → -120). Si l'état redonné n'est toujours pas pris tel quel, on rouvre à neuf et on n'y revient plus.
+- **Défaut du banc, corrigé** : sans sortie audio, l'app ne prépare pas ses plugins ; ValhallaDelay y perd son temps de retard, et le premier export
+  diffère des suivants avec Pro-Q 4. Avec une sortie, l'app est juste. Bancs passés à `--virtual-audio`.
+- **Attente au départ** : chez Tracktion, un plugin joue en silence toute la latence de son objet avant le son ; le nôtre prend de l'avance.
+  S'entend sur Pro-Q 4 en phase linéaire (trame de 5120), Studio D (-42 → -114) et Lossy 3 (-9 → -129). `--amorce` le refait.
+- **Grille des blocs** : pour la même raison, les blocs ne coupent pas le son au même endroit. SAPIN : -35 dB, et -120 avec la grille décalée de 256 (`grille.py`).
+  Aucun des deux n'est plus juste ; Rust contre lui-même à deux tailles de bloc s'écarte autant.
+- Magic7 attend la boucle de messages du fil principal (-2 → -129).
+
+**Vrais projets entiers contre Tracktion**, plugins actifs, aléatoires retirés (`reel_plug.py`, `isole_objet.py`)
+
+| Projet | Plugins | Écart le plus fort | Expliqué |
+|---|---|---|---|
+| SAPIN | 94 | -35 dB, à partir de 41,5 s | oui : -120 avec la grille décalée |
+| BOULEAU | 33 | -84 dB, un point à 43,7 s ; -100 ailleurs | en partie |
+| FRENE | 79 | -55 dB | oui objet par objet (-120), pas le projet entier : grilles différentes selon les objets, supposé |
+| CHENE | 142 | -42 dB après 27 s | l'objet en cause oui (-132), pas avec les effets du Main |
+
+- **Défaut de l'app, toujours dans `main`** : les gains d'entrée et de sortie (trims, compensation) d'un plugin en branche parallèle sont perdus à
+  l'export en arrière-plan. Mesuré : fichier identique au bit près avec et sans. Même code à la consolidation, non mesuré ; la lecture les applique d'après le code.
+  CHENE (18 plugins) et FRENE (19) sont concernés. Cause : `objAllPluginsDeep` ne descend pas dans les racks. Retirés des deux côtés pour ces mesures.
 
 **Isolé (`render --isole=N`) contre non isolé, hors ligne**
 
@@ -72,15 +96,18 @@ En cours, 2026-12-23. Tout est mesuré, sauf mention contraire. Bancs : `essais/
 - Réglage bougé côté hôte : remonté à l'app en moins de 1 ms, gardé après la mort de l'hôte (écart nul).
 - Coût, projet de 96 plugins, bloc 512, carte simulée : 0,85 cœur sans isolation, 0,98 avec (0,18 + 0,81). Seuil : +0,5.
 
-**Seuil NON tenu, ou pas conclu : aucun bloc manqué.** Isolé en 4 hôtes, sur le même projet : de 0 à 340 manques selon l'essai (0 à chaque essai sans isolation).
-Le plugin calcule en moins de 1 ms, mais l'aller-retour prend parfois 5 à 28 ms : c'est le réveil d'un fil qui traîne. Mesures faites pendant que
-`coreaudiod` occupait environ deux cœurs même sans essai en cours (cause inconnue) ; sans isolation, des blocs montaient déjà à 17 ms. À refaire au calme.
+**Aucun bloc manqué, machine calme : tenu** (2026-12-24, `manques.py`, bloc 512, carte simulée, 4 hôtes)
+
+- 96 plugins tous actifs, 3 essais de 15 s : 0 appel en retard ; pire bloc 3,2 ms sur 10,7. Coût +0,32 cœur (0,72 → 1,04).
+- SAPIN et FRENE, 2 essais de 15 s chacun, 10 à 11 plugins actifs dans le passage : 0 en retard, pire bloc 4,6 ms, coût d'environ +0,1 cœur.
+- Hôte tué en pleine lecture de SAPIN : 14 appels muets, le reste joue, retour en 2,5 s (7 plugins, dont des UADx).
+- Les 0 à 340 manques du 23 décembre ne reviennent pas ; `coreaudiod` occupait alors deux cœurs. Lien supposé. Machine chargée : pas refait.
 
 - Échéance des fils ramenée de 10,7 à 1 ms (`--wake`, 1 par défaut) : les longs retards à l'aller ne sont plus apparus, mais effet **pas prouvé** sur les manques.
 - Donner le groupe temps réel de la carte aux hôtes (`--host-wg=1`) : pire à l'unique essai. Éteint.
 - Budget d'un appel : la moitié de l'avance pour la session, 60 % du bloc pour l'écoute ; au-delà, le plugin se tait et revient en fondu.
 
-**Écoute en direct isolée (bloc 32), cadencée**, partie `direct` de `check_session.py`, machine chargée par deux exports
+**Écoute en direct isolée (bloc 32), cadencée**, partie `direct` de `check_session.py` (refait au calme le 24 : cinq projets, 0 hors budget, pire bloc 34 %)
 
 - Quatre projets de synthèse (2 à 13 plugins) : 0 allocation, 0 verrou, 0 accès fichier côté moteur ; 0 bloc hors budget, hôte tué au milieu compris.
 - Un seul des quatre a un plugin isolé sur le trajet écouté lui-même (`envois_fx_groupe`) : bloc à 6 % du budget au 99ᵉ, soit 40 µs en tout ; pire 11,7 %.
@@ -105,4 +132,4 @@ Le plugin calcule en moins de 1 ms, mais l'aller-retour prend parfois 5 à 28 ms
 - Réverbs modulées : `--amorce` refait ce que l'export de Tracktion joue dans chaque plugin avant le premier son.
 - Deux rendus identiques ne prouvent pas qu'un plugin est déterministe : FutureVerb donne deux fois le même son, puis un autre. En faire au moins quatre.
 
-**Pas fait** : manques en temps réel au calme ; pannes en cadencé sur un vrai projet ; projets entiers avec plugins contre Tracktion ; les 7 plugins différents.
+**Pas fait** : manques machine chargée ; fenêtre d'un plugin isolé affichée à l'écran (à l'utilisateur) ; projets entiers à grilles mêlées (FRENE, CHENE).

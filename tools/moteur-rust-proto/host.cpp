@@ -888,6 +888,15 @@ int main (int argc, char** argv) {
             for (int k = 0; k <= (int) (20 * sr / block); ++k) { run (0, 0); const auto* d = z.getReadPointer (0); const float e = 1.0f / 8000; if (z.getMagnitude (0, 0, block) <= e && std::abs (d[0]) <= e) break; }
             for (int k = half; k > first - before; --k) run (start - (int64_t) k * block, k <= half / 2);
         }
+        // Chez Tracktion, un plugin attend en silence toute la latence de son objet (ou de son bus) ; le nôtre joue en avance. Pro-Q 4 en phase linéaire (trame de
+        // 5120) et Studio D l'entendent : -66 → -120 dBFS avec ces échantillons-là. Un rack compte toutes ses voix : approché.
+        std::vector<int> own (plan.nodes.size()), below (plan.nodes.size()); auto bus = [&] (int k) { const auto t = plan.nodes[(size_t) k].kind; return t == OP_STEM || t == OP_MASTER || t == OP_AUX; };
+        for (auto& p : ctx.plugins) if (p.p) own[(size_t) p.node] += p.p->getLatencySamples();
+        for (int round = 0; round < 16; ++round) for (size_t k = 0; k < own.size(); ++k) if (const int up = plan.nodes[k].parent; ! bus ((int) k) && up >= 0 && ! bus (up)) below[(size_t) up] = std::max (below[(size_t) up], own[k] + below[k]);
+        for (auto& p : ctx.plugins) if (p.p && p.p->getTotalNumInputChannels() > 0) {
+            int k = p.node; if (! bus (k)) while (plan.nodes[(size_t) k].parent >= 0 && ! bus (plan.nodes[(size_t) k].parent)) k = plan.nodes[(size_t) k].parent;
+            for (int left = own[(size_t) k] + below[(size_t) k]; left > 0; left -= block) { juce::AudioBuffer<float> y (2, std::min (left, block)); y.clear(); m.clear(); runInstance (*p.p, y, m, nullptr); }
+        }
         tlHead = {};
     }
     std::string skipped; for (auto& [k, v] : plan.skipped) skipped += (skipped.empty() ? "\"" : ",\"") + k.toStdString() + "\":" + std::to_string (v);

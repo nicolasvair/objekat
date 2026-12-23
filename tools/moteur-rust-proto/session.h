@@ -412,7 +412,7 @@ static int session (std::map<std::string, std::string>& a, const std::vector<std
     x.formats = &fm; x.doc = x.newest = x.open (juce::File::getCurrentWorkingDirectory().getChildFile (pos[1]), nullptr); if (! x.doc) return 2;
     x.begin(); auto& plan = x.doc->plan;
     std::vector<Listen> listens; std::vector<int> groups; for (size_t i = 0; i < plan.nodes.size(); ++i) if (plan.nodes[i].kind == OP_GROUP) groups.push_back ((int) i);
-    for (auto& s : juce::StringArray::fromTokens (a["listen"], ",", "")) { auto w = juce::StringArray::fromTokens (s, ":", ""); if (w.size() < 2 || w[0].getIntValue() >= (int) groups.size()) return 2; listens.push_back ({ w[0].getIntValue() < 0 ? -1 : groups[(size_t) w[0].getIntValue()], w[1].getIntValue(), w[1] == "keys" ? 0 : w.size() > 2 ? w[2].getIntValue() : 1 }); }
+    for (auto& s : juce::StringArray::fromTokens (a["listen"], ",", "")) { auto w = juce::StringArray::fromTokens (s, ":", ""); if (w.size() < 2 || w[0].getIntValue() >= (int) groups.size()) { fprintf (stderr, "--listen : pas de groupe %s\n", w[0].toRawUTF8()); return 2; } listens.push_back ({ w[0].getIntValue() < 0 ? -1 : groups[(size_t) w[0].getIntValue()], w[1].getIntValue(), w[1] == "keys" ? 0 : w.size() > 2 ? w[2].getIntValue() : 1 }); }
 
     for (auto& l : listens) if (l.node >= 0) { l.name = plan.names[(size_t) l.node]; l.slot = x.doc->slot[(size_t) l.node]; }
     x.pair = x.build (x.doc, listens); x.livePath = &x.pair->path; x.keysOn = x.pair->hasKeys(); x.played.reserve (4096);

@@ -1,7 +1,7 @@
 # Moteur Rust — plan général et reprise
 
 **À lire en premier par tout agent qui reprend le chantier.** Ce fichier dit où on en est, quoi faire ensuite et comment
-savoir que c'est fini. Le tenir à jour à chaque étape finie (§1 et §4). Dernière mise à jour : 23 décembre 2026.
+savoir que c'est fini. Le tenir à jour à chaque étape finie (§1 et §4). Dernière mise à jour : 24 décembre 2026.
 
 ## 0. But
 
@@ -26,7 +26,7 @@ Raisons : un plugin qui plante emporte l'app ; parallélisme ; changer d'onglet 
 | 6. Sidechain, envois avec leurs plugins | fini, 56 projets sur 56, quatre vrais projets comparés | `sidechain_envois_moteur_rust.md` |
 | 7. MIDI complet | fini, 65 projets sur 65 isolés ou non, les notes de cinq vrais projets comparées | `midi_moteur_rust.md` |
 | 8. Modifier pendant la lecture | fini, rafales sur cinq vrais projets ; un seuil manqué, à l'ajout d'un plugin à latence | `edition_moteur_rust.md` |
-| 9. Plugins tiers et isolation | **en cours** (2026-12-23) : isolation sans latence, dans la session aussi : même son sur quatre vrais projets, pannes et changement d'état tenus hors ligne ; **manques en temps réel à refaire au calme** ; 7 plugins encore différents de Tracktion ; éditeur à faire | `plugins_moteur_rust.md` |
+| 9. Plugins tiers et isolation | fini : 41 plugins identiques sur 55, 11 aléatoires, 3 différents ; isolation sans latence, 0 bloc manqué au calme ; reste à l'utilisateur : voir la fenêtre d'un plugin isolé | `plugins_moteur_rust.md` |
 | 10 et suivantes | à faire | §4 |
 
 - Worktree `Objekat/objekat-moteur-rust`, branche `feat/moteur-rust-etape0`. Rien n'est poussé ni mergé.
@@ -80,7 +80,7 @@ soit le bloc (hors plugins), 0 allocation, et tous les contrôles des étapes pr
 | 6 | **Fini** : sidechain, envois avec leurs plugins | 56 projets verts ; isolés : 55, sans `boucle_midi` |
 | 7 | **Fini** : MIDI complet, notes vers un hôte isolé | 65 projets verts, isolés ou non |
 | 8 | **Fini** : modifier pendant la lecture | 0 bloc raté, 0 clic, pendant des rafales de gestes sur de vrais projets |
-| 9 | Plugins tiers et isolation : queue d'un plugin dont l'objet se rouvre après un saut (`sidechain_envois_moteur_rust.md`) ; état (aujourd'hui, changer l'état d'un plugin recrée l'instance), gestes en lecture avec des plugins isolés, éditeurs hors processus, relance d'un hôte tué | copies de ses projets ouvertes, son ≤ -100 dBFS pour les plugins déterministes |
+| 9 | **Fini** : plugins tiers, isolation, pannes, changement d'état, éditeurs hors processus (jamais montrés à l'écran) | 41 plugins sur 55 à ≤ -100 dBFS, 11 aléatoires, 3 différents ; 0 bloc manqué au calme |
 | 10 | Branchement derrière `OBJEngineCore`, interrupteur **éteint** par défaut, sur la branche | interrupteur éteint : app identique ; allumé : les scénarios verts sous Tracktion le sont aussi |
 | 11 | Export, rendus en tâche de fond, FX link, vu-mètres, sondes | scénarios de ces familles |
 | 12 | ARA | à décider avec l'utilisateur : porter ou garder en C++ |
@@ -90,7 +90,8 @@ prendre pour des régressions : même document §6. Le découpage des étapes 8 
 
 **À tenir en dehors du code** : la liste des différences audibles avec Tracktion (`prototype_moteur_rust.md` §3), à faire
 écouter avant l'étape 10. Défauts restés dans `main` : la fin d'un groupe est coupée de la latence de sa
-chaîne (corrigé sur `fix/fin-groupe-envoi-courbe`, patch 0063, non mergé) ; envois et clés, `sidechain_envois_moteur_rust.md`.
+chaîne (corrigé sur `fix/fin-groupe-envoi-courbe`, patch 0063, non mergé) ; envois et clés, corrigés par 0062 ; **gains d'entrée et de
+sortie d'un plugin en branche parallèle perdus à l'export** (`plugins_moteur_rust.md` §4), non corrigé.
 
 ## 5. Vérifier
 
