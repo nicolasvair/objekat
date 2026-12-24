@@ -22,6 +22,12 @@ struct Effect : juce::AudioPluginInstance {
             { "phaser", "Phaser", { { "", "", "depth", 0, 100, 5, 0 }, { "", "", "rate", 0, 1000, 0.4f, 0 }, { "", "", "feedback", -10, 10, 0.7f, 0 } } },
             { "lowpass", "Low/High-Pass Filter", { { "Frequency", "frequency", "frequency", 10, 22000, 4000, 'H' }, { "", "", "mode", 0, 1, 0, 0 } } },
             { "pitchShifter", "Pitch Shifter", { { "Semitones", "semitones up", "semitonesUp", -24, 24, 0, 's' } } },
+            // Les plugins de mesure des scénarios (`debug.add_test_plugin`), jamais proposés par l'interface : un retard déclaré, un gain, un écrêteur, et une
+            // sonde qui rend à droite la clé qu'elle reçoit.
+            { "latencyTester", "Latency Tester", { { "", "", "time", 0, 5, 0, 0 } } },
+            { "gainTester", "Gain Tester", { { "", "", "gainDb", -200, 200, 0, 0 } } },
+            { "clipTester", "Clip Tester", { { "", "", "ceilingDb", -200, 200, 0, 0 } } },
+            { "objKeyProbe", "Key Probe", {} },
         };
         return k;
     }
@@ -41,7 +47,8 @@ struct Effect : juce::AudioPluginInstance {
         juce::String getText (float x, int) const override { return Effect::text (k, x); } float getValueForText (const juce::String& s) const override { return s.getFloatValue(); }
     };
     const Kind& what; std::vector<Value*> all; double sr = 48000;
-    Effect (const Kind& k) : juce::AudioPluginInstance (BusesProperties().withInput ("in", juce::AudioChannelSet::stereo()).withOutput ("out", juce::AudioChannelSet::stereo())), what (k) { for (auto& x : k.knobs) { auto v = std::make_unique<Value> (x); all.push_back (v.get()); addHostedParameter (std::move (v)); } }
+    static BusesProperties buses (const Kind& k) { auto b = BusesProperties().withInput ("in", juce::AudioChannelSet::stereo()); return strcmp (k.id, "objKeyProbe") == 0 ? b.withInput ("key", juce::AudioChannelSet::stereo()) : b; }
+    Effect (const Kind& k) : juce::AudioPluginInstance (buses (k).withOutput ("out", juce::AudioChannelSet::stereo())), what (k) { for (auto& x : k.knobs) { auto v = std::make_unique<Value> (x); all.push_back (v.get()); addHostedParameter (std::move (v)); } }
     float at (int i) const { return all[(size_t) i]->getValue(); }
 
     // Son état : une ligne « réglage=valeur » par réglage écrit. Un réglage absent revient à son défaut.
@@ -58,9 +65,9 @@ struct Effect : juce::AudioPluginInstance {
     juce::IIRFilter low[2], mid1[2], mid2[2], high[2]; std::array<float, 12> laid; juce::Reverb reverb; bool quiet = true;
     std::vector<float> line[2]; int pos = 0; float phase = 0; double cells[2][8] {}, sweep = 0, least = 0; bool up = true; juce::SpinLock lock;
     bool is (const char* s) const { return strcmp (what.id, s) == 0; }
-    int length() const { return is ("delay") ? std::max (1, (int) (at (2) * sr / 1000.0)) : is ("chorus") ? juce::roundToInt ((1 + juce::roundToInt (20.0f + at (0))) * sr / 1000.0) : 0; }
+    int length() const { return is ("latencyTester") ? juce::roundToInt (at (0) * sr) + 1 : is ("delay") ? std::max (1, (int) (at (2) * sr / 1000.0)) : is ("chorus") ? juce::roundToInt ((1 + juce::roundToInt (20.0f + at (0))) * sr / 1000.0) : 0; }
     // La place d'un retard plus long se prend sur le fil principal ; le fil audio laisse passer le son le temps de l'échange.
-    void room() { const int n = length(); if ((int) line[0].size() >= n) return; std::vector<float> a ((size_t) n), b ((size_t) n); const juce::SpinLock::ScopedLockType s (lock); line[0].swap (a); line[1].swap (b); pos = 0; }
+    void room() { const int n = length(); if (is ("latencyTester")) setLatencySamples (n - 1); if ((int) line[0].size() >= n) return; std::vector<float> a ((size_t) n), b ((size_t) n); const juce::SpinLock::ScopedLockType s (lock); line[0].swap (a); line[1].swap (b); pos = 0; }
     void reset() override { for (auto* f : { low, mid1, mid2, high }) for (int c = 0; c < 2; ++c) f[c].reset(); laid.fill (NAN); reverb.reset(); quiet = true; for (auto& l : line) std::fill (l.begin(), l.end(), 0.0f); pos = 0; phase = 0; memset (cells, 0, sizeof cells); sweep = least = juce::MathConstants<double>::pi * 100.0 / sr; up = true; }
     // Une réverbe prête à jouer glisse de ses réglages d'usine aux siens sur 10 ms, comme chez Tracktion : à chaque fois, pour que deux départs se valent.
     void prepareToPlay (double rate, int) override { sr = rate; reverb.setParameters ({}); reverb.setSampleRate (rate); room(); reset(); }
@@ -71,7 +78,16 @@ struct Effect : juce::AudioPluginInstance {
     void processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffer&) override {
         const juce::SpinLock::ScopedTryLockType held (lock); if (! held.isLocked()) return;
         const int n = b.getNumSamples(); float* ch[2] = { b.getWritePointer (0), b.getWritePointer (1) };
+        if (is ("latencyTester")) { late (ch, n); return; }
+        if (is ("gainTester")) { b.applyGain (juce::Decibels::decibelsToGain (at (0))); return; }
+        if (is ("clipTester")) { const float c = juce::Decibels::decibelsToGain (at (0)); for (auto* d : ch) juce::FloatVectorOperations::clip (d, d, -c, c, n); return; }
+        if (is ("objKeyProbe")) { if (b.getNumChannels() > 2) b.copyFrom (1, 0, b, 2, 0, n); return; }
         switch (what.id[0]) { case '4': eq (ch, n); break; case 'r': verb (ch, n); break; case 'c': chorus (ch, n); break; case 'd': delay (ch, n); break; case 'l': filter (ch, n); break; case 'p': if (what.id[1] == 'h') phaser (ch, n); break; default: break; }
+    }
+    void late (float* const* ch, int n) {
+        const int len = std::min (length(), (int) line[0].size()); if (len < 2) return; pos %= len;
+        for (int c = 0; c < 2; ++c) for (int i = 0, k = pos; i < n; ++i) { line[c][(size_t) k] = ch[c][i]; if (++k == len) k = 0; ch[c][i] = line[c][(size_t) k]; }
+        pos = (pos + n) % len;
     }
     void eq (float* const* ch, int n) {
         using C = juce::IIRCoefficients; juce::IIRFilter* bands[] = { low, mid1, mid2, high };

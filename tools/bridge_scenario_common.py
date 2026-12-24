@@ -165,6 +165,7 @@ class Tally:
         self.ok = 0
         self.ko = 0
         self._err = error_type
+        self.rust = False          # set from `ObjekatClient.on_rust()`: @see probe
 
     def step(self, label, fn):
         try:
@@ -184,6 +185,14 @@ class Tally:
         else:
             self.ko += 1
             print("  FAIL %-52s %s" % (label, detail))
+
+    def probe(self, label, cond, detail=""):
+        """A check of what Tracktion holds INSIDE (readers, passes, ranks, plugin lists). The Rust engine has none of
+        it: skipped there, where the exports the scenario measures are the proof."""
+        if self.rust:
+            print("  ..   %-52s (Tracktion only)" % label)
+        else:
+            self.check(label, cond, detail)
 
     def expect_error(self, label, fn, code=None, reason=None):
         """The command must be refused; optionally with that code and `details.reason`."""

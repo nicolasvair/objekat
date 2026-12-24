@@ -159,8 +159,19 @@ def overlap(a0, a1, b0, b1):
 def check_invariants():
     """Returns a list of violation strings (empty = all good)."""
     bad = []
-    items = model()
-    ents = entries()
+    # An open consolidated object lays its mirrors 0.6 s after a gesture, with fresh ids: the three readings below
+    # must be of ONE document. A pass falling between two of them is read again; a lasting gap is still a violation.
+    for _ in range(5):
+        items = model()
+        ents = entries()
+        settle()
+        try:
+            eng = cmd("debug.engine_layout")["entries"]
+        except ObjekatError as e:
+            return ["I4 engine layout unavailable: %s" % e]
+        if [o["id"] for o, _, _ in walk(model())] == [o["id"] for o, _, _ in walk(items)]:
+            break
+        settle()
     names = {e["id"]: e["name"] for e in ents}
     for o, _, _ in walk(items):
         names.setdefault(o["id"], o.get("label") or o["id"][:8])
@@ -226,10 +237,6 @@ def check_invariants():
                 nm(i), got[i]["start"], got[i]["duration"], o["startTime"], o["duration"]))
 
     # I4 — the engine
-    try:
-        eng = cmd("debug.engine_layout")["entries"]
-    except ObjekatError as e:
-        return bad + ["I4 engine layout unavailable: %s" % e]
     e_by_id = {}
     for e in eng:
         if not e["id"]:

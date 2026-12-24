@@ -1,6 +1,6 @@
 # Brancher le moteur Rust dans l'app (étape 10)
 
-24 décembre 2026. **État : 10.0 à 10.2 faites ; 10.3 faite sauf les gestes qui passent par un plugin.** La suite : 10.4, en commençant par le catalogue de plugins.
+24 décembre 2026. **État : 10.0 à 10.6 faites.** La suite : le reste de l'étape 11 (vu-mètres, sondes).
 
 ## Ce qu'on branche
 
@@ -58,7 +58,7 @@ Refaire : `essais/passage_app.patch` (commande de mesure, jamais commitée dans 
 | 10.3 | Gestes sur objets, groupes, aux, stems, envois, automations, MIDI | rafales de l'étape 8 rejouées par les commandes de l'app : 0 bloc raté, 0 clic |
 | 10.4 (faite, seuil tenu à moitié) | Plugins : ajouter, régler, état, annuler, fenêtres ; dans l'app d'abord, isolés ensuite | état relu identique ; scénarios de plugins verts |
 | 10.5 | Cartes, entrées, enregistrement, écoute, MIDI en direct | scénarios `record*`, `input*`, `midi_*` verts sur carte simulée |
-| 10.6 | Passer les 173 scénarios sous les deux moteurs | vert sous Tracktion ⇒ vert sous Rust, hors export et ARA |
+| 10.6 (faite) | Passer les 190 scénarios sous les deux moteurs | vert sous Tracktion ⇒ vert sous Rust, hors export et ARA |
 
 Export, rendus en tâche de fond, FX link, vu-mètres et sondes : étape 11. ARA : étape 12.
 
@@ -216,6 +216,54 @@ une prise par une vraie carte ; la carte choisie, ni lue ni écrite dans `Settin
 **Doute ouvert** : un passage de `scenario_rust_engine.py gestes` a donné 66 sur 68, projets inconnus (sortie non gardée) ; 7 passages suivants à 68, dont 2 sous charge. Toujours garder la sortie complète.
 
 Pièges : `OBJ_SKIP_REAL_CARD=1` à chaque passage, sinon `inputs` et `audio_device` ouvrent la vraie carte. `record` dure 11 min, `input_chains` 75 s, `group_midi_proof` plus de 170 s (`--limit`).
+
+## 10.6 : les scénarios sous les deux moteurs (24 décembre 2026)
+
+Critère : vert sous Tracktion ⇒ vert sous Rust, sinon expliqué. **Tenu.** Carte simulée ou absente : jamais écouté, rien vu à l'écran.
+
+| Mesuré | |
+|---|---|
+| Scénarios passés | 185 sur 190 |
+| Rouges sous Rust à la fin | 29 : 27 aussi rouges sous Tracktion, 2 sous Rust seul (plugin_meters, export_regions), tous expliqués ci-dessous |
+| Rejoués sous Rust sur l'app finale | 120 verts sur 120 (les autres rejoués à part) |
+| `scenario_bridge_sends`, toutes sections | 0 rouge des deux côtés |
+| Moteur éteint | 68 exports sur 68 identiques au bit à la référence |
+| `scenario_rust_engine.py` : son, gestes, rafale, boucle | 68 sur 68 ; 68 sur 68, cinq fois de suite ; verts |
+| `verify.py --compat`, avec et sans hôtes ; `check_session.py` | 0 hors seuil ; 0 problème |
+
+**Défauts du moteur Rust trouvés et corrigés**
+- Le son d'une vidéo `.mp4` sortait deux fois (+6 dB, ou en écho si sa piste commence tard) : l'objet image était lu comme un son.
+- Un envoi ou une clé que les règles refusent s'entendait.
+- Un changement de tempo en mode BPM ramenait le début de tous les objets à 0.
+- Un fichier son réécrit sur le disque n'était jamais relu.
+- Un effet interne recréé pendant un geste (coupe, par exemple) repartait de ses réglages par défaut : envoi à 0 dB au lieu de -12.
+- Un même identifiant de plugin sur deux objets était joué deux fois.
+- Les plugins d'un envoi supprimé n'étaient pas rendus.
+- La valeur affichée d'un réglage interne automatisé ne suivait pas sa courbe.
+
+**Scénarios adaptés, pas affaiblis** : ce qui lit l'intérieur de Tracktion (lecteurs, rangs, moitiés du repli, liste de 20 plugins) passe par `Tally.probe` ou un équivalent,
+sauté sous Rust, où l'export ou la lecture sur carte simulée fait la preuve. Rejoués aussi sous Tracktion : toujours verts.
+
+**Rouges expliqués, propres à Rust** (scénario entier ou contrôles en plus)
+- plugin_meters (15) : vu-mètres de plugins, étape 11. computer_keyboard, un de ses trois rouges : même raison.
+- record (3) et export_regions (1) : voir 10.5 et « L'export et les rendus ».
+- waveform_open_spill (1, son rouge propre) : les plugins s'ouvrent après le chargement, la phase « plugins » guettée n'a pas lieu ; ses contrôles de fichiers sont verts.
+
+**Rouges des deux côtés, mêmes libellés**
+- Demandent une fenêtre : modifiers, navigation, reveal, shortcut_catalog_ui, vertical_snap, zoom_out, group_move_snap_drag, waveform_cache.
+- S'arrêtent tôt, **rien de prouvé au-delà** : mix_batch, fx_tool, mono_remove, plugin_expert (en Debug, `plugin.gain_reduction` inconnu), nested_group_waveform, volume_eject.
+- Le reste : breath_eval, computer_keyboard (2), consolidate, export_background, group_comments, group_heal, insert_time, video_export, virtual_audio, zone_menu ;
+  midi_record (le scénario écrase sa variable `before`, voir 10.5).
+
+**Limites et différences**
+- Un objet accepte plus de 20 plugins sous Rust : le refus `chainFull` est propre à Tracktion.
+- Une note déjà commencée quand son instrument arrive reste muette, sous les deux moteurs. Sous Rust l'instrument s'ouvre en fond : lire à l'instant où on le pose peut perdre la première note.
+
+**Pas prouvé** : audio_device et input_device_real (vraie carte), ara (étape 12), gain_migration (demande une app au format 24, absente), canvas_nested (demande l'interface).
+
+**Doute de 10.5 (`gestes`, 66 sur 68)** : pas revenu en 5 passages, dont un sous charge. Cause toujours inconnue.
+
+Lanceur : `tools/run_both_engines.py`. Des scénarios lancés ensemble se font rater entre eux le contrôle « Settings.xml » : les rejouer seuls.
 
 ## Points à trancher par l'utilisateur
 

@@ -78,10 +78,11 @@ struct Rack {
     }
     static juce::AudioProcessorParameter* live (const Held& h, const Held::Param& a) { return a.index >= 0 && h.p ? h.p->getParameters()[a.index] : nullptr; }
     static float value (const Held& h, const Held::Param& a) { if (auto* q = live (h, a)) return q->getValue(); return a.index >= 0 ? 0.0f : (float) (double) h.tree.getProperty (a.prop, a.def); }
-    static juce::String text (const Held& h, const Held::Param& a) {
+    static juce::String text (const Held& h, const Held::Param& a) { return text (h, a, value (h, a)); }
+    static juce::String text (const Held& h, const Held::Param& a, float v) {
         if (auto* q = live (h, a)) return q->getCurrentValueAsText();
-        if (a.slot >= 0) return Effect::text (h.effect->knobs[(size_t) a.slot], value (h, a));
-        const float v = value (h, a); using D = juce::Decibels;
+        if (a.slot >= 0) return Effect::text (h.effect->knobs[(size_t) a.slot], v);
+        using D = juce::Decibels;
         if (a.index != -3) return D::toString (D::gainToDecibels (v), 1);
         if (a.id == "threshold") return D::toString (D::gainToDecibels (v)); if (a.id == "ratio") return (v > 0.001f ? juce::String (1 / v, 2) : juce::String ("INF")) + " : 1";
         if (a.id == "attack" || a.id == "release") return juce::String (v, 1) + " ms"; if (a.id == "gain") return D::toString (v, 1, -96.0f);
@@ -125,6 +126,11 @@ struct Rack {
     // Ce que le graphe demande. `id` porte un « + » quand un projet abîmé nomme deux fois le même plugin : chacun son instance.
     Ref lend (const PluginDef& d, const juce::String& id) {
         auto h = find (id); if (auto o = h ? nullptr : find (d.uid)) { hold (id, o->owner, o->identifier, o->format, o->name, state (*o, true, false), o->instrument); h = find (id); }
+        if (! h && Effect::kind (d.identifier)) {               // un effet interne : ses réglages sont des propriétés, pas un bloc opaque
+            juce::ValueTree t ("PLUGIN"); t.setProperty ("type", d.identifier, nullptr);
+            for (auto& kv : juce::StringArray::fromTokens (d.state, ";", "")) if (kv.contains ("=")) t.setProperty (juce::Identifier (kv.upToFirstOccurrenceOf ("=", false, false)), kv.fromFirstOccurrenceOf ("=", false, false), nullptr);
+            hold (id, {}, d.identifier, "TracktionInternal", d.name, t.toXmlString(), d.instrument); h = find (id);
+        }
         if (! h) { juce::ValueTree t ("PLUGIN"); juce::MemoryBlock mb; t.setProperty ("type", "vst", nullptr); t.setProperty ("name", d.name, nullptr); t.setProperty ("state", d.state, nullptr); t.setProperty ("programNum", d.program, nullptr);
             t.setProperty ("uniqueId", juce::String::toHexString (d.hash), nullptr); t.setProperty ("uid", juce::String::toHexString (d.oldHash), nullptr); if (mb.fromBase64Encoding (d.layout) && mb.getSize() > 0) t.setProperty ("layout", mb, nullptr);
             hold (id, {}, d.identifier, d.identifier.endsWith (".vst3") ? "VST3" : "AudioUnit", d.name, t.toXmlString(), d.instrument); h = find (id); }

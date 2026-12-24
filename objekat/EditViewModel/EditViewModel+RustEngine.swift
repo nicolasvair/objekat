@@ -43,7 +43,8 @@ extension EditViewModel {
 
     /// The document as it is HEARD: a solo is a listening state, never written in the model, and the Rust engine knows
     /// the document only. The rule stays the one of `AudibilitySnapshot`; here it is laid on a copy.
-    private func underListening(_ doc: ProjectDocument) -> ProjectDocument {
+    private func underListening(_ asked: ProjectDocument) -> ProjectDocument {
+        let doc = withoutRefusedRoutes(asked)
         guard audibility.soloActive else { return doc }        // the plain mutes: the engine reads them itself
         func walk(_ list: [SoundObject], ancestors: [SoundObject]) -> [SoundObject] {
             list.map { o in
@@ -65,6 +66,46 @@ extension EditViewModel {
         return heard
     }
 
+    /// A send or a key the rules refuse stays in the model, silent, and says why (@see BridgeScope). The Rust engine
+    /// only refuses a loop: the verdict is laid on the copy it is given, so both engines play the same routes.
+    private func withoutRefusedRoutes(_ doc: ProjectDocument) -> ProjectDocument {
+        let topology = bridgeTopology()
+        guard !topology.routes.isEmpty else { return doc }
+        var keys: Set<UUID> = [], sends: Set<SendKey> = []
+        for i in BridgeScope.plan(nodes: topology.nodes, routes: topology.routes).refused.keys where topology.routeOwners.indices.contains(i) {
+            switch topology.routeOwners[i] {
+            case .plugin(_, let plugin): keys.insert(plugin)
+            case .send(let sender, let aux): sends.insert(SendKey(sender: sender, aux: aux))
+            }
+        }
+        guard !keys.isEmpty || !sends.isEmpty else { return doc }
+        func unkeyed(_ list: [ObjectPlugin]) -> [ObjectPlugin] {
+            keys.isEmpty ? list : list.map { p in
+                var r = p
+                if keys.contains(p.id) { r.sidechain = nil }
+                if var rack = p.rack { rack.voices = rack.voices.map(unkeyed); r.rack = rack }
+                if var block = p.fxBlock { block.plugins = unkeyed(block.plugins); r.fxBlock = block }
+                return r
+            }
+        }
+        func walk(_ list: [SoundObject]) -> [SoundObject] {
+            list.map { o in
+                var r = o
+                r.plugins = unkeyed(o.plugins); r.instruments = unkeyed(o.instruments)
+                for i in r.sends.indices {
+                    r.sends[i].plugins = unkeyed(o.sends[i].plugins)
+                    if sends.contains(SendKey(sender: o.id, aux: o.sends[i].auxID)) { r.sends[i].enabled = false }
+                }
+                if case .group(let children, let open) = o.kind { r.kind = .group(children: walk(children), isExpanded: open) }
+                return r
+            }
+        }
+        var played = doc
+        played.items = walk(doc.items)
+        played.stems = doc.stems?.map { var s = $0; s.plugins = unkeyed(s.plugins); return s }
+        return played
+    }
+
     /// What a render reads: the document as it stands, or one object of it on its own, written only when asked
     /// (@see OBJRustEngine.onPhotograph).
     private func photographForRustRender(_ objectID: String?, neutral: Bool,
@@ -75,6 +116,7 @@ extension EditViewModel {
         if let objectID {
             guard let id = UUID(uuidString: objectID), let root = rustRenderRoot(id, neutral: neutral) else { return nil }
             doc.items = [root]
+            doc = withoutRefusedRoutes(doc)
             // Nothing of the bus it goes through: the Main alone, bare.
             doc.stems = [Stem(id: mainStemID, name: "Main", colorIndex: 0, format: .stereo)]
         } else {

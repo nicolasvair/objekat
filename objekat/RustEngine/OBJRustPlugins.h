@@ -129,12 +129,30 @@
 
 - (int)pluginInstanceState:(NSString*)key { auto* h = [self held:key]; return !h ? 0 : h->internal || h->p ? 2 : h->error.isNotEmpty() ? 3 : 1; }
 - (NSString*)pluginLoadError:(NSString*)key { auto* h = [self held:key]; return h && h->error.isNotEmpty() ? rustNS(h->error) : nil; }
+/// The curves the ENGINE plays on a plugin, by the place of the setting in `h.params` (its AudioUnit index otherwise: @see curveOf).
+- (std::map<int, OPCurve>)curvesOf:(const oprust::Held&)h {
+    std::map<int, OPCurve> out; if (!_player->last) return out;
+    auto& plan = _player->last->plan;
+    for (auto& d : plan.plugins) if (d.uid == h.key) for (auto& a : d.autos) out[a.index] = a.curve;
+    if (!h.internal || h.effect) return out;
+    std::function<void(const std::vector<oprust::FxDef>&)> walk = [&](auto& list) { for (auto& f : list) { if (f.uid == h.key) for (auto& c : f.curves) out[c.param] = c; for (auto& v : f.voices) walk(v); } };
+    for (auto& l : plan.fx) walk(l);
+    return out;
+}
+/// A setting as the hand sees it: on its curve at the playhead, like the instance's own; on its value otherwise.
+- (float)value:(const oprust::Held&)h at:(int)i curves:(const std::map<int, OPCurve>&)curves points:(int*)n {
+    const auto& a = h.params[(size_t) i]; const auto c = curves.find(a.slot >= 0 ? a.slot : h.internal ? i : a.index);
+    if (n) *n = c == curves.end() ? 0 : c->second.num;
+    if (c == curves.end() || c->second.num == 0 || oprust::Rack::live(h, a)) return oprust::Rack::value(h, a);
+    return juce::jlimit(a.lo, a.hi, op_curve_value(c->second.points, c->second.num, (double) _player->head() / _player->sr));
+}
 - (NSArray<NSDictionary*>*)getPluginParams:(NSString*)key {
     auto* h = [self held:key]; NSMutableArray* out = [NSMutableArray array]; if (!h) return out;
-    std::map<int, int> points; std::map<juce::String, int> laid;                   // what the ENGINE plays
-    if (_player->last) for (auto& d : _player->last->plan.plugins) if (d.uid == h->key) for (auto& a : d.autos) points[a.index] = a.curve.num;
-    for (auto& a : h->params) [out addObject:@{ @"name": rustNS(a.name), @"paramID": rustNS(a.id), @"value": @(oprust::Rack::value(*h, a)), @"curvePoints": @([&] { const int k = a.slot >= 0 ? a.slot : a.index; return points.count(k) ? points[k] : 0; }()),
-                                                @"minValue": @(a.lo), @"maxValue": @(a.hi), @"valueAsString": rustNS(oprust::Rack::text(*h, a)) }];
+    const auto curves = [self curvesOf:*h];
+    for (int i = 0; i < (int) h->params.size(); ++i) {
+        const auto& a = h->params[(size_t) i]; int n = 0; const float v = [self value:*h at:i curves:curves points:&n];
+        [out addObject:@{ @"name": rustNS(a.name), @"paramID": rustNS(a.id), @"value": @(v), @"curvePoints": @(n), @"minValue": @(a.lo), @"maxValue": @(a.hi), @"valueAsString": rustNS(oprust::Rack::text(*h, a, v)) }];
+    }
     return out;
 }
 - (void)setPluginParam:(NSString*)key index:(int)index value:(float)value {
@@ -143,7 +161,7 @@
     if (h->group.isNotEmpty()) { _authority[h->group] = h->key; for (auto& o : _rack->kin(*h)) { graph |= oprust::Rack::set(*o, index, value); ++_rack->carried; o->laid = oprust::Rack::nowMs(); } }
     if (graph) [self needDocument];
 }
-- (float)pluginParamValue:(NSString*)key index:(int)index { auto* h = [self held:key]; return h && index >= 0 && index < (int) h->params.size() ? oprust::Rack::value(*h, h->params[(size_t) index]) : NAN; }
+- (float)pluginParamValue:(NSString*)key index:(int)index { auto* h = [self held:key]; return h && index >= 0 && index < (int) h->params.size() ? [self value:*h at:index curves:[self curvesOf:*h] points:nullptr] : NAN; }
 
 - (NSString*)state:(NSString*)key cached:(BOOL)cached {
     auto* h = [self held:key]; if (!h) return nil;
@@ -184,22 +202,94 @@
 }
 - (BOOL)debugSetPluginProperty:(NSString*)property value:(double)v forPlugin:(NSString*)key {
     auto* h = [self held:key]; if (!h) return NO;
-    h->tree.setProperty(juce::Identifier(rustJ(property)), v, nullptr); h->dirty.store(true); [self needDocument]; return YES;
+    h->tree.setProperty(juce::Identifier(rustJ(property)), v, nullptr); h->dirty.store(true); if (h->effect) oprust::Rack::lay(*h); [self needDocument]; return YES;
 }
 - (NSString*)pluginStateChunkBase64:(NSString*)key { auto* h = [self held:key]; if (!h || !h->p || h->internal) return nil; const auto m = h->chunk(); return [[NSData dataWithBytes:m.getData() length:m.getSize()] base64EncodedStringWithOptions:0]; }
 
 // MARK: Channel width
 
 - (BOOL)pluginCanSidechain:(NSString*)key {
-    auto* h = [self held:key]; if (!h) return NO; if (h->internal) return h->identifier == "compressor";
+    auto* h = [self held:key]; if (!h) return NO; if (h->internal) return h->identifier == "compressor" || h->identifier == "objKeyProbe";
     return h->p && !h->instrument && (h->p->getTotalNumInputChannels() > 2 || h->p->getTotalNumInputChannels() > h->p->getTotalNumOutputChannels());
+}
+/// What a pair becomes around a one-input plugin, read in what PLAYS. In: a side or the sum (a cable's own choice before it leaves nothing
+/// to do). Out: one channel given back on both.
+static NSString* rustSide(int mode) { return @[ @"left", @"left", @"right", @"sum" ][(NSUInteger) std::clamp(mode, 0, 3)]; }
+- (void)halvesOf:(const juce::String&)uid in:(NSDictionary**)in out:(NSDictionary**)out {
+    auto h = _rack->find(uid); if (!_player->last || !h || !h->p || h->instrument || h->p->getMainBusNumInputChannels() != 1) return;
+    for (auto& d : _player->last->plan.plugins) if (d.uid == uid) {
+        if (!d.picked) *in = @{ @"active": @YES, @"mode": rustSide(d.fold) };
+        if (h->p->getMainBusNumOutputChannels() <= 1) *out = @{ @"active": @YES, @"mode": rustSide(d.fold) };
+    }
+}
+/// The chain of a host as the engine PLAYS it: what is off is not there, and neither are the fader and the window, which are not effects here.
+- (NSArray<NSDictionary*>*)engineChainForObjectID:(NSString*)uuid {
+    if (!_player->last || !uuid) return nil;
+    auto& plan = _player->last->plan; const auto id = rustJ(uuid);
+    const int node = plan.ids.count(id) ? plan.ids[id] : plan.stems.count(id) ? plan.stems[id] : -1; if (node < 0) return nil;
+    const auto walk = [&](const auto& walk, const std::vector<oprust::FxDef>& list) -> NSArray* {
+        NSMutableArray* all = [NSMutableArray array];
+        auto add = [&](NSString* role, NSString* type, const juce::String& key, const void* at, NSDictionary* more) {
+            NSMutableDictionary* e = [NSMutableDictionary dictionaryWithDictionary:@{ @"index": @(all.count), @"role": role, @"type": type, @"enabled": @YES, @"instance": [NSString stringWithFormat:@"%p", at] }];
+            if (key.isNotEmpty()) e[@"key"] = rustNS(key);
+            if (more) [e addEntriesFromDictionary:more];
+            [all addObject:e]; };
+        for (auto& f : list) switch (f.kind) {
+            case OP_FX_PICK: add(f.uid.isEmpty() ? @"channel_mode" : @"pick", @"pick", f.uid, &f, @{ @"mode": rustSide(f.id) }); break;
+            case OP_FX_RACK: { NSMutableArray* b = [NSMutableArray array]; for (auto& v : f.voices) [b addObject:walk(walk, v)]; add(@"parallel", @"rack", f.uid, &f, @{ @"branches": b }); break; }
+            case OP_FX_MARK: add(@"send", @"mark", {}, &f, nil); break;
+            case OP_FX_PLUGIN: case OP_FX_INSTRUMENT: for (int k : f.plugins) {
+                auto& d = plan.plugins[(size_t) k]; auto h = _rack->find(d.uid); NSDictionary *in = nil, *out = nil; [self halvesOf:d.uid in:&in out:&out];
+                if (in) add(@"fold_in", @"fold", {}, &d, @{ @"mode": in[@"mode"] });
+                add(@"fx", rustNS(d.identifier), d.uid, h ? h->p.get() : nullptr, nil);
+                if (out) add(@"fold_out", @"fold", {}, &d, @{ @"mode": out[@"mode"] });
+            } break;
+            default: if (f.uid.isEmpty()) add(@"gain", @"gain", {}, &f, nil); else { auto h = _rack->find(f.uid); add(@"fx", h ? rustNS(h->identifier) : @"", f.uid, h.get(), nil); }
+        }
+        return all; };
+    return walk(walk, plan.fx[(size_t) node]);
+}
+/// Whether an effect is in what PLAYS: off, passive (under a host's instrument) or not laid yet, it is not.
+- (BOOL)isPlayed:(const juce::String&)uid {
+    if (!_player->last) return NO;
+    auto& plan = _player->last->plan;
+    if (std::any_of(plan.plugins.begin(), plan.plugins.end(), [&](auto& d) { return d.uid == uid; })) return YES;
+    const auto in = [&](const auto& in, const std::vector<oprust::FxDef>& list) -> bool {
+        for (auto& f : list) { if (f.uid == uid) return true; for (auto& v : f.voices) if (in(in, v)) return true; } return false; };
+    for (auto& l : plan.fx) if (in(in, l)) return YES;
+    return NO;
+}
+/// The tree of clips the engine PLAYS (@see OBJEngineCore debugEngineLayout).
+- (NSArray<NSDictionary*>*)debugEngineLayout {
+    NSMutableArray* out = [NSMutableArray array]; if (!_player->last) return out;
+    auto& plan = _player->last->plan; const auto& nodes = plan.nodes;
+    const auto nameOf = [&](int i) { return plan.names[(size_t) i].upToFirstOccurrenceOf("#", false, false); };
+    for (int i = 0; i < (int) nodes.size(); ++i) {
+        const auto name = nameOf(i); const bool notes = name.endsWith("/midi"); const auto key = notes ? name.dropLastCharacters(5) : name;
+        const auto& n = nodes[(size_t) i];
+        if (notes ? plan.ids.count(key) > 0 : plan.ids.count(key) == 0 || n.kind == OP_AUX) continue;      // the notes of a clip with its own instrument: said once, by the clip
+        const auto up = n.parent < 0 ? juce::String() : nameOf(n.parent); const bool inGroup = plan.ids.count(up) > 0;
+        const bool own = i + 1 < (int) nodes.size() && nameOf(i + 1) == name + "/midi";
+        [out addObject:@{ @"id": rustNS(key), @"kind": notes || own ? @"midi" : n.kind == OP_GROUP ? @"container" : @"clip", @"parent": inGroup ? (id) rustNS(up) : (id) [NSNull null],
+                          @"start": @(n.start), @"end": @(n.start + n.duration), @"track": @0 }];
+    }
+    return out;
+}
+/// The side of a stereo file, as played: 0 = the pair.
+- (NSInteger)channelModeForID:(NSString*)uuid {
+    if (!_player->last || !uuid) return 0;
+    auto& plan = _player->last->plan; auto it = plan.ids.find(rustJ(uuid)); if (it == plan.ids.end()) return 0;
+    for (auto& f : plan.fx[(size_t) it->second]) if (f.kind == OP_FX_PICK && f.uid.isEmpty()) return f.id;
+    return 0;
 }
 - (NSDictionary<NSString*, id>*)pluginChannelInfo:(NSString*)key probeVariants:(BOOL)probe {
     auto* h = [self held:key]; if (!h) return nil;
     if (h->internal) return @{ @"external": @NO, @"loaded": @YES, @"inputs": @2, @"outputs": @2 };
+    NSDictionary *foldIn = nil, *foldOut = nil; [self halvesOf:h->key in:&foldIn out:&foldOut];
     if (!h->p) return @{ @"external": @YES, @"loaded": @NO };
     const int in = h->p->getMainBusNumInputChannels(), out = h->p->getMainBusNumOutputChannels(); const char* cur = objWidthVariantID(in, out);
     NSMutableDictionary* d = [NSMutableDictionary dictionaryWithDictionary:@{ @"external": @YES, @"loaded": @YES, @"inputs": @(in), @"outputs": @(std::max(1, out)), @"format": rustNS(h->format), @"current": cur ? (id) @(cur) : (id) [NSNull null] }];
+    if (foldIn) d[@"fold_in"] = foldIn; if (foldOut) d[@"fold_out"] = foldOut;
     if (!probe) return d;
     d[@"exact"] = @((BOOL) (h->format == "AudioUnit"));      // a prepared VST3 says yes to nearly everything: the change itself decides
     auto& seen = _widths[h->key]; if (seen.first != h->serial) { seen.first = h->serial; seen.second.clear(); }
@@ -239,7 +329,7 @@
             [a addObject:@{ @"index": @(i), @"name": rustNS(b->getName()), @"channels": @(b->getNumberOfChannels()), @"enabled": @((BOOL) b->isEnabled()), @"enabled_by_default": @((BOOL) b->isEnabledByDefault()), @"main": @((BOOL) b->isMain()), @"layout": rustNS(b->getCurrentLayout().getDescription()) }]; }
         return a;
     };
-    NSMutableDictionary* d = [NSMutableDictionary dictionaryWithDictionary:@{ @"name": rustNS(h->name), @"type": h->internal ? rustNS(h->identifier) : @"vst", @"host": rustNS(h->owner), @"format": rustNS(h->format),
+    NSMutableDictionary* d = [NSMutableDictionary dictionaryWithDictionary:@{ @"name": rustNS(h->name), @"type": h->internal ? rustNS(h->identifier) : @"vst", @"host": rustNS(h->owner), @"enabled": @([self isPlayed:h->key]), @"format": rustNS(h->format),
         @"can_sidechain": @([self pluginCanSidechain:key]), @"loaded": @((BOOL) (h->internal || h->p)), @"input_buses": buses(true), @"output_buses": buses(false) }];
     if (h->p) { d[@"total_input_channels"] = @(h->p->getTotalNumInputChannels()); d[@"total_output_channels"] = @(h->p->getTotalNumOutputChannels()); }
     return d;

@@ -3067,7 +3067,8 @@ final class EditViewModel {
         // true start is stretched here like every other time (audit 2026-11-16 #6), and the
         // `syncPosition` below hands the engine the new head cut. -1 = no engine clip (a ghost).
         func remappedStart(_ o: SoundObject) -> Double {
-            if o.startTime < 0 { return o.startTime * scale }
+            // The Rust engine holds no clip to read back: it plays the document, and the document is remapped here.
+            if o.startTime < 0 || (OBJRustEngine.current() != nil && !o.isPicture) { return o.startTime * scale }
             let t = engine.getClipStartTime(forID: o.id.uuidString)
             return t >= 0 ? t : o.startTime
         }

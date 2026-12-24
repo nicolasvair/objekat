@@ -86,9 +86,9 @@ static size_t pregionBytes (int n) { return offsetof (PRegion, slots) + sizeof (
 #include "effects.h"
 // ---------------------------------------------------------------- le projet
 struct ParamDef { int index; OPCurve curve; };      // -1 : le son sec, -2 : le son traité
-struct PluginDef { juce::String identifier, state, name; bool instrument = false; juce::String layout {}; float in = 1, out = 1, dry = 0, wet = 1; int fold = 3; std::vector<ParamDef> autos {}; juce::String uid {}; int hash = 0, oldHash = 0; const juce::MemoryBlock* bytes = nullptr; int program = 0; juce::String base {}, key {}; };   // trims, et ce qu'une paire devient pour une entrée mono (1 L, 2 R, 3 somme)
-struct FxDef { int kind = OP_FX_PLUGIN, id = 0, key = 0; float p[6] {}; std::vector<OPCurve> curves; std::vector<int> plugins; std::vector<std::vector<FxDef>> voices; bool isPlugins() const { return kind == OP_FX_PLUGIN || kind == OP_FX_INSTRUMENT; } };        // une suite de plugins = une chaîne
-struct Sound { juce::AudioBuffer<float> data; double sr = 0; };
+struct PluginDef { juce::String identifier, state, name; bool instrument = false; juce::String layout {}; float in = 1, out = 1, dry = 0, wet = 1; int fold = 3; std::vector<ParamDef> autos {}; bool picked = false; juce::String uid {}; int hash = 0, oldHash = 0; const juce::MemoryBlock* bytes = nullptr; int program = 0; juce::String base {}, key {}; };   // trims, et ce qu'une paire devient pour une entrée mono (1 L, 2 R, 3 somme)
+struct FxDef { int kind = OP_FX_PLUGIN, id = 0, key = 0; float p[6] {}; std::vector<OPCurve> curves; std::vector<int> plugins; std::vector<std::vector<FxDef>> voices; juce::String uid {}; bool isPlugins() const { return kind == OP_FX_PLUGIN || kind == OP_FX_INSTRUMENT; } };        // une suite de plugins = une chaîne
+struct Sound { juce::AudioBuffer<float> data; double sr = 0; int version = 0; };      // version : combien de fois son fichier a changé sous l'app
 struct SendDef { OPSend s; juce::String to; bool wet = false; OPNode node {}; std::vector<FxDef> fx {}; };
 // Le tempo et la tête de lecture, comme les donne Tracktion : la position du bloc en cours sur ce fil, sinon la dernière connue.
 struct Head { int64_t time = 0; int32_t playing = 0; }; static thread_local Head tlHead;
@@ -115,7 +115,24 @@ struct Plan {
     std::vector<SendDef> pending; std::vector<juce::String> keySources; std::map<juce::String, int> marks;     // la source de chaque clé (numéro - 1), un numéro par aux visé d'un marqueur
     std::deque<std::vector<OPPoint>> points; std::deque<std::vector<OPCurve>> curves; std::deque<std::vector<OPKnot>> warps; std::deque<std::vector<OPFold>> folds; juce::var lanes; double origin = 0; bool compat = false;   // lanes, origin : ceux de l'objet en cours
     juce::File folder; bool loadAudio = true;
+    std::set<juce::String> played, onObjects;      // un id de plugin = une instance : en double (projet abîmé), seul le premier hôte du fichier l'a
 };
+// Les plugins que portent les objets : ils passent avant ceux des stems, posés les premiers dans le graphe mais écrits après.
+static void pluginsOf (const juce::var& list, std::set<juce::String>& out) {
+    for (int i = 0; i < list.size(); ++i) {
+        const auto& q = list[i];
+        if (q["rack"].isObject()) { for (int v = 0; v < q["rack"]["voices"].size(); ++v) pluginsOf (q["rack"]["voices"][v], out); }
+        else if (q["fxBlock"].isObject()) pluginsOf (q["fxBlock"]["plugins"], out);
+        else out.insert (q["id"].toString());
+    }
+}
+static void pluginsOnObjects (const juce::var& items, std::set<juce::String>& out) {
+    for (int i = 0; i < items.size(); ++i) {
+        const auto& it = items[i]; pluginsOf (it["instruments"], out); pluginsOf (it["plugins"], out);
+        for (int k = 0; k < it["sends"].size(); ++k) pluginsOf (it["sends"][k]["plugins"], out);
+        pluginsOnObjects (it["kind"]["children"], out);
+    }
+}
 static double num (const juce::var& v, const char* k, double d = 0) { auto x = v[k]; return x.isVoid() ? d : (double) x; }
 static int curveOf (const juce::var& v) {
     return std::max (0, juce::StringArray { "linear", "convex", "concave", "sCurve", "sCurveInverse" }.indexOf (v["shape"].toString()));
@@ -174,11 +191,11 @@ static void addPlugins (Plan& p, std::vector<FxDef>& out, const juce::var& list,
     bool picked = false;                            // un choix de canal juste avant : la paire est déjà L = R
     for (int i = 0; i < list.size(); ++i) {
         const auto& q = list[i];
-        if (q["channelPick"].isObject()) { if ((bool) q["isEnabled"]) { FxDef f; f.kind = OP_FX_PICK; f.id = foldOf (q["channelPick"]["mode"].toString()); out.push_back (f); picked = true; } continue; }
+        if (q["channelPick"].isObject()) { if ((bool) q["isEnabled"]) { FxDef f; f.kind = OP_FX_PICK; f.uid = q["id"].toString(); f.id = foldOf (q["channelPick"]["mode"].toString()); out.push_back (f); picked = true; } continue; }
         if (q["sendMarker"].isObject()) { FxDef f; f.kind = OP_FX_MARK; f.id = p.marks.emplace (q["sendMarker"]["auxID"].toString(), (int) p.marks.size() + 1).first->second; out.push_back (f); continue; }
         const bool after = std::exchange (picked, false);
         if (const auto r = q["rack"]; r.isObject()) {
-            FxDef f; f.kind = OP_FX_RACK;
+            FxDef f; f.kind = OP_FX_RACK; f.uid = q["id"].toString();
             for (int v = 0; v < r["voices"].size(); ++v) {
                 f.voices.emplace_back(); addPlugins (p, f.voices.back(), r["voices"][v], instrument);
                 const bool m = v < r["voiceMutes"].size() && (bool) r["voiceMutes"][v];
@@ -192,6 +209,7 @@ static void addPlugins (Plan& p, std::vector<FxDef>& out, const juce::var& list,
             if (o["isEnabled"].isVoid() || (bool) o["isEnabled"]) addPlugins (p, out, b["plugins"], instrument);
             continue;
         }
+        if (const auto uid = q["id"].toString(); uid.isNotEmpty() && (p.onObjects.count (uid) > 0 || ! p.played.insert (uid).second)) continue;
         if (! (bool) q["isEnabled"]) continue;
         const auto id = q["identifier"].toString();
         std::unique_ptr<juce::XmlElement> xml;
@@ -212,21 +230,21 @@ static void addPlugins (Plan& p, std::vector<FxDef>& out, const juce::var& list,
                 if (inside) { for (size_t i = 0; i < inside->knobs.size(); ++i) if (const auto& kn = inside->knobs[i]; n.isNotEmpty() && n == kn.id && curveFrom (p, p.lanes[k], 0, 1, kn.lo, kn.hi, 0, c)) d.autos.push_back ({ (int) i, c }); }
                 else if (curveFrom (p, p.lanes[k], 0, 1, 0, 1, 0, c)) d.autos.push_back ({ n == "dry level" ? -1 : n == "wet level" ? -2 : n.getIntValue(), c });
             }
-            d.fold = after ? 1 : q["monoFold"].isVoid() ? 3 : foldOf (q["monoFold"].toString());
+            d.picked = after; d.fold = after ? 1 : q["monoFold"].isVoid() ? 3 : foldOf (q["monoFold"].toString());
             d.uid = q["id"].toString(); if (xml) { d.hash = xml->getStringAttribute ("uniqueId").getHexValue32(); d.oldHash = xml->getStringAttribute ("uid").getHexValue32(); d.program = xml->getIntAttribute ("programNum"); if (fmt == "VST3" && xml->hasAttribute ("name")) d.name = xml->getStringAttribute ("name"); }
             p.plugins.push_back (d); const int k = (int) p.plugins.size() - 1;
             if (out.empty() || out.back().kind != OP_FX_PLUGIN || instrument || source.isNotEmpty()) { out.push_back ({}); if (instrument) out.back().kind = OP_FX_INSTRUMENT; }
             if (source.isNotEmpty()) out.back().key = key();
             out.back().plugins.push_back (k);
         } else if (id == "compressor") {
-            FxDef f; f.kind = OP_FX_COMPRESSOR;
+            FxDef f; f.kind = OP_FX_COMPRESSOR; f.uid = q["id"].toString();
             f.p[0] = a ("threshold", juce::Decibels::decibelsToGain (-6.0f)); f.p[1] = a ("ratio", 0.5); f.p[2] = a ("attack", 100); f.p[3] = a ("release", 100); f.p[4] = a ("outputDb", 0); f.p[5] = a ("inputDb", 0); f.key = key();
             addKnobs (p, f, q["id"].toString(), { { "threshold", 0.01f, 1, 0 }, { "ratio", 0, 0.95f, 1 }, { "attack", 0.3f, 200, 2 }, { "release", 10, 300, 3 }, { "output gain", -10, 24, 4 }, { "input gain", -24, 24, 5 } });
             if (in != 0) out.push_back (gainFx (in));
             out.push_back (f);
             if (end != 0) out.push_back (gainFx (end));
         } else if (id == "objGainStage" || id == "objGainPanMute") {
-            auto f = gainFx (a ("gainDb", 0), a ("pan", 0), a ("muted", 0) != 0);
+            auto f = gainFx (a ("gainDb", 0), a ("pan", 0), a ("muted", 0) != 0); f.uid = q["id"].toString();
             addKnobs (p, f, q["id"].toString(), { { "gain", -24, 24, 0 }, { "pan", -1, 1, 1 }, { "mute", 0, 1, 2 } }); out.push_back (std::move (f));
         }
         else p.skipped["plugin " + id]++;
@@ -344,6 +362,7 @@ static std::vector<OPKnot> speedKnots (const juce::var& lane) {
 static juce::var instrumentsOf (const juce::var& it) { const auto a = it["instruments"]; return a.size() > 0 ? a : it["zoneInstruments"]; }
 static void addItem (Plan& p, const juce::var& it, int parent, bool underHost = false) {
     const auto kind = it["kind"]; const auto type = kind["type"].toString();
+    if (it["video"].isObject()) return;     // l'IMAGE d'une vidéo : son fichier porte aussi du son (.mp4), que l'import a déjà extrait à côté
     OPNode n {};
     n.parent = parent; n.start = num (it, "startTime"); n.duration = num (it, "duration");
     n.muted = (bool) it["isMuted"] ? 1 : p.wetOnly.contains (it["id"].toString()) ? 2 : 0; n.gain_db = (float) num (it, "volume"); n.pan = (float) num (it, "pan");
@@ -440,9 +459,11 @@ static bool loadPlan (Plan& p, const juce::var& d, const juce::File& folder, boo
         n.muted = (bool) s["muted"]; n.gain_db = (float) num (s, "gainDb");
         const int k = addNode (p, n); addPlugins (p, p.fx[(size_t) k], s["plugins"]); p.stems[s["id"].toString()] = k; p.names[(size_t) k] = "stem " + s["id"].toString(); return k;
     };
+    pluginsOnObjects (d["items"], p.onObjects);
     for (int i = 0; i < stems.size(); ++i) if (stems[i]["name"].toString() == "Main") master = stem (stems[i], -1);
     if (master < 0) return false;
     for (int i = 0; i < stems.size(); ++i) if (stems[i]["name"].toString() != "Main") stem (stems[i], master);
+    p.onObjects.clear();
     for (int i = 0; i < d["items"].size(); ++i) {
         const auto it = d["items"][i]; auto s = p.stems.find (it["stemID"].toString());
         const int to = s == p.stems.end() ? master : s->second; const size_t me = p.nodes.size(); addItem (p, it, to);
@@ -517,7 +538,7 @@ static std::vector<uint64_t> prints (const Plan& p) {
     std::vector<uint64_t> out (p.nodes.size());
     for (size_t i = 0; i < p.nodes.size(); ++i) {
         const auto& n = p.nodes[i]; Hash h;
-        if (n.kind == OP_CLIP) for (auto& [path, k] : p.soundIndex) if (k == n.source) h.str (path);
+        if (n.kind == OP_CLIP) for (auto& [path, k] : p.soundIndex) if (k == n.source) { h.str (path); h.num (p.sounds[(size_t) k]->version); }
         h.nums (n.kind, n.muted, n.start, n.duration, n.offset, n.speed, n.loop_in, n.loop_out, n.fade_in, n.fade_out, n.curve_in, n.curve_out, n.bend_in, n.bend_out, n.channels, n.reversed, n.num_midi, n.num_warp, n.num_curves);
         for (int k = 0; k < n.num_midi; ++k) { h.num (n.midi[k].t); h.raw (n.midi[k].b, 3); }
         for (int k = 0; k < n.num_warp; ++k) h.nums (n.warp[k].t, n.warp[k].st);

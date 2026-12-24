@@ -6,11 +6,13 @@
 NOM : `scenario_NOM.py`. Son en-tête dit comment il se lance : il reçoit une app, ou la socket d'une instance qu'on lui ouvre.
 Aucun son, aucune fenêtre : `--headless`, carte simulée quand le scénario ne demande pas `--no-audio`. Une instance neuve par passage.
 Un relais remplace l'exécutable : il ajoute `--engine=rust` devant ce que le scénario demande, puis lui laisse sa place (même pid).
-Les sorties complètes restent dans DIR/logs. Ce qui compte : ce qui est vert sous Tracktion l'est aussi sous Rust.
+La vraie carte est interdite d'office (OBJ_SKIP_REAL_CARD=1) ; `audio_device` et `input_device_real` la demandent, ne pas les nommer. Passé le délai, le
+scénario ET les instances qu'il a ouvertes sont arrêtés. Les sorties complètes restent dans DIR/logs. Ce qui compte : ce qui est vert sous Tracktion l'est aussi sous Rust.
 """
-import argparse, os, re, shlex, shutil, subprocess, sys, time
+import argparse, os, re, shlex, shutil, signal, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.abspath(__file__)); os.environ.update(OBJ_SKIP_REAL_CARD="1", PYTHONUNBUFFERED="1")
+UI = "--api --no-recent --language=en"                 # un scénario écrit pour l'app à l'écran : essayé sans écran
 a = argparse.ArgumentParser(); a.add_argument("--app", required=True); a.add_argument("--work", required=True); a.add_argument("--jobs", type=int, default=4)
 a.add_argument("--engines", default="tracktion,rust"); a.add_argument("--limit", type=float, default=170); a.add_argument("--card", default="--virtual-audio"); a.add_argument("names", nargs="+")
 o = a.parse_args(); W = os.path.abspath(o.work); os.makedirs(W + "/logs", exist_ok=True)
@@ -25,29 +27,40 @@ APPS = {e: relay(e) for e in o.engines.split(",")}
 def one(job):
     k, name, engine = job; t0 = time.time(); script = "%s/scenario_%s.py" % (HERE, name); text = open(script).read(); log = "%s/logs/%s.%s.log" % (W, name, engine); app = None
     d = "%s/run/%s.%s" % (W, name, engine); shutil.rmtree(d, ignore_errors=True); os.makedirs(d); sock = "/tmp/ob%d.%d.sock" % (os.getpid(), k); proc = None
-    use = re.search(r"scenario_%s\.py ([^\n;]*)" % name, text); start = re.search(r"objekat --headless([^\n]*)", text.replace("\\\n", " "))
+    use = re.search(r"scenario_%s\.py ([^\n;]*)" % name, text); sockets = use and "sock" in use.group(1).split(" ")[0]
+    start = re.search(r"objekat --headless([^\n]*)", text.replace("\\\n", " ")); flags = start.group(1) if start else UI
     with open(log, "w") as f:
-        if start and use and "sock" in use.group(1).split(" ")[0]:
-            args = [x for x in shlex.split(start.group(1), comments=True) if x.startswith("--") and not x.startswith("--socket")]
+        if sockets:
+            args = [x for x in shlex.split(flags, comments=True) if x.startswith("--") and not x.startswith("--socket")]
             app = subprocess.Popen([APPS[engine] + "/Contents/MacOS/objekat", "--headless", *args, "--socket=" + sock], stdout=open(log + ".app", "w"), stderr=subprocess.STDOUT)
             for _ in range(600):
                 if os.path.exists(sock): break
                 time.sleep(.1)
             argv = [sock]
             for x in use.group(1).split()[1:]:
-                if x.startswith("/tmp/"): argv.append(d + "/" + (os.path.basename(x) if "." in os.path.basename(x) else "trial"))
+                if x.startswith(("/tmp/", "/path/to/scratch", "<scratch")): argv.append(d + "/" + (os.path.basename(x) if "." in os.path.basename(x) else "trial"))
         elif use and "--app=" in use.group(1): argv = ["--app=" + APPS[engine]]
+        elif use and "objekat/binary" in use.group(1): argv = [APPS[engine] + "/Contents/MacOS/objekat"]
         else: argv = [APPS[engine]]
         f.write("%s\n" % argv); f.flush()
-        try: code = subprocess.run([sys.executable, script, *argv], stdout=f, stderr=subprocess.STDOUT, timeout=o.limit, cwd=d).returncode
+        run = subprocess.Popen([sys.executable, script, *argv], stdout=f, stderr=subprocess.STDOUT, cwd=d, env=dict(os.environ, APP_LOG=log + ".app"), start_new_session=True)
+        try: code = run.wait(o.limit)
         except subprocess.TimeoutExpired: code = "délai"
-    if app: app.terminate(); app.wait(20)
+        try: os.killpg(run.pid, signal.SIGTERM)          # son groupe : ce qu'il a ouvert et n'a pas refermé
+        except (ProcessLookupError, PermissionError): pass
+        run.wait()
+    if app:
+        app.terminate()
+        try: app.wait(20)
+        except subprocess.TimeoutExpired: app.kill()
     if os.path.exists(sock): os.remove(sock)
     out = open(log).read(); bad = re.findall(r"^\s*(?:\[?FAIL|FAILED|KO|ÉCHEC|✗|NOT OK).*$", out, re.M | re.I)
     return name, engine, code, bad, out.strip().splitlines()[-1][:110] if out.strip() else "", time.time() - t0
 
 # Un moteur après l'autre pour un même scénario : certains nomment leur socket en dur.
-def both(job): return [one((2 * job[0] + i, job[1], e)) for i, e in enumerate(APPS)]
+def both(job):
+    l = [one((2 * job[0] + i, job[1], e)) for i, e in enumerate(APPS)]
+    print("  fini %-28s " % job[1] + "   ".join("%s %s %.0f s" % (x[1], x[2], x[5]) for x in l), flush=True); return l
 with ThreadPoolExecutor(o.jobs) as ex: res = {(r[0], r[1]): r for l in ex.map(both, enumerate(o.names)) for r in l}
 worse = 0
 for n in o.names:

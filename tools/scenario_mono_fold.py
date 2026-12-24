@@ -181,6 +181,7 @@ try:
         send("app.set_dialog_policy", {"policy": "assume_yes"})
 
         def layouts(host, plugin):
+            send("wait_idle", {"timeout_ms": 30000})     # the Rust engine is given the document a moment after the edit
             return send("plugin.channel_layouts", {"host": host, "plugin": plugin})
 
         def wait_loaded(host, plugin, timeout=40.0):

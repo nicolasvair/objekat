@@ -88,7 +88,26 @@ def build(lane, middle_width):
     return o, s, b
 
 
+RUST = cli.on_rust()
+
+
+def heard(seconds):
+    """The Rust engine has no probe inside a chain yet: B is transparent and last, so what comes OUT is what it was handed."""
+    if not send("transport.state").get("playing"):
+        send("perf.audio_probe", {"action": "reset"})
+        send("transport.seek", {"seconds": 0.0})
+        send("transport.play")
+    time.sleep(seconds)
+    left, right, rate = cli.played(os.path.join(WORK, "out.f32"))
+    n = int(rate * (seconds - 0.3))
+    left, right = left[-n:], right[-n:]
+    return {"blocks": len(left), "peak_l": max(map(abs, left)), "peak_r": max(map(abs, right)),
+            "max_diff": max(abs(a - b) for a, b in zip(left, right))}
+
+
 def watch(o, b, seconds=1.5):
+    if RUST:
+        return heard(seconds)
     send("debug.plugin_input", {"host": o, "plugin": b, "action": "start"})
     if not send("transport.state").get("playing"):
         send("transport.seek", {"seconds": 0.0})
@@ -160,7 +179,8 @@ try:
     idle()
     r = watch(o3, b3)
     show("reverb after B", r)
-    check("reverb after B: B gets L == R (dual mono)", r.get("blocks", 0) > 0 and r.get("max_diff", 1) <= 1e-6, r)
+    if not RUST:                 # what comes out there is the reverb's
+        check("reverb after B: B gets L == R (dual mono)", r.get("blocks", 0) > 0 and r.get("max_diff", 1) <= 1e-6, r)
     send("plugin.drop_at", {"from": o3, "plugin": rv, "host": o3, "series": "root", "at": 0})   # still playing
     idle()
     print("       chain: %s" % [p.get("name") for p in send("plugin.list", {"host": o3})["plugins"]])

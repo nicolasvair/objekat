@@ -13,11 +13,10 @@ savoir que c'est fini. Le tenir à jour à chaque étape finie (§1 et §4). Der
 | 10.4 (plugins) | finie, commit `b7085b62` ; seuil tenu à moitié : états relus identiques, 10 scénarios verts, 12 attendent l'export |
 | **Export et rendus dans l'app** (avancés de l'étape 11), solo compris | finis : `branchement_moteur_rust.md`, « L'export et les rendus » |
 | 10.5 (cartes, entrées, enregistrement, écoute, MIDI en direct, contrôleurs) | finie sur carte simulée, jamais écoutée : `branchement_moteur_rust.md`, « 10.5 » ; un doute ouvert (essai `gestes`, 1 passage sur 8) |
-| 10.6 (173 scénarios sous les deux moteurs) | pas commencée |
+| 10.6 (190 scénarios sous les deux moteurs) | finie : 185 passés, huit défauts corrigés, rouges expliqués : `branchement_moteur_rust.md`, « 10.6 » |
 | 11 (reste : vu-mètres, sondes) et 12 (ARA) | pas commencées |
 
-**Suite, dans l'ordre** : 10.6, en commençant par `group_midi_proof` et `bridge_latency`, puis le reste de 11. Plusieurs scénarios
-lisent la structure interne de Tracktion (`debug.engine_chain`, `debug.chain_audit`, moitiés du repli mono, prises de clés) : il faudra y prouver le son, pas la structure.
+**Suite** : le reste de 11 (vu-mètres, sondes ; `plugin_meters` et `computer_keyboard` en sont les juges), puis 12.
 
 Rien de la branche n'est poussé. Jamais écouté, fenêtres de plugins jamais vues.
 
@@ -100,7 +99,7 @@ soit le bloc (hors plugins), 0 allocation, et tous les contrôles des étapes pr
 | 7 | **Fini** : MIDI complet, notes vers un hôte isolé | 65 projets verts, isolés ou non |
 | 8 | **Fini** : modifier pendant la lecture | 0 bloc raté, 0 clic, pendant des rafales de gestes sur de vrais projets |
 | 9 | **Fini** : plugins tiers, isolation, pannes, changement d'état, éditeurs hors processus (jamais montrés à l'écran) | 41 plugins sur 55 à ≤ -100 dBFS, 11 aléatoires, 3 différents ; 0 bloc manqué au calme |
-| 10 | (10.0 à 10.5 faites : `--engine=rust` ouvre, lit, boucle, suit les gestes et tient les plugins ; l'export et les rendus aussi, avancés de l'étape 11 ; entrées et enregistrement sur carte simulée ; suite : 10.6 ; voir `branchement_moteur_rust.md`) Branchement derrière `OBJEngineCore`, interrupteur **éteint** par défaut, sur la branche | interrupteur éteint : app identique ; allumé : les scénarios verts sous Tracktion le sont aussi |
+| 10 | (10.0 à 10.6 faites : `--engine=rust` ouvre, lit, boucle, suit les gestes et tient les plugins ; l'export et les rendus aussi, avancés de l'étape 11 ; entrées et enregistrement sur carte simulée ; scénarios passés sous les deux moteurs ; voir `branchement_moteur_rust.md`) Branchement derrière `OBJEngineCore`, interrupteur **éteint** par défaut, sur la branche | interrupteur éteint : app identique ; allumé : les scénarios verts sous Tracktion le sont aussi |
 | 11 | (export, rendus et FX link faits) vu-mètres, sondes | scénarios de ces familles |
 | 12 | ARA | à décider avec l'utilisateur : porter ou garder en C++ |
 

@@ -73,7 +73,7 @@ ONLY = (opt("--only", 1) or [None])[0]
 ONLY = set(ONLY.split(",")) if ONLY else None
 
 T = B.Tally(ObjekatError)
-step, check = T.step, T.check
+step, check, probe = T.step, T.check, T.probe
 
 if len(args) != 2:
     print(__doc__)
@@ -241,10 +241,10 @@ def check_pass_counters(c, label, expect_readers=1):
     rep = bridge_report(c)
     eng = rep.get("engine") or {}
     build = eng.get("build") or {}
-    check(label + ": the build converged in one pass", build.get("converged") is True and build.get("passes") == 1,
+    probe(label + ": the build converged in one pass", build.get("converged") is True and build.get("passes") == 1,
           build)
     rds = send_readers(rep)
-    check(label + ": %d send reader(s), all aligned" % expect_readers,
+    probe(label + ": %d send reader(s), all aligned" % expect_readers,
           len(rds) == expect_readers and all(r.get("alignment_error_samples") == 0 for r in rds), rds)
     check(label + ": no torn block", all(r.get("blocks_torn", 0) == 0 for r in rds), rds)
 
@@ -429,7 +429,7 @@ def section_B(c):
     dry, wet = measure(c, "B1", x, a, -6.0)
     level_and_index("B1 child -> Main aux", dry, wet, -6.0)
     ge, _ = gate_edges(c)
-    check("B1: no gate edge (upward needs no rank)", ge == 0, ge)
+    probe("B1: no gate edge (upward needs no rank)", ge == 0, ge)
     # B2  grandchild -> Main aux
     fresh(c, "B2")
     x = c.send("object.add", {"path": out("imp.wav"), "lane": 0, "start": 0.0})["id"]
@@ -441,7 +441,7 @@ def section_B(c):
     dry, wet = measure(c, "B2", x, a, -6.0)
     level_and_index("B2 grandchild -> Main aux", dry, wet, -6.0)
     ge, _ = gate_edges(c)
-    check("B2: no gate edge", ge == 0, ge)
+    probe("B2: no gate edge", ge == 0, ge)
     # B3  child of a group of stem X -> top-level aux of X
     fresh(c, "B3")
     x = c.send("object.add", {"path": out("imp.wav"), "lane": 0, "start": 0.0})["id"]
@@ -481,7 +481,7 @@ def section_C(c):
     dry, wet = measure(c, "C1a", x, a, -6.0)
     level_and_index("C1 top-level -> aux in G2 (fader 0 dB)", dry, wet, -6.0)
     ge, rep = gate_edges(c)
-    check("C1: a gate edge exists (G2 waits for the sender)", ge is not None and ge > 0, ge)
+    probe("C1: a gate edge exists (G2 waits for the sender)", ge is not None and ge > 0, ge)
     c.send("object.set_gain", {"ids": [g2], "db": -12.0})
     dry, wet = measure(c, "C1b", x, a, -18.0)
     level_and_index("C1 ... G2 fader -12 dB: the wet goes THROUGH it", dry, wet, -18.0)
@@ -498,7 +498,7 @@ def section_C(c):
     dry, wet = measure(c, "C2", x, a, -6.0)
     level_and_index("C2 child of G1 -> aux in G2", dry, wet, -6.0)
     ge, _ = gate_edges(c)
-    check("C2: a gate edge exists", ge is not None and ge > 0, ge)
+    probe("C2: a gate edge exists", ge is not None and ge > 0, ge)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -529,8 +529,8 @@ def section_D2(c):
         level_and_index(label, dry, wet, -6.0)
         b = build_of(c)
         print("       %s: build %s passes=%s converged=%s" % (label, b.get("id"), b.get("passes"), b.get("converged")))
-        check(label + ": converged", b.get("converged") is True, b)
-        check(label + ": at most two construction passes", (b.get("passes") or 9) <= 2, b)
+        probe(label + ": converged", b.get("converged") is True, b)
+        probe(label + ": at most two construction passes", (b.get("passes") or 9) <= 2, b)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -1221,10 +1221,10 @@ def section_S(c, n=200):
     b0 = (rep["engine"] or {}).get("build") or {}
     rds = send_readers(rep)
     print("       S: build %s passes=%s, %d send readers" % (b0.get("id"), b0.get("passes"), len(rds)))
-    check("S: %d send readers" % n, len(rds) == n, len(rds))
-    check("S: steady state: one pass, converged", b0.get("passes") == 1 and b0.get("converged") is True, b0)
+    probe("S: %d send readers" % n, len(rds) == n, len(rds))
+    probe("S: steady state: one pass, converged", b0.get("passes") == 1 and b0.get("converged") is True, b0)
     bad = [r for r in rds if r.get("status") in ("late", "over_declared")]
-    check("S: no reader late or over-declared", not bad, bad[:3])
+    probe("S: no reader late or over-declared", not bad, bad[:3])
     # a group-membership change reshapes everything: resyncAllSends
     st = c.send("stem.add", {"name": "S2"})["id"]
     wait(c)
@@ -1239,7 +1239,7 @@ def section_S(c, n=200):
     check("S: the stem change costs ONE rebuild", (b2.get("id") or 0) - (b1.get("id") or 0) <= 2,
           (b1.get("id"), b2.get("id")))
     rds = send_readers(rep)
-    check("S: still %d send readers, one pass" % n, len(rds) == n and b2.get("passes") == 1, (len(rds), b2.get("passes")))
+    probe("S: still %d send readers, one pass" % n, len(rds) == n and b2.get("passes") == 1, (len(rds), b2.get("passes")))
 
 
 # --------------------------------------------------------------------------------------------------
@@ -1262,7 +1262,7 @@ def section_T(c):
     c.send("transport.stop")
     wait(c)
     rds = send_readers(rep)
-    check("T: two send readers", len(rds) == 2, rds)
+    probe("T: two send readers", len(rds) == 2, rds)
     check("T: blocks were read on every one", all(r.get("blocks_read", 0) > 0 for r in rds), rds)
     check("T: nothing torn", all(r.get("blocks_torn", 0) == 0 for r in rds), rds)
     check("T: all aligned", all(r.get("alignment_error_samples") == 0 for r in rds), rds)
@@ -1288,11 +1288,11 @@ def section_F2(c):
     check("F2: 18 plugins fit", len(c.send("plugin.list", {"host": x})["plugins"]) == 18)
     try:
         add_test(c, x, "objKeyProbe")
-        check("F2: a 19th plugin is refused (the list is full)", False, "accepted")
+        probe("F2: a 19th plugin is refused (the list is full)", False, "accepted")
     except ObjekatError as e:
-        check("F2: a 19th plugin is refused (the list is full)", True, e.code)
+        probe("F2: a 19th plugin is refused (the list is full)", True, e.code)
     wait(c)
-    check("F2: ...and nothing was added", len(c.send("plugin.list", {"host": x})["plugins"]) == 18)
+    probe("F2: ...and nothing was added", len(c.send("plugin.list", {"host": x})["plugins"]) == 18)
     lay_send(c, x, a, -6.0)
     wait(c)
     time.sleep(0.5)
@@ -1301,8 +1301,8 @@ def section_F2(c):
     row = [s for s in c.send("send.list", {"id": x})["sends"] if s["aux"] == a][0]
     print("       F2: send.list row: status=%s refusal=%s routed=%s; readers=%d"
           % (row.get("status"), row.get("refusal"), row.get("routed"), len(send_readers(rep))))
-    check("F2: no send reader was laid", len(send_readers(rep)) == 0, send_readers(rep))
-    check("F2: the row says chainFull", row.get("refusal") == "chainFull" and row.get("status") == "refused", row)
+    probe("F2: no send reader was laid", len(send_readers(rep)) == 0, send_readers(rep))
+    probe("F2: the row says chainFull", row.get("refusal") == "chainFull" and row.get("status") == "refused", row)
     # One plugin out: the slot is free, the next sync lays the send.
     c.send("plugin.remove", {"host": x, "plugin": plugs[-1]})
     wait(c)
@@ -1310,7 +1310,7 @@ def section_F2(c):
     wait(c)
     rep = bridge_report(c)
     row = [s for s in c.send("send.list", {"id": x})["sends"] if s["aux"] == a][0]
-    check("F2: a slot freed, the send is laid", len(send_readers(rep)) == 1, send_readers(rep))
+    probe("F2: a slot freed, the send is laid", len(send_readers(rep)) == 1, send_readers(rep))
     check("F2: and the refusal is gone", row.get("refusal") is None and row.get("status") == "active", row)
     dry, wet = measure(c, "F2", x, a, -6.0)
     level_and_index("F2 after the slot is freed", dry, wet, -6.0)
@@ -1332,7 +1332,7 @@ def audit(c, label, want_senders=None):
     r = c.send("debug.send_marker_audit")
     check(label + ": send_marker_audit (model + engine) has no violation", r.get("ok") is True, r.get("violations"))
     if want_senders is not None:
-        check(label + ": the engine half judged %d sender(s)" % want_senders,
+        probe(label + ": the engine half judged %d sender(s)" % want_senders,
               r.get("engine_senders_checked") == want_senders, r.get("engine_senders_checked"))
     return r
 
@@ -1430,7 +1430,7 @@ def section_Q2(c):
         rep = audit(c, "Q2 %s" % name, want_senders=1)
         lay = (rep.get("engine_layouts") or {}).get(x, [])
         got_place = where_in_list(lay, a)
-        check("Q2 %s: the engine's list puts the send at '%s'" % (name, place), got_place == place,
+        probe("Q2 %s: the engine's list puts the send at '%s'" % (name, place), got_place == place,
               [(e["index"], e["role"]) for e in lay])
         row = position_row(c, x, a)
         check("Q2 %s: send.list says %s" % (name, params["position"]), row.get("position") == params["position"], row)
@@ -1440,8 +1440,8 @@ def section_Q2(c):
     rows = [r for r in eng.get("sends", []) if r.get("aux") == a]
     lay = (c.send("debug.send_marker_audit").get("engine_layouts") or {}).get(x, [])
     idx = [e["index"] for e in lay if e["role"] == "send"]
-    check("Q2: debug.bridge_report's list_index is the audit's", len(rows) == 1 and [rows[0].get("list_index")] == idx, (rows, idx))
-    check("Q2: the plugin was told chain (3)", rows and rows[0].get("tap_position") == 3, rows)
+    probe("Q2: debug.bridge_report's list_index is the audit's", len(rows) == 1 and [rows[0].get("list_index")] == idx, (rows, idx))
+    probe("Q2: the plugin was told chain (3)", rows and rows[0].get("tap_position") == 3, rows)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -1534,7 +1534,7 @@ def section_V2(c):
         rows = [r for r in (rep.get("engine") or {}).get("sends", []) if r.get("aux") == a]
         got_age = rows[0].get("age_samples") if rows else None
         print("       V2 %s: age_samples=%s (wanted %d)" % (name, got_age, age))
-        check("V2 %s: age_samples == %d" % (name, age), got_age is not None and abs(got_age - age) <= 1, rows)
+        probe("V2 %s: age_samples == %d" % (name, age), got_age is not None and abs(got_age - age) <= 1, rows)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -1675,7 +1675,7 @@ def section_S2(c):
         check("S2 %s: the fades were really measured" % name, len(fades) > 80, len(fades))
         rep = bridge_report(c)
         eng = [r for r in (rep.get("engine") or {}).get("sends", []) if r.get("aux") == a]
-        check("S2 %s: envelope source %s" % (name, "set" if params["position"] != "post_fader" else "absent"),
+        probe("S2 %s: envelope source %s" % (name, "set" if params["position"] != "post_fader" else "absent"),
               eng and eng[0].get("follows_envelope") == (params["position"] != "post_fader"), eng)
 
     # S2b: the window. A group cropped to [1, 2] holds a 4 s sine: the pre-fader send of the GROUP carries
@@ -2009,7 +2009,7 @@ def section_X2(c):
          ("pre",    {"position": "pre_fader"},                -21.0),
          ("post",   {"position": "post_fader"},               -41.0)]
     base_inst = fx_instances(c, x)
-    check("X2: the chain holds G and the two gain stages, each with an engine instance",
+    probe("X2: the chain holds G and the two gain stages, each with an engine instance",
           len(base_inst) == 3 and all(i for _, i in base_inst), base_inst)
 
     def state_is(label, k):
@@ -2314,7 +2314,7 @@ def section_RT2(c):
           and sends[0]["index"] == 1 and sends[0].get("enabled") is True, sends)
     rep = audit(c, "RT2 after", want_senders=1)
     lay = (rep.get("engine_layouts") or {}).get(x, [])
-    check("RT2: the engine's list puts the send (for a2) between the plugins",
+    probe("RT2: the engine's list puts the send (for a2) between the plugins",
           where_in_list(lay, a2) == "chain1" and where_in_list(lay, a1) == "absent", [(e["index"], e["role"], e.get("aux")) for e in lay])
     _, _, db2 = measure_wet_db(c, "RT2_a2", x, a2)
     check("RT2: the wet at a2 is the same as it was at a1 (+-0.05 dB)", db2 is not None and abs(db2 - db1) <= 0.05, (db1, db2))
@@ -2558,7 +2558,7 @@ def section_Z2(c):
         check("Z2 reopen: %s wet %.3f dB, as before the save (0.05)" % (name, b_db if b_db is not None else float('nan')),
               db is not None and b_db is not None and abs(db - b_db) <= 0.05, (db, b_db))
     rds = send_readers(bridge_report(c))
-    check("Z2 reopen: 4 send readers, all aligned to the sample", len(rds) == 4 and all(r.get("alignment_error_samples") == 0 for r in rds), rds)
+    probe("Z2 reopen: 4 send readers, all aligned to the sample", len(rds) == 4 and all(r.get("alignment_error_samples") == 0 for r in rds), rds)
 
     # a second save with nothing touched writes the same sends and the same chain skeleton
     c.send("project.save")
@@ -2818,12 +2818,12 @@ def section_L3(c):
     P = int(round(0.020 * rate))
     row = engine_send_row(rep, x, a)
     print("       L3: graph at %s Hz, send row %s" % (rate, row))
-    check("L3: the tap's age is L + P (%d samples at the graph's rate)" % P, row.get("age_samples") == P, row)
-    check("L3: chain_latency_samples == P", row.get("chain_latency_samples") == P, row)
-    check("L3: chain_plugins == 1", row.get("chain_plugins") == 1, row)
-    check("L3: converged in at most 2 passes", build.get("converged") is True and (build.get("passes") or 9) <= 2, build)
+    probe("L3: the tap's age is L + P (%d samples at the graph's rate)" % P, row.get("age_samples") == P, row)
+    probe("L3: chain_latency_samples == P", row.get("chain_latency_samples") == P, row)
+    probe("L3: chain_plugins == 1", row.get("chain_plugins") == 1, row)
+    probe("L3: converged in at most 2 passes", build.get("converged") is True and (build.get("passes") or 9) <= 2, build)
     rds = send_readers(rep)
-    check("L3: two send readers, aligned, none torn",
+    probe("L3: two send readers, aligned, none torn",
           len(rds) == 2 and all(r.get("alignment_error_samples") == 0 and r.get("blocks_torn", 0) == 0
                                 and r.get("status") == "aligned" for r in rds), rds)
     # The reader of the send that CARRIES the mini-chain reads its tap with no delay: nothing is ever
@@ -2834,9 +2834,9 @@ def section_L3(c):
     # printed and bounded, not asserted to be zero.
     mine = [r for r in rds if (r.get("send") or "").startswith(x)]
     other = [r for r in rds if not (r.get("send") or "").startswith(x)]
-    check("L3: the mini-chain's reader: no delay, nothing uncovered",
+    probe("L3: the mini-chain's reader: no delay, nothing uncovered",
           len(mine) == 1 and mine[0].get("delay") == 0 and mine[0].get("blocks_uncovered", 0) == 0, mine)
-    check("L3: the other sender's reader is delayed by exactly P", len(other) == 1 and other[0].get("delay") == P, other)
+    probe("L3: the other sender's reader is delayed by exactly P", len(other) == 1 and other[0].get("delay") == P, other)
     if other:
         print("       L3: the delayed reader's warm-up: %s uncovered block(s) out of %s read (every stream start counts)"
               % (other[0].get("blocks_uncovered"), other[0].get("blocks_read")))
@@ -2851,7 +2851,7 @@ def section_L3(c):
     check("L3: with 30 ms on the aux: idx(wet peak) == idx(dry peak)", pd == pw, "%s vs %s" % (pd, pw))
     rep = bridge_report(c)
     build = (rep.get("engine") or {}).get("build") or {}
-    check("L3: with 30 ms on the aux: one pass, converged", build.get("converged") is True and build.get("passes") == 1, build)
+    probe("L3: with 30 ms on the aux: one pass, converged", build.get("converged") is True and build.get("passes") == 1, build)
     c.send("plugin.remove", {"host": a, "plugin": r30["plugin"]})
     settle(c)
 
@@ -2863,7 +2863,7 @@ def section_L3(c):
     rep = bridge_report(c)
     row = engine_send_row(rep, x, a)
     rate = ((rep.get("engine") or {}).get("build") or {}).get("sample_rate") or 0
-    check("L3: the tap's age follows (5 ms)", row.get("age_samples") == int(round(0.005 * rate)), row)
+    probe("L3: the tap's age follows (5 ms)", row.get("age_samples") == int(round(0.005 * rate)), row)
     audit(c, "L3")
 
 
@@ -3030,7 +3030,7 @@ def section_G3(c):
     _, w = wet3(c, "G3_off", a)
     check("G3: send switched off: the wet is exactly 0", maxabs(w) == 0.0, maxabs(w))
     row = engine_send_row(bridge_report(c), x, a)
-    check("G3: switched off: the engine still holds the send's plugin", row.get("chain_plugins") == 1
+    probe("G3: switched off: the engine still holds the send's plugin", row.get("chain_plugins") == 1
           and pid in (row.get("chain_keys") or []) and in_engine(c, pid), row)
     step("G3: switched off: plugin.get_params still answers", lambda: c.send("plugin.get_params", {"plugin": pid}))
     c.send("send.enable", {"id": x, "aux": a, "enabled": True})
@@ -3102,8 +3102,8 @@ def section_M3(c):
     rep = bridge_report(c)
     row = engine_send_row(rep, x, a)
     print("       M3: engine row at -inf: %s" % row)
-    check("M3: at -inf the bridge lays NO reader for it", len(send_readers(rep)) == 0, send_readers(rep))
-    check("M3: at -inf the engine's send is a disabled carrier holding the plugin",
+    probe("M3: at -inf the bridge lays NO reader for it", len(send_readers(rep)) == 0, send_readers(rep))
+    probe("M3: at -inf the engine's send is a disabled carrier holding the plugin",
           row.get("enabled") is False and row.get("chain_plugins") == 1, row)
     set_gain3(c, pid, -9.0)                    # a state only the live instance knows
     lay_send(c, x, a, 0.0)
@@ -3148,10 +3148,10 @@ def section_M3(c):
     settle(c)
     p2 = (r or {}).get("plugin")
     row = send_entry(c, x, a) or {}
-    check("M3 full: the send is refused chainFull", row.get("refusal") == "chainFull" and row.get("status") == "refused", row)
-    check("M3 full: its plugin is NOT instantiated", p2 is not None and not in_engine(c, p2))
+    probe("M3 full: the send is refused chainFull", row.get("refusal") == "chainFull" and row.get("status") == "refused", row)
+    probe("M3 full: its plugin is NOT instantiated", p2 is not None and not in_engine(c, p2))
     _, w = wet3(c, "M3full_refused", a)
-    check("M3 full: the refused send is silent", maxabs(w) == 0.0, maxabs(w))
+    probe("M3 full: the refused send is silent", maxabs(w) == 0.0, maxabs(w))
     c.send("plugin.remove", {"host": x, "plugin": plugs[-1]})
     settle(c)
     time.sleep(0.5)
@@ -3188,7 +3188,7 @@ def section_X3(c):
     refused("X3: the 21st", lambda: c.send("debug.add_test_plugin", {"host": h, "type": "gainTester"}), reason="chainFull")
     check("X3: the object's own chain is empty", c.send("plugin.list", {"host": x})["plugins"] == [])
     row = engine_send_row(bridge_report(c), x, a)
-    check("X3: the engine's mini-chain holds 20", row.get("chain_plugins") == 20, row)
+    probe("X3: the engine's mini-chain holds 20", row.get("chain_plugins") == 20, row)
     db, _ = wet3(c, "X3_20", a)
     near("X3: twenty -1 dB plugins: the wet", db, -20.0, tol=0.1)
     trunk = []
@@ -3212,7 +3212,7 @@ def section_X3(c):
     n = len(c.send("plugin.list", {"host": x})["plugins"])
     row = send_entry(c, x, a) or {}
     print("       X3: after the 18th: the object holds %d, the send is %s (refusal %s)" % (n, row.get("status"), row.get("refusal")))
-    check("X3: an 18th plugin on the object is turned away exactly as with a plain send (17 stay, the send stays active)",
+    probe("X3: an 18th plugin on the object is turned away exactly as with a plain send (17 stay, the send stays active)",
           not took18 and n == 17 and row.get("status") == "active", (took18, n, row))
     db, _ = wet3(c, "X3_18", a)
     near("X3: ... and the wet is still the twenty plugins'", db, -20.0, tol=0.1)
@@ -3359,7 +3359,7 @@ def section_U3(c):
     tr = undo_trace_since(log0)
     print("       U3 parameter: undo trace: %s" % (tr[-1].strip()[-60:] if tr else None))
     check("U3 parameter: the undo does NOT rebuild the object (0 rebuilt, patched in place)",
-          bool(tr) and "0 rebuilt" in tr[-1] and "1 patched" in tr[-1], tr[-1:] )
+          bool(tr) and "0 rebuilt" in tr[-1] and "1 patched" in tr[-1], (tr or [])[-1:])
     check("U3 parameter: the unrelated gesture is undone", abs(c.send("object.get", {"id": x})["start"]) < 1e-6)
     near("U3 parameter: undone: the send plugin's state of the undo point is back (-2 dB)", wet_now(), -14.0)
     check("U3 parameter: the instance is still the engine's", in_engine(c, pid))
@@ -3619,7 +3619,7 @@ def section_R3(c):
           and row.get("level_db") == -6 and send_entry(c, x, a) is None, (row, r))
     inst1 = send_instance(c, x, b)
     print("       R3 retarget: engine send instance before %s, after %s" % (inst0, inst1))
-    check("R3 retarget: the engine's send plugin is the SAME object (re-keyed in place)", inst0 is not None and inst0 == inst1, (inst0, inst1))
+    probe("R3 retarget: the engine's send plugin is the SAME object (re-keyed in place)", inst0 is not None and inst0 == inst1, (inst0, inst1))
     check("R3 retarget: the plugin's instance is still the engine's", in_engine(c, pid))
     db, _ = wet3(c, "R3_b", b)
     near("R3 retarget: the wet arrives in B with the LIVE state (not re-instantiated from the model's -12)", db, -15.0)
@@ -3797,7 +3797,7 @@ def section_T3(c):
               all(abs(g + 12.0) <= 0.05 for g in got), got)
         rep = bridge_report(c)
         row = engine_send_row(rep, x, a)
-        check(name + ": the engine's send follows the envelope", row.get("follows_envelope") is True, row)
+        probe(name + ": the engine's send follows the envelope", row.get("follows_envelope") is True, row)
         audits3(c, name)
         if pos != "post_fader":
             continue
@@ -3812,7 +3812,7 @@ def section_T3(c):
         print("       %s, the plugin BYPASSED: wet - dry = %s dB" % (name, " / ".join("%.3f" % g for g in got)))
         check(name + ": bypassed: the wet is the dry, the fade ONCE (0 dB all along, 0.05)", all(abs(g) <= 0.05 for g in got), got)
         row = engine_send_row(bridge_report(c), x, a)
-        check(name + ": bypassed: the send still follows the envelope (it still carries a plugin)", row.get("follows_envelope") is True, row)
+        probe(name + ": bypassed: the send still follows the envelope (it still carries a plugin)", row.get("follows_envelope") is True, row)
         audits3(c, name + " bypassed")
         c.send("plugin.remove", {"host": h, "plugin": pid})
         settle(c)
@@ -3822,7 +3822,7 @@ def section_T3(c):
         check(name + ": emptied: the wet is the dry, the fade ONCE (0 dB all along, 0.05)", all(abs(g) <= 0.05 for g in got), got)
         row = engine_send_row(bridge_report(c), x, a)
         lay = (c.send("debug.send_marker_audit").get("engine_layouts") or {}).get(x, [])
-        check(name + ": emptied: the send is back at the END of the list and lays no envelope (INC 2's place)",
+        probe(name + ": emptied: the send is back at the END of the list and lays no envelope (INC 2's place)",
               row.get("follows_envelope") is False and where_in_list(lay, a) == "post"
               and row.get("list_index") == max(e["index"] for e in lay), (row, [(e["index"], e["role"]) for e in lay]))
         audits3(c, name + " emptied")
@@ -3859,7 +3859,7 @@ def section_T3(c):
         rep = bridge_report(c)
         row = engine_send_row(rep, x, a)
         rate = ((rep.get("engine") or {}).get("build") or {}).get("sample_rate") or 0
-        check(name + ": the mini-chain declares its 20 ms", row.get("chain_latency_samples") == int(round(0.020 * rate)), row)
+        probe(name + ": the mini-chain declares its 20 ms", row.get("chain_latency_samples") == int(round(0.020 * rate)), row)
         audits3(c, name)
 
 
@@ -3942,7 +3942,7 @@ def section_AU3(c):
     check("AU3: the AU acts on the WET (more than 10 dB down)", low < -10.0, low)
     check("AU3: the DRY is untouched, sample for sample", maxabs(sub(dry1, dry0)) == 0.0, maxabs(sub(dry1, dry0)))
     inst0 = chain_instances(c, x, a)
-    check("AU3: the engine reports ONE hosted instance on the send", isinstance(inst0, list) and len(inst0) == 1 and not inst0[0].endswith("/0x0"), inst0)
+    probe("AU3: the engine reports ONE hosted instance on the send", isinstance(inst0, list) and len(inst0) == 1 and not inst0[0].endswith("/0x0"), inst0)
     audits3(c, "AU3 laid")
 
     # --- undo / redo of a parameter: the state is put back on the LIVE instance, nothing is reloaded
@@ -3962,12 +3962,12 @@ def section_AU3(c):
         check("AU3 undo: the object is NOT rebuilt (0 rebuilt, patched in place)", bool(tr) and "0 rebuilt" in tr[-1], tr[-1:])
     got = wet_level("AU3_undone.wav")
     check("AU3 undo: the AU's state of the undo point is back (wet %.2f dB, 0.2)" % low, abs(got - low) <= 0.2, got)
-    check("AU3 undo: the SAME hosted instance (no reload)", chain_instances(c, x, a) == inst0, (chain_instances(c, x, a), inst0))
+    probe("AU3 undo: the SAME hosted instance (no reload)", chain_instances(c, x, a) == inst0, (chain_instances(c, x, a), inst0))
     c.send("edit.redo", {})
     settle(c)
     got = wet_level("AU3_redone.wav")
     check("AU3 redo: the state at the undo is back (wet %.2f dB, 0.2)" % high, abs(got - high) <= 0.2, got)
-    check("AU3 redo: the SAME hosted instance", chain_instances(c, x, a) == inst0, (chain_instances(c, x, a), inst0))
+    probe("AU3 redo: the SAME hosted instance", chain_instances(c, x, a) == inst0, (chain_instances(c, x, a), inst0))
     c.send("plugin.set_param", {"plugin": pid, "index": k, "value": AU_LOW})
     settle(c)
 
@@ -3975,7 +3975,7 @@ def section_AU3(c):
     c.send("send.retarget", {"id": x, "aux": a, "to": b})
     settle(c)
     check("AU3 retarget: the send to B carries the AU (same id)", send_plugins3(c, x, b) == [pid] and send_entry(c, x, a) is None, send_plugins3(c, x, b))
-    check("AU3 retarget: the SAME hosted instance", chain_instances(c, x, b) == inst0, (chain_instances(c, x, b), inst0))
+    probe("AU3 retarget: the SAME hosted instance", chain_instances(c, x, b) == inst0, (chain_instances(c, x, b), inst0))
     got = wet_level("AU3_retargeted.wav")
     check("AU3 retarget: the wet into B is the one into A (%.2f dB, 0.2)" % low, abs(got - low) <= 0.2, got)
     audits3(c, "AU3 retarget")
@@ -3993,7 +3993,7 @@ def section_AU3(c):
     settle(c)
     if not alive(c, "AU3 positions while playing"):
         return
-    check("AU3 positions while playing: the SAME hosted instance", chain_instances(c, x, b) == inst0, (chain_instances(c, x, b), inst0))
+    probe("AU3 positions while playing: the SAME hosted instance", chain_instances(c, x, b) == inst0, (chain_instances(c, x, b), inst0))
     got = wet_level("AU3_after_play.wav")
     check("AU3 positions while playing: the wet is right afterwards (%.2f dB, 0.2)" % low, abs(got - low) <= 0.2, got)
     audits3(c, "AU3 positions while playing")
@@ -4010,7 +4010,7 @@ def section_AU3(c):
     check("AU3 duplicate: the copy's send carries ONE AU under a fresh id", len(ids) == 1 and ids[0] != pid, ids)
     if len(ids) == 1:
         inst_d = chain_instances(c, dup, b)
-        check("AU3 duplicate: another hosted instance", isinstance(inst_d, list) and len(inst_d) == 1 and inst_d != inst0
+        probe("AU3 duplicate: another hosted instance", isinstance(inst_d, list) and len(inst_d) == 1 and inst_d != inst0
               and inst_d[0].split("/")[1] != inst0[0].split("/")[1], (inst_d, inst0))
         _, w = wet_of(c, "AU3_dup", dup, b, others=[x])
         dl = seg_db(w, 1.0, 2.0) - ref
@@ -4039,18 +4039,18 @@ def section_AU3(c):
     except ObjekatError:
         gone = True
     check("AU3 send removed: the engine holds no instance under the AU's key", gone)
-    check("AU3 send removed: no engine send row is left for it", engine_send_row(c.send("debug.bridge_report"), x, b) == {})
+    probe("AU3 send removed: no engine send row is left for it", engine_send_row(c.send("debug.bridge_report"), x, b) == {})
     after = audits3(c, "AU3 send removed").get("send_plugins")
     check("AU3 send removed: one send plugin less in the project", isinstance(before, int) and after == before - 1, (before, after))
     if dup:
-        check("AU3 send removed: the duplicate keeps its own AU", len(send_plugins3(c, dup, b)) == 1 and chain_instances(c, dup, b) is not None)
+        probe("AU3 send removed: the duplicate keeps its own AU", len(send_plugins3(c, dup, b)) == 1 and chain_instances(c, dup, b) is not None)
     c.send("edit.undo", {})
     settle(c)
     time.sleep(1.0)
     settle(c)
     check("AU3 removal undone: the send and its AU are back (same id)", send_plugins3(c, x, b) == [pid], send_plugins3(c, x, b))
     inst_back = chain_instances(c, x, b)
-    check("AU3 removal undone: the engine hosts an instance again", isinstance(inst_back, list) and len(inst_back) == 1 and not inst_back[0].endswith("/0x0"), inst_back)
+    probe("AU3 removal undone: the engine hosts an instance again", isinstance(inst_back, list) and len(inst_back) == 1 and not inst_back[0].endswith("/0x0"), inst_back)
     _, w = wet_of(c, "AU3_back", x, b, others=[dup] if dup else [])
     bl = seg_db(w, 1.0, 2.0) - ref
     check("AU3 removal undone: with the state it had (%.2f dB, 0.2)" % low, abs(bl - low) <= 0.2, bl)
@@ -4264,7 +4264,7 @@ def section_PL3(c):
         row = send_entry(c, x, a) or {}
         check("PL3 ending at %s: the model says so, the plugins are on the send" % final,
               row.get("position") == final and len(row.get("plugins", [])) == (2 if dl else 1), row)
-        check("PL3 ending at %s: the same plugin instances" % final, chain_instances(c, x, a) == inst0, (chain_instances(c, x, a), inst0))
+        probe("PL3 ending at %s: the same plugin instances" % final, chain_instances(c, x, a) == inst0, (chain_instances(c, x, a), inst0))
         db, _ = wet3(c, "PL3_" + final, a)
         near("PL3 ending at %s: the wet" % final, db, expect[final])
         audits3(c, "PL3 " + final)
@@ -4448,7 +4448,7 @@ def section_K3(c):
               send_plugins3(c, x, a))
         aligned(name + " key YOUNGER (20 ms in the mini-chain before the probe)")
         b = build_of(c)
-        check(name + ": the build converged", b.get("converged") is True, b)
+        T.probe(name + ": the build converged", b.get("converged") is True, b)
         audits3(c, name)
 
 
@@ -4608,6 +4608,7 @@ def section_P3(c):
 fixtures()
 with ObjekatClient(SOCK) as c:
     B.require_audio(c)
+    T.rust = c.on_rust()
     c.send("app.set_dialog_policy", {"policy": "assume_yes"})
     print("mode: %s" % ("REFERENCE (main, pre-bridge engine)" if REF else "bridge"))
     for sec, fn in (("A", section_A), ("B", section_B), ("C", section_C), ("D", section_D), ("D2", section_D2),

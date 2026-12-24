@@ -106,6 +106,7 @@ static BOOL gOBJAudioDisabled = NO;
     double _tempo; NSInteger _num, _den; double _loopA, _loopB; BOOL _noCard;
     std::vector<double> _parseMs, _readMs, _fitMs;    // main thread
     std::mutex _reading;                              // one document read at a time: the sounds are shared
+    std::mutex _staleLock; std::vector<juce::String> _stale;      // files changed on disk since the last reading: never `_reading` on the main thread, it waits for that one
     std::map<std::string, std::shared_ptr<OBJRustFrozen>> _frozen;
     std::multimap<std::string, std::shared_ptr<OBJRustRender>> _objectRenders; std::map<std::string, float> _renderPeaks;
     std::shared_ptr<OBJRustRender> _export; std::shared_ptr<OBJExportTap> _exportTap;
@@ -205,6 +206,7 @@ static BOOL LaunchHasFlag(NSString* f) { return [[[NSProcessInfo processInfo] ar
     std::lock_guard<std::mutex> g(_reading);
     if (mine != _asked.load()) return;                    // a newer state is behind this one
     std::shared_ptr<Player> p; { std::lock_guard<std::mutex> h(_playerLock); p = _player; }
+    [self forgetStale:*p];
     const double t0 = juce::Time::getMillisecondCounterHiRes();
     const juce::var v = juce::JSON::parse(juce::String::fromUTF8((const char*) json.bytes, (int) json.length));
     const double t1 = juce::Time::getMillisecondCounterHiRes();
@@ -236,6 +238,14 @@ static BOOL LaunchHasFlag(NSString* f) { return [[[NSProcessInfo processInfo] ar
         for (auto& [k, n] : h->second->plan.skipped) NSLog(@"[RUST] pas encore joué : %s (%d)", k.toRawUTF8(), n);
     });
 }
+
+/// A source file changed on disk: its samples are read again by the next document or render.
+- (void)refreshSourceFileAtPath:(NSString*)path {
+    { std::lock_guard<std::mutex> g(_staleLock); _stale.push_back(rustJ(path)); }
+    [self needDocument];
+}
+/// Under `_reading`.
+- (void)forgetStale:(Player&)p { std::lock_guard<std::mutex> g(_staleLock); for (auto& s : _stale) p.x.forget(s); _stale.clear(); }
 
 // MARK: Transport (main thread)
 

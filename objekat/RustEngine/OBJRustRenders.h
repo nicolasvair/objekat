@@ -50,7 +50,7 @@
     {
         std::lock_guard<std::mutex> g(_reading);
         std::shared_ptr<Player> p; { std::lock_guard<std::mutex> h(_playerLock); p = _player; }
-        if (p) b->x.sounds = p->x.sounds;                                   // already in memory
+        if (p) { [self forgetStale:*p]; b->x.sounds = p->x.sounds; }                                  // already in memory
         if (!b->read(juce::JSON::parse(juce::String::fromUTF8((const char*) json.bytes, (int) json.length)), r->what->folder, states)) { r->error = "Copie du projet impossible."; return NO; }
     }
     for (int k = 0; k < b->plugins(); ++k) { if (r->cancelled) return NO; dispatch_sync(dispatch_get_main_queue(), ^{ b->open(k, *_rack); }); }

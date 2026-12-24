@@ -63,7 +63,7 @@ struct Session {
     double sr; int H, S; bool offline; int workers; bool best = offline;      // le filtre des fichiers : celui du rendu, ou celui de la lecture
     int64_t delay = 0, margin = 256, ahead = 0;
     std::shared_ptr<Doc> doc;                     // celui de `pair`
-    juce::AudioPluginFormatManager* formats = nullptr; std::map<juce::String, std::shared_ptr<Sound>> sounds; std::map<juce::String, int> slots; int serials = 0; std::vector<std::shared_ptr<Doc>> docs;      // fil principal
+    juce::AudioPluginFormatManager* formats = nullptr; std::map<juce::String, std::shared_ptr<Sound>> sounds; std::map<juce::String, int> versions; std::map<juce::String, int> slots; int serials = 0; std::vector<std::shared_ptr<Doc>> docs;      // fil principal
     void* keys = op_midi_in_create(); void* map = op_map_create(); std::unique_ptr<Pair> pair;
     std::atomic<int64_t> now { 0 }; int64_t written = 0; OPSeg seg {};
     std::atomic<void*> rec { nullptr }; RecRun run; std::vector<std::string> log; std::vector<int64_t> maps; std::string error;
@@ -75,8 +75,11 @@ struct Session {
     // `last` : l'état dont on part. Un plugin dont l'état enregistré a changé est un autre plugin.
     std::shared_ptr<Doc> open (const juce::File& f, const std::shared_ptr<Doc>& last) { auto D = read (juce::JSON::parse (f), f.getParentDirectory()); return D ? fit (D, last) : nullptr; }
     // En deux temps : tout ce qui est long, sur n'importe quel fil (un seul à la fois), puis les plugins, sur le fil principal.
+    // Un fichier a changé sur le disque : le prochain document le relit. L'ancien reste à qui le joue encore.
+    void forget (const juce::String& path) { sounds.erase (path); ++versions[path]; }
     std::shared_ptr<Doc> read (const juce::var& json, const juce::File& folder, const std::map<juce::String, juce::XmlElement>* living = nullptr) {
         auto D = std::make_shared<Doc>(); auto& plan = D->plan; plan.cache = &sounds; plan.sr = sr; plan.transport = transport; plan.living = living; const bool ok = loadPlan (plan, json, folder, true); plan.living = nullptr; if (! ok) return nullptr;
+        for (auto& [path, k] : plan.soundIndex) if (auto v = versions.find (path); v != versions.end()) plan.sounds[(size_t) k]->version = v->second;
         for (auto& s : plan.sounds) D->src.push_back ({ { s->data.getNumChannels() > 0 ? s->data.getReadPointer (0) : nullptr, s->data.getNumChannels() > 1 ? s->data.getReadPointer (1) : nullptr }, s->data.getNumSamples(), s->sr });
         std::map<juce::String, int> seen; for (auto& n : plan.names) { if (const int k = seen[n]++) n << "#" << k; D->slot.push_back (slotOf (n)); }
         for (auto& d : plan.plugins) { const auto a = d.uid + "|" + d.identifier + "|", z = "|" + juce::String (d.layout.hashCode64()); d.base = d.uid + "|" + d.identifier + z; d.key = a + juce::String (d.state.hashCode64()) + z; }
