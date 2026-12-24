@@ -289,10 +289,10 @@ extension EditViewModel {
         if refusedBySession(.regroup, ids: Set(candidates.map(\.id))) { return }
         // An EMPTY group stays a wanted gesture (a container laid on a free zone), but never on top
         // of something: when the zone takes nothing (all it touches is an infinite bus, which has no
-        // edge to cut at), a group that would cover it is refused, with a beep, before anything moves.
+        // edge to cut at), a group that would cover it is refused, and says so, before anything moves.
         if !candidates.contains(where: { !$0.isInfiniteBus }),
            emptyGroupWouldOverlap(lane: baseLaneForDisplay(sel.lanes.min() ?? 0), lo: t1, hi: t2, among: items) {
-            NSSound.beep()
+            refuse(L("refusal.emptyGroup.wouldCover"))
             return
         }
         guard case .stem(let groupStem) = stemForNewGroup(from: candidates) else { return }
@@ -383,7 +383,7 @@ extension EditViewModel {
             .filter { $0.startTime < t2 && $0.startTime + $0.duration > t1 && !$0.isInfiniteBus }
         if touched.isEmpty, case .group(let siblings, _) = container.item.kind,
            emptyGroupWouldOverlap(lane: fallbackLane, lo: t1, hi: t2, among: siblings) {
-            NSSound.beep()
+            refuse(L("refusal.emptyGroup.wouldCover"))
             return
         }
 

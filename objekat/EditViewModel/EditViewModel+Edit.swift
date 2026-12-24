@@ -44,7 +44,7 @@ extension EditViewModel {
         var topLevel: [UUID] = []
         // The stage and the content root of an open consolidated object stay (E7).
         var doomed = effectiveSelectedIDs.filter { !isSessionScaffold($0) }
-        if doomed.count != effectiveSelectedIDs.count { NSSound.beep() }
+        if doomed.count != effectiveSelectedIDs.count { refuse(Self.sessionRefusalText(.delete)) }
         // A zone being recorded, or a group holding one, stays: its take would have nowhere to land.
         let kept = doomed.filter { holdsRecordingZone($0) }
         if !kept.isEmpty {

@@ -85,11 +85,10 @@ extension EditViewModel {
         // a refusal leaves no undo point behind, like any other cancel.
         guard let decision = sessionMoveDropGate(ids: ids, sourceGroupID: sourceGroupID,
                                                  isAltCopy: isAltCopy, dt: dt, decision: rawDecision)
-        else { NSSound.beep(); return .cancel }
+        else { refuse(L("refusal.consolidateOpen.scaffold")); return .cancel }
 
         // An instrument group takes no audio, no aux, no second instrument (E5): refused whole, before any undo point.
         if case .reparent(let targetGroup, _) = decision, refusesAdding(ids: ids, toGroup: targetGroup) {
-            NSSound.beep()
             return .cancel
         }
         // Nothing is touched before the guards: a `cancel`, or a decision that needs a source
@@ -127,7 +126,7 @@ extension EditViewModel {
             if hurt {
                 takeBackLastUndoPoint()
                 lastDropRefusedBySession = true
-                NSSound.beep()
+                refuse(L("refusal.consolidateOpen.wouldCover"))
                 NSLog("[OBJECT] drop refused: it would overwrite the stage of an open consolidated object")
             }
         }

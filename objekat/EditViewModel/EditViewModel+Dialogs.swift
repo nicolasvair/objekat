@@ -86,6 +86,19 @@ extension EditViewModel {
         Diag.log(.dlg, "alerte fermée")
     }
 
+    // MARK: - Refuse (a gesture)
+
+    /// A gesture refused by the hand: the reason by the pointer, with a beep (@see RefusalBubble). An alert is for a
+    /// question or a failure, never for this. An automatic policy, or an app with no window, journals it like `notify`.
+    func refuse(_ reason: String, title: String? = nil) {
+        guard dialogPolicy == .ask, hasInterface else {
+            recordDialog(title ?? L("refusal.title"), reason, answer: "reported")
+            return
+        }
+        Diag.log(.dlg, "refus : \(Diag.truncated(reason, 200))")
+        RefusalBubble.shared.show(reason)
+    }
+
     // MARK: - Ask (yes / no)
 
     /// A binary question. `yes` is the left-hand button (the one `assumeYes` picks).

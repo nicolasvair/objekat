@@ -63,7 +63,7 @@ struct WorkspaceTabBar: View {
                     // A refusal is said, as a switch's is (@see TabCapsule): dropped, the button
                     // just did nothing.
                     if case .failure(.blocked(let reasonKey)) = workspace.newTab() {
-                        workspace.session.viewModel.notify(L("tabs.switch.refused.title"), L(reasonKey))
+                        workspace.session.viewModel.refuse(L(reasonKey), title: L("tabs.switch.refused.title"))
                     }
                 } label: {
                     Image(systemName: "plus")
@@ -162,7 +162,7 @@ private struct TabCapsule: View {
             guard !isActive else { return }
             Task {
                 if case .failure(.blocked(let reasonKey)) = await workspace.select(tab.id) {
-                    workspace.session.viewModel.notify(L("tabs.switch.refused.title"), L(reasonKey))
+                    workspace.session.viewModel.refuse(L(reasonKey), title: L("tabs.switch.refused.title"))
                 }
             }
         }

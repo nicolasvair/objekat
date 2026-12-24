@@ -185,7 +185,7 @@ extension EditViewModel {
         guard !selected.isEmpty, let plugins = chainPlugins(host), engine != nil else { return [] }
         guard let anchor = selected.last,
               let (loc, idx) = Self.locateOutsideFXBlock(anchor.id, in: plugins) else { return [] }
-        guard sendChainRefusal(adding: selected.count, to: host) == nil else { NSSound.beep(); return [] }
+        if let why = sendChainRefusal(adding: selected.count, to: host) { refuse(Self.sendChainRefusalText(why)); return [] }
         let copies = selected.map { independentCopy(of: $0) }
         pushUndo()
         updateChainPlugins(host) { p in
@@ -219,7 +219,7 @@ extension EditViewModel {
     func pastePlugins(into host: UUID) -> [UUID] {
         guard !pluginClipboard.isEmpty,
               let plugins = chainPlugins(host), engine != nil else { return [] }
-        guard sendChainRefusal(adding: pluginClipboard.count, to: host) == nil else { NSSound.beep(); return [] }
+        if let why = sendChainRefusal(adding: pluginClipboard.count, to: host) { refuse(Self.sendChainRefusalText(why)); return [] }
         // COLD clones: the clipboard's cards already carry the state frozen at the copy, and their ids
         // belong to no live instance — nothing is read off the engine here (an id of ANOTHER tab's
         // document could, by a Save As, name an unrelated instance of this one). A sidechain key names
@@ -275,7 +275,7 @@ extension EditViewModel {
         guard !ordered.isEmpty else { return [] }
         // A send's mini-chain has its own limit; a move inside the same box adds nothing.
         let adding = (mode == .move && sourceHostID == targetHostID) ? 0 : ordered.count
-        guard sendChainRefusal(adding: adding, to: targetHostID) == nil else { NSSound.beep(); return [] }
+        if let why = sendChainRefusal(adding: adding, to: targetHostID) { refuse(Self.sendChainRefusalText(why)); return [] }
 
         if undo { pushUndo() }
 

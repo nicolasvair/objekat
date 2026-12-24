@@ -265,7 +265,7 @@ struct ObjekatMenus {
     private func selectTab(_ id: UUID) {
         Task {
             if case .failure(.blocked(let reasonKey)) = await workspace.select(id) {
-                viewModel.notify(L("tabs.switch.refused.title"), L(reasonKey))
+                viewModel.refuse(L(reasonKey), title: L("tabs.switch.refused.title"))
             }
         }
     }
@@ -275,7 +275,7 @@ struct ObjekatMenus {
     /// and nothing told the hand why.
     private func newTab() {
         if case .failure(.blocked(let reasonKey)) = workspace.newTab() {
-            viewModel.notify(L("tabs.switch.refused.title"), L(reasonKey))
+            viewModel.refuse(L(reasonKey), title: L("tabs.switch.refused.title"))
         }
     }
 

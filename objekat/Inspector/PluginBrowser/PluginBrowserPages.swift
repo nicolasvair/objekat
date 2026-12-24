@@ -106,11 +106,11 @@ struct PluginBrowserFXLinkPage: View {
     private var place: (SeriesLocation, Int) { (insertion.location, insertion.index) }
 
     private func createEmpty() {
-        if viewModel.createEmptyFXLink(on: objectID, at: place) != nil { dismiss() } else { NSSound.beep() }
+        if viewModel.createEmptyFXLink(on: objectID, at: place) != nil { dismiss() } else { viewModel.refuse(L("refusal.fxLinkPlace")) }
     }
 
     private func join(_ linkID: UUID) {
-        if viewModel.attachFXLink(linkID, to: objectID, at: place) != nil { dismiss() } else { NSSound.beep() }
+        if viewModel.attachFXLink(linkID, to: objectID, at: place) != nil { dismiss() } else { viewModel.refuse(L("refusal.fxLinkPlace")) }
     }
 }
 

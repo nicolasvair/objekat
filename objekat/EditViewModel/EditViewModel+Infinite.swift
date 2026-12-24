@@ -28,7 +28,7 @@ extension EditViewModel {
         // An infinite is a top-level bus (it runs the length of the timeline): no infinite on a
         // child of a group.
         guard items.contains(where: { $0.id == id }) else {
-            bakeAlert(L("infinite.error.title"), L("infinite.error.info"))
+            refuse(L("infinite.error.info"))
             return
         }
         guard obj.isInfinite != on else { return }

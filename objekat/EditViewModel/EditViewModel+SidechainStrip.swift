@@ -162,7 +162,11 @@ extension EditViewModel {
         guard sidechainPickRefusal(for: objectID) == nil else { NSSound.beep(); return false }
         sidechainPick = nil
         do { try setSidechain(host: pick.host, plugin: pick.plugin, source: objectID); return true }
-        catch { NSSound.beep(); return false }
+        catch {
+            if case BridgeSidechainError.refused(let why) = error { refuse(Self.sidechainReasonText(why)) }
+            else { refuse(L("refusal.sidechain")) }
+            return false
+        }
     }
 
     /// The name of what receives the key: the host object or stem.

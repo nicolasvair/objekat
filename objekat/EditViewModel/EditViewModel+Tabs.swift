@@ -116,7 +116,7 @@ extension EditViewModel {
         case "tabs.switch.refused.render":    info = "project.refused.render.info"
         default:                              info = "project.refused.export.info"
         }
-        notify(L("project.refused.export.title"), L(info))
+        refuse(L(info), title: L("project.refused.export.title"))
         return true
     }
 

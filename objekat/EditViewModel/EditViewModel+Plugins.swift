@@ -383,7 +383,7 @@ extension EditViewModel {
         // A send's mini-chain takes plain plugins only, up to its own limit (@see SendChain.refusal).
         if let why = sendChainRefusal(adding: 1, to: objectID, instrument: available.isInstrument) {
             NSLog("[SENDS] plugin not added to a send: %@", why.rawValue)
-            NSSound.beep()
+            refuse(Self.sendChainRefusalText(why))
             return
         }
         let plug = freshPlugin(available)      // its type's default preset, if one is set

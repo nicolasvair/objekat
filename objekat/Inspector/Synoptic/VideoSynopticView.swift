@@ -80,7 +80,7 @@ struct VideoSynopticView: View {
                     case .plugin(let fx):
                         made = vm.branchVideoEffects(id, around: fx, selection: selection)
                     }
-                    if made == nil { NSSound.beep() }
+                    if made == nil { vm.refuse(L("refusal.branch")) }
                 },
                 dragProvider: { fx in
                     let payload = PluginDragPayload(sourceObjectID: id, pluginID: fx, pluginIDs: carried(fx))

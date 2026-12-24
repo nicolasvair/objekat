@@ -84,7 +84,7 @@ extension EditViewModel {
         guard consolidateRenderRunning, let current = projectFolder else { return false }
         let target = fileURL.deletingLastPathComponent()
         if FolderIdentity.same(target, current) { return false }
-        notify(L("project.refused.saveAsRender.title"), L("project.refused.saveAsRender.info"))
+        refuse(L("project.refused.saveAsRender.info"), title: L("project.refused.saveAsRender.title"))
         return true
     }
 

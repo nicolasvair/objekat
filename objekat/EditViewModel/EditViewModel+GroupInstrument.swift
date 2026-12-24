@@ -37,7 +37,7 @@ extension EditViewModel {
         guard let refusal else { return false }
         groupInstrumentRefusal = refusal
         let reason = Self.refusalText(refusal)
-        notify(L("groupInstrument.refused.title"), reason)
+        refuse(reason)
         return true
     }
 

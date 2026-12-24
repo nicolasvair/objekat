@@ -571,7 +571,7 @@ extension EditViewModel {
     @discardableResult
     func setSendPositionFromHand(from objectID: UUID, to auxID: UUID, _ position: SendPosition) -> Bool {
         guard let obj = find(id: objectID), let current = obj.sendPosition(auxID: auxID) else {
-            NSSound.beep()
+            refuse(L("send.retarget.noSend"))
             return false
         }
         var wanted = position

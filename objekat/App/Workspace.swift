@@ -589,8 +589,8 @@ final class Workspace {
             // A hand gets its refusal SAID, in a reload's own words (the callers that reach here
             // by hand — a menu, the Finder — have nothing else to show it with); `.cancelled`
             // then keeps them from saying it a second time.
-            vm.notify(L("project.reload.refused.title"),
-                      L(ReopenSameFile.reloadRefusalKey(forBlocker: reasonKey)))
+            vm.refuse(L(ReopenSameFile.reloadRefusalKey(forBlocker: reasonKey)),
+                      title: L("project.reload.refused.title"))
             return .failure(.cancelled)
         case .refuseDirty:
             return .failure(.dirty)
@@ -714,7 +714,7 @@ final class Workspace {
         // (@see `reopen`) — or, for another tab's file, the switch's refusal comes back below.
         let alreadyHeld = existingTab(for: url) != nil
         if !alreadyHeld, let reason = vm.tabSwitchBlocker {
-            vm.notify(L("tabs.switch.refused.title"), L(reason))
+            vm.refuse(L(reason), title: L("tabs.switch.refused.title"))
             return
         }
         let untouched = vm.projectURL == nil && !vm.isDirty && vm.items.isEmpty
@@ -730,7 +730,7 @@ final class Workspace {
                 vm.notify(L("project.openFailed.title"), L("project.openFailed.info", url.lastPathComponent))
             }
         case .failure(.blocked(let reasonKey)):
-            vm.notify(L("tabs.switch.refused.title"), L(reasonKey))
+            vm.refuse(L(reasonKey), title: L("tabs.switch.refused.title"))
         case .failure:
             // `.decodeFailed` above all: a file with the right extension and the wrong content.
             vm.notify(L("project.openFailed.title"), L("project.openFailed.info", url.lastPathComponent))
@@ -835,11 +835,11 @@ final class Workspace {
     func closeWithConfirmation(_ id: UUID) {
         let vm = session.viewModel
         if isSwitching {
-            vm.notify(L("tabs.switch.refused.title"), L("tabs.switch.refused.loading"))
+            vm.refuse(L("tabs.switch.refused.loading"), title: L("tabs.switch.refused.title"))
             return
         }
         if id == activeTabID, let reason = vm.tabSwitchBlocker {
-            vm.notify(L("tabs.switch.refused.title"), L(reason))
+            vm.refuse(L(reason), title: L("tabs.switch.refused.title"))
             return
         }
         guard settleUnsavedChanges(of: id, titleKey: "dialog.dirty.title.closeTab") else { return }
