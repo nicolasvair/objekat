@@ -27,7 +27,8 @@ Raisons : un plugin qui plante emporte l'app ; parallélisme ; changer d'onglet 
 | 7. MIDI complet | fini, 65 projets sur 65 isolés ou non, les notes de cinq vrais projets comparées | `midi_moteur_rust.md` |
 | 8. Modifier pendant la lecture | fini, rafales sur cinq vrais projets ; un seuil manqué, à l'ajout d'un plugin à latence | `edition_moteur_rust.md` |
 | 9. Plugins tiers et isolation | fini : 41 plugins identiques sur 55, 11 aléatoires, 3 différents ; isolation sans latence, 0 bloc manqué au calme ; reste à l'utilisateur : voir la fenêtre d'un plugin isolé | `plugins_moteur_rust.md` |
-| 10 et suivantes | à faire | §4 |
+| 10. Branchement dans l'app | plan écrit, rien de codé ; attend l'écoute de `ecoute-moteur-rust/` (dossier local, hors git) | `branchement_moteur_rust.md` |
+| 11 et 12 | à faire | §4 |
 
 - Worktree `Objekat/objekat-moteur-rust`, branche `feat/moteur-rust-etape0`. Rien n'est poussé ni mergé.
 - Étape 2 : les retards à 32 venaient très probablement du banc (échéance non annoncée à macOS) ; un plugin tiers, TDR Prism, bloque
