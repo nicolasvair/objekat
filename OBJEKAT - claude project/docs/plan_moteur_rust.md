@@ -82,7 +82,7 @@ soit le bloc (hors plugins), 0 allocation, et tous les contrôles des étapes pr
 | 7 | **Fini** : MIDI complet, notes vers un hôte isolé | 65 projets verts, isolés ou non |
 | 8 | **Fini** : modifier pendant la lecture | 0 bloc raté, 0 clic, pendant des rafales de gestes sur de vrais projets |
 | 9 | **Fini** : plugins tiers, isolation, pannes, changement d'état, éditeurs hors processus (jamais montrés à l'écran) | 41 plugins sur 55 à ≤ -100 dBFS, 11 aléatoires, 3 différents ; 0 bloc manqué au calme |
-| 10 | Branchement derrière `OBJEngineCore`, interrupteur **éteint** par défaut, sur la branche | interrupteur éteint : app identique ; allumé : les scénarios verts sous Tracktion le sont aussi |
+| 10 | (10.0 fusion et 10.1 mesure faites, voir `branchement_moteur_rust.md`) Branchement derrière `OBJEngineCore`, interrupteur **éteint** par défaut, sur la branche | interrupteur éteint : app identique ; allumé : les scénarios verts sous Tracktion le sont aussi |
 | 11 | Export, rendus en tâche de fond, FX link, vu-mètres, sondes | scénarios de ces familles |
 | 12 | ARA | à décider avec l'utilisateur : porter ou garder en C++ |
 
@@ -108,11 +108,7 @@ python3 tools/moteur-rust-proto/verify.py --work DIR --compat --hosts 2
 ```
 
 - `verify.py` compare au jeu `A` par défaut ; `--ref TAG` pour un autre (celui de `reference.py render --tag TAG`).
-- `APP_RELEASE` : `objekat.app` compilée en Release, avec un `-derivedDataPath` à part, depuis un `main` qui a 0060 et 0061 :
-  la branche elle-même ne les a pas. `git archive main` dans un dossier à part, plus une copie des sous-modules `tracktion_engine`,
-  `ARA_SDK/ARA_API` et `ARA_SDK/ARA_Library`, suffit.
-- Les références de l'étape 6 demandent une app corrigée : appliquer `essais/app_envois_et_cles.patch` à la copie de `main` avant de
-  la compiler. Sans lui, `cle_main`, `cle_stem_membre`, `envois_fx`, `envois_fx_groupe` et `muets_herites` s'écartent.
+- `APP_RELEASE` : `objekat.app` compilée en Release depuis la branche ou `main` (≥ `39c9aa3a`), avec un `-derivedDataPath` à part.
 - Enregistrement et écoute : `check_session.py`. CPU et carte : `compare_live.py`. Détail : `tools/moteur-rust-proto/README.md`.
 - `tools/moteur-rust-etape0/essais/` : scripts jetables gardés comme modèles, chemins à adapter. `iso.py` son selon le bloc,
   objet par objet ; `theo.py` moteurs contre la théorie ; `full.py` et `cmpA.py` projet entier ; `calme.py` carte réelle hors builds.

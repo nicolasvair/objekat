@@ -1,6 +1,6 @@
 # Brancher le moteur Rust dans l'app (étape 10)
 
-24 décembre 2026. **État : plan seulement, rien n'est codé.** À commencer après l'écoute des extraits de `ecoute-moteur-rust/`.
+24 décembre 2026. **État : 10.0 en partie, 10.1 mesuré ; aucun code de branchement.** La suite (10.2) après l'écoute des extraits de `ecoute-moteur-rust/`.
 
 ## Ce qu'on branche
 
@@ -18,8 +18,29 @@ Le prototype, lui, prend un projet entier et compare deux états par identifiant
 Ce qui ne passe **pas** par le document, et reste en appels directs : transport, boucle, gains en cours de glissement, réglages de plugins,
 états et fenêtres de plugins, cartes son, entrées, enregistrement, MIDI en direct, vu-mètres.
 
-Mesuré, taille des projets sans l'état des plugins : SAPIN 0,18 Mo, FRENE 0,19, BOULEAU 0,25, CHENE 4,0 (sur 4,6). Le passage n'est pas chronométré.
-Si CHENE est trop lent : passer les objets changés seulement, avec la même comparaison derrière.
+### 10.1 : le passage, chronométré (24 décembre 2026)
+
+Release, quatre vrais projets (copies), 16 gestes chacun, lecture en cours sur une carte simulée. Médiane / pire, en ms. Document **allégé** : les états de
+plugins et les archives Melodyne passent par une référence, pas dans le texte (CHENE 4,6 Mo → 0,34 ; les autres 0,20 à 0,25).
+
+| | Fil | CHENE | FRENE | SAPIN | BOULEAU |
+|---|---|---|---|---|---|
+| Photographier le document (copie Swift) | principal | 0 / 0 | 0 / 0 | 0 / 0 | 0,5 / 0,9 |
+| L'écrire en JSON | libre | 6,8 / 8,3 | 4,3 / 6,4 | 4,3 / 5,0 | 5,3 / 6,0 |
+| Le relire | libre | 4,9 / 9,6 | 3,8 / 5,4 | 4,4 / 7,2 | 5,2 / 9,6 |
+| Le traduire en graphe | libre | 3,2 / 5,0 | 2,2 / 3,7 | 1,8 / 4,5 | 2,4 / 4,1 |
+| Raccorder les plugins ouverts | principal | 0,6 / 1,0 | 0,4 / 1,1 | 0,5 / 0,8 | 0,4 / 0,8 |
+| Monter le moteur suivant | fond | 1,0 / 1,9 | 0,9 / 1,6 | 1,1 / 1,6 | 1,2 / 1,9 |
+
+0 plugin rouvert, 0 bloc manqué, 0 hors budget.
+
+- **Tout sur le fil principal : seuil manqué** (11 à 15 ms en médiane, 8 permis).
+- **Photographie et plugins seuls sur le fil principal : seuil tenu** (somme des pires ≤ 2 ms). Le reste va en fond : 12 à 16 ms avant de pouvoir basculer,
+  en médiane. C'est le choix retenu. Il reste à le faire : aujourd'hui la relecture et la traduction du prototype tournent sur son fil principal.
+- Réserve si un projet plus gros gêne : retrouver l'objet de premier niveau qui a changé (0,02 ms) et n'écrire que lui (0,1 à 0,2 ms, 2,7 au pire).
+- Non mesuré : la relecture de l'état des plugins, que l'app fait déjà à chaque geste pour l'annulation, et un document sans plugins allégé à la volée.
+
+Refaire : `essais/passage_app.patch` (commande de mesure, jamais commitée dans l'app) et `essais/compat_decoupe.patch` (chronomètres du prototype, et `--compat` en morceaux par `OP_BITS`).
 
 ## L'interrupteur
 
@@ -41,9 +62,14 @@ Si CHENE est trop lent : passer les objets changés seulement, avec la même com
 
 Export, rendus en tâche de fond, FX link, vu-mètres et sondes : étape 11. ARA : étape 12.
 
+## Où en est 10.0
+
+`main` (`39c9aa3a`) fusionné : le code de l'app est identique à `main` ; prototype revérifié, 65 références sur 65. Reste, avec 10.2 : compiler le moteur avec l'app, arm64 et Intel.
+
 ## Points à trancher par l'utilisateur
 
-Aucun ne bloque 10.0 et 10.1.
+Le premier bloque 10.2.
 
-1. **Différences de son** : acceptées telles quelles, ou garder l'ancien départ de volume dans les groupes bouclés (BOULEAU) ?
+1. **Départ du volume dans un groupe bouclé** : suivre la courbe dessinée (Rust), ou garder l'attaque plus forte d'aujourd'hui ? Seule différence audible de BOULEAU,
+   deux objets, jusqu'à 21 dB sur l'attaque (`boucles_groupe_moteur_rust.md`). Les deux sont possibles.
 2. **Plugins isolés** : tous par défaut, ou seulement ceux qui ont déjà planté ? Coût mesuré : `plugins_moteur_rust.md`.

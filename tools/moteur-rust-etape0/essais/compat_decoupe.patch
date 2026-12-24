@@ -1,0 +1,165 @@
+--- a/tools/moteur-rust-proto/host.cpp
++++ b/tools/moteur-rust-proto/host.cpp
+@@ -106,6 +106,7 @@
+     std::deque<std::vector<OPPoint>> points; std::deque<std::vector<OPCurve>> curves; std::deque<std::vector<OPKnot>> warps; std::deque<std::vector<OPFold>> folds; juce::var lanes; double origin = 0; bool compat = false;   // lanes, origin : ceux de l'objet en cours
+     juce::File folder; bool loadAudio = true;
+ };
++static bool hbit (int k) { const char* e = getenv ("OP_BITS"); return ! e || (atoi (e) >> k & 1); }
+ static double num (const juce::var& v, const char* k, double d = 0) { auto x = v[k]; return x.isVoid() ? d : (double) x; }
+ static int curveOf (const juce::var& v) {
+     return std::max (0, juce::StringArray { "linear", "convex", "concave", "sCurve", "sCurveInverse" }.indexOf (v["shape"].toString()));
+@@ -145,7 +146,7 @@
+     for (int i = 0; i < q.size(); ++i) v.push_back ({ num (q[i], "t"), juce::jlimit (lo, hi, (float) num (q[i], "v")), juce::jlimit (-1.0f, 1.0f, (float) num (q[i], "c")) });
+     if (v.empty()) return false;
+     std::stable_sort (v.begin(), v.end(), [] (auto& a, auto& b) { return a.t < b.t; });
+-    if (p.compat) v = asTracktion (v, hi - lo, p.origin); else for (auto& x : v) x.t += p.origin;
++    if (p.compat && hbit (8)) v = asTracktion (v, hi - lo, p.origin); else for (auto& x : v) x.t += p.origin;
+     if (lo != to0 || hi != to1) for (auto& x : v) x.v = to0 + (x.v - lo) / (hi - lo) * (to1 - to0);
+     p.points.push_back (std::move (v)); c = { param, (int32_t) p.points.back().size(), p.points.back().data() }; return true;
+ }
+@@ -415,9 +416,10 @@
+     if (type == "group") for (int i = 0; i < kind["children"].size(); ++i) addItem (p, kind["children"][i], me, underHost || host);
+ }
+ 
++static double gT[6] {};
+ static bool loadPlan (Plan& p, const juce::File& f, bool audio) {
+     p.folder = f.getParentDirectory(); p.loadAudio = audio;
+-    const auto d = juce::JSON::parse (f);
++    const auto pt0 = mach_absolute_time(); const auto text = f.loadFileAsString(); const auto pt1 = mach_absolute_time(); const auto d = juce::JSON::parse (text); gT[0] = ticksToMs (pt1 - pt0); gT[1] = ticksToMs (mach_absolute_time() - pt1);
+     if (! d.isObject()) return false;
+     for (int i = 0; i < d["fxLinks"].size(); ++i) p.links[d["fxLinks"][i]["id"].toString()] = d["fxLinks"][i];
+     p.tempo = num (d, "tempo", 120); gTransport.bpm = p.tempo; gTransport.sr = p.sr; gTransport.num = (int) num (d, "timeSigNumerator", 4); gTransport.den = std::max (1, (int) num (d, "timeSigDenominator", 4)); const auto stems = d["stems"]; int master = -1;
+--- a/tools/moteur-rust-proto/session.h
++++ b/tools/moteur-rust-proto/session.h
+@@ -71,7 +71,7 @@
+     // Les plugins sont préparés une fois, au plus gros bloc : ils passent d'un moteur à l'autre sans être réouverts.
+     // `last` : l'état dont on part. Un plugin dont l'état enregistré a changé est un autre plugin.
+     std::shared_ptr<Doc> open (const juce::File& f, const std::shared_ptr<Doc>& last) {
+-        auto D = std::make_shared<Doc>(); auto& plan = D->plan; plan.cache = &sounds; plan.sr = sr; if (! loadPlan (plan, f, true)) return nullptr;
++        auto D = std::make_shared<Doc>(); auto& plan = D->plan; plan.cache = &sounds; plan.sr = sr; const auto qt0 = mach_absolute_time(); if (! loadPlan (plan, f, true)) return nullptr; const auto qt1 = mach_absolute_time();
+         for (auto& s : plan.sounds) D->src.push_back ({ { s->data.getNumChannels() > 0 ? s->data.getReadPointer (0) : nullptr, s->data.getNumChannels() > 1 ? s->data.getReadPointer (1) : nullptr }, s->data.getNumSamples(), s->sr });
+         std::map<juce::String, int> seen; for (auto& n : plan.names) { if (const int k = seen[n]++) n << "#" << k; D->slot.push_back (slotOf (n)); }
+         if (gHosts) gHosts->prefetch (plan.plugins, [&] (const PluginDef& d) { if (! last) return true; const auto a = d.uid + "|" + d.identifier + "|", z = "|" + juce::String (d.layout.hashCode64()); if (last->open.count (a + juce::String (d.state.hashCode64()) + z)) return false; return ! restate || std::none_of (last->open.begin(), last->open.end(), [b = d.uid + "|" + d.identifier + z] (auto& e) { return e.second.base == b; }); });
+@@ -99,7 +99,7 @@
+         for (auto& v : D->fx) printFx (v);
+         openTails (plan, [&] (int i) { for (auto& f : D->fx[(size_t) i]) if (f.kind == OP_FX_INSTRUMENT) return D->owned[(size_t) f.id]->getTailLengthSeconds(); return 0.0; });
+         const auto p = prints (plan); for (size_t i = 0; i < p.size(); ++i) plan.nodes[i].print = p[i];
+-        docs.push_back (D); return D;
++        docs.push_back (D); fprintf (stderr, "OUVRE lecture %.2f json %.2f plan %.2f effets %.2f noeuds %zu neufs %d\n", gT[0], gT[1], ticksToMs (qt1 - qt0) - gT[0] - gT[1], ticksToMs (mach_absolute_time() - qt1), plan.nodes.size(), D->fresh); return D;
+     }
+     int slotOf (const juce::String& name) { return slots.emplace (name, (int) slots.size() + 1).first->second; }
+     // Sur le fil principal, une fois personne n'y touche plus.
+@@ -219,7 +219,7 @@
+     const bool amnesia = getenv ("OP_NO_ADOPT") != nullptr;
+     void adopt (Graph& d, Graph& f, int64_t c) const { if (! amnesia) op_adopt (d.eng, f.eng, c, 0); }
+     void begun (const std::vector<Listen>& l, bool fadeIn, std::shared_ptr<Doc> D) {
+-        auto job = [this, l, fadeIn, D] { next = build (D, l, fadeIn); if (! on) trans = buildTransit (*pair, *next); if (edit) { int32_t a = 0, b = 0; touched += op_morph_prepare (next->ses.eng, pair->ses.eng, &a); touched += op_morph_prepare (next->path.eng, pair->path.eng, &b); twice += a + b; } };
++        auto job = [this, l, fadeIn, D] { const auto jt0 = mach_absolute_time(); struct E { uint64_t t; ~E() { fprintf (stderr, "MONTE %.2f\n", ticksToMs (mach_absolute_time() - t)); } } jte { jt0 }; next = build (D, l, fadeIn); if (! on) trans = buildTransit (*pair, *next); if (edit) { int32_t a = 0, b = 0; touched += op_morph_prepare (next->ses.eng, pair->ses.eng, &a); touched += op_morph_prepare (next->path.eng, pair->path.eng, &b); twice += a + b; } };
+         if (offline) job(); else work = std::async (std::launch::async, job);
+         step = building;
+     }
+--- a/tools/moteur-rust-proto/engine/src/lib.rs
++++ b/tools/moteur-rust-proto/engine/src/lib.rs
+@@ -426,7 +426,7 @@
+         if let Some(c) = &mut nd.clip {
+             let e = nd.env.as_ref().unwrap();
+             for u in r_in.iter().filter(|u| u.playing && u.t + u.len as i64 > e.s_in && u.t < e.s_out) {
+-                c.render(u, sr, &mut l[u.off..u.off + u.len], &mut r[u.off..u.off + u.len], self.compat);
++                c.render(u, sr, &mut l[u.off..u.off + u.len], &mut r[u.off..u.off + u.len], (self.compat && bit(0)));
+                 any = true;
+             }
+         }
+@@ -434,7 +434,7 @@
+             let [a, b] = &mut f.tmp;
+             a.fill(0.0);
+             b.fill(0.0);
+-            for u in local(map, was_in, n, &(*was).folds).iter().filter(|u| u.playing && u.t + u.len as i64 > e.s_in && u.t < e.s_out) { c.render(u, sr, &mut a[u.off..u.off + u.len], &mut b[u.off..u.off + u.len], self.compat); any = true; }
++            for u in local(map, was_in, n, &(*was).folds).iter().filter(|u| u.playing && u.t + u.len as i64 > e.s_in && u.t < e.s_out) { c.render(u, sr, &mut a[u.off..u.off + u.len], &mut b[u.off..u.off + u.len], (self.compat && bit(0))); any = true; }
+             match entry { 0 => morph::mix(l, r, &f.tmp, 0, 0, n as i64), -1 => { l.copy_from_slice(&f.tmp[0]); r.copy_from_slice(&f.tmp[1]); } _ => {} }
+         } } }
+         if nd.kind == FEED && mode != PRIME { any = (*nd.ring).read(t_out, l, r); }
+@@ -486,7 +486,7 @@
+                 b.fill(0.0);
+                 match &mut e.delay { Some(d) => { d.run(pos, on.then_some(&o.buf), [a, b]); } None if on => { a.copy_from_slice(&o.buf[0]); b.copy_from_slice(&o.buf[1]); } None => {} }
+                 // On n'écoute une clé que dans sa propre fenêtre, sinon l'état du compresseur dépendrait de la taille de bloc.
+-                if let (Some(w), false) = (window, self.compat) { for u in local(map, t_in - e.ahead, n, &nd.folds).iter() {
++                if let (Some(w), false) = (window, self.compat && bit(7)) { for u in local(map, t_in - e.ahead, n, &nd.folds).iter() {
+                     let (x, y) = w.inside(u);
+                     for c in [&mut *a, &mut *b] { c[u.off..u.off + x].fill(0.0); c[u.off + y..u.off + u.len].fill(0.0); }
+                 } }
+@@ -559,7 +559,7 @@
+         nd.lost = false;
+         let (mut at, mut clock) = (0, t_in);
+         let mut mid = fade.as_mut().filter(|f| fading && f.done < f.wait + f.len).and_then(|f| { let len = f.len; f.mid.as_mut().map(|m| (m, f.done, f.wait, len)) });
+-        let pass = mid.as_ref().map(|(_, done, wait, len)| morph::Pass { folds: &nd.folds, was: &(*was).folds, window: window.filter(|_| !self.compat), sides: &nd.sides, old_sides: if (*was).sides.len() == nd.sides.len() { &nd.sides } else { &(*was).sides }, pos, shift: was_in - t_in, notes: &nd.played.v, done: *done, wait: *wait, len: *len });
++        let pass = mid.as_ref().map(|(_, done, wait, len)| morph::Pass { folds: &nd.folds, was: &(*was).folds, window: window.filter(|_| !(self.compat && bit(7))), sides: &nd.sides, old_sides: if (*was).sides.len() == nd.sides.len() { &nd.sides } else { &(*was).sides }, pos, shift: was_in - t_in, notes: &nd.played.v, done: *done, wait: *wait, len: *len });
+         let (mut opened, mut closed) = (false, false);
+         loop {
+             // Un envoi de l'entrée part avant tout ce qui change ; les autres, après.
+@@ -580,7 +580,7 @@
+             if at == nd.fx.len() { break; }
+             let mut to = nd.taps.iter().filter(|t| t.kind != TAP_POST && t.at > at).map(|t| t.at).min().unwrap_or(nd.fx.len());
+             if let Some((m, ..)) = &mid { for k in [m.p, m.np] { if k > at { to = to.min(k); } } }
+-            clock = self.run_series(&nd.folds, window.filter(|_| !self.compat), &mut nd.fx[at..to], &nd.sides, l, r, pos, clock, &nd.played.v, &mut any, &mut nd.lost);
++            clock = self.run_series(&nd.folds, window.filter(|_| !(self.compat && bit(7))), &mut nd.fx[at..to], &nd.sides, l, r, pos, clock, &nd.played.v, &mut any, &mut nd.lost);
+             at = to;
+         }
+ 
+@@ -946,10 +946,10 @@
+                 opens = opens.max(g.start);
+                 up = nodes[up as usize].parent;
+             }
+-            Clip::new(Source { ch: s.ch, frames: s.frames, sr: s.sr }, x.start, opens, x.offset, x.speed, lp, Warp::new(sl(x.warp, x.num_warp)), x.reversed != 0, (c.compat != 0).then_some(x.start + x.duration), sr, n, table, ph)
++            Clip::new(Source { ch: s.ch, frames: s.frames, sr: s.sr }, x.start, opens, x.offset, x.speed, lp, Warp::new(sl(x.warp, x.num_warp)), x.reversed != 0, ((c.compat != 0 && bit(0))).then_some(x.start + x.duration), sr, n, table, ph)
+         });
+         let env = (x.kind < STEM || x.kind == MIDI || x.kind == SEND).then(|| Envelope::new(x.start, x.start + x.duration, sr, x.fade_in, x.fade_out, x.curve_in, x.curve_out, x.bend_in, x.bend_out));
+-        let first = (c.compat != 0).then_some(-above[i]);
++        let first = ((c.compat != 0 && bit(6))).then_some(-above[i]);
+         let plain = |x: &OPNode| latency_of(sl(x.fx, x.num_fx), 0);
+         let last = first.map_or(0, |p| p - plain(x));
+         let side_keys: Vec<i32> = sends.iter().filter(|s| s.to as usize == i && s.key > 0).map(|s| s.key).collect();
+@@ -957,10 +957,10 @@
+         let opens = env.as_ref().map_or(i64::MIN / 4, |e| e.s_in);
+         let mut base = [0.0; PARAMS];
+         (base[DB], base[PAN]) = (x.gain_db, x.pan);
+-        let mut auto = Auto::new(sl(x.curves, x.num_curves), base, x.kind == SEND, sr, if c.compat != 0 && x.kind == SEND { n as i64 } else { auto::grid(sr) }, opens);
+-        if let Some(a) = &mut auto { a.phase = last; if c.compat != 0 {
++        let mut auto = Auto::new(sl(x.curves, x.num_curves), base, x.kind == SEND, sr, if (c.compat != 0 && bit(2)) && x.kind == SEND { n as i64 } else { auto::grid(sr) }, opens);
++        if let Some(a) = &mut auto { a.phase = last; if (c.compat != 0 && bit(3)) {
+             a.snap = n as i64;
+-            if x.kind == SEND {} else if let Some(f) = sl(x.folds, x.num_folds).iter().rev().find(|f| f.loop_out > f.loop_in) { let s = dsp::to_samples(f.start, sr); a.carry = Some(dsp::to_samples(f.loop_out, sr) - s.rem_euclid(n as i64)); }
++            if x.kind == SEND {} else if !bit(1) {} else if let Some(f) = sl(x.folds, x.num_folds).iter().rev().find(|f| f.loop_out > f.loop_in) { let s = dsp::to_samples(f.start, sr); a.carry = Some(dsp::to_samples(f.loop_out, sr) - s.rem_euclid(n as i64)); }
+         } }
+         let g = pan_gains(x.gain_db, x.pan);
+         let mut outs = vec![Out { buf: stereo(n), silent: true }];
+@@ -969,18 +969,18 @@
+             let f = sl(x.fx, x.num_fx);
+             let at = match s.tap { TAP_INPUT => 0, TAP_MARK => f.iter().position(|f| f.kind == MARK && f.id == s.mark).expect("marqueur"), _ => f.len() };
+             taps.push(Tap { print: s.print, kind: s.tap, at, bare: s.bare != 0, level: Ramp::new(if s.level_db <= -60.0 { 0.0 } else { dsp::db_gain(s.level_db) }),
+-                             auto: if s.curve.is_null() { None } else { Auto::new(std::slice::from_ref(&*s.curve), [0.0; PARAMS], true, sr, if c.compat != 0 { n as i64 } else { auto::grid(sr) }, opens) } });
++                             auto: if s.curve.is_null() { None } else { Auto::new(std::slice::from_ref(&*s.curve), [0.0; PARAMS], true, sr, if (c.compat != 0 && bit(2)) { n as i64 } else { auto::grid(sr) }, opens) } });
+             if let Some(a) = &mut taps.last_mut().unwrap().auto { a.phase = first.map_or(0, |p| p - behind(s, 0)); }
+             outs.push(Out { buf: stereo(n), silent: true });
+         }
+-        let notes = (x.kind == MIDI).then(|| MidiClip { ev: sl(x.midi, x.num_midi).to_vec(), start: x.start, sr, looped: (x.loop_out > x.loop_in).then_some(((x.loop_out - x.loop_in).max(1.0 / sr), x.offset)), late: if c.compat != 0 { dsp::to_samples(0.0001, sr) } else { 0 }, grid: if c.compat != 0 { n as i64 } else { 0 }, edge: 0, cut: if c.compat != 0 { dsp::to_samples(x.start + x.duration - 0.0001, sr) } else { i64::MAX }, follow: Default::default(), held: 0, sent: None });
++        let notes = (x.kind == MIDI).then(|| MidiClip { ev: sl(x.midi, x.num_midi).to_vec(), start: x.start, sr, looped: (x.loop_out > x.loop_in).then_some(((x.loop_out - x.loop_in).max(1.0 / sr), x.offset)), late: if (c.compat != 0 && bit(5)) { dsp::to_samples(0.0001, sr) } else { 0 }, grid: if (c.compat != 0 && bit(5)) { n as i64 } else { 0 }, edge: 0, cut: if (c.compat != 0 && bit(5)) { dsp::to_samples(x.start + x.duration - 0.0001, sr) } else { i64::MAX }, follow: Default::default(), held: 0, sent: None });
+         let player = sl(x.fx, x.num_fx).iter().any(|f| f.kind == 2).then(Player::default);
+-        let gate = (c.compat != 0 && player.is_some() && env.is_some()).then(|| { let mut e = Envelope::new(x.start, x.start + x.duration, sr, 0.0, 0.0, 0, 0, 0.0, 0.0); e.s_in = e.s_in.div_euclid(n as i64) * n as i64; e });
++        let gate = (((c.compat != 0 && bit(5))) && player.is_some() && env.is_some()).then(|| { let mut e = Envelope::new(x.start, x.start + x.duration, sr, 0.0, 0.0, 0, 0, 0.0, 0.0); e.s_in = e.s_in.div_euclid(n as i64) * n as i64; e });
+         let folds = sl(x.folds, x.num_folds).iter().map(|f| {
+             let (inn, len, from) = (dsp::to_samples(f.loop_in, sr), dsp::to_samples(f.loop_out, sr) - dsp::to_samples(f.loop_in, sr), f.start.min(f.loop_in));
+-            let per = if c.compat != 0 { len as f64 / sr } else { f.loop_out - f.loop_in };
+-            let from = if c.compat != 0 { dsp::to_samples(from, sr) as f64 / sr } else { from };
+-            let (start, end, b) = (dsp::to_samples(f.start, sr), dsp::to_samples(f.end, sr), if c.compat != 0 { n as i64 } else { 1 });
++            let per = if (c.compat != 0 && bit(4)) { len as f64 / sr } else { f.loop_out - f.loop_in };
++            let from = if (c.compat != 0 && bit(9)) { dsp::to_samples(from, sr) as f64 / sr } else { from };
++            let (start, end, b) = (dsp::to_samples(f.start, sr), dsp::to_samples(f.end, sr), if (c.compat != 0 && bit(10)) { n as i64 } else { 1 });
+             Fold { start, end, open: start.div_euclid(b) * b, close: (end + b - 1).div_euclid(b) * b, inn, len: if f.loop_out > f.loop_in { len.max(1) } else { 0 }, from, per: per.max(1.0 / sr), sr }
+         }).collect();
+         built.push(Node { folds, notes, player, gate, keys: std::ptr::null(), events: Events::new(notey[i]), played: Events::new(notey[i]), kind: x.kind, lout: lout[i], lat: lat[i], slack: 0, fade: None, release: 0, replay: i64::MIN, muted: x.muted != 0, always: live[i] || x.duration >= 1e5, env, clip, edges: vec![], sides: side_keys.iter().map(|_| stereo(n)).collect(), fx,
+@@ -1098,3 +1098,5 @@
+     e.s.waiter.wake_all(&e.s.signal.0, false);
+     for t in e.threads { let _ = t.join(); }
+ }
++
++fn bit(k: u32) -> bool { static M: std::sync::OnceLock<u32> = std::sync::OnceLock::new(); *M.get_or_init(|| std::env::var("OP_BITS").ok().and_then(|v| v.parse().ok()).unwrap_or(u32::MAX)) >> k & 1 == 1 }

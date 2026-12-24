@@ -53,6 +53,22 @@ niveau dont Tracktion part au tout premier tour n'est pas exactement retrouvé :
 4. **Période** exacte au lieu d'arrondie : la boucle ne glisse plus contre le reste du projet.
 5. **Envois d'un enfant** : coupés pile aux bords du groupe, au lieu du bloc entier.
 
+**BOULEAU, chaque cause isolée** (24 décembre 2026, 60 premières s, plugins gardés, contre l'export de l'app corrigée). Le mode `--compat` est découpé en
+morceaux ; on en retire un à la fois.
+
+| Retiré de `--compat` | Écart, crête / rms | Niveau par 50 ms : pire écart |
+|---|---|---|
+| rien | -84 / -118 | 0,00 dB |
+| le départ de volume (point 1) | -8 / -34 | **20,8 dB**, 44 fenêtres sur 1 200 au-delà de 0,5 dB |
+| la période arrondie (point 4) | -8 / -34 | 0,15 dB |
+| la position arrondie des fichiers rééchantillonnés | -12 / -39 | 0,07 dB |
+| la forme des courbes | -66 / -90 | 0,03 dB |
+| envois, notes, latence, fenêtres, bords | -84 / -118 | 0,00 dB |
+
+Seul le point 1 s'entend. Les autres gros chiffres sont des décalages de moins d'un échantillon : même niveau. Deux objets portent tout : la cloche
+`Cowb_Drumtrax_13` et la boucle `LOOP_0121`. Leurs courbes de volume retirées des deux côtés, Rust avec et sans `--compat` ne diffèrent plus que de 0,14 dB.
+Rust avec l'ancien départ de volume pour seule particularité : au plus 0,14 dB d'écart de niveau avec l'app (mesuré).
+
 ## Corrigé en route
 
 L'envoi d'un enfant continuait hors de la fenêtre de son groupe, même sans boucle. Tout enfant d'un groupe borné porte maintenant ses
