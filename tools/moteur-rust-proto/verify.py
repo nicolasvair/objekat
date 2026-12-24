@@ -19,7 +19,7 @@ a.add_argument("--hosts", type=int, default=0); a.add_argument("--skip", type=in
 o = a.parse_args(); out = o.work + "/rust%s" % ((o.hosts or ""), ); os.makedirs(out, exist_ok=True)
 
 # Défaut de l'export de Tracktion, établi (voir README). Passages comptés à part avec --compat, jamais tus.
-KNOWN = {"dense": [(194304, 194400), (247584, 247680)], "auto_latence": [(115008, 115200)],
+KNOWN = {"effet_chorus": [(49160, 49180)], "dense": [(194304, 194400), (247584, 247680)], "auto_latence": [(115008, 115200)],
          "boucle_fx": [(k, k + 96) for k in (69504, 127104, 184704, 208704)],      # à chaque tour, la latence d'un enfant se perd
          "groupe_rogne": [(29184, 29240), (88771, 88867)],       # attaque adoucie avant le bord, puis la même perte
          "envois_fx_groupe": [(29184, 29236), (113056, 113152)],                    # les deux mêmes

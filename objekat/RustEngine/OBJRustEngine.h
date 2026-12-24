@@ -26,6 +26,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// files read included; the plugins are then joined on the main thread. A state older than one already asked is skipped.
 - (void)openDocument:(NSData*)json folder:(NSString*)folder;
 
+/// Something the document does not carry has changed (a plugin's latency, a setting that lives outside an instance): the
+/// app hands the document over again. Main thread, once per turn at most.
+@property (nonatomic, copy, nullable) void (^onNeedsDocument)(void);
+
 /// What was not wired yet and was called, by selector, with the count.
 - (NSDictionary<NSString*, NSNumber*>*)missingCalls;
 

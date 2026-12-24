@@ -149,6 +149,19 @@ def auto_etages(b):     # étage de gain (gain, pan, mute) et compresseur intern
     i = b.add("tone", 0, 0); p = b("plugin.add_gain_stage", host=i, face="gain_pan_mute", gain_db=-7.5, pan=.3)["plugin"]["id"]
     b.auto(i, "plugin:%s:gain" % p, ((0, .3), (1, .7, -.6), (2, .4))); b.auto(i, "plugin:%s:pan" % p, ((.5, .1), (1.7, .9))); b.auto(i, "plugin:%s:mute" % p, ((0, 0), (1.2, 0, 1), (1.5, 1, 1), (1.8, 0)))
     c = b.comp(i); b.auto(i, "plugin:%s:threshold" % c, ((0, .05), (2, .6))); b.auto(i, "plugin:%s:output gain" % c, ((0, .3), (3, .5)))
+def effets(b):          # un effet interne par objet, réglé loin de ses défauts ; puis deux à la suite
+    def one(lane, src, kind): i = b.add(src, lane, .1 * lane); b("object.set_gain", ids=[i], db=-12); b.fx(i, kind, "TracktionInternal")
+    one(0, "burst", "4bandEq"); one(1, "burst", "reverb"); one(3, "click", "delay"); one(4, "tone", "phaser"); one(5, "burst", "lowpass")
+    i = b.add("burst", 6, .37); b("object.set_gain", ids=[i], db=-14); p = b.fx(i, "4bandEq", "TracktionInternal"); q = b.fx(i, "reverb", "TracktionInternal"); r = b.fx(i, "delay", "TracktionInternal")
+    for k, x in ((0, .02), (1, .8), (2, .3), (4, .2), (3, .1), (7, .75), (10, .1), (9, .4)): b("plugin.set_param", plugin=p, index=k, value=b("plugin.get_params", plugin=p)["params"][k]["min"] * (1 - x) + b("plugin.get_params", plugin=p)["params"][k]["max"] * x)
+    for k, x in ((0, .8), (1, .2), (2, .6), (4, .3)): b("plugin.set_param", plugin=q, index=k, value=x)
+    b("plugin.set_param", plugin=r, index=0, value=-3); b("plugin.set_param", plugin=r, index=1, value=.6)
+def effet_chorus(b):    # à part : la lecture de son retard saute d'un échantillon à l'arrondi, deux additions rangées autrement ne sautent pas au même
+    i = b.add("tone", 0, .2); b("object.set_gain", ids=[i], db=-12); b.fx(i, "chorus", "TracktionInternal")
+def effets_auto(b):     # les mêmes sous courbe
+    i = b.add("burst", 0, 0); p = b.fx(i, "lowpass", "TracktionInternal"); b.auto(i, "plugin:%s:frequency" % p, ((0, .02), (1.5, .4), (2.5, .05)))
+    i = b.add("burst", 1, .3); p = b.fx(i, "4bandEq", "TracktionInternal"); b.auto(i, "plugin:%s:Mid gain 1" % p, ((0, .5), (1, 1), (2, .1))); b.auto(i, "plugin:%s:Mid freq 1" % p, ((0, .01), (2, .3)))
+    i = b.add("burst", 2, .6); p = b.fx(i, "reverb", "TracktionInternal"); b.auto(i, "plugin:%s:wet level" % p, ((0, 0), (1, .7), (2, .1))); q = b.fx(i, "delay", "TracktionInternal"); b.auto(i, "plugin:%s:mix proportion" % q, ((0, 1), (2, 0)))
 def auto_points(b):     # points avant le bord gauche, avant le zéro, courbures fortes, marches, groupe rogné, départs hors grille
                         # (le groupe s'ouvre à plus de 40 éch. d'un bord de bloc : Tracktion adoucit les 40 premiers d'un enfant déjà ouvert)
     i = b.add("tone", 0, 0); b.auto(i, "volume", ((0, -40), (1, 0, .95), (1.5, -30, -.9), (2, 0, 1), (2.3, -10, -1), (2.7, -3), (2.7, -20), (3, 0)))
@@ -288,7 +301,7 @@ def cle_stem_membre(b):    # un stem poussé par un de ses objets
 def cle_main(b):           # le Main poussé par un objet
     k = b.add("burst", 0, .1, 2.4); b("object.set_gain", ids=[k], db=6); b.add("tone", 1, 0); m = next(s["id"] for s in b("stem.list")["stems"] if s["name"] == "Main"); cle(b, m, b.comp(m), k)
 PROJECTS = [clip_brut, clip_44k, fondus, gain_pan_mute, canaux, chaine, latence, etage_gain, groupes, groupe_latence, groupe_fenetre,
-            envois, aux_vers_aux, stems, sidechain, parallele, rack_imbrique, rack_muet, rack_envois, bacs, trims, mono, automation, automation_groupe, auto_envoi, auto_etages, auto_points, auto_latence, varispeed, vitesses, inverse, inverse_varie, courbe_vitesse, courbe_varie,
+            envois, aux_vers_aux, stems, sidechain, parallele, rack_imbrique, rack_muet, rack_envois, bacs, trims, mono, automation, automation_groupe, auto_envoi, auto_etages, effets, effet_chorus, effets_auto, auto_points, auto_latence, varispeed, vitesses, inverse, inverse_varie, courbe_vitesse, courbe_varie,
             boucle, boucle_groupe, boucle_periode, boucle_fx, boucle_imbriquee, boucle_midi, groupe_rogne, cle_croisee, cle_stems, cle_rack, cle_boucle, cle_groupe_enfant, cle_stem_membre, cle_main, envois_fx, envois_fx_groupe, envoi_marque, muets_herites, midi, midi_expr, midi_boucle, midi_bords, midi_latence, midi_boucle_in, midi_groupe, midi_tour, midi_presse, consolide, bus_infini, temps_negatif, dense]
 
 # ---------------------------------------------------------------- instance neuve et isolée

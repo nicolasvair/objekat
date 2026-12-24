@@ -72,21 +72,15 @@ struct Session {
     // `last` : l'état dont on part. Un plugin dont l'état enregistré a changé est un autre plugin.
     std::shared_ptr<Doc> open (const juce::File& f, const std::shared_ptr<Doc>& last) { auto D = read (juce::JSON::parse (f), f.getParentDirectory()); return D ? fit (D, last) : nullptr; }
     // En deux temps : tout ce qui est long, sur n'importe quel fil (un seul à la fois), puis les plugins, sur le fil principal.
-    std::shared_ptr<Doc> read (const juce::var& json, const juce::File& folder) {
-        auto D = std::make_shared<Doc>(); auto& plan = D->plan; plan.cache = &sounds; plan.sr = sr; if (! loadPlan (plan, json, folder, true)) return nullptr;
+    std::shared_ptr<Doc> read (const juce::var& json, const juce::File& folder, const std::map<juce::String, juce::XmlElement>* living = nullptr) {
+        auto D = std::make_shared<Doc>(); auto& plan = D->plan; plan.cache = &sounds; plan.sr = sr; plan.living = living; const bool ok = loadPlan (plan, json, folder, true); plan.living = nullptr; if (! ok) return nullptr;
         for (auto& s : plan.sounds) D->src.push_back ({ { s->data.getNumChannels() > 0 ? s->data.getReadPointer (0) : nullptr, s->data.getNumChannels() > 1 ? s->data.getReadPointer (1) : nullptr }, s->data.getNumSamples(), s->sr });
         std::map<juce::String, int> seen; for (auto& n : plan.names) { if (const int k = seen[n]++) n << "#" << k; D->slot.push_back (slotOf (n)); }
         for (auto& d : plan.plugins) { const auto a = d.uid + "|" + d.identifier + "|", z = "|" + juce::String (d.layout.hashCode64()); d.base = d.uid + "|" + d.identifier + z; d.key = a + juce::String (d.state.hashCode64()) + z; }
         printSends (plan); return D;
     }
-    // Les plugins qui manquent, ouverts un par un sur le fil principal AVANT `fit`, pour que l'interface respire entre deux (l'app seulement).
-    std::multimap<juce::String, decltype (makePlugin (std::declval<juce::AudioPluginFormatManager&>(), std::declval<const PluginDef&>(), 0.0, 0, std::declval<juce::String&>(), nullptr))> warm;
-    std::vector<int> missing (const Doc& D, const std::shared_ptr<Doc>& last) const {
-        std::vector<int> out; std::map<juce::String, long> spare; if (last) for (auto& e : last->open) ++spare[e.second.base]; for (auto& w : warm) ++spare[w.first];
-        for (size_t i = 0; i < D.plan.plugins.size(); ++i) { auto& d = D.plan.plugins[i]; if (auto it = spare.find (d.base); it != spare.end() && it->second > 0) { --it->second; continue; } if (auto it = spare.find (d.key); it != spare.end() && it->second > 0) { --it->second; continue; } out.push_back ((int) i); }
-        return out;
-    }
-    void warmUp (const PluginDef& d) { juce::String err; auto q = makePlugin (*formats, d, sr, S, err, nullptr); if (q) warm.emplace (d.key, std::move (q)); }
+    // Dans l'app, les instances vivent ailleurs (rack.h) : le document ne fait que les emprunter. Sans elle, il ouvre et ferme les siennes.
+    std::function<Doc::Open (const PluginDef&, const juce::String& id)> lend;
     std::shared_ptr<Doc> fit (const std::shared_ptr<Doc>& D, const std::shared_ptr<Doc>& last) {
         auto& plan = D->plan;
         if (gHosts) gHosts->prefetch (plan.plugins, [&] (const PluginDef& d) { if (! last) return true; if (last->open.count (d.key)) return false; return ! restate || std::none_of (last->open.begin(), last->open.end(), [&] (auto& e) { return e.second.base == d.base; }); });
@@ -94,8 +88,8 @@ struct Session {
         for (size_t i = 0; i < plan.nodes.size(); ++i) D->built.make (plan.fx[i], D->fx[i], [&] (const FxDef& f, std::vector<OPFx>& to) {
             OPFx o {}; o.host = -1; o.kind = f.kind;
             for (int k : f.plugins) {
-                const auto& d = plan.plugins[(size_t) k]; auto id = d.key; while (D->open.count (id)) id << "+";
-                std::shared_ptr<juce::AudioPluginInstance> have; std::shared_ptr<std::array<float, 4>> trims; int serial = 0; if (last) if (auto it = last->open.find (id); it != last->open.end()) { have = it->second.p; trims = it->second.last; serial = it->second.serial; }
+                const auto& d = plan.plugins[(size_t) k]; auto id = lend ? d.uid : d.key; while (D->open.count (id)) id << "+";
+                std::shared_ptr<juce::AudioPluginInstance> have; std::shared_ptr<std::array<float, 4>> trims; int serial = 0; if (lend) { auto o = lend (d, id); if (! o.p) continue; have = o.p; trims = o.last; serial = o.serial; } else if (last) if (auto it = last->open.find (id); it != last->open.end()) { have = it->second.p; trims = it->second.last; serial = it->second.serial; }
                 // Même plugin, autre état : il le reçoit en jouant. Sa queue, et sa fenêtre, restent.
                 const auto& base = d.base;
                 if (! have && last && restate) for (auto& [other, o2] : last->open) if (o2.base == base && std::none_of (D->open.begin(), D->open.end(), [&] (auto& e) { return e.second.p == o2.p; })) {
@@ -103,7 +97,7 @@ struct Session {
                     have = o2.p; trims = o2.last; serial = o2.serial; have->setStateInformation (mb.getData(), (int) mb.getSize()); ++restated; break;
                 }
                 if (! have) { serial = serials++; ++D->fresh; trims = std::make_shared<std::array<float, 4>>(); trims->fill (NAN); }
-                juce::String err; auto w = have ? warm.end() : warm.find (d.key); auto q = w != warm.end() ? std::move (w->second) : makePlugin (*formats, d, sr, S, err, have); if (w != warm.end()) warm.erase (w); if (! q) { fprintf (stderr, "plugin absent, laissé de côté : %s (%s) %s\n", d.name.toRawUTF8(), d.identifier.toRawUTF8(), err.toRawUTF8()); continue; }
+                juce::String err; auto q = makePlugin (*formats, d, sr, S, err, have); if (! q) { fprintf (stderr, "plugin absent, laissé de côté : %s (%s) %s\n", d.name.toRawUTF8(), d.identifier.toRawUTF8(), err.toRawUTF8()); continue; }
                 // Une instance qui s'en va emporte les notes qu'elle tenait.
                 if (! have) { auto one = q.p; q.p = std::shared_ptr<juce::AudioPluginInstance> (one.get(), [one, serial] (auto*) mutable { auto& t = gTally[serial % 256]; gHeld.fetch_sub (t.now.exchange (0)); t.on.reset(); one.reset(); }); }
                 q.serial = serial; q.last = trims; D->open[id] = { base, q.p, trims, serial }; o.print = 1 + (uint64_t) serial;
@@ -114,7 +108,7 @@ struct Session {
         for (auto& v : D->fx) printFx (v);
         openTails (plan, [&] (int i) { for (auto& f : D->fx[(size_t) i]) if (f.kind == OP_FX_INSTRUMENT) return D->owned[(size_t) f.id]->getTailLengthSeconds(); return 0.0; });
         const auto p = prints (plan); for (size_t i = 0; i < p.size(); ++i) plan.nodes[i].print = p[i];
-        warm.clear(); docs.push_back (D); return D;
+        docs.push_back (D); return D;
     }
     int slotOf (const juce::String& name) { return slots.emplace (name, (int) slots.size() + 1).first->second; }
     // Sur le fil principal, une fois personne n'y touche plus.
@@ -184,18 +178,22 @@ struct Session {
     int64_t preroll() const { return (int64_t) op_preroll (pair->ses.eng) * S; }
     // Un geste qu'on doit entendre tout de suite : ce qui était prêt d'avance est refait à partir de `clock`.
     // `paced` (l'app) : l'avance d'un départ est le temps MESURÉ qu'il faut pour refaire ce que les plugins retiennent, une fois et demie.
+    // Un bloc joué coûte bien plus qu'un bloc à l'arrêt (CHENE : 2,2 ms contre 0,5) : chacun sa moyenne. Le premier départ n'a rien mesuré : quatre fois l'arrêt.
     bool paced = false;
-    int64_t slack() const { return paced ? std::max (margin, (int64_t) (1.5 * serveMs * (double) (preroll() / S + 2) * sr / 1000)) : margin; }
+    struct Cost { double ms = 0; long n = 0; void add (double x) { ms += std::max (0.05, 1.0 / (double) ++n) * (x - ms); } } still, moving;
+    double serveMs() const { return moving.n ? moving.ms : still.ms; }
+    int64_t slack (bool playing) const { const double ms = ! playing ? still.ms : moving.n ? std::max (moving.ms, still.ms) : 4 * still.ms; return paced ? std::max (margin, (int64_t) (1.5 * ms * (double) (preroll() / S + 2) * sr / 1000)) : margin; }
     int64_t cue (int64_t time, bool playing) {
-        const int64_t c = (now.load() + H + pair->lead + (offline ? 0 : slack()) + S - 1) / S * S;
+        const int64_t c = (now.load() + H + pair->lead + (offline ? 0 : slack (playing)) + S - 1) / S * S;
         seg.clock = c; seg.playing = playing; seg.time = time < 0 ? op_map_time (map, c, nullptr) : time; op_map_push (map, &seg); maps.push_back (c);
         const int64_t back = c - preroll();
         if (back < written) { for (auto& r : pair->rings) op_ring_rewind (r.second, c); written = back; }
         return c;
     }
     // Une boucle qui change ne refait rien : elle vaut à partir de ce qui n'est pas encore calculé.
+    // Jamais avant le dernier geste posé : un départ encore à venir serait recouvert par l'arrêt qui le précède, et rien ne jouerait.
     void loop (int64_t a, int64_t b) {
-        const int64_t h = written + preroll(); int32_t playing = 0; seg.time = op_map_time (map, h, &playing); seg.clock = h; seg.playing = playing; seg.loop_in = a; seg.loop_out = b; op_map_push (map, &seg); maps.push_back (h);
+        const int64_t h = std::max (written + preroll(), seg.clock); int32_t playing = 0; seg.time = op_map_time (map, h, &playing); seg.clock = h; seg.playing = playing; seg.loop_in = a; seg.loop_out = b; op_map_push (map, &seg); maps.push_back (h);
     }
     // ---------------- la bascule de l'écoute, en lecture ou à l'arrêt
     // Les plugins d'un nœud changent de moteur ; la session a de l'avance sur la carte, le trajet n'en a pas.
@@ -292,13 +290,13 @@ struct Session {
         auto drop = [o = old.release(), t = trans.release()] { delete o; delete t; }; if (offline) drop(); else trash = std::async (std::launch::async, drop);
         step = rest;
     }
-    std::vector<float> sl, srr; struct Late { int64_t clock; double ms, slack; }; std::vector<Late> lates; double worstServe = 0, serveMs = 0; double stallMs = 0; long stalls = 0;
+    std::vector<float> sl, srr; struct Late { int64_t clock; double ms, slack; }; std::vector<Late> lates; double worstServe = 0; double stallMs = 0; long stalls = 0;
     void serve (const std::atomic<bool>* quit = nullptr) {
         sl.resize ((size_t) S); srr.resize ((size_t) S);
         while (written < now.load() + H + ahead && ! (quit && quit->load())) {
             if (step == transit && transPos.load (std::memory_order_acquire) == written) return;      // rejoint : `toggle` prend la main
             const int64_t room = written - now.load(); const uint64_t t0 = mach_absolute_time(); setRole (1); op_process (pair->ses.eng, written, sl.data(), srr.data(), 0); setRole (0);
-            if (const double ms = ticksToMs (mach_absolute_time() - t0); ! offline) { worstServe = std::max (worstServe, ms); serveMs += 0.05 * (ms - serveMs); if (ms > 1000.0 * S / sr && lates.size() < 200) lates.push_back ({ written, ms, 1000.0 * (double) room / sr }); }
+            if (const double ms = ticksToMs (mach_absolute_time() - t0); ! offline) { worstServe = std::max (worstServe, ms); (seg.playing ? moving : still).add (ms); if (ms > 1000.0 * S / sr && lates.size() < 200) lates.push_back ({ written, ms, 1000.0 * (double) room / sr }); }
             written += S; if (step == transit) limit.store (written, std::memory_order_release);
             if (stallMs > 0 && (written / S) % 100 == 0) { usleep ((useconds_t) (stallMs * 1000)); ++stalls; }
         }

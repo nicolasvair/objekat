@@ -56,7 +56,7 @@ Refaire : `essais/passage_app.patch` (commande de mesure, jamais commitée dans 
 | 10.1 | Chronométrer document → moteur, sur quatre vrais projets | fil principal ≤ 8 ms par geste, 16 au pire ; sinon, objets changés seulement |
 | 10.2 | Ouvrir, lire, arrêter, sauter, boucler | même son que le prototype au bit près ; tête de lecture à ± 1 bloc |
 | 10.3 | Gestes sur objets, groupes, aux, stems, envois, automations, MIDI | rafales de l'étape 8 rejouées par les commandes de l'app : 0 bloc raté, 0 clic |
-| 10.4 | Plugins : ajouter, régler, état, annuler, fenêtres ; dans l'app d'abord, isolés ensuite | état relu identique ; scénarios de plugins verts |
+| 10.4 (faite, seuil tenu à moitié) | Plugins : ajouter, régler, état, annuler, fenêtres ; dans l'app d'abord, isolés ensuite | état relu identique ; scénarios de plugins verts |
 | 10.5 | Cartes, entrées, enregistrement, écoute, MIDI en direct | scénarios `record*`, `input*`, `midi_*` verts sur carte simulée |
 | 10.6 | Passer les 173 scénarios sous les deux moteurs | vert sous Tracktion ⇒ vert sous Rust, hors export et ARA |
 
@@ -111,6 +111,42 @@ Les plugins s'ouvrent un par un sur le fil principal, l'interface respire entre 
 **Seuil manqué** : fermer les plugins qu'un geste a retirés bloque le fil principal 48 à 136 ms au pire, une fois. À faire en 10.4 : les garder un moment
 (une annulation les reprendrait), puis les fermer un par un.
 Pas mesuré : les clics pendant les gestes, dans l'app (mesurés sur le prototype à l'étape 8, même code). Pas observées : les séquences MIDI partagées (`midiSequences`).
+
+## 10.4 : les plugins (24 décembre 2026)
+
+L'**instance** fait foi de ses réglages, jamais le document. Elles vivent dans `tools/moteur-rust-proto/rack.h`, une par identifiant ; le moteur les emprunte.
+Un plugin retiré reste 20 s en réserve (une annulation le reprend), puis se ferme, un par battement de 100 ms.
+
+| Mesuré, carte simulée, jamais écouté | |
+|---|---|
+| État relu après ouverture et enregistrement, CHENE (180 plugins) et BOULEAU (47) | identique, 0 plugin perdu |
+| 68 projets de référence lus, et construits par leurs gestes | 68 sur 68 et 68 sur 68 |
+| CHENE, FRENE, SAPIN, départ 0,05 à 3 s après l'ouverture | identiques au prototype au bit près |
+| BOULEAU | -74 dB ; le prototype s'écarte de lui-même d'autant selon le temps de repos |
+| 20 gestes en lecture, les quatre projets | 0 anneau vide ; raccord 0,2 à 0,3 ms, 0,6 au pire |
+| Fermeture des plugins (seuil manqué en 10.3 : 48 à 136 ms) | **0,0 ms au pire** |
+| Ouverture | 6 à 11 s ; le plugin le plus lent bloque encore 1,1 à 1,4 s à lui seul |
+| Effets internes (`effects.h`) contre Tracktion | -115 dB ou mieux ; chorus : 2 échantillons à -57 dB (arrondi du retard) |
+| Interrupteur éteint | références identiques au bit près |
+
+**Seuil tenu à moitié.** L'état relu est identique. Les scénarios de plugins ne sont pas tous verts (`tools/run_both_engines.py`, app **Debug**, les commandes `debug.*` n'existant pas en Release) :
+- Verts (10) : plugin_state_undo, undo_plugin_cache, presets, insertion_width, plugin_selection, editor_locks, paste_new_tab, send_clipboard, families, fxlink_state_sync.
+- Rouges faute d'**export ou de consolidation** (12), non prouvés donc : channel_width, fxlink, fxlink_drag, gain_stage, send_plugins_reopen, mono_fold, mono_parallel, sidechain, midi_parallel_instruments,
+  manual_link_migration, cross_paste, tabs. stem_plugin_state s'arrête aussi à l'export, tout ce qui précède est vert.
+- Rouges faute d'une **sonde ou d'un vu-mètre** : channel_picks, fader_width, parking_leftovers, plugin_meters.
+- Non concluants (rouges ou trop longs sous Tracktion aussi) : plugin_expert, fxlink_duplicate_ids, fxlink_state_persistence, mono_remove, fx_tool.
+
+Conséquence : **l'export passe avant 10.5**, c'est lui qui prouve le reste.
+
+Trouvé en route :
+- L'avance d'un départ se réglait sur le coût d'un bloc à l'arrêt (CHENE : 0,5 ms, contre 2,2 en lecture) : lecture juste après l'ouverture = 5 à 16 ms perdues. Chaque état a sa moyenne.
+  Reste : un trou de 2 blocs vu une fois sur 28 départs (FRENE, saut vers un passage jamais joué).
+- Une boucle posée juste après « lecture » s'inscrivait avant le départ, avec l'état « arrêté », et rendait tout muet. Elle ne passe plus avant le dernier geste.
+- Un vrai projet se compare avec les licences des plugins (`OREF_VENDORS=1`, mis d'office) : sans elles l'app et le prototype ne jouent pas les mêmes plugins.
+- « Forcer » une synchro de FX link, chez Tracktion, veut dire ne pas attendre, pas renvoyer quoi qu'il arrive.
+
+**Pas fait** : fenêtres de plugins écrites mais **jamais vues** ; vu-mètres par plugin et réduction de gain, mesure du gain compensé, contrôleurs (`setAutomationOverride`, 10.5), ARA (12), plugins isolés dans l'app.
+Pitch Shift reste sans effet, comme sous Tracktion : l'app est compilée sans étireur.
 
 ## Points à trancher par l'utilisateur
 

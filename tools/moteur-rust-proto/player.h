@@ -7,7 +7,7 @@ struct Player {
     enum Verb { kSeek, kPlay, kStop, kLoop };
     struct Cmd { Verb verb; int64_t time = 0, a = 0, b = 0; };
     const double sr; const int H, S;
-    juce::AudioPluginFormatManager fm; Session x; std::shared_ptr<Doc> last;                      // last : le dernier état raccordé
+    Session x; std::shared_ptr<Doc> last;                      // last : le dernier état raccordé
     std::mutex lock; std::deque<Cmd> cmds; std::shared_ptr<Doc> first;
     std::atomic<bool> quit { false }, ready { false }, hurry { false }; std::atomic<uint32_t> tick { 0 };
     uint64_t posted = 0; std::atomic<uint64_t> done { 0 }; std::atomic<int64_t> landed { INT64_MIN };      // le dernier geste, et l'horloge où il s'entend
@@ -17,16 +17,17 @@ struct Player {
 
     // Le bloc de la session : 512, ou le plus petit multiple du bloc de la carte qui l'atteint.
     static int sessionBlock (int h) { return h >= 512 ? h : (512 + h - 1) / h * h; }
-    Player (double rate, int h) : sr (rate), H (h), S (sessionBlock (h)), x (rate, h, sessionBlock (h), false, 6) {
-        juce::addHeadlessDefaultFormatsToManager (fm); x.formats = &fm; x.paced = true; driver = std::thread ([this] { run(); });
+    Player (double rate, int h, juce::AudioPluginFormatManager& fm) : sr (rate), H (h), S (sessionBlock (h)), x (rate, h, sessionBlock (h), false, 6) {
+        x.formats = &fm; x.paced = true; driver = std::thread ([this] { run(); });
     }
     // La carte ne nous appelle plus.
-    ~Player() { quit.store (true); wake(); driver.join(); last.reset(); first.reset(); x.newest.reset(); x.doc.reset(); }
+    ~Player() { halt(); last.reset(); first.reset(); x.newest.reset(); x.doc.reset(); }
+    void halt() { quit.store (true); wake(); if (driver.joinable()) driver.join(); }                 // après lui, plus personne ne joue ses plugins
     void wake() { tick.fetch_add (1); wakeShared (tick, kWait); }
 
     // ---- fil de fond
-    std::shared_ptr<Doc> read (const juce::var& json, const juce::File& folder) {
-        auto D = x.read (json, folder);
+    std::shared_ptr<Doc> read (const juce::var& json, const juce::File& folder, const std::map<juce::String, juce::XmlElement>& living) {
+        auto D = x.read (json, folder, &living);
         for (auto it = x.sounds.begin(); it != x.sounds.end();) it = it->second.use_count() == 1 ? x.sounds.erase (it) : std::next (it);      // plus personne ne le joue
         return D;
     }

@@ -83,6 +83,7 @@ final class EditViewModel {
     /// only previews, as every edge drag now does, costs none.
     /// Which watch of the document is the live one (`--engine=rust` only, @see EditViewModel+RustEngine).
     @PerceptionIgnored var rustWatch = 0
+    @PerceptionIgnored var photographingForRust = false
     @PerceptionIgnored var itemsWriteCount = 0
     @PerceptionIgnored var enforcingOneOpenGroupPerLane = false
     /// The last `commitMoveDrop` was taken back because it would have overwritten an open stage (Q2).

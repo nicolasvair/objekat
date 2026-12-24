@@ -23,6 +23,7 @@ def path(n):
     if os.path.exists(n): return n
     d = o.work + "/projects/" + n; p = d + "/" + n + ".objekat"
     return p if os.path.exists(p) else d + "/" + n + "/" + n + ".objekat"
+if any(os.path.exists(n) for n in o.names): os.environ.setdefault("OREF_VENDORS", "1")      # un vrai projet : sans licences ni fichiers d'éditeurs, l'app joue d'autres plugins que le prototype
 def app(n): return ref.App(types.SimpleNamespace(app=os.path.abspath(o.app), work=o.work, tag="R", jobs=1), "r" + os.path.basename(n)[:20])
 def stats(c): return c.send("perf.audio_probe", {"action": "stats"})
 def opened(c, n):
@@ -92,6 +93,7 @@ def boucle(n):
         check(rows, "aucun anneau vide", stats(c)["missed"] == 0)
     return all(r[0] for r in rows), "\n".join("  %s %s" % ("ok   " if g else "ÉCHEC", m) for g, m in rows)
 
+AGED = {"midi_bords"}      # le synthé d'Apple garde de ses notes une mémoire qu'aucune remise à zéro n'efface : ce qu'il joue se vérifie sur le fichier rouvert
 def gestes(n):
     f = getattr(ref, n); N = int(3 * SR)
     with tempfile.TemporaryDirectory() as t, app(n) as c:
@@ -109,11 +111,19 @@ def gestes(n):
             last, k = s1["edits"], len(s1["fit_ms"]); time.sleep(.4)
         c.send("transport.stop"); c.send("project.save"); time.sleep(.3)
         src = next(os.path.join(a, x) for a, _, l in os.walk(t + "/p") for x in l if x.endswith(".objekat"))
-        x = np.zeros((0, 2))
+        # Un plugin que rien ne joue garde sa mémoire, sous les deux moteurs : la dernière écoute part d'un moteur neuf, avec les MÊMES instances,
+        # tête au départ : arrêté, il prépare déjà ce qui suit la tête, et les instances en gardent la trace.
+        c.send("transport.seek", {"seconds": 0.0}); time.sleep(.2); was = len(stats(c)["fit_ms"]); c.send("perf.audio_probe", {"action": "mark", "label": "fresh"})
+        while len(stats(c)["fit_ms"]) <= was or not stats(c)["ready"]: time.sleep(.05)
+        time.sleep(.3)
         c.send("perf.audio_probe", {"action": "reset"}); c.send("transport.play", {"seconds": 0.0}); reach(c, N); x = dump(c, t + "/a.f32")[:N]; y = proto(src, ["play 0"], N, t + "/p.f32")
+        if n in AGED:
+            with app(n + "2") as d: opened(d, src); d.send("perf.audio_probe", {"action": "reset"}); time.sleep(.3); d.send("transport.play", {"seconds": 0.0}); reach(d, N); x = dump(d, t + "/a.f32")[:N]; d.send("transport.stop")
+    info = ""
+    if os.environ.get("GARDE"): np.save(os.environ["GARDE"] + "/g_" + n, np.stack([x, y])); d = np.abs(x.astype(np.float64) - y).max(1); w = np.flatnonzero(d > 1e-5); info = " diffère de %s à %s, %d éch., x %.1f y %.1f" % (w[:1], w[-1:], len(w), db(np.abs(x).max()), db(np.abs(y).max()))
     e = float(np.abs(x.astype(np.float64) - y).max()); missed = s1["missed"] - s0["missed"]; fit = s1["fit_ms"][len(s0["fit_ms"]):] or [0]
     good = e < 1e-5 and missed == 0 and not why
-    return good, "%-18s écart %.1f dBFS  crête %.1f  %d états, raccord %.1f ms au pire, anneaux vides %d  %s" % (n, db(e), db(float(np.abs(y).max())), len(fit), max(fit), missed, why)
+    return good, "%-18s écart %.1f dBFS  crête %.1f  %d états, raccord %.1f ms au pire, anneaux vides %d  %s" % (n, db(e), db(float(np.abs(y).max())), len(fit), max(fit), missed, why + info)
 
 def rafale(n):
     N = int(o.seconds * SR); rnd = np.random.RandomState(7); why = []

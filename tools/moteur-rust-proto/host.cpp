@@ -83,6 +83,7 @@ struct PRegion {
 };
 static size_t pregionBytes (int n) { return offsetof (PRegion, slots) + sizeof (PSlot) * (size_t) std::max (1, n); }
 
+#include "effects.h"
 // ---------------------------------------------------------------- le projet
 struct ParamDef { int index; OPCurve curve; };      // -1 : le son sec, -2 : le son traité
 struct PluginDef { juce::String identifier, state, name; bool instrument = false; juce::String layout {}; float in = 1, out = 1, dry = 0, wet = 1; int fold = 3; std::vector<ParamDef> autos {}; juce::String uid {}; int hash = 0, oldHash = 0; const juce::MemoryBlock* bytes = nullptr; int program = 0; juce::String base {}, key {}; };   // trims, et ce qu'une paire devient pour une entrée mono (1 L, 2 R, 3 somme)
@@ -100,6 +101,7 @@ static struct Transport : juce::AudioPlayHead {
     }
 } gTransport;
 struct Plan {
+    const std::map<juce::String, juce::XmlElement>* living = nullptr;      // dans l'app : les états que les instances tiennent, à la place de ceux du document
     std::vector<OPNode> nodes; std::vector<OPSend> sends; std::vector<std::vector<FxDef>> fx;
     std::vector<PluginDef> plugins; std::vector<std::vector<int>> chains;
     std::vector<std::shared_ptr<Sound>> sounds; std::map<juce::String, std::shared_ptr<Sound>>* cache = nullptr; std::vector<juce::String> names;   // names : ce qui reconnaît un nœud d'un projet modifié à l'autre
@@ -187,18 +189,23 @@ static void addPlugins (Plan& p, std::vector<FxDef>& out, const juce::var& list,
         }
         if (! (bool) q["isEnabled"]) continue;
         const auto id = q["identifier"].toString();
-        auto xml = juce::parseXML (q["stateXML"].toString());
+        std::unique_ptr<juce::XmlElement> xml;
+        if (p.living) if (auto it = p.living->find (q["id"].toString()); it != p.living->end()) xml = std::make_unique<juce::XmlElement> (it->second);
+        if (! xml) xml = juce::parseXML (q["stateXML"].toString());
         auto a = [&] (const char* n, double d) { return (float) (xml ? xml->getDoubleAttribute (n, d) : d); };
         const float in = (float) num (q, "inputTrimDb"), end = (float) (num (q, "outputTrimDb") + num (q, "compensationDb"));
         const auto source = instrument ? juce::String() : q["sidechain"]["sourceID"].toString();
         auto key = [&] { if (source.isEmpty()) return 0; p.keySources.push_back (source); return (int) p.keySources.size(); };
-        if (const auto fmt = q["formatName"].toString(); fmt == "AudioUnit" || fmt == "VST3") {
+        if (const auto fmt = q["formatName"].toString(); fmt == "AudioUnit" || fmt == "VST3" || Effect::kind (id)) {
+            const auto* inside = fmt == "AudioUnit" || fmt == "VST3" ? nullptr : Effect::kind (id);
             PluginDef d { id, xml ? xml->getStringAttribute ("state") : juce::String(), q["name"].toString(), instrument };
-            if (xml) d.layout = xml->getStringAttribute ("base64:layout");
+            if (inside) d.state = Effect::pack (*inside, [&] (const char* n) { return xml ? xml->getStringAttribute (n) : juce::String(); }); else if (xml) d.layout = xml->getStringAttribute ("base64:layout");
             d.in = juce::Decibels::decibelsToGain (in); d.out = juce::Decibels::decibelsToGain (end);
-            d.dry = a ("dry", 0); d.wet = a ("wet", 1);
+            if (! inside) { d.dry = a ("dry", 0); d.wet = a ("wet", 1); }
             for (int k = 0; k < p.lanes.size(); ++k) if (const auto t = p.lanes[k]["param"]; t["type"].toString() == "plugin" && t["pluginKey"].toString() == q["id"].toString()) {
-                const auto n = t["paramID"].toString(); OPCurve c; if (curveFrom (p, p.lanes[k], 0, 1, 0, 1, 0, c)) d.autos.push_back ({ n == "dry level" ? -1 : n == "wet level" ? -2 : n.getIntValue(), c });
+                const auto n = t["paramID"].toString(); OPCurve c;
+                if (inside) { for (size_t i = 0; i < inside->knobs.size(); ++i) if (const auto& kn = inside->knobs[i]; n.isNotEmpty() && n == kn.id && curveFrom (p, p.lanes[k], 0, 1, kn.lo, kn.hi, 0, c)) d.autos.push_back ({ (int) i, c }); }
+                else if (curveFrom (p, p.lanes[k], 0, 1, 0, 1, 0, c)) d.autos.push_back ({ n == "dry level" ? -1 : n == "wet level" ? -2 : n.getIntValue(), c });
             }
             d.fold = after ? 1 : q["monoFold"].isVoid() ? 3 : foldOf (q["monoFold"].toString());
             d.uid = q["id"].toString(); if (xml) { d.hash = xml->getStringAttribute ("uniqueId").getHexValue32(); d.oldHash = xml->getStringAttribute ("uid").getHexValue32(); d.program = xml->getIntAttribute ("programNum"); if (fmt == "VST3" && xml->hasAttribute ("name")) d.name = xml->getStringAttribute ("name"); }
@@ -583,6 +590,7 @@ static void runPlugin (Plug& q, juce::AudioBuffer<float>& b, juce::MidiBuffer& m
 static void setProgram (juce::AudioPluginInstance& p, int k) { if (const int n = p.getNumPrograms(); n > 1) { k = juce::jlimit (0, n - 1, k); if (k != p.getCurrentProgram()) p.setCurrentProgram (k); } }
 static int gProg = 1, gTrip = 0, gEtat = 1; static bool gOffline = false;      // un rendu : certains plugins calculent alors plus finement (Tracktion le leur dit aussi)
 static std::unique_ptr<juce::AudioPluginInstance> openInstance (juce::AudioPluginFormatManager& fm, const PluginDef& d, double sr, int block, juce::String& err) {
+    if (const auto* k = Effect::kind (d.identifier)) { auto e = std::make_unique<Effect> (*k); e->lay (d.state); e->setPlayHead (&gTransport); e->setNonRealtime (gOffline); e->setRateAndBufferSizeDetails (sr, block); e->prepareToPlay (sr, block); return e; }
     juce::PluginDescription desc; const bool vst = d.identifier.endsWith (".vst3"); desc.pluginFormatName = vst ? "VST3" : "AudioUnit"; desc.uniqueId = d.hash; desc.deprecatedUid = d.oldHash;
     desc.fileOrIdentifier = vst || d.identifier.startsWith ("AudioUnit:") ? d.identifier : "AudioUnit:Effects/" + d.identifier;      // les vieux projets n'ont que « aumf,FQ4p,FabF »
     desc.name = d.name;
@@ -621,7 +629,7 @@ static std::unique_ptr<juce::AudioPluginInstance> openInstance (juce::AudioPlugi
 static std::unique_ptr<Hosts> gHosts;      // --isole=G : les plugins s'ouvrent ailleurs
 // `have` : une instance déjà ouverte, qui joue peut-être ; on ne fait que la rebrancher.
 static Plug makePlugin (juce::AudioPluginFormatManager& fm, const PluginDef& d, double sr, int block, juce::String& err, std::shared_ptr<juce::AudioPluginInstance> have = {}) {
-    std::shared_ptr<juce::AudioPluginInstance> p = std::move (have); if (! p) p = gHosts ? gHosts->open (d, err) : openInstance (fm, d, sr, block, err);
+    std::shared_ptr<juce::AudioPluginInstance> p = std::move (have); if (! p) p = gHosts && ! Effect::kind (d.identifier) ? gHosts->open (d, err) : openInstance (fm, d, sr, block, err);
     if (! p) return {};
     if (p->getTotalNumInputChannels() > kMaxChannels || p->getTotalNumOutputChannels() > kMaxChannels) { err = d.name + " : " + juce::String (p->getTotalNumInputChannels()) + " entrées, " + juce::String (p->getTotalNumOutputChannels()) + " sorties"; return {}; }
     const bool mono = ! d.instrument && p->getMainBusNumInputChannels() == 1, monoOut = p->getMainBusNumOutputChannels() <= 1;

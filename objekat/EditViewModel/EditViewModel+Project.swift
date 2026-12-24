@@ -324,6 +324,7 @@ extension EditViewModel {
     /// The registry as written for `items`: the bins their blocks still refer to. The bus chains
     /// (`stems`) count as referrers too, so a bin used on a bus only is not thrown away.
     private func fxLinksDoc(for items: [SoundObject], stems: [Stem]) -> [FXLink]? {
+        if photographingForRust { return fxLinks.isEmpty ? nil : fxLinks }
         let links = fxLinksForPersistence(items: items, stems: stems)
         adoptPersistedDefinitionStates(links)
         return links.isEmpty ? nil : links
@@ -826,7 +827,9 @@ extension EditViewModel {
     /// recursively into the voices of a parallel block (`rack`). A rack block has no
     /// state of its own — only its leaves have.
     func capturingPluginStates(_ plugins: [ObjectPlugin]) -> [ObjectPlugin] {
-        plugins.map { plug in
+        // The Rust engine's photograph: its plugins hold their own states, the document lays none.
+        if photographingForRust { return plugins }
+        return plugins.map { plug in
             var p = plug
             if plug.isContainer {
                 p = plug.mappingChildSeries { capturingPluginStates($0) }

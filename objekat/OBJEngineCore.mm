@@ -4,6 +4,7 @@
 //
 
 #import "OBJEngineCore.h"
+#include "OBJEngineShared.h"
 #import <AppKit/AppKit.h>   // notifications d'activation de l'app (éditeurs suivant le focus)
 #import <AudioUnit/AudioUnit.h>
 #include <chrono>
@@ -1110,6 +1111,14 @@ static NSView* (^gPluginEditorLockViewProvider)(NSString*) = nil;
 static BOOL (^gPluginEditorPlacementProvider)(NSString*, NSSize, NSPoint*) = nil;
 static void (^gPluginEditorFrameRecorder)(NSString*, NSRect) = nil;
 
+// Les deux moteurs les posent (@see OBJEngineShared.h).
+void objSetPluginKeyFallback(BOOL (^b)(NSEvent*)) { auto old = gPluginKeyFallback; gPluginKeyFallback = [b copy]; [old release]; }
+void objSetPluginEditorAccessoryProvider(NSView* (^b)(NSString*)) { auto old = gPluginEditorAccessoryProvider; gPluginEditorAccessoryProvider = [b copy]; [old release]; }
+void objSetPluginEditorTitleAccessoryProvider(NSView* (^b)(NSString*)) { auto old = gPluginEditorTitleAccessoryProvider; gPluginEditorTitleAccessoryProvider = [b copy]; [old release]; }
+void objSetPluginEditorLockViewProvider(NSView* (^b)(NSString*)) { auto old = gPluginEditorLockViewProvider; gPluginEditorLockViewProvider = [b copy]; [old release]; }
+void objSetPluginEditorPlacementProvider(BOOL (^b)(NSString*, NSSize, NSPoint*)) { auto old = gPluginEditorPlacementProvider; gPluginEditorPlacementProvider = [b copy]; [old release]; }
+void objSetPluginEditorFrameRecorder(void (^b)(NSString*, NSRect)) { auto old = gPluginEditorFrameRecorder; gPluginEditorFrameRecorder = [b copy]; [old release]; }
+
 struct OBJPluginEditorWindow : public juce::DocumentWindow {
     std::function<void()> onClose;
     // La clé de CE plugin (l'UUID en chaîne), posée par l'ouvreur juste après la construction :
@@ -1255,7 +1264,7 @@ struct OBJPluginEditorWindow : public juce::DocumentWindow {
 @implementation OBJAudioDeviceSnapshot
 @end
 
-static NSString* const kPluginCacheKey = @"OBJPluginListXMLCache";
+NSString* const kOBJPluginCacheKey = @"OBJPluginListXMLCache";
 
 // MARK: - LINK : mirroir de paramètres entre instances liées
 
@@ -3021,7 +3030,7 @@ static BOOL gOBJAudioDisabled = NO;
         _flacFormat = std::make_unique<juce::FlacAudioFormat>();
         _engine->getPluginManager().createBuiltInType<te::ObjGainPlugin>();
         // The user GAIN STAGE (a "+" gesture, or a migrated trim / FX link output): one class, two
-        // type names — its two faces (@see OBJGainStagePlugin.h). Not in tracktionBuiltInPluginList():
+        // type names — its two faces (@see OBJGainStagePlugin.h). Not in objBuiltInPlugins():
         // it is never offered by the browser.
         _engine->getPluginManager().registerBuiltInType(
             std::make_unique<te::ObjGainStageBuiltInType>(te::ObjGainStagePlugin::xmlTypeName));
@@ -3038,7 +3047,7 @@ static BOOL gOBJAudioDisabled = NO;
         _engine->getPluginManager().createBuiltInType<te::ObjMonoFoldPlugin>();
         _engine->getPluginManager().createBuiltInType<te::ObjParallelBlockPlugin>();
         // The audio bridge (patch 0037): the engine-only tap, and two MEASURING tools reachable only
-        // through DEBUG commands. None is added to tracktionBuiltInPluginList(): nothing new in the UI.
+        // through DEBUG commands. None is added to objBuiltInPlugins(): nothing new in the UI.
         _engine->getPluginManager().createBuiltInType<te::ObjBridgeTapPlugin>();
         // The bridge SEND (patch 0039): the tap that carries a send's level.
         _engine->getPluginManager().createBuiltInType<te::ObjBridgeSendPlugin>();
@@ -3202,34 +3211,17 @@ static BOOL gOBJAudioDisabled = NO;
     return NO;
 }
 
-- (void)setPluginKeyFallback:(BOOL (^)(NSEvent*))handler {
-    gPluginKeyFallback = [handler copy];
-}
+- (void)setPluginKeyFallback:(BOOL (^)(NSEvent*))handler { objSetPluginKeyFallback(handler); }
 
-- (void)setPluginEditorAccessoryProvider:(NSView* (^)(NSString*))provider {
-    if (gPluginEditorAccessoryProvider) [gPluginEditorAccessoryProvider release];
-    gPluginEditorAccessoryProvider = [provider copy];
-}
+- (void)setPluginEditorAccessoryProvider:(NSView* (^)(NSString*))provider { objSetPluginEditorAccessoryProvider(provider); }
 
-- (void)setPluginEditorTitleAccessoryProvider:(NSView* (^)(NSString*))provider {
-    if (gPluginEditorTitleAccessoryProvider) [gPluginEditorTitleAccessoryProvider release];
-    gPluginEditorTitleAccessoryProvider = [provider copy];
-}
+- (void)setPluginEditorTitleAccessoryProvider:(NSView* (^)(NSString*))provider { objSetPluginEditorTitleAccessoryProvider(provider); }
 
-- (void)setPluginEditorLockViewProvider:(NSView* (^)(NSString*))provider {
-    if (gPluginEditorLockViewProvider) [gPluginEditorLockViewProvider release];
-    gPluginEditorLockViewProvider = [provider copy];
-}
+- (void)setPluginEditorLockViewProvider:(NSView* (^)(NSString*))provider { objSetPluginEditorLockViewProvider(provider); }
 
-- (void)setPluginEditorPlacementProvider:(BOOL (^)(NSString*, NSSize, NSPoint*))provider {
-    if (gPluginEditorPlacementProvider) [gPluginEditorPlacementProvider release];
-    gPluginEditorPlacementProvider = [provider copy];
-}
+- (void)setPluginEditorPlacementProvider:(BOOL (^)(NSString*, NSSize, NSPoint*))provider { objSetPluginEditorPlacementProvider(provider); }
 
-- (void)setPluginEditorFrameRecorder:(void (^)(NSString*, NSRect))recorder {
-    if (gPluginEditorFrameRecorder) [gPluginEditorFrameRecorder release];
-    gPluginEditorFrameRecorder = [recorder copy];
-}
+- (void)setPluginEditorFrameRecorder:(void (^)(NSString*, NSRect))recorder { objSetPluginEditorFrameRecorder(recorder); }
 
 // App passée à l'arrière-plan : on masque les éditeurs visibles et on retient lesquels, pour ne
 // rétablir QUE ceux-là (un éditeur fermé entre-temps ne doit pas ressusciter).
@@ -3655,7 +3647,7 @@ static void objCensusContainer(te::ContainerClip& cc, int depth, OBJContainerCen
 // MARK: - Cache plugins
 
 - (void)loadPluginCache {
-    NSString* xml = [[NSUserDefaults standardUserDefaults] stringForKey:kPluginCacheKey];
+    NSString* xml = [[NSUserDefaults standardUserDefaults] stringForKey:kOBJPluginCacheKey];
     if (!xml) return;
     auto xmlElem = juce::XmlDocument::parse(juce::String::fromUTF8([xml UTF8String]));
     if (!xmlElem) return;
@@ -3669,20 +3661,20 @@ static void objCensusContainer(te::ContainerClip& cc, int depth, OBJContainerCen
     if (!xmlElem) return;
     juce::String xmlStr = xmlElem->toString();
     NSString* xml = [NSString stringWithUTF8String:xmlStr.toRawUTF8()];
-    [[NSUserDefaults standardUserDefaults] setObject:xml forKey:kPluginCacheKey];
+    [[NSUserDefaults standardUserDefaults] setObject:xml forKey:kOBJPluginCacheKey];
     NSLog(@"[OBJ] Plugin cache sauvegardé : %d plugins",
           _engine->getPluginManager().knownPluginList.getNumTypes());
 }
 
 - (BOOL)hasCachedPlugins {
-    return [[NSUserDefaults standardUserDefaults] objectForKey:kPluginCacheKey] != nil;
+    return [[NSUserDefaults standardUserDefaults] objectForKey:kOBJPluginCacheKey] != nil;
 }
 
 - (void)clearPluginCache {
     // Effacer uniquement le cache persisté (UserDefaults).
     // Ne PAS toucher knownPluginList en mémoire : les ExternalPlugin actifs
     // y sont ancrés ; les vider détruirait les instances déjà chargées.
-    [[NSUserDefaults standardUserDefaults] removeObjectForKey:kPluginCacheKey];
+    [[NSUserDefaults standardUserDefaults] removeObjectForKey:kOBJPluginCacheKey];
     NSLog(@"[OBJ] Plugin cache UserDefaults effacé (liste mémoire conservée)");
 }
 
@@ -8560,7 +8552,7 @@ static bool objApplyLoopToHead(te::Edit& edit, double start, double end, bool on
 
 // MARK: - Plugins
 
-static NSArray<NSDictionary*>* tracktionBuiltInPluginList() {
+NSArray<NSDictionary*>* objBuiltInPlugins() {
     return @[
         @{@"name": @"Equalizer",   @"manufacturer": @"Tracktion", @"identifier": @"4bandEq",     @"format": @"TracktionInternal"},
         @{@"name": @"Reverb",      @"manufacturer": @"Tracktion", @"identifier": @"reverb",       @"format": @"TracktionInternal"},
@@ -8614,10 +8606,9 @@ static std::map<std::string, juce::PluginDescription>& objResolvedARADescription
     return m;
 }
 
-- (NSArray<NSDictionary*>*)availablePlugins {
-    NSMutableArray* result = [NSMutableArray arrayWithArray:tracktionBuiltInPluginList()];
-    // Ajoute les plugins externes scannés
-    auto& kl = _engine->getPluginManager().knownPluginList;
+// Les plugins externes scannés, tels que le catalogue de l'app les lit.
+NSArray<NSDictionary*>* objExternalCatalogue(juce::KnownPluginList& kl) {
+    NSMutableArray* result = [NSMutableArray array];
 
     for (int i = 0; i < kl.getNumTypes(); i++) {
         auto* d = kl.getType(i);
@@ -8640,6 +8631,10 @@ static std::map<std::string, juce::PluginDescription>& objResolvedARADescription
         }];
     }
     return result;
+}
+
+- (NSArray<NSDictionary*>*)availablePlugins {
+    return [objBuiltInPlugins() arrayByAddingObjectsFromArray:objExternalCatalogue(_engine->getPluginManager().knownPluginList)];
 }
 
 // Résout un plugin du catalogue vers sa description VST3 ARA (l'hôte ARA de Tracktion ne sait
@@ -8994,7 +8989,7 @@ static void objClearARAState(te::WaveAudioClip& clip) {
 // on scope la recherche à l'intérieur de chaque tableau "Sub Categories" pour éviter les faux
 // positifs sur un nom de plugin contenant « Instrument ». Retourne NO si pas de moduleinfo.json
 // (vieux plugins) — ils restent traités comme effets (limite connue).
-- (BOOL)vst3IsInstrumentAtURL:(NSURL*)bundleURL {
+static BOOL objVST3IsInstrument(NSURL* bundleURL) {
     NSURL* infoURL = [bundleURL URLByAppendingPathComponent:@"Contents/Resources/moduleinfo.json"];
     NSString* text = [NSString stringWithContentsOfURL:infoURL encoding:NSUTF8StringEncoding error:nil];
     if (text.length == 0) return NO;
@@ -9014,100 +9009,103 @@ static void objClearARAState(te::WaveAudioClip& clip) {
     return NO;
 }
 
+void objScanPlugins(juce::KnownPluginList& kl) {
+    // ── AU : énumération via CoreAudio sans instanciation ─────────────────
+    // AudioComponentFindNext + GetDescription + CopyName ne créent jamais
+    // d'instance AU → aucun risque de crash AudioComponentInstanceDispose.
+    {
+        // Convertit un OSType en chaîne 4 caractères (format JUCE)
+        auto fourCC = [](OSType t) -> juce::String {
+            char s[5] = {
+                (char)((t >> 24) & 0xFF), (char)((t >> 16) & 0xFF),
+                (char)((t >>  8) & 0xFF), (char)(t & 0xFF), '\0'
+            };
+            return juce::String(s);
+        };
+
+        AudioComponentDescription search = {};  // zéro = wildcard tous types
+        AudioComponent comp = nullptr;
+        while ((comp = AudioComponentFindNext(comp, &search)) != nullptr) {
+            AudioComponentDescription cd;
+            if (AudioComponentGetDescription(comp, &cd) != noErr) continue;
+
+            // Ne garder que les types pertinents pour une DAW
+            OSType t = cd.componentType;
+            if (t != kAudioUnitType_Effect       &&
+                t != kAudioUnitType_MusicEffect   &&
+                t != kAudioUnitType_MusicDevice   &&
+                t != kAudioUnitType_MIDIProcessor) continue;
+
+            CFStringRef nameRef = nullptr;
+            if (AudioComponentCopyName(comp, &nameRef) != noErr) continue;
+            NSString* fullName = (__bridge_transfer NSString*)nameRef;
+
+            // Format standard CoreAudio : "Fabricant: NomPlugin"
+            NSArray<NSString*>* parts = [fullName componentsSeparatedByString:@": "];
+            NSString* manufacturer = (parts.count >= 2) ? parts[0] : @"";
+            NSString* name        = (parts.count >= 2) ? parts[1] : fullName;
+
+            // fileOrIdentifier au format JUCE AudioUnit : "xxxx,yyyy,zzzz"
+            juce::String identifier = fourCC(cd.componentType)         + ","
+                                    + fourCC(cd.componentSubType)      + ","
+                                    + fourCC(cd.componentManufacturer);
+
+            juce::PluginDescription pd;
+            pd.name             = juce::String::fromUTF8([name UTF8String]);
+            pd.pluginFormatName = "AudioUnit";
+            pd.fileOrIdentifier = identifier;
+            pd.manufacturerName = juce::String::fromUTF8([manufacturer UTF8String]);
+            pd.numInputChannels  = 2;
+            pd.numOutputChannels = 2;
+            pd.isInstrument      = (t == kAudioUnitType_MusicDevice);
+            pd.uniqueId          = (int)(cd.componentSubType ^ cd.componentManufacturer);
+            kl.addType(pd);
+            NSLog(@"[OBJ] AU trouvé: %@ / %@", name, manufacturer);
+        }
+    }
+
+    // ── VST3 : lecture Info.plist — le binaire n'est jamais chargé ────────
+    NSArray<NSString*>* vst3Dirs = @[
+        @"/Library/Audio/Plug-Ins/VST3",
+        [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Audio/Plug-Ins/VST3"]
+    ];
+    NSFileManager* fm = [NSFileManager defaultManager];
+    for (NSString* baseDir in vst3Dirs) {
+        NSDirectoryEnumerator* enumerator =
+            [fm enumeratorAtURL:[NSURL fileURLWithPath:baseDir]
+            includingPropertiesForKeys:@[NSURLIsDirectoryKey]
+            options:NSDirectoryEnumerationSkipsHiddenFiles
+            errorHandler:nil];
+        for (NSURL* url in enumerator) {
+            if (![url.pathExtension isEqualToString:@"vst3"]) continue;
+            [enumerator skipDescendants];
+            NSURL* plistURL = [url URLByAppendingPathComponent:@"Contents/Info.plist"];
+            NSDictionary* plist = [NSDictionary dictionaryWithContentsOfURL:plistURL];
+            NSString* bundleName = plist[@"CFBundleName"]
+                ?: url.URLByDeletingPathExtension.lastPathComponent;
+            NSString* bundleID = plist[@"CFBundleIdentifier"] ?: @"";
+            juce::PluginDescription pd;
+            pd.name             = juce::String::fromUTF8([bundleName UTF8String]);
+            pd.pluginFormatName = "VST3";
+            pd.fileOrIdentifier = juce::String::fromUTF8([url.path UTF8String]);
+            pd.manufacturerName = juce::String::fromUTF8([bundleID UTF8String]);
+            pd.numInputChannels  = 2;
+            pd.numOutputChannels = 2;
+            pd.isInstrument      = objVST3IsInstrument(url);
+            // uniqueId dérivé du chemin pour distinguer les sub-plugins
+            pd.uniqueId = (int)juce::String::fromUTF8([url.path UTF8String]).hashCode();
+            kl.addType(pd);
+            NSLog(@"[OBJ] VST3 trouvé: %@ (%@)%@", bundleName, url.lastPathComponent,
+                  pd.isInstrument ? @" [instrument]" : @"");
+        }
+    }
+}
+
 - (void)scanPluginsWithCompletion:(void(^)(NSArray<NSDictionary*>*))completion {
     auto& kl = _engine->getPluginManager().knownPluginList;
 
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        // ── AU : énumération via CoreAudio sans instanciation ─────────────────
-        // AudioComponentFindNext + GetDescription + CopyName ne créent jamais
-        // d'instance AU → aucun risque de crash AudioComponentInstanceDispose.
-        {
-            // Convertit un OSType en chaîne 4 caractères (format JUCE)
-            auto fourCC = [](OSType t) -> juce::String {
-                char s[5] = {
-                    (char)((t >> 24) & 0xFF), (char)((t >> 16) & 0xFF),
-                    (char)((t >>  8) & 0xFF), (char)(t & 0xFF), '\0'
-                };
-                return juce::String(s);
-            };
-
-            AudioComponentDescription search = {};  // zéro = wildcard tous types
-            AudioComponent comp = nullptr;
-            while ((comp = AudioComponentFindNext(comp, &search)) != nullptr) {
-                AudioComponentDescription cd;
-                if (AudioComponentGetDescription(comp, &cd) != noErr) continue;
-
-                // Ne garder que les types pertinents pour une DAW
-                OSType t = cd.componentType;
-                if (t != kAudioUnitType_Effect       &&
-                    t != kAudioUnitType_MusicEffect   &&
-                    t != kAudioUnitType_MusicDevice   &&
-                    t != kAudioUnitType_MIDIProcessor) continue;
-
-                CFStringRef nameRef = nullptr;
-                if (AudioComponentCopyName(comp, &nameRef) != noErr) continue;
-                NSString* fullName = (__bridge_transfer NSString*)nameRef;
-
-                // Format standard CoreAudio : "Fabricant: NomPlugin"
-                NSArray<NSString*>* parts = [fullName componentsSeparatedByString:@": "];
-                NSString* manufacturer = (parts.count >= 2) ? parts[0] : @"";
-                NSString* name        = (parts.count >= 2) ? parts[1] : fullName;
-
-                // fileOrIdentifier au format JUCE AudioUnit : "xxxx,yyyy,zzzz"
-                juce::String identifier = fourCC(cd.componentType)         + ","
-                                        + fourCC(cd.componentSubType)      + ","
-                                        + fourCC(cd.componentManufacturer);
-
-                juce::PluginDescription pd;
-                pd.name             = juce::String::fromUTF8([name UTF8String]);
-                pd.pluginFormatName = "AudioUnit";
-                pd.fileOrIdentifier = identifier;
-                pd.manufacturerName = juce::String::fromUTF8([manufacturer UTF8String]);
-                pd.numInputChannels  = 2;
-                pd.numOutputChannels = 2;
-                pd.isInstrument      = (t == kAudioUnitType_MusicDevice);
-                pd.uniqueId          = (int)(cd.componentSubType ^ cd.componentManufacturer);
-                kl.addType(pd);
-                NSLog(@"[OBJ] AU trouvé: %@ / %@", name, manufacturer);
-            }
-        }
-
-        // ── VST3 : lecture Info.plist — le binaire n'est jamais chargé ────────
-        NSArray<NSString*>* vst3Dirs = @[
-            @"/Library/Audio/Plug-Ins/VST3",
-            [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Audio/Plug-Ins/VST3"]
-        ];
-        NSFileManager* fm = [NSFileManager defaultManager];
-        for (NSString* baseDir in vst3Dirs) {
-            NSDirectoryEnumerator* enumerator =
-                [fm enumeratorAtURL:[NSURL fileURLWithPath:baseDir]
-                includingPropertiesForKeys:@[NSURLIsDirectoryKey]
-                options:NSDirectoryEnumerationSkipsHiddenFiles
-                errorHandler:nil];
-            for (NSURL* url in enumerator) {
-                if (![url.pathExtension isEqualToString:@"vst3"]) continue;
-                [enumerator skipDescendants];
-                NSURL* plistURL = [url URLByAppendingPathComponent:@"Contents/Info.plist"];
-                NSDictionary* plist = [NSDictionary dictionaryWithContentsOfURL:plistURL];
-                NSString* bundleName = plist[@"CFBundleName"]
-                    ?: url.URLByDeletingPathExtension.lastPathComponent;
-                NSString* bundleID = plist[@"CFBundleIdentifier"] ?: @"";
-                juce::PluginDescription pd;
-                pd.name             = juce::String::fromUTF8([bundleName UTF8String]);
-                pd.pluginFormatName = "VST3";
-                pd.fileOrIdentifier = juce::String::fromUTF8([url.path UTF8String]);
-                pd.manufacturerName = juce::String::fromUTF8([bundleID UTF8String]);
-                pd.numInputChannels  = 2;
-                pd.numOutputChannels = 2;
-                pd.isInstrument      = [self vst3IsInstrumentAtURL:url];
-                // uniqueId dérivé du chemin pour distinguer les sub-plugins
-                pd.uniqueId = (int)juce::String::fromUTF8([url.path UTF8String]).hashCode();
-                kl.addType(pd);
-                NSLog(@"[OBJ] VST3 trouvé: %@ (%@)%@", bundleName, url.lastPathComponent,
-                      pd.isInstrument ? @" [instrument]" : @"");
-            }
-        }
-
+        objScanPlugins(kl);
         dispatch_async(dispatch_get_main_queue(), ^{
             [self savePluginCache];
             completion([self availablePlugins]);
@@ -10850,14 +10848,14 @@ static NSArray* objBusList(juce::AudioProcessor& proc, bool isInput) {
 // `getNumOutputChannelsGivenInputs` = max(1, sorties du bus principal) pour la sortie) : c'est elle
 // qu'on rapporte, rien d'autre.
 
-static const char* objWidthVariantID(int nin, int nout) {
+const char* objWidthVariantID(int nin, int nout) {
     if (nin == 1 && nout == 1) return "mono";
     if (nin == 1 && nout == 2) return "mono_stereo";
     if (nin == 2 && nout == 2) return "stereo";
     return nullptr;
 }
 
-static bool objWidthVariantCounts(NSString* variant, int& nin, int& nout) {
+bool objWidthVariantCounts(NSString* variant, int& nin, int& nout) {
     if ([variant isEqualToString:@"mono"])        { nin = 1; nout = 1; return true; }
     if ([variant isEqualToString:@"mono_stereo"]) { nin = 1; nout = 2; return true; }
     if ([variant isEqualToString:@"stereo"])      { nin = 2; nout = 2; return true; }
@@ -10910,7 +10908,7 @@ static std::vector<juce::AudioProcessor::BusesLayout> objLayoutCandidates(juce::
 // (JUCE compares with the layouts the unit declared once). VST3: exact only while it is not active
 // (`isBusesLayoutSupported` then really tries the layout and comes back); active, JUCE answers "yes unless
 // discrete" — hence the `exact` flag handed to the caller.
-static std::optional<juce::AudioProcessor::BusesLayout> objLayoutForVariant(juce::AudioProcessor& proc, int nin, int nout) {
+std::optional<juce::AudioProcessor::BusesLayout> objLayoutForVariant(juce::AudioProcessor& proc, int nin, int nout) {
     if (proc.getBusCount(true) < 1 || proc.getBusCount(false) < 1) return std::nullopt;
     for (auto& l : objLayoutCandidates(proc, nin, nout))
         if (proc.checkBusesLayoutSupported(l)) return l;
@@ -11291,6 +11289,57 @@ static bool objPrepareForEditor(te::ExternalPlugin& ext, te::Engine& engine) {
     return true;
 }
 
+// La fenêtre d'un éditeur natif, posée à l'écran (@see OBJEngineShared.h : les deux moteurs s'en servent).
+juce::DocumentWindow* objMakePluginEditorWindow(const std::string& key, const juce::String& title, juce::AudioProcessorEditor* editor,
+                                                bool isARA, bool floating, NSInteger colorHex,
+                                                const std::vector<juce::Component*>& open, std::function<void()> onClose) {
+    NSString* nsKey = [NSString stringWithUTF8String:key.c_str()];
+    juce::Colour accent((juce::uint8)((colorHex >> 16) & 0xFF),
+                        (juce::uint8)((colorHex >> 8) & 0xFF),
+                        (juce::uint8)(colorHex & 0xFF));
+    // La bande Sidechain (ou rien) : demandée MAINTENANT, l'instance étant chargée.
+    NSView* accessory = gPluginEditorAccessoryProvider ? gPluginEditorAccessoryProvider(nsKey) : nil;
+    // Le menu des presets (pas pour une source ARA : Melodyne n'est pas un réglage qu'on range).
+    NSView* titleView = (!isARA && gPluginEditorTitleAccessoryProvider)
+        ? gPluginEditorTitleAccessoryProvider(nsKey) : nil;
+    auto* win = new OBJPluginEditorWindow(title, editor, accessory, titleView, std::move(onClose), floating, accent);
+    win->editorKey = key;
+    if (gPluginEditorLockViewProvider) win->setLockView(gPluginEditorLockViewProvider(nsKey));
+    // Une fenêtre qui a déjà été ouverte rouvre OÙ ELLE ÉTAIT, sur le même écran (l'app rend un
+    // cadre ramené dans une zone visible, et dit non pendant la pose d'une mosaïque : c'est elle
+    // qui place alors, @see EditorTiling). Placée tout de suite, dans le tour de boucle qui la
+    // crée : rien n'est encore peint à l'ancien endroit.
+    bool placedFromMemory = false;
+    if (gPluginEditorPlacementProvider) {
+        if (auto* peer = win->getPeer()) {
+            NSView* view = (__bridge NSView*) peer->getNativeHandle();
+            NSWindow* nsw = view.window;
+            NSPoint origin = NSZeroPoint;
+            if (nsw && gPluginEditorPlacementProvider(nsKey, nsw.frame.size, &origin)) {
+                [nsw setFrameOrigin:origin];
+                placedFromMemory = true;
+            }
+        }
+    }
+    // Sinon, chaque fenêtre naît CENTRÉE : plusieurs éditeurs ouverts d'un coup (sélection multiple)
+    // s'empileraient au même endroit. Celle qui tomberait pile sur une autre déjà ouverte (même
+    // coin ou même centre) descend en cascade jusqu'à montrer sa propre barre de titre.
+    if (!placedFromMemory) {
+        auto overlaps = [&open](const juce::Rectangle<int>& r) {
+            for (auto* w : open) {
+                auto o = w->getBounds();
+                if (o.getTopLeft().getDistanceFrom(r.getTopLeft()) < 2
+                    || o.getCentre().getDistanceFrom(r.getCentre()) < 2) return true;
+            }
+            return false;
+        };
+        auto b = win->getBounds();
+        for (int i = 0; i < 64 && overlaps(b); ++i) b.translate(24, 24);
+        if (b != win->getBounds()) win->setBounds(b);
+    }
+    return win;
+}
+
 - (void)_doOpenPluginEditor:(NSString*)pluginKey attempt:(int)attempt colorHex:(NSInteger)colorHex {
     [self _doOpenEditorForKey:pluginKey araObjectID:nil attempt:attempt colorHex:colorHex];
 }
@@ -11378,16 +11427,9 @@ static bool objPrepareForEditor(te::ExternalPlugin& ext, te::Engine& engine) {
 
     juce::String title = instance->getName();
     OBJEngineCore* rawSelf = self;
-    const bool floating = _pluginEditorsFloating;
-    juce::Colour accent((juce::uint8)((colorHex >> 16) & 0xFF),
-                        (juce::uint8)((colorHex >> 8) & 0xFF),
-                        (juce::uint8)(colorHex & 0xFF));
-    // La bande Sidechain (ou rien) : demandée MAINTENANT, l'instance étant chargée.
-    NSView* accessory = gPluginEditorAccessoryProvider ? gPluginEditorAccessoryProvider(pluginKey) : nil;
-    // Le menu des presets (pas pour une source ARA : Melodyne n'est pas un réglage qu'on range).
-    NSView* titleView = (!isARA && gPluginEditorTitleAccessoryProvider)
-        ? gPluginEditorTitleAccessoryProvider(pluginKey) : nil;
-    auto* win = new OBJPluginEditorWindow(title, editor, accessory, titleView, [rawSelf, pk, isARA] {
+    std::vector<juce::Component*> open;
+    for (auto& kv : _editorWindows) if (kv.second) open.push_back(kv.second.get());
+    auto* win = static_cast<OBJPluginEditorWindow*>(objMakePluginEditorWindow(pk, title, editor, isARA, _pluginEditorsFloating, colorHex, open, [rawSelf, pk, isARA] {
         // « delete this » indirect (erase détruit la fenêtre + ce lambda + pk) :
         // on sort tout ce dont on a besoin sur la pile AVANT l'erase.
         OBJEngineCore* engineRef = rawSelf;
@@ -11400,43 +11442,7 @@ static bool objPrepareForEditor(te::ExternalPlugin& ext, te::Engine& engine) {
         engineRef->_editorWindows.erase(keyCopy);
         [engineRef updateLinkStateTimer];
         if (engineRef.onEditorVisibilityChanged) engineRef.onEditorVisibilityChanged(nsKey, NO);
-    }, floating, accent);
-    win->editorKey = pk;
-    if (gPluginEditorLockViewProvider) win->setLockView(gPluginEditorLockViewProvider(pluginKey));
-    // Une fenêtre qui a déjà été ouverte rouvre OÙ ELLE ÉTAIT, sur le même écran (l'app rend un
-    // cadre ramené dans une zone visible, et dit non pendant la pose d'une mosaïque : c'est elle
-    // qui place alors, @see EditorTiling). Placée tout de suite, dans le tour de boucle qui la
-    // crée : rien n'est encore peint à l'ancien endroit.
-    bool placedFromMemory = false;
-    if (gPluginEditorPlacementProvider) {
-        if (auto* peer = win->getPeer()) {
-            NSView* view = (__bridge NSView*) peer->getNativeHandle();
-            NSWindow* nsw = view.window;
-            NSPoint origin = NSZeroPoint;
-            if (nsw && gPluginEditorPlacementProvider(pluginKey, nsw.frame.size, &origin)) {
-                [nsw setFrameOrigin:origin];
-                placedFromMemory = true;
-            }
-        }
-    }
-    // Sinon, chaque fenêtre naît CENTRÉE : plusieurs éditeurs ouverts d'un coup (sélection multiple)
-    // s'empileraient au même endroit. Celle qui tomberait pile sur une autre déjà ouverte (même
-    // coin ou même centre) descend en cascade jusqu'à montrer sa propre barre de titre.
-    if (!placedFromMemory) {
-        auto& open = _editorWindows;
-        auto overlaps = [&open](const juce::Rectangle<int>& r) {
-            for (auto& kv : open) {
-                if (!kv.second) continue;
-                auto o = kv.second->getBounds();
-                if (o.getTopLeft().getDistanceFrom(r.getTopLeft()) < 2
-                    || o.getCentre().getDistanceFrom(r.getCentre()) < 2) return true;
-            }
-            return false;
-        };
-        auto b = win->getBounds();
-        for (int i = 0; i < 64 && overlaps(b); ++i) b.translate(24, 24);
-        if (b != win->getBounds()) win->setBounds(b);
-    }
+    }));
     _editorWindows[pk].reset(win);
     if (isARA) {
         _araEditorObjectByKey[pk] = std::string([araObjectID UTF8String]);

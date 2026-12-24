@@ -32,7 +32,10 @@ extension EditViewModel {
         guard let rust = OBJRustEngine.current() else { return }
         rustWatch &+= 1                       // the previous watch is over: one at a time
         let mine = rustWatch
-        // Read BEFORE the watch is laid: a photograph adopts plugin states back into the model, which is no gesture.
+        rust.onNeedsDocument = { [weak self] in MainActor.assumeIsolated { guard let self, !self.isLoadingProject else { return }; self.sendDocumentToRustEngine() } }
+        // Read BEFORE the watch is laid. The plugins' states stay where they are: the engine's instances hold them.
+        photographingForRust = true
+        defer { photographingForRust = false }
         let doc = projectDocument(items: items, consolidateDefinitions: Array(consolidateDefinitions.values))
         // The paths are absolute in memory: the folder only serves a project that kept relative ones.
         RustDocumentFeed.shared.post(doc, folder: projectURL?.deletingLastPathComponent().path ?? NSTemporaryDirectory(), to: rust)
