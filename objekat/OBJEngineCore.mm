@@ -2169,6 +2169,8 @@ static bool objCanFlushPluginState(te::Plugin& p) {
 // clips DIRECTS d'une piste : sur ce modèle, où tout objet groupé est un clip imbriqué et où
 // l'instrument d'un objet MIDI vit sur son ContainerClip, ça laisse dehors exactement les
 // plugins qu'un bake doit emporter — ceux du contenu du groupe qu'on rend.
+// Une liste ne montre pas non plus ce que ses plugins PORTENT : les branches d'un bloc parallèle et
+// la chaîne propre d'un envoi. @see objAllPluginsDeep.
 static void objCollectContainedPlugins(te::ClipOwner& owner, te::Plugin::Array& out) {
     for (auto* c : owner.getClips()) {
         if (!c) continue;
@@ -2187,6 +2189,19 @@ static te::Plugin::Array objAllPluginsDeep(te::Edit& edit) {
     for (auto* t : te::getAllTracks(edit))
         for (auto* cc : te::getTrackItemsOfType<te::ContainerClip>(*t))
             objCollectContainedPlugins(*cc, list);
+    // Sans cette descente, un plugin en branche parallèle (ou dans un envoi) partait au rendu sans ses
+    // trims, et avec son dernier état sérialisé au lieu du réglage en cours. La liste s'allonge pendant
+    // le parcours : c'est ce qui suit les blocs imbriqués.
+    for (int i = 0; i < list.size(); ++i) {
+        auto* p = list.getObjectPointer(i);
+        auto carry = [&list](te::PluginList* pl) {
+            if (pl) for (auto* q : *pl) list.addIfNotAlreadyThere(q);
+        };
+        if (auto* block = dynamic_cast<te::ObjParallelBlockPlugin*>(p))
+            for (auto* branch : block->getParallelBranches()) carry(branch);
+        else if (auto* send = dynamic_cast<te::ObjBridgeSendPlugin*>(p))
+            carry(send->getChainList());
+    }
     return list;
 }
 
