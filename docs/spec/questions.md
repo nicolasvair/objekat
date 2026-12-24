@@ -39,7 +39,10 @@ Aucune pour le moment.
 
 ## Mis de côté
 
-- Effets audio et effets image ajoutés par une extension : voulus, à étudier. Un programme à part est trop lent pour le son ; pistes : un petit langage audio exécuté par Objekat, ou un assemblage des plugins internes.
+Voulu, à étudier avant de décider :
+
+- Effets audio ajoutés par une extension. Un programme à part est trop lent pour le son ; pistes : un petit langage audio exécuté par Objekat, ou un assemblage des plugins internes.
+- Effets image ajoutés par une extension. Piste : un programme graphique (shader) fourni par l'extension.
 
 ## Vérifications à faire
 
