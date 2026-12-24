@@ -9007,9 +9007,6 @@ static float objDbToLinear(double db) { return (float) std::pow(10.0, db / 20.0)
     return bypassed ? YES : NO;
 }
 
-// The K-weighted loudness of the last `seconds` of measurement: what entered the plugin (before its
-// input trim) and what left it (after its output trim, before the compensation), over the sub-blocks whose INPUT is above the
-// absolute gate of BS.1770 (−70 LUFS) — silence says nothing about a gain. nil = nothing measured.
 - (void)setPluginInputWatch:(NSString*)pluginKey enabled:(BOOL)enabled {
     if (!pluginKey) return;
     const std::string key([pluginKey UTF8String]);
@@ -9032,26 +9029,13 @@ static float objDbToLinear(double db) { return (float) std::pow(10.0, db / 20.0)
               @"probe_installed": @(it != _pluginMap.end() && it->second && it->second->objGetProbe() != nullptr) };
 }
 
+// nil = never measured. @see objProbeLoudness.
 - (NSDictionary<NSString*, NSNumber*>* _Nullable)pluginLoudnessReading:(NSString*)pluginKey seconds:(double)seconds {
     if (!pluginKey) return nil;
     auto st = [self probeStateForKey:std::string([pluginKey UTF8String]) create:NO];
     if (!st) return nil;
-    const uint64_t written = st->written.load(std::memory_order_acquire);
-    const int want = std::clamp((int) std::lround(seconds / OBJLOUD_SUBBLOCK_SECONDS), 1, OBJProbeState::ringSize - 8);
-    const uint64_t first = written > (uint64_t) want ? written - (uint64_t) want : 0;
-    const double gate = std::pow(10.0, (-70.0 + 0.691) / 10.0);
-    double sumIn = 0, sumOut = 0; int kept = 0;
-    for (uint64_t i = first; i < written; ++i) {
-        const int slot = (int) (i % OBJProbeState::ringSize);
-        const double ei = st->energyIn[slot].load(std::memory_order_relaxed);
-        const double eo = st->energyOut[slot].load(std::memory_order_relaxed);
-        if (ei <= gate) continue;
-        sumIn += ei; sumOut += eo; ++kept;
-    }
-    return @{ @"blocks": @(kept),
-              @"total": @((long long) written),
-              @"input_lufs":  kept > 0 ? @(objloud_lufs(sumIn / kept))  : @(-INFINITY),
-              @"output_lufs": kept > 0 ? @(objloud_lufs(sumOut / kept)) : @(-INFINITY) };
+    const auto r = objProbeLoudness(*st, seconds);
+    return @{ @"blocks": @(r.kept), @"total": @((long long) r.written), @"input_lufs": @(r.input), @"output_lufs": @(r.output) };
 }
 
 // A render clone recreates its plugins from the tree: they carry no probe. Each one whose live twin

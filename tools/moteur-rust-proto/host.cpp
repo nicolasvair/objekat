@@ -86,8 +86,8 @@ static size_t pregionBytes (int n) { return offsetof (PRegion, slots) + sizeof (
 #include "effects.h"
 // ---------------------------------------------------------------- le projet
 struct ParamDef { int index; OPCurve curve; };      // -1 : le son sec, -2 : le son traité
-struct PluginDef { juce::String identifier, state, name; bool instrument = false; juce::String layout {}; float in = 1, out = 1, dry = 0, wet = 1; int fold = 3; std::vector<ParamDef> autos {}; bool picked = false; juce::String uid {}; int hash = 0, oldHash = 0; const juce::MemoryBlock* bytes = nullptr; int program = 0; juce::String base {}, key {}; };   // trims, et ce qu'une paire devient pour une entrée mono (1 L, 2 R, 3 somme)
-struct FxDef { int kind = OP_FX_PLUGIN, id = 0, key = 0; float p[6] {}; std::vector<OPCurve> curves; std::vector<int> plugins; std::vector<std::vector<FxDef>> voices; juce::String uid {}; bool isPlugins() const { return kind == OP_FX_PLUGIN || kind == OP_FX_INSTRUMENT; } };        // une suite de plugins = une chaîne
+struct PluginDef { juce::String identifier, state, name; bool instrument = false; juce::String layout {}; float undo = 1; float in = 1, out = 1, dry = 0, wet = 1; int fold = 3; std::vector<ParamDef> autos {}; bool picked = false; juce::String uid {}; int hash = 0, oldHash = 0; const juce::MemoryBlock* bytes = nullptr; int program = 0; juce::String base {}, key {}; };   // trims, et ce qu'une paire devient pour une entrée mono (1 L, 2 R, 3 somme)
+struct FxDef { int kind = OP_FX_PLUGIN, id = 0, key = 0; float p[6] {}; std::vector<OPCurve> curves; std::vector<int> plugins; std::vector<std::vector<FxDef>> voices; juce::String uid {}; juce::String metered {}, heardIn {}, heardOut {}; float undo = 1; bool isPlugins() const { return kind == OP_FX_PLUGIN || kind == OP_FX_INSTRUMENT; } };        // une suite de plugins = une chaîne
 struct Sound { juce::AudioBuffer<float> data; double sr = 0; int version = 0; };      // version : combien de fois son fichier a changé sous l'app
 struct SendDef { OPSend s; juce::String to; bool wet = false; OPNode node {}; std::vector<FxDef> fx {}; };
 // Le tempo et la tête de lecture, comme les donne Tracktion : la position du bloc en cours sur ce fil, sinon la dernière connue.
@@ -105,7 +105,7 @@ static Transport gTransport;
 struct Plan {
     Transport* transport = &gTransport;
     // Sous un solo, l'app a déjà composé qui se tait (« listening ») : les muets et les envois du document sont le dernier mot.
-    bool listened = false; juce::StringArray wetOnly;
+    bool listened = false, detach = false; juce::StringArray wetOnly;      // detach : un stem détaché du Main ne s'y entend pas (en lecture ; un export le garde, comme sous Tracktion)
     const std::map<juce::String, juce::XmlElement>* living = nullptr;      // dans l'app : les états que les instances tiennent, à la place de ceux du document
     std::vector<OPNode> nodes; std::vector<OPSend> sends; std::vector<std::vector<FxDef>> fx;
     std::vector<PluginDef> plugins; std::vector<std::vector<int>> chains;
@@ -223,7 +223,7 @@ static void addPlugins (Plan& p, std::vector<FxDef>& out, const juce::var& list,
             const auto* inside = fmt == "AudioUnit" || fmt == "VST3" ? nullptr : Effect::kind (id);
             PluginDef d { id, xml ? xml->getStringAttribute ("state") : juce::String(), q["name"].toString(), instrument };
             if (inside) d.state = Effect::pack (*inside, [&] (const char* n) { return xml ? xml->getStringAttribute (n) : juce::String(); }); else if (xml) d.layout = xml->getStringAttribute ("base64:layout");
-            d.in = juce::Decibels::decibelsToGain (in); d.out = juce::Decibels::decibelsToGain (end);
+            d.undo = juce::Decibels::decibelsToGain ((float) num (q, "compensationDb")); d.in = juce::Decibels::decibelsToGain (in); d.out = juce::Decibels::decibelsToGain (end);
             if (! inside) { d.dry = a ("dry", 0); d.wet = a ("wet", 1); }
             for (int k = 0; k < p.lanes.size(); ++k) if (const auto t = p.lanes[k]["param"]; t["type"].toString() == "plugin" && t["pluginKey"].toString() == q["id"].toString()) {
                 const auto n = t["paramID"].toString(); OPCurve c;
@@ -240,11 +240,12 @@ static void addPlugins (Plan& p, std::vector<FxDef>& out, const juce::var& list,
             FxDef f; f.kind = OP_FX_COMPRESSOR; f.uid = q["id"].toString();
             f.p[0] = a ("threshold", juce::Decibels::decibelsToGain (-6.0f)); f.p[1] = a ("ratio", 0.5); f.p[2] = a ("attack", 100); f.p[3] = a ("release", 100); f.p[4] = a ("outputDb", 0); f.p[5] = a ("inputDb", 0); f.key = key();
             addKnobs (p, f, q["id"].toString(), { { "threshold", 0.01f, 1, 0 }, { "ratio", 0, 0.95f, 1 }, { "attack", 0.3f, 200, 2 }, { "release", 10, 300, 3 }, { "output gain", -10, 24, 4 }, { "input gain", -24, 24, 5 } });
-            if (in != 0) out.push_back (gainFx (in));
-            out.push_back (f);
-            if (end != 0) out.push_back (gainFx (end));
+            // Trois effets pour le moteur, un seul plugin pour l'app : on le mesure après le dernier, on l'écoute autour des trois.
+            std::vector<FxDef> all; if (in != 0) all.push_back (gainFx (in)); all.push_back (f); if (end != 0) all.push_back (gainFx (end));
+            all.front().heardIn = all.back().heardOut = all.back().metered = f.uid; all.back().undo = juce::Decibels::decibelsToGain ((float) num (q, "compensationDb"));
+            for (auto& g : all) out.push_back (std::move (g));
         } else if (id == "objGainStage" || id == "objGainPanMute") {
-            auto f = gainFx (a ("gainDb", 0), a ("pan", 0), a ("muted", 0) != 0); f.uid = q["id"].toString();
+            auto f = gainFx (a ("gainDb", 0), a ("pan", 0), a ("muted", 0) != 0); f.uid = f.metered = q["id"].toString();
             addKnobs (p, f, q["id"].toString(), { { "gain", -24, 24, 0 }, { "pan", -1, 1, 1 }, { "mute", 0, 1, 2 } }); out.push_back (std::move (f));
         }
         else p.skipped["plugin " + id]++;
@@ -255,7 +256,10 @@ static void collectChains (Plan& p, const std::vector<FxDef>& list) {
     for (auto& f : list) { for (auto& v : f.voices) collectChains (p, v); if (f.isPlugins()) p.chains.push_back (f.plugins); }
 }
 // Des définitions à la forme du moteur. `leaf (f, out)` pose les effets d'une suite de plugins, et rend faux pour tout arrêter.
+struct Taps { virtual ~Taps() = default; virtual void* meter (const juce::String& plugin) = 0; virtual void* stem (const juce::String& node) = 0; virtual void* ear (const juce::String& plugin) = 0; };      // les vu-mètres et les oreilles de l'app
 struct FxBuild {
+    Taps* taps = nullptr;
+    void tap (OPFx& o, const juce::String& metered, const juce::String& in, const juce::String& out, float undo) { if (! taps) return; if (metered.isNotEmpty()) o.meter = taps->meter (metered); if (in.isNotEmpty()) o.ear_in = taps->ear (in); if (out.isNotEmpty()) { o.ear_out = taps->ear (out); o.ear_gain = undo; } }
     std::deque<std::vector<OPFx>> fx; std::deque<std::vector<int32_t>> counts;
     template <typename P> void lag (OPFx& o, const P& p) { o.lags = nullptr; o.num_lags = 0; if (p.autos.empty()) return; counts.push_back ({ o.latency }); o.lags = counts.back().data(); o.num_lags = 1; }
     void (*stamp) (std::vector<OPFx>&) = nullptr;
@@ -268,7 +272,7 @@ struct FxBuild {
                 for (auto& v : f.voices) { std::vector<OPFx> one; if (! make (v, one, leaf)) return false; if (stamp) stamp (one); n.push_back ((int32_t) one.size()); all.insert (all.end(), one.begin(), one.end()); }
                 fx.push_back (std::move (all)); counts.push_back (std::move (n)); o.voices = fx.back().data(); o.counts = counts.back().data(); o.num_voices = (int32_t) f.voices.size();
             }
-            out.push_back (o);
+            tap (o, f.metered, f.heardIn, f.heardOut, f.undo); out.push_back (o);
         }
         return true;
     }
@@ -456,7 +460,7 @@ static bool loadPlan (Plan& p, const juce::var& d, const juce::File& folder, boo
     p.tempo = num (d, "tempo", 120); auto& clock = *p.transport; clock.bpm = p.tempo; clock.sr = p.sr; clock.num = (int) num (d, "timeSigNumerator", 4); clock.den = std::max (1, (int) num (d, "timeSigDenominator", 4)); const auto stems = d["stems"]; int master = -1;
     auto stem = [&] (const juce::var& s, int parent) {
         OPNode n {}; n.kind = parent < 0 ? OP_MASTER : OP_STEM; n.parent = parent; n.speed = 1;
-        n.muted = (bool) s["muted"]; n.gain_db = (float) num (s, "gainDb");
+        n.muted = (bool) s["muted"] ? 1 : p.detach && parent >= 0 && ! s["routeToMain"].isVoid() && ! (bool) s["routeToMain"] ? 2 : 0; n.gain_db = (float) num (s, "gainDb");
         const int k = addNode (p, n); addPlugins (p, p.fx[(size_t) k], s["plugins"]); p.stems[s["id"].toString()] = k; p.names[(size_t) k] = "stem " + s["id"].toString(); return k;
     };
     pluginsOnObjects (d["items"], p.onObjects);
@@ -467,7 +471,7 @@ static bool loadPlan (Plan& p, const juce::var& d, const juce::File& folder, boo
     for (int i = 0; i < d["items"].size(); ++i) {
         const auto it = d["items"][i]; auto s = p.stems.find (it["stemID"].toString());
         const int to = s == p.stems.end() ? master : s->second; const size_t me = p.nodes.size(); addItem (p, it, to);
-        if (to != master && p.nodes[(size_t) to].muted && me < p.nodes.size()) p.nodes[me].muted = 1;      // le muet d'un stem est celui de chacun de ses objets
+        if (to != master && p.nodes[(size_t) to].muted == 1 && me < p.nodes.size()) p.nodes[me].muted = 1;      // le muet d'un stem est celui de chacun de ses objets
     }
     // Les chaînes des entrées écoutées (l'app les ajoute au document) : sans fenêtre, droit dans le Main. L'écoute les branche (session.h).
     p.lanes = juce::var();

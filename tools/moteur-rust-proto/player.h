@@ -99,7 +99,7 @@ struct Player {
     void listen (std::vector<Listen> w) { { std::lock_guard<std::mutex> g (x.wantLock); x.want = std::move (w); } x.stated.store (true); x.unsettled.store (true); wake(); }
 
     // ---- fil de la carte. `in` : par canal de la carte, nul = pas ouvert.
-    static constexpr int kIn = 64; std::vector<float> none = std::vector<float> (16384, 0.0f); std::atomic<float> peak { 0 };
+    static constexpr int kIn = 64; std::vector<float> none = std::vector<float> (16384, 0.0f);
     void callback (const float* const* in, float* l, float* r, int n) {
         const uint64_t t = mach_absolute_time(); if (lastAt && t - lastAt > msToTicks (1500.0 * n / sr)) late.fetch_add (1); lastAt = t; blocks.fetch_add (1); x.stamp (t); const float* at[kIn];
         if (n % H) oddBlocks.fetch_add (1);
@@ -109,8 +109,6 @@ struct Player {
             const int64_t c = x.now.load(); for (int i = 0; i < kIn; ++i) at[i] = in && in[i] ? in[i] + k : none.data(); x.callback (at, l + k, r + k); keep (c, l + k, r + k);
             if (hurry.load() || c / S != (c + H) / S) wake();
         }
-        const auto a = juce::FloatVectorOperations::findMinAndMax (l, n), b = juce::FloatVectorOperations::findMinAndMax (r, n);
-        const float m = std::max ({ -a.getStart(), a.getEnd(), -b.getStart(), b.getEnd() }); if (m > peak.load()) peak.store (m);
     }
 
     // ---- la preuve : ce qui sort, à partir du prochain départ (diagnostic, rien n'est réservé sans elle)

@@ -14,9 +14,10 @@ savoir que c'est fini. Le tenir à jour à chaque étape finie (§1 et §4). Der
 | **Export et rendus dans l'app** (avancés de l'étape 11), solo compris | finis : `branchement_moteur_rust.md`, « L'export et les rendus » |
 | 10.5 (cartes, entrées, enregistrement, écoute, MIDI en direct, contrôleurs) | finie sur carte simulée, jamais écoutée : `branchement_moteur_rust.md`, « 10.5 » ; un doute ouvert (essai `gestes`, 1 passage sur 8) |
 | 10.6 (190 scénarios sous les deux moteurs) | finie : 185 passés, huit défauts corrigés, rouges expliqués : `branchement_moteur_rust.md`, « 10.6 » |
-| 11 (reste : vu-mètres, sondes) et 12 (ARA) | pas commencées |
+| 11 (vu-mètres et sondes, après l'export) | finie, jamais vue à l'écran : `branchement_moteur_rust.md`, « Étape 11 » |
+| 12 (ARA) | pas commencée |
 
-**Suite** : le reste de 11 (vu-mètres, sondes ; `plugin_meters` et `computer_keyboard` en sont les juges), puis 12.
+**Suite** : 12 (ARA). La liste de ce que l'app appelle encore dans le vide est dans « Étape 11 ».
 
 Rien de la branche n'est poussé. Jamais écouté, fenêtres de plugins jamais vues.
 
@@ -45,7 +46,8 @@ Raisons : un plugin qui plante emporte l'app ; parallélisme ; changer d'onglet 
 | 8. Modifier pendant la lecture | fini, rafales sur cinq vrais projets ; un seuil manqué, à l'ajout d'un plugin à latence | `edition_moteur_rust.md` |
 | 9. Plugins tiers et isolation | fini : 41 plugins identiques sur 55, 11 aléatoires, 3 différents ; isolation sans latence, 0 bloc manqué au calme ; reste à l'utilisateur : voir la fenêtre d'un plugin isolé | `plugins_moteur_rust.md` |
 | 10. Branchement dans l'app | plan écrit, rien de codé ; attend l'écoute de `ecoute-moteur-rust/` (dossier local, hors git) | `branchement_moteur_rust.md` |
-| 11 et 12 | à faire | §4 |
+| 11. Export, vu-mètres, sondes | fini | `branchement_moteur_rust.md` |
+| 12 | à faire | §4 |
 
 - Worktree `Objekat/objekat-moteur-rust`, branche `feat/moteur-rust-etape0`. Rien n'est poussé ni mergé.
 - Étape 2 : les retards à 32 venaient très probablement du banc (échéance non annoncée à macOS) ; un plugin tiers, TDR Prism, bloque
@@ -100,7 +102,7 @@ soit le bloc (hors plugins), 0 allocation, et tous les contrôles des étapes pr
 | 8 | **Fini** : modifier pendant la lecture | 0 bloc raté, 0 clic, pendant des rafales de gestes sur de vrais projets |
 | 9 | **Fini** : plugins tiers, isolation, pannes, changement d'état, éditeurs hors processus (jamais montrés à l'écran) | 41 plugins sur 55 à ≤ -100 dBFS, 11 aléatoires, 3 différents ; 0 bloc manqué au calme |
 | 10 | (10.0 à 10.6 faites : `--engine=rust` ouvre, lit, boucle, suit les gestes et tient les plugins ; l'export et les rendus aussi, avancés de l'étape 11 ; entrées et enregistrement sur carte simulée ; scénarios passés sous les deux moteurs ; voir `branchement_moteur_rust.md`) Branchement derrière `OBJEngineCore`, interrupteur **éteint** par défaut, sur la branche | interrupteur éteint : app identique ; allumé : les scénarios verts sous Tracktion le sont aussi |
-| 11 | (export, rendus et FX link faits) vu-mètres, sondes | scénarios de ces familles |
+| 11 | **Fini** : export, rendus, FX link, vu-mètres, sondes | scénarios de ces familles |
 | 12 | ARA | à décider avec l'utilisateur : porter ou garder en C++ |
 
 Familles, nombre de méthodes et difficulté : `etape0_moteur_rust.md` §4. Scénarios déjà rouges sous Tracktion, à ne pas

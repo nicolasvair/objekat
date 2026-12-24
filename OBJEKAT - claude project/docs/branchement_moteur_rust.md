@@ -1,6 +1,6 @@
 # Brancher le moteur Rust dans l'app (étape 10)
 
-24 décembre 2026. **État : 10.0 à 10.6 faites.** La suite : le reste de l'étape 11 (vu-mètres, sondes).
+24 décembre 2026. **État : 10.0 à 10.6 et étape 11 faites.** La suite : l'étape 12 (ARA).
 
 ## Ce qu'on branche
 
@@ -245,7 +245,7 @@ Critère : vert sous Tracktion ⇒ vert sous Rust, sinon expliqué. **Tenu.** Ca
 sauté sous Rust, où l'export ou la lecture sur carte simulée fait la preuve. Rejoués aussi sous Tracktion : toujours verts.
 
 **Rouges expliqués, propres à Rust** (scénario entier ou contrôles en plus)
-- plugin_meters (15) : vu-mètres de plugins, étape 11. computer_keyboard, un de ses trois rouges : même raison.
+- ~~plugin_meters (15) et un des trois rouges de computer_keyboard~~ : verts depuis l'étape 11.
 - record (3) et export_regions (1) : voir 10.5 et « L'export et les rendus ».
 - waveform_open_spill (1, son rouge propre) : les plugins s'ouvrent après le chargement, la phase « plugins » guettée n'a pas lieu ; ses contrôles de fichiers sont verts.
 
@@ -264,6 +264,62 @@ sauté sous Rust, où l'export ou la lecture sur carte simulée fait la preuve. 
 **Doute de 10.5 (`gestes`, 66 sur 68)** : pas revenu en 5 passages, dont un sous charge. Cause toujours inconnue.
 
 Lanceur : `tools/run_both_engines.py`. Des scénarios lancés ensemble se font rater entre eux le contrôle « Settings.xml » : les rejouer seuls.
+
+## Étape 11 : vu-mètres et sondes (24 décembre 2026)
+
+**Comment** : chaque plugin, chaque stem et le Main note un niveau par bloc, **daté à l'horloge où le bloc s'entend** (`engine/src/meter.rs`) : le graphe
+calcule en avance, le dernier niveau écrit n'est pas encore sorti. L'interface lit le plus fort de ce qui s'est entendu depuis sa dernière lecture (une seconde au plus). Un anneau
+de 1024 mots atomiques par vu-mètre ; ils vivent dans l'app et survivent aux moteurs. Un rendu n'en reçoit pas, donc n'en alimente aucun. Afficher un
+vu-mètre ne touche pas au graphe. Côté app : `OBJRustTaps.h` (ce qui est mesuré), `OBJRustMeters.h` (les méthodes).
+
+Mêmes conventions que Tracktion : plugin en valeur efficace, après ses trims ; stem en crête, après son gain ; Main en crête, **avant** son fader.
+La sonie autour d'un plugin (gain compensé) et l'écoute de son entrée utilisent le même calcul sous les deux moteurs, sorti d'`OBJPluginProbe.h` vers `OBJProbeMeasure.h`.
+
+| Mesuré | |
+|---|---|
+| Niveaux contre Tracktion, 68 projets (`tools/compare_meters.py`), par demi-seconde, bords tolérés à 60 ms | médiane 0,000 dB partout |
+| Main, 413 mesures | 95 % sous 0,11 dB, pire 2,09 (`midi_tour`) |
+| Stems, 28 mesures | pire 0,00 dB |
+| Plugins, 652 mesures | 95 % sous 0,18 dB, pire 0,84 |
+| Coût, banc optimisé, 404 vu-mètres allumés contre éteints, 6 paires alternées | 0,8 % d'un cœur, soit 0,002 % chacun |
+| Coût, app Release, 400 vu-mètres, 4 paires alternées | 0,2 % d'un cœur, sous le bruit de mesure |
+| Allocations du moteur et verrous sur les fils audio | 0 et 0 |
+| Moteur éteint | 68 exports sur 68 identiques au bit |
+| son, gestes, rafale, boucle ; `verify --compat` avec et sans hôtes ; `check_session` ; compat macOS 12 | 68 sur 68, 68 sur 68, verts ; 0 hors seuil ; 0 problème ; vert |
+| Scénarios concernés, 22, sous les deux moteurs | `plugin_meters` vert ; un seul rouge propre à Rust hors `record` : `input_chains`, ci-dessous |
+
+La comparaison des 68 projets a été faite avant un dernier réglage de la lecture (une seconde de mémoire au lieu d'un quart) ; 20 projets rejoués après : mêmes écarts.
+
+**`son` sur machine chargée** (VLC, WebTorrent, charge 15 à 20) : 66 sur 68 à trois passages sur cinq environ, jamais les mêmes projets, un anneau vide à chaque fois.
+L'app d'avant cette étape fait pareil (66 puis 68). C'est peut-être aussi l'explication du 66 sur 68 de `gestes` en 10.5 : pas prouvé.
+
+**Défaut ouvert, antérieur à cette étape** : fermer une entrée puis la déposer aussitôt dans la timeline peut donner une copie du plugin à ses **réglages d'usine**
+(`input_chains`, H6). Rouge 2 fois sur 3 sur l'app de 10.6 aussi ; jamais vu sous Tracktion. L'état faux est bien dans l'instance, pas seulement à l'affichage.
+Dès qu'on lit ou trace l'état du plugin plus tôt, il disparaît (14 essais sur 14) : une affaire de moment. Cause non trouvée ; chercher du côté de `Rack::take` / `apply` (`rack.h`).
+
+Le pire écart (`midi_tour`) n'est pas analysé. Rouges restants de `computer_keyboard` (2) et `plugin_expert` (1) : les mêmes sous Tracktion. `record` : 4, tous « cold stall » (3 en 10.5).
+
+**Défauts trouvés et corrigés**
+- Un stem détaché du Main s'entendait encore dans le Main en lecture. L'export, lui, le garde sous les deux moteurs (déjà signalé comme étrange dans `scenario_sidechain.py`).
+- Le vu-mètre du Main était lu après son fader.
+- Une image ramenée à 0 par un changement de tempo en mode BPM (l'app relisait une position que ce moteur n'a pas) : corrigé d'après le code, **pas essayé**.
+
+**Différence** : une chaîne a toujours deux canaux sous Rust. `debug.plugin_input` y lit donc `channels` = 2 pour un signal mono (gauche et droite identiques) ;
+une sonie en mono pourrait se lire jusqu'à 3 dB plus haut, à l'entrée comme à la sortie : la compensation n'en change pas. Estimé, pas mesuré.
+
+### Ce qui reste dans `missingCalls`
+
+74 méthodes d'`OBJEngineCore` ne sont pas portées. Appelées sous Rust, elles sont comptées et ne font rien.
+
+| Famille | Méthodes | Pourquoi |
+|---|---|---|
+| Gestes déjà portés par le document | création, déplacement, fenêtre, fondus, volume, vitesse, sens, boucle et notes d'un objet ; groupes, aux, stems et leurs gains ; ajout, ordre, état allumé et trims des plugins ; envois, clés, automation ; `beginBridgeSync` et suite, `beginPlaybackEdit` et suite | le moteur lit le résultat dans le document : rien à faire, rien ne manque |
+| ARA | `setARASource…`, `openARAEditor…`, `captureARAArchive…`, `araStatus…`, `araAnalysedNotes…`, `removeARASource…`, `closeARAEditor…`, `isARAArchiveStale…`, `notifyARASelection`, `resolveARAPluginInfo…`, `debugARAProbe`, `debugMarkARAStale`, les deux `setOnARA…` | étape 12 : **manque réel** |
+| Diagnostics de l'intérieur de Tracktion | `bridgeReport`, `parallelismCensus`, `chainLayoutForObjectID`, `diagnosVST3Load`, `diagnosePlugin…`, `diagnosticScanPlugins` | décrivent des pistes, des lecteurs et des formats que ce moteur n'a pas |
+| Entretien de Tracktion | `releaseStalePlaybackGraph`, `releaseAudioReadersForPaths`, `relocateSourceFilesFrom` | ce moteur ne garde ni vieux graphe ni lecteur ouvert par chemin ; les chemins viennent du document |
+| Méthodes de classe | `exportPeakResolution`, `isVirtualAudio`, `isVirtualMidi`, `setVirtualAudio`, `setVirtualMidi`, `setAudioDisabled` | servies par `OBJEngineCore` lui-même : absentes en apparence seulement |
+
+**Pas prouvé** : rien n'a été vu à l'écran ni écouté ; les vu-mètres pendant l'écoute d'une vraie entrée.
 
 ## Points à trancher par l'utilisateur
 

@@ -16,6 +16,7 @@ mod auto;
 mod clip;
 mod dsp;
 mod map;
+mod meter;
 mod midi;
 mod morph;
 mod rec;
@@ -24,6 +25,7 @@ use auto::{ticks, ticks_in, Auto, OPCurve, OPTick, DB, PAN, PARAMS, TICKS};
 use clip::{Clip, OPKnot, Phases, Source, Table, Warp};
 use dsp::{pan_gains, Compressor, Envelope, Ramp};
 use map::{local, Fold, Map, Runs};
+use meter::Meter;
 use midi::{Events, Follow, MidiClip, MidiIn, OPMidi, OPNote, Player, Post};
 use wait::{now_ticks, relax, Waiter};
 
@@ -32,7 +34,8 @@ use wait::{now_ticks, relax, Waiter};
 pub struct OPSource { ch: [*const f32; 2], frames: i64, sr: f64 }
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct OPFx { kind: i32, id: i32, latency: i32, host: i32, slot: i32, p: [f32; 6], voices: *const OPFx, counts: *const i32, num_voices: i32, num_curves: i32, curves: *const OPCurve, lags: *const i32, num_lags: i32, key: i32, print: u64 }
+pub struct OPFx { kind: i32, id: i32, latency: i32, host: i32, slot: i32, p: [f32; 6], voices: *const OPFx, counts: *const i32, num_voices: i32, num_curves: i32, curves: *const OPCurve, lags: *const i32, num_lags: i32, key: i32, print: u64,
+    meter: *const Meter, ear_in: *mut c_void, ear_out: *mut c_void, ear_gain: f32, _pad: i32 }
 const RACK: i32 = 5;
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -40,7 +43,7 @@ pub struct OPNode {
     kind: i32, parent: i32, start: f64, duration: f64, source: i32, muted: i32, offset: f64, speed: f64,
     loop_in: f64, loop_out: f64, fade_in: f64, fade_out: f64, curve_in: i32, curve_out: i32,
     bend_in: f32, bend_out: f32, gain_db: f32, pan: f32, fx: *const OPFx, num_fx: i32, lead: i32, channels: i32, key: i32, midi: *const OPNote, num_midi: i32, num_curves: i32, curves: *const OPCurve,
-    warp: *const OPKnot, num_warp: i32, reversed: i32, folds: *const OPFold, num_folds: i32, _pad: i32, print: u64,
+    warp: *const OPKnot, num_warp: i32, reversed: i32, folds: *const OPFold, num_folds: i32, meter_pre: i32, print: u64, meter: *const Meter,
 }
 /// Un groupe borné vu par son contenu : ses bords sur sa timeline, et la boucle (vide = aucune) dans le temps du contenu.
 #[repr(C)]
@@ -58,6 +61,8 @@ const POST: usize = 2048;
 #[derive(Clone, Copy)]
 pub struct OPHost { req: *const AtomicU32, dead: *const AtomicI32, slots: *const OPSlot, num_slots: i32, _pad: i32 }
 type ProcessFn = extern "C" fn(*mut c_void, i32, *const *mut f32, *const *const f32, i32, *const OPMidi, i32, *const OPTick, i32, i64, i32);
+/// Une oreille autour d'un effet (la sonie de ce qui entre et de ce qui sort) : (oreille, après ?, gain à défaire, canaux, taille).
+type EarFn = Option<unsafe extern "C" fn(*mut c_void, i32, f32, *const *const f32, i32)>;
 type ThreadFn = extern "C" fn(*mut c_void, i32);
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -66,7 +71,7 @@ pub struct OPConfig {
     nodes: *const OPNode, sends: *const OPSend, sources: *const OPSource, hosts: *const OPHost,
     num_nodes: i32, num_sends: i32, num_sources: i32, num_hosts: i32,
     sinc: *const f32, sinc_len: i32, sinc_inc: i32,
-    ctx: *mut c_void, process: ProcessFn, thread_start: ThreadFn, thread_stop: ThreadFn,
+    ctx: *mut c_void, process: ProcessFn, thread_start: ThreadFn, thread_stop: ThreadFn, ear: EarFn,
 }
 
 const CLIP: i32 = 0;
@@ -173,7 +178,8 @@ struct Slot { fx: Fx, print: u64, lat: i64, auto: Option<Auto>, lags: Vec<i32>,
     /// Son entrée latérale, dans `Node::sides`.
     side: Option<usize>,
     /// `compat` : Tracktion coupe ses tranches sur le bloc de SORTIE, donc décalées de la latence déjà traversée.
-    phase: Option<i64> }
+    phase: Option<i64>,
+    meter: *const Meter, ears: [*mut c_void; 2], ear_gain: f32 }
 
 struct Voice { fx: Vec<Slot>, delay: Option<Delay>, buf: Stereo }
 
@@ -225,7 +231,7 @@ unsafe fn build_fx(fx: &[OPFx], sides: &[i32], hosts: &[OPHost], sr: f64, n: usi
         let mut auto = if f.num_curves > 0 { Auto::new(std::slice::from_raw_parts(f.curves, f.num_curves as usize), f.p, false, sr, auto::grid(sr), opens) } else { None };
         let lags = if f.num_lags > 0 { std::slice::from_raw_parts(f.lags, f.num_lags as usize).to_vec() } else { vec![] };
         if let (Some(a), Some(p)) = (&mut auto, phase) { a.phase = p; a.snap = n as i64; }
-        Slot { fx, print: f.print, lat: latency_of(std::slice::from_ref(f), n), auto, lags, phase: entry, side: sides.iter().position(|&k| k == f.key && k > 0) }
+        Slot { fx, print: f.print, lat: latency_of(std::slice::from_ref(f), n), auto, lags, phase: entry, meter: f.meter, ears: [f.ear_in, f.ear_out], ear_gain: f.ear_gain, side: sides.iter().position(|&k| k == f.key && k > 0) }
     }).collect()
 }
 
@@ -290,6 +296,9 @@ struct Node {
     tail: Option<Tail>,
     /// Jusqu'où il a tourné. Un volume changé pendant qu'il dormait est à sa valeur au réveil, il n'y glisse pas. Pas en aval d'une entrée : une écoute s'ouvre en fondu.
     ran: i64,
+    /// La crête de ce qui sort de lui ; après son gain, ou avant si `meter_pre`.
+    meter: *const Meter,
+    meter_pre: bool,
 }
 #[derive(Clone, Copy)]
 struct Tail { loud: i64, until: i64 }
@@ -317,6 +326,7 @@ struct Shared {
     process: ProcessFn,
     thread_start: ThreadFn,
     thread_stop: ThreadFn,
+    ear: EarFn,
     waiter: Waiter,
     /// Un nœud n'est touché que par le fil qui a pris sa tâche ; ses lecteurs passent après lui.
     nodes: Vec<UnsafeCell<Node>>,
@@ -609,7 +619,9 @@ impl Shared {
         if let (true, Some(t)) = (any, &mut nd.tail) { if l.iter().chain(r.iter()).any(|x| x.abs() > TAIL_FLOOR) { t.loud = pos; } }
 
         // --- fader, fenêtre, envois
+        let level = |pre: bool, l: &[f32], r: &[f32]| if let (true, NORMAL, Some(m)) = (nd.meter_pre == pre, mode, unsafe { nd.meter.as_ref() }) { if m.wants() { m.peak(t_out, l, r); } };
         if any {
+            level(true, l, r);
             let g = &self.gains[i];
             let steps = (GAIN_RAMP * sr) as i32;
             if let Some(a) = &mut nd.auto {
@@ -629,6 +641,7 @@ impl Shared {
             if let Some(e) = &nd.env { shut(e, &r_out, old_out.as_ref().map(|(e, u)| (*e, u)), l, r); }
             if nd.kind == SEND { for u in r_out.iter().filter(|u| u.pre) { for c in [&mut *l, &mut *r] { c[u.off..u.off + u.len].fill(0.0); } } }
         }
+        if any { level(false, l, r); }
         for (t, o) in nd.taps.iter_mut().zip(sends.iter_mut()).filter(|(t, _)| t.kind == TAP_POST && !(t.bare && any)) {
             send(t, o, l, r, None, &r_out, !any);
         }
@@ -646,7 +659,8 @@ impl Shared {
     #[allow(clippy::too_many_arguments)]
     unsafe fn run_series(&self, folds: &[Fold], window: Option<&Envelope>, fx: &mut [Slot], sides: &[Stereo], l: &mut [f32], r: &mut [f32], pos: i64, mut clock: i64, notes: &[OPMidi], any: &mut bool, lost: &mut bool) -> i64 {
         let n = self.n;
-        for Slot { fx, lat, auto, lags, phase, side, .. } in fx {
+        for Slot { fx, lat, auto, lags, phase, side, meter, ears, ear_gain, .. } in fx {
+            self.hear(ears[0], 0, 1.0, l, r);
             let side = side.map(|k| &sides[k]);
             // L'horloge de ce qui entre ; un plugin lit ses courbes à celle de ce qui sort de lui.
             let entry = clock;
@@ -721,8 +735,14 @@ impl Shared {
                     *any = out;
                 }
             }
+            self.hear(ears[1], 1, *ear_gain, l, r);
+            if let Some(m) = meter.as_ref() { if m.wants() && self.mode.load(Relaxed) == NORMAL { m.rms(clock, l, r); } }
         }
         clock
+    }
+
+    unsafe fn hear(&self, ear: *mut c_void, after: i32, gain: f32, l: &[f32], r: &[f32]) {
+        if let (false, Some(f), NORMAL) = (ear.is_null(), self.ear, self.mode.load(Relaxed)) { f(ear, after, gain, [l.as_ptr(), r.as_ptr()].as_ptr(), l.len() as i32); }
     }
 
     /// Une chaîne isolée : relève la réponse au bloc d'avant, confie le bloc courant. Un hôte mort
@@ -1020,7 +1040,7 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
             Fold { start, end, open: start.div_euclid(b) * b, close: (end + b - 1).div_euclid(b) * b, inn, len: if f.loop_out > f.loop_in { len.max(1) } else { 0 }, from, per: per.max(1.0 / sr), sr }
         }).collect();
         let tail = has_plugin(&fx).then_some(Tail { loud: i64::MIN / 2, until: i64::MIN / 2 });
-        built.push(Node { tail, ran: i64::MIN / 2, folds, notes, player, gate, keys: std::ptr::null(), events: Events::new(notey[i]), played: Events::new(notey[i]), kind: x.kind, lout: lout[i], lat: lat[i], slack: 0, fade: None, release: 0, replay: i64::MIN, muted: x.muted == 1, dry_off: x.muted == 2, always: live[i] || x.duration >= 1e5, env, clip, edges: vec![], sides: side_keys.iter().map(|_| stereo(n)).collect(), fx,
+        built.push(Node { meter: x.meter, meter_pre: x.meter_pre != 0, tail, ran: i64::MIN / 2, folds, notes, player, gate, keys: std::ptr::null(), events: Events::new(notey[i]), played: Events::new(notey[i]), kind: x.kind, lout: lout[i], lat: lat[i], slack: 0, fade: None, release: 0, replay: i64::MIN, muted: x.muted == 1, dry_off: x.muted == 2, always: live[i] || x.duration >= 1e5, env, clip, edges: vec![], sides: side_keys.iter().map(|_| stereo(n)).collect(), fx,
                           gain: [Ramp::new(g.0), Ramp::new(g.1)], auto, taps, outs, lost: false, ring: std::ptr::null(),
                           input: (x.source.max(0) as usize, x.channels.max(1) as usize) });
     }
@@ -1051,7 +1071,7 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
     let ins = built.iter().map(|x| x.edges.iter().map(|e| (e.from, e.out, e.side, e.delay.as_ref().map_or(0, |d| d.n as i64))).collect()).collect();
     let s = Arc::new(Shared {
         shape, ins, morph: UnsafeCell::new(None), mode: AtomicI32::new(NORMAL),
-        sr, n, spin: c.spin, offline: c.offline != 0, compat: c.compat != 0, ctx: c.ctx, process: c.process, thread_start: c.thread_start, thread_stop: c.thread_stop,
+        sr, n, spin: c.spin, offline: c.offline != 0, compat: c.compat != 0, ctx: c.ctx, process: c.process, thread_start: c.thread_start, thread_stop: c.thread_stop, ear: c.ear,
         waiter: Waiter::new(0),
         gains: nodes.iter().map(|x| { let g = pan_gains(x.gain_db, x.pan); [AtomicU32::new(g.0.to_bits()), AtomicU32::new(g.1.to_bits())] }).collect(),
         parent: nodes.iter().map(|x| if x.parent >= 0 { x.parent as usize } else { usize::MAX }).collect(),

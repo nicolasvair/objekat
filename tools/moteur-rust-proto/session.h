@@ -27,7 +27,7 @@ static long pageFaults() { task_events_info_data_t e; mach_msg_type_number_t n =
 // sur le fil principal (un AU ne s'ouvre que là).
 struct Doc {
     struct Open { juce::String base; std::shared_ptr<juce::AudioPluginInstance> p; std::shared_ptr<std::array<float, 4>> last; int serial; };
-    Plan plan; std::vector<Plug> owned; FxBuild built; std::vector<std::vector<OPFx>> fx; std::vector<OPSource> src; std::vector<int> slot;
+    Plan plan; std::vector<Plug> owned; FxBuild built; std::vector<std::vector<OPFx>> fx; std::vector<void*> meters; std::vector<OPSource> src; std::vector<int> slot;
     std::map<juce::String, Open> open; int fresh = 0;
     int find (const juce::String& name) const { for (size_t i = 0; i < plan.names.size(); ++i) if (plan.names[i] == name) return (int) i; return -1; }
 };
@@ -59,7 +59,7 @@ struct Take { std::string path; int first, count; };
 struct RecRun { void* rec = nullptr; int64_t c0 = 0, c1 = -1; std::vector<Take> takes; };
 
 struct Session {
-    Transport* transport = &gTransport;
+    Transport* transport = &gTransport; bool detach = true;
     double sr; int H, S; bool offline; int workers; bool best = offline;      // le filtre des fichiers : celui du rendu, ou celui de la lecture
     int64_t delay = 0, margin = 256, ahead = 0;
     std::shared_ptr<Doc> doc;                     // celui de `pair`
@@ -78,7 +78,7 @@ struct Session {
     // Un fichier a changé sur le disque : le prochain document le relit. L'ancien reste à qui le joue encore.
     void forget (const juce::String& path) { sounds.erase (path); ++versions[path]; }
     std::shared_ptr<Doc> read (const juce::var& json, const juce::File& folder, const std::map<juce::String, juce::XmlElement>* living = nullptr) {
-        auto D = std::make_shared<Doc>(); auto& plan = D->plan; plan.cache = &sounds; plan.sr = sr; plan.transport = transport; plan.living = living; const bool ok = loadPlan (plan, json, folder, true); plan.living = nullptr; if (! ok) return nullptr;
+        auto D = std::make_shared<Doc>(); auto& plan = D->plan; plan.cache = &sounds; plan.sr = sr; plan.transport = transport; plan.detach = detach; plan.living = living; const bool ok = loadPlan (plan, json, folder, true); plan.living = nullptr; if (! ok) return nullptr;
         for (auto& [path, k] : plan.soundIndex) if (auto v = versions.find (path); v != versions.end()) plan.sounds[(size_t) k]->version = v->second;
         for (auto& s : plan.sounds) D->src.push_back ({ { s->data.getNumChannels() > 0 ? s->data.getReadPointer (0) : nullptr, s->data.getNumChannels() > 1 ? s->data.getReadPointer (1) : nullptr }, s->data.getNumSamples(), s->sr });
         std::map<juce::String, int> seen; for (auto& n : plan.names) { if (const int k = seen[n]++) n << "#" << k; D->slot.push_back (slotOf (n)); }
@@ -87,10 +87,12 @@ struct Session {
     }
     // Dans l'app, les instances vivent ailleurs (rack.h) : le document ne fait que les emprunter. Sans elle, il ouvre et ferme les siennes.
     std::function<Doc::Open (const PluginDef&, const juce::String& id)> lend;
+    Taps* taps = nullptr; void (*ear) (void*, int32_t, float, const float* const*, int32_t) = nullptr;      // ils survivent à la session
     std::shared_ptr<Doc> fit (const std::shared_ptr<Doc>& D, const std::shared_ptr<Doc>& last) {
         auto& plan = D->plan;
         if (gHosts) gHosts->prefetch (plan.plugins, [&] (const PluginDef& d) { if (! last) return true; if (last->open.count (d.key)) return false; return ! restate || std::none_of (last->open.begin(), last->open.end(), [&] (auto& e) { return e.second.base == d.base; }); });
-        D->fx.resize (plan.nodes.size()); D->built.stamp = printFx;
+        D->fx.resize (plan.nodes.size()); D->built.stamp = printFx; D->built.taps = taps;
+        D->meters.resize (plan.nodes.size()); if (taps) for (size_t i = 0; i < plan.nodes.size(); ++i) if (plan.nodes[i].kind == OP_STEM || plan.nodes[i].kind == OP_MASTER) D->meters[i] = taps->stem (plan.nodes[i].kind == OP_MASTER ? juce::String ("main") : plan.names[i]);
         for (size_t i = 0; i < plan.nodes.size(); ++i) D->built.make (plan.fx[i], D->fx[i], [&] (const FxDef& f, std::vector<OPFx>& to) {
             OPFx o {}; o.host = -1; o.kind = f.kind;
             for (int k : f.plugins) {
@@ -107,7 +109,7 @@ struct Session {
                 // Une instance qui s'en va emporte les notes qu'elle tenait.
                 if (! have) { auto one = q.p; q.p = std::shared_ptr<juce::AudioPluginInstance> (one.get(), [one, serial] (auto*) mutable { letGo (serial); one.reset(); }); }
                 q.serial = serial; q.last = trims; D->open[id] = { base, q.p, trims, serial }; o.print = 1 + (uint64_t) serial;
-                o.key = k == f.plugins[0] ? f.key : 0; o.id = (int) D->owned.size(); o.latency = q->getLatencySamples(); D->built.lag (o, q); to.push_back (o); D->owned.push_back (std::move (q));
+                o.key = k == f.plugins[0] ? f.key : 0; o.id = (int) D->owned.size(); o.latency = q->getLatencySamples(); D->built.lag (o, q); D->built.tap (o, d.uid, d.uid, d.uid, d.undo); to.push_back (o); D->owned.push_back (std::move (q));
             }
             return true;
         });
@@ -174,9 +176,9 @@ struct Session {
     void create (Doc& D, Graph& g, int block, int w) {
         auto& fx = D.fx; auto& src = D.src;
         g.ctx.base.periodMs = 1000.0 * block / sr; g.ctx.base.rt = ! offline; if (gHosts) g.ctx.base.wakeMs = gHosts->wakeMs; g.ctx.base.budgetMs = offline || ! gHosts ? 0 : block == H ? 0.6 * g.ctx.base.periodMs : 1000.0 * (double) ahead / sr / 2; g.ctx.plugs = &D.owned;
-        for (size_t i = 0; i < g.nodes.size(); ++i) { g.nodes[i].fx = nullptr; g.nodes[i].num_fx = 0; if (g.from[i] >= 0) { auto& f = fx[(size_t) g.from[i]]; g.nodes[i].fx = f.data(); g.nodes[i].num_fx = (int) f.size(); } }
+        for (size_t i = 0; i < g.nodes.size(); ++i) { g.nodes[i].fx = nullptr; g.nodes[i].num_fx = 0; if (g.from[i] >= 0) { auto& f = fx[(size_t) g.from[i]]; g.nodes[i].fx = f.data(); g.nodes[i].num_fx = (int) f.size(); g.nodes[i].meter = D.meters[(size_t) g.from[i]]; g.nodes[i].meter_pre = D.plan.nodes[(size_t) g.from[i]].kind == OP_MASTER; } }
         OPConfig c {}; c.sr = sr; c.block = block; c.workers = w; c.spin = 1000; c.offline = offline; c.nodes = g.nodes.data(); c.num_nodes = (int) g.nodes.size(); c.sends = g.sends.data(); c.num_sends = (int) g.sends.size();
-        c.sources = src.data(); c.num_sources = (int) src.size(); c.sinc = op_sinc_table (best, &c.sinc_len, &c.sinc_inc); c.ctx = &g.ctx; c.process = sessionProcess; c.thread_start = threadStart; c.thread_stop = threadStop;
+        c.sources = src.data(); c.num_sources = (int) src.size(); c.sinc = op_sinc_table (best, &c.sinc_len, &c.sinc_inc); c.ctx = &g.ctx; c.process = sessionProcess; c.thread_start = threadStart; c.thread_stop = threadStop; c.ear = ear;
         g.eng = op_create (&c); op_set_map (g.eng, map);
     }
 
@@ -431,6 +433,15 @@ static inline float noiseAt (int64_t clock, int ch) {
 }
 
 #ifndef OP_EMBED
+// `--meters=1` : un vu-mètre à chaque plugin et à chaque bus, tous allumés, lus comme par l'interface. `--meters=0` : posés, éteints.
+struct BenchTaps : Taps {
+    std::map<juce::String, void*> all; bool on = false; double sum = 0;
+    void* meter (const juce::String& k) override { auto& m = all[k]; if (! m) { m = op_meter_create(); op_meter_on (m, on); } return m; }
+    void* stem (const juce::String& k) override { return meter (k); }
+    void* ear (const juce::String&) override { return this; }
+    void read (int64_t now) { for (auto& [k, m] : all) sum += op_meter_read (m, now, 12000); }
+    static void hear (void* t, int32_t, float, const float* const*, int32_t) { std::atomic_signal_fence (std::memory_order_seq_cst); juce::ignoreUnused (t); }
+};
 static int session (std::map<std::string, std::string>& a, const std::vector<std::string>& pos) {
     auto opt = [&] (const char* k, double d) { return a.count (k) ? atof (a[k].c_str()) : d; };
     const std::string device = a.count ("device") ? a["device"] : "offline"; const bool offline = device == "offline", counting = a.count ("count-allocs");
@@ -452,6 +463,7 @@ static int session (std::map<std::string, std::string>& a, const std::vector<std
     if (a.count ("ahead")) x.ahead = (int64_t) opt ("ahead", 2) * S; x.stallMs = opt ("stall-ms", 0);
     if (a.count ("midi-log")) gMidiLog = fopen (a["midi-log"].c_str(), "w");
     x.restate = opt ("restate", 1) != 0; if (a.count ("best")) x.best = opt ("best", 1) != 0;
+    static BenchTaps taps; if (a.count ("meters")) { taps.on = opt ("meters", 1) != 0; x.taps = &taps; x.ear = BenchTaps::hear; }
     x.formats = &fm; x.doc = x.newest = x.open (juce::File::getCurrentWorkingDirectory().getChildFile (pos[1]), nullptr); if (! x.doc) return 2;
     x.begin(); auto& plan = x.doc->plan;
     std::vector<Listen> listens; std::vector<int> groups; for (size_t i = 0; i < plan.nodes.size(); ++i) if (plan.nodes[i].kind == OP_GROUP) groups.push_back ((int) i);
@@ -530,7 +542,7 @@ static int session (std::map<std::string, std::string>& a, const std::vector<std
         // Le joueur : un fil à part, réveillé à l'heure, qui ne connaît que l'heure.
         std::thread player ([&] { if (press.empty()) return; makeRealtime (1); while (x.stampSeq.load() < 200) usleep (1000);
             for (auto& p : press) { if (p.at >= total) break; uint64_t t; for (;;) { const int64_t c = x.stampClock.load(); const uint64_t u = x.stampTime.load(); t = u + msToTicks (1000.0 * (double) (p.at - c) / sr); if (p.at - c < sr / 20) break; usleep (20000); } mach_wait_until (t); const uint64_t n = mach_absolute_time(); x.key (x.clockAt (n), p.a, p.b, p.c); } });
-        while (! done.load()) if (! x.prepareNext()) { x.prune(); usleep (1000); } else { tick.fetch_add (1); wakeShared (tick, kWait); }
+        for (int turn = 0; ! done.load(); ++turn) if (! x.prepareNext()) { x.prune(); if (taps.on && turn % 33 == 0) taps.read (x.now.load()); usleep (1000); } else { tick.fetch_add (1); wakeShared (tick, kWait); }
         rt.join(); player.join(); quit.store (true); tick++; wakeShared (tick, kWait); driver.join(); if (wgErr) { fprintf (stderr, "intervalle audio refusé : %d\n", wgErr); return 4; }
     }
     const long missed = x.missed() - m0; malloc_logger = nullptr; x.finishRec (true);
@@ -545,6 +557,7 @@ static int session (std::map<std::string, std::string>& a, const std::vector<std
     if (gMidiLog) fclose (gMidiLog);
     { double worst = 0; for (double v : x.openMs) worst = std::max (worst, v); x.newest = x.doc; x.old.reset(); x.prune(); std::set<juce::AudioPluginInstance*> all; for (auto& d : x.docs) for (auto& [id, q] : d->open) all.insert (q.p.get());
       printf (",\"edits\":%ld,\"touched\":%ld,\"twice\":%ld,\"open_ms\":%.1f,\"docs\":%zu,\"instances\":%zu", x.edits, x.touched, x.twice, worst, x.docs.size(), all.size()); }
+    if (a.count ("meters")) printf (",\"meters\":%zu,\"meters_sum\":%.3f", taps.all.size(), taps.sum);
     if (counting) printf (",\"alloc_engine\":%ld,\"alloc_plugin\":%ld", gAllocEngine.load(), gAllocPlugin.load());
     if (auto f = (void (*) (long*)) dlsym (RTLD_DEFAULT, "spy_counts")) { long v[2]; f (v); printf (",\"locks\":%ld,\"file_io\":%ld", v[0], v[1]); }
     if (gHeldMax.load()) printf (",\"held\":%d,\"held_max\":%d", gHeld.load(), gHeldMax.load());

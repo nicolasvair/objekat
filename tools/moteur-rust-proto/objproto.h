@@ -30,6 +30,8 @@ typedef struct OPFx {
     const int32_t* lags;         // un par plugin automatisé de la chaîne : la latence cumulée jusqu'à sa sortie
     int32_t num_lags, key;       // choix de canal : `id` = 1 gauche, 2 droite, 3 somme ; key > 0 : son entrée latérale (OPSend.key), pour le premier plugin d'une chaîne
     uint64_t print;              // pour op_morph : ce qui fait de lui le même effet, son état compris (un plugin : son instance)
+    const void* meter;           // nul, ou un op_meter : la valeur efficace de ce qui sort de lui
+    void *ear_in, *ear_out; float ear_gain; int32_t pad;     // nuls, ou donnés à OPConfig.ear avant et après lui ; ear_gain : le gain que l'oreille doit défaire
 } OPFx;
 
 typedef struct OPMidi { int64_t at; uint8_t b[3], live; } OPMidi;     // un message dans un bloc
@@ -55,8 +57,9 @@ typedef struct OPNode {
     const OPNote* midi; int32_t num_midi, num_curves;          // OP_MIDI : triés ; bouclé : loop_out - loop_in = la période, `offset` = où elle en est au bord gauche
     const OPCurve* curves;
     const OPKnot* warp; int32_t num_warp, reversed;            // courbe de vitesse (remplace `speed`) ; source lue à rebours, `offset` compté depuis sa fin
-    const struct OPFold* folds; int32_t num_folds, pad;       // les groupes bornés qui contiennent ce nœud, du plus grand au plus petit
+    const struct OPFold* folds; int32_t num_folds, meter_pre;       // les groupes bornés qui contiennent ce nœud, du plus grand au plus petit
     uint64_t print;              // pour op_morph : deux nœuds de même clé et de même empreinte jouent la même chose, gain, pan, envois et effets mis à part
+    const void* meter;           // nul, ou un op_meter : la crête de ce qui sort de lui, après son gain (`meter_pre` : avant, comme le vu-mètre du Main de l'app)
 } OPNode;
 
 typedef struct OPSend { int32_t from, to, tap; float level_db; const OPCurve* curve; int32_t mark, bare, key, pad; uint64_t print; } OPSend;   // mark : l'effet MARK d'où il part ; bare : ni fenêtre ni niveau ; key > 0 : va à l'entrée latérale de l'effet qui porte ce numéro
@@ -75,6 +78,7 @@ typedef struct OPConfig {
     void (*process) (void* ctx, int32_t id, float* const* ch, const float* const* key, int32_t n, const struct OPMidi*, int32_t num_midi, const OPTick*, int32_t num_ticks, int64_t time, int32_t playing);      // time : la timeline à l'entrée du bloc
     void (*thread_start) (void* ctx, int32_t worker);
     void (*thread_stop) (void* ctx, int32_t worker);
+    void (*ear) (void* ear, int32_t after, float gain, const float* const* ch, int32_t n);      // fil audio ; nul : personne n'écoute
 } OPConfig;
 
 void*   op_create  (const OPConfig*);
@@ -122,6 +126,12 @@ int32_t  op_rec_status (const void*);                                           
 void     op_rec_stall (const void*, int64_t ms);
 void     op_rec_min_free (int64_t mb);      // test : seuil de place libre (50 Mo)
 void     op_rec_close (void*, int64_t* frames, int64_t* lost);
+// Les vu-mètres (meter.rs) : un niveau par bloc, daté à l'horloge où il s'entend. Partagés entre moteurs, ils leur survivent.
+void*    op_meter_create (void);
+void     op_meter_destroy (void*);
+void     op_meter_on (const void*, int32_t on);
+void     op_meter_clear (const void*);
+float    op_meter_read (const void*, int64_t now, int64_t most);     // le plus fort de ce qui s'est entendu depuis la dernière lecture, linéaire
 const float* op_sinc_table (int best, int* len, int* inc);
 #ifdef __cplusplus
 }

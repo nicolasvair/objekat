@@ -7,7 +7,7 @@ struct Bounce {
     Transport clock; Session x; std::shared_ptr<Doc> doc; std::vector<Doc::Open> mine; std::vector<char> tried; Graph g;
 
     Bounce (double rate, int workers, juce::AudioPluginFormatManager& fm) : x (rate, kBlock, kBlock, true, workers) {
-        x.formats = &fm; x.transport = &clock; x.serials = 1 << 20;      // hors du compte des notes tenues : il est à la lecture
+        x.formats = &fm; x.transport = &clock; x.detach = false; x.serials = 1 << 20;      // hors du compte des notes tenues : il est à la lecture
         x.lend = [this] (const PluginDef& d, const juce::String&) { return mine[(size_t) (&d - doc->plan.plugins.data())]; };
     }
     bool read (const juce::var& json, const juce::File& folder, const std::map<juce::String, juce::XmlElement>& states) {

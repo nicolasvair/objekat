@@ -23,6 +23,8 @@ namespace oprust {
 #include "../Shared/OBJInputLayout.h"
 #include <set>
 
+#include "OBJRustTaps.h"
+
 using oprust::Player;
 
 static NSString* rustNS(const juce::String& s) { NSString* n = [NSString stringWithUTF8String:s.toRawUTF8()]; return n ? n : @""; }
@@ -97,6 +99,7 @@ static BOOL gOBJAudioDisabled = NO;
     std::map<juce::String, std::pair<int, std::map<std::string, bool>>> _widths; std::set<juce::String> _refused;
     std::map<juce::String, std::unique_ptr<juce::DocumentWindow>> _windows; std::set<juce::String> _contentWatched;
     std::unique_ptr<juce::AudioDeviceManager> _cards;
+    std::unique_ptr<OBJRustTaps> _taps;           // before the player: its graphs write to it
     OBJRustCardCallback _card;
     std::shared_ptr<Player> _player;
     std::mutex _playerLock;                       // `_player` is read by the reading queue
@@ -141,7 +144,7 @@ static BOOL gOBJAudioDisabled = NO;
     _missing = [NSMutableDictionary new]; _tempo = 120; _num = _den = 4;
     juce::addDefaultFormatsToManager(_formats);
     if (NSString* xml = [[NSUserDefaults standardUserDefaults] stringForKey:kOBJPluginCacheKey]) if (auto x = juce::parseXML(rustJ(xml))) _known.recreateFromXml(*x);
-    _rack = std::make_unique<oprust::Rack>(_formats, _known);
+    _rack = std::make_unique<oprust::Rack>(_formats, _known); _taps = std::make_unique<OBJRustTaps>();
     _cards = std::make_unique<juce::AudioDeviceManager>();
     _noCard = gOBJAudioDisabled = LaunchHasFlag(@"--no-audio"); if (_noCard) objvirtual::state().active = false;
     // The virtual card BEFORE the first use of the manager: JUCE then never creates the system's (@see OBJEngineCore -init).
@@ -186,11 +189,12 @@ static BOOL LaunchHasFlag(NSString* f) { return [[[NSProcessInfo processInfo] ar
     if (_recordingActive) [self stop];
     auto next = std::make_shared<Player>(sr, h, _formats);
     auto* rack = _rack.get(); next->x.lend = [rack](const oprust::PluginDef& d, const juce::String& id) { auto g = rack->lend(d, id); return g ? oprust::Doc::Open { {}, g->p, g->last, g->serial } : oprust::Doc::Open {}; };
+    next->x.taps = _taps.get(); next->x.ear = OBJRustTaps::hear;
     if (_player) { next->playing = false; next->want = std::llround((double) _player->head() / _player->sr * sr); if (_player->playing) next->play(); else next->seek(next->want); }
     if (!_noCard) _cards->removeAudioCallback(&_card);
     { std::lock_guard<std::mutex> g(_playerLock); std::swap(_player, next); }
     if (next) next->halt();                               // the instances pass from one player to the other: nobody plays them now
-    _rack->prepare(sr, _player->S, anyway);
+    _rack->prepare(sr, _player->S, anyway); _taps->restart(sr);
     _card.player = _player;
     if (!_noCard) _cards->addAudioCallback(&_card);
     [self syncListening];
@@ -290,7 +294,7 @@ static BOOL LaunchHasFlag(NSString* f) { return [[[NSProcessInfo processInfo] ar
 #include "OBJRustPlugins.h"
 #include "OBJRustInputs.h"
 
-- (float)audioLevelForMaster { return juce::jlimit(0.0f, 1.0f, (juce::Decibels::gainToDecibels(_player->peak.exchange(0.0f)) + 60.0f) / 60.0f); }
+#include "OBJRustMeters.h"
 
 // MARK: The card
 
