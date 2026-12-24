@@ -26,6 +26,7 @@ struct Rack {
     static constexpr double kKeepMs = 20000;                  // comme la consigne du moteur actuel
     juce::AudioPluginFormatManager& fm; juce::KnownPluginList& known; double sr = 48000; int block = 512, serials = 0;
     std::map<juce::String, Ref> all; std::vector<Ref> shelf; juce::String tag;
+    std::set<juce::String> gone, missed;                      // les clés retirées et jamais redéclarées ; celles qu'un document en retard a demandées sans les avoir
     long reused = 0, opened = 0, closed = 0, carried = 0; double worstOpen = 0, worstClose = 0, worstState = 0;
     std::function<void (const juce::String&)> leaving;       // l'instance de cette clé s'en va : sa fenêtre se ferme avant
     Rack (juce::AudioPluginFormatManager& f, juce::KnownPluginList& k) : fm (f), known (k) {}
@@ -125,6 +126,12 @@ struct Rack {
 
     // Ce que le graphe demande. `id` porte un « + » quand un projet abîmé nomme deux fois le même plugin : chacun son instance.
     Ref lend (const PluginDef& d, const juce::String& id) {
+        // Un document traduit pendant qu'on retirait le plugin le nomme encore. L'instance rangée continue de jouer, à personne. Partie
+        // ailleurs, on s'en passe : en ouvrir une neuve la mettrait aux réglages d'usine, aucun document ne portant d'état.
+        if (gone.count (id) > 0 && ! find (id)) {
+            for (auto it = shelf.rbegin(); it != shelf.rend(); ++it) if ((*it)->key == id && (*it)->p) return *it;
+            missed.insert (id); return nullptr;
+        }
         auto h = find (id); if (auto o = h ? nullptr : find (d.uid)) { hold (id, o->owner, o->identifier, o->format, o->name, state (*o, true, false), o->instrument); h = find (id); }
         if (! h && Effect::kind (d.identifier)) {               // un effet interne : ses réglages sont des propriétés, pas un bloc opaque
             juce::ValueTree t ("PLUGIN"); t.setProperty ("type", d.identifier, nullptr);
@@ -194,10 +201,10 @@ struct Rack {
         if (h) { ++reused; apply (*h, t); if (h->instrument != instrument) h = nullptr; }
         if (! h) { h = std::make_shared<Held>(); h->tree = t; }
         h->key = key; h->owner = owner; h->identifier = identifier; h->format = format; h->name = name; h->instrument = instrument; h->internal = format == "TracktionInternal"; h->effect = h->internal ? Effect::kind (identifier) : nullptr; h->group.clear(); h->tag.clear();
-        list (*h); all[key] = h; return true;
+        list (*h); all[key] = h; gone.erase (key); return true;
     }
     void park (const juce::String& key) {
-        auto it = all.find (key); if (it == all.end()) return; if (leaving) leaving (key); auto h = it->second; all.erase (it); h->watched = false; park (key + "+"); h->owner.clear(); h->group.clear();
+        auto it = all.find (key); if (it == all.end()) return; if (leaving) leaving (key); auto h = it->second; all.erase (it); gone.insert (key); h->watched = false; park (key + "+"); h->owner.clear(); h->group.clear();
         if (! h->p) return;
         h->tag = tag; h->until = nowMs() + kKeepMs; shelf.push_back (h);
     }

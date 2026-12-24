@@ -72,6 +72,7 @@
 - (BOOL)hold:(NSDictionary*)e key:(NSString*)key owner:(NSString*)owner state:(NSString* _Nullable)xml instrument:(BOOL)instrument renew:(BOOL)renew {
     if (auto* h = [self held:key]; h && !renew && h->owner.isNotEmpty() && h->owner != rustJ(owner)) { ++_foreign; return YES; }     // a duplicated id: the first host keeps it
     if (!_rack->hold(rustJ(key), rustJ(owner), rustJ(e[@"identifier"]), rustJ(e[@"format"]), rustJ(e[@"name"]), rustJ(xml), instrument, renew)) return NO;
+    if (_rack->missed.erase(rustJ(key)) > 0) [self needDocument];      // a late document went without it: the next one has it
     // Out of a load, a plugin is there when the gesture returns: its parameters and its window can be asked for at once.
     if (_bulk == 0) _rack->open(*[self held:key]);
     return YES;
@@ -164,7 +165,7 @@
 - (float)pluginParamValue:(NSString*)key index:(int)index { auto* h = [self held:key]; return h && index >= 0 && index < (int) h->params.size() ? [self value:*h at:index curves:[self curvesOf:*h] points:nullptr] : NAN; }
 
 - (NSString*)state:(NSString*)key cached:(BOOL)cached {
-    auto* h = [self held:key]; if (!h) return nil;
+    auto* h = [self held:key]; if (!h || h->owner.isEmpty()) return nil;      // nobody declared it: a document opened it, its settings are nobody's
     const juce::String x = _rack->state(*h, cached, _windows.count(h->key) > 0); return x.isEmpty() ? nil : rustNS(x);
 }
 - (NSString*)getPluginStateXML:(NSString*)key { return [self state:key cached:NO]; }

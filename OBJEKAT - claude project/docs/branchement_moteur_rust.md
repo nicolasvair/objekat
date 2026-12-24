@@ -286,18 +286,29 @@ La sonie autour d'un plugin (gain compensé) et l'écoute de son entrée utilise
 | Allocations du moteur et verrous sur les fils audio | 0 et 0 |
 | Moteur éteint | 68 exports sur 68 identiques au bit |
 | son, gestes, rafale, boucle ; `verify --compat` avec et sans hôtes ; `check_session` ; compat macOS 12 | 68 sur 68, 68 sur 68, verts ; 0 hors seuil ; 0 problème ; vert |
-| Scénarios concernés, 22, sous les deux moteurs | `plugin_meters` vert ; un seul rouge propre à Rust hors `record` : `input_chains`, ci-dessous |
+| Scénarios concernés, 22, sous les deux moteurs | `plugin_meters` vert ; un seul rouge propre à Rust hors `record` : `input_chains`, corrigé depuis, ci-dessous |
 
 La comparaison des 68 projets a été faite avant un dernier réglage de la lecture (une seconde de mémoire au lieu d'un quart) ; 20 projets rejoués après : mêmes écarts.
 
 **`son` sur machine chargée** (VLC, WebTorrent, charge 15 à 20) : 66 sur 68 à trois passages sur cinq environ, jamais les mêmes projets, un anneau vide à chaque fois.
 L'app d'avant cette étape fait pareil (66 puis 68). C'est peut-être aussi l'explication du 66 sur 68 de `gestes` en 10.5 : pas prouvé.
 
-**Défaut ouvert, antérieur à cette étape** : fermer une entrée puis la déposer aussitôt dans la timeline peut donner une copie du plugin à ses **réglages d'usine**
-(`input_chains`, H6). Rouge 2 fois sur 3 sur l'app de 10.6 aussi ; jamais vu sous Tracktion. L'état faux est bien dans l'instance, pas seulement à l'affichage.
-Dès qu'on lit ou trace l'état du plugin plus tôt, il disparaît (14 essais sur 14) : une affaire de moment. Cause non trouvée ; chercher du côté de `Rack::take` / `apply` (`rack.h`).
+**Défaut corrigé après cette étape : une copie de plugin aux réglages d'usine** (`input_chains`, H6 ; antérieur à l'étape 11, jamais vu sous Tracktion).
+Cause : le document part en fond. Un document demandé juste **avant** le retrait d'un plugin arrivait juste **après** ; `Rack::lend` n'y trouvait plus la clé et ouvrait une instance
+neuve, sans état. La copie lisait ensuite les réglages de celle-là. Lire l'état plus tôt changeait seulement l'ordre d'arrivée, d'où sa disparition sous la sonde.
+Correction (`rack.h`) : un document en retard reprend l'instance encore en réserve ; sinon il n'ouvre rien, et un nouveau document est demandé si la clé revient. Ni attente, ni lecture ajoutée.
+Même chemin pour les autres gestes : le couper-coller était touché aussi.
 
-Le pire écart (`midi_tour`) n'est pas analysé. Rouges restants de `computer_keyboard` (2) et `plugin_expert` (1) : les mêmes sous Tracktion. `record` : 4, tous « cold stall » (3 en 10.5).
+| `tools/scenario_late_document.py`, 20 tours par geste | avant | après |
+|---|---|---|
+| Zone déposée depuis une entrée tout juste fermée | 3 fausses | 0 |
+| Couper puis coller | 5 fausses | 0 |
+| Supprimer puis annuler, dupliquer, couper en deux, déplacer le plugin | 0 | 0 |
+
+`input_chains` : 6 passages sous Rust et 1 sous Tracktion, 157 contrôles, 0 rouge.
+
+Le pire écart (`midi_tour`) n'est pas analysé. Rouges restants de `computer_keyboard` (2) et `plugin_expert` (1) : les mêmes sous Tracktion. `record` : 4, tous « cold stall » (3 en 10.5, le 4e rouge d'alors étant Settings.xml) : pas une régression.
+Même prise de 1,803 s aux deux dates, soit 0,207 s d'écart pour un seuil de 0,202 : quelques millisecondes de chronométrage.
 
 **Défauts trouvés et corrigés**
 - Un stem détaché du Main s'entendait encore dans le Main en lecture. L'export, lui, le garde sous les deux moteurs (déjà signalé comme étrange dans `scenario_sidechain.py`).
