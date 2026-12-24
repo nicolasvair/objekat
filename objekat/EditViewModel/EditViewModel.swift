@@ -81,6 +81,8 @@ final class EditViewModel {
     /// frame that lays N writes down one at a time costs N rebuilds, and one wrapped in
     /// `batchItemsMutation` costs one (`debug.crossfade_drag`, `perf.census`) — and a gesture that
     /// only previews, as every edge drag now does, costs none.
+    /// Which watch of the document is the live one (`--engine=rust` only, @see EditViewModel+RustEngine).
+    @PerceptionIgnored var rustWatch = 0
     @PerceptionIgnored var itemsWriteCount = 0
     @PerceptionIgnored var enforcingOneOpenGroupPerLane = false
     /// The last `commitMoveDrop` was taken back because it would have overwritten an open stage (Q2).

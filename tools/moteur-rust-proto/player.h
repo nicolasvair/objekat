@@ -32,7 +32,7 @@ struct Player {
     }
     // ---- fil principal
     void open (const std::shared_ptr<Doc>& D) {
-        x.prune(); x.fit (D, last); const bool one = last == nullptr; last = D;
+        x.fit (D, last); const bool one = last == nullptr; last = D;
         { std::lock_guard<std::mutex> g (one ? lock : x.wantLock); if (one) first = D; else x.ready.push_back (D); }
         wake();
     }

@@ -79,6 +79,14 @@ struct Session {
         for (auto& d : plan.plugins) { const auto a = d.uid + "|" + d.identifier + "|", z = "|" + juce::String (d.layout.hashCode64()); d.base = d.uid + "|" + d.identifier + z; d.key = a + juce::String (d.state.hashCode64()) + z; }
         printSends (plan); return D;
     }
+    // Les plugins qui manquent, ouverts un par un sur le fil principal AVANT `fit`, pour que l'interface respire entre deux (l'app seulement).
+    std::multimap<juce::String, decltype (makePlugin (std::declval<juce::AudioPluginFormatManager&>(), std::declval<const PluginDef&>(), 0.0, 0, std::declval<juce::String&>(), nullptr))> warm;
+    std::vector<int> missing (const Doc& D, const std::shared_ptr<Doc>& last) const {
+        std::vector<int> out; std::map<juce::String, long> spare; if (last) for (auto& e : last->open) ++spare[e.second.base]; for (auto& w : warm) ++spare[w.first];
+        for (size_t i = 0; i < D.plan.plugins.size(); ++i) { auto& d = D.plan.plugins[i]; if (auto it = spare.find (d.base); it != spare.end() && it->second > 0) { --it->second; continue; } if (auto it = spare.find (d.key); it != spare.end() && it->second > 0) { --it->second; continue; } out.push_back ((int) i); }
+        return out;
+    }
+    void warmUp (const PluginDef& d) { juce::String err; auto q = makePlugin (*formats, d, sr, S, err, nullptr); if (q) warm.emplace (d.key, std::move (q)); }
     std::shared_ptr<Doc> fit (const std::shared_ptr<Doc>& D, const std::shared_ptr<Doc>& last) {
         auto& plan = D->plan;
         if (gHosts) gHosts->prefetch (plan.plugins, [&] (const PluginDef& d) { if (! last) return true; if (last->open.count (d.key)) return false; return ! restate || std::none_of (last->open.begin(), last->open.end(), [&] (auto& e) { return e.second.base == d.base; }); });
@@ -95,7 +103,7 @@ struct Session {
                     have = o2.p; trims = o2.last; serial = o2.serial; have->setStateInformation (mb.getData(), (int) mb.getSize()); ++restated; break;
                 }
                 if (! have) { serial = serials++; ++D->fresh; trims = std::make_shared<std::array<float, 4>>(); trims->fill (NAN); }
-                juce::String err; auto q = makePlugin (*formats, d, sr, S, err, have); if (! q) { fprintf (stderr, "plugin absent, laissé de côté : %s (%s) %s\n", d.name.toRawUTF8(), d.identifier.toRawUTF8(), err.toRawUTF8()); continue; }
+                juce::String err; auto w = have ? warm.end() : warm.find (d.key); auto q = w != warm.end() ? std::move (w->second) : makePlugin (*formats, d, sr, S, err, have); if (w != warm.end()) warm.erase (w); if (! q) { fprintf (stderr, "plugin absent, laissé de côté : %s (%s) %s\n", d.name.toRawUTF8(), d.identifier.toRawUTF8(), err.toRawUTF8()); continue; }
                 // Une instance qui s'en va emporte les notes qu'elle tenait.
                 if (! have) { auto one = q.p; q.p = std::shared_ptr<juce::AudioPluginInstance> (one.get(), [one, serial] (auto*) mutable { auto& t = gTally[serial % 256]; gHeld.fetch_sub (t.now.exchange (0)); t.on.reset(); one.reset(); }); }
                 q.serial = serial; q.last = trims; D->open[id] = { base, q.p, trims, serial }; o.print = 1 + (uint64_t) serial;
@@ -106,7 +114,7 @@ struct Session {
         for (auto& v : D->fx) printFx (v);
         openTails (plan, [&] (int i) { for (auto& f : D->fx[(size_t) i]) if (f.kind == OP_FX_INSTRUMENT) return D->owned[(size_t) f.id]->getTailLengthSeconds(); return 0.0; });
         const auto p = prints (plan); for (size_t i = 0; i < p.size(); ++i) plan.nodes[i].print = p[i];
-        docs.push_back (D); return D;
+        warm.clear(); docs.push_back (D); return D;
     }
     int slotOf (const juce::String& name) { return slots.emplace (name, (int) slots.size() + 1).first->second; }
     // Sur le fil principal, une fois personne n'y touche plus.

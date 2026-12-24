@@ -1,6 +1,6 @@
 # Brancher le moteur Rust dans l'app (étape 10)
 
-24 décembre 2026. **État : 10.0, 10.1 et 10.2 faites.** La suite : 10.3.
+24 décembre 2026. **État : 10.0 à 10.2 faites ; 10.3 faite sauf les gestes qui passent par un plugin.** La suite : 10.4, en commençant par le catalogue de plugins.
 
 ## Ce qu'on branche
 
@@ -83,7 +83,7 @@ Où est quoi :
 - `objekat/RustEngine/OBJRustEngine.mm` : remplaçant d'`OBJEngineCore`, par messages. Une méthode absente est notée une fois (`[RUST] pas encore branché : …`) et rend zéro ;
   la liste et les durées sont dans `perf.audio_probe` (`stats`), qui sert aussi à capturer la sortie (`reset`, `dump`).
 - `tools/moteur-rust-proto/player.h` : le fil de la session et la file des gestes de transport. `session.h` et `host.cpp` sont **les mêmes** que ceux du prototype.
-- `EditViewModel+RustEngine.swift` : photo du document sur le fil principal, JSON et traduction en fond. Appelé à la fin d'un chargement seulement.
+- `EditViewModel+RustEngine.swift` : photo du document sur le fil principal, JSON et traduction en fond. Appelé à la fin d'un chargement, puis à chaque changement du modèle (10.3).
 
 Trouvé en route :
 - L'avance d'un départ était fixe (256 échantillons) : CHENE, qui refait 8192 échantillons de latence, ratait ses 1024 premiers. Elle vaut maintenant une fois
@@ -91,9 +91,26 @@ Trouvé en route :
 - En lecture, les fichiers passent par le filtre « moyen » de Tracktion ; le prototype prend « meilleur » hors ligne : `--best=0` pour comparer.
 
 **Pas encore fait, à savoir avant d'essayer** :
-- L'ouverture bloque l'interface pendant que les plugins s'ouvrent (mesuré : 2 à 8 s sur les vrais projets). À découper en 10.3, comme le chargement actuel.
-- Une modification faite après l'ouverture ne s'entend pas : c'est 10.3. Ni vu-mètres, ni fenêtres de plugins, ni entrées, ni choix de carte, ni export.
+- Ni vu-mètres, ni fenêtres de plugins, ni entrées, ni choix de carte, ni export.
 - Changement de fréquence ou de bloc de la carte : écrit (le lecteur est refait), pas essayé.
+
+## 10.3 : les gestes d'édition (24 décembre 2026)
+
+Aucun geste n'appelle le moteur : le modèle est **observé** en entier (`withPerceptionTracking`), et le dernier état remplace celui qui attend.
+Les plugins s'ouvrent un par un sur le fil principal, l'interface respire entre deux.
+
+| Mesuré (`scenario_rust_engine.py gestes`, `rafale`), carte simulée | |
+|---|---|
+| Projets sans plugin construits par leurs gestes pendant la lecture | 19 sur 19 identiques à leur fichier au bit près, 0 anneau vide |
+| Projets avec plugins construits de même | 46 sur 46 arrêtés au catalogue de plugins, absent : 10.4 |
+| 20 gestes et annulations en lecture, CHENE, FRENE, SAPIN | 0 anneau vide ; état final égal au fichier, à la variation propre des plugins près |
+| Fil principal par geste, FRENE et SAPIN | raccord 0,2 ms, 0,4 au pire |
+| En fond par geste (JSON relu + traduit) | 9 ms ; CHENE 22 (états de plugins compris, écriture du JSON non mesurée ici) |
+| Ouverture | 6 à 11 s, l'interface respire, mais le plugin le plus lent bloque 1,0 à 2,6 s à lui seul |
+
+**Seuil manqué** : fermer les plugins qu'un geste a retirés bloque le fil principal 48 à 136 ms au pire, une fois. À faire en 10.4 : les garder un moment
+(une annulation les reprendrait), puis les fermer un par un.
+Pas mesuré : les clics pendant les gestes, dans l'app (mesurés sur le prototype à l'étape 8, même code). Pas observées : les séquences MIDI partagées (`midiSequences`).
 
 ## Points à trancher par l'utilisateur
 

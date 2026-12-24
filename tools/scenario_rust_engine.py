@@ -3,6 +3,8 @@
 
     scenario_rust_engine.py --app APP --work DIR son [PROJET ...]     DIR : celui de reference.py ; le son de l'app est celui du prototype
     scenario_rust_engine.py --app APP --work DIR tete [PROJET]        la tête de lecture, à un bloc près ; saut ; arrêt ; reprise
+    scenario_rust_engine.py --app APP --work DIR gestes [NOM ...]     chaque projet de reference.py CONSTRUIT par ses gestes pendant la lecture, puis comparé à son fichier
+    scenario_rust_engine.py --app APP --work DIR rafale PROJET ...    vingt gestes et leurs annulations sur un vrai projet, en lecture, puis comparé à son fichier
     scenario_rust_engine.py --app APP --work DIR boucle [PROJET]      app en DEBUG seulement (debug.transport_loop)
 
 Carte simulée, aucun son. Une instance neuve par projet, quatre à la fois. Le prototype joue le même départ, hors ligne.
@@ -12,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE + "/moteur-rust-etape0")
 import numpy as np
 a = argparse.ArgumentParser(); a.add_argument("--app", required=True); a.add_argument("--work", required=True); a.add_argument("--block", type=int, default=256)
-a.add_argument("--seconds", type=float, default=4.0); a.add_argument("--start", type=float, default=0.0); a.add_argument("--jobs", type=int, default=4); a.add_argument("part", choices=["son", "tete", "boucle"]); a.add_argument("names", nargs="*")
+a.add_argument("--seconds", type=float, default=4.0); a.add_argument("--start", type=float, default=0.0); a.add_argument("--jobs", type=int, default=4); a.add_argument("part", choices=["son", "tete", "boucle", "gestes", "rafale"]); a.add_argument("names", nargs="*")
 o = a.parse_args(); SR = 48000; PROTO = HERE + "/moteur-rust-proto/build/op-proto"
 os.environ["OREF_AUDIO"] = "--virtual-audio=sr:%d,bs:%d" % (SR, o.block); os.environ["OREF_ARGS"] = "--engine=rust"
 import reference as ref
@@ -90,11 +92,59 @@ def boucle(n):
         check(rows, "aucun anneau vide", stats(c)["missed"] == 0)
     return all(r[0] for r in rows), "\n".join("  %s %s" % ("ok   " if g else "ÉCHEC", m) for g, m in rows)
 
+def gestes(n):
+    f = getattr(ref, n); N = int(3 * SR)
+    with tempfile.TemporaryDirectory() as t, app(n) as c:
+        ref.sources(t + "/p/samples"); c.send("project.new"); c.send("project.save_as", {"path": t + "/p/" + n + ".objekat"})
+        for _ in range(200):
+            if stats(c)["ready"]: break
+            time.sleep(.05)
+        c.send("transport.play", {"seconds": 0.0}); time.sleep(.2); s0 = stats(c); why = ""
+        try: f(ref.B(c, t + "/p"))
+        except Exception as e: why = "geste refusé : " + repr(e)[:110]
+        c.send("wait_idle"); last = -1
+        for _ in range(100):         # plus rien n'arrive au moteur
+            s1 = stats(c)
+            if s1["edits"] == last and len(s1["fit_ms"]) == k: break
+            last, k = s1["edits"], len(s1["fit_ms"]); time.sleep(.4)
+        c.send("transport.stop"); c.send("project.save"); time.sleep(.3)
+        src = next(os.path.join(a, x) for a, _, l in os.walk(t + "/p") for x in l if x.endswith(".objekat"))
+        x = np.zeros((0, 2))
+        c.send("perf.audio_probe", {"action": "reset"}); c.send("transport.play", {"seconds": 0.0}); reach(c, N); x = dump(c, t + "/a.f32")[:N]; y = proto(src, ["play 0"], N, t + "/p.f32")
+    e = float(np.abs(x.astype(np.float64) - y).max()); missed = s1["missed"] - s0["missed"]; fit = s1["fit_ms"][len(s0["fit_ms"]):] or [0]
+    good = e < 1e-5 and missed == 0 and not why
+    return good, "%-18s écart %.1f dBFS  crête %.1f  %d états, raccord %.1f ms au pire, anneaux vides %d  %s" % (n, db(e), db(float(np.abs(y).max())), len(fit), max(fit), missed, why)
+
+def rafale(n):
+    N = int(o.seconds * SR); rnd = np.random.RandomState(7); why = []
+    with tempfile.TemporaryDirectory() as t, app(n) as c:
+        t0 = time.time(); s = opened(c, n); wait = time.time() - t0; time.sleep(1); c.send("transport.play", {"seconds": o.start}); time.sleep(1); s0 = stats(c); done = 0
+        for g in range(20):
+            l = c.send("object.list"); l = l.get("objects", l.get("items")); x = l[rnd.randint(len(l))]; i = x["id"]; a = x.get("start", x.get("start_time", 0)); d = x.get("duration", 1)
+            w = [("object.set_gain", {"ids": [i], "db": -3.0 - g % 5}), ("object.move", {"id": i, "start": a + .25}), ("object.set_mute", {"ids": [i], "muted": g % 2 == 0}), ("object.split_at", {"ids": [i], "seconds": a + d / 2}), ("object.duplicate", {"ids": [i]}), ("edit.undo", None), ("object.set_pan", {"ids": [i], "pan": .4})][g % 7]
+            try: c.send(*[z for z in w if z is not None]); done += 1
+            except Exception as e: why.append(w[0] + " " + repr(e)[:90])
+            time.sleep(.12)
+        last = k = -1
+        for _ in range(150):
+            s1 = stats(c)
+            if s1["edits"] == last and len(s1["fit_ms"]) == k: break
+            last, k = s1["edits"], len(s1["fit_ms"]); time.sleep(.5)
+        c.send("transport.stop"); c.send("project.save_copy", {"path": t + "/copie.objekat"}); src = next(os.path.join(a, x) for a, _, l in os.walk(t) for x in l if x.endswith(".objekat"))
+        time.sleep(1); c.send("perf.audio_probe", {"action": "reset"}); c.send("transport.play", {"seconds": o.start}); reach(c, N); x = dump(c, t + "/a.f32")[:N]
+        # Le témoin : une instance NEUVE ouvre l'état enregistré, joue autant, puis la même chose. Les plugins gardent la mémoire de ce qu'ils ont joué.
+        with ref.App(types.SimpleNamespace(app=os.path.abspath(o.app), work=o.work, tag="R", jobs=1), "t" + os.path.basename(n)[:20]) as q:
+            opened(q, src); q.send("transport.play", {"seconds": o.start}); time.sleep(5); q.send("transport.stop"); time.sleep(1); y = []
+            for _ in range(2): q.send("perf.audio_probe", {"action": "reset"}); q.send("transport.play", {"seconds": o.start}); reach(q, N); y.append(dump(q, t + "/b.f32")[:N]); q.send("transport.stop"); time.sleep(1)
+    gap = lambda u, v: float(np.abs(u.astype(np.float64) - v).max()); own = gap(*y); e = min(gap(x, y[0]), gap(x, y[1])); missed = s1["missed"] - s0["missed"]; m = lambda k: "%.1f/%.1f" % (np.median(s1[k][len(s0["fit_ms"]):]), max(s1[k][len(s0["fit_ms"]):]))
+    return e < max(1e-3, 1.5 * own) and missed == 0 and not why, "%-12s ouverture %.1f s, plugin le plus long %.0f ms ; %d gestes, %d états ; ms médiane/pire : raccord %s, fermeture %.1f au pire, JSON relu %s, traduit %s ; anneaux vides %d, plugins rouverts %d ; écart final %.1f dBFS (le projet avec lui-même %.1f) %s" % (
+        os.path.dirname(n).split("/")[-1], wait, s["worst_open_ms"], done, s1["edits"] - s0["edits"], m("fit_ms"), s1["worst_close_ms"], m("parse_ms"), m("read_ms"), missed, s1["fresh_plugins"], db(e), db(own), why)
+
 def safe(n):
     try: return globals()[o.part](n)
     except Exception as e: return False, "%s : %s" % (n, repr(e)[:300])
-names = o.names or (sorted(d for d in os.listdir(o.work + "/projects") if os.path.exists(path(d))) if o.part == "son" else ["clip_brut"])
+names = o.names or (sorted(d for d in os.listdir(o.work + "/projects") if os.path.exists(path(d))) if o.part in ("son", "gestes") else ["clip_brut"])
 with ThreadPoolExecutor(o.jobs) as ex: out = list(ex.map(safe, names))
 bad = 0
-for g, m in out: bad += not g; print(("ok    " if g else "ÉCHEC ") + m if o.part == "son" else m, flush=True)
+for g, m in out: bad += not g; print(("ok    " if g else "ÉCHEC ") + m if o.part in ("son", "gestes") else m, flush=True)
 print("%d sur %d" % (len(out) - bad, len(out))); sys.exit(bad > 0)

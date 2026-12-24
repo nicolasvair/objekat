@@ -44,7 +44,7 @@ struct OBJRustCardCallback : juce::AudioIODeviceCallback {
     NSData* _json; NSString* _folder;             // it, to open again when the card changes
     NSMutableDictionary<NSString*, NSNumber*>* _missing;
     double _tempo; NSInteger _num, _den; double _loopA, _loopB; BOOL _noCard;
-    std::vector<double> _parseMs, _readMs, _fitMs;    // main thread
+    double _worstOpen, _worstClose; std::vector<double> _parseMs, _readMs, _fitMs;    // main thread
 }
 
 + (OBJEngineCore*)makeStandingIn {
@@ -110,15 +110,26 @@ static BOOL LaunchHasFlag(NSString* f) { return [[[NSProcessInfo processInfo] ar
     auto doc = p->read(v, juce::File(juce::String::fromUTF8(folder.UTF8String)));
     const double t2 = juce::Time::getMillisecondCounterHiRes();
     if (!doc) { NSLog(@"[RUST] document illisible"); return; }
+    // Plugins open on the main thread (AudioUnit), ONE per run loop turn: the interface breathes between two.
+    __block std::vector<int> toOpen; auto* rawDoc = doc.get(); auto* rawPlayer = p.get();
+    dispatch_sync(dispatch_get_main_queue(), ^{ toOpen = rawPlayer->x.missing(*rawDoc, rawPlayer->last); });
+    for (int k : toOpen) dispatch_sync(dispatch_get_main_queue(), ^{
+        const double a = juce::Time::getMillisecondCounterHiRes(); rawPlayer->x.warmUp(rawDoc->plan.plugins[(size_t) k]);
+        _worstOpen = std::max(_worstOpen, juce::Time::getMillisecondCounterHiRes() - a);
+    });
     // The main thread owns a player's end: a state read for one that has gone is dropped there.
     auto* held = new std::pair<std::shared_ptr<Player>, std::shared_ptr<oprust::Doc>>(std::move(p), std::move(doc));
     dispatch_async(dispatch_get_main_queue(), ^{
         std::unique_ptr<std::pair<std::shared_ptr<Player>, std::shared_ptr<oprust::Doc>>> h(held);
         [_json autorelease]; _json = [json copy]; [_folder autorelease]; _folder = [folder copy];
         if (h->first != _player) return;
+        Player* const h2 = _player.get();
         const double a = juce::Time::getMillisecondCounterHiRes();
         _player->open(h->second);
-        _fitMs.push_back(juce::Time::getMillisecondCounterHiRes() - a); _parseMs.push_back(t1 - t0); _readMs.push_back(t2 - t1);
+        const double b = juce::Time::getMillisecondCounterHiRes(); _fitMs.push_back(b - a);
+        // What nobody plays any more is closed in a turn of its own: an AudioUnit closes on the main thread, and slowly.
+        dispatch_async(dispatch_get_main_queue(), ^{ const double c = juce::Time::getMillisecondCounterHiRes(); if (h2 == _player.get()) { _player->x.prune(); _worstClose = std::max(_worstClose, juce::Time::getMillisecondCounterHiRes() - c); } });
+        _parseMs.push_back(t1 - t0); _readMs.push_back(t2 - t1);
         for (auto& [k, n] : h->second->plan.skipped) NSLog(@"[RUST] pas encore joué : %s (%d)", k.toRawUTF8(), n);
     });
 }
@@ -180,7 +191,7 @@ static BOOL LaunchHasFlag(NSString* f) { return [[[NSProcessInfo processInfo] ar
 
 // MARK: Diagnostic: `perf.audio_probe` — reset records the output from the next start on, dump writes it (f32 stereo)
 
-- (BOOL)audioProbeReset { _player->record(60); _parseMs.clear(); _readMs.clear(); _fitMs.clear(); return YES; }
+- (BOOL)audioProbeReset { _player->record(60); _parseMs.clear(); _readMs.clear(); _fitMs.clear(); _worstOpen = _worstClose = 0; return YES; }
 - (BOOL)audioProbeDumpToPath:(NSString*)path { return _player->dump(path.UTF8String); }
 - (NSDictionary*)audioProbeStats {
     auto& p = *_player;
@@ -190,7 +201,7 @@ static BOOL LaunchHasFlag(NSString* f) { return [[[NSProcessInfo processInfo] ar
     return @{ @"engine": @"rust", @"head": @(h), @"clock_after": @(c1), @"probe_installed": @YES, @"sampleRate": @(p.sr), @"block": @(p.H), @"session_block": @(p.S), @"ready": @((BOOL) p.ready.load()),
               @"clock": @(c0), @"from": @(p.from.load()), @"kept": @(p.kept.load()), @"blocks": @(p.blocks.load()), @"late_callbacks": @(p.late.load()), @"odd_blocks": @(p.oddBlocks.load()),
               @"missed": @(p.ready.load() ? p.x.missed() : 0), @"edits": @(p.x.edits), @"plugins": @(p.last ? p.last->owned.size() : 0), @"fresh_plugins": @(p.last ? p.last->fresh : 0),
-              @"preroll": @(p.ready.load() ? p.x.preroll() : 0), @"serve_ms": @(p.x.serveMs), @"worst_serve_ms": @(p.x.worstServe), @"parse_ms": list(_parseMs), @"read_ms": list(_readMs), @"fit_ms": list(_fitMs), @"missing_calls": [self missingCalls] };
+              @"preroll": @(p.ready.load() ? p.x.preroll() : 0), @"serve_ms": @(p.x.serveMs), @"worst_serve_ms": @(p.x.worstServe), @"parse_ms": list(_parseMs), @"read_ms": list(_readMs), @"fit_ms": list(_fitMs), @"worst_open_ms": @(_worstOpen), @"worst_close_ms": @(_worstClose), @"missing_calls": [self missingCalls] };
 }
 
 // MARK: Everything else
