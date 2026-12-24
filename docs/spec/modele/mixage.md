@@ -1,0 +1,57 @@
+# Mixage : modèle
+
+Interface : [../interface/mixage.md](../interface/mixage.md) · Son : [../moteur/mixage.md](../moteur/mixage.md)
+
+## Stems
+
+- **M-MIX-01** Un stem porte : nom, couleur, format, plugins, sortie vers le Main (oui par défaut), mute.
+- **M-MIX-02** Le Main est le premier stem. On ne peut ni le supprimer, ni le déplacer, ni le muter ; il s'affiche toujours « Main ».
+- **M-MIX-03** Un nom par défaut « Stem N » suit le rang du stem. Un nom tapé ne change jamais tout seul.
+- **M-MIX-04** Le bac FX link d'un stem suit son nom par défaut, sauf s'il est nommé à la main. **[écart E-MIX-02]**
+- **M-MIX-05** Supprimer un stem envoie ses objets au Main ; ses plugins sont perdus.
+- **M-MIX-06** Seul un objet de premier niveau choisit son stem. Un enfant suit son groupe, en entrant comme en sortant.
+- **M-MIX-07** Une image n'a ni stem ni envoi.
+
+## Volume, pan, étage de gain
+
+- **M-MIX-08** Volume d'un objet : -96 à +40 dB, -96 étant le silence. Pan : -1 à +1.
+- **M-MIX-09** Un étage de gain (gain ±24 dB, pan, mute) se place dans la chaîne comme un plugin : automatisable et liable, sans fenêtre.
+- **M-MIX-10** Un étage de gain de la chaîne principale change la forme d'onde dessinée ; dans une branche parallèle ou un envoi, non. Son pan et son mute ne la changent pas.
+- **M-MIX-11** Un stem est un canal d'export : il n'a pas de volume, le Main non plus. Pour changer son niveau, on pose un étage de gain dans sa chaîne. **[écart E-MIX-05]**
+
+## Envois
+
+- **M-MIX-12** L'envoi appartient à l'objet qui envoie. Un seul envoi par couple objet et aux.
+- **M-MIX-13** Un envoi porte : niveau (-60, soit -∞, à +6 dB), marche/arrêt, point de prise, plugins.
+- **M-MIX-14** Points de prise : entrée, un point de la chaîne, avant volume, après volume (défaut).
+- **M-MIX-15** Un nouvel envoi est à -∞ et en marche. Le monter l'allume, le descendre à -∞ l'éteint ; l'arrêter garde son niveau.
+- **M-MIX-16** Une courbe sur le niveau remplace le réglage à la main. L'arrêt l'emporte sur la courbe.
+- **M-MIX-17** Un objet atteint les aux de son stem et ceux du Main, à toute profondeur de groupe.
+- **M-MIX-18** Un envoi est refusé vers : soi-même, un objet qui n'est pas un aux, un aux d'un autre stem, un aux contenu dans l'objet qui envoie, ou s'il ferme une boucle. Un stem et le Main n'envoient pas.
+- **M-MIX-19** Un aux envoie comme un autre objet : seule une vraie boucle le refuse. **[écart E-MIX-07]**
+- **M-MIX-20** Une boucle, c'est du son qui revient à son point de départ. Deux groupes peuvent s'envoyer l'un à l'autre si aucun son ne tourne en rond. **[écart E-MIX-07]**
+- **M-MIX-21** En cas de boucle, le premier lien dans l'ordre du projet gagne. Envois et clés comptent ensemble.
+- **M-MIX-22** Un envoi devenu impossible reste dans le projet, muet, avec sa raison ; il revient seul quand il redevient possible.
+- **M-MIX-23** Supprimer un aux supprime les envois vers lui et leurs courbes, dans la même annulation.
+- **M-MIX-24** Couper un aux duplique vers les deux moitiés les envois qu'il reçoit : niveau, point de prise, plugins, courbes.
+- **M-MIX-25** Consolider un objet qui a un envoi avant volume pose la même question que M-MIX-26. **[écart E-MIX-08]**
+- **M-MIX-26** Consolider un objet qui envoie depuis l'entrée ou la chaîne demande : passer après volume, supprimer, ou annuler. L'API refuse par défaut.
+
+## Sidechain
+
+- **M-MIX-27** Un plugin a au plus une source de clé : un objet, un groupe ou un stem.
+- **M-MIX-28** Une source est refusée si c'est le Main, un aux, l'objet lui-même, un de ses groupes, son stem, ou si elle ferme une boucle.
+- **M-MIX-29** Source supprimée ou impossible : la clé est gardée, inactive, avec sa raison.
+
+## Mute et solo
+
+- **M-MIX-30** Priorité : solo direct, puis mute (objet ou stem), puis solo hérité d'un groupe ou d'un stem.
+- **M-MIX-31** Un solo fait entendre l'objet, ce qu'il contient, ses groupes, et les aux qu'il alimente, de proche en proche.
+- **M-MIX-32** Un aux en solo direct fait entendre ce qu'on lui envoie, pas le son direct des objets qui l'alimentent. Un objet muet reste muet.
+- **M-MIX-33** Couper un objet en solo laisse ses morceaux en solo.
+- **M-MIX-34** Supprimer le dernier objet en solo rend l'écoute normale ; annuler ramène l'objet et son solo. **[écart E-MIX-01]**
+
+## Enregistrement et annulation
+
+- **M-MIX-35** Le mute (objet, stem) est enregistré et annulable. Le solo n'est ni enregistré, ni annulable, et ne modifie pas le projet.
+- **M-MIX-36** Créer, supprimer, renommer, recolorer, déplacer, détacher ou muter un stem s'annule en un pas.
