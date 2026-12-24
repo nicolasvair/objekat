@@ -3839,6 +3839,16 @@ too recent and unguarded; it does NOT see the four traps below, which are silent
   (`OBJEngineCore.mm`) now holds the render until the copy is there, without blocking the main thread.
   `tools/scenario_reverse_then_render.py`.
 
+- **An export keeps the sends' fades and silence; a bus can be keyed by its own object** (23 December 2026, branch
+  `fix/export-envois-cles`, engine patch 0062). Two faults found by comparing the app with the Rust engine prototype.
+  (1) A render on a COPY (background export, queue, consolidation) lost what a send holds outside the tree: its gate
+  (a child of a muted group was heard through its aux) and the window-fade it follows (input, pre-fader, in-chain
+  sends and sends with plugins ignored the object's fades and window). `OBJSendLink`, frozen in `OBJExportSnapshot` next
+  to the trims. (2) A stem or the Main keyed by one of its own objects was never compressed, playback included
+  (`plan_sidechain.md` believed the data order was enough). **Exports, consolidations and, for (2), the playback of
+  the projects concerned sound different from before.** Consolidations already written keep their old wave.
+  `tools/scenario_export_sends_keys.py`. Not heard.
+
 ## History — where the current model comes from
 
 Condensed; the detail is in `architecture_decisions.md` and in the memory notes.

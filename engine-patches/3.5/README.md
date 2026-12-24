@@ -673,7 +673,31 @@ Checked as still biting: `develop` still had the linear `std::find`.
   head standing exactly on the start of a clip is outside it (`CombiningNode`, `ContainerClipNode`); for a container
   that plays live inputs, or holds one that does (`playsObjLiveInputs`), it is inside, within one sample. Every other
   clip keeps the strict edge. Commit `41896d48928` (local branch
-  `objekat-monitor-0059`, on top of 0058), published on the fork 23 December 2026. The next free number is `0060`.
+  `objekat-monitor-0059`, on top of 0058), published on the fork 23 December 2026.
+- `0060` — **the block in which the latency ends is written from its middle** (23 December 2026;
+  `tools/scenario_render_latency_start.py`). A render drops the graph's latency from its start; when that latency
+  ended inside a block, `NodeRenderContext::writeAudioBlock` ignored the view's offset and wrote the block's
+  beginning instead of its end: up to one block wrong at the start of every export, consolidation or isolated
+  render, on every object, as soon as one plugin had latency. `toAudioBuffer` keeps the offset. Same fault in
+  `ClipEffects`' writer (not used by OBJEKAT, fixed by reading). Commit `923eeb8eff0` (local branch
+  `objekat-latency-0060`, on top of 0059), published on the fork 23 December 2026.
+- `0061` — **a loop's start follows the clip's speed, like its length** (23 December 2026;
+  `tools/scenario_loop_speed_in_point.py`). `WaveNodeRealTime` receives the loop in clip time, as it does the
+  offset, and only scaled its LENGTH (`loop.rescaled (loop.getStart(), speed)`): with a speed other than 1, a loop
+  that does not start at 0 in the file played the right period from IN / speed. A clip trimmed on its left was
+  touched even with IN on its edge. Both bounds are multiplied now, as the old `WaveNode` did. Nothing compensated
+  for it, neither the bridge nor the drawing, so nothing else changes; speed 1 is identical to the bit. **A project
+  holding such a loop sounds different from before**: it now plays what its waveform shows. Commit `c42c6c7be9a`
+  (local branch `objekat-patches-0061`, on top of 0060), published on the fork 23 December 2026.
+- `0062` — **the key of a bus waits for the bus's own input** (23 December 2026;
+  `tools/scenario_export_sends_keys.py`, sections K and L). A stem or the Main keyed by one of its OWN objects was not
+  driven at all, in playback as in an export: the tap is upstream of the host, no rank tells them apart, and a
+  `BridgeReaderNode` of rank 0 had no input, so it was processed before the tap had written the block. Outside a
+  clip's chain the reader now declares the host's input as one of its own, shared with the direct side through a
+  `ForwardingNode` (a `SummingNode` absorbs the inputs of a sum it is given, and would free the shared one).
+  Every key on a bus gets that edge, whatever its source. **A project holding such a key sounds different from before**:
+  it is now compressed. Commit `237c1a93c5a` (local branch `objekat-patches-0062`, on top of 0061), published on the fork
+  23 December 2026. The next free number is `0063`.
 
 **Not carried over:** the 3.2 series' `0002-wavenode-dynamic-offset-time-for-varispeed` (the
 `.patch` file no longer exists anywhere; the commit it carried survives only on the local engine
@@ -716,8 +740,8 @@ does not go through the script. Patch `0031` settles it in the branch itself: ju
 HTTPS, same repository, same commit.
 
 Verification: `git -C tracktion_engine log --oneline 494e91d2ff5..HEAD | wc -l`
-must give as many as there are archives in the active series — today **57** (`0001`→`0059`, holes at
-`0004` and `0010`). On THIS machine's branch it gives **59**: the history there also
+must give as many as there are archives in the active series — today **60** (`0001`→`0062`, holes at
+`0004` and `0010`). On THIS machine's branch it gives **62**: the history there also
 holds a perf patch and its revert (`a1d7c5b13ae`, `43f32a1e866`), whose sum is nothing. That number moves
 with every patch added and with every one set aside; `ls engine-patches/3.5/0*.patch | wc -l`
 says it without getting it wrong.

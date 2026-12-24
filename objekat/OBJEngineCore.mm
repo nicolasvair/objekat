@@ -2169,6 +2169,8 @@ static bool objCanFlushPluginState(te::Plugin& p) {
 // clips DIRECTS d'une piste : sur ce modèle, où tout objet groupé est un clip imbriqué et où
 // l'instrument d'un objet MIDI vit sur son ContainerClip, ça laisse dehors exactement les
 // plugins qu'un bake doit emporter — ceux du contenu du groupe qu'on rend.
+// Une liste ne montre pas non plus ce que ses plugins PORTENT : les branches d'un bloc parallèle et
+// la chaîne propre d'un envoi. @see objAllPluginsDeep.
 static void objCollectContainedPlugins(te::ClipOwner& owner, te::Plugin::Array& out) {
     for (auto* c : owner.getClips()) {
         if (!c) continue;
@@ -2187,6 +2189,19 @@ static te::Plugin::Array objAllPluginsDeep(te::Edit& edit) {
     for (auto* t : te::getAllTracks(edit))
         for (auto* cc : te::getTrackItemsOfType<te::ContainerClip>(*t))
             objCollectContainedPlugins(*cc, list);
+    // Sans cette descente, un plugin en branche parallèle (ou dans un envoi) partait au rendu sans ses
+    // trims, et avec son dernier état sérialisé au lieu du réglage en cours. La liste s'allonge pendant
+    // le parcours : c'est ce qui suit les blocs imbriqués.
+    for (int i = 0; i < list.size(); ++i) {
+        auto* p = list.getObjectPointer(i);
+        auto carry = [&list](te::PluginList* pl) {
+            if (pl) for (auto* q : *pl) list.addIfNotAlreadyThere(q);
+        };
+        if (auto* block = dynamic_cast<te::ObjParallelBlockPlugin*>(p))
+            for (auto* branch : block->getParallelBranches()) carry(branch);
+        else if (auto* send = dynamic_cast<te::ObjBridgeSendPlugin*>(p))
+            carry(send->getChainList());
+    }
     return list;
 }
 
@@ -2361,6 +2376,11 @@ struct OBJAutomationOverrideRec {
 // (at the freeze for an export, at the clone for a bake) and never again. @see -liveTrimTable.
 struct OBJTrimGains { float inGain = 1.0f, outGain = 1.0f, compGain = 1.0f; };
 
+// What a send holds OUTSIDE the tree: its audibility gate, and the window-fade whose fades it follows when it
+// taps before it. A render clone is made from the tree, so without this table its sends play through a muted
+// group and ignore their object's fades. Same life as the trims (read once). @see -liveSendTable.
+struct OBJSendLink { bool gated = false; te::EditItemID envelope; };
+
 // A FROZEN export source: everything an export reads from the live Edit, taken at one instant, so that
 // the clone (and the render) can be made later — even after the document was edited or replaced by
 // another tab. The tree is cleaned (hidden tracks out, ARA archives stamped, curve bypass cleared) and
@@ -2373,6 +2393,7 @@ struct OBJExportSnapshot {
     std::set<te::EditItemID>                 unionClips;       // clips kept by at least one range
     bool                                     unionFiltering = false;   // false = some range loads every clip
     std::map<te::EditItemID, OBJTrimGains>   trims;
+    std::map<te::EditItemID, OBJSendLink>    sends;
     // Journal only.
     int    flushedCount = 0, livePluginCount = 0;
     double flushMs = 0.0, scopeMs = 0.0, copyMs = 0.0;
@@ -2396,6 +2417,8 @@ struct OBJExportSnapshot {
                completion:(void(^)(BOOL ok, NSString* _Nullable errorMessage))completion;
 - (std::map<te::EditItemID, OBJTrimGains>)liveTrimTable;
 - (void)installTrimProbes:(const std::map<te::EditItemID, OBJTrimGains>&)table onClone:(te::Edit&)clone;
+- (std::map<te::EditItemID, OBJSendLink>)liveSendTable;
+- (void)installSendLinks:(const std::map<te::EditItemID, OBJSendLink>&)table onClone:(te::Edit&)clone;
 - (void)ensureMasterMeter;
 // Décide, sur la fréquence que la carte ouverte tourne DÉJÀ, de l'adopter ou — seulement si elle
 // est inutilisable — de la ramener à une fréquence proposée. @see la définition.
@@ -5811,6 +5834,7 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
     // un AU récalcitrant serait baké à ses réglages d'usine.
     [self forcePluginStatesForRenderClone:*clone];
     [self installTrimProbesOnRenderClone:*clone];
+    [self installSendLinks:[self liveSendTable] onClone:*clone];
     const double tForce = juce::Time::getMillisecondCounterHiRes();
 
     // « chargés / déclarés » mesure directement l'effet du filtre : tout AU déclaré mais non
@@ -6473,8 +6497,10 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
             NSLog(@"[ARA] export : %d archive(s) transmise(s) au clone, %d source(s) repassée(s) en fichier",
                   stamped, demoted);
     }
-    // Les trims des plugins : la seule lecture du vivant que le clone ferait encore (@see liveTrimTable).
+    // Ce que l'arbre ne porte pas : les trims des plugins et les liens des envois. Lus ICI, une fois : le
+    // clone ne lit plus rien du vivant (@see liveTrimTable, liveSendTable).
     snap->trims = [self liveTrimTable];
+    snap->sends = [self liveSendTable];
     snap->copyMs = juce::Time::getMillisecondCounterHiRes() - tScope;
     NSLog(@"[PERF] export : gel — flush %d/%d plugin(s) %.0f ms | filtre %zu plage(s) %.0f ms | copie d'arbre %.0f ms "
           @"| %zu trim(s)",
@@ -6514,6 +6540,7 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
 
     [self forcePluginStatesForRenderClone:*clone];
     [self installTrimProbes:snap.trims onClone:*clone];
+    [self installSendLinks:snap.sends onClone:*clone];
     const double tForce = juce::Time::getMillisecondCounterHiRes();
 
     const auto auCount = objCountExternalPlugins(*clone);
@@ -9582,6 +9609,33 @@ static float objDbToLinear(double db) { return (float) std::pow(10.0, db / 20.0)
 // The bake's path: the live graph is read at the moment of the clone (its envelope reads the live twin).
 - (void)installTrimProbesOnRenderClone:(te::Edit&)clone {
     [self installTrimProbes:[self liveTrimTable] onClone:clone];
+}
+
+// The same two steps for the sends' links. @see OBJSendLink
+- (std::map<te::EditItemID, OBJSendLink>)liveSendTable {
+    std::map<te::EditItemID, OBJSendLink> table;
+    for (auto& [key, p] : _bridgeSendMap)
+        if (auto* s = dynamic_cast<te::ObjBridgeSendPlugin*>(p.get()))
+            table[s->itemID] = OBJSendLink{ s->isGated(), s->getEnvelopeSourceID() };
+    return table;
+}
+
+- (void)installSendLinks:(const std::map<te::EditItemID, OBJSendLink>&)table onClone:(te::Edit&)clone {
+    if (table.empty()) return;
+    const auto all = objAllPluginsDeep(clone);
+    std::map<te::EditItemID, te::ObjWindowFadePlugin*> windows;
+    for (auto* p : all)
+        if (auto* w = dynamic_cast<te::ObjWindowFadePlugin*>(p)) windows[w->itemID] = w;
+    for (auto* p : all) {
+        auto* s = dynamic_cast<te::ObjBridgeSendPlugin*>(p);
+        if (!s) continue;
+        auto it = table.find(s->itemID);
+        if (it == table.end()) continue;
+        s->setGated(it->second.gated);
+        if (!it->second.envelope.isValid()) continue;
+        if (auto w = windows.find(it->second.envelope); w != windows.end()) s->setEnvelopeSource(w->second);
+        else NSLog(@"[SEND] render: a send's window-fade is missing from the clone, its fades are lost");
+    }
 }
 
 - (NSString* _Nullable)getPluginStateXML:(NSString*)pluginKey {
