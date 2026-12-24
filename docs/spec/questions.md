@@ -27,6 +27,9 @@
 | E-APP-04 | M-APP-13 | Un second Objekat prend l'adresse du premier, et fermer l'un peut supprimer celle de l'autre. Aucune liste des Objekat ouverts. |
 | E-CTL-01 | M-CTL-01 | ⌘Z ne touche pas aux liens, sauf à ce qu'une coupe leur a fait. |
 | E-CTL-02 | M-CTL-02 | Le solo ne peut pas être relié à un contrôleur. |
+| E-CTL-03 | M-CTL-14 | Tout export, même en arrière-plan, bloque les contrôleurs dans tous les onglets (`isRenderingForControllers`). |
+| E-CTL-04 | M-CTL-15 | Une extension peut ajouter une entrée de menu ou ouvrir une fenêtre le temps d'un travail ; ni outil, ni panneau permanent. |
+| E-CTL-05 | M-CTL-16 | Rien dans un projet ne dépend encore d'une extension : à prévoir avec E-CTL-04. |
 
 Détail, avec les endroits du code : [ecarts_design.md](ecarts_design.md).
 
@@ -34,8 +37,13 @@ Détail, avec les endroits du code : [ecarts_design.md](ecarts_design.md).
 
 Aucune pour le moment.
 
+## Mis de côté
+
+- Effets audio et effets image ajoutés par une extension : voulus, à étudier. Un programme à part est trop lent pour le son ; pistes : un petit langage audio exécuté par Objekat, ou un assemblage des plugins internes.
+
 ## Vérifications à faire
 
 - M-APP-07 : un test qui passe en revue les commandes gérant elles-mêmes l'annulation (environ 150) et cherche les crans vides.
 - M-APP-09 : quels réglages de la machine une commande de l'API peut changer, un par un.
 - I-APP-02 : comparer un par un les raccourcis réels avec ceux affichés dans le menu Aide et l'aide des touches.
+- M-CTL-10 : deux appareils MIDI du même nom, débranchés puis rebranchés.

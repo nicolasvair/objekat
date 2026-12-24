@@ -14,9 +14,12 @@ Interface : [../interface/controle.md](../interface/controle.md)
 - **M-CTL-08** Un message MIDI lié n'est ni joué par les instruments ni enregistré, même quand sa cible n'est pas active.
 - **M-CTL-09** Ce qu'un contrôleur change s'annule, un geste par pas.
 - **M-CTL-10** Un appareil absent garde ses liens ; ils reprennent quand il revient.
+- **M-CTL-14** Un contrôleur ne change jamais un export en cours. Un export en arrière-plan ne bloque les contrôleurs dans aucun onglet ; un export direct et une consolidation les bloquent. **[écart E-CTL-03]**
 
 ## Scripts et extensions
 
-- **M-CTL-11** Un script tourne en fond tant que le projet l'utilise ; une extension fait un travail et se termine.
+- **M-CTL-11** Un script tourne en fond tant que le projet l'utilise et qu'au moins une de ses entrées est présente (appareil, OSC, port série).
+- **M-CTL-15** Une extension fait un travail et se termine, ou ajoute des fonctions qui restent : un outil dans la barre de la timeline, avec sa touche, ou un panneau permanent. **[écart E-CTL-04]**
+- **M-CTL-16** Un projet qui utilise une extension absente s'ouvre quand même : ce qui vient d'elle est grisé, avec son nom, et n'est pas perdu à l'enregistrement. **[écart E-CTL-05]**
 - **M-CTL-12** Les deux passent par l'API et n'ont aucun autre accès. Un script qui plante n'arrête ni l'application ni le son.
 - **M-CTL-13** Un script ou une extension dont une commande manque est grisé, avec la raison.
