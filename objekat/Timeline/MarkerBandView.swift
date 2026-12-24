@@ -170,7 +170,7 @@ struct MarkerBandView: View {
                       tint: Color, context: inout GraphicsContext) {
         let sel = isSelected(lane, m)
         let rect = CGRect(x: x0, y: y + 2, width: max(2, x1 - x0), height: rowHeight - 4)
-        let shape = Path(roundedRect: rect, cornerRadius: 3)
+        let shape = Path(roundedRect: rect, cornerRadius: 4)
         context.fill(shape, with: .color(tint.opacity(sel ? 0.55 : 0.30)))
         context.stroke(shape,
                        with: .color(sel ? .accentColor : tint.opacity(0.85)),
@@ -251,8 +251,8 @@ struct MarkerRenameField: View {
             .font(font)
             .textFieldStyle(.plain)
             .padding(.horizontal, 3)
-            .background(RoundedRectangle(cornerRadius: 3).fill(.regularMaterial))
-            .overlay(RoundedRectangle(cornerRadius: 3).stroke(Color.accentColor, lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 4).fill(.regularMaterial))
+            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.accentColor, lineWidth: 1))
             .focused($focused)
             .onChangeCompat(of: focused) { was, now in
                 if commitsOnFocusLoss, was, !now { finish(text) }
@@ -398,11 +398,11 @@ struct MarkerLaneHeaderView: View {
         }
         .padding(.horizontal, MarkerLaneHeaderGeometry.pillPad)
         .padding(.vertical, 1)
-        .background(RoundedRectangle(cornerRadius: 3).fill(.regularMaterial).opacity(0.92))
+        .background(RoundedRectangle(cornerRadius: 4).fill(.regularMaterial).opacity(0.92))
         // The selected row: an accent outline round the pill (the band itself does not change).
         .overlay {
             if selected {
-                RoundedRectangle(cornerRadius: 3).stroke(Color.accentColor, lineWidth: 1.5)
+                RoundedRectangle(cornerRadius: 4).stroke(Color.accentColor, lineWidth: 1.5)
             }
         }
         .padding(.trailing, MarkerLaneHeaderGeometry.rowTrailingPad)

@@ -633,7 +633,7 @@ private struct SoundListRowView: View {
         if row.hasChildren {
             Button(action: onToggleExpand) {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 8, weight: .semibold))
+                    .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
                     .frame(width: 10, height: 10)

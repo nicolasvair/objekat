@@ -86,7 +86,7 @@ struct ExportTemplateField: NSViewRepresentable {
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
         field.wantsLayer = true
-        field.layer?.cornerRadius = 5
+        field.layer?.cornerRadius = 6
         controller.field = field
         controller.deliver = { [weak coordinator = context.coordinator] text in
             coordinator?.parent.onChange(text)

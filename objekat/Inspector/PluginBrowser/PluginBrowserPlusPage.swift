@@ -111,7 +111,7 @@ struct PluginBrowserPlusPage<SearchRow: View>: View {
                 PlusSectorsView(center: c, sectors: sectors, highlighted: lit, showsIcons: false,
                                 emphasis: 2.2, scale: scale, backdrop: 0)
                 Image(systemName: "plus.circle.fill")
-                    .font(.system(size: 18))
+                    .font(.system(size: 15))
                     .foregroundStyle(Color.accentColor)
                     .position(c)
                 ForEach(sectors.indices, id: \.self) { i in WithPerceptionTracking {
@@ -234,9 +234,9 @@ struct PluginBrowserPlusPage<SearchRow: View>: View {
                     .frame(height: 22)
             }
         }
-        .background(RoundedRectangle(cornerRadius: 5)
+        .background(RoundedRectangle(cornerRadius: 6)
             .fill(Color(nsColor: .controlBackgroundColor)))
-        .overlay(RoundedRectangle(cornerRadius: 5)
+        .overlay(RoundedRectangle(cornerRadius: 6)
             .strokeBorder(Color.secondary.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: missing ? [3, 2] : [])))
     }
 
@@ -277,8 +277,8 @@ struct PluginBrowserPlusPage<SearchRow: View>: View {
             PluginBrowserRowLabel(plugin: p)
                 .padding(.horizontal, 10).padding(.vertical, 6)
                 .frame(width: 200)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .windowBackgroundColor)))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor.opacity(0.6)))
+                .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .windowBackgroundColor)))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor.opacity(0.6)))
         } else {
             itemFace(action, missing: isMissing(action), stacked: false)
         }
@@ -327,7 +327,7 @@ struct PluginBrowserPlusPage<SearchRow: View>: View {
         PluginBrowserRowLabel(plugin: p)
             .padding(.horizontal, 10).padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
+            .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .controlBackgroundColor)))
             .contentShape(Rectangle())
             .gesture(carryGesture(.plugin(PlusPluginRef(p)), from: nil, scale: currentScale))
             .help(PlusShortcutText.helpDescription(.plugin(PlusPluginRef(p))))

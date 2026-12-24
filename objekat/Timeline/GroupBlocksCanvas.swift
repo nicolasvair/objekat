@@ -454,7 +454,7 @@ enum GroupBlocksCanvas {
             let k = (down ? 1 : 0) + (light ? 2 : 0)
             if let r = chevrons[k] { return r }
             let r = ctx.resolve(Text(Image(systemName: down ? "chevron.down" : "chevron.right"))
-                .font(.system(size: 8, weight: .semibold))
+                .font(.system(size: 9, weight: .semibold))
                 .foregroundColor(BlockInk.metaColor(light: light)))
             chevrons[k] = r
             return r

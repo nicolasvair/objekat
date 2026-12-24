@@ -4244,8 +4244,8 @@ struct TimelineView: View {
                 if let ins = md.insertion { insertionHUDLine(ins) }
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6)
                 .strokeBorder(Color.accentColor.opacity(0.4), lineWidth: 1))
             .padding(.bottom, 12)
             .allowsHitTesting(false)   // a gesture is under way: this band must catch nothing
@@ -4309,8 +4309,8 @@ struct TimelineView: View {
                 modifierChip("⌥", L("hud.fade.chip.sCurve"), on: curve.isS, locked: false)
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6)
                 .strokeBorder(Color.accentColor.opacity(0.4), lineWidth: 1))
             .padding(.bottom, 12)
             .allowsHitTesting(false)
@@ -4347,7 +4347,7 @@ struct TimelineView: View {
             Text(label)
                 .font(.system(size: 10))
             if locked {
-                Image(systemName: "lock.fill").font(.system(size: 8))
+                Image(systemName: "lock.fill").font(.system(size: 9))
             }
         }
         .padding(.horizontal, 8).padding(.vertical, 3)
@@ -4370,8 +4370,8 @@ struct TimelineView: View {
                     .font(.system(size: 11, weight: .bold))
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6)
                 .strokeBorder((line.isRefusal ? Color.orange : Color.accentColor).opacity(0.4), lineWidth: 1))
             .padding(.bottom, 12)
             .allowsHitTesting(false)
@@ -4385,8 +4385,8 @@ struct TimelineView: View {
                     .font(.system(size: 11, weight: .bold))
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.orange.opacity(0.4), lineWidth: 1))
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.orange.opacity(0.4), lineWidth: 1))
             .padding(.bottom, 12)
             .allowsHitTesting(false)
         } else if let s = PluginDropHint.shared.state {
@@ -4402,8 +4402,8 @@ struct TimelineView: View {
                 modifierChip("⌥", L("hud.move.chip.copy"), on: s.isCopy, locked: false)
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6)
                 .strokeBorder(Color.accentColor.opacity(0.4), lineWidth: 1))
             .padding(.bottom, 12)
             .allowsHitTesting(false)   // it must never intercept the drop
@@ -4494,8 +4494,8 @@ struct TimelineView: View {
                 }
             }
             .padding(.horizontal, 12).padding(.vertical, 9)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 9))
-            .overlay(RoundedRectangle(cornerRadius: 9)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10)
                 .strokeBorder(Color.accentColor.opacity(0.45), lineWidth: 1))
             .padding(.bottom, 12)
             .allowsHitTesting(false)   // it must never intercept the drop
@@ -4594,7 +4594,7 @@ struct TimelineView: View {
         }
         .foregroundStyle(.secondary)
         .padding(.horizontal, 7).padding(.vertical, 4)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 5))
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
         .padding(10)
     }
 
@@ -4643,8 +4643,8 @@ struct TimelineView: View {
                 .help(L("hud.stem.assignSelection.help", isMain ? L("stem.main.name") : stem.name))
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6)
                 .strokeBorder(Color.accentColor.opacity(0.4), lineWidth: 1))
             .padding(.bottom, 12)
         }
@@ -4828,8 +4828,8 @@ struct TimelineView: View {
                 }
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6)
                 .strokeBorder(Color.accentColor.opacity(0.4), lineWidth: 1))
             .padding(.bottom, 12)
             .allowsHitTesting(false)   // a purely informative band: it does not take the click
@@ -4877,8 +4877,8 @@ struct TimelineView: View {
                 }
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6)
                 .strokeBorder(Color.accentColor.opacity(0.4), lineWidth: 1))
             .padding(.bottom, 12)
         }
@@ -4910,8 +4910,8 @@ struct TimelineView: View {
                 .help(L("hud.solo.exit.help"))
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6)
                 .strokeBorder(Color.accentColor.opacity(0.4), lineWidth: 1))
             .padding(.bottom, 12)
         }

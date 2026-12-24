@@ -86,7 +86,7 @@ private struct MappingHighlight: View {
     }
 
     private func label(_ text: Text) -> some View {
-        text.font(.system(size: 8, weight: .bold))
+        text.font(.system(size: 9, weight: .bold))
             .foregroundColor(.black)
             .lineLimit(1)
             .padding(.horizontal, 4)

@@ -979,7 +979,7 @@ struct SynopticEditorView: View {
     @ViewBuilder private var perceivedBody: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(L("synoptic.window.title", title)).font(.headline)
+                Text(L("synoptic.window.title", title)).font(.system(size: 12, weight: .semibold))
                 Spacer()
                 Button(L("common.close")) { dismiss() }
             }
@@ -1020,7 +1020,7 @@ struct SynopticSheet: View {
     @ViewBuilder private var perceivedBody: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(L("synoptic.demo.title", title)).font(.headline)
+                Text(L("synoptic.demo.title", title)).font(.system(size: 12, weight: .semibold))
                 Spacer()
                 Button(L("common.close")) { dismiss() }
             }

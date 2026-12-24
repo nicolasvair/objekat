@@ -155,7 +155,7 @@ struct ObjectMarkersOverlay: View {
                                                             height: Self.tagHeight * 2)).width
                     let tag = CGRect(x: x - 0.5, y: by,
                                      width: textWidth + Self.tagPadding * 2, height: Self.tagHeight)
-                    context.fill(Path(roundedRect: tag, cornerRadius: 2.5), with: .color(tint))
+                    context.fill(Path(roundedRect: tag, cornerRadius: 4), with: .color(tint))
                     context.draw(text, at: CGPoint(x: x + Self.tagPadding, y: by + Self.tagHeight / 2),
                                  anchor: .leading)
                 }

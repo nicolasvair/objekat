@@ -328,7 +328,7 @@ struct AutomationBandView: View {
             == AutomationWriteTarget(objectID: object.id, param: ref)
         let enabled = isPlaying
         return ZStack {
-            RoundedRectangle(cornerRadius: 3)
+            RoundedRectangle(cornerRadius: 4)
                 .fill(writing ? tint.opacity(0.85) : Color.black.opacity(enabled ? 0.35 : 0.18))
             Image(systemName: "pencil")
                 .font(.system(size: max(7, min(12, r.height - 4)), weight: .semibold))
@@ -826,7 +826,7 @@ struct AutomationBandView: View {
             return placed.clamped(to: 3...max(3, geo.interactiveHeight - size.height - 3))
         }()
         let box = CGRect(x: x - 3, y: y - 1, width: size.width + 6, height: size.height + 2)
-        ctx.fill(Path(roundedRect: box, cornerRadius: 3), with: .color(.black.opacity(0.55)))
+        ctx.fill(Path(roundedRect: box, cornerRadius: 4), with: .color(.black.opacity(0.55)))
         ctx.draw(resolved, at: CGPoint(x: x, y: y), anchor: .topLeading)
     }
 

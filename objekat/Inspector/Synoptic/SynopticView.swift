@@ -852,8 +852,8 @@ struct SynopticView: View {
         }
         .padding(2)
         .frame(width: rect.width, height: rect.height)
-        .background(RoundedRectangle(cornerRadius: 9).fill(Color(nsColor: .controlBackgroundColor)))
-        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.purple.opacity(0.35), lineWidth: 0.5))
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .controlBackgroundColor)))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.purple.opacity(0.35), lineWidth: 0.5))
         .position(x: rect.midX, y: rect.midY)
     }
 
@@ -861,7 +861,7 @@ struct SynopticView: View {
         let label = Self.closeModeLabel(mode)
         let tint: Color = on ? .purple : .secondary
         let fill: Color = on ? Color.purple.opacity(0.16) : Color.clear
-        let shape = RoundedRectangle(cornerRadius: 7)
+        let shape = RoundedRectangle(cornerRadius: 4)
         return Text(label)
             .font(.system(size: 10, weight: on ? .semibold : .regular))
             .foregroundStyle(tint)
@@ -1173,7 +1173,7 @@ struct SynopticView: View {
         }
 
         for s in d.placement.scopes.sorted(by: { $0.depth < $1.depth }) {
-            let path = Path(roundedRect: s.rect, cornerRadius: 14)
+            let path = Path(roundedRect: s.rect, cornerRadius: 10)
             ctx.fill(path, with: .color(Color.gray.opacity(0.06 + Double(s.depth) * 0.05)))
         }
 

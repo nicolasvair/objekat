@@ -298,7 +298,7 @@ struct ExportQueueColumn: View {
             case .cancelled: Image(systemName: "slash.circle").foregroundStyle(.secondary)
             }
         }
-        .font(.system(size: 8, weight: .semibold))
+        .font(.system(size: 9, weight: .semibold))
         .frame(width: 10, height: 10)
         .help(stateHelp(state))
     }
@@ -339,7 +339,7 @@ struct ExportQueueColumn: View {
 
     private func removeButton(_ item: Item) -> some View {
         Button { _ = viewModel.removeExportQueueItem(item.id) } label: {
-            Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
+            Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
         }
         .buttonStyle(.plain)
         .foregroundStyle(.secondary)

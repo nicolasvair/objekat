@@ -963,7 +963,7 @@ struct SoundLibraryView: View {
                         .padding(.horizontal, 8)
                         .padding(.vertical, 5)
                         .background(Color(nsColor: .controlBackgroundColor))
-                        .clipShape(RoundedRectangle(cornerRadius: 5))
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
                     }
                     .buttonStyle(.plain)
                 } else {
@@ -997,7 +997,7 @@ struct SoundLibraryView: View {
                     .padding(.horizontal, 6)
                     .padding(.vertical, 4)
                     .background(Color(nsColor: .controlBackgroundColor))
-                    .clipShape(RoundedRectangle(cornerRadius: 5))
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
                 }
 
                 HStack(spacing: 4) {
@@ -1011,7 +1011,7 @@ struct SoundLibraryView: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
                 .background(Color(nsColor: .controlBackgroundColor))
-                .clipShape(RoundedRectangle(cornerRadius: 5))
+                .clipShape(RoundedRectangle(cornerRadius: 6))
             }
             .padding(8)
 
@@ -1600,7 +1600,7 @@ private struct SoundLibraryMiniPlayerView: View {
                 .fill(color.opacity(0.9))
                 .frame(width: 1.5, height: height)
             Text(label)
-                .font(.system(size: 8, weight: .bold).monospacedDigit())
+                .font(.system(size: 9, weight: .bold).monospacedDigit())
                 .foregroundStyle(color)
                 .offset(x: 3, y: 2)
         }

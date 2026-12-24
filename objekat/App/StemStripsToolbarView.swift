@@ -427,7 +427,7 @@ private struct StemStripButton: View {
             // A muted bus (the 'N + M' shortcut): the dot is replaced by a 'muted' icon.
             if stem.muted {
                 Image(systemName: "speaker.slash.fill")
-                    .font(.system(size: 8, weight: .semibold))
+                    .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(.secondary)
             } else {
                 StemVuDot(level: level)

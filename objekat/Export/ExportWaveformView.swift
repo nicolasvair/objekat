@@ -177,7 +177,7 @@ struct ExportWaveformView: View {
         let onRight = x + 6 + box.width + 6 <= w
         let left = onRight ? x + 6 : max(2, x - 6 - box.width - 6)
         let rect = CGRect(x: left, y: 3, width: box.width + 6, height: box.height + 2)
-        ctx.fill(Path(roundedRect: rect, cornerRadius: 2), with: .color(.black.opacity(0.72)))
+        ctx.fill(Path(roundedRect: rect, cornerRadius: 4), with: .color(.black.opacity(0.72)))
         ctx.draw(resolved, at: CGPoint(x: rect.minX + 3, y: rect.minY + 1), anchor: .topLeading)
     }
 

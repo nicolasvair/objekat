@@ -20,5 +20,5 @@ enum InputRowStyle {
     /// The name: the lists' size, regular weight.
     static let nameFont: Font = .system(size: 11)
     /// The number: large enough to read at a glance, monospaced, quiet.
-    static let numberFont: Font = .system(size: 13, weight: .semibold).monospacedDigit()
+    static let numberFont: Font = .system(size: 12, weight: .semibold).monospacedDigit()
 }

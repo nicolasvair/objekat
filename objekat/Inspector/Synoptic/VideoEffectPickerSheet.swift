@@ -34,7 +34,7 @@ struct VideoEffectPickerSheet: View {
     private var content: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(title).font(.headline).lineLimit(1)
+                Text(title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
                 Spacer()
                 Button(L("common.cancel")) { dismiss() }
             }
@@ -48,7 +48,7 @@ struct VideoEffectPickerSheet: View {
                     .onSubmit { if let first = listed.first { pick(first) } }
             }
             .padding(.horizontal, 8).padding(.vertical, 5)
-            .background(RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity(0.08)))
+            .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.08)))
             .padding(.horizontal, 10).padding(.vertical, 8)
             ScrollView {
                 LazyVGrid(columns: columns, spacing: 6) {

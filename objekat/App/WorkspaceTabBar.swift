@@ -149,7 +149,7 @@ private struct TabCapsule: View {
                         closeThisTab()
                     } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 8, weight: .bold))
+                            .font(.system(size: 9, weight: .bold))
                     }
                     .buttonStyle(.plain)
                     .helpIf(L("tabs.close.help"))

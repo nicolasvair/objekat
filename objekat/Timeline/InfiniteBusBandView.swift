@@ -192,7 +192,7 @@ struct InfiniteBusBandView: View {
                 }
                 if item.isMuted {
                     Text(L("common.muteBadge"))
-                        .font(.system(size: 8, weight: .bold))
+                        .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(.red)
                 }
                 Spacer(minLength: 0)

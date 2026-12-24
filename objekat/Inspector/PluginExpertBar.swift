@@ -73,7 +73,7 @@ struct PluginExpertBar: View {
             Image(systemName: "arrow.left.and.right")
                 .font(.system(size: 9, weight: .bold))
                 .frame(width: 22, height: 18)
-                .background(RoundedRectangle(cornerRadius: 5)
+                .background(RoundedRectangle(cornerRadius: 6)
                     .fill(dragAnchor != nil ? Color.accentColor.opacity(0.5) : Color.primary.opacity(0.08)))
                 .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 1)
@@ -149,7 +149,7 @@ struct PluginExpertBar: View {
             Image(systemName: "equal")
                 .font(.system(size: 9, weight: .bold))
                 .frame(width: 18, height: 18)
-                .background(RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity(0.08)))
+                .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.08)))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

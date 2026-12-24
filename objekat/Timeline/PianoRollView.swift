@@ -180,7 +180,7 @@ struct PianoRollView: View {
         }
         .background(Color(nsColor: .textBackgroundColor).opacity(0.85))
         .overlay(
-            RoundedRectangle(cornerRadius: 3)
+            RoundedRectangle(cornerRadius: 4)
                 .stroke(Color.primary.opacity(0.18), lineWidth: 1)
         )
         .clipped()
@@ -467,7 +467,7 @@ struct PianoRollView: View {
             ctx.stroke(sep, with: .color(.primary.opacity(isC ? 0.22 : 0.07)), lineWidth: isC ? 1 : 0.5)
             if isC {
                 let octave = p / 12 - 1
-                ctx.draw(Text(verbatim: "C\(octave)").font(.system(size: 8)).foregroundColor(.secondary),
+                ctx.draw(Text(verbatim: "C\(octave)").font(.system(size: 9)).foregroundColor(.secondary),
                          at: CGPoint(x: 13, y: y + rowHeight / 2), anchor: .center)
             }
         }

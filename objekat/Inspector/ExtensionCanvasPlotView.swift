@@ -391,7 +391,7 @@ final class ExtensionCanvasPlotNSView: NSView {
     private func drawRulers(_ c: ExtensionCanvas, in ctx: CGContext, world: CanvasWorld, vp: CanvasViewport) {
         let plot = plotRect
         let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 9.5),
+            .font: NSFont.systemFont(ofSize: 9),
             .foregroundColor: NSColor.secondaryLabelColor,
         ]
         ctx.setStrokeColor(NSColor.separatorColor.cgColor)

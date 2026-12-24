@@ -481,7 +481,7 @@ extension View {
                 .opacity(0.5)
                 .overlay(alignment: .topTrailing) {
                     Image(systemName: FeatureIcons.automated)
-                        .font(.system(size: 8, weight: .bold))
+                        .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(.white.opacity(0.9))
                         .offset(x: 3, y: -3)
                         .allowsHitTesting(false)

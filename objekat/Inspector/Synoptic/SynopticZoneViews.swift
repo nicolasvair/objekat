@@ -32,7 +32,7 @@ struct GainDbControl: View {
             if let muted, let onToggleMute {
                 Button(action: onToggleMute) {
                     Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                        .font(.system(size: 8, weight: .bold))
+                        .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(muted ? Color.red : Color.secondary)
                         .frame(width: 16, height: 16)
                         .background(RoundedRectangle(cornerRadius: 4)
@@ -559,7 +559,7 @@ struct AudioFileZoneView: View {
                 .help(L("synoptic.wavBPM"))
 
             Image(systemName: "arrow.right")
-                .font(.system(size: 8)).foregroundStyle(.tertiary)
+                .font(.system(size: 9)).foregroundStyle(.tertiary)
 
             if let base = file.baseBPM, base > 0 {
                 // Same rules as the wav BPM field and the transport tempo: up to 4 decimals shown
@@ -792,9 +792,9 @@ struct BusHeadZoneView: View {
             }
             .foregroundStyle(lp.isOn ? Color.accentColor : Color.secondary)
             .padding(.horizontal, 7).frame(height: 20)
-            .background(RoundedRectangle(cornerRadius: 5)
+            .background(RoundedRectangle(cornerRadius: 6)
                 .fill((lp.isOn ? Color.accentColor : Color.secondary).opacity(lp.isOn ? 0.18 : 0.10)))
-            .overlay(RoundedRectangle(cornerRadius: 5)
+            .overlay(RoundedRectangle(cornerRadius: 6)
                 .strokeBorder((lp.isOn ? Color.accentColor : Color.secondary).opacity(0.45)))
             .contentShape(Rectangle())
         }
@@ -812,9 +812,9 @@ struct BusHeadZoneView: View {
             }
             .foregroundStyle(inf.isOn ? Color.accentColor : Color.secondary)
             .padding(.horizontal, 7).frame(height: 20)
-            .background(RoundedRectangle(cornerRadius: 5)
+            .background(RoundedRectangle(cornerRadius: 6)
                 .fill((inf.isOn ? Color.accentColor : Color.secondary).opacity(inf.isOn ? 0.18 : 0.10)))
-            .overlay(RoundedRectangle(cornerRadius: 5)
+            .overlay(RoundedRectangle(cornerRadius: 6)
                 .strokeBorder((inf.isOn ? Color.accentColor : Color.secondary).opacity(0.45)))
             .contentShape(Rectangle())
         }
@@ -871,12 +871,12 @@ struct StemsZoneView: View {
                             .lineLimit(1)
                             .foregroundStyle(.primary)
                         Image(systemName: "chevron.up.chevron.down")
-                            .font(.system(size: 7))
+                            .font(.system(size: 9))
                             .foregroundStyle(.secondary)
                     }
                     .padding(.horizontal, 7).frame(height: 20)
-                    .background(RoundedRectangle(cornerRadius: 5).fill(Color.secondary.opacity(0.18)))
-                    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.secondary.opacity(0.45)))
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.18)))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.45)))
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
@@ -986,12 +986,12 @@ struct RecordInputZoneView: View {
                     .truncationMode(.tail)
                     .foregroundStyle(isAbsent ? Color.secondary : Color.primary)
                 Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 7))
+                    .font(.system(size: 9))
                     .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 7).frame(height: 20)
-            .background(RoundedRectangle(cornerRadius: 5).fill(Color.secondary.opacity(0.18)))
-            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.secondary.opacity(0.45)))
+            .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.18)))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.45)))
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
@@ -1033,12 +1033,12 @@ struct RecordInputZoneView: View {
                     .foregroundStyle(.primary)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 7))
+                    .font(.system(size: 9))
                     .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 7).frame(height: 20)
-            .background(RoundedRectangle(cornerRadius: 5).fill(Color.secondary.opacity(0.18)))
-            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.secondary.opacity(0.45)))
+            .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.18)))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.45)))
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
@@ -1084,7 +1084,7 @@ struct GroupRoutingZoneView: View {
                         .foregroundStyle(.primary)
                 }
                 .padding(.horizontal, 7).frame(height: 20)
-                .background(RoundedRectangle(cornerRadius: 5).fill(Color.secondary.opacity(0.10)))
+                .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.10)))
                 .fixedSize()
                 .help(L("synoptic.routedToGroup", routing.groupName))
             }

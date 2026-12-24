@@ -33,8 +33,8 @@ import SwiftUI
 /// The fonts the overlays use, by role. A closed set on purpose: it is part of the cache key.
 enum ToolOverlayTextStyle: Hashable {
     case volumeLevelFull        // 9 semibold monospaced
-    case volumeLevelMinimal     // 8 semibold monospaced
-    case muteBadge              // 8 bold
+    case volumeLevelMinimal     // 9 semibold monospaced
+    case muteBadge              // 9 bold
     case volumeLevelFullLarge   // the same three, × ToolOverlayGeometry.volumeLargeScale
     case volumeLevelMinimalLarge
     case muteBadgeLarge
@@ -47,14 +47,14 @@ enum ToolOverlayTextStyle: Hashable {
     var font: Font {
         switch self {
         case .volumeLevelFull:    return .system(size: 9, weight: .semibold).monospacedDigit()
-        case .volumeLevelMinimal: return .system(size: 8, weight: .semibold).monospacedDigit()
-        case .muteBadge:          return .system(size: 8, weight: .bold)
+        case .volumeLevelMinimal: return .system(size: 9, weight: .semibold).monospacedDigit()
+        case .muteBadge:          return .system(size: 9, weight: .bold)
         case .volumeLevelFullLarge:
             return .system(size: 9 * ToolOverlayGeometry.volumeLargeScale, weight: .semibold).monospacedDigit()
         case .volumeLevelMinimalLarge:
-            return .system(size: 8 * ToolOverlayGeometry.volumeLargeScale, weight: .semibold).monospacedDigit()
+            return .system(size: 9 * ToolOverlayGeometry.volumeLargeScale, weight: .semibold).monospacedDigit()
         case .muteBadgeLarge:
-            return .system(size: 8 * ToolOverlayGeometry.volumeLargeScale, weight: .bold)
+            return .system(size: 9 * ToolOverlayGeometry.volumeLargeScale, weight: .bold)
         case .stepGlyph:          return .system(size: 12, weight: .medium)
         case .panLabel:           return .system(size: 9, weight: .semibold).monospacedDigit()
         case .stemLabel:          return .system(size: 9, weight: .semibold)
@@ -299,7 +299,7 @@ func drawSendKnob(_ ctx: GraphicsContext, level: Float, enabled: Bool, focused: 
     // The lock's glyph, BRIGHT over the faded knob.
     if automated {
         drawOverlaySymbol(ctx, FeatureIcons.automated,
-                          pointSize: max(7, min(size.width, size.height) * 0.5),
+                          pointSize: max(9, min(size.width, size.height) * 0.5),
                           color: .white.opacity(0.9), at: c)
     }
 }
@@ -442,13 +442,13 @@ func drawVolumeVeilFull(_ ctx: GraphicsContext, size: CGSize, volume: Float, isM
     let level = ToolOverlayResolveCache.shared
         .text(ToolOverlayGeometry.volumeLabel(db: volume, compact: false), style: levelStyle, in: c)
         .measure(in: CGSize(width: 10_000, height: 10_000))
-    let arrowH = ToolOverlayResolveCache.shared.symbol("arrow.up.arrow.down", in: c).size.height * (7 * k / symbolBaseSize)
+    let arrowH = ToolOverlayResolveCache.shared.symbol("arrow.up.arrow.down", in: c).size.height * (9 * k / symbolBaseSize)
     let top = (h - (level.height + 2 + arrowH)) / 2
     let mid = x + dragW / 2
     drawOverlayText(c, ToolOverlayGeometry.volumeLabel(db: volume, compact: false),
                     style: levelStyle, color: levelColor,
                     at: CGPoint(x: mid, y: top + level.height / 2))
-    drawOverlaySymbol(c, "arrow.up.arrow.down", pointSize: 7 * k, color: .white.opacity(0.4),
+    drawOverlaySymbol(c, "arrow.up.arrow.down", pointSize: 9 * k, color: .white.opacity(0.4),
                       at: CGPoint(x: mid, y: top + level.height + 2 + arrowH / 2))
 }
 

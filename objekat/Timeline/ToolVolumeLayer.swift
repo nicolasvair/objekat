@@ -36,7 +36,7 @@ struct ToolVolumeLayer: View {
             Image(systemName: object.isMuted ? "speaker.slash.fill" : "speaker.wave.2")
                 .font(.system(size: 9 * k))
             Text(object.isMuted ? L("common.muteBadge") : "M")
-                .font(.system(size: 8 * k, weight: .bold))
+                .font(.system(size: 9 * k, weight: .bold))
         }
         .foregroundStyle(object.isMuted ? Color.red : Color.white.opacity(0.6))
     }
@@ -108,7 +108,7 @@ struct ToolVolumeLayer: View {
                                             .font(.system(size: 9 * k, weight: .semibold).monospacedDigit())
                                             .foregroundStyle(object.isMuted ? Color.red.opacity(0.8) : Color.white)
                                         Image(systemName: "arrow.up.arrow.down")
-                                            .font(.system(size: 7 * k))
+                                            .font(.system(size: 9 * k))
                                             .foregroundStyle(Color.white.opacity(0.4))
                                     }
                                     .frame(width: ToolOverlayGeometry.volumeDragColumnWidth(padWidth: sw))
@@ -143,7 +143,7 @@ struct ToolVolumeLayerMinimal: View {
         Text(GroupInstrumentRule.isEmptyClip(object)
              ? (object.isMuted ? L("common.muteBadge") : "")
              : volumeLevelString)
-            .font(.system(size: large ? 8 * ToolOverlayGeometry.volumeLargeScale : 8,
+            .font(.system(size: large ? 9 * ToolOverlayGeometry.volumeLargeScale : 9,
                           weight: .semibold).monospacedDigit())
             .foregroundStyle(object.isMuted ? Color.red.opacity(0.85) : Color.white.opacity(0.9))
             .lineLimit(1)
