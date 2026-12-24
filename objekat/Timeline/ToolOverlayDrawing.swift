@@ -267,7 +267,7 @@ func drawSendKnob(_ ctx: GraphicsContext, level: Float, enabled: Bool, focused: 
     let valA   = Angle.degrees(135 + sweep * frac)
 
     var knobCtx = ctx
-    if automated { knobCtx.opacity = 0.35 }
+    if automated { knobCtx.opacity = 0.5 }
 
     // The background arc
     var bg = Path()
@@ -525,7 +525,7 @@ func drawSendColumns(_ ctx: GraphicsContext, size: CGSize, columns: [ToolOverlay
     for (i, column) in columns.enumerated() {
         let rect = CGRect(x: lay.origin + Double(i) * colW, y: 0, width: colW, height: size.height)
         var columnCtx = ctx
-        if column.refused { columnCtx.opacity = 0.4 }
+        if column.refused { columnCtx.opacity = 0.5 }
         drawSendColumn(columnCtx, column, in: rect, minDb: minDb, maxDb: maxDb)
     }
 }
@@ -568,7 +568,7 @@ private func drawSendColumn(_ ctx: GraphicsContext, _ col: ToolOverlaySendColumn
         let levelSize = level.measure(in: huge)
         level.shading = .color(Color.white.opacity(routed ? 1 : 0.6))
         var levelCtx = ctx
-        if col.automated { levelCtx.opacity = 0.35 }
+        if col.automated { levelCtx.opacity = 0.5 }
         levelCtx.draw(level, at: CGPoint(x: cx, y: bottom - levelSize.height / 2), anchor: .center)
         bottom -= levelSize.height + 2
 

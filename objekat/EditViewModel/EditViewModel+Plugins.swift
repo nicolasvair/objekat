@@ -689,6 +689,12 @@ extension EditViewModel {
         isDirty = true
     }
 
+    /// The default value of a parameter, in its own unit; nil when the plugin declares none.
+    func pluginParamDefault(_ pluginID: UUID, index: Int) -> Float? {
+        let raw = engine?.getPluginParams(pluginID.uuidString) as? [[String: Any]] ?? []
+        return raw.indices.contains(index) ? raw[index]["defaultValue"] as? Float : nil
+    }
+
     func getPluginParams(pluginID: UUID) -> [(index: Int, name: String, value: Float, min: Float, max: Float, valueString: String, curvePoints: Int, paramID: String)] {
         guard let engine else { return [] }
         let raw = engine.getPluginParams(pluginID.uuidString) as? [[String: Any]] ?? []

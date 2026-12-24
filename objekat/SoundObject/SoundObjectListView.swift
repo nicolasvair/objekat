@@ -335,6 +335,7 @@ struct SoundObjectListView: View {
                         .foregroundStyle(.tertiary)
                 }
                 .buttonStyle(.plain)
+                .help(L("objectList.filter.clear"))
             }
         }
         .padding(.horizontal, 8)

@@ -268,7 +268,9 @@ struct PianoRollView: View {
             HStack(spacing: 2) {
                 Text(L("pianoRoll.octave")).font(.system(size: 9)).foregroundStyle(.white.opacity(0.55))
                 stripButton("chevron.up")   { viewModel.shiftPianoRollView(clipID: object.id, direction: +1) }
+                    .help(L("pianoRoll.octave.up"))
                 stripButton("chevron.down") { viewModel.shiftPianoRollView(clipID: object.id, direction: -1) }
+                    .help(L("pianoRoll.octave.down"))
             }
 
             // Crop: shows only the pitches present in the clip.
@@ -285,7 +287,9 @@ struct PianoRollView: View {
             HStack(spacing: 2) {
                 Text(L("pianoRoll.zoom")).font(.system(size: 9)).foregroundStyle(.white.opacity(0.55))
                 stripButton("minus") { viewModel.pianoRollZoom(-1) }
+                    .help(L("pianoRoll.zoom.out"))
                 stripButton("plus")  { viewModel.pianoRollZoom(+1) }
+                    .help(L("pianoRoll.zoom.in"))
             }
 
             expressionControls

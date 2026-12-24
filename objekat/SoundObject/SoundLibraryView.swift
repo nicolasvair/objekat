@@ -1556,6 +1556,7 @@ private struct SoundLibraryMiniPlayerView: View {
                         .frame(width: 12)
                 }
                 .buttonStyle(.plain)
+                .help(playing ? L("library.player.stop") : L("library.player.play"))
 
                 Button(action: { vm.stepFile(1) }) {
                     Image(systemName: "forward.end.fill").font(.system(size: 10))
@@ -1568,10 +1569,10 @@ private struct SoundLibraryMiniPlayerView: View {
                     .font(.system(size: 9))
                     .foregroundStyle(.secondary)
                     .padding(.leading, 4)
-                Slider(value: Binding(get: { volume },
-                                      set: { ObjekatPreferences.shared.previewVolume = $0
-                                             vm.applyPreviewVolume() }),
-                       in: 0...1)
+                FineSlider(value: volume, range: 0...1, reset: ObjekatPreferences.previewVolumeDefault) {
+                    ObjekatPreferences.shared.previewVolume = $0
+                    vm.applyPreviewVolume()
+                }
                     .controlSize(.mini)
                     .frame(minWidth: 40)
                     .help(L("library.player.volume"))

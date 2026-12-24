@@ -164,7 +164,7 @@ struct ExportRegionPicker: View {
         .background(RoundedRectangle(cornerRadius: 4)
             .fill(ticked ? Color.accentColor.opacity(0.12) : Color.clear))
         // An unticked region is DIMMED, not merely unchecked: at a glance the lit rows are the files.
-        .opacity(ticked ? 1 : 0.45)
+        .opacity(ticked ? 1 : 0.5)
         .contentShape(Rectangle())
         .onTapGesture { if !frozen { viewModel.toggleExportRegion(e.id) } }
     }

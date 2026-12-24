@@ -464,7 +464,7 @@ struct AudioFileZoneView: View {
         }
         .buttonStyle(.plain)
         .disabled(file.ara != nil && !file.isReversed)
-        .opacity(file.ara != nil && !file.isReversed ? 0.4 : 1)
+        .opacity(file.ara != nil && !file.isReversed ? 0.5 : 1)
         .help(file.ara != nil && !file.isReversed ? L("synoptic.ara.timeLocked")
               : file.isReversed ? L("synoptic.reverse.on") : L("synoptic.reverse.off"))
     }
@@ -591,7 +591,7 @@ struct AudioFileZoneView: View {
         }
         // An ARA source needs speed 1: the speed / semitone / bpm boxes only show it then.
         .allowsHitTesting(file.ara == nil)
-        .opacity(file.ara == nil ? 1 : 0.45)
+        .opacity(file.ara == nil ? 1 : 0.5)
     }
 
     private func syncBaseText() {
@@ -927,7 +927,7 @@ struct RecordInputZoneView: View {
             .position(x: rect.midX, y: rect.midY)
             .disabled(input.locked)
             // Greyed while a recording runs, and for an input the card no longer has (the name stays, "absent").
-            .opacity(input.locked ? 0.5 : (isAbsent ? 0.6 : 1))
+            .opacity(input.locked || isAbsent ? 0.5 : 1)
         }
     }
 

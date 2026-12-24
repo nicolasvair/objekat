@@ -192,19 +192,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The ARA plugin could not be set up on this object (see the log)."
+            "value": "The ARA plugin could not be set up on this object. Try again. If it happens again, turn on the diagnostic log (OBJEKAT menu ▸ Diagnostic)."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "No se pudo configurar el plugin ARA en este objeto (consulta el registro)."
+            "value": "No se pudo configurar el plugin ARA en este objeto. Vuelva a intentarlo. Si el error se repite, active el registro de diagnóstico (menú OBJEKAT ▸ Diagnóstico)."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le plugin ARA n'a pas pu être mis en place sur cet objet (voir le journal)."
+            "value": "Le plugin ARA n'a pas pu être mis en place sur cet objet. Réessayez. Si l'erreur revient, activez le journal de diagnostic (menu OBJEKAT ▸ Diagnostic)."
           }
         }
       }
@@ -227,7 +227,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Une source ARA exige une vitesse de 1 : remets d'abord la vitesse à 1."
+            "value": "Une source ARA exige une vitesse de 1 : remettez d'abord la vitesse à 1."
           }
         }
       }
@@ -2555,6 +2555,29 @@
         }
       }
     },
+    "comment.validate.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirm (⌘⏎)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirmar (⌘⏎)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Valider (⌘⏎)"
+          }
+        }
+      }
+    },
     "common.cancel": {
       "extractionState": "manual",
       "localizations": {
@@ -3130,25 +3153,25 @@
         }
       }
     },
-    "consolidate.error.seeConsole.info": {
+    "consolidate.error.tryAgain.info": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "See the console for details."
+            "value": "The object was not changed. Try again. If it happens again, turn on the diagnostic log (OBJEKAT menu ▸ Diagnostic)."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Consulta la consola para más detalles."
+            "value": "El objeto no se ha modificado. Vuelva a intentarlo. Si el error se repite, active el registro de diagnóstico (menú OBJEKAT ▸ Diagnóstico)."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Voir la console pour les détails."
+            "value": "L'objet n'a pas été modifié. Réessayez. Si l'erreur revient, activez le journal de diagnostic (menu OBJEKAT ▸ Diagnostic)."
           }
         }
       }
@@ -3159,19 +3182,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sidecar missing or unreadable:\n%@\n%@"
+            "value": "The file that holds the consolidated object's content is missing or unreadable:\n%@\n%@"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sidecar ausente o ilegible:\n%@\n%@"
+            "value": "El archivo que guarda el contenido del objeto consolidado falta o no se puede leer:\n%@\n%@"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sidecar introuvable ou illisible :\n%@\n%@"
+            "value": "Le fichier qui garde le contenu de l'objet consolidé est introuvable ou illisible :\n%@\n%@"
           }
         }
       }
@@ -3182,19 +3205,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Could not write the sidecar: %@"
+            "value": "The consolidated object's content could not be saved: %@"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "No se pudo escribir el sidecar: %@"
+            "value": "No se pudo guardar el contenido del objeto consolidado: %@"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Écriture du sidecar échouée : %@"
+            "value": "Le contenu de l'objet consolidé n'a pas pu être enregistré : %@"
           }
         }
       }
@@ -4091,7 +4114,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ne pas sauvegarder"
+            "value": "Ne pas enregistrer"
           }
         }
       }
@@ -4114,7 +4137,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le projet « %@ » contient des modifications non sauvegardées."
+            "value": "Le projet « %@ » contient des modifications non enregistrées."
           }
         }
       }
@@ -4137,7 +4160,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le projet « %@ » contient des modifications non sauvegardées. Le rouvrir recharge la dernière version enregistrée sur le disque, et l'historique d'annulation repart de zéro."
+            "value": "Le projet « %@ » contient des modifications non enregistrées. Le rouvrir recharge la dernière version enregistrée sur le disque, et l'historique d'annulation repart de zéro."
           }
         }
       }
@@ -4160,7 +4183,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sauvegarder"
+            "value": "Enregistrer"
           }
         }
       }
@@ -4183,7 +4206,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le projet « %@ » n'a pas pu être sauvegardé : rien n'a été fermé."
+            "value": "Le projet « %@ » n'a pas pu être enregistré : rien n'a été fermé."
           }
         }
       }
@@ -4206,7 +4229,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sauvegarder avant de fermer cet onglet ?"
+            "value": "Enregistrer avant de fermer cet onglet ?"
           }
         }
       }
@@ -4229,7 +4252,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sauvegarder avant de continuer ?"
+            "value": "Enregistrer avant de continuer ?"
           }
         }
       }
@@ -4252,7 +4275,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sauvegarder avant de quitter ?"
+            "value": "Enregistrer avant de quitter ?"
           }
         }
       }
@@ -8915,13 +8938,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "fx link"
+            "value": "FX link"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "fx link"
+            "value": "FX link"
           }
         }
       }
@@ -9950,13 +9973,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sigue el fx link — clic para desvincular"
+            "value": "Sigue el FX link — clic para desvincular"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Suit le fx link — clic pour détacher"
+            "value": "Suit le FX link — clic pour détacher"
           }
         }
       }
@@ -9973,13 +9996,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quitar el fx link de este objeto, salir de él o disolverlo"
+            "value": "Quitar el FX link de este objeto, salir de él o disolverlo"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Retirer le fx link de cet objet, le quitter ou le dissoudre"
+            "value": "Retirer le FX link de cet objet, le quitter ou le dissoudre"
           }
         }
       }
@@ -10088,13 +10111,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Activar / desactivar todo el fx link"
+            "value": "Activar / desactivar todo el FX link"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Activer / désactiver tout le fx link"
+            "value": "Activer / désactiver tout le FX link"
           }
         }
       }
@@ -10134,13 +10157,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Crear un fx link"
+            "value": "Crear un FX link"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Créer un fx link"
+            "value": "Créer un FX link"
           }
         }
       }
@@ -10157,13 +10180,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Disolver el fx link en todas partes…"
+            "value": "Disolver el FX link en todas partes…"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dissoudre le fx link partout…"
+            "value": "Dissoudre le FX link partout…"
           }
         }
       }
@@ -10180,13 +10203,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Desvincular de este fx link"
+            "value": "Desvincular de este FX link"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Détacher de ce fx link"
+            "value": "Détacher de ce FX link"
           }
         }
       }
@@ -10226,13 +10249,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Unirse a un fx link"
+            "value": "Unirse a un FX link"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rejoindre un fx link"
+            "value": "Rejoindre un FX link"
           }
         }
       }
@@ -10272,13 +10295,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Volver a vincular al fx link"
+            "value": "Volver a vincular al FX link"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rattacher au fx link"
+            "value": "Rattacher au FX link"
           }
         }
       }
@@ -10295,13 +10318,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Disolver el fx link"
+            "value": "Disolver el FX link"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dissoudre le fx link"
+            "value": "Dissoudre le FX link"
           }
         }
       }
@@ -10318,13 +10341,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quitar el fx link"
+            "value": "Quitar el FX link"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Supprimer le fx link"
+            "value": "Retirer le FX link"
           }
         }
       }
@@ -10341,13 +10364,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quitar el fx link en todas partes…"
+            "value": "Quitar el FX link en todas partes…"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Supprimer le fx link partout…"
+            "value": "Retirer le FX link partout…"
           }
         }
       }
@@ -11514,13 +11537,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Un envío no puede tomarse dentro de un enlace FX"
+            "value": "Un envío no puede tomarse dentro de un FX link"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Un envoi ne peut pas être pris dans un lien FX"
+            "value": "Un envoi ne peut pas être pris dans un FX link"
           }
         }
       }
@@ -13365,6 +13388,29 @@
         }
       }
     },
+    "library.player.play": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Play"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escuchar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Écouter"
+          }
+        }
+      }
+    },
     "library.player.previous": {
       "extractionState": "manual",
       "localizations": {
@@ -13384,6 +13430,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fichier précédent"
+          }
+        }
+      }
+    },
+    "library.player.stop": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrêter"
           }
         }
       }
@@ -14176,19 +14245,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remove the mapping"
+            "value": "Delete the mapping"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quitar el mapeo"
+            "value": "Eliminar el mapeo"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enlever le mapping"
+            "value": "Supprimer le mapping"
           }
         }
       }
@@ -14780,13 +14849,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tus scripts de control: activarlos, vincular sus controles, leer su registro"
+            "value": "Sus scripts de control: activarlos, vincular sus controles, leer su registro"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tes scripts de contrôle : les activer, lier leurs contrôles, lire leur journal"
+            "value": "Vos scripts de contrôle : les activer, lier leurs contrôles, lire leur journal"
           }
         }
       }
@@ -18218,6 +18287,29 @@
         }
       }
     },
+    "objectList.filter.clear": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear the filter"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Borrar el filtro"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Effacer le filtre"
+          }
+        }
+      }
+    },
     "outputCard.lost.info": {
       "extractionState": "manual",
       "localizations": {
@@ -18471,6 +18563,52 @@
         }
       }
     },
+    "pianoRoll.octave.down": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show one octave lower"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ver una octava más abajo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voir une octave plus bas"
+          }
+        }
+      }
+    },
+    "pianoRoll.octave.up": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show one octave higher"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ver una octava más arriba"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voir une octave plus haut"
+          }
+        }
+      }
+    },
     "pianoRoll.zoom": {
       "extractionState": "manual",
       "localizations": {
@@ -18490,6 +18628,52 @@
           "stringUnit": {
             "state": "translated",
             "value": "zoom"
+          }
+        }
+      }
+    },
+    "pianoRoll.zoom.in": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Make the notes taller"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agrandar las notas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agrandir les notes"
+          }
+        }
+      }
+    },
+    "pianoRoll.zoom.out": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Make the notes shorter"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reducir las notas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réduire les notes"
           }
         }
       }
@@ -19018,7 +19202,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Un envoi se prend sur le tronc du signal : choisis un « + » du tronc (hors branche parallèle et hors FX link)."
+            "value": "Un envoi se prend sur le tronc du signal : choisissez un « + » du tronc (hors branche parallèle et hors FX link)."
           }
         }
       }
@@ -19236,19 +19420,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ — %2$@ (fx link “%3$@”)"
+            "value": "%1$@ — %2$@ (FX link “%3$@”)"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ — %2$@ (fx link «%3$@»)"
+            "value": "%1$@ — %2$@ (FX link «%3$@»)"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ — %2$@ (fx link « %3$@ »)"
+            "value": "%1$@ — %2$@ (FX link « %3$@ »)"
           }
         }
       }
@@ -19512,19 +19696,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Diagnostic (console)"
+            "value": "Diagnostic"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Diagnóstico (consola)"
+            "value": "Diagnóstico"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Diagnostic (console)"
+            "value": "Diagnostic"
           }
         }
       }
@@ -22479,19 +22663,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "OK"
+            "value": "Rename"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "OK"
+            "value": "Renombrar"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "OK"
+            "value": "Renommer"
           }
         }
       }
@@ -25275,6 +25459,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Stem %@"
+          }
+        }
+      }
+    },
+    "stem.strip.more": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show more stems"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ver más stems"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voir les stems suivants"
           }
         }
       }
@@ -31593,13 +31800,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cada objeto que lo comparte (%lld) pierde el fx link y sus plugins."
+            "value": "Cada objeto que lo comparte (%lld) pierde el FX link y sus plugins."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chaque objet qui le partage (%lld) perd le fx link et ses plugins."
+            "value": "Chaque objet qui le partage (%lld) perd le FX link et ses plugins."
           }
         }
       }

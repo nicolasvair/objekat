@@ -154,7 +154,7 @@ struct PluginExpertBar: View {
         }
         .buttonStyle(.plain)
         .disabled(!playing)
-        .opacity(playing ? 1 : 0.45)
+        .opacity(playing ? 1 : 0.5)
         .help(playing ? L("expert.match.help.playing") : L("expert.match.help.stopped"))
     }
 }

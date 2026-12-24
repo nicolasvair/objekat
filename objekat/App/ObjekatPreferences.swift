@@ -19,6 +19,7 @@ final class ObjekatPreferences {
     /// The level of the Finder tab's mini player (the preview of a sound before it is imported), 0…1.
     /// One level for the whole app, kept from one launch to the next: it is a listening preference,
     /// not a project's.
+    static let previewVolumeDefault = 1.0
     var previewVolume: Double {
         didSet { UserDefaults.standard.set(previewVolume, forKey: Self.previewVolumeKey) }
     }

@@ -121,6 +121,7 @@ struct ExportProgressBar: View {
                                 .foregroundStyle(.secondary)
                         }
                         .buttonStyle(.plain)
+                        .help(L("common.close"))
                     }
                 }
                 .padding(.horizontal, 14)

@@ -639,7 +639,8 @@
 //  • `minValue`/`maxValue` sont dans l'UNITÉ RÉELLE du paramètre. Les externes sont normalisés
 //    0…1 par Tracktion, mais un built-in ne l'est PAS (une fréquence va de 30 à 18000). Toute
 //    valeur poussée est bornée sur cette plage côté moteur.
-// Chaque dict : @{@"name":…, @"paramID":…, @"value":@float, @"minValue":@float, @"maxValue":@float, @"valueAsString":…}
+// Chaque dict : @{@"name":…, @"paramID":…, @"value":@float, @"minValue":@float, @"maxValue":@float, @"valueAsString":…,
+// @"defaultValue":@float ou NSNull}
 - (NSArray<NSDictionary*>*)getPluginParams:(NSString*)pluginKey;
 - (void)setPluginParam:(NSString*)pluginKey index:(int)index value:(float)value;
 // La valeur COURANTE d'un seul paramètre (unité réelle du paramètre, la même que `getPluginParams:`), sans

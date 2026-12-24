@@ -181,6 +181,7 @@ private struct CommentEditor: View {
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut(.return, modifiers: .command)
+                .help(L("comment.validate.help"))
                 .padding(2)
             }
     }

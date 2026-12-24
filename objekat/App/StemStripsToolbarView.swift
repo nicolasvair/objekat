@@ -290,6 +290,7 @@ struct StemStripsToolbarView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .help(L("stem.strip.more"))
         }
         .frame(width: Self.overflowFadeWidth)
     }

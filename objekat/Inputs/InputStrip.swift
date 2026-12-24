@@ -86,7 +86,7 @@ struct InputStrip<Leading: View, Gain: View, Meter: View>: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(heard ? Color.accentColor : Color.secondary)
-        .opacity(canListen ? 1 : 0.4)
+        .opacity(canListen ? 1 : 0.5)
         .disabled(!canListen)
         .help(listenHelp)
     }
@@ -135,7 +135,7 @@ struct InputMonitorGainBox: View {
                      help: L("inputs.monitorGain.help"),
                      onChange: onChange,
                      onReset: { onChange(0) })
-            .opacity(heard ? 1 : 0.4)
+            .opacity(heard ? 1 : 0.5)
             .disabled(!heard)
     }
 }

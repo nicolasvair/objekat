@@ -334,7 +334,7 @@ struct SynopticView: View {
                 .position(x: vg.center.x + 48, y: vg.center.y)
             } }
             }   // Group FX
-            .opacity(fxPassive ? 0.45 : 1)      // plan 2.5: compiled but off, the chain of an empty clip is greyed
+            .opacity(fxPassive ? 0.5 : 1)      // plan 2.5: compiled but off, the chain of an empty clip is greyed
 
             // The '+' on the wire mixer → stems: a send taken after the fader, its only gesture (D2) — a
             // click opens the same "Send to…" menu. Not in the FX group: a closed consolidated object keeps
@@ -870,7 +870,7 @@ struct SynopticView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(shape.fill(fill))
             .contentShape(shape)
-            .opacity(enabled ? 1 : 0.4)
+            .opacity(enabled ? 1 : 0.5)
             .onTapGesture { if enabled { actions.onSetCloseMode?(mode) } }
             // The whole selector is greyed with one sentence (the same on all three segments, so
             // whichever one the pointer rests on says it).
@@ -997,7 +997,7 @@ struct SynopticView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(closed)
-                    .opacity(closed ? 0.4 : 1)
+                    .opacity(closed ? 0.5 : 1)
                     .help(instrumentSlotRefusal
                           ?? (instrumentWarning ? L("synoptic.input.instrument.warning") : L("synoptic.addInstrument")))
                     // An instrument dropped on the empty slot (laid BEFORE `.position`, which would otherwise

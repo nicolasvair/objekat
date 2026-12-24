@@ -92,6 +92,7 @@ struct TransportView: View {
                     .frame(width: 16)
             }
             .buttonStyle(.bordered)
+            .help(L("shortcut.transport.playStop"))
 
             // Record: live when a zone is armed AND the project has a folder for the takes. Pressed while
             // stopped it plays and records from the caret; while playing, it punches in; while recording

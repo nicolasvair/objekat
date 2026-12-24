@@ -167,7 +167,7 @@ struct FXBlockHeaderView: View {
         // pieces dimmed on its own) and laid on an OPAQUE card: the body's top edge runs behind the header's
         // middle, and through a see-through header it read as a second, misaligned top (20 October 2026).
         .compositingGroup()
-        .opacity(link.isEnabled ? 1 : 0.6)
+        .opacity(link.isEnabled ? 1 : 0.5)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
         .contentShape(RoundedRectangle(cornerRadius: 8))
         // A plugin let go on the header goes to the END of the bin; a place where nothing would happen

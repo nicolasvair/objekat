@@ -99,7 +99,7 @@ struct SynopticSendRow: View {
                 .automationLocked(send.isAutomated)
         }
         .frame(height: SynopticLayout.sendRowH)
-        .opacity(send.refusal == nil ? 1 : 0.55)
+        .opacity(send.refusal == nil ? 1 : 0.5)
     }
 }
 
@@ -234,7 +234,7 @@ struct SendCardView: View {
                           : (isRouted ? Color.accentColor : Color.secondary).opacity(isRouted ? 0.55 : 0.3),
                           lineWidth: isSelected ? 2 : 1)
             .allowsHitTesting(false))
-        .opacity(send.refusal == nil ? 1 : 0.55)
+        .opacity(send.refusal == nil ? 1 : 0.5)
         .contextMenu { sendMenuItems }
     }
 
@@ -300,7 +300,7 @@ struct SendChainCardView: View {
             width: card.frame.width)
             .frame(width: card.frame.width, height: card.frame.height)
             // A refused send: its cards greyed, as its line is.
-            .opacity(send.refusal == nil ? 1 : 0.55)
+            .opacity(send.refusal == nil ? 1 : 0.5)
     }
 }
 

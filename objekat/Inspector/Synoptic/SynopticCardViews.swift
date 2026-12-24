@@ -86,7 +86,7 @@ struct SynopticCardView: View {
         // disabled container. A plugin that is itself off is already at half opacity with a grey
         // button, so the two remain tellable apart: on-and-greyed keeps a filled button.
         .saturation(plugin.greyedByBlock ? 0.25 : 1)
-        .opacity(plugin.greyedByBlock ? 0.6 : 1)
+        .opacity(plugin.greyedByBlock ? 0.5 : 1)
         .contentShape(RoundedRectangle(cornerRadius: 8))
         .onTapGesture { onSelect() }
         .onHover { inside in if plugin.gainStage != nil { hovering = inside } }

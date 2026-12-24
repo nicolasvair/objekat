@@ -175,7 +175,7 @@ struct PluginBrowserSendPage: View {
                                     }
                                 }
                             }
-                            .opacity(usable ? 1 : 0.45)
+                            .opacity(usable ? 1 : 0.5)
                             .helpIf(entry.disabledReason)
                         } }
                     } }
@@ -187,7 +187,7 @@ struct PluginBrowserSendPage: View {
                         Spacer(minLength: 4)
                     }
                 }
-                .opacity(usable ? 1 : 0.45)
+                .opacity(usable ? 1 : 0.5)
                 .padding(.top, 8)
             }
             .padding(10)

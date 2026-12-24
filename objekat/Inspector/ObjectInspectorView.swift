@@ -359,7 +359,7 @@ struct ObjectInspectorView: View {
                     // heard, so its boxes are locked with the automation glyph, the BPM with them.
                     multiBPMFields(sounds)
                         .disabled(sounds.contains(where: \.hasSpeedCurve))
-                        .opacity(sounds.contains(where: \.hasSpeedCurve) ? 0.4 : 1)
+                        .opacity(sounds.contains(where: \.hasSpeedCurve) ? 0.5 : 1)
                 }
             }
         }
@@ -635,7 +635,7 @@ struct ObjectInspectorView: View {
             .help(L("common.mute"))
         }
         .frame(height: SynopticLayout.sendRowH)
-        .opacity(allRefused ? 0.55 : 1)
+        .opacity(allRefused ? 0.5 : 1)
     }
 
     // 'stems': the destination, one menu. The background takes the current stem's colour; a mixed

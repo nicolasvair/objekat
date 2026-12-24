@@ -235,17 +235,13 @@ private struct VideoEffectEditorView: View {
                     HStack {
                         Text(L(p.labelKey))
                             .frame(width: 100, alignment: .leading)
-                        Slider(value: Binding(
-                                get: { effect.value(p.key) },
-                                set: { viewModel.setVideoEffectValue(effectID, of: objectID, key: p.key, value: $0) }),
-                               in: 0...1,
-                               onEditingChanged: { began in
-                                   // Touching = grabbing: the parameter becomes the automation band's next row.
-                                   if began {
+                        FineSlider(value: effect.value(p.key), range: 0...1, reset: p.defaultValue,
+                                   onBegin: {
+                                       // Touching = grabbing: the parameter becomes the automation band's next row.
                                        viewModel.recordAutomationTouch(objectID, ref)
                                        viewModel.beginVideoEffectEdit()
-                                   }
-                               })
+                                   },
+                                   onChange: { viewModel.setVideoEffectValue(effectID, of: objectID, key: p.key, value: $0) })
                         .automationLocked(viewModel.isVideoEffectParamAutomated(effectID, key: p.key, of: objectID))
                         Text(verbatim: "\(Int((effect.value(p.key) * 100).rounded()))")
                             .monospacedDigit()

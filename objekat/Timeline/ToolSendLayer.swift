@@ -82,7 +82,7 @@ struct ToolSendLayer: View {
                 // view's `automationLocked`, on the other surface one reaches a send from.
                 ZStack {
                     knob(level: row.level, enabled: routed, focused: row.focused, color: row.color)
-                        .opacity(row.automated ? 0.35 : 1)
+                        .opacity(row.automated ? 0.5 : 1)
                     // The glyph stays BRIGHT over the faded knob: the fading says 'this does not
                     // answer', the glyph says why, and a reason as dim as the thing it explains
                     // explains nothing.
@@ -104,7 +104,7 @@ struct ToolSendLayer: View {
                     Text(levelString(row.level))
                         .font(.system(size: 12, weight: .bold).monospacedDigit())
                         .foregroundStyle(Color.white.opacity(routed ? 1 : 0.6))
-                        .opacity(row.automated ? 0.35 : 1)
+                        .opacity(row.automated ? 0.5 : 1)
                 }
 
                 // The on/off button (right at the bottom — its clickable area goes through the canvas).
@@ -118,7 +118,7 @@ struct ToolSendLayer: View {
             .padding(.vertical, 2)
         }
         // A send the bridge refuses although it is alive (Q-U10) reads faded, as a locked one does.
-        .opacity(row.refusal == nil ? 1 : 0.4)
+        .opacity(row.refusal == nil ? 1 : 0.5)
     }
 
     /// A rotary knob: a background arc plus a value arc (the aux's colour), and a pointer. A 270° sweep — drawn by

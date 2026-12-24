@@ -5472,7 +5472,7 @@ private struct HUDButton: View {
             .padding(.vertical, 3)
             .foregroundStyle(prominent ? Color.white : Color.primary)
             .background(prominent ? Color.accentColor : Color.primary.opacity(0.09), in: Capsule())
-            .opacity(isEnabled ? 1 : 0.4)
+            .opacity(isEnabled ? 1 : 0.5)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)

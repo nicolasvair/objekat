@@ -800,7 +800,7 @@ extension EditViewModel {
         if endCancelledBake(objectID, wav: wav, name: find(id: objectID)?.displayName) { return }
         guard let engine else { return }
         guard ok else {
-            bakeAlert(L("consolidate.error.renderFailed.title"), L("consolidate.error.seeConsole.info"))
+            bakeAlert(L("consolidate.error.renderFailed.title"), L("consolidate.error.tryAgain.info"))
             return
         }
         guard let live = find(id: objectID), !live.isConsolidateInstance else {
@@ -1146,7 +1146,7 @@ extension EditViewModel {
         let renderStart = content.startTime
         let renderEnd   = content.startTime + content.duration
         guard renderEnd > renderStart else {
-            bakeAlert(L("consolidate.error.renderFailed.title"), L("consolidate.error.seeConsole.info"))
+            bakeAlert(L("consolidate.error.renderFailed.title"), L("consolidate.error.tryAgain.info"))
             return
         }
 
@@ -1269,7 +1269,7 @@ extension EditViewModel {
                                         remembered: ConsolidateCloseMode? = nil) {
         guard engine != nil else { return }
         guard ok else {
-            bakeAlert(L("consolidate.error.renderFailed.title"), L("consolidate.error.seeConsole.info"))
+            bakeAlert(L("consolidate.error.renderFailed.title"), L("consolidate.error.tryAgain.info"))
             armConsolidateEditParamWatch()   // the session stays open → the listening is relaunched
             return
         }
