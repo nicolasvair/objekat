@@ -30592,6 +30592,29 @@
         }
       }
     },
+    "video.fx.hydra": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hydra"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hydra"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hydra"
+          }
+        }
+      }
+    },
     "video.fx.lut": {
       "extractionState": "manual",
       "localizations": {

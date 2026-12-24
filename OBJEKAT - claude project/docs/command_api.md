@@ -2761,6 +2761,12 @@ The rest of the family reads the picture back, and none of it needs a window:
   frames, sRGB). The default size is the front-most picture's. With no picture at that instant the frame is
   black (`layers: 0`); `decoded` below `layers` means a file could not be decoded. It uses short-lived players
   of its own, so it never disturbs the preview.
+- **The Hydra effect** (session format 56, `docs/spec/hydra.md`): `video.effect.add {id, kind: "hydra", code?}` and
+  `video.effect.set {id, effect, code}` lay a Hydra code on a picture; `code` on another kind is refused. The card in
+  `video.effect.list` answers `code`, `sliders` (`name`, `value`, `min`, `max`: one per `slider("name", value, min, max)`
+  of the code, set through `values` as 0…1 and automated as `video:<effect>:<name>`), `role` (`effect` when the code
+  reads `s0`, the picture; `source` otherwise, laid over it), `memory`, and `error {message, line?}`: the text is then
+  kept as written and the last code that worked goes on drawing. A code may take 1 s to answer, no more.
 - `video.clock {av_offset?}` takes one sample of the clock the picture follows: `audible` (the engine's audible
   position), `output_latency`, `av_offset`, the anchor (`anchor_position`, `anchor_advancing`, `epoch`),
   `position_now` (the anchor extrapolated to now) and the preview's counters (`players`, `ticks`, `presented`,

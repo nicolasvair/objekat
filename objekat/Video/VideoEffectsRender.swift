@@ -50,6 +50,11 @@ nonisolated enum VideoEffectsRender {
             h.combine(layer.mosh)
             h.combine(VideoMosh.step(layer.time, rate: VideoMosh.rate(layer.nominalFPS)))
         }
+        if !layer.hydraTime.isEmpty {
+            h.combine(layer.hydraTime)
+            h.combine(layer.tempo)
+            h.combine(HydraLibrary.shared.revision)
+        }
         return UInt64(bitPattern: Int64(h.finalize()))
     }
 
@@ -139,7 +144,7 @@ nonisolated enum VideoEffectsRender {
         case .curves:    return curves(img, e)
         case .lut:       return lut(img, e)
         case .vignette:  return vignette(img, e)
-        case .datamosh:  return mosh.map { $0.pass.draw(e, img, layer: $0.layer) } ?? img
+        case .datamosh, .hydra: return mosh.map { $0.pass.draw(e, img, layer: $0.layer) } ?? img
         }
     }
 

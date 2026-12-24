@@ -89,7 +89,7 @@ extension EditViewModel {
             guard let e = VideoEffectChain.find(effectID, in: object.videoEffects) else {
                 return L("automation.label.unknownPlugin")
             }
-            let param = e.kind.params.first { $0.key == key }.map { L($0.labelKey) } ?? key
+            let param = e.params.first { $0.key == key }.map(\.label) ?? key
             return "\(L(e.kind.labelKey)) · \(param)"
         }
     }

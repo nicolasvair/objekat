@@ -210,7 +210,13 @@ nonisolated struct VideoLayer: Equatable, Sendable {
     /// frame still moves and a stopped transport shows a still picture.
     var time: Double = 0
     /// For each datamosh of `effects` (by effect id): whose memory it is, and since when (@see VideoMosh).
+    /// The Hydra cards with a memory are there too.
     var mosh: [UUID: VideoMosh.Anchor] = [:]
+    /// For each Hydra card of `effects` (by effect id): its `time`, in seconds since the start of the object
+    /// carrying it — of its loop's turn, when it loops.
+    var hydraTime: [UUID: Double] = [:]
+    /// The project's tempo: a Hydra code's `bpm`.
+    var tempo: Double = 120
 }
 
 // MARK: - The datamosh's memory in time
@@ -271,7 +277,7 @@ nonisolated enum VideoMosh {
     }
 
     static func has(_ chain: [VideoEffect]) -> Bool {
-        chain.contains { e in e.rack.map { $0.voices.contains(where: has) } ?? (e.kind == .datamosh && e.isEnabled) }
+        chain.contains { e in e.rack.map { $0.voices.contains(where: has) } ?? (e.kind == .datamosh && e.isEnabled) || VideoHydra.hasMemory(e) }
     }
 }
 
@@ -279,6 +285,13 @@ nonisolated extension VideoObjectIndex {
     /// Something in the document asks for a memory.
     var hasMosh: Bool {
         entries.contains { VideoMosh.has($0.effects) || $0.ancestors.contains { VideoMosh.has($0.effects) } }
+    }
+
+    /// A Hydra card draws somewhere: it needs a place to keep its state, memory or not.
+    var hasHydra: Bool {
+        entries.contains { e in
+            !VideoHydra.cards(e.effects).isEmpty || e.ancestors.contains { !VideoHydra.cards($0.effects).isEmpty }
+        }
     }
 
     /// The earliest instant from which a memory still counts at `t`, whether or not a picture shows there: a
@@ -361,6 +374,7 @@ nonisolated enum VideoResolver {
         // Each group's effects with its curves read at ITS instant (its local time, before its own fold —
         // an object's automation is laid over its window, as the band draws it).
         var groupEffects: [[VideoEffect]] = []
+        var hydraTime: [UUID: Double] = [:]
         for g in p.ancestors {
             guard let o = Presence.group(g, at: T) else { return nil }
             if !g.isInfinite {
@@ -371,6 +385,7 @@ nonisolated enum VideoResolver {
             groupEffects.append(VideoEffectCurve.resolving(g.effects, g.effectCurves,
                                                            at: g.isInfinite ? T : T - g.start))
             if !g.isInfinite { T = foldGroup(T, group: g) }
+            for e in VideoHydra.cards(g.effects) { hydraTime[e.id] = g.isInfinite ? T : T - g.start }
         }
         guard T >= p.start, T < p.start + p.duration else { return nil }
         guard let o = Presence.picture(p, at: T - p.start) else { return nil }
@@ -382,12 +397,17 @@ nonisolated enum VideoResolver {
         // Past the end of the file there is no picture (a sound would be silent): never the last
         // frame frozen.
         guard s >= 0, p.fileDuration <= 0 || s < p.fileDuration else { return nil }
+        for e in VideoHydra.cards(p.effects) {
+            // Counted on the MATTER, not on the window: trimming or cutting the picture leaves it as it was.
+            let speed = max(1e-6, p.speedRatio)
+            hydraTime[e.id] = p.isReversed ? max(0, (p.fileDuration - s) / speed) : s / speed
+        }
         return VideoLayer(objectID: p.id, filePath: p.filePath, sourceTime: s,
                           rate: p.speedRatio, nominalFPS: p.nominalFPS, opacity: opacity,
                           isReversed: p.isReversed,
                           effects: VideoEffectCurve.resolving(p.effects, p.effectCurves, at: T - p.start)
                                    + groupEffects.reversed().flatMap { $0 },
-                          time: t)
+                          time: t, hydraTime: hydraTime)
     }
 
     // MARK: The memories of the datamoshes
@@ -426,6 +446,16 @@ nonisolated enum VideoResolver {
                     tempo: tempo, beatsPerBar: beatsPerBar))
             }
         }
+        // A Hydra card remembers one picture, from the moment it comes in (its loop's turn included).
+        if shows {
+            let folded = foldPicture(localTime: T - p.start, loop: p.loop, isReversed: p.isReversed)
+            let turn = p.isReversed ? cut : p.loop.map { t - (folded - $0.start) } ?? cut
+            let origin = max(cut, turn)
+            for e in VideoEffect.leaves(p.effects) + p.ancestors.flatMap({ VideoEffect.leaves($0.effects) })
+            where VideoHydra.hasMemory(e) {
+                out[e.id] = VideoMosh.Anchor(owner: p.id, origin: (min(origin, t) * 1e6).rounded() / 1e6)
+            }
+        }
         return out
     }
 
@@ -444,6 +474,7 @@ nonisolated enum VideoResolver {
         var visible: [(entry: VideoPictureEntry, layer: VideoLayer, order: Int)] = []
         for (i, e) in index.entries.enumerated() {
             if var l = layer(of: e, at: t), l.opacity > invisibleOpacity {
+                l.tempo = index.tempo
                 if VideoMosh.has(l.effects) {
                     l.mosh = moshAnchors(of: e, at: t, tempo: index.tempo, beatsPerBar: index.beatsPerBar)
                 }
@@ -501,7 +532,7 @@ nonisolated enum VideoResolver {
 
 nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifiable {
     nonisolated enum Kind: String, Codable, CaseIterable, Sendable {
-        case glitch, blur, color, pixelate, threshold, mirror, grain, curves, lut, vignette, datamosh
+        case glitch, blur, color, pixelate, threshold, mirror, grain, curves, lut, vignette, datamosh, hydra
 
         /// The localisation key of its name.
         var labelKey: String { "video.fx.\(rawValue)" }
@@ -530,6 +561,8 @@ nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifi
             // `amount` is what the picture KEEPS (1 = never renewed), `motion` is neutral at its centre.
             case .datamosh:  return [p("amount", 0.7), p("motion", 0.5), p("trail", 0.2), p("blocks", 0.3),
                                      p("noise", 0.15)]
+            // Its knobs are declared by its code (@see VideoEffect.params).
+            case .hydra:     return []
             }
         }
 
@@ -550,6 +583,8 @@ nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifi
     var lut: VideoLUTRef? = nil
     /// The « Datamosh » effect's return to the clean picture (format 55). nil = never.
     var moshReset: VideoMosh.Reset? = nil
+    /// The « Hydra » effect's code and knobs (format 56).
+    var hydra: VideoHydra? = nil
 
     init(id: UUID = UUID(), kind: Kind, isEnabled: Bool = true, values: [String: Double] = [:],
          rack: VideoEffectRack? = nil, curves: VideoCurveSet? = nil, lut: VideoLUTRef? = nil) {
@@ -561,11 +596,20 @@ nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifi
     /// built-in look (an empty LUT card would do nothing and say nothing), curves on the straight lines.
     static func fresh(_ kind: Kind) -> VideoEffect {
         VideoEffect(kind: kind, lut: kind == .lut ? .look(VideoLUTLook.allCases[0]) : nil)
+            .with { if kind == .hydra { $0.hydra = .empty } }
+    }
+
+    private func with(_ change: (inout VideoEffect) -> Void) -> VideoEffect { var e = self; change(&e); return e }
+
+    /// The knobs of THIS effect: those of its kind, or those its Hydra code declares (their key is then their name).
+    var params: [VideoEffectParam] {
+        guard let hydra, kind == .hydra else { return kind.params }
+        return hydra.sliders.map { VideoEffectParam(key: $0.name, labelKey: $0.name, defaultValue: $0.normalizedDefault, isNamed: true) }
     }
 
     func value(_ key: String) -> Double {
         if let v = values[key] { return v }
-        return kind.params.first { $0.key == key }?.defaultValue ?? 0
+        return params.first { $0.key == key }?.defaultValue ?? 0
     }
 
     /// A parallel block rather than an effect.
@@ -605,6 +649,8 @@ nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifi
             return value("amount") > 0.001 && !(lut?.isEmpty ?? true)
         case .vignette:
             return value("size") > 0.001 && (abs(value("light") - 0.5) > 0.001 || value("blur") > 0.001)
+        case .hydra:
+            return !(hydra?.drawn ?? "").isEmpty
         default:
             return value("amount") > 0.001
         }
@@ -627,6 +673,8 @@ nonisolated struct VideoEffectParam: Equatable, Sendable {
     /// The localisation key of its label.
     var labelKey: String
     var defaultValue: Double
+    /// `labelKey` is the name itself (a knob of a Hydra code), not a key to translate.
+    var isNamed = false
 }
 
 /// One automated parameter of an image effect — the model's `AutomationLane` of `.videoEffect`, its points

@@ -330,13 +330,15 @@ nonisolated final class VideoMoshStore: @unchecked Sendable {
     private let kernels: VideoMoshKernels?
     private let lock = NSLock()
     private var memories: [Key: VideoMoshMemory] = [:]
+    /// The Hydra cards at work, with a memory or not (@see HydraInstance). Their owner is always a picture.
+    private var hydras: [Key: HydraInstance] = [:]
 
     // The live preview's side (@see beginLive).
     private var lastTime: Double?
     private var wasAdvancing = false
     private var settled: Scene?
     private var replaying = false
-    private var delivered: (scene: Scene, memories: [Key: VideoMoshMemory])?
+    private var delivered: (scene: Scene, memories: [Key: VideoMoshMemory], hydras: [Key: HydraInstance])?
     private var revisionCount: UInt64 = 0
 
     init(composer: VideoComposer) {
@@ -346,17 +348,21 @@ nonisolated final class VideoMoshStore: @unchecked Sendable {
 
     /// Bumped when what is shown changed with no step of time (a replay arrived, the memories were dropped).
     var revision: UInt64 { lock.lock(); defer { lock.unlock() }; return revisionCount }
-    var isEmpty: Bool { lock.lock(); defer { lock.unlock() }; return memories.isEmpty }
+    var isEmpty: Bool { lock.lock(); defer { lock.unlock() }; return memories.isEmpty && hydras.isEmpty }
 
     /// One picture being drawn: which layer drives each memory, and whether time runs.
     struct Pass: @unchecked Sendable {
         fileprivate let store: VideoMoshStore
         fileprivate let time: Double
         fileprivate var frozen: Bool
+        /// Frozen only because the player has not caught up after a jump: time does run.
+        fileprivate var isHeld = false
         fileprivate let drivers: [Key: UUID]
+        /// The display's thread: a Hydra code is compiled apart, never waited for.
+        fileprivate let isLive: Bool
 
-        fileprivate init(store: VideoMoshStore, time: Double, frozen: Bool, layers: [VideoLayer]) {
-            self.store = store; self.time = time; self.frozen = frozen
+        fileprivate init(store: VideoMoshStore, time: Double, frozen: Bool, layers: [VideoLayer], isLive: Bool = false) {
+            self.store = store; self.time = time; self.frozen = frozen; self.isLive = isLive
             // The front-most (the incoming picture of a crossfade) gives its movement; the others show the
             // same memory.
             var d: [Key: UUID] = [:]
@@ -365,10 +371,11 @@ nonisolated final class VideoMoshStore: @unchecked Sendable {
         }
 
         /// The same, with the memories shown and left as they are.
-        var holding: Pass { var p = self; p.frozen = true; return p }
+        var holding: Pass { var p = self; p.isHeld = !frozen; p.frozen = true; return p }
 
         func draw(_ e: VideoEffect, _ image: CIImage, layer: VideoLayer) -> CIImage {
-            store.draw(e, image, layer: layer, pass: self)
+            e.kind == .hydra ? store.drawHydra(e, image, layer: layer, pass: self)
+                             : store.draw(e, image, layer: layer, pass: self)
         }
     }
 
@@ -401,7 +408,7 @@ nonisolated final class VideoMoshStore: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         let jumped = lastTime.map { t < $0 - 0.1 || t - $0 > Self.jump } ?? true
         lastTime = t
-        if jumped, !memories.isEmpty { memories.removeAll(); revisionCount &+= 1 }
+        if jumped, !memories.isEmpty || !hydras.isEmpty { memories.removeAll(); hydras.removeAll(); revisionCount &+= 1 }
         prune(layers, at: t, index: index)
         if advancing {
             settled = nil
@@ -416,11 +423,11 @@ nonisolated final class VideoMoshStore: @unchecked Sendable {
             }
             if let d = delivered {
                 delivered = nil
-                if d.scene == scene { memories = d.memories; revisionCount &+= 1 }
+                if d.scene == scene { memories = d.memories; hydras = d.hydras; revisionCount &+= 1 }
             }
         }
         wasAdvancing = advancing
-        return Pass(store: self, time: t, frozen: !advancing, layers: layers)
+        return Pass(store: self, time: t, frozen: !advancing, layers: layers, isLive: true)
     }
 
     /// Works out the settled scene apart. One at a time: the newest scene is taken when the running one ends.
@@ -437,19 +444,23 @@ nonisolated final class VideoMoshStore: @unchecked Sendable {
     }
 
     private func deliver(_ other: VideoMoshStore, _ scene: Scene) {
-        other.lock.lock(); let found = other.memories; other.lock.unlock()
+        other.lock.lock(); let found = other.memories, drawn = other.hydras; other.lock.unlock()
         lock.lock(); defer { lock.unlock() }
         replaying = false
         guard let settled else { return }          // playing again
         // Shown even when a newer scene waits, if only a setting moved: a knob being dragged shows its way.
-        if settled == scene { delivered = (scene, found) } else {
-            if settled.time == scene.time, settled.size == scene.size { memories = found; revisionCount &+= 1 }
+        if settled == scene { delivered = (scene, found, drawn) } else {
+            if settled.time == scene.time, settled.size == scene.size { memories = found; hydras = drawn; revisionCount &+= 1 }
             replay()
         }
     }
 
     /// Drops the memories that no longer count: an effect at rest (its curve at 0), an owner left behind.
     private func prune(_ layers: [VideoLayer], at t: Double, index: VideoObjectIndex) {
+        if !hydras.isEmpty {
+            let shown = Set(layers.flatMap { l in l.hydraTime.keys.map { Key(owner: l.objectID, effect: $0) } })
+            hydras = hydras.filter { shown.contains($0.key) }
+        }
         guard !memories.isEmpty else { return }
         var live = Set<Key>()
         for l in layers {
@@ -510,6 +521,45 @@ nonisolated final class VideoMoshStore: @unchecked Sendable {
             .cropped(to: frame)
     }
 
+    /// A Hydra card. Without a memory it draws the instant asked for, whatever came before; with one it moves
+    /// by steps, 60 a second on the timeline's grid, as a datamosh does.
+    private func drawHydra(_ e: VideoEffect, _ image: CIImage, layer: VideoLayer, pass: Pass) -> CIImage {
+        guard let code = e.hydra?.drawn, let time = layer.hydraTime[e.id] else { return image }
+        let frame = image.extent
+        guard !frame.isInfinite, frame.width >= 8, frame.height >= 8 else { return image }
+        let program = pass.isLive ? HydraLibrary.shared.ready(code) : try? HydraLibrary.shared.program(code).get()
+        lock.lock(); defer { lock.unlock() }
+        let key = Key(owner: layer.objectID, effect: e.id)
+        let (w, h) = HydraInstance.size(for: frame)
+        let anchor = layer.mosh[e.id]
+        let step = VideoMosh.step(pass.time, rate: VideoHydra.rate)
+        var instance = hydras[key]
+        var isNew = false
+        // While a new code compiles, the one before keeps drawing.
+        if let program, instance == nil || instance!.program !== program || instance!.width != w || instance!.height != h
+            || anchor.map({ abs($0.origin - instance!.origin) > 1e-5 }) ?? false {
+            instance = HydraInstance(program, width: w, height: h, composer: composer)
+            instance?.origin = anchor?.origin ?? 0
+            hydras[key] = instance
+            isNew = true
+        }
+        guard let instance else { return image }
+        // A long pause between two ticks is caught up in part: the memory then runs a little late.
+        // A source does not wait for the player: it takes nothing from the film.
+        let frozen = pass.frozen && !(pass.isHeld && !instance.program.readsInput)
+        let frames = isNew || anchor == nil ? 1 : frozen ? 0 : min(8, max(0, step - instance.step))
+        if frames > 0 {
+            let entering = image.transformed(by: CGAffineTransform(translationX: -frame.minX, y: -frame.minY))
+                .transformed(by: CGAffineTransform(scaleX: CGFloat(instance.width) / frame.width, y: CGFloat(instance.height) / frame.height))
+            for i in 0..<frames {
+                instance.draw(entering, composer, time: time - Double(frames - 1 - i) / VideoHydra.rate,
+                              bpm: layer.tempo, values: e.values)
+            }
+            instance.step = step
+        }
+        return instance.picture(over: image, composer) ?? image
+    }
+
     private func note(_ m: VideoMoshMemory, _ layer: VideoLayer, _ pass: Pass) {
         m.time = pass.time; m.objectID = layer.objectID; m.sourceTime = layer.sourceTime
     }
@@ -548,6 +598,7 @@ nonisolated final class VideoMoshWalker: @unchecked Sendable {
     private let composer: VideoComposer
     private let limit: Double?
     private let isNeeded: Bool
+    private let needsStore: Bool
     private var clock: Double?
     private var readers: [UUID: VideoExportRenderer.SourceReader] = [:]
 
@@ -556,6 +607,7 @@ nonisolated final class VideoMoshWalker: @unchecked Sendable {
         self.index = index; self.size = size; self.composer = composer; self.limit = limit
         store = VideoMoshStore(composer: composer)
         isNeeded = index.hasMosh
+        needsStore = isNeeded || index.hasHydra
     }
 
     /// Windows and origins are compared to the microsecond: an instant is read just after itself.
@@ -571,9 +623,13 @@ nonisolated final class VideoMoshWalker: @unchecked Sendable {
             await visit(now)
         }
         while !isCancelled() {
-            let rate = VideoResolver.layers(at: now, in: index).filter { !$0.mosh.isEmpty }
-                .map { VideoMosh.rate($0.nominalFPS) }.max() ?? 30
-            let step = Double(VideoMosh.step(now, rate: rate) + 1) / rate
+            // The next step of whichever memory moves first: a Hydra code has its own pace.
+            let rates = VideoResolver.layers(at: now, in: index).flatMap { l -> [Double] in
+                VideoEffect.leaves(l.effects).filter { l.mosh[$0.id] != nil }
+                    .map { $0.kind == .hydra ? VideoHydra.rate : VideoMosh.rate(l.nominalFPS) }
+            }
+            let step = Set(rates).map { Double(VideoMosh.step(now, rate: $0) + 1) / $0 }.min()
+                ?? Double(VideoMosh.step(now, rate: 30) + 1) / 30
             let next = min(step, t)
             // A memory that begins between two steps begins THERE, whoever is walking.
             let origins = VideoResolver.layers(at: next + Self.hair, in: index).flatMap { $0.mosh.values.map(\.origin) }
@@ -596,7 +652,7 @@ nonisolated final class VideoMoshWalker: @unchecked Sendable {
     /// The layers of the instant with their decoded frames, ready to compose.
     func inputs(at t: Double) async -> [VideoComposer.Input] {
         let layers = VideoResolver.layers(at: t, in: index)
-        let pass = isNeeded ? store.begin(layers, at: t, index: index) : nil
+        let pass = needsStore ? store.begin(layers, at: t, index: index) : nil
         var out: [VideoComposer.Input] = []
         var used = Set<UUID>()
         for l in layers {

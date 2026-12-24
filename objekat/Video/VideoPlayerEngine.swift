@@ -359,7 +359,7 @@ nonisolated final class VideoPlayerEngine: @unchecked Sendable {
                  stage: Stage? = nil) -> Prepared {
         lock.lock(); defer { lock.unlock() }
         var pass: VideoMoshStore.Pass? = nil
-        if let stage, mosh?.isEmpty == false || layers.contains(where: { !$0.mosh.isEmpty }) {
+        if let stage, mosh?.isEmpty == false || layers.contains(where: { !$0.mosh.isEmpty || !$0.hydraTime.isEmpty }) {
             let store = mosh ?? VideoMoshStore(composer: stage.composer)
             mosh = store
             pass = store.beginLive(layers, at: stage.time, index: stage.index, advancing: reading.advancing,
@@ -445,14 +445,19 @@ nonisolated final class VideoPlayerEngine: @unchecked Sendable {
     /// Blocks (decoding an exact frame takes tens of milliseconds): call it away from the main thread.
     /// Each call uses its own short-lived players, so it never disturbs the preview's.
     static func renderStill(layers: [VideoLayer], size: CGSize, composer: VideoComposer,
+                            index: VideoObjectIndex? = nil,
                             timeout: Double = 8) -> (image: CGImage?, shown: Int)? {
+        // A Hydra card needs a place for its state, even with no history to walk.
+        let pass = index.flatMap { i in
+            i.hasHydra ? VideoMoshStore(composer: composer).begin(layers, at: layers.first?.time ?? 0, index: i) : nil
+        }
         var inputs: [VideoComposer.Input] = []
         let temp = layers.map { VideoPlayerSlot(path: $0.filePath) }
         defer { temp.forEach { $0.invalidate() } }
         for (l, slot) in zip(layers, temp) {
             if let f = slot.exactFrame(forSource: l.sourceTime, timeout: timeout) {
                 inputs.append(VideoComposer.Input(buffer: f.buffer, orientation: f.orientation, opacity: l.opacity,
-                                                  process: VideoEffectsRender.processor(l)))
+                                                  process: VideoEffectsRender.processor(l, mosh: pass)))
             }
         }
         let image = composer.renderStill(inputs, size: size)

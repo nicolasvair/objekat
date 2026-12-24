@@ -14,7 +14,7 @@
 // From `tools/`:
 //
 //     swiftc -parse-as-library \
-//         ../objekat/Shared/VideoTimeMap.swift ../objekat/Shared/WaveformShaping.swift \
+//         ../objekat/Shared/VideoHydra.swift ../objekat/Shared/VideoCurves.swift ../objekat/Shared/VideoTimeMap.swift ../objekat/Shared/WaveformShaping.swift \
 //         ../objekat/SoundObject/FadeCurve.swift ../objekat/SoundObject/SpeedWarp.swift \
 //         ../objekat/SoundObject/Automation.swift ../objekat/SoundObject/AutomationCurveMath.swift \
 //         ../objekat/SoundObject/AutomationCurveShape.swift shim_send_range.swift \

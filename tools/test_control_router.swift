@@ -16,6 +16,9 @@
 //         ../objekat/ControlMapping/MappableAction.swift \
 //         ../objekat/ControlMapping/ControlTargetLaw.swift \
 //         ../objekat/SoundObject/SoundObject.swift \
+//         ../objekat/Shared/EditorWindowLock.swift ../objekat/ControlMapping/CustomScriptBinding.swift \
+//         ../objekat/SoundObject/SoundObject+Speed.swift ../objekat/SoundObject/SpeedWarp.swift \
+//         ../objekat/Inspector/Synoptic/SynopticBranchRun.swift ../objekat/Video/VideoEffectChain.swift ../objekat/Shared/SeriesLocation.swift \
 //         ../objekat/SoundObject/MidiExpressions.swift ../objekat/SoundObject/MidiSequenceWindow.swift \
 //         ../objekat/Shared/LoopRetrim.swift \
 //         ../objekat/Video/VideoFacet.swift \
@@ -56,7 +59,7 @@
 //         ../objekat/Shared/BridgeScope.swift \
 //         ../objekat/Shared/ExtensionCanvasMemory.swift \
 //         ../objekat/SoundObject/PluginIDUniqueness.swift \
-//         ../objekat/Shared/VideoTimeMap.swift \
+//         ../objekat/Shared/VideoHydra.swift ../objekat/Shared/VideoCurves.swift ../objekat/Shared/VideoTimeMap.swift \
 //         ../objekat/Shared/WaveformShaping.swift \
 //         ../objekat/ControlMapping/ControlEvent.swift \
 //         ../objekat/ControlMapping/ControlExpert.swift \

@@ -278,7 +278,7 @@ with ObjekatClient(SOCK) as c:
         return None
     saved = find_lut(doc.get("items", []))
     check("saved: the .cube path is RELATIVE to the project", saved == {"path": "luts/invert.cube"}, str(saved))
-    check("saved: format 55", doc.get("version") == 55, str(doc.get("version")))
+    check("saved: format 56", doc.get("version") == 56, str(doc.get("version")))
     S("project.open", {"path": path}); idle()
     e = effects(pic)[0]
     check("reopened: the path is absolute again",

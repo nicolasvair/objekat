@@ -164,7 +164,7 @@ extension CommandRegistry {
                 let t0 = CACurrentMediaTime()
                 let still = index.moshStart(at: t) != nil
                     ? await VideoPlayerEngine.renderMoshedStill(index: index, at: t, size: size, composer: composer)
-                    : VideoPlayerEngine.renderStill(layers: layers, size: size, composer: composer)
+                    : VideoPlayerEngine.renderStill(layers: layers, size: size, composer: composer, index: index)
                 guard let r = still, let image = r.image else { return (false, 0, CACurrentMediaTime() - t0) }
                 let ok = VideoComposer.writePNG(image, to: url)
                 return (ok, r.shown, CACurrentMediaTime() - t0)
@@ -298,7 +298,7 @@ extension CommandRegistry {
                 var o: [String: JSONValue] = ["id": .string(e.id.uuidString), "kind": .string(e.kind.rawValue),
                                 "enabled": .bool(e.isEnabled),
                                 "values": .object(Dictionary(uniqueKeysWithValues:
-                                    e.kind.params.map { ($0.key, JSONValue.number(e.value($0.key))) }))]
+                                    e.params.map { ($0.key, JSONValue.number(e.value($0.key))) }))]
                 if e.kind == .curves {
                     let set = e.curves ?? .identity
                     o["curves"] = .object(Dictionary(uniqueKeysWithValues: VideoCurveSet.Channel.allCases.map { ch in
@@ -308,6 +308,18 @@ extension CommandRegistry {
                 if e.kind == .lut {
                     o["lut"] = .object(["builtin": .stringOrNull(e.lut?.builtin), "path": .stringOrNull(e.lut?.path),
                                         "error": .stringOrNull(VideoLUTStore.shared.failure(e.lut))])
+                }
+                if e.kind == .hydra, let hydra = e.hydra {
+                    o["code"] = .string(hydra.code)
+                    o["sliders"] = .array(hydra.sliders.map {
+                        .object(["name": .string($0.name), "min": .number($0.min), "max": .number($0.max),
+                                 "value": .number($0.real(e.value($0.name)))]) })
+                    let program = HydraLibrary.shared.program(hydra.drawn)
+                    if case .success(let p) = program { o["role"] = .string(p.readsInput ? "effect" : "source") }
+                    o["memory"] = .bool(VideoHydra.remembers(hydra.drawn))
+                    if case .failure(let f) = HydraLibrary.shared.program(hydra.code) {
+                        o["error"] = .object(["message": .string(f.message), "line": f.line.map { .int($0) } ?? .null])
+                    }
                 }
                 if e.kind == .datamosh { o["reset"] = .string((e.moshReset ?? .never).rawValue) }
                 return .object(o)
@@ -377,6 +389,16 @@ extension CommandRegistry {
             }
         }
 
+        /// `code` of a script: a Hydra card's code. A code that does not work is kept, and answered with its
+        /// error; the last one that worked goes on being drawn.
+        func applyCode(_ vm: EditViewModel, _ id: UUID, _ fx: UUID, _ raw: JSONValue?) throws {
+            guard let code = raw?.stringValue else { return }
+            guard vm.videoEffect(fx, of: id)?.kind == .hydra else {
+                throw CommandError(code: .bad_params, message: "code: only a hydra effect has one")
+            }
+            vm.setVideoEffectCode(fx, of: id, code)
+        }
+
         register("video.effect.list",
                  summary: "The image effects of a picture or of a group holding one, in series order, with every "
                         + "parameter's value (0…1, defaults filled in).",
@@ -400,7 +422,8 @@ extension CommandRegistry {
                           ParamSpec("values", "object", required: false, "{ key: 0…1 } to set at once."),
                           ParamSpec("curves", "object", required: false, "Curves effect: as video.effect.set."),
                           ParamSpec("lut", "string", required: false, "LUT effect: as video.effect.set."),
-                          ParamSpec("reset", "string", required: false, "Datamosh: as video.effect.set.")],
+                          ParamSpec("reset", "string", required: false, "Datamosh: as video.effect.set."),
+                          ParamSpec("code", "string", required: false, "Hydra effect: as video.effect.set.")],
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let id = try p.uuid("id")
@@ -411,9 +434,14 @@ extension CommandRegistry {
             guard vm.canHaveVideoEffects(id) else {
                 throw CommandError(code: .invalid_state, message: "\(id) is neither a picture nor a group holding one")
             }
+            if kind != .hydra, p.raw["code"]?.stringValue != nil {
+                throw CommandError(code: .bad_params, message: "code: only a hydra effect has one")
+            }
             guard let fx = vm.addVideoEffect(kind, to: id, into: try seriesParam(p), at: try p.optionalInt("index")) else {
                 throw CommandError(code: .invalid_state, message: "effect not added")
             }
+            // The code first: the values are those of the parameters it declares.
+            try applyCode(vm, id, fx, p.raw["code"])
             for (k, v) in p.raw["values"]?.objectValue ?? [:] {
                 guard let d = v.doubleValue else { continue }
                 vm.setVideoEffectValue(fx, of: id, key: k, value: d)
@@ -440,6 +468,11 @@ extension CommandRegistry {
                                     "LUT effect: a built-in look (video.effect.luts) or an absolute .cube path."),
                           ParamSpec("reset", "string", required: false,
                                     "Datamosh: when the clean picture comes back — never, cut, beat, bar, bars4."),
+                          ParamSpec("code", "string", required: false,
+                                    "Hydra effect: its code (hydra.ojack.xyz). s0 is the entering picture; slider(name, value, "
+                                    + "min, max) declares a parameter, set by `values` under its name (0…1 of its range). "
+                                    + "The effect answers `sliders`, `role` (effect or source) and, for a code that does "
+                                    + "not work, `error` { message, line }."),
                           ParamSpec("enabled", "bool", required: false, "On / off."),
                           ParamSpec("remove", "bool", required: false, "Removes the effect.")],
                  undo: .bus) { p in
@@ -447,6 +480,8 @@ extension CommandRegistry {
             let id = try p.uuid("id")
             let fx = try p.uuid("effect")
             let e = try requireEffect(vm, id, fx)
+            // The code first: the values are those of the parameters it declares.
+            try applyCode(vm, id, fx, p.raw["code"])
             for (k, v) in p.raw["values"]?.objectValue ?? [:] {
                 guard let d = v.doubleValue else { continue }
                 vm.setVideoEffectValue(fx, of: id, key: k, value: d)

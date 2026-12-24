@@ -22,6 +22,7 @@ struct VideoEffectPickerSheet: View {
     private var listed: [VideoEffect.Kind] {
         let words = searchText.lowercased().split(separator: " ").map(String.init)
         return VideoEffect.Kind.allCases
+            .filter { $0 != .hydra }   // reached by the API only, until its code has a window (docs/spec/hydra.md, step 2)
             .filter { k in words.allSatisfy { L(k.labelKey).lowercased().contains($0) } }
             .sorted { L($0.labelKey).localizedCompare(L($1.labelKey)) == .orderedAscending }
     }

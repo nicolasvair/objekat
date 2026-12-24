@@ -7,6 +7,9 @@
 //
 //     swiftc -parse-as-library \
 //         ../objekat/SoundObject/SoundObject.swift \
+//         ../objekat/Shared/EditorWindowLock.swift ../objekat/ControlMapping/CustomScriptBinding.swift \
+//         ../objekat/SoundObject/SoundObject+Speed.swift ../objekat/SoundObject/SpeedWarp.swift \
+//         ../objekat/Inspector/Synoptic/SynopticBranchRun.swift ../objekat/Video/VideoEffectChain.swift ../objekat/Shared/SeriesLocation.swift \
 //         ../objekat/Inspector/Synoptic/SynopticGraph.swift \
 //         ../objekat/Inspector/Synoptic/SynopticWidthFlow.swift \
 //         ../objekat/SoundObject/ChannelPick.swift \
@@ -51,7 +54,7 @@
 //         ../objekat/Shared/LoopRetrim.swift \
 //         ../objekat/Shared/ClipEditZone.swift \
 //         ../objekat/Shared/Compat/CompatPolicy.swift \
-//         ../objekat/Shared/VideoTimeMap.swift \
+//         ../objekat/Shared/VideoHydra.swift ../objekat/Shared/VideoCurves.swift ../objekat/Shared/VideoTimeMap.swift \
 //         ../objekat/Shared/WaveformShaping.swift \
 //         ../objekat/Shared/AudibilitySnapshot.swift \
 //         ../objekat/Video/VideoObjectIndex+Items.swift \

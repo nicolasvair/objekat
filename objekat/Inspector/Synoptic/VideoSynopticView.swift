@@ -230,10 +230,10 @@ private struct VideoEffectEditorView: View {
                 case .lut:    VideoLUTPicker(viewModel: viewModel, objectID: objectID, effect: effect)
                 default:      EmptyView()
                 }
-                ForEach(effect.kind.params, id: \.key) { p in
+                ForEach(effect.params, id: \.key) { p in
                     let ref = ParamRef.videoEffect(effectID: effectID, key: p.key)
                     HStack {
-                        Text(L(p.labelKey))
+                        Text(verbatim: p.label)
                             .frame(width: 100, alignment: .leading)
                         FineSlider(value: effect.value(p.key), range: 0...1, reset: p.defaultValue,
                                    onBegin: {

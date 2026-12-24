@@ -175,6 +175,32 @@ extension EditViewModel {
         })
     }
 
+    /// Sets the code of a « Hydra » card. No undo point: the caller pushes it (a writing session is one step).
+    /// Compiles (0.1 to 0.2 s the first time a code is seen). A code that does not work is kept as written,
+    /// and the last one that worked goes on being drawn, its knobs with it. Returns the mistake.
+    @discardableResult
+    func setVideoEffectCode(_ effectID: UUID, of id: UUID, _ code: String) -> HydraError? {
+        let result = HydraLibrary.shared.program(code)
+        updateVideoEffects(id) { chain in
+            chain = VideoEffectChain.mappingEntry(effectID, in: chain) { e in
+                guard e.kind == .hydra else { return e }
+                var n = e
+                var h = n.hydra ?? .empty
+                switch result {
+                case .success(let p):
+                    h.code = code; h.working = nil; h.sliders = p.sliders
+                case .failure:
+                    h.working = h.drawn == code ? nil : h.drawn
+                    h.code = code
+                }
+                n.hydra = h
+                return n
+            }
+        }
+        if case .failure(let e) = result { return e }
+        return nil
+    }
+
     /// The folder imported `.cube` files are copied into, so that the project carries them as it carries its
     /// sounds: `<project>/luts/`. nil = a project never saved (the file is then used where it is).
     var lutFolder: URL? { projectFolder?.appendingPathComponent("luts", isDirectory: true) }
@@ -282,4 +308,9 @@ extension EditViewModel {
     func isVideoEffectParamAutomated(_ effectID: UUID, key: String, of id: UUID) -> Bool {
         find(id: id)?.hasAutomationPoints(.videoEffect(effectID: effectID, key: key)) ?? false
     }
+}
+
+extension VideoEffectParam {
+    /// What the interface calls it.
+    var label: String { isNamed ? labelKey : L(labelKey) }
 }
