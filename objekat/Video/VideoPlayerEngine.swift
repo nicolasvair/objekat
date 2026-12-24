@@ -326,7 +326,7 @@ nonisolated final class VideoPlayerSlot: @unchecked Sendable {
 
 // MARK: - The set of slots
 
-/// Two slots at most, assigned to the layers of each tick. Called by one thread at a time (the
+/// One slot per picture of the tick: two, or more when a group that is one image holds some. Called by one thread at a time (the
 /// display link's); `flush()` takes the same lock from the main thread.
 nonisolated final class VideoPlayerEngine: @unchecked Sendable {
 
@@ -359,15 +359,17 @@ nonisolated final class VideoPlayerEngine: @unchecked Sendable {
                  stage: Stage? = nil) -> Prepared {
         lock.lock(); defer { lock.unlock() }
         var pass: VideoMoshStore.Pass? = nil
-        if let stage, mosh?.isEmpty == false || layers.contains(where: { !$0.mosh.isEmpty || !$0.hydraTime.isEmpty }) {
+        if let stage, mosh?.isEmpty == false || layers.everyLayer.contains(where: { !$0.mosh.isEmpty || !$0.hydraTime.isEmpty }) {
             let store = mosh ?? VideoMoshStore(composer: stage.composer)
             mosh = store
             pass = store.beginLive(layers, at: stage.time, index: stage.index, advancing: reading.advancing,
                                    size: stage.size)
         }
-        let assigned = assign(layers, now: now)
+        let pictures = layers.pictures
+        let assigned = assign(pictures, now: now)
         var out = Prepared()
-        for (layer, slot) in zip(layers, assigned) {
+        var frames: [UUID: VideoComposer.Source] = [:]
+        for (layer, slot) in zip(pictures, assigned) {
             slot.lastUse = now
             slot.objectID = layer.objectID
             if reading.advancing && !layer.isReversed && layer.rate > 0 {
@@ -379,16 +381,19 @@ nonisolated final class VideoPlayerEngine: @unchecked Sendable {
             if let f = slot.frame(forSource: layer.sourceTime) {
                 // A memory must not begin on the frame of the place just left.
                 let caughtUp = pass == nil || slot.isFrame(near: layer.sourceTime, slack: 0.1 * max(1, abs(layer.rate)))
-                let layerPass = caughtUp ? pass : pass?.holding
-                out.inputs.append(VideoComposer.Input(buffer: f.buffer, orientation: f.orientation,
-                                                      opacity: layer.opacity,
-                                                      process: VideoEffectsRender.processor(layer, mosh: layerPass)))
+                frames[layer.objectID] = (f.buffer, f.orientation, !caughtUp)
                 out.signature.append(slot.id)
                 out.signature.append(f.serial)
                 out.signature.append(layer.opacity.bitPattern)
                 out.signature.append(VideoEffectsRender.signature(layer))
             }
         }
+        for layer in layers.everyLayer where layer.children != nil {
+            out.signature.append(UInt64(bitPattern: Int64(layer.objectID.hashValue)))
+            out.signature.append(layer.opacity.bitPattern)
+            out.signature.append(VideoEffectsRender.signature(layer))
+        }
+        out.inputs = VideoComposer.inputs(layers, mosh: pass) { frames[$0.objectID] }
         if pass != nil, let mosh { out.signature.append(mosh.revision) }
         let used = Set(assigned.map(\.id))
         for s in slots where !used.contains(s.id) { s.park() }
@@ -411,7 +416,7 @@ nonisolated final class VideoPlayerEngine: @unchecked Sendable {
             }
         }
         for (i, l) in layers.enumerated() where result[i] == nil {
-            if slots.count < VideoResolver.maxLayers {
+            if slots.count < max(VideoResolver.maxLayers, layers.count) {
                 let s = VideoPlayerSlot(path: l.filePath)
                 slots.append(s)
                 result[i] = s; taken.insert(s.id)
@@ -422,6 +427,11 @@ nonisolated final class VideoPlayerEngine: @unchecked Sendable {
                 slots[at] = s
                 result[i] = s; taken.insert(s.id)
             }
+        }
+        // Those a group needed for a moment do not stay.
+        while slots.count > max(VideoResolver.maxLayers, layers.count),
+              let i = slots.indices.filter({ !taken.contains(slots[$0].id) }).min(by: { slots[$0].lastUse < slots[$1].lastUse }) {
+            slots.remove(at: i).invalidate()
         }
         return result.compactMap { $0 }
     }
@@ -451,17 +461,23 @@ nonisolated final class VideoPlayerEngine: @unchecked Sendable {
         let pass = index.flatMap { i in
             i.hasHydra ? VideoMoshStore(composer: composer).begin(layers, at: layers.first?.time ?? 0, index: i) : nil
         }
-        var inputs: [VideoComposer.Input] = []
-        let temp = layers.map { VideoPlayerSlot(path: $0.filePath) }
-        defer { temp.forEach { $0.invalidate() } }
-        for (l, slot) in zip(layers, temp) {
-            if let f = slot.exactFrame(forSource: l.sourceTime, timeout: timeout) {
-                inputs.append(VideoComposer.Input(buffer: f.buffer, orientation: f.orientation, opacity: l.opacity,
-                                                  process: VideoEffectsRender.processor(l, mosh: pass)))
-            }
-        }
+        let inputs = VideoComposer.inputs(layers, mosh: pass, read: exactFrames(layers, timeout: timeout))
         let image = composer.renderStill(inputs, size: size)
         return (image, inputs.count)
+    }
+
+    /// The exact frame of every picture of `layers`, each read by a player of its own, ended at once.
+    private static func exactFrames(_ layers: [VideoLayer], timeout: Double) -> (VideoLayer) -> VideoComposer.Source? {
+        var frames: [UUID: VideoComposer.Source] = [:]
+        let pictures = layers.pictures
+        let temp = pictures.map { VideoPlayerSlot(path: $0.filePath) }
+        for (l, slot) in zip(pictures, temp) {
+            if let f = slot.exactFrame(forSource: l.sourceTime, timeout: timeout) {
+                frames[l.objectID] = (f.buffer, f.orientation, false)
+            }
+        }
+        temp.forEach { $0.invalidate() }
+        return { frames[$0.objectID] }
     }
 
     /// The same for a document holding a datamosh: its picture is the end of a history, walked from its
@@ -488,17 +504,23 @@ nonisolated final class VideoPlayerEngine: @unchecked Sendable {
         var total = 0.0
         var found = false
         guard let encoded = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
-        for l in layers where VideoEffect.leaves(l.effects).contains(where: { $0.id == effectID }) {
-            let slot = VideoPlayerSlot(path: l.filePath)
-            defer { slot.invalidate() }
-            guard let f = slot.exactFrame(forSource: l.sourceTime, timeout: timeout) else { continue }
-            var img = CIImage(cvPixelBuffer: f.buffer).oriented(f.orientation)
-            let e = img.extent
-            guard e.width > 0, e.height > 0 else { continue }
+        for l in layers.everyLayer where VideoEffect.leaves(l.effects).contains(where: { $0.id == effectID }) {
+            guard let made = VideoComposer.inputs([l], mosh: nil, read: exactFrames([l], timeout: timeout)).first else { continue }
+            var img: CIImage
             // Small is enough for a histogram; the same orientation and origin as the composer's fit.
-            let k = min(1, maxSide / max(e.width, e.height))
-            img = img.transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY))
-                     .transformed(by: CGAffineTransform(scaleX: k, y: k))
+            if let buffer = made.buffer {
+                img = CIImage(cvPixelBuffer: buffer).oriented(made.orientation)
+                let e = img.extent
+                guard e.width > 0, e.height > 0 else { continue }
+                let k = min(1, maxSide / max(e.width, e.height))
+                img = img.transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY))
+                         .transformed(by: CGAffineTransform(scaleX: k, y: k))
+            } else {
+                let k = min(1, maxSide / max(1, l.frame.width, l.frame.height))
+                let size = CGSize(width: (l.frame.width * k).rounded(), height: (l.frame.height * k).rounded())
+                guard let content = composer.content(of: made, size: size) else { continue }
+                img = content
+            }
             guard let input = VideoEffectsRender.input(to: effectID, in: l.effects, from: img, at: l.time) else { continue }
             found = true
             let r = img.extent.integral

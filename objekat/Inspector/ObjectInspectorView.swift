@@ -89,10 +89,10 @@ struct ObjectInspectorView: View {
         // chain and not only on the chain's own pixels. (A `GeometryReader`'s closure is evaluated
         // outside the tracked body, hence its own `WithPerceptionTracking`.)
         //
-        // A MIXED object (a group holding a picture) gets the Image / Sound switch ABOVE the scroll
+        // A group gets the Image / Sound switch, whatever it holds, ABOVE the scroll
         // view, centred on the visible width: it does not scroll away with the chain.
         VStack(spacing: 0) {
-            if !obj.isPicture, viewModel.isMixedVideoObject(id) {
+            if obj.isGroup {
                 MediaModeSwitch(showsImage: $showsImageSynoptic)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 12)
@@ -119,7 +119,7 @@ struct ObjectInspectorView: View {
         VStack(alignment: .leading, spacing: 6) {
             if obj.isPicture {
                 VideoSynopticView(viewModel: viewModel, objectID: id)
-            } else if viewModel.isMixedVideoObject(id) {
+            } else if obj.isGroup {
                 // The switch itself sits above the scroll view (@see singleObjectColumns).
                 if showsImageSynoptic {
                     VideoSynopticView(viewModel: viewModel, objectID: id)

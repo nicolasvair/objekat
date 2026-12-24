@@ -28,6 +28,10 @@ nonisolated enum VideoEffectsRender {
         // Kept INSIDE the picture by its own alpha (source-in), not by a crop alone: CoreImage folds a crop
         // into the colour kernels it follows, and a table that maps black to white (an inverted curve, an
         // inverting LUT) then painted the whole canvas — the letterbox around the picture came out white.
+        // A group that is one image has no such edge: what its cards draw covers the whole frame.
+        if layer.children != nil {
+            return { image in apply(chain, to: image, at: t, mosh: memory).cropped(to: image.extent) }
+        }
         return { image in
             apply(chain, to: image, at: t, mosh: memory).cropped(to: image.extent)
                 .applyingFilter("CISourceInCompositing", parameters: [kCIInputBackgroundImageKey: image])
@@ -48,7 +52,7 @@ nonisolated enum VideoEffectsRender {
         hash(layer.effects, at: layer.time, into: &h)
         if !layer.mosh.isEmpty {
             h.combine(layer.mosh)
-            h.combine(VideoMosh.step(layer.time, rate: VideoMosh.rate(layer.nominalFPS)))
+            h.combine(VideoMosh.step(layer.time, rate: VideoMosh.rate(layer.matter.nominalFPS)))
         }
         if !layer.hydraTime.isEmpty {
             h.combine(layer.hydraTime)

@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 // MARK: - From a timeline instant to the pictures to show (plan-video §4.3)
@@ -65,6 +66,9 @@ nonisolated struct VideoGroupWindow: Equatable, Sendable {
     var effects: [VideoEffect] = []
     /// The automation curves of those effects' parameters, in the group's own time (@see VideoEffectCurve).
     var effectCurves: [VideoEffectCurve] = []
+    /// A Hydra card at work in the chain makes ONE image of the group: its content is laid together, then the
+    /// whole chain is applied once (@see VideoPictureEntry.isStage). Without one each picture gets the chain.
+    var isStage: Bool { !effects.isEmpty && !VideoHydra.cards(effects).isEmpty }
 
     init(id: UUID? = nil, lane: Int, start: Double, duration: Double, isInfinite: Bool = false,
          loop: VideoLoopRange? = nil, isMuted: Bool = false,
@@ -113,10 +117,32 @@ nonisolated struct VideoPictureEntry: Equatable, Sendable {
     var effectCurves: [VideoEffectCurve] = []
     /// Root → direct parent. Empty for a picture at the root.
     var ancestors: [VideoGroupWindow]
+    /// Not a picture but a group that is ONE image (@see VideoGroupWindow.isStage), whatever it holds, nothing
+    /// included. Its own window is then the LAST of `ancestors`, and the fields of a file mean nothing: a
+    /// preview that replaces a window reaches it like any other.
+    var isStage = false
+
+    /// The entry of the group whose windows, its own included, are `path`.
+    static func stage(_ id: UUID, path: [VideoGroupWindow]) -> VideoPictureEntry {
+        var e = VideoPictureEntry(id: id, filePath: "", lane: path.last?.lane ?? 0, start: 0, duration: 0, ancestors: path)
+        e.isStage = true
+        return e
+    }
+
+    /// How many of the ancestors lie outside the image this entry is laid in: up to the closest group above
+    /// that is one, itself included. What they do to the picture is done to that image.
+    var scopeDepth: Int {
+        let above = isStage ? ancestors.dropLast() : ancestors[...]
+        return (above.lastIndex { $0.isStage }).map { $0 + 1 } ?? 0
+    }
+    /// The group this entry is laid in; nil = the screen.
+    var scope: UUID? { let k = scopeDepth; return k == 0 ? nil : ancestors[k - 1].id }
 
     /// The lanes from the root down to this picture: the order key of §2.7. Compared on THIS path and
     /// not on a display lane, otherwise opening a group above would change which picture is in front.
-    var lanePath: [Int] { ancestors.map(\.lane) + [lane] }
+    var lanePath: [Int] { ancestors.map(\.lane) + (isStage ? [] : [lane]) }
+    /// Where it begins, for two entries of one lane.
+    var opening: Double { isStage ? ancestors.last?.start ?? 0 : start }
 
     init(id: UUID, filePath: String, lane: Int, start: Double, duration: Double,
          sourceOffset: Double = 0, speedRatio: Double = 1, isReversed: Bool = false,
@@ -140,6 +166,10 @@ nonisolated struct VideoObjectIndex: Equatable, Sendable {
     /// The project's musical grid: what a datamosh cleaned « on the beat » or « on the bar » reads.
     var tempo: Double = 120
     var beatsPerBar: Int = 4
+    /// The size of the exported image: the one a group that is an image is drawn in.
+    var frame = VideoObjectIndex.defaultFrame
+    /// Without any picture in the project.
+    static let defaultFrame = CGSize(width: 1920, height: 1080)
     var isEmpty: Bool { entries.isEmpty }
 
     /// The index as it would be with the fades of object `id` (a picture, or a group above pictures)
@@ -217,6 +247,22 @@ nonisolated struct VideoLayer: Equatable, Sendable {
     var hydraTime: [UUID: Double] = [:]
     /// The project's tempo: a Hydra code's `bpm`.
     var tempo: Double = 120
+    /// Non-nil ⇒ not a picture but a GROUP that is one image (@see VideoGroupWindow.isStage): what it shows,
+    /// bottom first, laid over nothing in a `frame`; the effects then apply to the whole.
+    var children: [VideoLayer]? = nil
+    var frame = VideoObjectIndex.defaultFrame
+
+    /// This layer and all it is made of, the content first.
+    var all: [VideoLayer] { (children ?? []).flatMap(\.all) + [self] }
+    /// The files to read.
+    var pictures: [VideoLayer] { children.map { $0.flatMap(\.pictures) } ?? [self] }
+    /// The picture whose movement is the layer's: the front-most of a group's.
+    var matter: VideoLayer { children?.last?.matter ?? self }
+}
+
+nonisolated extension [VideoLayer] {
+    var everyLayer: [VideoLayer] { flatMap(\.all) }
+    var pictures: [VideoLayer] { flatMap(\.pictures) }
 }
 
 // MARK: - The datamosh's memory in time
@@ -299,11 +345,23 @@ nonisolated extension VideoObjectIndex {
     func moshStart(at t: Double) -> Double? {
         var out: Double? = nil
         for e in entries where VideoMosh.has(e.effects) || e.ancestors.contains(where: { VideoMosh.has($0.effects) }) {
-            for a in VideoResolver.moshAnchors(of: e, at: t, tempo: tempo, beatsPerBar: beatsPerBar).values {
+            for a in moshAnchors(of: e, at: t).values {
                 out = min(out ?? a.origin, a.origin)
             }
         }
         return out
+    }
+
+    /// The anchors of an entry's memories. For a group that is one image, a picture coming in inside it is a
+    /// cut, as it is for a group whose pictures each get the chain.
+    func moshAnchors(of e: VideoPictureEntry, at t: Double) -> [UUID: VideoMosh.Anchor] {
+        var cut = -Double.infinity
+        if e.isStage, e.ancestors.last.map({ VideoEffect.leaves($0.effects).contains { $0.kind == .datamosh } }) ?? false {
+            for p in entries where !p.isStage && p.ancestors.contains(where: { $0.id == e.id }) {
+                if let c = VideoResolver.arrival(of: p, at: t) { cut = max(cut, c) }
+            }
+        }
+        return VideoResolver.moshAnchors(of: e, at: t, tempo: tempo, beatsPerBar: beatsPerBar, contentCut: cut)
     }
 }
 
@@ -367,7 +425,8 @@ nonisolated enum VideoResolver {
 
     // MARK: One picture
 
-    /// The layer a picture shows at `t`, or nil if it shows nothing.
+    /// The layer a picture shows at `t`, or nil if it shows nothing. Every group above it opens and folds the
+    /// time; only those inside the image it is laid in give it their fades and their effects.
     static func layer(of p: VideoPictureEntry, at t: Double) -> VideoLayer? {
         var T = t
         var opacity = 1.0
@@ -375,10 +434,15 @@ nonisolated enum VideoResolver {
         // an object's automation is laid over its window, as the band draws it).
         var groupEffects: [[VideoEffect]] = []
         var hydraTime: [UUID: Double] = [:]
-        for g in p.ancestors {
+        let depth = p.scopeDepth
+        for (i, g) in p.ancestors.enumerated() {
             guard let o = Presence.group(g, at: T) else { return nil }
             if !g.isInfinite {
                 guard T >= g.start, T < g.start + g.duration else { return nil }
+            }
+            guard i >= depth else {
+                if !g.isInfinite { T = foldGroup(T, group: g) }
+                continue
             }
             opacity *= o
             // An infinite bus's band starts at the timeline's zero, whatever its stored start says.
@@ -386,6 +450,10 @@ nonisolated enum VideoResolver {
                                                            at: g.isInfinite ? T : T - g.start))
             if !g.isInfinite { T = foldGroup(T, group: g) }
             for e in VideoHydra.cards(g.effects) { hydraTime[e.id] = g.isInfinite ? T : T - g.start }
+        }
+        if p.isStage {
+            return VideoLayer(objectID: p.id, filePath: "", sourceTime: T, rate: 1, nominalFPS: 0, opacity: opacity,
+                              effects: groupEffects.reversed().flatMap { $0 }, time: t, hydraTime: hydraTime, children: [])
         }
         guard T >= p.start, T < p.start + p.duration else { return nil }
         guard let o = Presence.picture(p, at: T - p.start) else { return nil }
@@ -416,18 +484,20 @@ nonisolated enum VideoResolver {
     /// outside its window stops the walk; the picture's own window is not asked for (a group's memory
     /// outlives each of its pictures).
     static func moshAnchors(of p: VideoPictureEntry, at t: Double, tempo: Double,
-                            beatsPerBar: Int) -> [UUID: VideoMosh.Anchor] {
+                            beatsPerBar: Int, contentCut: Double = -.infinity) -> [UUID: VideoMosh.Anchor] {
+        let depth = p.scopeDepth
         // `floor`: the last instant at which the time seen from here jumped (a window opening, a loop turn).
         var T = t
         var floor = -Double.infinity
         var owners: [(id: UUID, start: Double, effects: [VideoEffect])] = []
-        for g in p.ancestors {
+        var isOpen = true
+        for (i, g) in p.ancestors.enumerated() {
             if !g.isInfinite {
-                guard T >= g.start, T < g.start + g.duration else { break }
+                guard T >= g.start, T < g.start + g.duration else { isOpen = false; break }
                 floor = max(floor, t - (T - g.start))
             }
             // An infinite bus has no start: its memory begins at the timeline's zero.
-            if let id = g.id, VideoMosh.has(g.effects) {
+            if i >= depth, let id = g.id, VideoMosh.has(g.effects) {
                 owners.append((id, floor.isFinite ? floor : min(0, t), g.effects))
             }
             if !g.isInfinite, let r = g.loop, r.length > minimumLoopLength {
@@ -435,8 +505,8 @@ nonisolated enum VideoResolver {
                 floor = max(floor, t - (T - (g.start + r.start)))
             }
         }
-        let shows = T >= p.start && T < p.start + p.duration
-        let cut = max(floor, t - (T - p.start))
+        let shows = p.isStage ? isOpen : T >= p.start && T < p.start + p.duration
+        let cut = p.isStage ? max(floor.isFinite ? floor : min(0, t), contentCut) : max(floor, t - (T - p.start))
         if shows, VideoMosh.has(p.effects) { owners.append((p.id, cut, p.effects)) }
         var out: [UUID: VideoMosh.Anchor] = [:]
         for o in owners {
@@ -450,13 +520,29 @@ nonisolated enum VideoResolver {
         if shows {
             let folded = foldPicture(localTime: T - p.start, loop: p.loop, isReversed: p.isReversed)
             let turn = p.isReversed ? cut : p.loop.map { t - (folded - $0.start) } ?? cut
-            let origin = max(cut, turn)
-            for e in VideoEffect.leaves(p.effects) + p.ancestors.flatMap({ VideoEffect.leaves($0.effects) })
+            // A group that is one image remembers from its own opening, whatever comes and goes inside.
+            let origin = p.isStage ? (floor.isFinite ? floor : min(0, t)) : max(cut, turn)
+            for e in VideoEffect.leaves(p.effects) + p.ancestors[depth...].flatMap({ VideoEffect.leaves($0.effects) })
             where VideoHydra.hasMemory(e) {
                 out[e.id] = VideoMosh.Anchor(owner: p.id, origin: (min(origin, t) * 1e6).rounded() / 1e6)
             }
         }
         return out
+    }
+
+    /// When a picture showing at `t` came in; nil when it does not show.
+    static func arrival(of p: VideoPictureEntry, at t: Double) -> Double? {
+        var T = t
+        var floor = -Double.infinity
+        for g in p.ancestors where !g.isInfinite {
+            guard T >= g.start, T < g.start + g.duration else { return nil }
+            floor = max(floor, t - (T - g.start))
+            guard let r = g.loop, r.length > minimumLoopLength else { continue }
+            T = foldGroup(T, group: g)
+            floor = max(floor, t - (T - (g.start + r.start)))
+        }
+        guard T >= p.start, T < p.start + p.duration else { return nil }
+        return max(floor, t - (T - p.start))
     }
 
     // MARK: The answer
@@ -470,28 +556,39 @@ nonisolated enum VideoResolver {
     /// a linear crossfade the choice does not show (the opacities add to one); it shows when a curve
     /// is bent and the sum is no longer one. Last, the index order, so that the answer stays a function
     /// of the document and never of an unstable sort.
+    ///
+    /// A group that is one image counts for ONE, and holds its own answer, by the same rules: two at most in it.
     static func layers(at t: Double, in index: VideoObjectIndex) -> [VideoLayer] {
-        var visible: [(entry: VideoPictureEntry, layer: VideoLayer, order: Int)] = []
+        var scopes: [UUID?: [(entry: VideoPictureEntry, layer: VideoLayer, order: Int)]] = [:]
         for (i, e) in index.entries.enumerated() {
             if var l = layer(of: e, at: t), l.opacity > invisibleOpacity {
                 l.tempo = index.tempo
-                if VideoMosh.has(l.effects) {
-                    l.mosh = moshAnchors(of: e, at: t, tempo: index.tempo, beatsPerBar: index.beatsPerBar)
-                }
-                visible.append((e, l, i))
+                if VideoMosh.has(l.effects) { l.mosh = index.moshAnchors(of: e, at: t) }
+                if e.isStage { l.frame = index.frame }
+                scopes[e.scope, default: []].append((e, l, i))
             }
         }
-        guard !visible.isEmpty else { return [] }
+        return front(nil, scopes)
+    }
+
+    /// What is seen in one image: the screen, or a group's.
+    private static func front(_ scope: UUID?,
+                              _ scopes: [UUID?: [(entry: VideoPictureEntry, layer: VideoLayer, order: Int)]]) -> [VideoLayer] {
+        guard var visible = scopes[scope] else { return [] }
         // Front first: lane path ascending; a prefix before its extension; the later start (the
         // incoming picture of a crossfade); then the index order.
         visible.sort { a, b in
             let pa = a.entry.lanePath, pb = b.entry.lanePath
             for (x, y) in zip(pa, pb) where x != y { return x < y }
             if pa.count != pb.count { return pa.count < pb.count }
-            if abs(a.entry.start - b.entry.start) > 1e-9 { return a.entry.start > b.entry.start }
+            if abs(a.entry.opening - b.entry.opening) > 1e-9 { return a.entry.opening > b.entry.opening }
             return a.order < b.order
         }
-        return perceptual(visible.prefix(maxLayers).reversed().map(\.layer))
+        return perceptual(visible.prefix(maxLayers).reversed().map { v in
+            var l = v.layer
+            if v.entry.isStage { l.children = front(v.entry.id, scopes) }
+            return l
+        })
     }
 
     // MARK: Perceived brightness ≈ perceived loudness

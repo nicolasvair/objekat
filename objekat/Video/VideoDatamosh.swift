@@ -330,7 +330,8 @@ nonisolated final class VideoMoshStore: @unchecked Sendable {
     private let kernels: VideoMoshKernels?
     private let lock = NSLock()
     private var memories: [Key: VideoMoshMemory] = [:]
-    /// The Hydra cards at work, with a memory or not (@see HydraInstance). Their owner is always a picture.
+    /// The Hydra cards at work, with a memory or not (@see HydraInstance). Their owner is the layer: a picture,
+    /// or a group that is one image.
     private var hydras: [Key: HydraInstance] = [:]
 
     // The live preview's side (@see beginLive).
@@ -366,7 +367,7 @@ nonisolated final class VideoMoshStore: @unchecked Sendable {
             // The front-most (the incoming picture of a crossfade) gives its movement; the others show the
             // same memory.
             var d: [Key: UUID] = [:]
-            for l in layers { for (fx, a) in l.mosh { d[Key(owner: a.owner, effect: fx)] = l.objectID } }
+            for l in layers.everyLayer { for (fx, a) in l.mosh { d[Key(owner: a.owner, effect: fx)] = l.objectID } }
             drivers = d
         }
 
@@ -419,7 +420,7 @@ nonisolated final class VideoMoshStore: @unchecked Sendable {
                 settled = scene            // just stopped: what was playing is what shows
             } else if settled != scene {
                 settled = scene
-                if layers.contains(where: { !$0.mosh.isEmpty }) { replay() }
+                if layers.everyLayer.contains(where: { !$0.mosh.isEmpty }) { replay() }
             }
             if let d = delivered {
                 delivered = nil
@@ -456,7 +457,8 @@ nonisolated final class VideoMoshStore: @unchecked Sendable {
     }
 
     /// Drops the memories that no longer count: an effect at rest (its curve at 0), an owner left behind.
-    private func prune(_ layers: [VideoLayer], at t: Double, index: VideoObjectIndex) {
+    private func prune(_ shownLayers: [VideoLayer], at t: Double, index: VideoObjectIndex) {
+        let layers = shownLayers.everyLayer
         if !hydras.isEmpty {
             let shown = Set(layers.flatMap { l in l.hydraTime.keys.map { Key(owner: l.objectID, effect: $0) } })
             hydras = hydras.filter { shown.contains($0.key) }
@@ -472,7 +474,7 @@ nonisolated final class VideoMoshStore: @unchecked Sendable {
         let shown = Set(layers.flatMap { l in l.mosh.map { Key(owner: $0.value.owner, effect: $0.key) } })
         var waiting = Set<Key>()          // a group between two of its pictures
         for e in index.entries {
-            for (fx, a) in VideoResolver.moshAnchors(of: e, at: t, tempo: index.tempo, beatsPerBar: index.beatsPerBar) {
+            for (fx, a) in index.moshAnchors(of: e, at: t) {
                 waiting.insert(Key(owner: a.owner, effect: fx))
             }
         }
@@ -495,14 +497,15 @@ nonisolated final class VideoMoshStore: @unchecked Sendable {
             if !pass.frozen {
                 let entering = image.transformed(by: CGAffineTransform(translationX: -frame.minX, y: -frame.minY))
                     .transformed(by: CGAffineTransform(scaleX: CGFloat(w) / frame.width, y: CGFloat(h) / frame.height))
-                let rate = VideoMosh.rate(layer.nominalFPS)
+                let rate = VideoMosh.rate(layer.matter.nominalFPS)
                 if let m = memory, abs(m.origin - anchor.origin) < 1e-5 {
                     let n = VideoMosh.step(pass.time, rate: rate)
                     if pass.time > m.time, n != VideoMosh.step(m.time, rate: rate) {
                         let dt = pass.time - m.time
-                        let expected = (layer.isReversed ? -1 : 1) * layer.rate * dt
-                        let follows = m.objectID == layer.objectID
-                            && abs(layer.sourceTime - m.sourceTime - expected) < 0.1
+                        let matter = layer.matter
+                        let expected = (matter.isReversed ? -1 : 1) * matter.rate * dt
+                        let follows = m.objectID == matter.objectID
+                            && abs(matter.sourceTime - m.sourceTime - expected) < 0.1
                         m.advance(entering, composer, Self.params(e, step: n, dt: dt, height: h, still: !follows))
                         note(m, layer, pass)
                     }
@@ -561,7 +564,7 @@ nonisolated final class VideoMoshStore: @unchecked Sendable {
     }
 
     private func note(_ m: VideoMoshMemory, _ layer: VideoLayer, _ pass: Pass) {
-        m.time = pass.time; m.objectID = layer.objectID; m.sourceTime = layer.sourceTime
+        m.time = pass.time; m.objectID = layer.matter.objectID; m.sourceTime = layer.matter.sourceTime
     }
 
     /// The knobs, in the units of the shader. The renewal and the trail are set in SECONDS, so that a file at
@@ -624,15 +627,15 @@ nonisolated final class VideoMoshWalker: @unchecked Sendable {
         }
         while !isCancelled() {
             // The next step of whichever memory moves first: a Hydra code has its own pace.
-            let rates = VideoResolver.layers(at: now, in: index).flatMap { l -> [Double] in
+            let rates = VideoResolver.layers(at: now, in: index).everyLayer.flatMap { l -> [Double] in
                 VideoEffect.leaves(l.effects).filter { l.mosh[$0.id] != nil }
-                    .map { $0.kind == .hydra ? VideoHydra.rate : VideoMosh.rate(l.nominalFPS) }
+                    .map { $0.kind == .hydra ? VideoHydra.rate : VideoMosh.rate(l.matter.nominalFPS) }
             }
             let step = Set(rates).map { Double(VideoMosh.step(now, rate: $0) + 1) / $0 }.min()
                 ?? Double(VideoMosh.step(now, rate: 30) + 1) / 30
             let next = min(step, t)
             // A memory that begins between two steps begins THERE, whoever is walking.
-            let origins = VideoResolver.layers(at: next + Self.hair, in: index).flatMap { $0.mosh.values.map(\.origin) }
+            let origins = VideoResolver.layers(at: next + Self.hair, in: index).everyLayer.flatMap { $0.mosh.values.map(\.origin) }
             if let o = origins.filter({ $0 > now + 1e-5 && $0 < next - 1e-5 }).min() {
                 await visit(o); now = o
                 continue
@@ -653,18 +656,17 @@ nonisolated final class VideoMoshWalker: @unchecked Sendable {
     func inputs(at t: Double) async -> [VideoComposer.Input] {
         let layers = VideoResolver.layers(at: t, in: index)
         let pass = needsStore ? store.begin(layers, at: t, index: index) : nil
-        var out: [VideoComposer.Input] = []
+        var frames: [UUID: VideoComposer.Source] = [:]
         var used = Set<UUID>()
-        for l in layers {
+        for l in layers.pictures {
             used.insert(l.objectID)
             if readers[l.objectID]?.path != l.filePath {
                 readers[l.objectID] = await VideoExportRenderer.SourceReader.make(path: l.filePath)
             }
             guard let reader = readers[l.objectID], let buffer = reader.frame(at: l.sourceTime) else { continue }
-            out.append(VideoComposer.Input(buffer: buffer, orientation: reader.orientation, opacity: l.opacity,
-                                           process: VideoEffectsRender.processor(l, mosh: pass)))
+            frames[l.objectID] = (buffer, reader.orientation, false)
         }
         for id in readers.keys where !used.contains(id) { readers[id] = nil }
-        return out
+        return VideoComposer.inputs(layers, mosh: pass) { frames[$0.objectID] }
     }
 }

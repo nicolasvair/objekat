@@ -18,14 +18,14 @@ extension EditViewModel {
         return false
     }
 
-    /// The object can carry image effects: a picture, or a group holding one.
+    /// The object can carry image effects: a picture, or any group — a Hydra card on it makes an image out of
+    /// nothing.
     func canHaveVideoEffects(_ id: UUID) -> Bool {
         guard let o = find(id: id) else { return false }
-        return o.isPicture || (o.isGroup && Self.holdsPicture(o))
+        return o.isPicture || o.isGroup
     }
 
-    /// A MIXED object — a group holding a picture: its synoptic offers the Image / Sound switch.
-    /// A picture alone has no sound and opens straight onto its Image mode.
+    /// A MIXED object — a group holding a picture.
     func isMixedVideoObject(_ id: UUID) -> Bool {
         guard let o = find(id: id) else { return false }
         return o.isGroup && Self.holdsPicture(o)

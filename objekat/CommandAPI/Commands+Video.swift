@@ -105,7 +105,8 @@ extension CommandRegistry {
         register("video.layers",
                  summary: "The pictures visible at a timeline instant, BOTTOM first (the order they are composed in), "
                         + "at most two, the front-most last. Each carries the object, its file, the instant of the "
-                        + "FILE it shows and the rate it advances at. The very resolver the preview and "
+                        + "FILE it shows and the rate it advances at. A group drawn by a Hydra card is ONE layer "
+                        + "(group: true, its own 'layers' inside). The very resolver the preview and "
                         + "video.render_frame use. No window, no player: usable headless.",
                  params: [ParamSpec("t", "number", required: false,
                                     "Timeline seconds (default: the displayed position, i.e. the cursor when stopped).")]) { p in
@@ -114,17 +115,22 @@ extension CommandRegistry {
             let t = try p.optionalDouble("t") ?? session.displayedPosition
             let index = vm.videoObjectIndex
             let layers = VideoResolver.layers(at: t, in: index)
+            func answer(_ l: VideoLayer) -> JSONValue {
+                if let children = l.children {
+                    return .object(["object_id": .string(l.objectID.uuidString), "group": .bool(true),
+                                    "opacity": .number(l.opacity), "layers": .array(children.map(answer))])
+                }
+                return .object(["object_id": .string(l.objectID.uuidString),
+                                "file": .string(l.filePath),
+                                "source_time": .number(l.sourceTime),
+                                "rate": .number(l.rate),
+                                "reversed": .bool(l.isReversed),
+                                "fps": .number(l.nominalFPS),
+                                "opacity": .number(l.opacity)])
+            }
             return .object(["t": .number(t),
-                            "pictures": .int(index.entries.count),
-                            "layers": .array(layers.map { l in
-                                .object(["object_id": .string(l.objectID.uuidString),
-                                         "file": .string(l.filePath),
-                                         "source_time": .number(l.sourceTime),
-                                         "rate": .number(l.rate),
-                                         "reversed": .bool(l.isReversed),
-                                         "fps": .number(l.nominalFPS),
-                                         "opacity": .number(l.opacity)])
-                            })])
+                            "pictures": .int(index.entries.filter { !$0.isStage }.count),
+                            "layers": .array(layers.map(answer))])
         }
 
         register("video.render_frame",
@@ -149,6 +155,8 @@ extension CommandRegistry {
             var width = 1280, height = 720
             if let front = layers.last, let size = vm.find(id: front.objectID)?.video?.pixelSize {
                 width = size.width; height = size.height
+            } else if layers.last?.children != nil {
+                width = Int(index.frame.width); height = Int(index.frame.height)
             }
             width = try p.optionalInt("width") ?? width
             height = try p.optionalInt("height") ?? height
@@ -201,7 +209,7 @@ extension CommandRegistry {
             }
             let t = try p.optionalDouble("time") ?? session.displayedPosition
             let layers = VideoResolver.layers(at: t, in: vm.videoObjectIndex)
-            let holders = layers.filter { VideoEffect.leaves($0.effects).contains { $0.id == fx } }.count
+            let holders = layers.everyLayer.filter { VideoEffect.leaves($0.effects).contains { $0.id == fx } }.count
             let h = await Task.detached(priority: .userInitiated) {
                 VideoPlayerEngine.histogram(layers: layers, effectID: fx, composer: composer, bins: bins)
             }.value
