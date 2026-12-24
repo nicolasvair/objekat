@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""The « Hydra » image effect through the API and `video.render_frame` (docs/spec/hydra.md).
+"""The « Hydra » image effect through the API and `video.render_frame` (docs/spec/modele/video.md).
 
     objekat.app/Contents/MacOS/objekat --headless --api --no-audio --no-recent --socket=/tmp/h.sock
     ./scenario_video_hydra.py /tmp/h.sock /path/to/scratch

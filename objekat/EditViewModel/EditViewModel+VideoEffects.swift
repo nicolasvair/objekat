@@ -202,6 +202,44 @@ extension EditViewModel {
         return nil
     }
 
+    // MARK: Hydra models
+
+    /// Lays a model as a new card: its code is copied, the card owes it nothing afterwards. One undo.
+    @discardableResult
+    func addHydraModel(_ model: HydraModel, to id: UUID, into location: SeriesLocation = .root, at index: Int? = nil) -> UUID? {
+        guard let fx = addVideoEffect(.hydra, to: id, into: location, at: index) else { return nil }
+        setVideoEffectCode(fx, of: id, model.code)
+        updateVideoEffects(id) { chain in
+            chain = VideoEffectChain.mappingEntry(fx, in: chain) { var e = $0; e.hydra?.name = model.name; e.values = model.values; return e }
+        }
+        return fx
+    }
+
+    /// Keeps a card as a model of the user's, its knobs where they are, and gives the card its name. A code that
+    /// does not work is not kept: the last one that did is. nil when `effectID` is no Hydra card.
+    func saveHydraModel(_ effectID: UUID, of id: UUID, name: String) throws -> HydraModel? {
+        guard let e = videoEffect(effectID, of: id), let hydra = e.hydra else { return nil }
+        let known = Set(hydra.sliders.map(\.name))
+        let model = try HydraModelStore.shared.save(name, code: hydra.drawn, isSource: hydra.isSource == true,
+                                                    values: e.values.filter { known.contains($0.key) })
+        renameHydraCard(effectID, of: id, model.name)
+        return model
+    }
+
+    /// Names a Hydra card; empty = « Hydra » again. One undo when it changes.
+    func renameHydraCard(_ effectID: UUID, of id: UUID, _ name: String) {
+        applyVideoEffects(id, VideoEffectChain.mappingEntry(effectID, in: videoEffects(of: id)) {
+            var e = $0; e.hydra?.name = PluginPresetLibrary.normalisedName(name); return e
+        })
+    }
+
+    /// The name of the card that makes a group's image, when one does.
+    static func sourceCardName(_ o: SoundObject) -> String? {
+        guard o.isGroup, !o.videoEffects.isEmpty,
+              let e = VideoHydra.cards(o.videoEffects).last(where: { $0.hydra?.isSource == true }) else { return nil }
+        return e.hydra?.name ?? L(e.kind.labelKey)
+    }
+
     /// The folder imported `.cube` files are copied into, so that the project carries them as it carries its
     /// sounds: `<project>/luts/`. nil = a project never saved (the file is then used where it is).
     var lutFolder: URL? { projectFolder?.appendingPathComponent("luts", isDirectory: true) }

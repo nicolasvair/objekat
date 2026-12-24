@@ -25,10 +25,13 @@ struct VideoSynopticView: View {
     var body: some View {
         WithPerceptionTracking { content }
             .sheet(item: $insertion) { place in
-                VideoEffectPickerSheet(title: L("video.fx.sheet.add"), dismiss: { insertion = nil }) { kind in
-                    if let fx = viewModel.addVideoEffect(kind, to: objectID, into: place.location, at: place.index) {
-                        VideoEffectEditorWindow.show(viewModel: viewModel, objectID: objectID, effectID: fx, isNew: true)
+                VideoEffectPickerSheet(title: L("video.fx.sheet.add"), dismiss: { insertion = nil }) { choice in
+                    let fx: UUID?
+                    switch choice {
+                    case .kind(let kind):   fx = viewModel.addVideoEffect(kind, to: objectID, into: place.location, at: place.index)
+                    case .model(let model): fx = viewModel.addHydraModel(model, to: objectID, into: place.location, at: place.index)
                     }
+                    if let fx { VideoEffectEditorWindow.show(viewModel: viewModel, objectID: objectID, effectID: fx, isNew: true) }
                 }
             }
     }
@@ -135,7 +138,7 @@ struct VideoSynopticView: View {
     /// A Hydra card also says what its code makes of it.
     private static func cardName(_ e: VideoEffect) -> String {
         guard e.kind == .hydra else { return L(e.kind.labelKey) }
-        return L(e.kind.labelKey) + " · " + L(e.hydra?.isSource == true ? "video.fx.hydra.source" : "video.fx.hydra.effect")
+        return (e.hydra?.name ?? L(e.kind.labelKey)) + " · " + L(e.hydra?.isSource == true ? "video.fx.hydra.source" : "video.fx.hydra.effect")
     }
 
     /// The chain as the signal view draws it, and where each of its series is (the sound's
@@ -192,7 +195,7 @@ enum VideoEffectEditorWindow {
                             styleMask: hydra ? [.titled, .closable, .utilityWindow, .resizable]
                                              : [.titled, .closable, .utilityWindow],
                             backing: .buffered, defer: false)
-        panel.title = L(effect.kind.labelKey)
+        panel.title = effect.hydra?.name ?? L(effect.kind.labelKey)
         panel.isFloatingPanel = true
         panel.hidesOnDeactivate = true
         panel.isReleasedWhenClosed = false
@@ -239,7 +242,8 @@ private struct VideoEffectEditorView: View {
 
     @ViewBuilder private var content: some View {
         if let effect = viewModel.videoEffect(effectID, of: objectID), effect.kind == .hydra {
-            VideoHydraEditor(viewModel: viewModel, objectID: objectID, effect: effect, writing: writing, startsInCode: isNew)
+            VideoHydraEditor(viewModel: viewModel, objectID: objectID, effect: effect, writing: writing,
+                             startsInCode: isNew && effect.hydra?.name == nil)
                 .opacity(effect.isEnabled ? 1 : 0.5)
         } else if let effect = viewModel.videoEffect(effectID, of: objectID) {
             VStack(alignment: .leading, spacing: 8) {

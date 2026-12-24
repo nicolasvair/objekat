@@ -1582,7 +1582,11 @@ final class EditViewModel {
         if item.label == nil, item.isGroup, let ref = item.recordMidiInput { return midiInputName(ref) }
         guard item.label == nil, item.isGroup else { return item.displayName }
         if let cached = composedNameCache[item.id] { return cached }
-        let name = item.displayName
+        var name = item.displayName
+        // An image made by a card is named after it, alone when the group holds nothing.
+        if let source = Self.sourceCardName(item) {
+            if case .group(let children, _) = item.kind, children.isEmpty { name = source } else { name += " · " + source }
+        }
         composedNameCache[item.id] = name
         return name
     }

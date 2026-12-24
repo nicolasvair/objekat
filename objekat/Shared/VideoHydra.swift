@@ -1,6 +1,6 @@
 import Foundation
 
-// MARK: - The « Hydra » image effect: what the document holds of it (docs/spec/hydra.md)
+// MARK: - The « Hydra » image effect: what the document holds of it (docs/spec/modele/video.md)
 //
 // A card holds a CODE (hydra.ojack.xyz's language) and the knobs that code declares. Pure data and pure text
 // reading, here so that the resolver, the session file and their tests need neither JavaScript nor Metal
@@ -16,6 +16,8 @@ nonisolated struct VideoHydra: Codable, Equatable, Hashable, Sendable {
     var sliders: [Slider] = []
     /// The last code that worked does not read the entering picture (`s0`): the card is a source.
     var isSource: Bool? = nil
+    /// The card's name: the model's it was laid from, or the one it was given. nil = « Hydra ».
+    var name: String? = nil
 
     /// `slider("speed", 10, 0, 60)` in the code. The name is its identity: the value and the curve of a knob
     /// taken out of the code stay in the document, and come back with it.

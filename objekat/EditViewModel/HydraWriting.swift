@@ -1,6 +1,6 @@
 import Foundation
 
-// MARK: - Writing a Hydra code (docs/spec/hydra.md, I-HYD-06, -07, -10)
+// MARK: - Writing a Hydra code (docs/spec/modele/video.md, I-HYD-06, -07, -10)
 //
 // What stands between the keys and the document. A text is compiled apart (0.1 to 0.2 s, 1 s for a code that
 // never ends), once the hand pauses, one at a time, and then laid in the card: the picture follows the

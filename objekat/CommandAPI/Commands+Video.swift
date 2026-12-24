@@ -319,6 +319,7 @@ extension CommandRegistry {
                 }
                 if e.kind == .hydra, let hydra = e.hydra {
                     o["code"] = .string(hydra.code)
+                    o["name"] = .stringOrNull(hydra.name)
                     o["sliders"] = .array(hydra.sliders.map {
                         .object(["name": .string($0.name), "min": .number($0.min), "max": .number($0.max),
                                  "value": .number($0.real(e.value($0.name)))]) })
@@ -419,6 +420,7 @@ extension CommandRegistry {
             guard vm.find(id: id) != nil else { throw CommandError(code: .not_found, message: "no object \(id)") }
             return .object(["id": .string(id.uuidString), "can_have": .bool(vm.canHaveVideoEffects(id)),
                             "mixed": .bool(vm.isMixedVideoObject(id)),
+                            "shown_name": .string(vm.find(id: id).map { vm.displayName(of: $0) } ?? ""),
                             "effects": effectsJSON(vm.videoEffects(of: id))])
         }
 
@@ -434,21 +436,33 @@ extension CommandRegistry {
                           ParamSpec("curves", "object", required: false, "Curves effect: as video.effect.set."),
                           ParamSpec("lut", "string", required: false, "LUT effect: as video.effect.set."),
                           ParamSpec("reset", "string", required: false, "Datamosh: as video.effect.set."),
-                          ParamSpec("code", "string", required: false, "Hydra effect: as video.effect.set.")],
+                          ParamSpec("code", "string", required: false, "Hydra effect: as video.effect.set."),
+                          ParamSpec("model", "string", required: false,
+                                    "Lays a Hydra model (an id of video.hydra.models): `kind` is then hydra.")],
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let id = try p.uuid("id")
-            let kindName = try p.string("kind", or: "glitch")
+            var model: HydraModel? = nil
+            if let wanted = try p.optionalString("model") {
+                model = HydraModelStore.shared.all.first { $0.id == wanted }
+                guard model != nil else { throw CommandError(code: .not_found, message: "no Hydra model '\(wanted)'") }
+            }
+            let kindName = try p.string("kind", or: model == nil ? "glitch" : "hydra")
+            guard model == nil || kindName == "hydra" else {
+                throw CommandError(code: .bad_params, message: "model: only a hydra effect has one")
+            }
             guard let kind = VideoEffect.Kind(rawValue: kindName) else {
                 throw CommandError(code: .bad_params, message: "unknown effect '\(kindName)'")
             }
             guard vm.canHaveVideoEffects(id) else {
-                throw CommandError(code: .invalid_state, message: "\(id) is neither a picture nor a group holding one")
+                throw CommandError(code: .invalid_state, message: "\(id) is neither a picture nor a group")
             }
             if kind != .hydra, p.raw["code"]?.stringValue != nil {
                 throw CommandError(code: .bad_params, message: "code: only a hydra effect has one")
             }
-            guard let fx = vm.addVideoEffect(kind, to: id, into: try seriesParam(p), at: try p.optionalInt("index")) else {
+            let place = try seriesParam(p), index = try p.optionalInt("index")
+            guard let fx = model.map({ vm.addHydraModel($0, to: id, into: place, at: index) })
+                    ?? vm.addVideoEffect(kind, to: id, into: place, at: index) else {
                 throw CommandError(code: .invalid_state, message: "effect not added")
             }
             // The code first: the values are those of the parameters it declares.
@@ -468,6 +482,44 @@ extension CommandRegistry {
             .object(["looks": .array(VideoLUTLook.allCases.map { .string($0.rawValue) })])
         }
 
+        register("video.hydra.models",
+                 summary: "The Hydra models video.effect.add takes as `model`: the shipped ones, in the interface's "
+                        + "language, and the user's (`mine`), common to all projects.") { _ in
+            .object(["models": .array(HydraModelStore.shared.all.map { m in
+                .object(["id": .string(m.id), "name": .string(m.name), "role": .string(m.isSource ? "source" : "effect"),
+                         "mine": .bool(m.isMine), "knobs": .array(m.knobs.map { .string($0) }), "code": .string(m.code)])
+            })])
+        }
+
+        register("video.hydra.save_model",
+                 summary: "Keeps a Hydra card as a model of the user's, its knobs where they are (over the one of that "
+                        + "name), and gives the card its name.",
+                 params: [ParamSpec("id", "string", "The picture or group."),
+                          ParamSpec("effect", "string", "The Hydra effect."),
+                          ParamSpec("name", "string", "The model's name.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id"), fx = try p.uuid("effect")
+            _ = try requireEffect(vm, id, fx)
+            do {
+                guard let m = try vm.saveHydraModel(fx, of: id, name: try p.string("name")) else {
+                    throw CommandError(code: .bad_params, message: "only a hydra effect makes a model")
+                }
+                return .object(["model": .string(m.id)])
+            } catch PluginPresetLibrary.LibraryError.emptyName {
+                throw CommandError(code: .bad_params, message: "the name is empty")
+            }
+        }
+
+        register("video.hydra.delete_model",
+                 summary: "Deletes a model of the user's. The cards laid from it keep their code.",
+                 params: [ParamSpec("name", "string", "The model's name.")]) { p in
+            let name = try p.string("name")
+            guard HydraModelStore.shared.exists(name) else { throw CommandError(code: .not_found, message: "no model '\(name)'") }
+            try HydraModelStore.shared.delete(name)
+            return .object([:])
+        }
+
         register("video.effect.set",
                  summary: "Sets parameters, the on/off or removes one image effect. One undo.",
                  params: [ParamSpec("id", "string", "The picture or group."),
@@ -484,6 +536,7 @@ extension CommandRegistry {
                                     + "min, max) declares a parameter, set by `values` under its name (0…1 of its range). "
                                     + "The effect answers `sliders`, `role` (effect or source) and, for a code that does "
                                     + "not work, `error` { message, line }."),
+                          ParamSpec("name", "string", required: false, "Hydra effect: the card's name (empty: none)."),
                           ParamSpec("enabled", "bool", required: false, "On / off."),
                           ParamSpec("remove", "bool", required: false, "Removes the effect.")],
                  undo: .bus) { p in
@@ -500,6 +553,11 @@ extension CommandRegistry {
             try applyCurves(vm, id, fx, p.raw["curves"])
             try applyLUT(vm, id, fx, p.raw["lut"])
             try applyMoshReset(vm, id, fx, p.raw["reset"])
+            if let name = p.raw["name"]?.stringValue {
+                vm.updateVideoEffects(id) { $0 = VideoEffectChain.mappingEntry(fx, in: $0) {
+                    var n = $0; n.hydra?.name = PluginPresetLibrary.normalisedName(name); return n
+                } }
+            }
             if let on = p.raw["enabled"]?.boolValue, on != e.isEnabled {
                 vm.updateVideoEffects(id) { $0 = VideoEffectChain.mappingEntry(fx, in: $0) { var n = $0; n.isEnabled = on; return n } }
             }

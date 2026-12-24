@@ -7,5 +7,20 @@ Modèle : [../modele/video.md](../modele/video.md) · Rendu : [../moteur/video.m
 - **I-VID-03** L'image s'affiche dans une fenêtre à part, avec plein écran.
 - **I-VID-04** Le bloc image montre des vignettes, sans ses effets.
 - **I-VID-05** Fondus, mute et coupe marchent comme sur un son.
-- **I-VID-06** Les effets image sont dans le synoptique, mode Image : glitch, courbes, LUT, vignette, datamosh.
+- **I-VID-06** Les effets image sont dans le synoptique, mode Image : glitch, courbes, LUT, vignette, datamosh, Hydra.
 - **I-VID-07** L'aperçu suit le geste : fondu, réglage, courbe.
+
+## Hydra
+
+- **I-HYD-01** Pour une source : ⌘G sur une zone vide crée le groupe (I-GRP-02), puis mode Image, « + », Hydra. Aucun geste nouveau.
+- **I-HYD-02** « + » en mode Image : le sélecteur d'effets montre « Hydra » (code vide, qui laisse passer l'image), puis les modèles, rangés en Sources et Effets, avec la recherche.
+- **I-HYD-03** La carte porte le nom du modèle, ou celui qu'on lui donne, et dit « source » ou « effet ».
+- **I-HYD-04** Un groupe sans nom qui porte une source montre le nom de sa carte, après celui de son contenu s'il en a un.
+- **I-HYD-05** Double-clic sur la carte ouvre sa fenêtre : le code en haut, les curseurs dessous. Une carte posée depuis un modèle n'ouvre que ses curseurs ; « Voir le code » montre le reste.
+- **I-HYD-06** L'image suit la frappe : le code s'applique dès qu'il est valable.
+- **I-HYD-07** Code faux : la dernière image valable reste, la ligne fautive est marquée en rouge avec le message, et la carte porte le signe d'erreur.
+- **I-HYD-08** Un code copié depuis l'éditeur Hydra se colle tel quel. Une fonction absente d'Objekat est nommée dans le message.
+- **I-HYD-09** Dans le code, les touches écrivent, espace compris. Échap rend le clavier à Objekat ; un second Échap ferme la fenêtre (I-SYS-12).
+- **I-HYD-10** ⌘Z dans le code annule la frappe. Hors du code, toute la séance d'écriture est un seul pas.
+- **I-HYD-11** « Enregistrer comme modèle… » est dans la fenêtre.
+- **I-HYD-12** Un clic droit sur un de ses modèles, dans le sélecteur, le supprime, après confirmation.

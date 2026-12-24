@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""A « Hydra » card on a GROUP: the group becomes one image, even empty or holding only sound (docs/spec/hydra.md).
+"""A « Hydra » card on a GROUP: the group becomes one image, even empty or holding only sound (docs/spec/modele/video.md).
 
     objekat.app/Contents/MacOS/objekat --headless --api --no-audio --no-recent --socket=/tmp/h.sock
     ./scenario_video_hydra_group.py /tmp/h.sock /path/to/scratch
