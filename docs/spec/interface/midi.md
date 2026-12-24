@@ -15,7 +15,7 @@ Modèle : [../modele/midi.md](../modele/midi.md) · Son : [../moteur/midi.md](..
 
 - **I-MID-07** L'onglet Entrées montre un rectangle par entrée de la carte et par clavier MIDI : nom, VU, écoute, effets.
 - **I-MID-08** Deux entrées voisines se réunissent en paire stéréo, 1-2 comme 2-3.
-- **I-MID-09** Glisser une entrée sur la timeline crée une zone d'enregistrement ; sur un groupe, elle la lui donne. Un fantôme montre le résultat, rouge s'il est refusé.
+- **I-MID-09** Glisser une entrée sur la timeline crée une zone d'enregistrement ; sur un groupe, elle la lui donne. Un fantôme montre le résultat, orange s'il est refusé (I-SYS-18).
 - **I-MID-10** Le clavier de l'ordinateur peut servir de clavier MIDI.
 
 ## Enregistrer

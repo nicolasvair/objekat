@@ -2,7 +2,7 @@
 
 Modèle : [../modele/controle.md](../modele/controle.md)
 
-- **I-CTL-01** Le mode mapping entoure la fenêtre en orange et surligne tout ce qui peut être piloté.
+- **I-CTL-01** Le mode mapping entoure la fenêtre en rose (I-SYS-18) et surligne tout ce qui peut être piloté.
 - **I-CTL-02** On touche un réglage, puis un bouton du contrôleur, ou une touche : le lien est fait. Échap abandonne.
 - **I-CTL-03** La liste des liens s'ouvre en bas de la timeline ou dans sa fenêtre. Elle peut ne montrer que les objets actifs.
 - **I-CTL-04** Le mode Expert ajoute : inverser, minimum, maximum, mode, reprise, retour vers le contrôleur.

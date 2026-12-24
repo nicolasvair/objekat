@@ -8,7 +8,7 @@ Modèle : [../modele/liens.md](../modele/liens.md) · Son : [../moteur/liens.md]
 - **I-LIE-02** Un geste dans un bac attaché vaut pour tous les objets qui le partagent, y compris dans une fenêtre de plugin.
 - **I-LIE-03** Quand la fenêtre d'un plugin lié est ouverte, les objets qui partagent le bac sont signalés sur la timeline.
 - **I-LIE-04** On peut détacher un bac (il garde ses réglages, seul) puis le rattacher (il reprend ceux du bac).
-- **I-LIE-05** ✕ propose : Supprimer, Dissoudre, Supprimer partout…, Dissoudre partout…. Les deux derniers demandent confirmation.
+- **I-LIE-05** ✕ propose : Retirer, Dissoudre, Supprimer partout…, Dissoudre partout…. Les deux derniers demandent confirmation.
 - **I-LIE-06** ⌥ glisser un bac le copie en gardant le lien. Sortir un plugin d'un bac le retire partout.
 
 ## Canaux

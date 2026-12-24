@@ -50,12 +50,12 @@ Modèle : [../modele/mixage.md](../modele/mixage.md) · Son : [../moteur/mixage.
 - **I-MIX-32** « Envoyer vers… » (clic droit sur un « + ») range les aux par proximité : même groupe, stem, Main. Un aux refusé reste visible, grisé, avec sa raison. On peut aussi désigner l'aux sur la timeline.
 - **I-MIX-33** « Changer de cible » garde niveau, marche/arrêt, point de prise, courbe et plugins.
 - **I-MIX-34** Une carte dont l'aux ne chevauche plus l'objet, ou dont l'envoi est refusé, est grisée avec sa raison.
-- **I-MIX-35** Un geste refusé fait un bip et ne change rien.
+- **I-MIX-35** Un geste refusé ne change rien et dit pourquoi (I-SYS-25).
 
 ## Sidechain
 
 - **I-MIX-36** Barre en bas de la fenêtre du plugin : un viseur pour désigner un objet sur la timeline, et un menu (aucune, stems, objets simultanés).
-- **I-MIX-37** Viseur : Échap ou un clic dans le vide annule. Une source refusée fait un bip et le viseur reste armé.
+- **I-MIX-37** Viseur : Échap ou un clic dans le vide annule. Une source refusée dit pourquoi et le viseur reste armé.
 - **I-MIX-38** Clé inactive : en orange, avec sa raison.
 - **I-MIX-39** Un instrument qui a une entrée sidechain a la même barre qu'un effet. **[écart E-MIX-06]**
 

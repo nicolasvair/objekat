@@ -4,11 +4,11 @@ Modèle : [../modele/edition.md](../modele/edition.md) · Courbes et fondus : [c
 
 ## Règles communes à tous les gestes
 
-- **I-TIM-01** ⇧ = plus fin. ⌘ = l'autre côté : aimant inversé, zoom, grand pas. ⌥ = copie.
+- **I-TIM-01** ⇧ = plus fin. ⌘ = l'autre côté : aimant inversé, zoom, grand pas. ⌥ = la variante du geste (I-SYS-09).
 - **I-TIM-02** ⌘ tenu ou lâché pendant un glisser prend effet tout de suite.
 - **I-TIM-03** Ce qu'on voit et ce qu'on attrape est la même géométrie : une poignée affichée est toujours saisissable.
 - **I-TIM-04** Une valeur posée à la main est arrondie à son cran ; l'aimant du temps ne joue pas sur les valeurs.
-- **I-TIM-05** Un geste refusé le dit : bip, message ou curseur interdit. Il ne fait rien à moitié.
+- **I-TIM-05** Un geste refusé ne fait rien à moitié, et dit pourquoi (I-SYS-25).
 
 ## Cliquer et sélectionner
 

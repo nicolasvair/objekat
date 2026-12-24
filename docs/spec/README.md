@@ -30,6 +30,7 @@ Une règle n'est écrite qu'à un endroit ; les autres parties y renvoient par s
 
 | Domaine | Interface | Modèle | Moteur |
 |---|---|---|---|
+| Système de design (commun à tous) | [interface](interface/systeme.md), [écarts](ecarts_design.md) | – | – |
 | Timeline | [interface](interface/timeline.md) | [édition](modele/edition.md) | – |
 | Édition | [interface](interface/edition.md) | [modele](modele/edition.md) | [moteur](moteur/edition.md) |
 | Groupes, consolidés, boucle, infini, vitesse | [interface](interface/groupes.md) | [modele](modele/groupes.md) | [moteur](moteur/groupes.md) |

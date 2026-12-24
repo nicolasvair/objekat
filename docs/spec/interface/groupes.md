@@ -5,13 +5,13 @@ Modèle : [../modele/groupes.md](../modele/groupes.md) · Son : [../moteur/group
 ## Groupes
 
 - **I-GRP-01** ⌘G groupe la sélection. Sur une zone, il découpe ce qui dépasse et groupe l'intérieur.
-- **I-GRP-02** ⌘G sur une zone vide crée un groupe vide de cette taille ; bip s'il recouvrirait quelque chose.
+- **I-GRP-02** ⌘G sur une zone vide crée un groupe vide de cette taille ; refusé, avec la raison, s'il recouvrirait quelque chose.
 - **I-GRP-03** Dissoudre rend les enfants à leur place exacte sur la timeline.
 - **I-GRP-04** Un groupe ouvert montre ses enfants sur leurs lignes, sous son bloc ; ce qui dépasse de sa fenêtre reste visible, grisé.
 
 ## Boucle d'un objet
 
-- **I-GRP-05** Activer la boucle affiche deux repères orange, début et fin du motif, sur le premier tour visible.
+- **I-GRP-05** Activer la boucle affiche deux repères bleus (I-SYS-18), début et fin du motif, sur le premier tour visible.
 - **I-GRP-06** Tirer un bord d'un objet en boucle ajoute ou retire des répétitions.
 
 ## Infini
