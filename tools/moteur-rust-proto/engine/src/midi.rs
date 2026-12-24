@@ -4,7 +4,7 @@
 use crate::dsp::{to_samples, Envelope};
 use crate::map::Run;
 use std::cell::UnsafeCell;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering::*};
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -18,11 +18,11 @@ pub const RELEASE: u8 = 1;
 
 const LEN: usize = 1024;
 /// Le clavier : un fil MIDI dépose (horloge d'arrivée, message), le trajet en direct relève. Sans verrou.
-pub struct MidiIn { q: [UnsafeCell<OPMidi>; LEN], w: AtomicU64, r: AtomicU64, off: AtomicBool }
+pub struct MidiIn { q: [UnsafeCell<OPMidi>; LEN], w: AtomicU64, r: AtomicU64, next: AtomicI64, off: AtomicBool }
 unsafe impl Sync for MidiIn {}
 #[no_mangle]
 pub extern "C" fn op_midi_in_create() -> *mut MidiIn {
-    Box::into_raw(Box::new(MidiIn { q: std::array::from_fn(|_| UnsafeCell::new(OPMidi::default())), w: AtomicU64::new(0), r: AtomicU64::new(0), off: AtomicBool::new(false) }))
+    Box::into_raw(Box::new(MidiIn { q: std::array::from_fn(|_| UnsafeCell::new(OPMidi::default())), w: AtomicU64::new(0), r: AtomicU64::new(0), next: AtomicI64::new(i64::MIN), off: AtomicBool::new(false) }))
 }
 #[no_mangle]
 pub unsafe extern "C" fn op_midi_in_destroy(m: *mut MidiIn) { drop(Box::from_raw(m)); }
@@ -276,11 +276,13 @@ impl MidiIn {
         let (mut r, w) = (self.r.load(Relaxed), self.w.load(Acquire));
         let off = self.off.load(Acquire);
         if off { out.add(OPMidi { at: 0, b: [RELEASE, 0, 0], live: 1 }); }
+        // Son nœud n'a pas tourné (tête hors du groupe) : une note jouée pendant ce temps n'est pas rejouée en y entrant.
+        let slept = self.next.swap(pos + n as i64, Relaxed) != pos;
         while r < w {
             let e = *self.q[r as usize % LEN].get();
             let at = e.at + n as i64 - pos;
             if at >= n as i64 { break; }
-            if !off { out.add(OPMidi { at: at.max(0), ..e }); }
+            if !off && !(slept && at < 0 && is_on(e.b)) { out.add(OPMidi { at: at.max(0), ..e }); }
             r += 1;
         }
         self.r.store(r, Release);

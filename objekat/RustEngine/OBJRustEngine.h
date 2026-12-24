@@ -25,10 +25,14 @@ NS_ASSUME_NONNULL_BEGIN
 /// Any thread, ONE at a time and in order (the caller's serial queue): the project's JSON becomes a graph here, sound
 /// files read included; the plugins are then joined on the main thread. A state older than one already asked is skipped.
 - (void)openDocument:(NSData*)json folder:(NSString*)folder;
+/// The engine has asked for a document (onNeedsDocument) and has not been given it yet.
+@property (nonatomic, readonly) BOOL isDocumentAsked;
 
 /// Something the document does not carry has changed (a plugin's latency, a setting that lives outside an instance): the
 /// app hands the document over again. Main thread, once per turn at most.
 @property (nonatomic, copy, nullable) void (^onNeedsDocument)(void);
+/// Whether a document handed over is still being read: the player plays the previous one until then.
+@property (nonatomic, copy, nullable) BOOL (^isDocumentInFlight)(void);
 
 /// The document as it stands NOW, for a render: called on the main thread, answers how to write it (called later, from
 /// any thread, any number of times) and its folder. With an object: it alone, on a bare Main; `neutral` = without its

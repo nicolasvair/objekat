@@ -121,6 +121,7 @@ def body(c):
     h = held(c)
     check("tab 1 again: its hold did not come back with it", h["count"] == 0 and h["engine_count"] == 0, h)
     check("... and mapping mode is still off", c.send("mapping.learn.status")["active"] is False)
+    c.send("wait_idle", {"timeout_ms": 8000})
     p = c.send("mapping.debug.param_value", {"object_id": a, "param": "volume"})
     check("... the curve rules A's volume again (not bypassed)", p["bypassed"] is False, p)
 

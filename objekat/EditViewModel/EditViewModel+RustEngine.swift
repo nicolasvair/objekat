@@ -12,12 +12,17 @@ private final class RustDocumentFeed: @unchecked Sendable {
     private let queue = DispatchQueue(label: "objekat.rust.document", qos: .userInitiated)
     private let lock = NSLock()
     private var waiting: (doc: ProjectDocument, folder: String)?
+    private var reading = 0                                     // handed over, not adopted by the player yet
+
+    var isBusy: Bool { lock.lock(); defer { lock.unlock() }; return waiting != nil || reading > 0 }
 
     func post(_ doc: ProjectDocument, folder: String, to rust: OBJRustEngine) {
         lock.lock(); let busy = waiting != nil; waiting = (doc, folder); lock.unlock()
         if busy { return }
         queue.async { [self] in
-            lock.lock(); let next = waiting; waiting = nil; lock.unlock()
+            lock.lock(); let next = waiting; waiting = nil; reading += 1; lock.unlock()
+            // The engine adopts it on the main thread: this comes right behind.
+            defer { DispatchQueue.main.async { [self] in lock.lock(); reading -= 1; lock.unlock() } }
             guard let next else { return }
             do { rust.openDocument(try JSONEncoder().encode(next.doc), folder: next.folder) }
             catch { NSLog("[RUST] document non écrit : \(error)") }
@@ -32,6 +37,9 @@ struct RustListening: Codable {
 }
 
 extension EditViewModel {
+
+    /// A document on its way to the Rust engine: what it plays is still the previous one (`wait_idle`).
+    var rustDocumentInFlight: Bool { RustDocumentFeed.shared.isBusy || OBJRustEngine.current()?.isDocumentAsked == true }
 
     /// The document as it is HEARD: a solo is a listening state, never written in the model, and the Rust engine knows
     /// the document only. The rule stays the one of `AudibilitySnapshot`; here it is laid on a copy.
@@ -129,6 +137,7 @@ extension EditViewModel {
         rustWatch &+= 1                       // the previous watch is over: one at a time
         let mine = rustWatch
         rust.onNeedsDocument = { [weak self] in MainActor.assumeIsolated { guard let self, !self.isLoadingProject else { return }; self.sendDocumentToRustEngine() } }
+        rust.isDocumentInFlight = { RustDocumentFeed.shared.isBusy }
         rust.onPhotograph = { [weak self] id, neutral, folder in
             MainActor.assumeIsolated { self?.photographForRustRender(id, neutral: neutral, folder) }
         }
@@ -140,7 +149,7 @@ extension EditViewModel {
         RustDocumentFeed.shared.post(doc, folder: projectURL?.deletingLastPathComponent().path ?? NSTemporaryDirectory(), to: rust)
         withPerceptionTracking {
             _ = (items, stems, tempo, timeSigNumerator, timeSigDenominator)
-            _ = (consolidateDefinitions, fxLinks, recordInputs)
+            _ = (consolidateDefinitions, fxLinks, recordInputs, inputChains)
             _ = audibility
         } onChange: { [weak self] in
             // Called BEFORE the write, and once: the photograph waits for the end of the gesture's own turn.

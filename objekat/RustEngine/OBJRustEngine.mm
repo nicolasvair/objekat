@@ -19,6 +19,9 @@ namespace oprust {
 #include "../OBJEngineShared.h"
 #include "../OBJRenderTap.h"
 #include "../OBJVirtualAudioDevice.h"
+#include "../OBJCardHelpers.h"
+#include "../Shared/OBJInputLayout.h"
+#include <set>
 
 using oprust::Player;
 
@@ -42,18 +45,32 @@ struct OBJRustRender {
     ~OBJRustRender() { [done release]; }
 };
 
+/// One MIDI input: a port of the system, or one of ours (no port).
+struct OBJRustMidiInput : juce::MidiInputCallback {
+    juce::String id, name; bool isVirtual = false; OBJMidiActivityCore activity; std::function<void(OBJRustMidiInput*, const juce::MidiMessage&)> got;
+    std::unique_ptr<juce::MidiInput> port;                  // last: closed first
+    void handleIncomingMidiMessage(juce::MidiInput*, const juce::MidiMessage& m) override { got(this, m); }
+};
+/// A chain laid on an input: a card's (`device` empty) or a MIDI one's.
+struct OBJRustInputHost { std::pair<int, int> input { -1, 0 }; std::string device; juce::var plugins, instruments; };
+struct OBJRustGroupMonitor { std::pair<int, int> audio { -1, 0 }; std::string midiDevice; };
+struct OBJRustTakenMidi { std::string device; int64_t clock; uint8_t b[3]; };
+/// The card's own word that something about it changed.
+struct OBJRustCardWatcher : juce::ChangeListener { std::function<void()> said; void changeListenerCallback(juce::ChangeBroadcaster*) override { said(); } };
+
 /// The card hands its blocks to whichever player is in place. `player` changes only while the card does not call.
 struct OBJRustCardCallback : juce::AudioIODeviceCallback {
-    std::shared_ptr<Player> player; std::vector<float> spare; std::function<void()> changed;
-    void audioDeviceIOCallbackWithContext(const float* const*, int, float* const* out, int numOut, int n,
+    std::shared_ptr<Player> player; std::vector<float> spare; std::function<void()> changed; std::vector<int> active;      // active : the card's channel of each input handed over
+    void audioDeviceIOCallbackWithContext(const float* const* in, int numIn, float* const* out, int numOut, int n,
                                           const juce::AudioIODeviceCallbackContext&) override {
         if ((size_t) n * 2 > spare.size()) { for (int c = 0; c < numOut; ++c) if (out[c]) juce::FloatVectorOperations::clear(out[c], n); return; }
         float* l = numOut > 0 && out[0] ? out[0] : spare.data();
         float* r = numOut > 1 && out[1] ? out[1] : spare.data() + n;
-        if (player) player->callback(l, r, n); else { juce::FloatVectorOperations::clear(l, n); juce::FloatVectorOperations::clear(r, n); }
+        const float* at[Player::kIn] = {}; for (size_t i = 0; i < active.size() && (int) i < numIn; ++i) if (active[i] < Player::kIn) at[active[i]] = in[i];
+        if (player) player->callback(at, l, r, n); else { juce::FloatVectorOperations::clear(l, n); juce::FloatVectorOperations::clear(r, n); }
         for (int c = 2; c < numOut; ++c) if (out[c]) juce::FloatVectorOperations::clear(out[c], n);
     }
-    void audioDeviceAboutToStart(juce::AudioIODevice* d) override { spare.assign((size_t) std::max(8192, d->getCurrentBufferSizeSamples()) * 2, 0.0f); if (changed) changed(); }
+    void audioDeviceAboutToStart(juce::AudioIODevice* d) override { spare.assign((size_t) std::max(8192, d->getCurrentBufferSizeSamples()) * 2, 0.0f); active.clear(); const auto a = d->getActiveInputChannels(); for (int c = a.findNextSetBit(0); c >= 0; c = a.findNextSetBit(c + 1)) active.push_back(c); if (changed) changed(); }
     void audioDeviceStopped() override {}
 };
 
@@ -62,9 +79,17 @@ struct OBJRustCardCallback : juce::AudioIODeviceCallback {
 @property (nonatomic, copy, nullable) void (^onPluginParamTouched)(NSString* _Nonnull pluginKey, NSString* _Nonnull paramID, float value01);
 @property (nonatomic, copy, nullable) void (^onLinkedPluginStateSynced)(NSString* _Nonnull sourceKey, NSArray<NSString*>* _Nonnull targetKeys);
 @property (nonatomic, copy, nullable) void (^onConsolidateEditParamChanged)(void);
+@property (nonatomic, copy, nullable) void (^onAudioDeviceChanged)(void);
+@property (nonatomic, copy, nullable) void (^onInputCardLost)(NSInteger kind, NSString* _Nonnull name, BOOL tookInterrupted);
+@property (nonatomic, copy, nullable) void (^onRecordingFinished)(NSArray<NSDictionary<NSString*, id>*>* _Nonnull takes);
+@property (nonatomic, copy, nullable) void (^onMidiDevicesChanged)(void);
+@property (nonatomic, copy, nullable) void (^onControlMidiEvents)(NSArray<NSDictionary<NSString*, id>*>* _Nonnull events);
 @end
 
+static BOOL gOBJAudioDisabled = NO;
+
 @implementation OBJRustEngine {
+#include "../OBJCardIvars.h"
     juce::AudioPluginFormatManager _formats; juce::KnownPluginList _known; std::unique_ptr<oprust::Rack> _rack;
     int _bulk; long _tends; BOOL _askedDocument, _stateCacheOff, _editorsSunk; int _cacheHits, _cacheMisses; NSInteger _foreign;
     NSString* _mainKey; NSArray<NSString*>* _leftWithApp; dispatch_source_t _tender;
@@ -84,9 +109,23 @@ struct OBJRustCardCallback : juce::AudioIODeviceCallback {
     std::map<std::string, std::shared_ptr<OBJRustFrozen>> _frozen;
     std::multimap<std::string, std::shared_ptr<OBJRustRender>> _objectRenders; std::map<std::string, float> _renderPeaks;
     std::shared_ptr<OBJRustRender> _export; std::shared_ptr<OBJExportTap> _exportTap;
+    // What comes in (@see OBJRustInputs.h)
+    OBJRustCardWatcher _cardWatcher; std::vector<int> _inputPairs;
+    std::set<std::pair<int, int>> _monitoredInputs, _armedInputs; std::map<std::pair<int, int>, float> _inputMonitorGains;
+    std::map<std::string, OBJRustInputHost> _hosts; std::map<std::string, OBJRustGroupMonitor> _groupMonitors;
+    std::map<std::string, std::shared_ptr<OBJRustMidiInput>> _midi; std::vector<std::shared_ptr<OBJRustMidiInput>> _midiList; std::shared_ptr<OBJRustMidiInput> _allMidi;
+    std::map<std::string, OBJMidiActivityCore*> _midiActivity; std::unique_ptr<OBJControlMidiGate> _controlFilter; std::set<std::string> _monitoredMidi; std::map<std::string, float> _midiGains;
+    juce::MidiDeviceListConnection _midiPorts;
+    std::map<std::string, std::string> _zones; std::vector<std::pair<std::string, std::string>> _takeZones;
+    std::mutex _midiLock;                             // `_midi`, `_allMidi`, `_doors`, the MIDI of a take: read by whatever thread delivers a message, never by the audio one
+    std::map<std::pair<std::string, std::string>, std::shared_ptr<oprust::KeyDoor>> _doors; int _doorIDs;
+    std::vector<OBJRustTakenMidi> _midiTaken; bool _midiTaking, _recordingActive; double _recordPress; BOOL _midiScanLate, _takeWaits; NSInteger _debugRecordStallMs;
+    std::atomic<int> _virtualSent, _virtualPending; int64_t _takeLatency; juce::String _recordCard; NSArray* _lastJournal;
+    std::set<juce::String> _heldLanes;                 // the curves a controller has taken over
 }
 
-@synthesize onNeedsDocument = _onNeedsDocument, onPhotograph = _onPhotograph, onEditorVisibilityChanged = _onEditorVisibilityChanged, onPluginParamTouched = _onPluginParamTouched, onLinkedPluginStateSynced = _onLinkedPluginStateSynced, onConsolidateEditParamChanged = _onConsolidateEditParamChanged;
+@synthesize isDocumentInFlight = _isDocumentInFlight, onNeedsDocument = _onNeedsDocument, onPhotograph = _onPhotograph, onEditorVisibilityChanged = _onEditorVisibilityChanged, onPluginParamTouched = _onPluginParamTouched, onLinkedPluginStateSynced = _onLinkedPluginStateSynced, onConsolidateEditParamChanged = _onConsolidateEditParamChanged;
+@synthesize onAudioDeviceChanged = _onAudioDeviceChanged, onInputCardLost = _onInputCardLost, onRecordingFinished = _onRecordingFinished, onMidiDevicesChanged = _onMidiDevicesChanged, onControlMidiEvents = _onControlMidiEvents;
 
 + (OBJEngineCore*)makeStandingIn {
     NSAssert(gCurrent == nil, @"one engine per process");
@@ -103,11 +142,11 @@ struct OBJRustCardCallback : juce::AudioIODeviceCallback {
     if (NSString* xml = [[NSUserDefaults standardUserDefaults] stringForKey:kOBJPluginCacheKey]) if (auto x = juce::parseXML(rustJ(xml))) _known.recreateFromXml(*x);
     _rack = std::make_unique<oprust::Rack>(_formats, _known);
     _cards = std::make_unique<juce::AudioDeviceManager>();
+    _noCard = gOBJAudioDisabled = LaunchHasFlag(@"--no-audio"); if (_noCard) objvirtual::state().active = false;
     // The virtual card BEFORE the first use of the manager: JUCE then never creates the system's (@see OBJEngineCore -init).
     if (objvirtual::state().active) {
         _cards->addAudioDeviceType(std::make_unique<objvirtual::OBJVirtualAudioDeviceType>(objvirtual::state().config));
     }
-    _noCard = LaunchHasFlag(@"--no-audio");
     __unsafe_unretained OBJRustEngine* me = self;
     _rack->leaving = [me](const juce::String& key) { [me closePluginEditor:rustNS(key)]; };
     _tender = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
@@ -123,8 +162,14 @@ struct OBJRustCardCallback : juce::AudioIODeviceCallback {
         const juce::String err = _cards->initialiseWithDefaultDevices(0, 2);
         if (err.isNotEmpty()) NSLog(@"[RUST] carte refusée : %s", err.toRawUTF8());
         _cards->addAudioCallback(&_card);
+        [self applySampleRatePolicy];
     }
     [self fitPlayerToCard];
+    // A recording ends with the card it started on; a card that has gone is judged; what no longer exists is not heard.
+    _cardWatcher.said = [me] { [me stopRecordingIfCardChanged]; [me checkCardPresence]; [me syncInputMonitors]; if (me->_onAudioDeviceChanged) me->_onAudioDeviceChanged(); };
+    _cards->addChangeListener(&_cardWatcher);
+    _controlFilter = std::make_unique<OBJControlMidiGate>(); _controlFilter->wake = [me] { dispatch_async(dispatch_get_main_queue(), ^{ [me drainControlMidi]; }); };
+    [self scanMidi]; _midiPorts = juce::MidiDeviceListConnection::make([me] { [me scanMidi]; });
     NSLog(@"[RUST] moteur Rust à la place de Tracktion (--engine=rust)");
     return self;
 }
@@ -137,6 +182,7 @@ static BOOL LaunchHasFlag(NSString* f) { return [[[NSProcessInfo processInfo] ar
     auto* dev = _cards->getCurrentAudioDevice();
     const double sr = dev ? dev->getCurrentSampleRate() : 48000.0; const int h = dev ? dev->getCurrentBufferSizeSamples() : 512;
     if (sr <= 0 || h <= 0 || (!anyway && _player && _player->sr == sr && _player->H == h)) return;
+    if (_recordingActive) [self stop];
     auto next = std::make_shared<Player>(sr, h, _formats);
     auto* rack = _rack.get(); next->x.lend = [rack](const oprust::PluginDef& d, const juce::String& id) { auto g = rack->lend(d, id); return g ? oprust::Doc::Open { {}, g->p, g->last, g->serial } : oprust::Doc::Open {}; };
     if (_player) { next->playing = false; next->want = std::llround((double) _player->head() / _player->sr * sr); if (_player->playing) next->play(); else next->seek(next->want); }
@@ -146,6 +192,7 @@ static BOOL LaunchHasFlag(NSString* f) { return [[[NSProcessInfo processInfo] ar
     _rack->prepare(sr, _player->S, anyway);
     _card.player = _player;
     if (!_noCard) _cards->addAudioCallback(&_card);
+    [self syncListening];
     NSLog(@"[RUST] lecture à %.0f Hz, bloc %d, session %d", sr, h, _player->S);
     if (_json) { NSData* j = [_json retain]; NSString* f = [_folder retain];
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ [self openDocument:j folder:f]; [j release]; [f release]; }); }
@@ -162,7 +209,7 @@ static BOOL LaunchHasFlag(NSString* f) { return [[[NSProcessInfo processInfo] ar
     const juce::var v = juce::JSON::parse(juce::String::fromUTF8((const char*) json.bytes, (int) json.length));
     const double t1 = juce::Time::getMillisecondCounterHiRes();
     __block std::map<juce::String, juce::XmlElement> living;
-    dispatch_sync(dispatch_get_main_queue(), ^{ living = _rack->living(); });
+    dispatch_sync(dispatch_get_main_queue(), ^{ living = _rack->living(); [self layInputHosts:v]; [self liftHeldLanes:v]; });
     auto doc = p->read(v, juce::File(juce::String::fromUTF8(folder.UTF8String)), living);
     const double t2 = juce::Time::getMillisecondCounterHiRes();
     if (!doc) { NSLog(@"[RUST] document illisible"); return; }
@@ -179,7 +226,11 @@ static BOOL LaunchHasFlag(NSString* f) { return [[[NSProcessInfo processInfo] ar
         [_json autorelease]; _json = [json copy]; [_folder autorelease]; _folder = [folder copy];
         if (h->first != _player) return;
         const double a = juce::Time::getMillisecondCounterHiRes();
-        _player->open(h->second);
+        _player->open(h->second); [self syncListening];
+        // Opened by a document older than the gesture that took them away: nobody declares them, this one does not play them.
+        std::vector<juce::String> strays;
+        for (auto& [k, held] : _rack->all) if (held->owner.isEmpty() && !k.endsWithChar('+') && std::none_of(h->second->plan.plugins.begin(), h->second->plan.plugins.end(), [&k = k](auto& d) { return k.startsWith(d.uid); })) strays.push_back(k);
+        for (auto& k : strays) _rack->park(k);
         const double b = juce::Time::getMillisecondCounterHiRes(); _fitMs.push_back(b - a);
         _parseMs.push_back(t1 - t0); _readMs.push_back(t2 - t1);
         for (auto& [k, n] : h->second->plan.skipped) NSLog(@"[RUST] pas encore joué : %s (%d)", k.toRawUTF8(), n);
@@ -188,11 +239,14 @@ static BOOL LaunchHasFlag(NSString* f) { return [[[NSProcessInfo processInfo] ar
 
 // MARK: Transport (main thread)
 
-- (void)play { _player->play(); }
-- (void)stop { _player->stop(); }
-- (void)seekTo:(double)s { _player->seek(_player->samples(s)); }
+- (void)play { if (!_takeWaits) _player->play(); }
+- (void)stop {
+    if (!_recordingActive) { _player->stop(); return; }
+    [self startWaitingTake]; _player->post({ Player::kCut }); _player->stop(); [self finishRecording];
+}
+- (void)seekTo:(double)s { [self stopRecordingKeepingPlayback]; _player->seek(_player->samples(s)); }
 - (double)currentPlaybackPosition { return (double) _player->head() / _player->sr; }
-- (BOOL)isCurrentlyPlaying { return _player->playing; }
+- (BOOL)isCurrentlyPlaying { return _player->playing || _takeWaits; }
 
 - (void)setTracktionLoopRegionFrom:(double)a to:(double)b { _loopA = a; _loopB = b; }
 - (void)activateTracktionLoop { _player->loop(_player->samples(_loopA), _player->samples(_loopB)); }
@@ -224,23 +278,16 @@ static BOOL LaunchHasFlag(NSString* f) { return [[[NSProcessInfo processInfo] ar
 - (void)setTimeSig:(NSInteger)n denominator:(NSInteger)d { _num = n; _den = d; }
 
 #include "OBJRustPlugins.h"
+#include "OBJRustInputs.h"
 
-// MARK: The card, read only for now (choosing one comes with 10.5)
+- (float)audioLevelForMaster { return juce::jlimit(0.0f, 1.0f, (juce::Decibels::gainToDecibels(_player->peak.exchange(0.0f)) + 60.0f) / 60.0f); }
 
-- (OBJAudioDeviceSnapshot*)audioDeviceSnapshot {
-    OBJAudioDeviceSnapshot* s = [[OBJAudioDeviceSnapshot new] autorelease];
-    auto* dev = _cards->getCurrentAudioDevice();
-    s.rateDecision = 3;
-    if (_noCard || dev == nullptr || !dev->isOpen()) return s;
-    const juce::String n = dev->getName(), t = dev->getTypeName();
-    s.deviceName = [NSString stringWithUTF8String:n.toRawUTF8()]; s.deviceType = [NSString stringWithUTF8String:t.toRawUTF8()];
-    s.sampleRate = s.deviceRateBeforeDecision = dev->getCurrentSampleRate(); s.bufferSize = dev->getCurrentBufferSizeSamples();
-    s.outputChannels = dev->getActiveOutputChannels().countNumberOfSetBits(); s.running = dev->isPlaying(); s.rateDecision = 0;
-    return s;
-}
-- (NSString*)currentOutputDeviceName { return [self audioDeviceSnapshot].deviceName; }
-- (double)currentSampleRate { return [self audioDeviceSnapshot].sampleRate; }
-- (NSInteger)currentBufferSize { return [self audioDeviceSnapshot].bufferSize; }
+// MARK: The card
+
+- (juce::AudioDeviceManager&)cards { return *_cards; }
+
+#include "../OBJCards.h"
+
 - (NSInteger)audioXRunCount { return _noCard || !_cards->getCurrentAudioDevice() ? -1 : _cards->getXRunCount(); }
 
 // MARK: Diagnostic: `perf.audio_probe` — reset records the output from the next start on, dump writes it (f32 stereo)

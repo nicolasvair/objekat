@@ -285,6 +285,23 @@ struct Node {
     release: u128,
     /// Le bloc de cette horloge est déjà dans ses sorties.
     replay: i64,
+    /// Un plugin qu'on cesse d'appeler garde sa traîne et la rejouerait au retour : le nœud tourne encore jusqu'à ce qu'elle se taise.
+    /// `loud` : la dernière horloge où il s'entendait, `until` : au plus tard (un plugin qui souffle ne se tait jamais).
+    tail: Option<Tail>,
+    /// Jusqu'où il a tourné. Un volume changé pendant qu'il dormait est à sa valeur au réveil, il n'y glisse pas. Pas en aval d'une entrée : une écoute s'ouvre en fondu.
+    ran: i64,
+}
+#[derive(Clone, Copy)]
+struct Tail { loud: i64, until: i64 }
+const TAIL_QUIET: f64 = 2.0;
+const TAIL_MOST: f64 = 30.0;
+const TAIL_FLOOR: f32 = 1e-5;
+impl Tail { fn rings(&self, pos: i64, sr: f64) -> bool { pos < self.until && pos < self.loud + (TAIL_QUIET * sr) as i64 } }
+fn land(fx: &mut [Slot]) {
+    for s in fx { match &mut s.fx { Fx::Gain(g) if s.auto.is_none() => for x in g { x.land(); }, Fx::Rack { voices, .. } => for v in voices { land(&mut v.fx); }, _ => {} } }
+}
+fn has_plugin(fx: &[Slot]) -> bool {
+    fx.iter().any(|s| match &s.fx { Fx::Plugin(_) | Fx::Instrument(..) | Fx::Remote { .. } => true, Fx::Rack { voices, .. } => voices.iter().any(|v| has_plugin(&v.fx)), _ => false })
 }
 
 #[repr(align(64))]
@@ -398,6 +415,9 @@ impl Shared {
             if nd.kind != FEED && !nd.ring.is_null() { (*nd.ring).write(pos + nd.lout, (!nd.outs[0].silent).then_some(&nd.outs[0].buf), n); }
             return;
         }
+        let slept = mode == NORMAL && !nd.always && pos - nd.ran >= (GAIN_RAMP * sr) as i64;
+        if mode == NORMAL { nd.ran = pos + n as i64; }
+        if slept { land(&mut nd.fx); for t in nd.taps.iter_mut().filter(|t| t.auto.is_none()) { t.level.land(); } }
         let mut fade = nd.fade.take();
         let fading = mode == NORMAL && fade.as_mut().is_some_and(|f| f.step(pos, n));
         // Horloges de l'entrée et de la sortie du nœud, et ce que la timeline y fait.
@@ -586,6 +606,8 @@ impl Shared {
             at = to;
         }
 
+        if let (true, Some(t)) = (any, &mut nd.tail) { if l.iter().chain(r.iter()).any(|x| x.abs() > TAIL_FLOOR) { t.loud = pos; } }
+
         // --- fader, fenêtre, envois
         if any {
             let g = &self.gains[i];
@@ -598,6 +620,7 @@ impl Shared {
             } else {
                 nd.gain[0].set(f32::from_bits(g[0].load(Relaxed)), steps);
                 nd.gain[1].set(f32::from_bits(g[1].load(Relaxed)), steps);
+                if slept { nd.gain[0].land(); nd.gain[1].land(); }
                 nd.gain[0].apply(l);
                 nd.gain[1].apply(r);
             }
@@ -819,6 +842,7 @@ impl Shared {
         let map = self.map.load(Acquire);
         // Qui joue ? Du master vers les clips : un groupe hors fenêtre éteint son contenu.
         let mut count = 0;
+        let halted = !map::runs(map, pos, 1)[0].playing;
         for &i in self.order.iter().rev() {
             let nd = &*self.nodes[i].get();
             let mut on = !nd.muted;
@@ -835,6 +859,14 @@ impl Shared {
             on |= nd.player.as_ref().is_some_and(|p| p.sounding()) || nd.release != 0;
             // Un raccord : ce qui jouait s'éteint, ce qui est déjà calculé se rejoue.
             on |= self.mode.load(Relaxed) == NORMAL && nd.fade.as_ref().is_some_and(|f| f.holds(pos) || nd.replay == pos);
+            if self.mode.load(Relaxed) == NORMAL { if let Some(t) = &mut (*self.nodes[i].get()).tail {
+                if on { t.until = pos + (TAIL_MOST * self.sr) as i64; } else if t.rings(pos, self.sr) {
+                    on = true;
+                    // À l'arrêt la traîne s'entend : ce qui est au-dessus tourne aussi.
+                    let mut p = self.parent[i];
+                    while halted && !nd.muted && p != usize::MAX && !self.active[p].load(Relaxed) && !(*self.nodes[p].get()).muted { self.active[p].store(true, Relaxed); count += 1; p = self.parent[p]; }
+                }
+            } }
             self.active[i].store(on, Relaxed);
             count += on as i32;
         }
@@ -987,7 +1019,8 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
             let (start, end, b) = (dsp::to_samples(f.start, sr), dsp::to_samples(f.end, sr), if c.compat != 0 { n as i64 } else { 1 });
             Fold { start, end, open: start.div_euclid(b) * b, close: (end + b - 1).div_euclid(b) * b, inn, len: if f.loop_out > f.loop_in { len.max(1) } else { 0 }, from, per: per.max(1.0 / sr), sr }
         }).collect();
-        built.push(Node { folds, notes, player, gate, keys: std::ptr::null(), events: Events::new(notey[i]), played: Events::new(notey[i]), kind: x.kind, lout: lout[i], lat: lat[i], slack: 0, fade: None, release: 0, replay: i64::MIN, muted: x.muted == 1, dry_off: x.muted == 2, always: live[i] || x.duration >= 1e5, env, clip, edges: vec![], sides: side_keys.iter().map(|_| stereo(n)).collect(), fx,
+        let tail = has_plugin(&fx).then_some(Tail { loud: i64::MIN / 2, until: i64::MIN / 2 });
+        built.push(Node { tail, ran: i64::MIN / 2, folds, notes, player, gate, keys: std::ptr::null(), events: Events::new(notey[i]), played: Events::new(notey[i]), kind: x.kind, lout: lout[i], lat: lat[i], slack: 0, fade: None, release: 0, replay: i64::MIN, muted: x.muted == 1, dry_off: x.muted == 2, always: live[i] || x.duration >= 1e5, env, clip, edges: vec![], sides: side_keys.iter().map(|_| stereo(n)).collect(), fx,
                           gain: [Ramp::new(g.0), Ramp::new(g.1)], auto, taps, outs, lost: false, ring: std::ptr::null(),
                           input: (x.source.max(0) as usize, x.channels.max(1) as usize) });
     }
@@ -1068,6 +1101,8 @@ pub unsafe extern "C" fn op_adopt(dst: *mut Engine, src: *mut Engine, clock: i64
             let single = class == morph::SINGLE || class == morph::DEFER;
             if !single && a.clip.is_some() && b.clip.is_some() { std::mem::swap(&mut a.clip, &mut b.clip); }
             if !single { a.player = b.player; }
+            if let (Some(x), Some(y)) = (&mut a.tail, &b.tail) { *x = *y; }
+            a.ran = b.ran;
             if single {} else if let (Some(x), Some(y)) = (&mut a.notes, &b.notes) { x.follow = y.follow; x.held = y.held; }
             if edit == 0 { for g in 0..2 { d.gains[i][g].store(s.gains[j][g].load(Relaxed), Relaxed); } }
             count += 1;

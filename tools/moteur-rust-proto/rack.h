@@ -11,10 +11,10 @@ struct Held : juce::AudioProcessorListener {
     std::shared_ptr<juce::AudioPluginInstance> p; std::shared_ptr<std::array<float, 4>> last; int serial = 0;
     juce::var born;                                           // sa largeur quand personne ne l'a choisie
     juce::String error, xml; std::vector<Param> params;
-    std::atomic<bool> dirty { true }, reshaped { false }, hand { false }, moved { false }, stirred { false }; std::atomic<int> grabbed { -1 };      // grabbed : le réglage que la main vient de saisir
+    double unsure = 0; std::atomic<bool> dirty { true }, turned { false }, reshaped { false }, hand { false }, moved { false }, stirred { false }; std::atomic<int> grabbed { -1 };      // grabbed : le réglage que la main vient de saisir
     juce::String group; juce::MemoryBlock base, seen; bool shaky = false; long pushes = 0;      // un FX link : l'état connu de tous, et un plugin qui ne rend jamais deux fois le même
     double until = 0; juce::String tag;                       // en réserve : jusqu'à quand, ou pour quel onglet
-    void audioProcessorParameterChanged (juce::AudioProcessor*, int i, float) override { dirty.store (true); moved.store (true); stirred.store (true); if (watched) grabbed.store (i); }
+    void audioProcessorParameterChanged (juce::AudioProcessor*, int i, float) override { dirty.store (true); turned.store (true); moved.store (true); stirred.store (true); if (watched) grabbed.store (i); }
     void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails&) override { dirty.store (true); reshaped.store (true); moved.store (true); stirred.store (true); }
     void audioProcessorParameterChangeGestureBegin (juce::AudioProcessor*, int i) override { hand.store (true); grabbed.store (i); }
     ~Held() override { if (p) p->removeListener (this); }
@@ -91,7 +91,7 @@ struct Rack {
     // Vrai : l'engin ne peut l'entendre que par un nouveau document (un réglage qui n'est pas celui d'une instance).
     static bool set (Held& h, int index, float v) {
         if (index < 0 || index >= (int) h.params.size()) return false;
-        const auto& a = h.params[(size_t) index]; v = juce::jlimit (a.lo, a.hi, v); h.dirty.store (true); h.stirred.store (true);
+        const auto& a = h.params[(size_t) index]; v = juce::jlimit (a.lo, a.hi, v); h.dirty.store (true); h.turned.store (true); h.stirred.store (true);
         if (auto* q = live (h, a)) { if (q->getValue() != v) q->setValue (v); return false; }
         if (value (h, a) == v) return false; h.tree.setProperty (a.prop, v, nullptr); if (h.effect) { lay (h); return false; } return true;
     }
@@ -132,6 +132,7 @@ struct Rack {
     }
 
     // ---- son état
+    static constexpr double kSettleMs = 500;
     static void read (Held& h) {
         if (! h.p || h.effect) return;
         auto m = h.chunk(); if (m.getSize() == 0) return;      // un plugin qui ne le rend pas (encore) : le dernier connu vaut mieux que rien
@@ -146,8 +147,12 @@ struct Rack {
         juce::MemoryBlock mb; if (v.getNumChildren() == 0) return mb; { juce::MemoryOutputStream o (mb, false); v.writeToStream (o); } return mb;
     }
     juce::String state (Held& h, bool cached, bool windowOpen) {
-        if (cached && ! windowOpen && h.xml.isNotEmpty() && ! h.dirty.load()) return h.xml;
-        const double t = nowMs(); h.dirty.store (false); read (h); auto copy = h.tree.createCopy(); strip (copy); h.xml = copy.toXmlString(); worstState = std::max (worstState, nowMs() - t); return h.xml;
+        const double t = nowMs();
+        // Un AudioUnit prend une valeur à son heure : ce qu'on lit juste après un réglage peut dater d'avant lui. On le relit donc une fois, plus tard.
+        if (h.turned.exchange (false)) h.unsure = t + kSettleMs;
+        if (cached && ! windowOpen && h.xml.isNotEmpty() && ! h.dirty.load() && h.unsure == 0) return h.xml;
+        if (t >= h.unsure) h.unsure = 0;
+        h.dirty.store (false); read (h); auto copy = h.tree.createCopy(); strip (copy); h.xml = copy.toXmlString(); worstState = std::max (worstState, nowMs() - t); return h.xml;
     }
     // Rend vrai si l'instance a été changée : une autre largeur se prend à l'ouverture, jamais en jouant.
     static bool sameWidth (const Held& h, const juce::ValueTree& t) { const auto now = juce::var (widths (h.p->getBusesLayout())); return now == (t.hasProperty ("layout") ? t["layout"] : h.born); }

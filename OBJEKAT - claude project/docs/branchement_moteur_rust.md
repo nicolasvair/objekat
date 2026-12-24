@@ -182,6 +182,41 @@ d'avant la réouverture recréait l'instance sans son état. Une instance que pe
 
 Essais : `tools/moteur-rust-etape0/essais/` (`rendus_objets.py`, `solos.py`, `export_en_lecture.py`, `compare_series.py`).
 
+## 10.5 : cartes, entrées, enregistrement, écoute, MIDI (24 décembre 2026)
+
+Code : `RustEngine/OBJRustInputs.h`. Ce que les deux moteurs partagent (carte simulée, appairage des canaux, MIDI virtuel) est sorti d'`OBJEngineCore.mm` vers
+`OBJCards.h`, `OBJCardHelpers.h`, `OBJCardIvars.h`, `OBJMidiShared.h`. **Carte simulée seulement : jamais écouté, micro jamais ouvert.**
+
+- **Écoute** : un ensemble dit en entier (`syncListening`) ; la session fait la différence quand elle est au repos (`settle`).
+- **Contrôleur sur une automation** : la courbe tenue est retirée du document du moteur, le paramètre retombe sur sa valeur propre. Il faut un aller de document pour l'entendre.
+- **Départ d'une prise depuis l'arrêt** : il attend que le moteur ait reçu le document (l'ancienne prise vient d'être rendue muette). Un arrêt pendant l'attente fait partir la prise, puis la coupe.
+
+| Mesuré | |
+|---|---|
+| Place d'une prise, blocs de 64 à 1024 | 0 échantillon d'écart, fil principal occupé 100 ms ou non |
+| `scenario_record` | 550 contrôles sur 553 |
+| Scénarios d'entrées, de prise, MIDI, contrôleurs sous Rust | 40 verts sur 42 au dernier passage ; rouges expliqués ci-dessous |
+| Moteur éteint | 68 exports sur 68 identiques au bit à la référence |
+| Son, moteur allumé | 68 sur 68 |
+| Gestes en lecture | 68 sur 68, sauf un passage sur huit à 66 (**doute ouvert**, voir plus bas) |
+| `verify.py --compat`, avec et sans hôtes | 0 hors seuil |
+
+**Trouvé et corrigé dans le moteur**
+- Au bloc de 512 et plus, un changement de trajet attendait une avance de 4 blocs que la session ne prend jamais : `rec.stop` gelait l'app. Aucun essai ne lisait à plus de 256.
+- Un plugin que le nœud cessait d'appeler gardait sa traîne et la rejouait au départ suivant. Il tourne maintenant jusqu'à 2 s de silence, 30 s au plus ; à l'arrêt, elle s'entend, comme sous Tracktion.
+- Un volume changé pendant qu'un objet dormait y glissait en 50 ms au réveil. Il est à sa valeur, sauf en aval d'une entrée, où ce fondu ouvre l'écoute.
+- Les prises portent leur référence BWAV (`bext`), écrite à la fermeture : une prise sauvée d'un plantage ne l'a pas.
+
+**Rouges expliqués** : record (3 : fil principal bloqué exprès 100 à 250 ms, le départ attend donc d'autant ; rien n'est coupé), midi_mute (3, muet natif de Tracktion ; ses contrôles de son sont verts),
+record_loop_proof (3) et record_loop_midi_playover (P10), défauts propres à Tracktion ; midi_record (1, le scénario écrase sa variable `before`) ;
+computer_keyboard (3 : 2 rouges sous Tracktion aussi, 1 vu-mètre, étape 11).
+
+**Pas prouvé** : `group_midi_proof` (sonde `debug.engine_chain`, et des notes non entendues **non analysées**) et `bridge_latency` (22, le plugin d'essai n'a pas d'entrée de clé sous Rust), à reprendre en 10.6 ;
+une prise par une vraie carte ; la carte choisie, ni lue ni écrite dans `Settings.xml` sous Rust.
+**Doute ouvert** : un passage de `scenario_rust_engine.py gestes` a donné 66 sur 68, projets inconnus (sortie non gardée) ; 7 passages suivants à 68, dont 2 sous charge. Toujours garder la sortie complète.
+
+Pièges : `OBJ_SKIP_REAL_CARD=1` à chaque passage, sinon `inputs` et `audio_device` ouvrent la vraie carte. `record` dure 11 min, `input_chains` 75 s, `group_midi_proof` plus de 170 s (`--limit`).
+
 ## Points à trancher par l'utilisateur
 
 1. ~~Départ du volume dans un groupe bouclé~~ : **tranché le 24 décembre 2026, on suit la courbe dessinée** (comportement de Rust). BOULEAU perd de l'attaque

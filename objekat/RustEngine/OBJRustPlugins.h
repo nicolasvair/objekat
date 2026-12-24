@@ -8,6 +8,7 @@
 
 - (oprust::Held*)held:(NSString*)key { return _rack->find(rustJ(key)).get(); }
 /// Asks the app for a document, once per turn: what has just changed is heard through the graph only.
+- (BOOL)isDocumentAsked { return _askedDocument; }
 - (void)needDocument {
     if (_askedDocument) return;
     _askedDocument = YES;
@@ -90,6 +91,7 @@
     [self holdTree:tree owner:uuid seen:seen failed:failed];
     for (NSDictionary* c in sendChains) [self holdTree:c[@"plugins"] owner:uuid seen:seen failed:failed];
     for (auto& k : _rack->keysOf(rustJ(uuid))) if (auto h = _rack->find(k); h && !h->instrument && !k.endsWithChar('+') && ![seen containsObject:rustNS(k)]) _rack->park(k);
+    [self host:uuid mounted:tree instrument:NO];
     return failed;
 }
 - (void)parkInstrumentsOf:(NSString*)uuid { for (auto& k : _rack->keysOf(rustJ(uuid))) if (auto h = _rack->find(k); h && h->instrument) _rack->park(k); }
@@ -99,6 +101,7 @@
     [self parkInstrumentsOf:uuid];
     NSMutableArray* out = [NSMutableArray array];
     for (NSDictionary* e in infos) { NSString* key = e[@"pluginKey"]; if (key && [self hold:e key:key owner:uuid state:e[@"stateXML"] instrument:YES renew:YES]) [out addObject:key]; }
+    [self host:uuid mounted:infos instrument:YES];
     return out;
 }
 - (NSString*)setInstrument:(NSDictionary*)info forObjectID:(NSString*)uuid stateXML:(NSString*)xml {
@@ -106,7 +109,7 @@
     if (xml) e[@"stateXML"] = xml; else [e removeObjectForKey:@"stateXML"];
     return [self setInstruments:@[ e ] forObjectID:uuid].firstObject;
 }
-- (void)removeInstrumentForObjectID:(NSString*)uuid { [self parkInstrumentsOf:uuid]; }
+- (void)removeInstrumentForObjectID:(NSString*)uuid { [self parkInstrumentsOf:uuid]; [self host:uuid mounted:@[] instrument:YES]; }
 - (void)removePlugin:(NSString*)key fromObjectID:(NSString*)uuid { if (auto* h = [self held:key]; h && h->owner == rustJ(uuid)) _rack->park(rustJ(key)); }
 - (void)removeSoundObjectWithID:(NSString*)uuid { [self parkAllOf:uuid]; }
 - (void)removeAux:(NSString*)uuid { [self parkAllOf:uuid]; }
@@ -228,7 +231,7 @@
     return ok ? @{ @"ok": @YES, @"changed": @YES, @"inputs": @(in), @"outputs": @(out), @"current": variant } : fail(@"refused");
 }
 - (NSDictionary<NSString*, id>*)pluginBusesInfo:(NSString*)key {
-    auto* h = [self held:key]; if (!h) return nil;
+    auto* h = [self held:key]; if (!h || h->owner.isEmpty()) return nil;
     auto buses = [&](bool in) -> id {
         if (!h->p) return [NSNull null];
         NSMutableArray* a = [NSMutableArray array];

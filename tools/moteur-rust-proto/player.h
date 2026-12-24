@@ -4,7 +4,7 @@
 #include <functional>
 
 struct Player {
-    enum Verb { kSeek, kPlay, kStop, kLoop };
+    enum Verb { kSeek, kPlay, kStop, kLoop, kPunch, kCut };      // kPunch : la prise part sans toucher au transport ; kCut : elle finit
     struct Cmd { Verb verb; int64_t time = 0, a = 0, b = 0; };
     const double sr; const int H, S;
     Session x; std::shared_ptr<Doc> last;                      // last : le dernier état raccordé
@@ -37,10 +37,10 @@ struct Player {
         { std::lock_guard<std::mutex> g (one ? lock : x.wantLock); if (one) first = D; else x.ready.push_back (D); }
         wake();
     }
-    void post (Cmd c) { { std::lock_guard<std::mutex> g (lock); cmds.push_back (c); } if (c.verb != kLoop) ++posted; wake(); }
+    void post (Cmd c) { { std::lock_guard<std::mutex> g (lock); cmds.push_back (c); } if (c.verb < kLoop) ++posted; wake(); }
     int64_t samples (double s) const { return std::llround (s * sr); }
     int64_t head() const { return done.load (std::memory_order_acquire) != posted || x.now.load() < landed.load() ? want : op_map_time (x.map, x.now.load(), nullptr); }
-    void play() { if (playing) return; want = head(); playing = true; post ({ kPlay, want }); }
+    void play (bool taking = false) { if (playing) { if (taking) post ({ kPunch }); return; } want = head(); playing = true; post ({ kPlay, want, taking }); }
     void stop() { if (! playing) return; want = head(); playing = false; post ({ kStop }); }
     void seek (int64_t t) { want = t; post ({ kSeek, t }); }
     bool loop (int64_t a, int64_t b) { const bool on = b > a && head() < b; loopIn = on ? a : 0; loopOut = on ? b : 0; post ({ kLoop, 0, loopIn, loopOut }); return on; }
@@ -48,9 +48,12 @@ struct Player {
     // ---- fil de la session
     void exec (const Cmd& c) {
         if (c.verb == kLoop) { x.loop (c.a, c.b); return; }
+        if (c.verb == kPunch) { if (x.seg.playing) begin (x.now.load()); else begin (x.cue (-1, true)); return; }
+        if (c.verb == kCut) { const int64_t at = std::max (x.now.load(), c0.load()); if (x.run.rec) x.stopRec (at); c1.store (at); return; }
         // À l'arrêt, un déplacement ne refait rien entendre ; la boucle, elle, reste celle du dernier segment.
         const int64_t at = x.cue (c.verb == kStop ? -1 : c.time, c.verb == kPlay || (c.verb == kSeek && x.seg.playing));
         if (c.verb == kPlay && recording.load() == 1) { from.store (at); recording.store (2); }
+        if (c.verb == kPlay && c.a) begin (at);
         landed.store (at); done.fetch_add (1, std::memory_order_release);
     }
     bool take (Cmd& c) { std::lock_guard<std::mutex> g (lock); if (cmds.empty()) return false; c = cmds.front(); cmds.pop_front(); return true; }
@@ -70,16 +73,44 @@ struct Player {
         ready.store (false); threadStop (&mine, -1);
     }
 
-    // ---- fil de la carte
-    void callback (float* l, float* r, int n) {
-        const uint64_t t = mach_absolute_time(); if (lastAt && t - lastAt > msToTicks (1500.0 * n / sr)) late.fetch_add (1); lastAt = t; blocks.fetch_add (1);
+    // ---- la prise. `c0`, `c1` : son départ et sa fin, à l'horloge ; INT64_MIN tant qu'ils ne sont pas posés.
+    std::atomic<int64_t> c0 { INT64_MIN }, c1 { INT64_MIN };
+    void begin (int64_t at) { if (x.run.rec) { x.run.c0 = at; op_rec_start (x.run.rec, at); } c0.store (at); }
+    // Fil principal, sans prise en cours. Faux : un fichier refusé (ils sont alors tous repris).
+    bool arm (const std::vector<Take>& takes) {
+        c0.store (INT64_MIN); c1.store (INT64_MIN); x.run = {}; x.run.takes = takes; if (takes.empty()) return true;
+        std::vector<const char*> p; std::vector<int32_t> f, n; for (auto& t : x.run.takes) { p.push_back (t.path.c_str()); f.push_back (t.first); n.push_back (t.count); }
+        x.run.rec = op_rec_open (p.data(), f.data(), n.data(), (int) p.size(), sr, 10, x.delay); if (! x.run.rec) return false;
+        x.rec.store (x.run.rec); return true;
+    }
+    int recStatus() const { return x.run.rec ? op_rec_status (x.run.rec) : 0; }
+    // Fil principal, après kCut : attend ce qui est encore en route dans la carte, puis ferme. Une carte qui n'appelle plus ne fait pas attendre.
+    std::vector<int64_t> closeRec (const std::function<int64_t()>& place = {}) {
+        int64_t seen = x.now.load(); double since = juce::Time::getMillisecondCounterHiRes();
+        auto wait = [&] (auto&& ok) { while (! ok()) { juce::Thread::sleep (1); const double t = juce::Time::getMillisecondCounterHiRes(); if (const int64_t c = x.now.load(); c != seen) { seen = c; since = t; } else if (t - since > 250) return false; } return true; };
+        const double asked = since; wait ([&] { return c1.load() != INT64_MIN || juce::Time::getMillisecondCounterHiRes() - asked > 5000; });      // jamais commencée : l'app ne reste pas prise
+        std::vector<int64_t> fr (x.run.takes.size(), 0), lost (fr); if (! x.run.rec) return fr;
+        if (c1.load() == INT64_MIN) op_rec_stop (x.run.rec, seen);
+        wait ([&] { return recStatus() != 0; }); x.rec.store (nullptr);
+        const int64_t at = x.now.load(); wait ([&] { return x.now.load() >= at + 2 * H; });           // un rappel en cours la tenait peut-être encore
+        if (place) op_rec_place (x.run.rec, place());                                                 // sur la timeline : la référence BWAV
+        op_rec_close (x.run.rec, fr.data(), lost.data()); x.run.rec = nullptr; return fr;
+    }
+    void listen (std::vector<Listen> w) { { std::lock_guard<std::mutex> g (x.wantLock); x.want = std::move (w); } x.stated.store (true); x.unsettled.store (true); wake(); }
+
+    // ---- fil de la carte. `in` : par canal de la carte, nul = pas ouvert.
+    static constexpr int kIn = 64; std::vector<float> none = std::vector<float> (16384, 0.0f); std::atomic<float> peak { 0 };
+    void callback (const float* const* in, float* l, float* r, int n) {
+        const uint64_t t = mach_absolute_time(); if (lastAt && t - lastAt > msToTicks (1500.0 * n / sr)) late.fetch_add (1); lastAt = t; blocks.fetch_add (1); x.stamp (t); const float* at[kIn];
         if (n % H) oddBlocks.fetch_add (1);
         if (! ready.load() || n % H) { memset (l, 0, sizeof (float) * (size_t) n); memset (r, 0, sizeof (float) * (size_t) n); return; }
-        static thread_local bool set = false; if (! set) { set = true; static Ctx none; threadStart (&none, -1); }
+        static thread_local bool set = false; if (! set) { set = true; static Ctx mine; threadStart (&mine, -1); }
         for (int k = 0; k < n; k += H) {
-            const int64_t c = x.now.load(); x.callback (nullptr, l + k, r + k); keep (c, l + k, r + k);
+            const int64_t c = x.now.load(); for (int i = 0; i < kIn; ++i) at[i] = in && in[i] ? in[i] + k : none.data(); x.callback (at, l + k, r + k); keep (c, l + k, r + k);
             if (hurry.load() || c / S != (c + H) / S) wake();
         }
+        const auto a = juce::FloatVectorOperations::findMinAndMax (l, n), b = juce::FloatVectorOperations::findMinAndMax (r, n);
+        const float m = std::max ({ -a.getStart(), a.getEnd(), -b.getStart(), b.getEnd() }); if (m > peak.load()) peak.store (m);
     }
 
     // ---- la preuve : ce qui sort, à partir du prochain départ (diagnostic, rien n'est réservé sans elle)

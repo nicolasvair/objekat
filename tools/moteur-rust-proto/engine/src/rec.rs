@@ -15,7 +15,9 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 const GAPS: usize = 64;
-const HEADER: u64 = 80;
+const HEADER: u64 = 80 + 8 + BEXT as u64;
+/// Le morceau `bext` (BWAV) : 602 octets fixes, plus une fin vide pour que le son commence à un multiple de 4.
+const BEXT: usize = 604;
 
 /// `struct statvfs` de macOS.
 #[repr(C)]
@@ -63,6 +65,8 @@ struct Shared {
     quit: AtomicBool,
     failed: AtomicI32,
     stall_ms: AtomicI64,
+    /// Où la prise commence sur la timeline, en images : la référence BWAV.
+    place: AtomicI64,
 }
 unsafe impl Sync for Shared {}
 unsafe impl Send for Shared {}
@@ -129,10 +133,10 @@ impl Track {
     }
 
     /// WAV flottant 32 bits ; au-delà de 4 Go, la place réservée devient l'en-tête RF64.
-    fn header(&self, sr: u32) -> std::io::Result<()> {
-        self.file.write_all_at(&self.header_bytes(sr, self.read.load(Relaxed) as u64), 0)
+    fn header(&self, sr: u32, place: i64) -> std::io::Result<()> {
+        self.file.write_all_at(&self.header_bytes(sr, self.read.load(Relaxed) as u64, place), 0)
     }
-    fn header_bytes(&self, sr: u32, frames: u64) -> Vec<u8> {
+    fn header_bytes(&self, sr: u32, frames: u64, place: i64) -> Vec<u8> {
         let (size, data) = (4 * self.count as u32, frames * 4 * self.count as u64);
         let big = data + HEADER - 8 > u32::MAX as u64;
         let mut h: Vec<u8> = Vec::with_capacity(HEADER as usize);
@@ -144,6 +148,13 @@ impl Track {
         h.extend(28u32.to_le_bytes());
         for x in [data + HEADER - 8, data, frames] { h.extend((if big { x } else { 0 }).to_le_bytes()); }
         h.extend(0u32.to_le_bytes());
+        h.extend(b"bext");
+        h.extend((BEXT as u32).to_le_bytes());
+        let mut b = [0u8; BEXT];
+        b[256..263].copy_from_slice(b"objekat");
+        b[338..346].copy_from_slice(&(place.max(0) as u64).to_le_bytes());
+        b[346] = 1;
+        h.extend(b);
         h.extend(b"fmt ");
         h.extend(16u32.to_le_bytes());
         h.extend(3u16.to_le_bytes());
@@ -163,17 +174,18 @@ impl Shared {
         let mut stamp = Instant::now();
         loop {
             let quit = self.quit.load(Acquire);
+            let place = self.place.load(Relaxed);
             let stall = self.stall_ms.swap(0, Relaxed);
             if stall > 0 { std::thread::sleep(Duration::from_millis(stall as u64)); }
             let head = quit || stamp.elapsed() >= Duration::from_millis(500);
             if head { stamp = Instant::now(); }
             for t in &self.tracks {
-                let e = t.drain().and_then(|_| if head { t.header(self.sr) } else { Ok(()) });
+                let e = t.drain().and_then(|_| if head { t.header(self.sr, place) } else { Ok(()) });
                 // La prise s'arrête là : ce qui est écrit reste lisible.
-                if let Err(e) = e { self.failed.store(e.raw_os_error().unwrap_or(-1), Release); let _ = t.header(self.sr); }
+                if let Err(e) = e { self.failed.store(e.raw_os_error().unwrap_or(-1), Release); let _ = t.header(self.sr, place); }
             }
             if head && !quit && !self.tracks.iter().all(|t| enough_space(&t.file)) { self.failed.store(ENOSPC, Release); }
-            if quit { for t in &self.tracks { let _ = t.header(self.sr); } return; }
+            if quit { for t in &self.tracks { let _ = t.header(self.sr, place); } return; }
             std::thread::park_timeout(Duration::from_millis(50));
         }
     }
@@ -196,11 +208,11 @@ pub unsafe extern "C" fn op_rec_open(paths: *const *const c_char, first: *const 
         let t = Track { first: *first.add(i) as usize, count: ch, cap, ring, end: AtomicI64::new(0), read: AtomicI64::new(0),
                         gaps: std::array::from_fn(|_| UnsafeCell::new((0, 0))), gap_w: AtomicU32::new(0), gap_r: AtomicU32::new(0),
                         next: UnsafeCell::new(0), hole: UnsafeCell::new(None), lost: AtomicI64::new(0), file };
-        if !enough_space(&t.file) || t.header(sr as u32).is_err() { return refuse(&made); }
+        if !enough_space(&t.file) || t.header(sr as u32, 0).is_err() { return refuse(&made); }
         tracks.push(t);
     }
     let s = Arc::new(Shared { tracks, c0: AtomicI64::new(i64::MAX), delay, stop: AtomicI64::new(i64::MAX), sr: sr as u32, done: AtomicBool::new(false), quit: AtomicBool::new(false),
-                              failed: AtomicI32::new(0), stall_ms: AtomicI64::new(0) });
+                              failed: AtomicI32::new(0), stall_ms: AtomicI64::new(0), place: AtomicI64::new(0) });
     let w = s.clone();
     let thread = std::thread::Builder::new().name("rec".into()).spawn(move || w.writer()).ok();
     Box::into_raw(Box::new(Rec { s, thread }))
@@ -231,6 +243,9 @@ pub unsafe extern "C" fn op_rec_status(r: *const Rec) -> i32 {
     let s: &Shared = &(*r).s;
     match s.failed.load(Acquire) { 0 => s.done.load(Acquire) as i32, e => -e.abs() }
 }
+/// À dire avant de fermer.
+#[no_mangle]
+pub unsafe extern "C" fn op_rec_place(r: *const Rec, frames: i64) { let s: &Shared = &(*r).s; s.place.store(frames, Relaxed); }
 /// Test : le fil d'écriture dort `ms`, comme un disque qui ne répond plus.
 #[no_mangle]
 pub unsafe extern "C" fn op_rec_stall(r: *const Rec, ms: i64) { let s: &Shared = &(*r).s; s.stall_ms.store(ms, Relaxed); }
@@ -258,10 +273,11 @@ mod tests {
             let t = &(&(*r).s).tracks[0];
             let u = |h: &[u8], i: usize| u64::from_le_bytes(h[i..i + 8].try_into().unwrap());
             let last = (u32::MAX as u64 - (HEADER - 8)) / 8;
-            assert_eq!(&t.header_bytes(48000, last)[..4], b"RIFF");
-            let h = t.header_bytes(48000, last + 1);
+            assert_eq!(&t.header_bytes(48000, last, 0)[..4], b"RIFF");
+            let h = t.header_bytes(48000, last + 1, 123);
             assert_eq!((&h[..4], &h[12..16], h.len() as u64), (&b"RF64"[..], &b"ds64"[..], HEADER));
             assert_eq!((u(&h, 20), u(&h, 28), u(&h, 36)), ((last + 1) * 8 + HEADER - 8, (last + 1) * 8, last + 1));
+            assert_eq!((&h[48..52], u(&h, 56 + 338), HEADER % 4), (&b"bext"[..], 123, 0));
             let (mut a, mut b) = (0i64, 0i64);
             op_rec_close(r, &mut a, &mut b);
         }

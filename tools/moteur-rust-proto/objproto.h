@@ -115,6 +115,7 @@ int32_t  op_node_lead (void*, int32_t node);
 // L'enregistrement (rec.rs) : l'image f d'un fichier est à l'horloge c0 + f. `delay` = latences d'entrée + de sortie.
 void*    op_rec_open (const char* const* paths, const int32_t* first, const int32_t* count, int32_t n, double sr, double ring_seconds, int64_t delay);   // arme
 void     op_rec_start (const void*, int64_t c0);
+void     op_rec_place (const void*, int64_t frames);
 void     op_rec_push (const void*, int64_t clock, const float* const* input, int32_t n);     // fil audio
 void     op_rec_stop (const void*, int64_t c1);
 int32_t  op_rec_status (const void*);                                                         // 0 en cours, 1 complet, < 0 -errno

@@ -12,7 +12,9 @@
 // l'horloge. `offline` : le même code, pas à pas, donc reproductible.
 #pragma once
 
-struct Listen { int node = -1, first = 0, count = 1, slot = 0; juce::String name {}; bool keys() const { return count == 0; } };      // count 0 : le clavier, pas un micro
+// Une porte : la file d'UN appareil MIDI vers UN nœud. Un seul fil y dépose à la fois (l'app tient un verrou), et seulement tant qu'elle est ouverte.
+struct KeyDoor { void* q = op_midi_in_create(); std::atomic<bool> open { false }; int id = 0; ~KeyDoor() { op_midi_in_destroy (q); } };
+struct Listen { int node = -1, first = 0, count = 1, slot = 0; juce::String name {}; std::shared_ptr<KeyDoor> door {}; float db = 0; bool group = false; bool keys() const { return count == 0; } };      // count 0 : un clavier, pas un micro ; group : celui de l'app, qui ne s'écoute que borné et sans boucle
 
 // Où passe le temps d'un bloc de la carte : prise, moteur (dont plugins), banc. Et les défauts de page du processus.
 static thread_local uint64_t tlPlugin = 0, tlWorst = 0; static thread_local int tlWorstId = -1;
@@ -49,7 +51,7 @@ struct Pair {
 };
 // Les clés viennent des noms, pas des rangs : un nœud garde la sienne quand le projet change. Trois plages : nœuds, entrées écoutées, FEED.
 static int realKey (int slot) { return 2 * slot; }
-static int inputKey (const Listen& l) { return 2 * ((1 << 21) + l.slot * 64 + (l.keys() ? 63 : l.first)); }
+static int inputKey (const Listen& l) { return 2 * ((1 << 21) + l.slot * 256 + (l.keys() ? 128 + (l.door ? 1 + l.door->id % 127 : 0) : (l.count == 2 ? 64 : 0) + l.first % 64)); }
 static int feedKey (int slot) { return 2 * ((1 << 28) + slot); }
 
 struct Event { long at; std::vector<std::string> w; };
@@ -152,18 +154,18 @@ struct Session {
             if (! live[i] && ! master) continue;
             OPNode f {}; f.kind = OP_FEED; f.parent = live[i] ? inL[i] : 0; f.speed = 1; f.key = feedKey (D->slot[i]); feeds.push_back ({ inS[i], path.put (f, -1), (int) i });
         }
-        for (auto& l : listens) { OPNode in {}; in.kind = l.keys() ? OP_KEYS : OP_INPUT; in.parent = l.node < 0 ? 0 : inL[(size_t) l.node]; in.speed = 1; in.source = l.first; in.channels = l.count; in.key = inputKey (l); in.gain_db = fadeIn ? -96.0f : 0.0f; P->inputs.push_back (path.put (in, -1)); }
+        for (auto& l : listens) { OPNode in {}; in.kind = l.keys() ? OP_KEYS : OP_INPUT; in.parent = l.node < 0 ? 0 : inL[(size_t) l.node]; in.speed = 1; in.source = l.first; in.channels = l.count; in.key = inputKey (l); in.gain_db = fadeIn ? -96.0f : l.db; P->inputs.push_back (path.put (in, -1)); }
         for (size_t k = 0; k < plan.sends.size(); ++k) {
             const auto s = plan.sends[k]; const bool a = live[(size_t) s.from], b = live[(size_t) s.to];
             if (s.key <= 0 || a == b) { lay (a ? path : ses, s, a ? inL : inS); continue; }
             // Une clé calculée par la session pour un effet du trajet : un double la dépose dans son anneau à elle, un FEED la relit.
             const int d = ses.put (keyDouble (*D, s), -1), f = path.put (keyFeed(), -1); keyIn (ses, s, inS, d); keyOut (path, s, f, inL); feeds.push_back ({ d, f, (int) (N + k) });
         }
-        create (*D, path, H, 0); for (size_t k = 0; k < listens.size(); ++k) if (listens[k].keys()) op_set_keys (path.eng, P->inputs[k], keys);
+        create (*D, path, H, 0); for (size_t k = 0; k < listens.size(); ++k) if (auto& l = listens[k]; l.keys()) op_set_keys (path.eng, P->inputs[k], l.door ? l.door->q : keys);
         for (auto& [s, f, i] : feeds) { auto& n = ses.nodes[(size_t) s]; n.lead = n.parent < 0 ? op_node_lead (path.eng, f) : 0; P->lead = std::max<int64_t> (P->lead, n.lead); }
         create (*D, ses, S, workers);
         for (auto& [s, f, i] : feeds) { void* r = op_ring_create ((int) (8 * S + 2 * P->lead)); P->rings[i] = r; op_set_ring (ses.eng, s, r); op_set_ring (path.eng, f, r); }
-        if (fadeIn) for (int i : P->inputs) op_set_gain (path.eng, i, 0, 0);       // 50 ms, à partir du premier bloc
+        if (fadeIn) for (size_t k = 0; k < listens.size(); ++k) op_set_gain (path.eng, P->inputs[k], listens[k].db, 0);       // 50 ms, à partir du premier bloc
         P->live = std::move (live); return P;
     }
     void create (Doc& D, Graph& g, int block, int w) {
@@ -240,8 +242,28 @@ struct Session {
         if (offline) job(); else work = std::async (std::launch::async, job);
         step = building;
     }
+    void shut (const Listen& l, bool off) { op_midi_in_mute (l.door ? l.door->q : keys, off); (l.door ? l.door->open : keysOn).store (! off); }
+    // Ce que l'app veut entendre, entier : la différence avec ce qui s'écoute devient des demandes, une fois la précédente finie. Une écoute dont le
+    // nœud n'est pas (encore) dans le projet attend. `*main` : le Main du projet en place.
+    std::vector<Listen> want; std::atomic<bool> unsettled { false }, stated { false };      // stated : quelqu'un tient cet ensemble (le banc, lui, demande une écoute à la fois)
+    bool resolve (Listen& l) const {
+        auto& plan = doc->plan; l.node = -1;
+        if (l.name == "*main") { for (size_t i = 0; i < plan.nodes.size() && l.node < 0; ++i) if (plan.nodes[i].kind == OP_MASTER) l.node = (int) i; } else l.node = doc->find (l.name);
+        if (l.node < 0) return false;
+        const auto& n = plan.nodes[(size_t) l.node]; if (l.group && (n.kind != OP_GROUP || n.loop_out > n.loop_in || n.duration >= 1e5)) return false;
+        l.name = plan.names[(size_t) l.node]; l.slot = doc->slot[(size_t) l.node]; return true;
+    }
+    void settle() {
+        if (! stated.load() || ! unsettled.exchange (false)) return;
+        std::vector<Listen> w; { std::lock_guard<std::mutex> g (wantLock); w = want; } w.erase (std::remove_if (w.begin(), w.end(), [&] (auto& l) { return ! resolve (l); }), w.end());
+        auto has = [] (const std::vector<Listen>& v, const Listen& l) { return std::any_of (v.begin(), v.end(), [&] (auto& y) { return inputKey (y) == inputKey (l); }); };
+        for (auto& y : pair->listens) if (! has (w, y)) asked.push_back ({ false, y });
+        for (auto& l : w) if (! has (pair->listens, l)) asked.push_back ({ true, l });
+        for (size_t k = 0; k < pair->listens.size(); ++k) for (auto& l : w) if (auto& y = pair->listens[k]; inputKey (y) == inputKey (l) && y.db != l.db) { y.db = l.db; op_set_gain (pair->path.eng, pair->inputs[k], l.db, 0); }
+    }
     void toggle() {
         if (step == rest) {
+            if (asked.empty()) settle();
             if (asked.empty() || (trash.valid() && trash.wait_for (std::chrono::seconds (0)) != std::future_status::ready)) return;
             if (trash.valid()) trash.get();
             auto l = pair->listens; auto [o, x, D] = asked.front(); asked.pop_front(); on = o; edit = D != nullptr;
@@ -256,19 +278,19 @@ struct Session {
             if (x.slot) { x.node = doc->find (x.name); if (x.node < 0) return; }
             if (on) l.push_back (x); else l.erase (std::remove_if (l.begin(), l.end(), [x = x] (auto& y) { return inputKey (y) == inputKey (x); }), l.end());
             if (l.size() == pair->listens.size()) return;
-            if (! on) for (size_t k = 0; k < pair->listens.size(); ++k) if (inputKey (pair->listens[k]) == inputKey (x)) { if (x.keys()) { keysOn = false; op_midi_in_mute (keys, 1); } else op_set_gain (pair->path.eng, pair->inputs[k], -96, 0); }
+            if (! on) for (size_t k = 0; k < pair->listens.size(); ++k) if (inputKey (pair->listens[k]) == inputKey (x)) { if (x.keys()) shut (pair->listens[k], true); else op_set_gain (pair->path.eng, pair->inputs[k], -96, 0); }
             mark = now.load() + (int64_t) (sr * 0.05) + 2 * H + pair->lead;       // les plugins rendent d'abord ce qu'ils retiennent de l'entrée
             begun (l, on, doc);
         }
         if (step == building) {
             if (work.valid()) { if (work.wait_for (std::chrono::seconds (0)) != std::future_status::ready) return; work.get(); }
             if (on) {
-                if (written < now.load() + 4 * H) return;                                    // pas assez d'avance : au tour suivant
+                if (written < now.load() + std::min<int64_t> (4 * H, H + ahead)) return;     // pas assez d'avance : au tour suivant. `serve` n'en donne jamais plus que H + ahead.
                 needS = INT64_MIN; needP.store (INT64_MIN);
                 if (edit && ! amnesia) { setRole (1); needS = op_morph (next->ses.eng, pair->ses.eng, written, 16); setRole (0); } else { adopt (next->ses, pair->ses, written); adopt (next->path, pair->ses, written); }
                 swapEdit.store (edit);
                 swapAt.store (written); swapTrans.store (nullptr); swapTo.store (&next->path, std::memory_order_release);
-                if (pair->hasKeys() != next->hasKeys()) { op_midi_in_mute (keys, 0); keysOn = true; }
+                for (auto& l : next->listens) if (l.keys()) shut (l, false);
                 old = std::move (pair); pair = std::move (next); doc = pair->doc; step = waitW;
             } else step = fading;
         }
@@ -286,7 +308,7 @@ struct Session {
         if (! on && ! offline && now.load() < mark) return;                                  // le fil audio a lâché le transit
         if (edit && (written < needS || now.load() < needP.load() + H)) return;               // l'ancien s'éteint encore dans le neuf
         for (auto& r : old->rings) gone += op_ring_missed (r.second);
-        if (edit) ++edits;
+        if (edit) ++edits; unsettled.store (true);
         log.push_back (edit ? "{\"edited\":" + std::to_string (swapAt.load()) + "}" : "{\"toggled\":" + std::to_string (on) + ",\"clock\":" + std::to_string (on ? swapAt.load() : now.load()) + "}");
         auto drop = [o = old.release(), t = trans.release()] { delete o; delete t; }; if (offline) drop(); else trash = std::async (std::launch::async, drop);
         step = rest;
