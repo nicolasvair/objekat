@@ -1964,7 +1964,9 @@ globalThis.__objekat = (function () {
   let tempo = 120.000001        // a value no code writes: `bpm` is the project's until the code sets it
   let random = 1
 
-  const refuse = (what) => { throw new Error(what + ' is not available in Objekat') }
+  // `objekat`: the kind of mistake and the word at fault, for the interface (@see HydraError.Reason).
+  const mistake = (text, kind, name) => Object.assign(new Error(text), { objekat: [kind, name] })
+  const refuse = (what) => { throw mistake(what + ' is not available in Objekat', 'unavailable', what) }
 
   arrayUtils.init()
 
@@ -2026,8 +2028,8 @@ globalThis.__objekat = (function () {
   // slider(name, value, min, max): a number the hand and the automation move. A function, so that Hydra
   // reads it at every frame; it also counts as a number inside `() => slider(…) * 2`.
   G.slider = (name, value = 0.5, min = 0, max = 1) => {
-    if (typeof name !== 'string' || !name.trim()) throw new Error('slider(): the first argument is its name, between quotes')
-    if (![value, min, max].every(Number.isFinite)) throw new Error('slider("' + name + '"): its value, minimum and maximum are numbers')
+    if (typeof name !== 'string' || !name.trim()) throw mistake('slider(): the first argument is its name, between quotes', 'sliderName', '')
+    if (![value, min, max].every(Number.isFinite)) throw mistake('slider("' + name + '"): its value, minimum and maximum are numbers', 'sliderNumbers', name)
     let s = sliders.find((x) => x.name === name)
     if (!s) { s = { name, value, min, max }; sliders.push(s) }
     const read = () => (name in values ? values[name] : s.value)

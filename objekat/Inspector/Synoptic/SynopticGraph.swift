@@ -71,6 +71,8 @@ struct SynopticPlugin: Identifiable, Equatable {
     var trimOutDb: Float = 0
     /// The compensation after the output trim (the gain match's), said by the same tag.
     var trimCompDb: Float = 0
+    /// What is wrong with the card (a Hydra code that does not work): a sign above it, this text as its help.
+    var warning: String? = nil
 
     init(id: UUID = UUID(), name: String, category: PluginCategory,
          isEnabled: Bool = true, vu: Double = 0,
@@ -78,7 +80,9 @@ struct SynopticPlugin: Identifiable, Equatable {
          color: Color = .gray,
          inFXBlock: Bool = false, greyedByBlock: Bool = false,
          gainStage: SynopticGainStageFace? = nil,
-         trimInDb: Float = 0, trimOutDb: Float = 0, trimCompDb: Float = 0) {
+         trimInDb: Float = 0, trimOutDb: Float = 0, trimCompDb: Float = 0,
+         warning: String? = nil) {
+        self.warning = warning
         self.trimInDb = trimInDb
         self.trimOutDb = trimOutDb
         self.trimCompDb = trimCompDb

@@ -14,6 +14,8 @@ nonisolated struct VideoHydra: Codable, Equatable, Hashable, Sendable {
     var working: String? = nil
     /// The knobs of the last code that worked, in its order. Their values are the effect's `values`, 0…1.
     var sliders: [Slider] = []
+    /// The last code that worked does not read the entering picture (`s0`): the card is a source.
+    var isSource: Bool? = nil
 
     /// `slider("speed", 10, 0, 60)` in the code. The name is its identity: the value and the curve of a knob
     /// taken out of the code stay in the document, and come back with it.
@@ -29,6 +31,9 @@ nonisolated struct VideoHydra: Codable, Equatable, Hashable, Sendable {
         }
         func real(_ normalized: Double) -> Double { min + normalized * (max - min) }
     }
+
+    /// The text does not work as it stands.
+    var isMistaken: Bool { working != nil }
 
     /// The code to draw.
     var drawn: String { working ?? code }

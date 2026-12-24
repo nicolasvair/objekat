@@ -20,6 +20,11 @@ nonisolated struct HydraError: Error, Equatable, Sendable {
     var message: String
     /// Line of the user's code, from 1. nil when the mistake has no place (a shader that does not compile).
     var line: Int?
+    /// The usual mistakes, which the interface says in its own language (@see HydraError.shown).
+    enum Reason: String, Sendable { case noOutput, tooLong, sliderName, sliderNumbers, unavailable, unknown, shader }
+    var reason: Reason? = nil
+    /// The word at fault.
+    var name: String? = nil
 }
 
 /// One JavaScript world holding one code. One thread at a time (its owner's lock).
@@ -121,7 +126,18 @@ nonisolated final class HydraScript: @unchecked Sendable {
                 line = e.objectForKeyedSubscript("line").map { Int($0.toInt32()) }
             }
         }
-        throw HydraError(message: e.toString() ?? "unknown error", line: line)
+        let message = e.toString() ?? "unknown error"
+        var error = HydraError(message: message, line: line)
+        if e.isObject, let own = e.objectForKeyedSubscript("objekat"), own.isObject {
+            error.reason = own.atIndex(0)?.toString().flatMap(HydraError.Reason.init)
+            error.name = own.atIndex(1)?.toString()
+        } else if let r = message.range(of: #"(?<=Can't find variable: )[\w$]+|[\w$]+(?= is not a function)"#, options: .regularExpression) {
+            error.reason = .unknown
+            error.name = String(message[r])
+        } else if message.contains("terminated") {
+            error.reason = .tooLong
+        }
+        throw error
     }
 
     /// Stops a code that never ends. The function is JavaScriptCore's own but is not in its public headers:
@@ -215,7 +231,7 @@ nonisolated final class HydraProgram: @unchecked Sendable {
         self.code = code
         let d = try HydraScript(code, trial: true).description
         guard d.passes.contains(where: { $0.output == d.shown }) else {
-            throw HydraError(message: "nothing is shown: end the code with .out()", line: nil)
+            throw HydraError(message: "nothing is shown: end the code with .out()", line: nil, reason: .noOutput)
         }
         sliders = d.sliders
         shown = d.shown
@@ -246,7 +262,7 @@ nonisolated final class HydraProgram: @unchecked Sendable {
             let text = error.localizedDescription
             let first = text.components(separatedBy: "\n").first { $0.contains("error:") } ?? text
             throw HydraError(message: "the shader does not compile: "
-                             + (first.components(separatedBy: "error:").last ?? first).trimmingCharacters(in: .whitespaces), line: nil)
+                             + (first.components(separatedBy: "error:").last ?? first).trimmingCharacters(in: .whitespaces), line: nil, reason: .shader)
         }
     }
 }

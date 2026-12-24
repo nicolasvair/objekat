@@ -189,6 +189,7 @@ extension EditViewModel {
                 switch result {
                 case .success(let p):
                     h.code = code; h.working = nil; h.sliders = p.sliders
+                    h.isSource = p.readsInput ? nil : true
                 case .failure:
                     h.working = h.drawn == code ? nil : h.drawn
                     h.code = code

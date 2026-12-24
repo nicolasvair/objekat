@@ -121,9 +121,9 @@ struct SynopticCardView: View {
                             PluginExpertBar.dbText(plugin.trimOutDb), PluginExpertBar.dbText(plugin.trimCompDb)))
             }
         }
-        // The warning of a mono plugin fed stereo, OUTSIDE the card, above its top-right corner.
+        // The warning (a mono plugin fed stereo, a code that does not work), OUTSIDE the card, above its top-right corner.
         .overlay(alignment: .topTrailing) {
-            if monoFoldWarning {
+            if let warning = plugin.warning ?? (monoFoldWarning ? L("synoptic.card.monoFold.warning") : nil) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(Color.orange)
@@ -132,7 +132,7 @@ struct SynopticCardView: View {
                     .background(Capsule().fill(Color(nsColor: .controlBackgroundColor)))
                     .overlay(Capsule().strokeBorder(Color.orange.opacity(0.6), lineWidth: 1))
                     .offset(x: -4, y: -15)
-                    .help(L("synoptic.card.monoFold.warning"))
+                    .help(warning)
             }
         }
         // The sidechain key, OUTSIDE the card: a small tag hanging above its top-left corner, in the

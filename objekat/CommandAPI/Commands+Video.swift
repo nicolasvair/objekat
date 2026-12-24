@@ -333,6 +333,9 @@ extension CommandRegistry {
             return .voice(blockID: block, voiceIndex: try p.int("voice", or: 0))
         }
 
+        /// The writing session `debug.hydra_typing` keeps between two calls.
+        var typing: HydraWriting?
+
         func requireEffect(_ vm: EditViewModel, _ id: UUID, _ fx: UUID) throws -> VideoEffect {
             guard let e = vm.videoEffect(fx, of: id) else {
                 throw CommandError(code: .not_found, message: "no effect \(fx) on \(id)")
@@ -497,6 +500,28 @@ extension CommandRegistry {
                 vm.removeVideoEffectAutomation(Set(VideoEffect.leaves([e]).map(\.id) + [fx]), of: id)
             }
             return .object(["effects": effectsJSON(vm.videoEffects(of: id))])
+        }
+
+        register("debug.hydra_typing",
+                 summary: "What the window of a Hydra card does with the typing, with no window: each text laid in "
+                        + "turn, one writing session until `end`. Answers the depth of the undo stack.",
+                 params: [ParamSpec("id", "string", "The picture or group."),
+                          ParamSpec("effect", "string", "The effect's id."),
+                          ParamSpec("texts", "array", "The successive texts."),
+                          ParamSpec("lay", "bool", required: false, "false = typed and not laid yet (default true)."),
+                          ParamSpec("end", "bool", required: false, "The text loses the keyboard after them (default true).")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id"), fx = try p.uuid("effect")
+            _ = try requireEffect(vm, id, fx)
+            let w = typing?.effectID == fx ? typing! : HydraWriting(viewModel: vm, objectID: id, effectID: fx)
+            typing = w
+            for t in (p.raw["texts"]?.arrayValue ?? []).compactMap(\.stringValue) {
+                w.typed(t)
+                if try p.bool("lay", or: true) { w.flush() }
+            }
+            if try p.bool("end", or: true) { w.end(); typing = nil }
+            return .object(["undo_depth": .int(vm.undoStack.count)])
         }
 
         register("video.effect.move",

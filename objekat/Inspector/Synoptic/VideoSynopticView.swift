@@ -27,7 +27,7 @@ struct VideoSynopticView: View {
             .sheet(item: $insertion) { place in
                 VideoEffectPickerSheet(title: L("video.fx.sheet.add"), dismiss: { insertion = nil }) { kind in
                     if let fx = viewModel.addVideoEffect(kind, to: objectID, into: place.location, at: place.index) {
-                        VideoEffectEditorWindow.show(viewModel: viewModel, objectID: objectID, effectID: fx)
+                        VideoEffectEditorWindow.show(viewModel: viewModel, objectID: objectID, effectID: fx, isNew: true)
                     }
                 }
             }
@@ -132,6 +132,12 @@ struct VideoSynopticView: View {
         chain.flatMap { e in [e.id] + (e.rack?.voices.flatMap(readingOrder) ?? []) }
     }
 
+    /// A Hydra card also says what its code makes of it.
+    private static func cardName(_ e: VideoEffect) -> String {
+        guard e.kind == .hydra else { return L(e.kind.labelKey) }
+        return L(e.kind.labelKey) + " · " + L(e.hydra?.isSource == true ? "video.fx.hydra.source" : "video.fx.hydra.effect")
+    }
+
     /// The chain as the signal view draws it, and where each of its series is (the sound's
     /// `SynopticMapping.build`, the same branch ids).
     static func build(_ chain: [VideoEffect], objectID: UUID) -> (SynopticNode, [UUID: SeriesLocation]) {
@@ -141,9 +147,10 @@ struct VideoSynopticView: View {
             return SynopticNode(id: id, kind: .series(entries.map { e in
                 guard let r = e.rack else {
                     return SynopticNode(id: e.id, kind: .plugin(SynopticPlugin(
-                        id: e.id, name: L(e.kind.labelKey), category: .distortion,
+                        id: e.id, name: cardName(e), category: .distortion,
                         isEnabled: e.isEnabled, isBuiltIn: true,
-                        formatLabel: L("video.fx.mode.image"), color: .gray)))
+                        formatLabel: L("video.fx.mode.image"), color: .gray,
+                        warning: e.hydra?.isMistaken == true ? L("video.fx.hydra.card.error") : nil)))
                 }
                 let gains = ParallelVoices.paddedGains(r.wetDb, count: r.voices.count)
                 let mutes = ParallelVoices.paddedMutes(r.voiceMutes, count: r.voices.count)
@@ -175,19 +182,24 @@ struct VideoEffectInsertion: Identifiable {
 enum VideoEffectEditorWindow {
     private static var panels: [UUID: NSPanel] = [:]
 
-    static func show(viewModel: EditViewModel, objectID: UUID, effectID: UUID) {
+    static func show(viewModel: EditViewModel, objectID: UUID, effectID: UUID, isNew: Bool = false) {
         if let p = panels[effectID] { p.makeKeyAndOrderFront(nil); return }
         guard let effect = viewModel.videoEffect(effectID, of: objectID), !effect.isContainer else { return }
         let height: CGFloat = effect.kind == .curves ? 420 : effect.kind == .lut ? 130 : effect.kind == .datamosh ? 230 : 200
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 320, height: height),
-                            styleMask: [.titled, .closable, .utilityWindow],
+        let hydra = effect.kind == .hydra
+        let panel = NSPanel(contentRect: hydra ? NSRect(x: 0, y: 0, width: 460, height: 360)
+                                               : NSRect(x: 0, y: 0, width: 320, height: height),
+                            styleMask: hydra ? [.titled, .closable, .utilityWindow, .resizable]
+                                             : [.titled, .closable, .utilityWindow],
                             backing: .buffered, defer: false)
         panel.title = L(effect.kind.labelKey)
         panel.isFloatingPanel = true
         panel.hidesOnDeactivate = true
         panel.isReleasedWhenClosed = false
         panel.contentView = NSHostingView(rootView: VideoEffectEditorView(
-            viewModel: viewModel, objectID: objectID, effectID: effectID))
+            viewModel: viewModel, objectID: objectID, effectID: effectID,
+            writing: HydraWriting(viewModel: viewModel, objectID: objectID, effectID: effectID), isNew: isNew))
+        if hydra { panel.contentMinSize = NSSize(width: 360, height: 220) }
         panel.addTitlebarAccessoryViewController(EditorLockButton.accessory(viewModel: viewModel, editor: effectID))
         viewModel.noteEditorBirthScreen(effectID)
         panel.setFrameOrigin(viewModel.lockedEditorOrigin(effectID, size: panel.frame.size)
@@ -219,11 +231,17 @@ private struct VideoEffectEditorView: View {
     var viewModel: EditViewModel
     let objectID: UUID
     let effectID: UUID
+    /// The typing of a Hydra code; idle for the other effects.
+    let writing: HydraWriting
+    let isNew: Bool
 
     var body: some View { WithPerceptionTracking { content } }
 
     @ViewBuilder private var content: some View {
-        if let effect = viewModel.videoEffect(effectID, of: objectID) {
+        if let effect = viewModel.videoEffect(effectID, of: objectID), effect.kind == .hydra {
+            VideoHydraEditor(viewModel: viewModel, objectID: objectID, effect: effect, writing: writing, startsInCode: isNew)
+                .opacity(effect.isEnabled ? 1 : 0.5)
+        } else if let effect = viewModel.videoEffect(effectID, of: objectID) {
             VStack(alignment: .leading, spacing: 8) {
                 switch effect.kind {
                 case .curves: VideoCurvesEditor(viewModel: viewModel, objectID: objectID, effect: effect)
@@ -231,22 +249,8 @@ private struct VideoEffectEditorView: View {
                 default:      EmptyView()
                 }
                 ForEach(effect.params, id: \.key) { p in
-                    let ref = ParamRef.videoEffect(effectID: effectID, key: p.key)
-                    HStack {
-                        Text(verbatim: p.label)
-                            .frame(width: 100, alignment: .leading)
-                        FineSlider(value: effect.value(p.key), range: 0...1, reset: p.defaultValue,
-                                   onBegin: {
-                                       // Touching = grabbing: the parameter becomes the automation band's next row.
-                                       viewModel.recordAutomationTouch(objectID, ref)
-                                       viewModel.beginVideoEffectEdit()
-                                   },
-                                   onChange: { viewModel.setVideoEffectValue(effectID, of: objectID, key: p.key, value: $0) })
-                        .automationLocked(viewModel.isVideoEffectParamAutomated(effectID, key: p.key, of: objectID))
-                        Text(verbatim: "\(Int((effect.value(p.key) * 100).rounded()))")
-                            .monospacedDigit()
-                            .frame(width: 30, alignment: .trailing)
-                    }
+                    VideoEffectParamRow(viewModel: viewModel, objectID: objectID, effect: effect, param: p,
+                                        shown: "\(Int((effect.value(p.key) * 100).rounded()))")
                 }
                 if effect.kind == .datamosh {
                     let reset = effect.moshReset ?? .never
@@ -268,6 +272,38 @@ private struct VideoEffectEditorView: View {
             .padding(14)
             .frame(width: 320)
             .opacity(effect.isEnabled ? 1 : 0.5)
+        }
+    }
+}
+
+/// One knob of an effect: its name, its slider, its value.
+struct VideoEffectParamRow: View {
+    var viewModel: EditViewModel
+    let objectID: UUID
+    let effect: VideoEffect
+    let param: VideoEffectParam
+    /// The value, as it is said.
+    let shown: String
+
+    var body: some View { WithPerceptionTracking { content } }
+
+    private var content: some View {
+        let ref = ParamRef.videoEffect(effectID: effect.id, key: param.key)
+        return HStack {
+            Text(verbatim: param.label)
+                .lineLimit(1)
+                .frame(width: 100, alignment: .leading)
+            FineSlider(value: effect.value(param.key), range: 0...1, reset: param.defaultValue,
+                       onBegin: {
+                           // Touching = grabbing: the parameter becomes the automation band's next row.
+                           viewModel.recordAutomationTouch(objectID, ref)
+                           viewModel.beginVideoEffectEdit()
+                       },
+                       onChange: { viewModel.setVideoEffectValue(effect.id, of: objectID, key: param.key, value: $0) })
+            .automationLocked(viewModel.isVideoEffectParamAutomated(effect.id, key: param.key, of: objectID))
+            Text(verbatim: shown)
+                .monospacedDigit()
+                .frame(minWidth: 30, alignment: .trailing)
         }
     }
 }

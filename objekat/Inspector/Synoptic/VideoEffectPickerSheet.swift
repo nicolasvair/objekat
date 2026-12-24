@@ -22,7 +22,6 @@ struct VideoEffectPickerSheet: View {
     private var listed: [VideoEffect.Kind] {
         let words = searchText.lowercased().split(separator: " ").map(String.init)
         return VideoEffect.Kind.allCases
-            .filter { $0 != .hydra }   // reached by the API only, until its code has a window (docs/spec/hydra.md, step 2)
             .filter { k in words.allSatisfy { L(k.labelKey).lowercased().contains($0) } }
             .sorted { L($0.labelKey).localizedCompare(L($1.labelKey)) == .orderedAscending }
     }
@@ -58,7 +57,7 @@ struct VideoEffectPickerSheet: View {
                             HStack(spacing: 7) {
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(L(kind.labelKey)).font(.system(size: 11)).lineLimit(1)
-                                    Text(kind.params.map { L($0.labelKey) }.joined(separator: " · "))
+                                    Text(kind == .hydra ? L("video.fx.hydra.about") : kind.params.map { L($0.labelKey) }.joined(separator: " · "))
                                         .font(.system(size: 9)).foregroundStyle(.tertiary).lineLimit(1)
                                 }
                                 Spacer(minLength: 4)

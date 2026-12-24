@@ -384,6 +384,7 @@ extension EditViewModel {
     /// (@see EditViewModel+ProjectFolder).
     @discardableResult
     func writeSession(to requested: URL, asNew: Bool = false) -> Bool {
+        HydraWriting.flushAll()   // a code being typed is saved as it stands
         let isCurrent = requested == projectURL
         let state = followProjectFolder()
         if !asNew {

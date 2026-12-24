@@ -150,6 +150,30 @@ with ObjekatClient(SOCK) as c:
         except ObjekatError: ok = True
         check("a code on another effect is refused, nothing added", ok and len(S("video.effect.list", {"id": pic})["effects"]) == n)
 
+    # --- the window's typing: one session, one undo step
+    def typing(*texts, **more):
+        return S("debug.hydra_typing", dict({"id": pic, "effect": fx, "texts": list(texts)}, **more))["undo_depth"]
+
+    code("solid(0,1,0).out()")
+    d = typing(end=False)
+    n = typing("solid(1).out(", "solid(1).out()", "solid(1,0,1).out()")
+    check("a writing session is one step", n == d + 1 and frame(1.0)[5000] == (255, 0, 255), str((d, n)))
+    S("edit.undo")
+    check("... taken back at once", card()["code"] == "solid(0,1,0).out()" and typing(end=False) == d)
+    check("a session that ends where it began leaves no step", typing("solid(1", "solid(0,1,0).out()") == d, str(d))
+    typing("solid(0,0,1).out()", end=False)
+    S("video.effect.set", {"id": pic, "effect": fx, "enabled": False})
+    n = typing("solid(1,1,0).out()")
+    check("a gesture in the middle keeps its own step", n == d + 3, str((d, n)))
+    S("edit.undo")
+    check("... and the text goes back to it", card()["code"] == "solid(0,0,1).out()" and not card()["enabled"])
+    S("video.effect.set", {"id": pic, "effect": fx, "enabled": True})
+    typing("solid(1,1,1).out()", lay=False, end=False); time.sleep(1.5)
+    check("a pause of the hand is enough", card()["code"] == "solid(1,1,1).out()")
+    typing("solid(0,1,1).out()", lay=False, end=False); S("project.save")
+    check("a save takes the text as it stands", "solid(0,1,1).out()" in open(path).read())
+    typing()
+
     # --- export: the still, the whole, a part of it. Large flat shapes: H.264 keeps them.
     code('src(o0).rotate(.02).blend(osc(4, .3, 1).pixelate(6, 4), .15).out()')
     tone = os.path.join(OUT, "tone.wav")
