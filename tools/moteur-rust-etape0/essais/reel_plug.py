@@ -6,12 +6,8 @@ H=os.path.dirname(os.path.abspath(__file__))+"/.."; sys.path.insert(0,H); import
 S=os.environ["OP_WORK"]; n,src,end,*opt=sys.argv[1:]; end=float(end); fixe="fixe" in opt; extra=[x[6:] for x in opt if x.startswith("extra=")]; D=S+"/reelp/"+n; os.makedirs(D,exist_ok=True); home=os.path.dirname(src)
 HASARD=("ValhallaDelay","ValhallaFutureVerb","ValhallaVintageVerb","Magic7","UADx Anthem Synth","ValhallaSpaceModulator","UADx Opal","Pure LoFi","UADx PolyMAX","MiniBrute","Pro-R","One","Prophet","UADx Studio D","Ghz Lossy","Devil-Loc","CMI V","Modular V","Melodyne")
 p=json.load(open(src)); c={"plugins":0,"actifs":0,"sortes":set(),"retirés":0,"absents":0}
-def walk(o,branche=False):
+def walk(o):
     if isinstance(o,dict):
-        branche=branche or "rack" in o or "voices" in o
-        if branche:      # l'export de l'app perd les trims d'un plugin en branche parallèle : retirés des deux côtés
-            for k in ("inputTrimDb","outputTrimDb","compensationDb"):
-                if o.pop(k,0): c["trims"]=c.get("trims",0)+1
         if o.get("formatName") in ("AudioUnit","VST3") and "identifier" in o:
             if fixe and o["name"].startswith(HASARD): o["isEnabled"]=False; c["retirés"]+=1
             c["plugins"]+=1; c["actifs"]+=o.get("isEnabled",True); c["sortes"].add(o["name"])
@@ -20,9 +16,9 @@ def walk(o,branche=False):
             q=D+"/"+f; os.makedirs(os.path.dirname(q),exist_ok=True)
             if os.path.exists(home+"/"+f): os.path.exists(q) or subprocess.run(["cp","-c",home+"/"+f,q])
             else: c["absents"]+=1
-        for v in o.values(): walk(v,branche)
+        for v in o.values(): walk(v)
     elif isinstance(o,list):
-        for v in o: walk(v,branche)
+        for v in o: walk(v)
 walk(p); t="f" if fixe else "t"; a,b=D+"/avant_%s.objekat"%t,D+"/%s_%s.objekat"%(n,t); json.dump(p,open(a,"w")); T=[D+"/%s_T%d.wav"%(t,k) for k in (1,2)]; R=[D+"/%s_R%d.wav"%(t,k) for k in (1,2)]
 t0=time.time()
 if not all(map(os.path.exists,T+[b])):

@@ -92,7 +92,7 @@ prendre pour des régressions : même document §6. Le découpage des étapes 8 
 **À tenir en dehors du code** : la liste des différences audibles avec Tracktion (`prototype_moteur_rust.md` §3), à faire
 écouter avant l'étape 10. Défauts restés dans `main` : la fin d'un groupe est coupée de la latence de sa
 chaîne (corrigé sur `fix/fin-groupe-envoi-courbe`, patch 0063, non mergé) ; envois et clés, corrigés par 0062 ; **gains d'entrée et de
-sortie d'un plugin en branche parallèle perdus à l'export** (`plugins_moteur_rust.md` §4), corrigé sur `fix/trims-paralleles`, non mergé.
+sortie d'un plugin en branche parallèle perdus à l'export** (`plugins_moteur_rust.md` §4), corrigé, mergé et poussé dans `main` (`39c9aa3a`).
 
 ## 5. Vérifier
 

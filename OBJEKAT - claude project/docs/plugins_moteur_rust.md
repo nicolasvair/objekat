@@ -75,10 +75,10 @@ Fini, 2026-12-24. Tout est mesuré, sauf mention contraire. Bancs : `essais/plug
 | FRENE | 79 | -55 dB | oui objet par objet (-120), pas le projet entier : grilles différentes selon les objets, supposé |
 | CHENE | 142 | -42 dB après 27 s | l'objet en cause oui (-132), pas avec les effets du Main |
 
-- **Défaut de l'app, corrigé sur la branche locale `fix/trims-paralleles`, pas dans `main`** : à l'export en arrière-plan et à la consolidation, un
+- **Défaut de l'app, corrigé dans `main` (`39c9aa3a`)** : à l'export en arrière-plan et à la consolidation, un
   plugin en branche parallèle ou dans un envoi perdait ses gains (trims, compensation) et tout réglage bougé depuis le dernier enregistrement.
   Cause : `objAllPluginsDeep` ne descendait pas dedans. Avant contre après, 40 premières secondes : CHENE -20,7 dBFS (8 plugins au modèle), FRENE
-  -16,8 (9). Les gains restent retirés des deux côtés dans `reel_plug.py` jusqu'au merge.
+  -16,8 (9). `reel_plug.py` ne retire plus ces gains : il lui faut une app compilée depuis `39c9aa3a` ou après.
 
 **Isolé (`render --isole=N`) contre non isolé, hors ligne**
 
