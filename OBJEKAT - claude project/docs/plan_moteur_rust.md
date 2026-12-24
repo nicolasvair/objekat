@@ -3,6 +3,26 @@
 **À lire en premier par tout agent qui reprend le chantier.** Ce fichier dit où on en est, quoi faire ensuite et comment
 savoir que c'est fini. Le tenir à jour à chaque étape finie (§1 et §4). Dernière mise à jour : 24 décembre 2026.
 
+
+## Où on en est (24 décembre 2026)
+
+| | État |
+|---|---|
+| Étapes 0 à 9 (prototype séparé) | finies |
+| 10.0 à 10.3 (ouvrir, lire, boucler, gestes, dans l'app) | finies |
+| 10.4 (plugins) | finie, commit `b7085b62` ; seuil tenu à moitié : états relus identiques, 10 scénarios verts, 12 attendent l'export |
+| **Export dans l'app** (avancé de l'étape 11) | **en cours, non commité** : voir ci-dessous |
+| 10.5 (cartes, entrées, enregistrement, écoute, MIDI en direct, contrôleurs) | pas commencée |
+| 10.6 (173 scénarios sous les deux moteurs) | pas commencée |
+| 11 (reste : vu-mètres, sondes) et 12 (ARA) | pas commencées |
+
+Export, ce qui est écrit : `tools/moteur-rust-proto/bounce.h` (un rendu = une session à part, avec son horloge et ses instances), `objekat/RustEngine/OBJRustRenders.h`
+(copie figée, mix, avancement, annulation), `objekat/OBJRenderTap.h` (formats, crêtes, sonie, sortis d'`OBJEngineCore.mm`).
+Reste, dans l'ordre : 1. compiler et comparer le mix à Tracktion ; 2. rendus d'un objet, d'un groupe, d'un consolidé (`renderGroup…`, `renderClip…`, `renderObjectAlone…`,
+`renderConsolidateContent…`), en retouchant le DOCUMENT et non le graphe ; 3. rejouer les 12 scénarios avec `tools/run_both_engines.py` (app Debug) ; 4. moteur éteint contre références.
+
+Rien de la branche n'est poussé. Jamais écouté, fenêtres de plugins jamais vues.
+
 ## 0. But
 
 Remplacer à terme Tracktion Engine par un moteur audio maison en Rust. JUCE reste pour les plugins AU/VST3 et les
