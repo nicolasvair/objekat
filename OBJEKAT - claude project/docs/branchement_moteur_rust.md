@@ -1,6 +1,6 @@
 # Brancher le moteur Rust dans l'app (étape 10)
 
-24 décembre 2026. **État : 10.0 en partie, 10.1 mesuré ; aucun code de branchement.** La suite (10.2) après l'écoute des extraits de `ecoute-moteur-rust/`.
+24 décembre 2026. **État : 10.0, 10.1 et 10.2 faites.** La suite : 10.3.
 
 ## Ce qu'on branche
 
@@ -64,12 +64,39 @@ Export, rendus en tâche de fond, FX link, vu-mètres et sondes : étape 11. ARA
 
 ## Où en est 10.0
 
-`main` (`39c9aa3a`) fusionné : le code de l'app est identique à `main` ; prototype revérifié, 65 références sur 65. Reste, avec 10.2 : compiler le moteur avec l'app, arm64 et Intel.
+`main` (`39c9aa3a`) fusionné ; le moteur se compile avec l'app (phase « Rust engine », `tools/scripts/build-rust-engine.sh`, une tranche par architecture).
+Interrupteur éteint : 65 références sur 65 identiques au bit près. **Compiler l'app demande maintenant Rust** (`cargo`) : à dire dans `INSTALL.md` à la fusion.
+
+## 10.2 : ouvrir, lire, arrêter, sauter, boucler (24 décembre 2026)
+
+`objekat --engine=rust`. Mesuré sur carte simulée, `tools/scenario_rust_engine.py` (`son`, `tete`, `boucle`), jamais écouté :
+
+| | Résultat |
+|---|---|
+| 65 projets, 4 s, blocs de 256 | identiques au prototype **au bit près**, 0 anneau vide |
+| CHENE, FRENE, SAPIN, avec leurs plugins | identiques au bit près |
+| BOULEAU | −102 dB à temps de repos égal ; le prototype s'écarte de lui-même d'autant (plugins non répétables) |
+| Tête de lecture | 0 échantillon d'écart avec l'horloge |
+| Saut, arrêt, reprise, boucle posée, coupée, remise derrière la tête | conformes ; son de la boucle identique au bit près (blocs de 64 et 256) |
+
+Où est quoi :
+- `objekat/RustEngine/OBJRustEngine.mm` : remplaçant d'`OBJEngineCore`, par messages. Une méthode absente est notée une fois (`[RUST] pas encore branché : …`) et rend zéro ;
+  la liste et les durées sont dans `perf.audio_probe` (`stats`), qui sert aussi à capturer la sortie (`reset`, `dump`).
+- `tools/moteur-rust-proto/player.h` : le fil de la session et la file des gestes de transport. `session.h` et `host.cpp` sont **les mêmes** que ceux du prototype.
+- `EditViewModel+RustEngine.swift` : photo du document sur le fil principal, JSON et traduction en fond. Appelé à la fin d'un chargement seulement.
+
+Trouvé en route :
+- L'avance d'un départ était fixe (256 échantillons) : CHENE, qui refait 8192 échantillons de latence, ratait ses 1024 premiers. Elle vaut maintenant une fois
+  et demie le temps mesuré. Conséquence : un projet à grosse latence de plugins part plus tard après l'appui (CHENE, estimé : 0,1 s).
+- En lecture, les fichiers passent par le filtre « moyen » de Tracktion ; le prototype prend « meilleur » hors ligne : `--best=0` pour comparer.
+
+**Pas encore fait, à savoir avant d'essayer** :
+- L'ouverture bloque l'interface pendant que les plugins s'ouvrent (mesuré : 2 à 8 s sur les vrais projets). À découper en 10.3, comme le chargement actuel.
+- Une modification faite après l'ouverture ne s'entend pas : c'est 10.3. Ni vu-mètres, ni fenêtres de plugins, ni entrées, ni choix de carte, ni export.
+- Changement de fréquence ou de bloc de la carte : écrit (le lecteur est refait), pas essayé.
 
 ## Points à trancher par l'utilisateur
 
-Le premier bloque 10.2.
-
-1. **Départ du volume dans un groupe bouclé** : suivre la courbe dessinée (Rust), ou garder l'attaque plus forte d'aujourd'hui ? Seule différence audible de BOULEAU,
-   deux objets, jusqu'à 21 dB sur l'attaque (`boucles_groupe_moteur_rust.md`). Les deux sont possibles.
+1. ~~Départ du volume dans un groupe bouclé~~ : **tranché le 24 décembre 2026, on suit la courbe dessinée** (comportement de Rust). BOULEAU perd de l'attaque
+   sur deux objets, jusqu'à 21 dB (`boucles_groupe_moteur_rust.md`) ; remonter le début de la courbe la rend. L'ancien départ ne vit que dans `--compat`.
 2. **Plugins isolés** : tous par défaut, ou seulement ceux qui ont déjà planté ? Coût mesuré : `plugins_moteur_rust.md`.

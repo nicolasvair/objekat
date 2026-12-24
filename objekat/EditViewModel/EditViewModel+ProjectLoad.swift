@@ -431,6 +431,7 @@ extension EditViewModel {
 
     private func performFinalize() {
         projectLoadToken &+= 1
+        sendDocumentToRustEngine()   // nothing at all under the usual engine
         syncInputChains()      // what is heard keeps playing through THIS project's chains (E9)
         resetVolumeEject()     // what was let go of belonged to the document that left
         rescanMissingFiles()

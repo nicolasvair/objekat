@@ -82,7 +82,7 @@ soit le bloc (hors plugins), 0 allocation, et tous les contrôles des étapes pr
 | 7 | **Fini** : MIDI complet, notes vers un hôte isolé | 65 projets verts, isolés ou non |
 | 8 | **Fini** : modifier pendant la lecture | 0 bloc raté, 0 clic, pendant des rafales de gestes sur de vrais projets |
 | 9 | **Fini** : plugins tiers, isolation, pannes, changement d'état, éditeurs hors processus (jamais montrés à l'écran) | 41 plugins sur 55 à ≤ -100 dBFS, 11 aléatoires, 3 différents ; 0 bloc manqué au calme |
-| 10 | (10.0 fusion et 10.1 mesure faites, voir `branchement_moteur_rust.md`) Branchement derrière `OBJEngineCore`, interrupteur **éteint** par défaut, sur la branche | interrupteur éteint : app identique ; allumé : les scénarios verts sous Tracktion le sont aussi |
+| 10 | (10.0 à 10.2 faites : `--engine=rust` ouvre, lit, saute et boucle dans l'app ; suite 10.3, voir `branchement_moteur_rust.md`) Branchement derrière `OBJEngineCore`, interrupteur **éteint** par défaut, sur la branche | interrupteur éteint : app identique ; allumé : les scénarios verts sous Tracktion le sont aussi |
 | 11 | Export, rendus en tâche de fond, FX link, vu-mètres, sondes | scénarios de ces familles |
 | 12 | ARA | à décider avec l'utilisateur : porter ou garder en C++ |
 

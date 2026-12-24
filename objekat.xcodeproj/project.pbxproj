@@ -84,6 +84,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = DA7F47902FBA52C2004F3E72 /* Build configuration list for PBXNativeTarget "objekat" */;
 			buildPhases = (
+				DA0B5E302FD0000000C4E5D0 /* Rust engine */,
 				DA7F477F2FBA52C1004F3E72 /* Sources */,
 				DA7F47802FBA52C1004F3E72 /* Frameworks */,
 				DA7F47812FBA52C1004F3E72 /* Resources */,
@@ -176,6 +177,27 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "\"${SRCROOT}/tools/scripts/set-build-number.sh\"\n";
+			showEnvVarsInLog = 0;
+		};
+		DA0B5E302FD0000000C4E5D0 /* Rust engine */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Rust engine";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(TARGET_TEMP_DIR)/libobjproto.a",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"${SRCROOT}/tools/scripts/build-rust-engine.sh\"\n";
 			showEnvVarsInLog = 0;
 		};
 /* End PBXShellScriptBuildPhase section */
@@ -369,6 +391,7 @@
 				MARKETING_VERSION = 0.4.0;
 				ONLY_ACTIVE_ARCH = NO;
 				OTHER_LDFLAGS = (
+					"$(TARGET_TEMP_DIR)/libobjproto.a",
 					"-framework",
 					CoreAudio,
 					"-framework",
@@ -464,6 +487,7 @@
 				MARKETING_VERSION = 0.4.0;
 				ONLY_ACTIVE_ARCH = NO;
 				OTHER_LDFLAGS = (
+					"$(TARGET_TEMP_DIR)/libobjproto.a",
 					"-framework",
 					CoreAudio,
 					"-framework",

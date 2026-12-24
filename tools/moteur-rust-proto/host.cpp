@@ -33,7 +33,10 @@
 #include <map>
 #include <thread>
 using namespace mrb;
-extern char** environ;
+#ifdef OP_EMBED      // dans l'app : rien de ce fichier ne sort de cet espace, et ni `main` ni les bancs
+namespace oprust {
+#endif
+extern "C" char** environ;
 // Avant macOS 14.4, os_sync_* n'existe pas : __ulock (privé), comme le fait le côté Rust.
 static const int kWait = [] { if (__builtin_available (macOS 14.4, *)) return 0; return 1; }();
 extern "C" { extern void (*malloc_logger) (uint32_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uint32_t); }
@@ -82,7 +85,7 @@ static size_t pregionBytes (int n) { return offsetof (PRegion, slots) + sizeof (
 
 // ---------------------------------------------------------------- le projet
 struct ParamDef { int index; OPCurve curve; };      // -1 : le son sec, -2 : le son traité
-struct PluginDef { juce::String identifier, state, name; bool instrument = false; juce::String layout {}; float in = 1, out = 1, dry = 0, wet = 1; int fold = 3; std::vector<ParamDef> autos {}; juce::String uid {}; int hash = 0, oldHash = 0; const juce::MemoryBlock* bytes = nullptr; int program = 0; };   // trims, et ce qu'une paire devient pour une entrée mono (1 L, 2 R, 3 somme)
+struct PluginDef { juce::String identifier, state, name; bool instrument = false; juce::String layout {}; float in = 1, out = 1, dry = 0, wet = 1; int fold = 3; std::vector<ParamDef> autos {}; juce::String uid {}; int hash = 0, oldHash = 0; const juce::MemoryBlock* bytes = nullptr; int program = 0; juce::String base {}, key {}; };   // trims, et ce qu'une paire devient pour une entrée mono (1 L, 2 R, 3 somme)
 struct FxDef { int kind = OP_FX_PLUGIN, id = 0, key = 0; float p[6] {}; std::vector<OPCurve> curves; std::vector<int> plugins; std::vector<std::vector<FxDef>> voices; bool isPlugins() const { return kind == OP_FX_PLUGIN || kind == OP_FX_INSTRUMENT; } };        // une suite de plugins = une chaîne
 struct Sound { juce::AudioBuffer<float> data; double sr = 0; };
 struct SendDef { OPSend s; juce::String to; bool wet = false; OPNode node {}; std::vector<FxDef> fx {}; };
@@ -415,9 +418,8 @@ static void addItem (Plan& p, const juce::var& it, int parent, bool underHost = 
     if (type == "group") for (int i = 0; i < kind["children"].size(); ++i) addItem (p, kind["children"][i], me, underHost || host);
 }
 
-static bool loadPlan (Plan& p, const juce::File& f, bool audio) {
-    p.folder = f.getParentDirectory(); p.loadAudio = audio;
-    const auto d = juce::JSON::parse (f);
+static bool loadPlan (Plan& p, const juce::var& d, const juce::File& folder, bool audio) {
+    p.folder = folder; p.loadAudio = audio;
     if (! d.isObject()) return false;
     for (int i = 0; i < d["fxLinks"].size(); ++i) p.links[d["fxLinks"][i]["id"].toString()] = d["fxLinks"][i];
     p.tempo = num (d, "tempo", 120); gTransport.bpm = p.tempo; gTransport.sr = p.sr; gTransport.num = (int) num (d, "timeSigNumerator", 4); gTransport.den = std::max (1, (int) num (d, "timeSigDenominator", 4)); const auto stems = d["stems"]; int master = -1;
@@ -466,6 +468,8 @@ static bool loadPlan (Plan& p, const juce::File& f, bool audio) {
     for (auto& list : p.fx) collectChains (p, list);
     return true;
 }
+
+static bool loadPlan (Plan& p, const juce::File& f, bool audio) { return loadPlan (p, juce::JSON::parse (f), f.getParentDirectory(), audio); }
 
 // L'empreinte de chaque nœud : sa source, sa fenêtre, ses courbes. Le reste a la sienne (effets, envois) ou glisse (gain, pan, niveaux) : morph.rs.
 // Un groupe qui ne le coupe ni ne le boucle ne change rien à ce qu'il joue.
@@ -753,6 +757,7 @@ static std::vector<AudioObjectID> deviceIDs() {
 }
 #include "session.h"
 
+#ifndef OP_EMBED
 int main (int argc, char** argv) {
     pthread_key_create (&gRole, nullptr);
     std::map<std::string, std::string> a; std::vector<std::string> pos;
@@ -977,3 +982,7 @@ int main (int argc, char** argv) {
     printf ("}\n"); ctx.plugins.clear(); gHosts.reset();
     return 0;
 }
+#endif
+#ifdef OP_EMBED
+}
+#endif

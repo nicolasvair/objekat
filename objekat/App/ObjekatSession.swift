@@ -86,7 +86,7 @@ final class ObjekatSession {
     /// is evaluated AT THE CALL SITE, hence outside the class's `@MainActor`, while those two
     /// initialisers are isolated to it. Built in the body, we really are isolated.
     init(engine: OBJEngineCore? = nil, viewModel: EditViewModel? = nil) {
-        self.engine = engine ?? OBJEngineCore()
+        self.engine = engine ?? (LaunchArguments.process.rustEngine ? OBJRustEngine.makeStandingIn() : OBJEngineCore())
         self.viewModel = viewModel ?? EditViewModel()
     }
 

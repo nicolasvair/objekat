@@ -40,6 +40,10 @@ nonisolated struct LaunchArguments: Sendable {
     var headless: Bool { flag("headless") }
     var noAudio: Bool { flag("no-audio") }
 
+    /// `--engine=rust`: the Rust engine stands in for Tracktion for THIS launch (@see `OBJRustEngine`). Anything else,
+    /// or nothing: the usual engine.
+    var rustEngine: Bool { value("engine") == "rust" }
+
     /// Replaces every sound card with a virtual one, paced on the wall clock and fed synthetic
     /// inputs — audio tests with no hardware (@see `OBJVirtualAudioDevice.h`). `--virtual-audio`
     /// alone takes the defaults; `--virtual-audio=in:4,out:2,sr:48000,bs:256,inlat:64,outlat:96`

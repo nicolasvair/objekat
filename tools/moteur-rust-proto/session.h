@@ -57,7 +57,7 @@ struct Take { std::string path; int first, count; };
 struct RecRun { void* rec = nullptr; int64_t c0 = 0, c1 = -1; std::vector<Take> takes; };
 
 struct Session {
-    double sr; int H, S; bool offline; int workers;
+    double sr; int H, S; bool offline; int workers; bool best = offline;      // le filtre des fichiers : celui du rendu, ou celui de la lecture
     int64_t delay = 0, margin = 256, ahead = 0;
     std::shared_ptr<Doc> doc;                     // celui de `pair`
     juce::AudioPluginFormatManager* formats = nullptr; std::map<juce::String, std::shared_ptr<Sound>> sounds; std::map<juce::String, int> slots; int serials = 0; std::vector<std::shared_ptr<Doc>> docs;      // fil principal
@@ -70,19 +70,26 @@ struct Session {
 
     // Les plugins sont préparés une fois, au plus gros bloc : ils passent d'un moteur à l'autre sans être réouverts.
     // `last` : l'état dont on part. Un plugin dont l'état enregistré a changé est un autre plugin.
-    std::shared_ptr<Doc> open (const juce::File& f, const std::shared_ptr<Doc>& last) {
-        auto D = std::make_shared<Doc>(); auto& plan = D->plan; plan.cache = &sounds; plan.sr = sr; if (! loadPlan (plan, f, true)) return nullptr;
+    std::shared_ptr<Doc> open (const juce::File& f, const std::shared_ptr<Doc>& last) { auto D = read (juce::JSON::parse (f), f.getParentDirectory()); return D ? fit (D, last) : nullptr; }
+    // En deux temps : tout ce qui est long, sur n'importe quel fil (un seul à la fois), puis les plugins, sur le fil principal.
+    std::shared_ptr<Doc> read (const juce::var& json, const juce::File& folder) {
+        auto D = std::make_shared<Doc>(); auto& plan = D->plan; plan.cache = &sounds; plan.sr = sr; if (! loadPlan (plan, json, folder, true)) return nullptr;
         for (auto& s : plan.sounds) D->src.push_back ({ { s->data.getNumChannels() > 0 ? s->data.getReadPointer (0) : nullptr, s->data.getNumChannels() > 1 ? s->data.getReadPointer (1) : nullptr }, s->data.getNumSamples(), s->sr });
         std::map<juce::String, int> seen; for (auto& n : plan.names) { if (const int k = seen[n]++) n << "#" << k; D->slot.push_back (slotOf (n)); }
-        if (gHosts) gHosts->prefetch (plan.plugins, [&] (const PluginDef& d) { if (! last) return true; const auto a = d.uid + "|" + d.identifier + "|", z = "|" + juce::String (d.layout.hashCode64()); if (last->open.count (a + juce::String (d.state.hashCode64()) + z)) return false; return ! restate || std::none_of (last->open.begin(), last->open.end(), [b = d.uid + "|" + d.identifier + z] (auto& e) { return e.second.base == b; }); });
-        D->fx.resize (plan.nodes.size()); D->built.stamp = printFx; printSends (plan);
+        for (auto& d : plan.plugins) { const auto a = d.uid + "|" + d.identifier + "|", z = "|" + juce::String (d.layout.hashCode64()); d.base = d.uid + "|" + d.identifier + z; d.key = a + juce::String (d.state.hashCode64()) + z; }
+        printSends (plan); return D;
+    }
+    std::shared_ptr<Doc> fit (const std::shared_ptr<Doc>& D, const std::shared_ptr<Doc>& last) {
+        auto& plan = D->plan;
+        if (gHosts) gHosts->prefetch (plan.plugins, [&] (const PluginDef& d) { if (! last) return true; if (last->open.count (d.key)) return false; return ! restate || std::none_of (last->open.begin(), last->open.end(), [&] (auto& e) { return e.second.base == d.base; }); });
+        D->fx.resize (plan.nodes.size()); D->built.stamp = printFx;
         for (size_t i = 0; i < plan.nodes.size(); ++i) D->built.make (plan.fx[i], D->fx[i], [&] (const FxDef& f, std::vector<OPFx>& to) {
             OPFx o {}; o.host = -1; o.kind = f.kind;
             for (int k : f.plugins) {
-                const auto& d = plan.plugins[(size_t) k]; auto id = d.uid + "|" + d.identifier + "|" + juce::String (d.state.hashCode64()) + "|" + juce::String (d.layout.hashCode64()); while (D->open.count (id)) id << "+";
+                const auto& d = plan.plugins[(size_t) k]; auto id = d.key; while (D->open.count (id)) id << "+";
                 std::shared_ptr<juce::AudioPluginInstance> have; std::shared_ptr<std::array<float, 4>> trims; int serial = 0; if (last) if (auto it = last->open.find (id); it != last->open.end()) { have = it->second.p; trims = it->second.last; serial = it->second.serial; }
                 // Même plugin, autre état : il le reçoit en jouant. Sa queue, et sa fenêtre, restent.
-                const auto base = d.uid + "|" + d.identifier + "|" + juce::String (d.layout.hashCode64());
+                const auto& base = d.base;
                 if (! have && last && restate) for (auto& [other, o2] : last->open) if (o2.base == base && std::none_of (D->open.begin(), D->open.end(), [&] (auto& e) { return e.second.p == o2.p; })) {
                     juce::MemoryBlock mb; if (! mb.fromBase64Encoding (d.state)) break;
                     have = o2.p; trims = o2.last; serial = o2.serial; have->setStateInformation (mb.getData(), (int) mb.getSize()); ++restated; break;
@@ -161,15 +168,18 @@ struct Session {
         g.ctx.base.periodMs = 1000.0 * block / sr; g.ctx.base.rt = ! offline; if (gHosts) g.ctx.base.wakeMs = gHosts->wakeMs; g.ctx.base.budgetMs = offline || ! gHosts ? 0 : block == H ? 0.6 * g.ctx.base.periodMs : 1000.0 * (double) ahead / sr / 2; g.ctx.plugs = &D.owned;
         for (size_t i = 0; i < g.nodes.size(); ++i) { g.nodes[i].fx = nullptr; g.nodes[i].num_fx = 0; if (g.from[i] >= 0) { auto& f = fx[(size_t) g.from[i]]; g.nodes[i].fx = f.data(); g.nodes[i].num_fx = (int) f.size(); } }
         OPConfig c {}; c.sr = sr; c.block = block; c.workers = w; c.spin = 1000; c.offline = offline; c.nodes = g.nodes.data(); c.num_nodes = (int) g.nodes.size(); c.sends = g.sends.data(); c.num_sends = (int) g.sends.size();
-        c.sources = src.data(); c.num_sources = (int) src.size(); c.sinc = op_sinc_table (offline, &c.sinc_len, &c.sinc_inc); c.ctx = &g.ctx; c.process = sessionProcess; c.thread_start = threadStart; c.thread_stop = threadStop;
+        c.sources = src.data(); c.num_sources = (int) src.size(); c.sinc = op_sinc_table (best, &c.sinc_len, &c.sinc_inc); c.ctx = &g.ctx; c.process = sessionProcess; c.thread_start = threadStart; c.thread_stop = threadStop;
         g.eng = op_create (&c); op_set_map (g.eng, map);
     }
 
     // ---------------- le fil de la session
     int64_t preroll() const { return (int64_t) op_preroll (pair->ses.eng) * S; }
     // Un geste qu'on doit entendre tout de suite : ce qui était prêt d'avance est refait à partir de `clock`.
+    // `paced` (l'app) : l'avance d'un départ est le temps MESURÉ qu'il faut pour refaire ce que les plugins retiennent, une fois et demie.
+    bool paced = false;
+    int64_t slack() const { return paced ? std::max (margin, (int64_t) (1.5 * serveMs * (double) (preroll() / S + 2) * sr / 1000)) : margin; }
     int64_t cue (int64_t time, bool playing) {
-        const int64_t c = (now.load() + H + pair->lead + (offline ? 0 : margin) + S - 1) / S * S;
+        const int64_t c = (now.load() + H + pair->lead + (offline ? 0 : slack()) + S - 1) / S * S;
         seg.clock = c; seg.playing = playing; seg.time = time < 0 ? op_map_time (map, c, nullptr) : time; op_map_push (map, &seg); maps.push_back (c);
         const int64_t back = c - preroll();
         if (back < written) { for (auto& r : pair->rings) op_ring_rewind (r.second, c); written = back; }
@@ -274,13 +284,13 @@ struct Session {
         auto drop = [o = old.release(), t = trans.release()] { delete o; delete t; }; if (offline) drop(); else trash = std::async (std::launch::async, drop);
         step = rest;
     }
-    std::vector<float> sl, srr; struct Late { int64_t clock; double ms, slack; }; std::vector<Late> lates; double worstServe = 0; double stallMs = 0; long stalls = 0;
+    std::vector<float> sl, srr; struct Late { int64_t clock; double ms, slack; }; std::vector<Late> lates; double worstServe = 0, serveMs = 0; double stallMs = 0; long stalls = 0;
     void serve (const std::atomic<bool>* quit = nullptr) {
         sl.resize ((size_t) S); srr.resize ((size_t) S);
         while (written < now.load() + H + ahead && ! (quit && quit->load())) {
             if (step == transit && transPos.load (std::memory_order_acquire) == written) return;      // rejoint : `toggle` prend la main
             const int64_t room = written - now.load(); const uint64_t t0 = mach_absolute_time(); setRole (1); op_process (pair->ses.eng, written, sl.data(), srr.data(), 0); setRole (0);
-            if (const double ms = ticksToMs (mach_absolute_time() - t0); ! offline) { worstServe = std::max (worstServe, ms); if (ms > 1000.0 * S / sr && lates.size() < 200) lates.push_back ({ written, ms, 1000.0 * (double) room / sr }); }
+            if (const double ms = ticksToMs (mach_absolute_time() - t0); ! offline) { worstServe = std::max (worstServe, ms); serveMs += 0.05 * (ms - serveMs); if (ms > 1000.0 * S / sr && lates.size() < 200) lates.push_back ({ written, ms, 1000.0 * (double) room / sr }); }
             written += S; if (step == transit) limit.store (written, std::memory_order_release);
             if (stallMs > 0 && (written / S) % 100 == 0) { usleep ((useconds_t) (stallMs * 1000)); ++stalls; }
         }
@@ -388,6 +398,7 @@ static inline float noiseAt (int64_t clock, int ch) {
     return (float) ((int32_t) (x & 0xffffff) - 0x800000) / 8388608.0f * 0.25f;
 }
 
+#ifndef OP_EMBED
 static int session (std::map<std::string, std::string>& a, const std::vector<std::string>& pos) {
     auto opt = [&] (const char* k, double d) { return a.count (k) ? atof (a[k].c_str()) : d; };
     const std::string device = a.count ("device") ? a["device"] : "offline"; const bool offline = device == "offline", counting = a.count ("count-allocs");
@@ -408,7 +419,7 @@ static int session (std::map<std::string, std::string>& a, const std::vector<std
     Session x (sr, H, S, offline, (int) opt ("workers", 6)); const int inLat = (int) opt ("inlat", 64) + H, outLat = (int) opt ("outlat", 96) + H; x.delay = inLat + outLat; x.outLat = outLat;
     if (a.count ("ahead")) x.ahead = (int64_t) opt ("ahead", 2) * S; x.stallMs = opt ("stall-ms", 0);
     if (a.count ("midi-log")) gMidiLog = fopen (a["midi-log"].c_str(), "w");
-    x.restate = opt ("restate", 1) != 0;
+    x.restate = opt ("restate", 1) != 0; if (a.count ("best")) x.best = opt ("best", 1) != 0;
     x.formats = &fm; x.doc = x.newest = x.open (juce::File::getCurrentWorkingDirectory().getChildFile (pos[1]), nullptr); if (! x.doc) return 2;
     x.begin(); auto& plan = x.doc->plan;
     std::vector<Listen> listens; std::vector<int> groups; for (size_t i = 0; i < plan.nodes.size(); ++i) if (plan.nodes[i].kind == OP_GROUP) groups.push_back ((int) i);
@@ -519,3 +530,4 @@ static int session (std::map<std::string, std::string>& a, const std::vector<std
     if (keep) { FILE* f = fopen (a["out"].c_str(), "wb"); if (! f) return 7; for (long i = 0; i < total; ++i) { const float v[2] = { L[(size_t) i], R[(size_t) i] }; fwrite (v, 4, 2, f); } fclose (f); }
     return 0;
 }
+#endif
