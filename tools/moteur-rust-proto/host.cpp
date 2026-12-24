@@ -86,7 +86,9 @@ static size_t pregionBytes (int n) { return offsetof (PRegion, slots) + sizeof (
 #include "effects.h"
 // ---------------------------------------------------------------- le projet
 struct ParamDef { int index; OPCurve curve; };      // -1 : le son sec, -2 : le son traité
-struct PluginDef { juce::String identifier, state, name; bool instrument = false; juce::String layout {}; float undo = 1; float in = 1, out = 1, dry = 0, wet = 1; int fold = 3; std::vector<ParamDef> autos {}; bool picked = false; juce::String uid {}; int hash = 0, oldHash = 0; const juce::MemoryBlock* bytes = nullptr; int program = 0; juce::String base {}, key {}; };   // trims, et ce qu'une paire devient pour une entrée mono (1 L, 2 R, 3 somme)
+// La source ARA d'un objet (ara.h) : le fichier et la fenêtre qu'elle joue, et l'archive de ses retouches (un rendu seul la lit : en lecture, l'instance fait foi).
+struct AraDef { juce::String file, identifier, name; double start = 0, duration = 0, offset = 0; juce::String data, sourceID, modID, docArchiveID; };
+struct PluginDef { juce::String identifier, state, name; bool instrument = false; juce::String layout {}; float undo = 1; float in = 1, out = 1, dry = 0, wet = 1; int fold = 3; std::vector<ParamDef> autos {}; bool picked = false; juce::String uid {}; int hash = 0, oldHash = 0; const juce::MemoryBlock* bytes = nullptr; int program = 0; juce::String base {}, key {}; std::shared_ptr<AraDef> ara {}; };   // trims, et ce qu'une paire devient pour une entrée mono (1 L, 2 R, 3 somme)
 struct FxDef { int kind = OP_FX_PLUGIN, id = 0, key = 0; float p[6] {}; std::vector<OPCurve> curves; std::vector<int> plugins; std::vector<std::vector<FxDef>> voices; juce::String uid {}; juce::String metered {}, heardIn {}, heardOut {}; float undo = 1; bool isPlugins() const { return kind == OP_FX_PLUGIN || kind == OP_FX_INSTRUMENT; } };        // une suite de plugins = une chaîne
 struct Sound { juce::AudioBuffer<float> data; double sr = 0; int version = 0; };      // version : combien de fois son fichier a changé sous l'app
 struct SendDef { OPSend s; juce::String to; bool wet = false; OPNode node {}; std::vector<FxDef> fx {}; };
@@ -114,7 +116,7 @@ struct Plan {
     std::map<juce::String, int> skipped; std::map<juce::String, juce::var> links; std::vector<std::unique_ptr<std::vector<OPNote>>> notes; std::vector<int> tails; double sr = 48000, tempo = 120;
     std::vector<SendDef> pending; std::vector<juce::String> keySources; std::map<juce::String, int> marks;     // la source de chaque clé (numéro - 1), un numéro par aux visé d'un marqueur
     std::deque<std::vector<OPPoint>> points; std::deque<std::vector<OPCurve>> curves; std::deque<std::vector<OPKnot>> warps; std::deque<std::vector<OPFold>> folds; juce::var lanes; double origin = 0; bool compat = false;   // lanes, origin : ceux de l'objet en cours
-    juce::File folder; bool loadAudio = true;
+    juce::File folder; bool loadAudio = true, ara = false;      // ara : l'app sait ouvrir une source ARA ; sinon l'objet joue son fichier
     std::set<juce::String> played, onObjects;      // un id de plugin = une instance : en double (projet abîmé), seul le premier hôte du fichier l'a
 };
 // Les plugins que portent les objets : ils passent avant ceux des stems, posés les premiers dans le graphe mais écrits après.
@@ -261,7 +263,7 @@ struct FxBuild {
     Taps* taps = nullptr;
     void tap (OPFx& o, const juce::String& metered, const juce::String& in, const juce::String& out, float undo) { if (! taps) return; if (metered.isNotEmpty()) o.meter = taps->meter (metered); if (in.isNotEmpty()) o.ear_in = taps->ear (in); if (out.isNotEmpty()) { o.ear_out = taps->ear (out); o.ear_gain = undo; } }
     std::deque<std::vector<OPFx>> fx; std::deque<std::vector<int32_t>> counts;
-    template <typename P> void lag (OPFx& o, const P& p) { o.lags = nullptr; o.num_lags = 0; if (p.autos.empty()) return; counts.push_back ({ o.latency }); o.lags = counts.back().data(); o.num_lags = 1; }
+    template <typename P> void lag (OPFx& o, const P& p) { o.lags = nullptr; o.num_lags = 0; if (p.autos.empty() && ! p.placed) return; counts.push_back ({ o.latency }); o.lags = counts.back().data(); o.num_lags = 1; }
     void (*stamp) (std::vector<OPFx>&) = nullptr;
     template <typename Leaf> bool make (const std::vector<FxDef>& list, std::vector<OPFx>& out, Leaf&& leaf) {
         for (auto& f : list) {
@@ -428,6 +430,11 @@ static void addItem (Plan& p, const juce::var& it, int parent, bool underHost = 
     const int me = addNode (p, n);
     p.ids[it["id"].toString()] = me; p.names[(size_t) me] = it["id"].toString();
     auto& fx = p.fx[(size_t) me]; const bool host = instrumentsOf (it).size() > 0;
+    if (const auto src = it["araSource"]; p.ara && n.kind == OP_CLIP && src.isObject() && (src["plugin"]["isEnabled"].isVoid() || (bool) src["plugin"]["isEnabled"]) && n.speed == 1 && ! n.num_warp && ! n.reversed && ! (bool) it["loopEnabled"]) {
+        const auto path = kind["filePath"].toString(); const auto& a = src["archive"]; PluginDef d; d.identifier = "ara"; d.name = src["plugin"]["name"].toString(); d.uid = it["id"].toString() + "/ara";
+        d.ara = std::make_shared<AraDef> (AraDef { juce::File::isAbsolutePath (path) ? path : p.folder.getChildFile (path).getFullPathName(), src["plugin"]["identifier"].toString(), d.name, n.start, n.duration, n.offset, a["data"].toString(), a["sourceID"].toString(), a["modificationID"].toString(), a["documentArchiveID"].toString() });
+        p.plugins.push_back (d); FxDef f; f.plugins.push_back ((int) p.plugins.size() - 1); fx.push_back (f);
+    }
     if (const int m = juce::StringArray { "l", "r", "c" }.indexOf (it["channelMode"].toString()); m >= 0) { FxDef f; f.kind = OP_FX_PICK; f.id = m + 1; fx.push_back (f); }
     addPlugins (p, fx, instrumentsOf (it), true);
     // Un sous-groupe sous un instrument ne porte que des notes : ses effets dorment.
@@ -556,7 +563,7 @@ static std::vector<uint64_t> prints (const Plan& p) {
 // ---------------------------------------------------------------- plugins
 struct Plug {
     std::shared_ptr<juce::AudioPluginInstance> p; float in = 1, out = 1; int foldIn = 0; bool foldOut = false; float dry = 0, wet = 1; double sr = 48000; int node = -1;
-    struct Param { juce::AudioProcessorParameter* p; int index; OPCurve c; float last; }; std::vector<Param> autos {}; std::shared_ptr<std::array<float, 4>> last {}; int serial = 0;     // last : les gains d'entrée, de sortie, sec et mouillé du bloc d'avant, d'où glisser ; serial : l'instance, quel que soit le projet qui l'emploie
+    struct Param { juce::AudioProcessorParameter* p; int index; OPCurve c; float last; }; std::vector<Param> autos {}; std::shared_ptr<std::array<float, 4>> last {}; int serial = 0; bool placed = false;     // placed : il joue à un endroit précis (ARA), et veut l'instant exact de chaque tranche ; last : les gains d'entrée, de sortie, sec et mouillé du bloc d'avant, d'où glisser ; serial : l'instance, quel que soit le projet qui l'emploie
     juce::AudioPluginInstance* operator->() const { return p.get(); } explicit operator bool() const { return p != nullptr; }
 };
 // La largeur enregistrée avec le plugin, comme la relit Tracktion.
@@ -607,7 +614,15 @@ static void runPlugin (Plug& q, juce::AudioBuffer<float>& b, juce::MidiBuffer& m
     float *l = b.getWritePointer (0), *r = b.getWritePointer (1); const int n = b.getNumSamples();
     if (q.foldIn == 2) memcpy (l, r, sizeof (float) * (size_t) n); else if (q.foldIn == 3) for (int i = 0; i < n; ++i) l[i] = 0.5f * (l[i] + r[i]);
     glide (b, q, 0, q.in);
-    if (q.autos.empty() || numTicks == 0) runMixed (q, b, m, key);
+    if (q.placed && numTicks > 0) {      // les tranches de la grille se recollent : une seule par tour de boucle
+        const auto was = tlHead;
+        for (int k = 0, j; k < numTicks; k = j) {
+            int len = 0; for (j = k; j < numTicks && ticks[j].run == ticks[k].run; ++j) len += ticks[j].len;
+            float* ch[2] = { l + ticks[k].off, r + ticks[k].off }; juce::AudioBuffer<float> part (ch, 2, len); tlHead = { ticks[k].t + ticks[k].into, ticks[k].playing }; tlSlice->clear(); q.p->processBlock (part, *tlSlice);
+        }
+        tlHead = was;
+    }
+    else if (q.autos.empty() || numTicks == 0) runMixed (q, b, m, key);
     else for (int k = 0; k < numTicks; ++k) {
         for (auto& a : q.autos) {
             const float v = op_curve_value (a.c.points, a.c.num, (double) ticks[k].t / q.sr);
@@ -669,7 +684,7 @@ static Plug makePlugin (juce::AudioPluginFormatManager& fm, const PluginDef& d, 
     if (! p) return {};
     if (p->getTotalNumInputChannels() > kMaxChannels || p->getTotalNumOutputChannels() > kMaxChannels) { err = d.name + " : " + juce::String (p->getTotalNumInputChannels()) + " entrées, " + juce::String (p->getTotalNumOutputChannels()) + " sorties"; return {}; }
     const bool mono = ! d.instrument && p->getMainBusNumInputChannels() == 1, monoOut = p->getMainBusNumOutputChannels() <= 1;
-    Plug q { std::move (p), d.in, d.out, mono && d.fold > 1 ? d.fold : 0, mono && monoOut, d.dry, d.wet, sr };
+    Plug q { std::move (p), d.in, d.out, mono && d.fold > 1 ? d.fold : 0, mono && monoOut, d.dry, d.wet, sr }; q.placed = d.ara != nullptr;
     const auto& all = q.p->getParameters();
     for (auto& a : d.autos) if (a.index < all.size()) q.autos.push_back ({ a.index < 0 ? nullptr : all[a.index], a.index, a.curve, NAN });
                             else fprintf (stderr, "%s : paramètre %d absent\n", d.name.toRawUTF8(), a.index);

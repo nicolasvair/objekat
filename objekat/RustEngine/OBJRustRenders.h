@@ -55,6 +55,8 @@
     }
     for (int k = 0; k < b->plugins(); ++k) { if (r->cancelled) return NO; dispatch_sync(dispatch_get_main_queue(), ^{ b->open(k, *_rack); }); }
     if (b->plugins() > 0) for (int k = 0; k < 30 && !r->cancelled; ++k) juce::Thread::sleep(10);                          // some finish taking their state on the main thread's next turns
+    // Melodyne reads the frozen archive, or listens to the file again: nothing is rendered before it is done (as Tracktion's ARANode).
+    for (__block bool busy = true; busy;) { if (r->cancelled) return NO; dispatch_sync(dispatch_get_main_queue(), ^{ busy = b->analysing(); }); if (busy) juce::Thread::sleep(50); }
     dispatch_sync(dispatch_get_main_queue(), ^{ b->fit(); });
     const double t1 = juce::Time::getMillisecondCounterHiRes();
 

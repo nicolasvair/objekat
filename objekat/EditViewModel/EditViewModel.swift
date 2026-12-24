@@ -84,6 +84,8 @@ final class EditViewModel {
     /// Which watch of the document is the live one (`--engine=rust` only, @see EditViewModel+RustEngine).
     @PerceptionIgnored var rustWatch = 0
     @PerceptionIgnored var photographingForRust = false
+    /// True for the document that is PLAYED (not a render's): its ARA sources go without their archive, the instance holds it.
+    @PerceptionIgnored var photographingForRustPlayback = false
     /// The content roots about to be rendered, when they are not the model's own object as it stands: the Rust engine
     /// reads the document and never the engine calls made around the render. Taken by the render itself.
     @PerceptionIgnored var rustRenderContent: [UUID: SoundObject] = [:]

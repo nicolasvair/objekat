@@ -16,7 +16,7 @@ typedef struct OPSource { const float* ch[2]; int64_t frames; double sr; } OPSou
 // Automations. `t` en secondes de timeline ; `c` = courbure du segment qui part du point, ±1 = marche.
 typedef struct OPPoint { double t; float v, c; } OPPoint;
 typedef struct OPCurve { int32_t param, num; const OPPoint* points; } OPCurve;   // gain : 0 dB, 1 pan, 2 muet ; compresseur : son rang dans p
-typedef struct OPTick { int64_t t; int32_t off, len, turn, run; } OPTick;                    // une tranche de bloc, et l'instant où y lire les courbes
+typedef struct OPTick { int64_t t; int32_t off, len, turn, run, into, playing; } OPTick;     // une tranche de bloc, et l'instant où y lire les courbes (sur la grille : son vrai début est t + into)
 enum { OP_TICKS = 64 };
 
 typedef struct OPFx {

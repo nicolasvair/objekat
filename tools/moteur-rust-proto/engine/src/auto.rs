@@ -13,7 +13,7 @@ pub struct OPCurve { pub param: i32, pub num: i32, pub points: *const OPPoint }
 /// Une tranche de bloc, et l'instant (échantillons de timeline) auquel y lire les courbes.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
-pub struct OPTick { pub t: i64, pub off: i32, pub len: i32, pub turn: i32, pub run: i32 }
+pub struct OPTick { pub t: i64, pub off: i32, pub len: i32, pub turn: i32, pub run: i32, pub into: i32, pub playing: i32 }
 
 pub const TICKS: usize = 64;
 /// Les paramètres d'un gain (étage ou fader), et le seul d'un envoi.
@@ -57,7 +57,7 @@ pub fn ticks_in(runs: &[Run], g: i64, phase: i64, block: i64, out: &mut [OPTick]
             }
             let base = (t - phase).div_euclid(g) * g + phase;
             let len = if u.playing && k + 1 < out.len() { ((base + g - t).min(room) as usize).min(u.len - done) } else { u.len - done };
-            out[k] = OPTick { turn: (u.turn && done == 0) as i32, run: i as i32, t: if u.playing { base } else { t }, off: (u.off + done) as i32, len: len as i32 };
+            out[k] = OPTick { turn: (u.turn && done == 0) as i32, run: i as i32, t: if u.playing { base } else { t }, off: (u.off + done) as i32, len: len as i32, into: if u.playing { (t - base) as i32 } else { 0 }, playing: u.playing as i32 };
             k += 1;
             done += len;
         }

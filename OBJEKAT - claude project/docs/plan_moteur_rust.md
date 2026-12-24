@@ -15,16 +15,16 @@ savoir que c'est fini. Le tenir à jour à chaque étape finie (§1 et §4). Der
 | 10.5 (cartes, entrées, enregistrement, écoute, MIDI en direct, contrôleurs) | finie sur carte simulée, jamais écoutée : `branchement_moteur_rust.md`, « 10.5 » ; un doute ouvert (essai `gestes`, 1 passage sur 8) |
 | 10.6 (190 scénarios sous les deux moteurs) | finie : 185 passés, huit défauts corrigés, rouges expliqués : `branchement_moteur_rust.md`, « 10.6 » |
 | 11 (vu-mètres et sondes, après l'export) | finie, jamais vue à l'écran : `branchement_moteur_rust.md`, « Étape 11 » |
-| 12 (ARA) | pas commencée |
+| 12 (ARA) | finie, son identique à Tracktion ; retouche de note et fenêtre de Melodyne jamais essayées : `branchement_moteur_rust.md`, « Étape 12 » |
 
-**Suite** : 12 (ARA). La liste de ce que l'app appelle encore dans le vide est dans « Étape 11 ».
+**Suite** : plus d'étape prévue ici. Reste à l'utilisateur : écouter, voir les fenêtres de plugins, retoucher une note dans Melodyne, essayer la vraie carte.
 
 Rien de la branche n'est poussé. Jamais écouté, fenêtres de plugins jamais vues.
 
 ## 0. But
 
 Remplacer à terme Tracktion Engine par un moteur audio maison en Rust. JUCE reste pour les plugins AU/VST3 et les
-entrées/sorties. ARA en dernier, peut-être laissé en C++. Les deux moteurs cohabitent derrière un interrupteur jusqu'à
+entrées/sorties. ARA en dernier, laissé en C++ (fait). Les deux moteurs cohabitent derrière un interrupteur jusqu'à
 parité. La couture est `OBJEngineCore` ; l'interface ne change pas.
 
 Raisons : un plugin qui plante emporte l'app ; parallélisme ; changer d'onglet pendant un rendu ; sûreté mémoire ; gels.
@@ -103,7 +103,7 @@ soit le bloc (hors plugins), 0 allocation, et tous les contrôles des étapes pr
 | 9 | **Fini** : plugins tiers, isolation, pannes, changement d'état, éditeurs hors processus (jamais montrés à l'écran) | 41 plugins sur 55 à ≤ -100 dBFS, 11 aléatoires, 3 différents ; 0 bloc manqué au calme |
 | 10 | (10.0 à 10.6 faites : `--engine=rust` ouvre, lit, boucle, suit les gestes et tient les plugins ; l'export et les rendus aussi, avancés de l'étape 11 ; entrées et enregistrement sur carte simulée ; scénarios passés sous les deux moteurs ; voir `branchement_moteur_rust.md`) Branchement derrière `OBJEngineCore`, interrupteur **éteint** par défaut, sur la branche | interrupteur éteint : app identique ; allumé : les scénarios verts sous Tracktion le sont aussi |
 | 11 | **Fini** : export, rendus, FX link, vu-mètres, sondes | scénarios de ces familles |
-| 12 | ARA | à décider avec l'utilisateur : porter ou garder en C++ |
+| 12 | ARA, hôte gardé en C++ (découpage ci-dessous) | `scenario_ara` passé sous les deux moteurs, son comparé et chiffré |
 
 Familles, nombre de méthodes et difficulté : `etape0_moteur_rust.md` §4. Scénarios déjà rouges sous Tracktion, à ne pas
 prendre pour des régressions : même document §6. Le découpage des étapes 8 à 11 est une proposition, à préciser en arrivant.
@@ -112,6 +112,26 @@ prendre pour des régressions : même document §6. Le découpage des étapes 8 
 écouter avant l'étape 10. Défauts restés dans `main` : la fin d'un groupe est coupée de la latence de sa
 chaîne (corrigé sur `fix/fin-groupe-envoi-courbe`, patch 0063, non mergé) ; envois et clés, corrigés par 0062 ; **gains d'entrée et de
 sortie d'un plugin en branche parallèle perdus à l'export** (`plugins_moteur_rust.md` §4), corrigé, mergé et poussé dans `main` (`39c9aa3a`).
+
+### Étape 12 : ARA, découpage (écrit avant de coder ; 12.1 à 12.5 tenus, 12.6 codé mais pas essayé)
+
+L'hôte ARA reste en **C++**, sur les classes de JUCE (`juce_ARAHosting`) : ARA est une interface C++ de plugins, et le moteur Rust
+n'en voit que le son. Module : `tools/moteur-rust-proto/ara.h` ; l'app le branche dans `objekat/RustEngine/OBJRustAra.h`.
+
+Principe : la source Melodyne d'un objet est un plugin de plus, **en tête de la chaîne de son clip**. Il ignore ce qui entre et rend
+Melodyne à la tête de lecture ; fenêtre, fondus, gain et effets s'appliquent après, comme sous Tracktion. Pas d'instance (éteinte,
+refusée, Melodyne absent) = pas de plugin = l'objet joue son fichier.
+
+| | Contenu | Seuil |
+|---|---|---|
+| 12.1 | Document ARA, source partagée par fichier, modification et région par objet ; poser, retirer, état, notes analysées | sections A et B de `scenario_ara` |
+| 12.2 | Lecture : position exacte à chaque tranche de bloc (départ, arrêt, tour de boucle), déplacer sans trou | son ≤ -100 dBFS contre Tracktion, 0 échantillon de décalage |
+| 12.3 | Archive : capture, « périmée », restauration partielle, identifiants compatibles avec ceux de Tracktion | une session de l'un s'ouvre dans l'autre, mêmes notes, même son |
+| 12.4 | Export, rendu isolé, consolidation : document à part, archives figées au départ, analyse attendue | mêmes seuils que 12.2 |
+| 12.5 | Copies, coupes, collages, annulation, onglets, fermeture | `scenario_ara` entier sous les deux moteurs, aucune instance restante |
+| 12.6 | Éditeur, sélection, transport demandé par Melodyne | code seulement : fenêtre à voir par l'utilisateur |
+
+Le format de session ne change pas. Boucles, vitesse et inversion restent refusées sur un objet Melodyne, comme aujourd'hui.
 
 ## 5. Vérifier
 

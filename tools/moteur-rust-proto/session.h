@@ -59,7 +59,7 @@ struct Take { std::string path; int first, count; };
 struct RecRun { void* rec = nullptr; int64_t c0 = 0, c1 = -1; std::vector<Take> takes; };
 
 struct Session {
-    Transport* transport = &gTransport; bool detach = true;
+    Transport* transport = &gTransport; bool detach = true, ara = false;
     double sr; int H, S; bool offline; int workers; bool best = offline;      // le filtre des fichiers : celui du rendu, ou celui de la lecture
     int64_t delay = 0, margin = 256, ahead = 0;
     std::shared_ptr<Doc> doc;                     // celui de `pair`
@@ -78,7 +78,7 @@ struct Session {
     // Un fichier a changé sur le disque : le prochain document le relit. L'ancien reste à qui le joue encore.
     void forget (const juce::String& path) { sounds.erase (path); ++versions[path]; }
     std::shared_ptr<Doc> read (const juce::var& json, const juce::File& folder, const std::map<juce::String, juce::XmlElement>* living = nullptr) {
-        auto D = std::make_shared<Doc>(); auto& plan = D->plan; plan.cache = &sounds; plan.sr = sr; plan.transport = transport; plan.detach = detach; plan.living = living; const bool ok = loadPlan (plan, json, folder, true); plan.living = nullptr; if (! ok) return nullptr;
+        auto D = std::make_shared<Doc>(); auto& plan = D->plan; plan.cache = &sounds; plan.sr = sr; plan.transport = transport; plan.detach = detach; plan.ara = ara; plan.living = living; const bool ok = loadPlan (plan, json, folder, true); plan.living = nullptr; if (! ok) return nullptr;
         for (auto& [path, k] : plan.soundIndex) if (auto v = versions.find (path); v != versions.end()) plan.sounds[(size_t) k]->version = v->second;
         for (auto& s : plan.sounds) D->src.push_back ({ { s->data.getNumChannels() > 0 ? s->data.getReadPointer (0) : nullptr, s->data.getNumChannels() > 1 ? s->data.getReadPointer (1) : nullptr }, s->data.getNumSamples(), s->sr });
         std::map<juce::String, int> seen; for (auto& n : plan.names) { if (const int k = seen[n]++) n << "#" << k; D->slot.push_back (slotOf (n)); }

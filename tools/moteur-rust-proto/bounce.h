@@ -5,9 +5,12 @@
 struct Bounce {
     static constexpr int kBlock = 512;
     Transport clock; Session x; std::shared_ptr<Doc> doc; std::vector<Doc::Open> mine; std::vector<char> tried; Graph g;
+#if JUCE_PLUGINHOST_ARA
+    std::unique_ptr<Bay> bay;                     // ses sources ARA à lui, relues de l'archive figée avec le projet
+#endif
 
     Bounce (double rate, int workers, juce::AudioPluginFormatManager& fm) : x (rate, kBlock, kBlock, true, workers) {
-        x.formats = &fm; x.transport = &clock; x.detach = false; x.serials = 1 << 20;      // hors du compte des notes tenues : il est à la lecture
+        x.formats = &fm; x.transport = &clock; x.detach = false; x.ara = JUCE_PLUGINHOST_ARA; x.serials = 1 << 20;      // hors du compte des notes tenues : il est à la lecture
         x.lend = [this] (const PluginDef& d, const juce::String&) { return mine[(size_t) (&d - doc->plan.plugins.data())]; };
     }
     bool read (const juce::var& json, const juce::File& folder, const std::map<juce::String, juce::XmlElement>& states) {
@@ -16,14 +19,35 @@ struct Bounce {
     int plugins() const { return (int) mine.size(); }
     // ---- fil principal
     void open (int k, Rack& rack) {
-        const auto& d = doc->plan.plugins[(size_t) k]; juce::String err; auto p = rack.make (d, x.sr, kBlock, err, clock, true);
+        const auto& d = doc->plan.plugins[(size_t) k]; juce::String err;
+#if JUCE_PLUGINHOST_ARA
+        if (d.ara) {
+            if (! bay) { bay = std::make_unique<Bay> (rack.fm, &clock, x.sr, kBlock, true, [this] { return x.serials++; }); bay->time = { clock.bpm.load(), clock.num.load(), clock.den.load() }; }
+            if (const auto no = bay->set (d.uid, *d.ara); no.isNotEmpty()) fprintf (stderr, "rendu sans la source ARA %s : %s\n", d.name.toRawUTF8(), no.toRawUTF8()); else mine[(size_t) k] = bay->lend (d, d.uid);
+            return;
+        }
+#endif
+        auto p = rack.make (d, x.sr, kBlock, err, clock, true);
         if (! p) { fprintf (stderr, "rendu sans %s : %s\n", d.name.toRawUTF8(), err.toRawUTF8()); return; }
         auto last = std::make_shared<std::array<float, 4>>(); last->fill (NAN); mine[(size_t) k] = { d.base, std::move (p), last, x.serials++ };
     }
     void fit() { x.fit (doc, nullptr); }
     // La plus longue queue annoncée ; une queue sans fin n'en est pas une.
     double tail() const { double t = 0; for (auto& m : mine) if (m.p) if (const double q = m.p->getTailLengthSeconds(); std::isfinite (q)) t = std::max (t, q); return t; }
-    bool close() { if (mine.empty()) return false; mine.pop_back(); return ! mine.empty(); }      // vrai : il en reste
+    // Vrai : Melodyne analyse encore. À redemander jusqu'à faux, le fil principal rendu entre deux.
+    bool analysing() {
+#if JUCE_PLUGINHOST_ARA
+        if (bay) { bay->tick ({}, {}); for (auto& [k, s] : bay->all) if (Bay::analysing (*s)) return true; }
+#endif
+        return false;
+    }
+    bool close() {                                // vrai : il en reste
+        if (! mine.empty()) { mine.pop_back(); if (! mine.empty()) return true; }
+#if JUCE_PLUGINHOST_ARA
+        if (bay) { doc.reset(); x.docs.clear(); if (! bay->all.empty()) { const auto k = bay->all.begin()->first; bay->drop (k); } if (bay->closeOne()) return true; bay.reset(); }
+#endif
+        return false;
+    }
     // ---- fil du rendu. `sink` reçoit tout ce qui sort, bloc par bloc ; faux : il abandonne.
     bool run (int64_t from, int64_t total, const std::function<bool (int64_t, float* const*, int)>& sink) {
         const auto& plan = doc->plan; std::vector<int> same (plan.nodes.size());

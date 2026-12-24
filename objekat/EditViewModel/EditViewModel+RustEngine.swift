@@ -184,8 +184,8 @@ extension EditViewModel {
             MainActor.assumeIsolated { self?.photographForRustRender(id, neutral: neutral, folder) }
         }
         // Read BEFORE the watch is laid. The plugins' states stay where they are: the engine's instances hold them.
-        photographingForRust = true
-        defer { photographingForRust = false }
+        photographingForRust = true; photographingForRustPlayback = true
+        defer { photographingForRust = false; photographingForRustPlayback = false }
         let doc = underListening(projectDocument(items: items, consolidateDefinitions: Array(consolidateDefinitions.values)))
         // The paths are absolute in memory: the folder only serves a project that kept relative ones.
         RustDocumentFeed.shared.post(doc, folder: projectURL?.deletingLastPathComponent().path ?? NSTemporaryDirectory(), to: rust)

@@ -1,6 +1,6 @@
 # Brancher le moteur Rust dans l'app (étape 10)
 
-24 décembre 2026. **État : 10.0 à 10.6 et étape 11 faites.** La suite : l'étape 12 (ARA).
+24 décembre 2026. **État : 10.0 à 10.6, étapes 11 et 12 (ARA) faites.** Jamais écouté, fenêtres jamais vues.
 
 ## Ce qu'on branche
 
@@ -60,7 +60,7 @@ Refaire : `essais/passage_app.patch` (commande de mesure, jamais commitée dans 
 | 10.5 | Cartes, entrées, enregistrement, écoute, MIDI en direct | scénarios `record*`, `input*`, `midi_*` verts sur carte simulée |
 | 10.6 (faite) | Passer les 190 scénarios sous les deux moteurs | vert sous Tracktion ⇒ vert sous Rust, hors export et ARA |
 
-Export, rendus en tâche de fond, FX link, vu-mètres et sondes : étape 11. ARA : étape 12.
+Export, rendus en tâche de fond, FX link, vu-mètres et sondes : étape 11. ARA : étape 12 (faite).
 
 ## Où en est 10.0
 
@@ -145,7 +145,7 @@ Trouvé en route :
 - Un vrai projet se compare avec les licences des plugins (`OREF_VENDORS=1`, mis d'office) : sans elles l'app et le prototype ne jouent pas les mêmes plugins.
 - « Forcer » une synchro de FX link, chez Tracktion, veut dire ne pas attendre, pas renvoyer quoi qu'il arrive.
 
-**Pas fait** : fenêtres de plugins écrites mais **jamais vues** ; vu-mètres par plugin et réduction de gain, mesure du gain compensé, contrôleurs (`setAutomationOverride`, 10.5), ARA (12), plugins isolés dans l'app.
+**Pas fait** : fenêtres de plugins écrites mais **jamais vues** ; vu-mètres par plugin et réduction de gain, mesure du gain compensé, contrôleurs (`setAutomationOverride`, 10.5), ARA (12, fait depuis), plugins isolés dans l'app.
 Pitch Shift reste sans effet, comme sous Tracktion : l'app est compilée sans étireur.
 
 ## L'export et les rendus (24 décembre 2026)
@@ -320,12 +320,11 @@ une sonie en mono pourrait se lire jusqu'à 3 dB plus haut, à l'entrée comme �
 
 ### Ce qui reste dans `missingCalls`
 
-74 méthodes d'`OBJEngineCore` ne sont pas portées. Appelées sous Rust, elles sont comptées et ne font rien.
+À la fin de l'étape 11, 74 méthodes d'`OBJEngineCore` n'étaient pas portées ; la famille ARA l'est depuis l'étape 12. Appelées sous Rust, elles sont comptées et ne font rien.
 
 | Famille | Méthodes | Pourquoi |
 |---|---|---|
 | Gestes déjà portés par le document | création, déplacement, fenêtre, fondus, volume, vitesse, sens, boucle et notes d'un objet ; groupes, aux, stems et leurs gains ; ajout, ordre, état allumé et trims des plugins ; envois, clés, automation ; `beginBridgeSync` et suite, `beginPlaybackEdit` et suite | le moteur lit le résultat dans le document : rien à faire, rien ne manque |
-| ARA | `setARASource…`, `openARAEditor…`, `captureARAArchive…`, `araStatus…`, `araAnalysedNotes…`, `removeARASource…`, `closeARAEditor…`, `isARAArchiveStale…`, `notifyARASelection`, `resolveARAPluginInfo…`, `debugARAProbe`, `debugMarkARAStale`, les deux `setOnARA…` | étape 12 : **manque réel** |
 | Diagnostics de l'intérieur de Tracktion | `bridgeReport`, `parallelismCensus`, `chainLayoutForObjectID`, `diagnosVST3Load`, `diagnosePlugin…`, `diagnosticScanPlugins` | décrivent des pistes, des lecteurs et des formats que ce moteur n'a pas |
 | Entretien de Tracktion | `releaseStalePlaybackGraph`, `releaseAudioReadersForPaths`, `relocateSourceFilesFrom` | ce moteur ne garde ni vieux graphe ni lecteur ouvert par chemin ; les chemins viennent du document |
 | Méthodes de classe | `exportPeakResolution`, `isVirtualAudio`, `isVirtualMidi`, `setVirtualAudio`, `setVirtualMidi`, `setAudioDisabled` | servies par `OBJEngineCore` lui-même : absentes en apparence seulement |
@@ -337,3 +336,40 @@ une sonie en mono pourrait se lire jusqu'à 3 dB plus haut, à l'entrée comme �
 1. ~~Départ du volume dans un groupe bouclé~~ : **tranché le 24 décembre 2026, on suit la courbe dessinée** (comportement de Rust). BOULEAU perd de l'attaque
    sur deux objets, jusqu'à 21 dB (`boucles_groupe_moteur_rust.md`) ; remonter le début de la courbe la rend. L'ancien départ ne vit que dans `--compat`.
 2. **Plugins isolés** : tous par défaut, ou seulement ceux qui ont déjà planté ? Coût mesuré : `plugins_moteur_rust.md`.
+
+## Étape 12 : ARA, Melodyne (24 décembre 2026)
+
+**Comment** : la source Melodyne d'un objet est un plugin de plus, en tête de la chaîne de son clip. Il ignore ce qui entre et rend Melodyne à la tête de lecture ;
+canal, effets, gain, fenêtre et fondus s'appliquent après, comme sous Tracktion. Sans instance (source éteinte, Melodyne absent, archive refusée), l'objet joue son fichier.
+L'hôte reste en C++, sur les classes de JUCE : `tools/moteur-rust-proto/ara.h` (documents, archives, instances), `objekat/RustEngine/OBJRustAra.h` (les méthodes de l'app).
+Le moteur ne gagne que deux champs dans `OPTick` : l'instant exact de la tranche et si la lecture tourne. Le format de session ne change pas.
+
+- Un document ARA par session d'app et par plugin, un fichier partagé par ses objets, une instance par objet. Un objet retiré joue jusqu'à ce que le graphe le lâche, puis se ferme.
+- Un rendu ouvre ses propres instances, depuis l'archive figée au départ, et attend la fin de l'analyse. Le document de lecture, lui, part sans les archives : l'instance fait foi.
+
+| Mesuré | |
+|---|---|
+| `scenario_ara` entier | Rust 212 contrôles, 0 rouge ; Tracktion 211, 0 rouge (un contrôle dépend du plugin tiré au sort) |
+| Objets rendus seuls contre Tracktion, 48 et 44,1 kHz (`tools/scenario_ara_engines.py`) | **identiques au bit** (fichiers 24 bits) |
+| Export du projet entier contre Tracktion | écart -138,5 dBFS (un pas de 24 bits), 0 échantillon de décalage |
+| Sessions croisées (faite par l'un, ouverte et ré-enregistrée par l'autre) | mêmes notes, même son, 7 archives sur 7 gardées |
+| Archive vraiment relue | posée sur un autre fichier, elle rend ses notes à elle ; sans elle, celles du fichier |
+| Lecture contre export, carte simulée | -138,5 dBFS, 0 anneau vide |
+| 60 gestes au hasard pendant la lecture, puis lecture contre export ; boucle de 0,75 s, 5 tours | -138,5 et -138,2 dBFS ; 0 anneau vide |
+| Instances après fermeture du projet | 42 ouvertes, 42 fermées |
+| Non-régressions : moteur éteint ; son, gestes, rafale, boucle ; `verify --compat` avec et sans hôtes ; `check_session` ; compat macOS 12 | 68 exports sur 68 identiques au bit ; 68 sur 68, 68 sur 68, verts ; 0 hors seuil ; 0 problème ; vert |
+| Scénarios de copie, onglets, FX link, consolidation, envois, sidechain, export, sous les deux moteurs | mêmes résultats partout, sauf `export_regions` (1, défaut de l'app déjà connu) |
+| Annuler un geste avec 40 archives périmées à relire | 1,5 s, contre 4,2 s sous Tracktion (app Debug, un passage) |
+
+**Départ au milieu d'un fichier** : Melodyne lit son fichier en retard et rend un son faux ou absent les premières millisecondes, sous les deux moteurs. Mesuré en rebouclant la sortie
+sur une entrée simulée : 16 à 21 ms sous Tracktion, 21 à 32 ms sous Rust, quand le passage n'est pas encore en mémoire ; rien ensuite, et rien à l'export.
+
+**Différences avec Tracktion**
+- « Archive périmée » se dit objet par objet ; Tracktion marque tous les objets à chaque retouche.
+- Tracktion rend au bloc de la carte, et la dernière milliseconde de Melodyne en dépend (-72 dBFS entre 256 et 512) : comparer à 512.
+
+**Essais** : `--no-audio` n'empêche pas Tracktion d'ouvrir la vraie carte (défaut déjà noté dans `app.info`) ; `scenario_ara.py` prend maintenant une carte simulée.
+Il attend aussi la fermeture de l'instance précédente avant de comparer deux tailles d'archive : Melodyne y écrit une quinzaine d'octets de plus tant qu'elle vit.
+
+**Pas prouvé** : une vraie **retouche** de note (il faut la main dans la fenêtre de Melodyne ; aucun projet retouché trouvé sur la machine), la fenêtre, la sélection qui la suit, l'écoute
+à l'arrêt dans la fenêtre, le transport demandé par Melodyne. Codé, jamais essayé. Rien n'a été écouté. Autre plugin ARA que Melodyne : Auto-Tune Pro se pose, son son n'est pas comparé.
