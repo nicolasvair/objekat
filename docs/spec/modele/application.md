@@ -22,4 +22,4 @@ Interface : [../interface/application.md](../interface/application.md) · Contra
 ## Sans interface
 
 - **M-APP-11** `--headless` n'ouvre aucune fenêtre, quoi qu'on demande.
-- **M-APP-12** Un export lancé sans interface donne le même fichier que depuis la fenêtre.
+- **M-APP-12** À réglages égaux, un export lancé sans interface donne le même fichier que depuis la fenêtre, sauf plugin qui ajoute du hasard.

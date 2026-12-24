@@ -36,3 +36,4 @@ Aucune pour le moment.
 
 - M-APP-07 : un test qui passe en revue les commandes gérant elles-mêmes l'annulation (environ 150) et cherche les crans vides.
 - M-APP-09 : quels réglages de la machine une commande de l'API peut changer, un par un.
+- I-APP-02 : comparer un par un les raccourcis réels avec ceux affichés dans le menu Aide et l'aide des touches.
