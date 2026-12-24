@@ -672,7 +672,7 @@ struct AutomationBandView: View {
                 ctx.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)),
                            with: .color(.white.opacity(0.8)), lineWidth: 1)
             }
-            // A SELECTED point wears a RING, and the colour is the piano roll's yellow rather than
+            // A SELECTED point wears a RING, and the colour is the accent, like any selection, rather than
             // the white halo one row above: the halo says "this would answer the click", which is
             // a promise about the next instant, and a selection says "this is taken", which is a
             // state. Two different things must not share a vocabulary on the same pixels.
@@ -680,7 +680,7 @@ struct AutomationBandView: View {
                 let rr = r + 2.5
                 ctx.stroke(Path(ellipseIn: CGRect(x: c.x - rr, y: c.y - rr,
                                                   width: rr * 2, height: rr * 2)),
-                           with: .color(.yellow), lineWidth: 1.2)
+                           with: .color(.accentColor), lineWidth: 1.5)
             }
         }
     }

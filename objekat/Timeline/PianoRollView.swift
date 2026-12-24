@@ -197,10 +197,10 @@ struct PianoRollView: View {
                 if let r = rect(for: note) {
                     let isSel = selectedIDs.contains(note.id)
                     RoundedRectangle(cornerRadius: 2)
-                        .fill(noteColor(note))
+                        .fill(isSel ? Color.accentColor : noteColor(note))
                         .overlay(
                             RoundedRectangle(cornerRadius: 2)
-                                .stroke(isSel ? Color.yellow : Color.black.opacity(0.45),
+                                .stroke(isSel ? Color.white : Color.black.opacity(0.45),
                                         lineWidth: isSel ? 1.5 : 0.5)
                         )
                         .frame(width: r.width, height: r.height)

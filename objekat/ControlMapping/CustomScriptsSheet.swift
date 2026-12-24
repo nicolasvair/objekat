@@ -136,7 +136,7 @@ struct CustomScriptsSheet: View {
                         if isLearning { CustomScripts.shared.stopLearning() }
                         else { CustomScripts.shared.startLearning(folder: s.id, control: name) }
                     }
-                    .tint(isLearning ? .orange : nil)
+                    .tint(isLearning ? MappingColor.tint : nil)
                     Button { viewModel.editCustomScriptBinding(s.id) { $0.controls.removeValue(forKey: name) } } label: {
                         Image(systemName: "xmark.circle")
                     }

@@ -38,7 +38,7 @@ struct RecordDropGhostOverlay: View {
             ForEach(Array(viewModel.recordDropGhosts.enumerated()), id: \.offset) { _, g in WithPerceptionTracking {
                 let refused = g.kind == .refused
                 let w = max(refused ? 24 : 3, (g.end - g.start) * pixelsPerSecond)
-                let colour: Color = refused ? .red : .accentColor
+                let colour: Color = refused ? .orange : .accentColor
                 RoundedRectangle(cornerRadius: 4)
                     .fill(colour.opacity(g.kind == .assign ? 0.10 : 0.20))
                     .overlay(

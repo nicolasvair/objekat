@@ -492,7 +492,6 @@ struct ExtensionCanvasView: View {
                 HStack(spacing: 6) {
                     Spacer(minLength: 0)
                     Button(L("common.cancel")) { try? store.input(canvasID, values: [:], press: "cancel") }
-                        .tint(.red)
                     Button(L("extensionpanel.validate")) { validate(c) }
                         .disabled(c.showsComputing)
                 }

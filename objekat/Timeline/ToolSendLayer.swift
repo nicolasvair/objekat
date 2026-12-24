@@ -56,7 +56,7 @@ struct ToolSendLayer: View {
     @ViewBuilder
     private func sendColView(_ row: SendRow) -> some View {
         let routed = row.enabled && row.level > sendMinDb
-        let accent: Color = routed ? .red : .white.opacity(0.35)
+        let accent: Color = routed ? row.color : .white.opacity(0.35)
         let showText = ToolOverlayGeometry.sendShowsText(columnWidth: colW, blockHeight: blockHeight)
         let knobD = ToolOverlayGeometry.sendKnobDiameter(columnWidth: colW, blockHeight: blockHeight,
                                                          showText: showText)
@@ -67,7 +67,7 @@ struct ToolSendLayer: View {
                 .fill(Color.black.opacity(row.focused ? 0.82 : 0.66))
                 .overlay(
                     RoundedRectangle(cornerRadius: 4)
-                        .stroke(Color.red.opacity(row.focused ? 0.9 : 0), lineWidth: 1.5)
+                        .stroke(row.color.opacity(row.focused ? 0.9 : 0), lineWidth: 1.5)
                 )
                 .padding(1)
 
@@ -81,7 +81,7 @@ struct ToolSendLayer: View {
                 // (@see EditViewModel.selectedSendersWithFreeLevel). The same reading as the signal
                 // view's `automationLocked`, on the other surface one reaches a send from.
                 ZStack {
-                    knob(level: row.level, enabled: routed, focused: row.focused)
+                    knob(level: row.level, enabled: routed, focused: row.focused, color: row.color)
                         .opacity(row.automated ? 0.35 : 1)
                     // The glyph stays BRIGHT over the faded knob: the fading says 'this does not
                     // answer', the glyph says why, and a reason as dim as the thing it explains
@@ -103,14 +103,14 @@ struct ToolSendLayer: View {
                         .padding(.horizontal, 2)
                     Text(levelString(row.level))
                         .font(.system(size: 12, weight: .bold).monospacedDigit())
-                        .foregroundStyle(routed ? Color.red.opacity(0.95) : .white.opacity(0.6))
+                        .foregroundStyle(Color.white.opacity(routed ? 1 : 0.6))
                         .opacity(row.automated ? 0.35 : 1)
                 }
 
                 // The on/off button (right at the bottom — its clickable area goes through the canvas).
                 ZStack {
                     Circle().stroke(accent.opacity(0.8), lineWidth: 2)
-                    if routed { Circle().fill(Color.red).padding(3) }
+                    if routed { Circle().fill(row.color).padding(3) }
                 }
                 .frame(width: 16, height: 16)
                 .frame(height: sendToggleZoneHeight)
@@ -121,12 +121,12 @@ struct ToolSendLayer: View {
         .opacity(row.refusal == nil ? 1 : 0.4)
     }
 
-    /// A rotary knob: a background arc plus a value arc (red), and a pointer. A 270° sweep — drawn by
+    /// A rotary knob: a background arc plus a value arc (the aux's colour), and a pointer. A 270° sweep — drawn by
     /// `drawSendKnob` (ToolOverlayDrawing.swift), which the Canvas blocks share. The automation lock
     /// (faded knob + glyph) stays this layer's own, drawn above.
-    private func knob(level: Float, enabled: Bool, focused: Bool) -> some View {
+    private func knob(level: Float, enabled: Bool, focused: Bool, color: Color) -> some View {
         Canvas { ctx, size in
-            drawSendKnob(ctx, level: level, enabled: enabled, focused: focused, size: size)
+            drawSendKnob(ctx, level: level, enabled: enabled, focused: focused, size: size, color: color)
         }
     }
 

@@ -46,7 +46,7 @@ enum SelectionMoveSnap {
         var dt: Double
         /// Where the guide line stands: the winning edge, AFTER the travel.
         var guideTime: Double
-        /// True when the edge landed on a real mark (the guide goes yellow).
+        /// True when the edge landed on a real mark (the guide goes white).
         var onTarget: Bool
         var edge: Edge
         /// True when the floor stopped the travel (the guide is then grey, on the start).

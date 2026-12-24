@@ -65,7 +65,7 @@ extension EditViewModel {
             minDt: -range.lowerBound)
     }
 
-    /// The same, plus the guide line it leaves behind (@see `snapTime`): on the winning edge, yellow
+    /// The same, plus the guide line it leaves behind (@see `snapTime`): on the winning edge, white
     /// when it landed on a mark, grey otherwise — and grey on the start when the wall stopped it.
     func snapSelectionMove(range: ClosedRange<Double>, rawDt: Double,
                            excluding: Set<UUID>) -> SelectionMoveSnap.Result {

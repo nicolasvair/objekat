@@ -115,13 +115,13 @@ struct TransportView: View {
             } label: {
                 Image(systemName: "repeat")
                     .frame(width: 16)
-                    .foregroundStyle(viewModel.loopModeEnabled ? Color.orange : Color.primary)
+                    .foregroundStyle(viewModel.loopModeEnabled ? Color.accentColor : Color.primary)
             }
             .buttonStyle(.bordered)
             .help(L("transport.loop.help"))
             .overlay(
                 viewModel.loopModeEnabled
-                    ? RoundedRectangle(cornerRadius: 6).stroke(Color.orange.opacity(0.7), lineWidth: 1)
+                    ? RoundedRectangle(cornerRadius: 6).stroke(Color.accentColor.opacity(0.7), lineWidth: 1)
                     : nil
             )
 

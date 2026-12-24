@@ -143,7 +143,7 @@ struct VideoSynopticView: View {
                     return SynopticNode(id: e.id, kind: .plugin(SynopticPlugin(
                         id: e.id, name: L(e.kind.labelKey), category: .distortion,
                         isEnabled: e.isEnabled, isBuiltIn: true,
-                        formatLabel: L("video.fx.mode.image"), color: .purple)))
+                        formatLabel: L("video.fx.mode.image"), color: .gray)))
                 }
                 let gains = ParallelVoices.paddedGains(r.wetDb, count: r.voices.count)
                 let mutes = ParallelVoices.paddedMutes(r.voiceMutes, count: r.voices.count)

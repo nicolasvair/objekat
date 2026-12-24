@@ -136,7 +136,6 @@ struct ExtensionPanelView: View {
                     }
                     Button(L("common.cancel")) { press("cancel") }
                         .keyboardShortcut(.cancelAction)
-                        .tint(.red)
                     Button(L("extensionpanel.validate")) { press("validate") }
                         .keyboardShortcut(.defaultAction)
                         .disabled(p.busy)

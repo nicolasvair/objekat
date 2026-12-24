@@ -356,7 +356,7 @@ final class ExtensionCanvasPlotNSView: NSView {
         let (caret, head) = markXs(c, world: world, vp: vp)
         ctx.setLineWidth(1)
         if caret >= plot.minX, caret <= plot.maxX {
-            ctx.setStrokeColor(NSColor.systemYellow.withAlphaComponent(head == nil ? 0.9 : 0.5).cgColor)
+            ctx.setStrokeColor(NSColor.white.withAlphaComponent(head == nil ? 0.9 : 0.5).cgColor)
             ctx.move(to: CGPoint(x: caret.rounded() + 0.5, y: plot.minY))
             ctx.addLine(to: CGPoint(x: caret.rounded() + 0.5, y: plot.maxY))
             ctx.strokePath()
@@ -382,7 +382,7 @@ final class ExtensionCanvasPlotNSView: NSView {
             ctx.closePath()
             ctx.fillPath()
         }
-        triangle(at: caret, color: .systemYellow)
+        triangle(at: caret, color: .white.withAlphaComponent(head == nil ? 1 : 0.5))
         if let head { triangle(at: head, color: .white) }
     }
 

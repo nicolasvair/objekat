@@ -1849,7 +1849,7 @@ final class EditViewModel {
     /// It exists because an alignment one cannot SEE is an alignment one does not trust: the line
     /// is drawn for the whole of a move / crop / trim, not only when it has something to say. Its
     /// COLOUR is what says which of the two happened — grey while the edge is merely following the
-    /// hand or the grid, yellow the moment it lands on a mark (an object's edge, a marker, a
+    /// hand or the grid, white the moment it lands on a mark (an object's edge, a marker, a
     /// region's bound). So one reads at a glance whether one is aligned, and with what.
     struct SnapGuide: Equatable {
         let time: Double

@@ -1519,15 +1519,15 @@ private struct SoundLibraryMiniPlayerView: View {
         }
     }
 
-    /// I (yellow, left), O (yellow, right) and S (cyan, sync).
+    /// I (white, left), O (white, right) and S (cyan, sync).
     @ViewBuilder
     private func handles(w: Double, h: Double, dur: Double) -> some View {
         let sAbsolute: Double = vm.pointI + vm.pointS
-        handleLine(x: vm.pointI / dur * w, height: h, color: .yellow, label: "I")
+        handleLine(x: vm.pointI / dur * w, height: h, color: .white, label: "I")
             .gesture(DragGesture(minimumDistance: 1)
                 .onChanged { v in vm.setI((v.location.x / w) * dur) }
                 .onEnded { v in vm.setI((v.location.x / w) * dur) })
-        handleLine(x: vm.pointO / dur * w, height: h, color: .yellow, label: "O")
+        handleLine(x: vm.pointO / dur * w, height: h, color: .white, label: "O")
             .gesture(DragGesture(minimumDistance: 1)
                 .onChanged { v in vm.setO((v.location.x / w) * dur) }
                 .onEnded { v in vm.setO((v.location.x / w) * dur) })
@@ -1580,11 +1580,11 @@ private struct SoundLibraryMiniPlayerView: View {
 
             // The I / S / O readings
             HStack(spacing: 0) {
-                iosLabel("I", time: vm.pointI, color: .yellow)
+                iosLabel("I", time: vm.pointI, color: .white)
                 Spacer(minLength: 4)
                 iosLabel("S", time: vm.pointI + vm.pointS, color: .cyan)
                 Spacer(minLength: 4)
-                iosLabel("O", time: vm.pointO, color: .yellow)
+                iosLabel("O", time: vm.pointO, color: .white)
             }
         }
         .padding(.horizontal, 8)

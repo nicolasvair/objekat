@@ -3,12 +3,15 @@ import Perception
 
 // MARK: - Mapping mode, seen
 //
-// While mapping mode is on: an orange border round the window and a « MAPPING » banner (ContentView), and on every control a
+// While mapping mode is on: a pink border round the window and a « MAPPING » banner (ContentView), and on every control a
 // controller can drive — an outline under the pointer, a fill once it is the function waiting for a controller, a small tag
 // (« CC 12 ») when it is already mapped. Off, a control costs one flag read.
 //
 // `.mappingTarget(…)` goes INSIDE `.automationLocked` / `.disabled`: a control that does not answer the hand is not outlined.
 // The view model comes through the environment (`mappingContext`), set by the surfaces that show such controls.
+
+/// Mapping mode's own colour: orange says a warning.
+enum MappingColor { static let tint = Color.pink }
 
 private struct MappingContextKey: EnvironmentKey {
     static let defaultValue: EditViewModel? = nil
@@ -68,9 +71,9 @@ private struct MappingHighlight: View {
         let waiting = pending && learn.boundMappingID == nil
         let tag = viewModel.controlMappingTag(mine)
         return ZStack {
-            RoundedRectangle(cornerRadius: 4).fill(Color.orange.opacity(pending ? 0.35 : 0))
+            RoundedRectangle(cornerRadius: 4).fill(MappingColor.tint.opacity(pending ? 0.35 : 0))
             RoundedRectangle(cornerRadius: 4)
-                .strokeBorder(Color.orange, lineWidth: 1.5)
+                .strokeBorder(MappingColor.tint, lineWidth: 1.5)
                 .opacity(pending || (hovering && enabled) ? 1 : 0)
         }
         .overlay(alignment: .top) {
@@ -88,7 +91,7 @@ private struct MappingHighlight: View {
             .lineLimit(1)
             .padding(.horizontal, 4)
             .padding(.vertical, 1)
-            .background(Capsule().fill(Color.orange))
+            .background(Capsule().fill(MappingColor.tint))
             .fixedSize()
     }
 }
@@ -141,12 +144,12 @@ struct MappingModeBanner: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
             .frame(maxWidth: .infinity)
-            .background(Color.orange)
+            .background(MappingColor.tint)
         }
     }
 }
 
-/// The orange border of the window while mapping mode is on.
+/// The pink border of the window while mapping mode is on.
 struct MappingModeBorder: View {
     let viewModel: EditViewModel
 
@@ -154,7 +157,7 @@ struct MappingModeBorder: View {
 
     @ViewBuilder private var perceivedBody: some View {
         if viewModel.controlLearn.active {
-            Rectangle().strokeBorder(Color.orange, lineWidth: 3).allowsHitTesting(false)
+            Rectangle().strokeBorder(MappingColor.tint, lineWidth: 3).allowsHitTesting(false)
         }
     }
 }

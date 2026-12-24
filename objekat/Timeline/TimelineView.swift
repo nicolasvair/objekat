@@ -726,7 +726,7 @@ struct TimelineView: View {
                 // it has something to say: what one wants to know while pulling an edge is
                 // precisely whether one is aligned yet, and a line that only appears once the
                 // answer is yes cannot be asked the question. The colour carries the answer —
-                // YELLOW when the edge has landed on a mark (another object's edge, a marker, a
+                // WHITE when the edge has landed on a mark (another object's edge, a marker, a
                 // region's bound), GREY while it is merely following the hand or the grid.
                 //
                 // A MARK is in that list too, and it took a reading on screen to see why it had to
@@ -739,13 +739,13 @@ struct TimelineView: View {
                              || markerBandDrag != nil || commentDrag != nil
                              || objectMarkerDrag != nil
                 //
-                // Dashed while it is grey, solid once it is yellow. The width alone would not have
+                // Dashed while it is grey, solid once it is white. The width alone would not have
                 // been enough to tell it from the selection cursor, which is grey too and sits one
                 // pixel wider: two grey hairlines on the same canvas, one of them moving under the
                 // hand, is a reading nobody should have to make.
                 if let guide = viewModel.snapGuide, dragActive {
                     SnapGuideRule()
-                        .stroke(guide.onTarget ? Color.yellow.opacity(0.75)
+                        .stroke(guide.onTarget ? Color.white.opacity(0.9)
                                                : Color.gray.opacity(0.55),
                                 style: StrokeStyle(lineWidth: 1,
                                                    dash: guide.onTarget ? [] : [3, 3]))
@@ -960,7 +960,8 @@ struct TimelineView: View {
                         Rectangle()
                             .fill(Color.red.opacity(0.22))
                             .overlay(alignment: .leading) {
-                                Rectangle().fill(Color.yellow.opacity(0.9)).frame(width: 1.5)
+                                Rectangle().fill(Color.white).frame(width: 1.5)
+                                    .shadow(color: .black.opacity(0.7), radius: 1)
                             }
                             .frame(width: band.width, height: band.height)
                             .offset(x: band.minX, y: band.minY)
@@ -968,8 +969,9 @@ struct TimelineView: View {
                             .zIndex(2.62)
                     } }
                     Rectangle()
-                        .fill(Color.yellow.opacity(0.9))
+                        .fill(Color.white)
                         .frame(width: 1.5, height: canvasHeight - rulerHeight)
+                        .shadow(color: .black.opacity(0.7), radius: 1)   // blocks have a pale ground
                         .offset(x: cd.cutTime * pixelsPerSecond - 0.75, y: rulerHeight)
                         .allowsHitTesting(false)
                         .zIndex(2.63)
@@ -1995,7 +1997,7 @@ struct TimelineView: View {
     // without it, everything set on that rect — the link halos first and foremost — stayed at the
     // MODEL's position while the block was being moved, so hanging in empty space until release.
     //
-    /// The red links of the Send tool, drawn by a method of their own: left inline in `body` this
+    /// The links of the Send tool, each in its aux's colour, drawn by a method of their own: left inline in `body` this
     /// closure (plus the rest) was more than the type-checker would take in reasonable time.
     private func drawSendLinks(_ ctx: inout GraphicsContext) {
         let focus = viewModel.sendToolFocus
@@ -2049,18 +2051,19 @@ struct TimelineView: View {
                                        scrollX: Double(scrollAnchor.x),
                                        viewportWidth: Double(viewportWidth))
                 let dst = CGPoint(x: dstX, y: ar.midY)
+                let tint = viewModel.identityColor(of: aux)
                 var path = Path()
                 LinkOverlay.appendCurve(&path, from: src, to: dst)
                 if isFocus {
-                    ctx.stroke(path, with: .color(.red.opacity(0.35)), lineWidth: 9)
-                    ctx.stroke(path, with: .color(.red.opacity(0.95)), lineWidth: 2.6)
+                    ctx.stroke(path, with: .color(tint.opacity(0.35)), lineWidth: 9)
+                    ctx.stroke(path, with: .color(tint.opacity(0.95)), lineWidth: 2.6)
                     let halo = Path(roundedRect: ar.insetBy(dx: -5, dy: -5),
                                     cornerRadius: at.cornerRadius + 5)
-                    ctx.stroke(halo, with: .color(.red.opacity(0.35)), lineWidth: 6)
-                    ctx.stroke(halo, with: .color(.red.opacity(0.9)), lineWidth: 2)
+                    ctx.stroke(halo, with: .color(tint.opacity(0.35)), lineWidth: 6)
+                    ctx.stroke(halo, with: .color(tint.opacity(0.9)), lineWidth: 2)
                 } else {
-                    ctx.stroke(path, with: .color(.red.opacity(0.18)), lineWidth: 6)
-                    ctx.stroke(path, with: .color(.red.opacity(0.45)), lineWidth: 1.8)
+                    ctx.stroke(path, with: .color(tint.opacity(0.18)), lineWidth: 6)
+                    ctx.stroke(path, with: .color(tint.opacity(0.45)), lineWidth: 1.8)
                 }
             }
         }
@@ -3259,7 +3262,7 @@ struct TimelineView: View {
             let columns = rows.map {
                 ToolOverlaySendColumn(label: $0.label, level: $0.level, enabled: $0.enabled,
                                       focused: $0.focused, automated: $0.automated,
-                                      refused: $0.refusal != nil)
+                                      refused: $0.refusal != nil, color: $0.color)
             }
             return CanvasToolOverlay(content: .sends(columns: columns,
                                                      leadingInset: crossfadeSharedPx(for: item).leading),
@@ -3365,7 +3368,7 @@ struct TimelineView: View {
         // 2 fps).
         if viewModel.renamingID == item.id { return .rename }
         if viewModel.isBaking(item.id) { return .bake }
-        // An instance of a consolidated object AT REST is drawn by the Canvas (its indigo ring and
+        // An instance of a consolidated object AT REST is drawn by the Canvas (its purple ring and
         // its badges). What animates stays rich: the automatic re-bake under way (its filling
         // circle) and the opening for editing (its ✕ and spinner). A bake is tested above.
         if item.isConsolidateInstance {
@@ -3982,7 +3985,7 @@ struct TimelineView: View {
                         c.fill(rr, with: .color(.black.opacity(0.38)))
                     }
 
-                    // A consolidated instance: the indigo ring (batched, stroked after the loop) and
+                    // A consolidated instance: the purple ring (batched, stroked after the loop) and
                     // the badges, over the mute veil and under the label, as the rich view stacks them.
                     if let badge = consolidatedBadge {
                         let ring = RoundedRectangle(cornerRadius: item.blockCornerRadius)
@@ -4026,7 +4029,7 @@ struct TimelineView: View {
                 func strokeRings(_ path: Path, opacity: Double, selected: Bool) {
                     guard !path.isEmpty else { return }
                     var rc = ctx; rc.opacity = opacity
-                    rc.stroke(path, with: .color(Color.indigo.opacity(selected ? 0.95 : 0.6)), lineWidth: 1.5)
+                    rc.stroke(path, with: .color(LinkColor.consolidate.opacity(selected ? 0.95 : 0.6)), lineWidth: 1.5)
                 }
                 strokeRings(ringPaths.0, opacity: 1.0, selected: false)
                 strokeRings(ringPaths.1, opacity: 0.25, selected: false)
@@ -4362,28 +4365,28 @@ struct TimelineView: View {
             HStack(spacing: 7) {
                 Image(systemName: line.isRefusal ? "nosign" : FeatureIcons.auxSend)
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(line.isRefusal ? Color.red : Color.accentColor)
+                    .foregroundStyle(line.isRefusal ? Color.orange : Color.accentColor)
                 Text(L(line.titleKey))
                     .font(.system(size: 11, weight: .bold))
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
             .overlay(RoundedRectangle(cornerRadius: 7)
-                .strokeBorder((line.isRefusal ? Color.red : Color.accentColor).opacity(0.4), lineWidth: 1))
+                .strokeBorder((line.isRefusal ? Color.orange : Color.accentColor).opacity(0.4), lineWidth: 1))
             .padding(.bottom, 12)
             .allowsHitTesting(false)
         } else if let s = PluginDropHint.shared.state, case .refusal(let key) = s.context {
-            // A plugin a send's box refuses: why (the same red line as a refused send).
+            // A plugin a send's box refuses: why (the same orange line as a refused send).
             HStack(spacing: 7) {
                 Image(systemName: "nosign")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Color.red)
+                    .foregroundStyle(Color.orange)
                 Text(L(key))
                     .font(.system(size: 11, weight: .bold))
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.red.opacity(0.4), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.orange.opacity(0.4), lineWidth: 1))
             .padding(.bottom, 12)
             .allowsHitTesting(false)
         } else if let s = PluginDropHint.shared.state {
