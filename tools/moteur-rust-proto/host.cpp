@@ -92,15 +92,20 @@ struct Sound { juce::AudioBuffer<float> data; double sr = 0; };
 struct SendDef { OPSend s; juce::String to; bool wet = false; OPNode node {}; std::vector<FxDef> fx {}; };
 // Le tempo et la tête de lecture, comme les donne Tracktion : la position du bloc en cours sur ce fil, sinon la dernière connue.
 struct Head { int64_t time = 0; int32_t playing = 0; }; static thread_local Head tlHead;
-static struct Transport : juce::AudioPlayHead {
+// Un rendu a le sien : il tourne pendant la lecture, à une autre fréquence.
+struct Transport : juce::AudioPlayHead {
     std::atomic<double> bpm { 120 }, sr { 48000 }; std::atomic<int> num { 4 }, den { 4 };
     juce::Optional<PositionInfo> getPosition() const override {
         PositionInfo r; const double t = (double) tlHead.time / sr.load(), q = t * bpm.load() / 60.0, bar = 4.0 * num.load() / den.load(), b = std::floor (q / bar) * bar;
         r.setIsPlaying (tlHead.playing != 0); r.setIsRecording (false); r.setIsLooping (false); r.setTimeInSeconds (t); r.setTimeInSamples (tlHead.time); r.setBpm (bpm.load()); r.setTimeSignature (TimeSignature { num.load(), den.load() });
         r.setPpqPosition (q); r.setPpqPositionOfLastBarStart (b); r.setFrameRate (juce::AudioPlayHead::fps25); return r;
     }
-} gTransport;
+};
+static Transport gTransport;
 struct Plan {
+    Transport* transport = &gTransport;
+    // Sous un solo, l'app a déjà composé qui se tait (« listening ») : les muets et les envois du document sont le dernier mot.
+    bool listened = false; juce::StringArray wetOnly;
     const std::map<juce::String, juce::XmlElement>* living = nullptr;      // dans l'app : les états que les instances tiennent, à la place de ceux du document
     std::vector<OPNode> nodes; std::vector<OPSend> sends; std::vector<std::vector<FxDef>> fx;
     std::vector<PluginDef> plugins; std::vector<std::vector<int>> chains;
@@ -268,7 +273,7 @@ static int addNode (Plan& p, OPNode n) {
 // commencée avant le bord gauche est masquée, une note à cheval sur IN part de IN ; une expression entre avec sa valeur en cours et sort au repos.
 static OPNode midiNode (Plan& p, const juce::var& it, OPNode n) {
     const auto kind = it["kind"]; const double beat = 60.0 / p.tempo, eps = 1e-9; auto ev = std::make_unique<std::vector<OPNote>>();
-    OPNode m {}; m.kind = OP_MIDI; m.start = n.start; m.duration = n.duration; m.speed = 1; m.muted = n.muted;
+    OPNode m {}; m.kind = OP_MIDI; m.start = n.start; m.duration = n.duration; m.speed = 1; m.muted = n.muted == 1;
     double from = 0, to = n.duration / beat; const double in = num (it, "loopRangeStart") / beat, out = num (it, "loopRangeEnd", n.duration) / beat; const bool loop = (bool) it["loopEnabled"] && out - in > 1e-6;
     if (loop) { from = in; to = out; m.loop_out = (out - in) * beat; m.offset = in < 0 ? std::fmod (-in, out - in) * beat : 0; }
     auto add = [&] (double b, int x, int y, int z) { ev->push_back ({ (b - from) * beat, { (uint8_t) x, (uint8_t) y, (uint8_t) z }, {} }); };
@@ -341,7 +346,7 @@ static void addItem (Plan& p, const juce::var& it, int parent, bool underHost = 
     const auto kind = it["kind"]; const auto type = kind["type"].toString();
     OPNode n {};
     n.parent = parent; n.start = num (it, "startTime"); n.duration = num (it, "duration");
-    n.muted = (bool) it["isMuted"]; n.gain_db = (float) num (it, "volume"); n.pan = (float) num (it, "pan");
+    n.muted = (bool) it["isMuted"] ? 1 : p.wetOnly.contains (it["id"].toString()) ? 2 : 0; n.gain_db = (float) num (it, "volume"); n.pan = (float) num (it, "pan");
     n.fade_in = num (it, "fadeIn"); n.fade_out = num (it, "fadeOut");
     n.curve_in = curveOf (it["fadeInCurve"]); n.curve_out = curveOf (it["fadeOutCurve"]);
     n.bend_in = (float) num (it["fadeInCurve"], "amount", 1); n.bend_out = (float) num (it["fadeOutCurve"], "amount", 1);
@@ -426,10 +431,10 @@ static void addItem (Plan& p, const juce::var& it, int parent, bool underHost = 
 }
 
 static bool loadPlan (Plan& p, const juce::var& d, const juce::File& folder, bool audio) {
-    p.folder = folder; p.loadAudio = audio;
+    p.folder = folder; p.loadAudio = audio; p.listened = d["listening"].isObject(); if (auto* w = d["listening"]["wetOnly"].getArray()) for (auto& x : *w) p.wetOnly.add (x.toString());
     if (! d.isObject()) return false;
     for (int i = 0; i < d["fxLinks"].size(); ++i) p.links[d["fxLinks"][i]["id"].toString()] = d["fxLinks"][i];
-    p.tempo = num (d, "tempo", 120); gTransport.bpm = p.tempo; gTransport.sr = p.sr; gTransport.num = (int) num (d, "timeSigNumerator", 4); gTransport.den = std::max (1, (int) num (d, "timeSigDenominator", 4)); const auto stems = d["stems"]; int master = -1;
+    p.tempo = num (d, "tempo", 120); auto& clock = *p.transport; clock.bpm = p.tempo; clock.sr = p.sr; clock.num = (int) num (d, "timeSigNumerator", 4); clock.den = std::max (1, (int) num (d, "timeSigDenominator", 4)); const auto stems = d["stems"]; int master = -1;
     auto stem = [&] (const juce::var& s, int parent) {
         OPNode n {}; n.kind = parent < 0 ? OP_MASTER : OP_STEM; n.parent = parent; n.speed = 1;
         n.muted = (bool) s["muted"]; n.gain_db = (float) num (s, "gainDb");
@@ -454,7 +459,7 @@ static bool loadPlan (Plan& p, const juce::var& d, const juce::File& folder, boo
         if (reaches (t->second, d.s.from)) { p.skipped["envoi en boucle"]++; continue; }
         // Un groupe muet au-dessus de l'émetteur coupe ses envois, sauf vers un aux qu'il contient. Une clé, elle, passe (règle de l'app).
         auto holds = [&] (int g, int i) { while (i >= 0 && i != g) i = p.nodes[(size_t) i].parent; return i == g; };
-        bool cut = false; for (int g = p.nodes[(size_t) d.s.from].parent; g >= 0 && p.nodes[(size_t) g].kind == OP_GROUP; g = p.nodes[(size_t) g].parent) cut = cut || (p.nodes[(size_t) g].muted && ! holds (g, t->second));
+        bool cut = false; for (int g = p.nodes[(size_t) d.s.from].parent; g >= 0 && p.nodes[(size_t) g].kind == OP_GROUP; g = p.nodes[(size_t) g].parent) cut = cut || (! p.listened && p.nodes[(size_t) g].muted && ! holds (g, t->second));
         if (cut) continue;
         d.s.to = t->second;
         if (d.wet) { const auto folds = d.node.folds; const int n = d.node.num_folds; d.node.parent = t->second; d.s.to = addNode (p, d.node); p.names.back() = p.names[(size_t) d.s.from] + "/" + d.to; auto& w = p.nodes.back(); w.folds = folds; w.num_folds = n; p.fx.back() = std::move (d.fx); }
@@ -589,8 +594,8 @@ static void runPlugin (Plug& q, juce::AudioBuffer<float>& b, juce::MidiBuffer& m
 }
 static void setProgram (juce::AudioPluginInstance& p, int k) { if (const int n = p.getNumPrograms(); n > 1) { k = juce::jlimit (0, n - 1, k); if (k != p.getCurrentProgram()) p.setCurrentProgram (k); } }
 static int gProg = 1, gTrip = 0, gEtat = 1; static bool gOffline = false;      // un rendu : certains plugins calculent alors plus finement (Tracktion le leur dit aussi)
-static std::unique_ptr<juce::AudioPluginInstance> openInstance (juce::AudioPluginFormatManager& fm, const PluginDef& d, double sr, int block, juce::String& err) {
-    if (const auto* k = Effect::kind (d.identifier)) { auto e = std::make_unique<Effect> (*k); e->lay (d.state); e->setPlayHead (&gTransport); e->setNonRealtime (gOffline); e->setRateAndBufferSizeDetails (sr, block); e->prepareToPlay (sr, block); return e; }
+static std::unique_ptr<juce::AudioPluginInstance> openInstance (juce::AudioPluginFormatManager& fm, const PluginDef& d, double sr, int block, juce::String& err, Transport& clock = gTransport, bool offline = gOffline) {
+    if (const auto* k = Effect::kind (d.identifier)) { auto e = std::make_unique<Effect> (*k); e->lay (d.state); e->setPlayHead (&clock); e->setNonRealtime (offline); e->setRateAndBufferSizeDetails (sr, block); e->prepareToPlay (sr, block); return e; }
     juce::PluginDescription desc; const bool vst = d.identifier.endsWith (".vst3"); desc.pluginFormatName = vst ? "VST3" : "AudioUnit"; desc.uniqueId = d.hash; desc.deprecatedUid = d.oldHash;
     desc.fileOrIdentifier = vst || d.identifier.startsWith ("AudioUnit:") ? d.identifier : "AudioUnit:Effects/" + d.identifier;      // les vieux projets n'ont que « aumf,FQ4p,FabF »
     desc.name = d.name;
@@ -601,12 +606,12 @@ static std::unique_ptr<juce::AudioPluginInstance> openInstance (juce::AudioPlugi
         for (const auto t = juce::Time::getMillisecondCounter(); ! done && juce::Time::getMillisecondCounter() - t < 20000;) CFRunLoopRunInMode (kCFRunLoopDefaultMode, 0.005, true);
     }
     if (! p) return {};
-    p->enableAllBuses(); p->setPlayHead (&gTransport); p->setNonRealtime (gOffline);
+    p->enableAllBuses(); p->setPlayHead (&clock); p->setNonRealtime (offline);
     p->setPlayConfigDetails (d.instrument ? 0 : 2, 2, sr, block);
     juce::MemoryBlock mb; if (d.bytes ? d.bytes->getSize() > 0 : d.state.isNotEmpty() && mb.fromBase64Encoding (d.state)) { const auto& b = d.bytes ? *d.bytes : mb;
         if (gProg) setProgram (*p, d.program);
         p->setStateInformation (b.getData(), (int) b.getSize());
-        if (gTrip) { juce::MemoryBlock x; if (gTrip > 1) p->prepareToPlay (sr, block); p->getStateInformation (x); auto q = fm.createPluginInstance (desc, sr, block, err); q->enableAllBuses(); q->setPlayHead (&gTransport); q->setNonRealtime (gOffline); if (gProg) setProgram (*q, d.program); q->setPlayConfigDetails (d.instrument ? 0 : 2, 2, sr, block); q->setStateInformation (x.getData(), (int) x.getSize()); p = std::move (q); } }
+        if (gTrip) { juce::MemoryBlock x; if (gTrip > 1) p->prepareToPlay (sr, block); p->getStateInformation (x); auto q = fm.createPluginInstance (desc, sr, block, err); q->enableAllBuses(); q->setPlayHead (&clock); q->setNonRealtime (offline); if (gProg) setProgram (*q, d.program); q->setPlayConfigDetails (d.instrument ? 0 : 2, 2, sr, block); q->setStateInformation (x.getData(), (int) x.getSize()); p = std::move (q); } }
     if (d.layout.isNotEmpty() && ! d.instrument) p->setBusesLayout (readLayout (*p, d.layout));
     p->prepareToPlay (sr, block);
     // Certains (Devil-Loc) n'acceptent leur état qu'une fois préparés : relu, et redonné s'il n'a pas pris. D'autres (ValhallaDelay) réécrivent leur
@@ -618,7 +623,7 @@ static std::unique_ptr<juce::AudioPluginInstance> openInstance (juce::AudioPlugi
             if (gProg) setProgram (*p, d.program);
             p->setStateInformation (want.getData(), (int) want.getSize()); p->getStateInformation (now);
             if (const char* o = getenv ("OP_ETAT")) { int k = 0; for (const auto* x : { &want, static_cast<const juce::MemoryBlock*> (&got), static_cast<const juce::MemoryBlock*> (&now) }) juce::File (o).getChildFile (d.name + "_" + juce::String (k++)).replaceWithData (x->getData(), x->getSize()); }
-            if (now != want) { inert.insert (d.identifier); p.reset(); return openInstance (fm, d, sr, block, err); }
+            if (now != want) { inert.insert (d.identifier); p.reset(); return openInstance (fm, d, sr, block, err, clock, offline); }
             p->releaseResources(); p->prepareToPlay (sr, block);
         }
     }
@@ -657,6 +662,7 @@ static void threadStop (void* c, int32_t) {
 }
 // Les notes qui sonnent dans chaque instrument, vues d'ici : à la fin il ne doit en rester aucune.
 struct Tally { std::bitset<128> on; std::atomic<int> now { 0 }; }; static Tally gTally[256]; static std::atomic<int> gHeld { 0 }, gHeldMax { 0 };
+static void letGo (int serial) { if (serial >= 256) return; auto& t = gTally[serial]; gHeld.fetch_sub (t.now.exchange (0)); t.on.reset(); }      // une instance s'en va avec les notes qu'elle tenait
 static FILE* gMidiLog = nullptr; static int64_t gClock = 0;      // --midi-log : chaque message donné à un instrument, à son horloge
 static void fillMidi (int32_t id, const OPMidi* ev, int32_t nev) {
     tlMidi->clear();

@@ -57,6 +57,7 @@ struct Take { std::string path; int first, count; };
 struct RecRun { void* rec = nullptr; int64_t c0 = 0, c1 = -1; std::vector<Take> takes; };
 
 struct Session {
+    Transport* transport = &gTransport;
     double sr; int H, S; bool offline; int workers; bool best = offline;      // le filtre des fichiers : celui du rendu, ou celui de la lecture
     int64_t delay = 0, margin = 256, ahead = 0;
     std::shared_ptr<Doc> doc;                     // celui de `pair`
@@ -73,7 +74,7 @@ struct Session {
     std::shared_ptr<Doc> open (const juce::File& f, const std::shared_ptr<Doc>& last) { auto D = read (juce::JSON::parse (f), f.getParentDirectory()); return D ? fit (D, last) : nullptr; }
     // En deux temps : tout ce qui est long, sur n'importe quel fil (un seul à la fois), puis les plugins, sur le fil principal.
     std::shared_ptr<Doc> read (const juce::var& json, const juce::File& folder, const std::map<juce::String, juce::XmlElement>* living = nullptr) {
-        auto D = std::make_shared<Doc>(); auto& plan = D->plan; plan.cache = &sounds; plan.sr = sr; plan.living = living; const bool ok = loadPlan (plan, json, folder, true); plan.living = nullptr; if (! ok) return nullptr;
+        auto D = std::make_shared<Doc>(); auto& plan = D->plan; plan.cache = &sounds; plan.sr = sr; plan.transport = transport; plan.living = living; const bool ok = loadPlan (plan, json, folder, true); plan.living = nullptr; if (! ok) return nullptr;
         for (auto& s : plan.sounds) D->src.push_back ({ { s->data.getNumChannels() > 0 ? s->data.getReadPointer (0) : nullptr, s->data.getNumChannels() > 1 ? s->data.getReadPointer (1) : nullptr }, s->data.getNumSamples(), s->sr });
         std::map<juce::String, int> seen; for (auto& n : plan.names) { if (const int k = seen[n]++) n << "#" << k; D->slot.push_back (slotOf (n)); }
         for (auto& d : plan.plugins) { const auto a = d.uid + "|" + d.identifier + "|", z = "|" + juce::String (d.layout.hashCode64()); d.base = d.uid + "|" + d.identifier + z; d.key = a + juce::String (d.state.hashCode64()) + z; }
@@ -99,7 +100,7 @@ struct Session {
                 if (! have) { serial = serials++; ++D->fresh; trims = std::make_shared<std::array<float, 4>>(); trims->fill (NAN); }
                 juce::String err; auto q = makePlugin (*formats, d, sr, S, err, have); if (! q) { fprintf (stderr, "plugin absent, laissé de côté : %s (%s) %s\n", d.name.toRawUTF8(), d.identifier.toRawUTF8(), err.toRawUTF8()); continue; }
                 // Une instance qui s'en va emporte les notes qu'elle tenait.
-                if (! have) { auto one = q.p; q.p = std::shared_ptr<juce::AudioPluginInstance> (one.get(), [one, serial] (auto*) mutable { auto& t = gTally[serial % 256]; gHeld.fetch_sub (t.now.exchange (0)); t.on.reset(); one.reset(); }); }
+                if (! have) { auto one = q.p; q.p = std::shared_ptr<juce::AudioPluginInstance> (one.get(), [one, serial] (auto*) mutable { letGo (serial); one.reset(); }); }
                 q.serial = serial; q.last = trims; D->open[id] = { base, q.p, trims, serial }; o.print = 1 + (uint64_t) serial;
                 o.key = k == f.plugins[0] ? f.key : 0; o.id = (int) D->owned.size(); o.latency = q->getLatencySamples(); D->built.lag (o, q); to.push_back (o); D->owned.push_back (std::move (q));
             }

@@ -42,7 +42,7 @@ typedef struct OPFold { double start, end, loop_in, loop_out; } OPFold;
 typedef struct OPNode {
     int32_t kind, parent;        // parent : indice du groupe, du stem ou du master
     double  start, duration;
-    int32_t source, muted;
+    int32_t source, muted;      // muted : 1 = muet ; 2 = entendu par ses seuls envois
     double  offset, speed;       // offset : secondes de SOURCE
     double  loop_in, loop_out;   // secondes de source (groupe : du temps de son contenu), vides = pas de boucle
     double  fade_in, fade_out;

@@ -54,7 +54,6 @@ struct Editor {
 };
 static thread_local int tlHosted = -1; static PlugRegion* gRegion = nullptr;
 static void onCrash (int s) { if (gRegion) gRegion->culprit.store (tlHosted); signal (s, SIG_DFL); raise (s); }
-static std::unique_ptr<juce::AudioPluginInstance> openInstance (juce::AudioPluginFormatManager&, const PluginDef&, double sr, int block, juce::String& err);
 
 static int pluginHost (std::map<std::string, std::string>& a) {
     const int sock = atoi (a["fd"].c_str()), block = atoi (a["block"].c_str()); const double sr = atof (a["sr"].c_str());

@@ -84,6 +84,9 @@ final class EditViewModel {
     /// Which watch of the document is the live one (`--engine=rust` only, @see EditViewModel+RustEngine).
     @PerceptionIgnored var rustWatch = 0
     @PerceptionIgnored var photographingForRust = false
+    /// The content roots about to be rendered, when they are not the model's own object as it stands: the Rust engine
+    /// reads the document and never the engine calls made around the render. Taken by the render itself.
+    @PerceptionIgnored var rustRenderContent: [UUID: SoundObject] = [:]
     @PerceptionIgnored var itemsWriteCount = 0
     @PerceptionIgnored var enforcingOneOpenGroupPerLane = false
     /// The last `commitMoveDrop` was taken back because it would have overwritten an open stage (Q2).

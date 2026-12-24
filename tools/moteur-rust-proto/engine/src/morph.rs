@@ -25,6 +25,8 @@ pub struct Fade {
     pub lit: bool,
     /// Muet qui change : 1 il le devient, -1 il ne l'est plus.
     pub mute: i32,
+    /// Pareil pour la sortie directe seule : muet, ou entendu par ses seuls envois.
+    pub quiet: i32,
     /// Un bout de chaîne neuf se tait le temps de sa latence : l'ancien joue jusque-là. `edge` : la même chose pour les arêtes neuves.
     pub wait: i64, pub edge: i64,
     pub old: *const Shared, pub was: usize,
@@ -34,10 +36,10 @@ impl Fade {
     /// Le nœud doit-il tourner à ce bloc, quoi que dise son nouvel état ?
     pub fn holds(&self, pos: i64) -> bool { self.lit && self.next == pos && self.done < self.len }
     /// Le fondu du muet, à la sortie du nœud et de ses envois. `done` est déjà au bloc suivant.
-    pub fn hush(&self, b: &mut Stereo) {
+    pub fn hush(&self, way: i32, b: &mut Stereo) {
         let n = b[0].len() as i64;
-        if self.mute == 0 || self.done > self.len { return; }
-        for c in b { for (i, x) in c.iter_mut().enumerate() { let g = ((self.done - n + i as i64) as f32 + 0.5) / self.len as f32; *x *= if self.mute > 0 { 1.0 - g } else { g }; } }
+        if way == 0 || self.done > self.len { return; }
+        for c in b { for (i, x) in c.iter_mut().enumerate() { let g = ((self.done - n + i as i64) as f32 + 0.5) / self.len as f32; *x *= if way > 0 { 1.0 - g } else { g }; } }
     }
     /// Le raccord vaut-il encore à cette horloge ? Un geste de transport qui passe par là l'annule.
     pub fn step(&mut self, pos: i64, n: usize) -> bool {
@@ -340,7 +342,7 @@ pub unsafe extern "C" fn op_morph_prepare(dst: *mut Engine, src: *mut Engine, tw
         if let Some(m) = &mid { if m.inner.is_none() && shared(&nd.fx[m.p..m.np], &so(j).fx[m.p..m.gp]) { *twice += 1; } }
         let moved = !core[i] && !still(i, j);
         let differ = d.shape[i].print != s.shape[j].print;
-        nd.fade = Some(Box::new(Fade { tail: stereo(n), sides: nd.sides.iter().map(|_| stereo(n)).collect(), tmp: stereo(n), env: stereo(n), next: i64::MIN, done: i64::MAX / 2, len: FADE.max(n as i64), lit: false, mute: nd.muted as i32 - so(j).muted as i32, wait, edge: fresh, old: s, was: j,
+        nd.fade = Some(Box::new(Fade { tail: stereo(n), sides: nd.sides.iter().map(|_| stereo(n)).collect(), tmp: stereo(n), env: stereo(n), next: i64::MIN, done: i64::MAX / 2, len: FADE.max(n as i64), lit: false, mute: nd.muted as i32 - so(j).muted as i32, quiet: (nd.muted || nd.dry_off) as i32 - (so(j).muted || so(j).dry_off) as i32, wait, edge: fresh, old: s, was: j,
             source: nd.clip.is_some() && (differ || moved), window: nd.env.is_some() && (differ || moved), mid }));
     }
     let mut orphans = vec![];

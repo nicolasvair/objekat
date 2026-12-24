@@ -30,6 +30,11 @@ NS_ASSUME_NONNULL_BEGIN
 /// app hands the document over again. Main thread, once per turn at most.
 @property (nonatomic, copy, nullable) void (^onNeedsDocument)(void);
 
+/// The document as it stands NOW, for a render: called on the main thread, answers how to write it (called later, from
+/// any thread, any number of times) and its folder. With an object: it alone, on a bare Main; `neutral` = without its
+/// own fader, window and fades. nil = no project, or no such object.
+@property (nonatomic, copy, nullable) NSData* _Nullable (^ _Nullable (^onPhotograph)(NSString* _Nullable objectID, BOOL neutral, NSString* _Nullable * _Nonnull folder))(void);
+
 /// What was not wired yet and was called, by selector, with the count.
 - (NSDictionary<NSString*, NSNumber*>*)missingCalls;
 

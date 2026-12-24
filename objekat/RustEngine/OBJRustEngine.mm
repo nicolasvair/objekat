@@ -10,12 +10,14 @@
 namespace oprust {
 #include "../../tools/moteur-rust-proto/player.h"
 #include "../../tools/moteur-rust-proto/rack.h"
+#include "../../tools/moteur-rust-proto/bounce.h"
 }
 #pragma clang diagnostic pop
 
 #import "OBJRustEngine.h"
 #import "../OBJEngineCore.h"
 #include "../OBJEngineShared.h"
+#include "../OBJRenderTap.h"
 #include "../OBJVirtualAudioDevice.h"
 
 using oprust::Player;
@@ -24,6 +26,21 @@ static NSString* rustNS(const juce::String& s) { NSString* n = [NSString stringW
 static juce::String rustJ(id _Nullable s) { return [s isKindOfClass:[NSString class]] ? juce::String::fromUTF8([(NSString*) s UTF8String]) : juce::String(); }
 
 static __unsafe_unretained OBJRustEngine* gCurrent = nil;
+
+/// The project as it stood at one instant: the model (written to JSON only when a render reads it) and the state of
+/// every instance. A render reads nothing else, so the project may change, or be closed, right after.
+struct OBJRustFrozen {
+    NSData* (^document)(void) = nil; juce::File folder; std::map<juce::String, juce::String> states;
+    std::vector<std::pair<double, double>> ranges;
+    ~OBJRustFrozen() { [document release]; }
+};
+/// One render under way.
+struct OBJRustRender {
+    std::shared_ptr<OBJRustFrozen> what; std::unique_ptr<oprust::Bounce> bounce; std::shared_ptr<OBJExportTap> tap;
+    juce::File file; double from = 0, to = 0, sr = 48000; int bits = 24; bool dither = false, ring = false; std::atomic<float> peak { 0 }, progress { 0 };
+    std::atomic<bool> cancelled { false }; std::string error; void (^done)(BOOL, NSString* _Nullable) = nil;
+    ~OBJRustRender() { [done release]; }
+};
 
 /// The card hands its blocks to whichever player is in place. `player` changes only while the card does not call.
 struct OBJRustCardCallback : juce::AudioIODeviceCallback {
@@ -63,9 +80,13 @@ struct OBJRustCardCallback : juce::AudioIODeviceCallback {
     NSMutableDictionary<NSString*, NSNumber*>* _missing;
     double _tempo; NSInteger _num, _den; double _loopA, _loopB; BOOL _noCard;
     std::vector<double> _parseMs, _readMs, _fitMs;    // main thread
+    std::mutex _reading;                              // one document read at a time: the sounds are shared
+    std::map<std::string, std::shared_ptr<OBJRustFrozen>> _frozen;
+    std::multimap<std::string, std::shared_ptr<OBJRustRender>> _objectRenders; std::map<std::string, float> _renderPeaks;
+    std::shared_ptr<OBJRustRender> _export; std::shared_ptr<OBJExportTap> _exportTap;
 }
 
-@synthesize onNeedsDocument = _onNeedsDocument, onEditorVisibilityChanged = _onEditorVisibilityChanged, onPluginParamTouched = _onPluginParamTouched, onLinkedPluginStateSynced = _onLinkedPluginStateSynced, onConsolidateEditParamChanged = _onConsolidateEditParamChanged;
+@synthesize onNeedsDocument = _onNeedsDocument, onPhotograph = _onPhotograph, onEditorVisibilityChanged = _onEditorVisibilityChanged, onPluginParamTouched = _onPluginParamTouched, onLinkedPluginStateSynced = _onLinkedPluginStateSynced, onConsolidateEditParamChanged = _onConsolidateEditParamChanged;
 
 + (OBJEngineCore*)makeStandingIn {
     NSAssert(gCurrent == nil, @"one engine per process");
@@ -133,9 +154,8 @@ static BOOL LaunchHasFlag(NSString* f) { return [[[NSProcessInfo processInfo] ar
 // MARK: The document
 
 - (void)openDocument:(NSData*)json folder:(NSString*)folder {
-    static std::mutex oneAtATime;
     const uint64_t mine = ++_asked;
-    std::lock_guard<std::mutex> g(oneAtATime);
+    std::lock_guard<std::mutex> g(_reading);
     if (mine != _asked.load()) return;                    // a newer state is behind this one
     std::shared_ptr<Player> p; { std::lock_guard<std::mutex> h(_playerLock); p = _player; }
     const double t0 = juce::Time::getMillisecondCounterHiRes();
@@ -248,17 +268,9 @@ static BOOL LaunchHasFlag(NSString* f) { return [[[NSProcessInfo processInfo] ar
 - (NSInteger)ensureBridgeSendFrom:(NSString*)from toAux:(NSString*)aux levelDb:(float)db gated:(BOOL)gated position:(NSInteger)position alive:(BOOL)alive { return 1; }
 - (BOOL)retargetBridgeSendFrom:(NSString*)from oldAux:(NSString*)a newAux:(NSString*)b { return YES; }
 
-// MARK: Renders — not there yet, and said at once: a caller must never wait for an answer that will not come
+// MARK: Renders
 
-- (void)refuse:(void (^)(BOOL))done { done = [[done copy] autorelease]; NSLog(@"[RUST] rendu refusé : pas encore branché"); if (done) dispatch_async(dispatch_get_main_queue(), ^{ done(NO); }); }
-- (void)renderGroupToFileAsync:(NSString*)i filePath:(NSString*)f start:(double)a end:(double)b completion:(void (^)(BOOL))done { [self refuse:done]; }
-- (void)renderClipToFileAsync:(NSString*)i filePath:(NSString*)f start:(double)a end:(double)b completion:(void (^)(BOOL))done { [self refuse:done]; }
-- (void)renderObjectAloneToFileAsync:(NSString*)i filePath:(NSString*)f start:(double)a end:(double)b sampleRate:(double)sr bitDepth:(NSInteger)bits completion:(void (^)(BOOL))done { [self refuse:done]; }
-- (void)renderConsolidateContentToFileAsync:(NSString*)i filePath:(NSString*)f start:(double)a end:(double)b faders:(NSArray<NSDictionary*>*)faders completion:(void (^)(BOOL))done { [self refuse:done]; }
-- (void)exportMixToFileAsync:(NSString*)f start:(double)a end:(double)b sampleRate:(double)sr bitDepth:(NSInteger)bits dithering:(BOOL)d onEditCopy:(BOOL)c completion:(void (^)(BOOL, NSString*))done {
-    done = [[done copy] autorelease]; [self refuse:^(BOOL ok) { if (done) done(NO, @"The Rust engine does not export yet."); }]; }
-- (void)exportMixToFileAsync:(NSString*)f fromSnapshot:(NSString*)s rangeIndex:(NSInteger)i start:(double)a end:(double)b sampleRate:(double)sr bitDepth:(NSInteger)bits dithering:(BOOL)d completion:(void (^)(BOOL, NSString*))done {
-    [self exportMixToFileAsync:f start:a end:b sampleRate:sr bitDepth:bits dithering:d onEditCopy:YES completion:done]; }
+#include "OBJRustRenders.h"
 
 // MARK: Everything else
 

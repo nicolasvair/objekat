@@ -11,15 +11,13 @@ savoir que c'est fini. Le tenir à jour à chaque étape finie (§1 et §4). Der
 | Étapes 0 à 9 (prototype séparé) | finies |
 | 10.0 à 10.3 (ouvrir, lire, boucler, gestes, dans l'app) | finies |
 | 10.4 (plugins) | finie, commit `b7085b62` ; seuil tenu à moitié : états relus identiques, 10 scénarios verts, 12 attendent l'export |
-| **Export dans l'app** (avancé de l'étape 11) | **en cours, non commité** : voir ci-dessous |
+| **Export et rendus dans l'app** (avancés de l'étape 11), solo compris | finis : `branchement_moteur_rust.md`, « L'export et les rendus » |
 | 10.5 (cartes, entrées, enregistrement, écoute, MIDI en direct, contrôleurs) | pas commencée |
 | 10.6 (173 scénarios sous les deux moteurs) | pas commencée |
 | 11 (reste : vu-mètres, sondes) et 12 (ARA) | pas commencées |
 
-Export, ce qui est écrit : `tools/moteur-rust-proto/bounce.h` (un rendu = une session à part, avec son horloge et ses instances), `objekat/RustEngine/OBJRustRenders.h`
-(copie figée, mix, avancement, annulation), `objekat/OBJRenderTap.h` (formats, crêtes, sonie, sortis d'`OBJEngineCore.mm`).
-Reste, dans l'ordre : 1. compiler et comparer le mix à Tracktion ; 2. rendus d'un objet, d'un groupe, d'un consolidé (`renderGroup…`, `renderClip…`, `renderObjectAlone…`,
-`renderConsolidateContent…`), en retouchant le DOCUMENT et non le graphe ; 3. rejouer les 12 scénarios avec `tools/run_both_engines.py` (app Debug) ; 4. moteur éteint contre références.
+**Suite, dans l'ordre** : 1. 10.5 (cartes, entrées, enregistrement, écoute, MIDI en direct, contrôleurs), d'abord sur carte simulée ; 2. 10.6. Plusieurs scénarios
+lisent la structure interne de Tracktion (`debug.engine_chain`, `debug.chain_audit`, moitiés du repli mono, prises de clés) : il faudra y prouver le son, pas la structure.
 
 Rien de la branche n'est poussé. Jamais écouté, fenêtres de plugins jamais vues.
 
@@ -102,8 +100,8 @@ soit le bloc (hors plugins), 0 allocation, et tous les contrôles des étapes pr
 | 7 | **Fini** : MIDI complet, notes vers un hôte isolé | 65 projets verts, isolés ou non |
 | 8 | **Fini** : modifier pendant la lecture | 0 bloc raté, 0 clic, pendant des rafales de gestes sur de vrais projets |
 | 9 | **Fini** : plugins tiers, isolation, pannes, changement d'état, éditeurs hors processus (jamais montrés à l'écran) | 41 plugins sur 55 à ≤ -100 dBFS, 11 aléatoires, 3 différents ; 0 bloc manqué au calme |
-| 10 | (10.0 à 10.4 faites : `--engine=rust` ouvre, lit, boucle, suit les gestes et tient les plugins ; suite : **l'export dans l'app**, avancé de l'étape 11 car il prouve les scénarios de plugins, puis 10.5 ; voir `branchement_moteur_rust.md`) Branchement derrière `OBJEngineCore`, interrupteur **éteint** par défaut, sur la branche | interrupteur éteint : app identique ; allumé : les scénarios verts sous Tracktion le sont aussi |
-| 11 | Export, rendus en tâche de fond, FX link, vu-mètres, sondes | scénarios de ces familles |
+| 10 | (10.0 à 10.4 faites : `--engine=rust` ouvre, lit, boucle, suit les gestes et tient les plugins ; l'export et les rendus aussi, avancés de l'étape 11 ; suite : 10.5 ; voir `branchement_moteur_rust.md`) Branchement derrière `OBJEngineCore`, interrupteur **éteint** par défaut, sur la branche | interrupteur éteint : app identique ; allumé : les scénarios verts sous Tracktion le sont aussi |
+| 11 | (export, rendus et FX link faits) vu-mètres, sondes | scénarios de ces familles |
 | 12 | ARA | à décider avec l'utilisateur : porter ou garder en C++ |
 
 Familles, nombre de méthodes et difficulté : `etape0_moteur_rust.md` §4. Scénarios déjà rouges sous Tracktion, à ne pas

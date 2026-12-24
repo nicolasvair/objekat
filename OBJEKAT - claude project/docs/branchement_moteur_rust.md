@@ -136,7 +136,7 @@ Un plugin retiré reste 20 s en réserve (une annulation le reprend), puis se fe
 - Rouges faute d'une **sonde ou d'un vu-mètre** : channel_picks, fader_width, parking_leftovers, plugin_meters.
 - Non concluants (rouges ou trop longs sous Tracktion aussi) : plugin_expert, fxlink_duplicate_ids, fxlink_state_persistence, mono_remove, fx_tool.
 
-Conséquence : **l'export passe avant 10.5**, c'est lui qui prouve le reste.
+Conséquence : l'export est passé avant 10.5 ; résultat dans « L'export et les rendus ».
 
 Trouvé en route :
 - L'avance d'un départ se réglait sur le coût d'un bloc à l'arrêt (CHENE : 0,5 ms, contre 2,2 en lecture) : lecture juste après l'ouverture = 5 à 16 ms perdues. Chaque état a sa moyenne.
@@ -147,6 +147,40 @@ Trouvé en route :
 
 **Pas fait** : fenêtres de plugins écrites mais **jamais vues** ; vu-mètres par plugin et réduction de gain, mesure du gain compensé, contrôleurs (`setAutomationOverride`, 10.5), ARA (12), plugins isolés dans l'app.
 Pitch Shift reste sans effet, comme sous Tracktion : l'app est compilée sans étireur.
+
+## L'export et les rendus (24 décembre 2026)
+
+Un rendu est une **session à part** (`tools/moteur-rust-proto/bounce.h`) : sa propre horloge, ses propres instances de plugins, faites depuis une copie figée (le document et l'état
+des instances). La lecture continue. Côté app : `objekat/RustEngine/OBJRustRenders.h` ; formats, crêtes et sonie communs aux deux moteurs : `objekat/OBJRenderTap.h`.
+Pour rendre un objet, un groupe ou un consolidé, on retouche le **document**, jamais le graphe (`photographForRustRender`).
+
+**Le solo** n'est pas dans le modèle, donc pas dans le document : le moteur l'ignorait. `underListening` pose sur la copie donnée au moteur ce que `AudibilitySnapshot` a décidé (muets,
+envois coupés, fenêtres ouvertes), et la liste `listening.wetOnly` : les objets entendus par leurs seuls envois (solo d'un aux), dont le nœud coupe la sortie directe. Rien n'en va dans un fichier.
+
+| Mesuré, hors ligne ou carte simulée, jamais écouté | |
+|---|---|
+| Export des 68 projets | tous sortis ; écarts avec Tracktion = ses défauts connus (0 hors seuil avec `--compat`) |
+| Rendu isolé et consolidé, 16 projets | identiques, hors défauts connus et taille de bloc |
+| Solo de chaque objet, d'un enfant de groupe, d'un aux, 15 projets | identiques, hors défauts connus ; un filtre finit de sonner quand son groupe est ouvert par le solo (Tracktion le coupe), une courbe à -69 dB |
+| Export pendant la lecture | identique au bit près à l'export à l'arrêt ; 0 anneau vide |
+| Annuler un export | 0,02 s, aucun fichier laissé ; le suivant est bon |
+| FLAC 24 bits | mêmes échantillons que le WAV |
+| Lecture et gestes, 68 projets | 68 sur 68 et 68 sur 68 |
+| Interrupteur éteint | 68 exports identiques au bit près |
+
+**Trouvé et corrigé** : rouvrir un projet pouvait remettre un plugin à ses réglages d'origine (8 fois sur 16 dans `scenario_mono_fold`), et l'enregistrement suivant l'aurait écrit. Un document
+d'avant la réouverture recréait l'instance sans son état. Une instance que personne n'a déclarée reçoit désormais l'état du chargement (`Rack::hold`). 16 sur 16 depuis.
+
+**Scénarios**, `tools/run_both_engines.py`, app Debug, 41 passés sous les deux moteurs :
+- **Verts sous les deux (26)** : channel_width, fxlink_drag, gain_stage, send_plugins_reopen, midi_parallel_instruments, manual_link_migration, cross_paste, tabs, stem_plugin_state, aux_solo,
+  consolidate_feedback, consolidate_variant, export_prefs, export_preview, export_queue, flac_archive, flac_renders, loudness, render_latency_start, render_smoothing, reverse_then_render, solo_hold,
+  fxlink_state_sync, plugin_state_undo, presets, undo_plugin_cache.
+- **Rouges faute d'une sonde de la structure de Tracktion (8)**, le son restant à y prouver en 10.6 : mono_fold (ses contrôles de son sont verts), fxlink (1 contrôle), mono_parallel, sidechain (5), channel_picks, export_sends_keys (la lecture ; l'export est vert),
+  nested_consolidate_overlap (aucun défaut de modèle, l'agencement du moteur seul), consolidate_instance_level (plugin d'essai `objKeyProbe`).
+- **export_regions** : l'avancement du lot recule un instant entre deux régions. Défaut de l'**app** (`exportJob` reste à 1 après la région finie), vu ici parce que les rendus sont courts ; non corrigé.
+- **Rouges sous Tracktion aussi (6)** : consolidate, consolidate_during_render (rendu trop court pour son chronomètre : 0,4 s ; arrêt en 0,23 à 0,29 s), export_background, mapping_render_inert, fxlink_duplicate_ids, plugin_expert.
+
+Essais : `tools/moteur-rust-etape0/essais/` (`rendus_objets.py`, `solos.py`, `export_en_lecture.py`, `compare_series.py`).
 
 ## Points à trancher par l'utilisateur
 

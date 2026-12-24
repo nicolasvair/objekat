@@ -99,16 +99,21 @@ struct Rack {
     // ---- l'instance
     static juce::String laid (const Held& h) { return Effect::pack (*h.effect, [&] (const char* n) { return h.tree[n].toString(); }); }
     static void lay (Held& h) { if (h.p) static_cast<Effect*> (h.p.get())->lay (laid (h)); }
+    // Une instance neuve, à personne encore. Le fichier a changé de place depuis : le même plugin, par son nom, comme Tracktion.
+    std::unique_ptr<juce::AudioPluginInstance> make (const PluginDef& d, double rate, int n, juce::String& err, Transport& clock, bool offline) {
+        auto p = openInstance (fm, d, rate, n, err, clock, offline); const juce::String format = d.identifier.endsWith (".vst3") ? "VST3" : "AudioUnit";
+        if (! p && ! Effect::kind (d.identifier)) for (auto& k : known.getTypes()) if (k.pluginFormatName == format && k.fileOrIdentifier != d.identifier && (k.name == d.name || (d.hash != 0 && k.uniqueId == d.hash))) {
+            auto e = d; e.identifier = k.fileOrIdentifier; e.name = k.name; e.hash = k.uniqueId; juce::String no; if ((p = openInstance (fm, e, rate, n, no, clock, offline))) break; }
+        return p;
+    }
     void open (Held& h) {
         if (h.p || (h.internal && ! h.effect) || h.error.isNotEmpty()) return;
-        const double t = nowMs(); auto d = def (h); if (h.effect) d.state = laid (h); juce::String err; auto p = openInstance (fm, d, sr, block, err);
-        // Le fichier a changé de place depuis : le même plugin, par son nom, comme Tracktion.
-        if (! p) for (auto& k : known.getTypes()) if (k.pluginFormatName == h.format && k.fileOrIdentifier != d.identifier && (k.name == d.name || (d.hash != 0 && k.uniqueId == d.hash))) { auto e = d; e.identifier = k.fileOrIdentifier; e.name = k.name; e.hash = k.uniqueId; juce::String no; if ((p = openInstance (fm, e, sr, block, no))) break; }
+        const double t = nowMs(); auto d = def (h); if (h.effect) d.state = laid (h); juce::String err; auto p = make (d, sr, block, err, gTransport, false);
         if (! p) { h.error = err.isEmpty() ? "ERROR! - This plugin couldn't be loaded!" : err; return; }
         h.serial = serials++; h.last = std::make_shared<std::array<float, 4>>(); h.last->fill (NAN);
         // Une instance qui s'en va emporte les notes qu'elle tenait.
         auto one = std::shared_ptr<juce::AudioPluginInstance> (std::move (p));
-        h.p = std::shared_ptr<juce::AudioPluginInstance> (one.get(), [one, serial = h.serial] (auto*) mutable { auto& t2 = gTally[serial % 256]; gHeld.fetch_sub (t2.now.exchange (0)); t2.on.reset(); one.reset(); });
+        h.p = std::shared_ptr<juce::AudioPluginInstance> (one.get(), [one, serial = h.serial] (auto*) mutable { letGo (serial); one.reset(); });
         if (h.effect) h.born = juce::var(); else if (! h.tree.hasProperty ("layout")) h.born = widths (h.p->getBusesLayout()); else if (h.born.isVoid()) h.born = juce::var();
         h.p->addListener (&h); h.dirty.store (true); h.reshaped.store (false); h.lag = h.p->getLatencySamples(); list (h); ++opened; worstOpen = std::max (worstOpen, nowMs() - t);
         if (h.group.isNotEmpty()) seed (h);
@@ -167,10 +172,13 @@ struct Rack {
         if (best == shelf.end()) best = std::find_if (shelf.begin(), shelf.end(), [&] (auto& h) { return fits (h) && h->tree["state"] == wanted["state"]; });
         if (best == shelf.end()) return nullptr; auto h = *best; shelf.erase (best); return h;
     }
-    // Rend faux si le plugin est introuvable. Une clé déjà tenue garde son instance ET ses réglages.
+    // Rend faux si le plugin est introuvable. Une clé déjà tenue et déclarée garde son instance ET ses réglages.
     bool hold (const juce::String& key, const juce::String& owner, const juce::String& identifier, const juce::String& format, const juce::String& name, const juce::String& xml, bool instrument, bool renew = false) {
-        if (auto h = find (key)) { if (! renew) { h->owner = owner; h->instrument = instrument; return true; } park (key); }
-        auto t = parse (xml); if (! t.isValid()) t = describe (identifier, format, name); if (! t.isValid()) return false;
+        auto t = parse (xml);
+        // Sans propriétaire : un document l'a ouverte avant qu'on la déclare, peut-être celui d'avant une réouverture, qui ne sait rien de ses
+        // réglages. L'état donné ici fait alors foi.
+        if (auto h = find (key)) { if (! renew && (h->owner.isNotEmpty() || ! t.isValid())) { h->owner = owner; h->instrument = instrument; return true; } park (key); }
+        if (! t.isValid()) t = describe (identifier, format, name); if (! t.isValid()) return false;
         strip (t); auto h = take (key, identifier, t);
         if (h) { ++reused; apply (*h, t); if (h->instrument != instrument) h = nullptr; }
         if (! h) { h = std::make_shared<Held>(); h->tree = t; }

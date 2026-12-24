@@ -25,7 +25,103 @@ private final class RustDocumentFeed: @unchecked Sendable {
     }
 }
 
+/// A solo, as the Rust engine reads it: its presence says the mutes and the sends of the document are already composed.
+struct RustListening: Codable {
+    /// Heard only through what they send to a soloed aux: their direct output is cut, after their every tap.
+    var wetOnly: [UUID]
+}
+
 extension EditViewModel {
+
+    /// The document as it is HEARD: a solo is a listening state, never written in the model, and the Rust engine knows
+    /// the document only. The rule stays the one of `AudibilitySnapshot`; here it is laid on a copy.
+    private func underListening(_ doc: ProjectDocument) -> ProjectDocument {
+        guard audibility.soloActive else { return doc }        // the plain mutes: the engine reads them itself
+        func walk(_ list: [SoundObject], ancestors: [SoundObject]) -> [SoundObject] {
+            list.map { o in
+                var r = o
+                r.isMuted = GroupInstrumentRule.isEmptyClip(o) ? midiSilence(of: o, ancestors: ancestors) : audibility.isSilenced(o)
+                for i in r.sends.indices where r.sends[i].enabled && sendIsGated(sender: o.id, aux: r.sends[i].auxID) { r.sends[i].enabled = false }
+                if soloOpensWindow(of: o) {                     // an infinite bus: no edge, and its curves count from the project's zero
+                    r.automation = o.automation.shiftedInTime(by: o.automationOrigin)
+                    r.isInfinite = true; r.fadeIn = 0; r.fadeOut = 0
+                }
+                if case .group(let children, let open) = o.kind { r.kind = .group(children: walk(children, ancestors: [o] + ancestors), isExpanded: open) }
+                return r
+            }
+        }
+        var heard = doc
+        heard.items = walk(doc.items, ancestors: [])
+        heard.stems = doc.stems?.map { var s = $0; if s.id != mainStemID { s.muted = false }; return s }   // laid on each object above
+        heard.listening = RustListening(wetOnly: Array(audibility.wetOnlySenders))
+        return heard
+    }
+
+    /// What a render reads: the document as it stands, or one object of it on its own, written only when asked
+    /// (@see OBJRustEngine.onPhotograph).
+    private func photographForRustRender(_ objectID: String?, neutral: Bool,
+                                         _ folder: AutoreleasingUnsafeMutablePointer<NSString?>) -> (() -> Data?)? {
+        photographingForRust = true
+        defer { photographingForRust = false }
+        var doc = projectDocument(items: items, consolidateDefinitions: Array(consolidateDefinitions.values))
+        if let objectID {
+            guard let id = UUID(uuidString: objectID), let root = rustRenderRoot(id, neutral: neutral) else { return nil }
+            doc.items = [root]
+            // Nothing of the bus it goes through: the Main alone, bare.
+            doc.stems = [Stem(id: mainStemID, name: "Main", colorIndex: 0, format: .stereo)]
+        } else {
+            doc = underListening(doc)
+        }
+        folder.pointee = (projectURL?.deletingLastPathComponent().path ?? NSTemporaryDirectory()) as NSString
+        return { try? JSONEncoder().encode(doc) }
+    }
+
+    /// The object as a render of it alone reads it: on the Main, with none of what surrounds it. `neutral` = a bake,
+    /// whose fader, window and fades stay live on the instance: they are left out, and the tail of its chain is let ring.
+    private func rustRenderRoot(_ id: UUID, neutral: Bool) -> SoundObject? {
+        let given = rustRenderContent.removeValue(forKey: id)
+        guard var root = given ?? find(id: id) else { return nil }
+        // The object alone is as audible as it is in the mix (the caller lays a solo on it otherwise). A bake and a
+        // content are the model's, whatever is being listened to.
+        if given == nil, !neutral, audibility.isSilenced(root) { root.isMuted = true }
+        let host = ancestorChain(of: id).first { $0.isGroup && !$0.instruments.isEmpty }
+        root.stemID = nil
+        if neutral {
+            // The very rule of a consolidated object's content, so the wave is the one this root renders.
+            let sends = root.sends
+            root = SoundObject.contentRoot(fromSidecar: root, def: ConsolidateDefinition(id: UUID(), name: "", wave: "", rootIsContent: false))
+            root.sends = sends                       // the ones towards an aux of its own content are heard in it
+            let ring = 3600.0                        // the render itself stops when the chain falls silent
+            if root.loopEnabled {
+                // A loop would go on past the end: its chain rings from outside it.
+                var chain = root
+                chain.id = UUID(); chain.instruments = []; chain.sends = []; chain.loopEnabled = false
+                chain.duration += ring; chain.channelMode = .lr
+                root.plugins = []; root.automation = root.automation.filter { lane in
+                    if case .plugin(let key, _) = lane.param { return root.instruments.contains { $0.id == key } }
+                    return false
+                }
+                chain.kind = .group(children: [root], isExpanded: false)
+                root = chain
+            } else {
+                root.duration += ring
+            }
+        }
+        // A MIDI object with no instrument of its own is played by the group above that has one: of that group, only this.
+        if let host {
+            var frame = host
+            frame.stemID = nil; frame.plugins = []; frame.sends = []; frame.volume = 0; frame.pan = 0; frame.isMuted = false
+            frame.fadeIn = 0; frame.fadeOut = 0; frame.loopEnabled = false; frame.channelMode = .lr
+            frame.automation = host.automation.filter { lane in
+                if case .plugin(let key, _) = lane.param { return host.instruments.contains { $0.id == key } }
+                return false
+            }.shiftedInTime(by: host.automationOrigin)      // an infinite bus counts from the project's zero
+            frame.isInfinite = true
+            frame.kind = .group(children: [root], isExpanded: false)
+            root = frame
+        }
+        return root
+    }
 
     /// Hands the current document over, and listens for its next change. Does nothing under the usual engine.
     func sendDocumentToRustEngine() {
@@ -33,15 +129,19 @@ extension EditViewModel {
         rustWatch &+= 1                       // the previous watch is over: one at a time
         let mine = rustWatch
         rust.onNeedsDocument = { [weak self] in MainActor.assumeIsolated { guard let self, !self.isLoadingProject else { return }; self.sendDocumentToRustEngine() } }
+        rust.onPhotograph = { [weak self] id, neutral, folder in
+            MainActor.assumeIsolated { self?.photographForRustRender(id, neutral: neutral, folder) }
+        }
         // Read BEFORE the watch is laid. The plugins' states stay where they are: the engine's instances hold them.
         photographingForRust = true
         defer { photographingForRust = false }
-        let doc = projectDocument(items: items, consolidateDefinitions: Array(consolidateDefinitions.values))
+        let doc = underListening(projectDocument(items: items, consolidateDefinitions: Array(consolidateDefinitions.values)))
         // The paths are absolute in memory: the folder only serves a project that kept relative ones.
         RustDocumentFeed.shared.post(doc, folder: projectURL?.deletingLastPathComponent().path ?? NSTemporaryDirectory(), to: rust)
         withPerceptionTracking {
             _ = (items, stems, tempo, timeSigNumerator, timeSigDenominator)
             _ = (consolidateDefinitions, fxLinks, recordInputs)
+            _ = audibility
         } onChange: { [weak self] in
             // Called BEFORE the write, and once: the photograph waits for the end of the gesture's own turn.
             DispatchQueue.main.async {

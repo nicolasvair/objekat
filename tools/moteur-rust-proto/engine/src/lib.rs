@@ -253,6 +253,8 @@ struct Node {
     lat: i64,
     slack: i64,
     muted: bool,
+    /// Entendu par ses seuls envois : sa sortie directe est coupée, après toutes ses prises (le solo d'un aux).
+    dry_off: bool,
     /// Tourne aussi transport arrêté : en aval d'une entrée, ou bus sans fin.
     always: bool,
     env: Option<Envelope>,
@@ -609,8 +611,10 @@ impl Shared {
         }
         if let (true, Some(f)) = (fading, &mut fade) { f.done += n as i64; }
         let hush = fading && fade.as_ref().is_some_and(|f| f.mute != 0 && f.done <= f.len);
-        main.silent = !any || nd.muted && !hush;
-        if hush { let f = fade.as_ref().unwrap(); f.hush(&mut main.buf); for o in sends.iter_mut() { f.hush(&mut o.buf); } }
+        let shut_main = fading && fade.as_ref().is_some_and(|f| f.quiet != 0 && f.done <= f.len);
+        main.silent = !any || (nd.muted || nd.dry_off) && !shut_main;
+        if shut_main { let f = fade.as_ref().unwrap(); f.hush(f.quiet, &mut main.buf); }
+        if hush { let f = fade.as_ref().unwrap(); for o in sends.iter_mut() { f.hush(f.mute, &mut o.buf); } }
         else if nd.muted { for o in sends.iter_mut() { o.silent = true; } }
         nd.fade = fade;
         if nd.kind != FEED && !nd.ring.is_null() { (*nd.ring).write(t_out, (!main.silent).then_some(&main.buf), n); }
@@ -983,7 +987,7 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
             let (start, end, b) = (dsp::to_samples(f.start, sr), dsp::to_samples(f.end, sr), if c.compat != 0 { n as i64 } else { 1 });
             Fold { start, end, open: start.div_euclid(b) * b, close: (end + b - 1).div_euclid(b) * b, inn, len: if f.loop_out > f.loop_in { len.max(1) } else { 0 }, from, per: per.max(1.0 / sr), sr }
         }).collect();
-        built.push(Node { folds, notes, player, gate, keys: std::ptr::null(), events: Events::new(notey[i]), played: Events::new(notey[i]), kind: x.kind, lout: lout[i], lat: lat[i], slack: 0, fade: None, release: 0, replay: i64::MIN, muted: x.muted != 0, always: live[i] || x.duration >= 1e5, env, clip, edges: vec![], sides: side_keys.iter().map(|_| stereo(n)).collect(), fx,
+        built.push(Node { folds, notes, player, gate, keys: std::ptr::null(), events: Events::new(notey[i]), played: Events::new(notey[i]), kind: x.kind, lout: lout[i], lat: lat[i], slack: 0, fade: None, release: 0, replay: i64::MIN, muted: x.muted == 1, dry_off: x.muted == 2, always: live[i] || x.duration >= 1e5, env, clip, edges: vec![], sides: side_keys.iter().map(|_| stereo(n)).collect(), fx,
                           gain: [Ramp::new(g.0), Ramp::new(g.1)], auto, taps, outs, lost: false, ring: std::ptr::null(),
                           input: (x.source.max(0) as usize, x.channels.max(1) as usize) });
     }
