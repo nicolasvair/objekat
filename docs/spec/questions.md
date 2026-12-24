@@ -25,6 +25,8 @@
 | E-APP-02 | M-APP-10 | Fenêtre ouverte, la question peut s'afficher et bloquer le script. Sans fenêtre, la réponse est « oui, continuer » : un projet modifié n'est pas enregistré. |
 | E-APP-03 | M-APP-05 | L'API est éteinte par défaut, avec une case dans les réglages. E-APP-04 est à corriger avant ; mesurer aussi le coût au repos. |
 | E-APP-04 | M-APP-13 | Un second Objekat prend l'adresse du premier, et fermer l'un peut supprimer celle de l'autre. Aucune liste des Objekat ouverts. |
+| E-CTL-01 | M-CTL-01 | ⌘Z ne touche pas aux liens, sauf à ce qu'une coupe leur a fait. |
+| E-CTL-02 | M-CTL-02 | Le solo ne peut pas être relié à un contrôleur. |
 
 Détail, avec les endroits du code : [ecarts_design.md](ecarts_design.md).
 
