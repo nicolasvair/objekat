@@ -7,7 +7,7 @@ Interface : [../interface/projet.md](../interface/projet.md)
 - **M-PRJ-01** Un projet est un dossier : `samples/`, `waveforms/`, et un fichier `.objekat` par version. Les anciens projets en `.json` s'ouvrent et gardent leur nom. Un dossier déplacé pendant que le projet est ouvert est suivi ; un dossier disparu n'est jamais recréé sans demande.
 - **M-PRJ-02** Enregistrer sous un autre nom dans le même dossier crée une version qui partage les fichiers.
 - **M-PRJ-03** Aucune version ni sauvegarde automatique.
-- **M-PRJ-04** Un fichier importé reste où il est ; le projet y fait référence. Seuls sont écrits dans le projet : prises, consolidés, sons de vidéos, conversions.
+- **M-PRJ-04** Un fichier importé reste où il est ; le projet y fait référence. Seuls sont écrits dans le projet : prises, consolidés, sons de vidéos, conversions, tables de couleur (LUT).
 - **M-PRJ-05** Coller depuis un autre projet ne copie pas les fichiers.
 
 ## Format
