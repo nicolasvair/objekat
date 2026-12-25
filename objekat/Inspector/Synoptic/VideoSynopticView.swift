@@ -290,6 +290,11 @@ private struct VideoEffectEditorView: View {
             .padding(14)
             .frame(width: 320)
             .opacity(effect.isEnabled ? 1 : 0.5)
+        } else {
+            // The effect is gone (an undo, the API): its window goes too. Left with nothing to show, the panel
+            // would shrink to 0 × 0 and stay there, unseen, holding the keyboard.
+            Color.clear.frame(width: 1, height: 1)
+                .onAppear { DispatchQueue.main.async { VideoEffectEditorWindow.close(effectID: effectID) } }
         }
     }
 }
