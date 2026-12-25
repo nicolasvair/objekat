@@ -478,7 +478,7 @@ relancé). Deux vrais trous de test comblés : l'anneau après un geste tardif, 
 
 **Laissé** : une courbe de panoramique garde un reste sous -91 dBFS sur 450 échantillons selon le départ ; la note d'un clip qui finit pile au bord d'un bloc s'éteint un échantillon trop tôt.
 **Trouvé, NON corrigé** : `gestes midi_bords` donne parfois un autre son (-40 dBFS d'écart) pour la note du second synthé d'Apple, toujours le même des deux. Le moteur d'avant cette session le fait aussi (7 fois
-sur 18, app Debug ; 10 sur 17 avec le nouveau). En Release : 0 sur 35 avant, 7 sur 38 après ; ce travail peut donc le rendre plus fréquent. Hors ligne, 13 départs différents donnent le même son. Cause non trouvée.
+sur 18, app Debug ; 10 sur 17 avec le nouveau). En Release : 1 sur 35 avant, 7 sur 38 après ; ce travail le rend peut-être plus fréquent, trop peu d’essais pour le dire. Hors ligne, 13 départs différents donnent le même son. Cause non trouvée.
 
 **Soupçons NON reproduits** : fin de fichier d'une prise si le disque se fige au moment exact du stop (`rec.rs`) ; boucles de moins de 32 par bloc (`Runs`) dépassées dans de très gros blocs.
 
