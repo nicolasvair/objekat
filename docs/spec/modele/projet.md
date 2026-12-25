@@ -15,15 +15,15 @@ Interface : [../interface/projet.md](../interface/projet.md)
 - **M-PRJ-06** Le fichier est du JSON lisible, avec un numéro de format.
 - **M-PRJ-07** Un projet ancien s'ouvre et est converti ; il n'est réécrit qu'à l'enregistrement.
 - **M-PRJ-08** Les formats jusqu'à 24 ne s'ouvrent plus. **[écart E-PRJ-01]**
-- **M-PRJ-09** Un projet d'un format plus récent que l'application s'ouvre après un avertissement, qui propose d'enregistrer une nouvelle version du projet : le fichier d'origine reste intact. **[écart E-PRJ-02]**
+- **M-PRJ-09** Un projet d'un format plus récent que l'application s'ouvre après un avertissement. ⌘S ouvre alors « Enregistrer sous » : le fichier d'origine ne peut pas être écrasé. **[écart E-PRJ-02]**
 - **M-PRJ-10** Enregistrer ne laisse jamais un fichier à moitié écrit.
 - **M-PRJ-19** Un enregistrement qui échoue est toujours annoncé, avec sa raison. **[écart E-PRJ-03]**
 
 ## Fichiers qui bougent
 
 - **M-PRJ-11** Fichier introuvable : l'objet reste, muet, avec tous ses réglages.
-- **M-PRJ-12** Fichier modifié par une autre application : rechargé sans rien demander, hors annulation.
-- **M-PRJ-13** Disque éjecté : Objekat lâche ses fichiers, les objets deviennent muets et reviennent au rebranchement.
+- **M-PRJ-12** Fichier modifié par une autre application : rechargé sans rien demander, hors annulation. Vérifié à l'ouverture, au retour dans Objekat et au retour dans l'onglet ; pendant la lecture, il attend l'arrêt. Un objet Melodyne n'est pas rechargé, pour garder ses retouches.
+- **M-PRJ-13** Disque éjecté : Objekat lâche ses fichiers, les objets deviennent muets et reviennent tous au rebranchement, Melodyne, consolidés et vidéos compris. **[écart E-PRJ-04]** Pendant un export, un rendu, un chargement ou un enregistrement qui lit ce disque, l'éjection est refusée.
 - **M-PRJ-14** Rien n'est effacé pour de bon : le nettoyage met à la corbeille.
 - **M-PRJ-15** Convertir en FLAC ne se fait que si le résultat est identique, à l'échantillon près.
 
