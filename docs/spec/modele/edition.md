@@ -40,13 +40,13 @@ Interface : [../interface/edition.md](../interface/edition.md), [../interface/ti
 ## Réunir
 
 - **M-EDI-21** Réunir demande des objets du même type, qui se suivent sur la même ligne, dans le même conteneur, sans rien entre eux. Pour des sons : le même fichier lu en continu, sans écart.
-- **M-EDI-22** Pour les autres types, un écart devient du silence. Les réglages de l'objet de gauche gagnent ; une courbe qui n'existe qu'à droite est gardée.
+- **M-EDI-22** Pour les autres types, un écart devient du silence. Les réglages de l'objet de gauche gagnent ; une courbe qui n'existe qu'à droite est gardée. Fondus : entrée du premier, sortie du dernier, aucun aux jointures.
 - **M-EDI-23** Refusé pour : boucle, infini, consolidé, ARA.
 
 ## Copie
 
-- **M-EDI-24** Une copie reprend tout : mix, envois, plugins avec leurs réglages du moment, courbes. Elle ne partage rien avec l'original, sauf un FX link ou un contenu consolidé.
-- **M-EDI-25** Envois et clés internes à ce qu'on copie visent les copies. Ceux qui visaient l'extérieur continuent d'y viser.
+- **M-EDI-24** Une copie reprend tout : mix, envois, plugins avec leurs réglages du moment, courbes. Elle ne partage rien avec l'original, sauf un FX link ou un contenu consolidé. Les liens avec un contrôleur ne sont pas copiés (M-CTL-04).
+- **M-EDI-25** Envois et clés internes à ce qu'on copie visent les copies. Ceux qui visaient l'extérieur continuent d'y viser. Entre deux projets : M-PRJ-18.
 
 ## Annulation
 
