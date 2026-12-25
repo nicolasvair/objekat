@@ -1199,3 +1199,23 @@ pub unsafe extern "C" fn op_destroy(e: *mut Engine) {
     e.s.waiter.wake_all(&e.s.signal.0, false);
     for t in e.threads { let _ = t.join(); }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Un geste posé plus loin que ce qui est prêt : jusque-là, l'anneau rend du silence, pas le son d'un tour plus tôt.
+    #[test]
+    fn a_gap_in_the_ring_is_silent() {
+        unsafe {
+            let r = op_ring_create(1024);
+            let one: Stereo = [vec![1.0; 256], vec![1.0; 256]];
+            for k in 0..8 { (*r).write(k * 256, Some(&one), 256); }
+            op_ring_rewind(r, 2048 + 300);
+            (*r).write(2048 + 300, Some(&one), 256);
+            let (mut a, mut b) = ([9.0f32; 300], [9.0f32; 300]);
+            assert!((*r).read(2048, &mut a, &mut b) && a.iter().chain(&b).all(|x| *x == 0.0));
+            assert!((*r).read(1600, &mut a[..100], &mut b[..100]) && a[..100].iter().all(|x| *x == 1.0), "ce qui était prêt reste");
+            op_ring_destroy(r);
+        }
+    }
+}

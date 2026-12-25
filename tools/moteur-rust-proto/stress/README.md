@@ -11,6 +11,11 @@ l'app veulent aussi `OBJ_STRESS_APP`. Carte simulée, HOME cloné, aucune fenêt
 | `monkey.py rust\|tracktion GRAINE N SECONDES JOBS` | gestes au hasard dans l'app, tirés de la description que l'API donne d'elle-même |
 | `abuse.py rust\|tracktion [cas]` | cartes extrêmes, fichiers retirés en lecture, onglets, sorties brutales, rafales, mémoire |
 | `unplug.py [cas]` | un disque (image créée puis retirée) éjecté, arraché en lecture ou pendant un export ; un fichier réécrit sur place |
+| `tsan.py GRAINE N JOBS [--app\|--rt]` | courses entre fils (ThreadSanitizer, après `./sanitize.sh tsan`) : la session d'`op-proto`, ou `--app` : le lecteur de l'app. `--rt` (RealtimeSanitizer, sur `build/op-proto`) : ce qui alloue ou verrouille sur le fil de la carte |
+| `mutants.py --work DIR [--n 60] [--seed 0] [--jobs 3] [--files …] [--at fichier.rs:ligne]` | change un signe du moteur à la fois et passe tous les tests : un `SURVIT` est une ligne que rien ne surveille, ou un changement sans effet. Le moteur d'origine n'est pas touché |
+
+À côté : [`../invariants/invariants.py`](../invariants/invariants.py) `--work DIR --seed 0 --count 20 [--only bloc,saut,notes] [--reduce]` : des projets au hasard dont le son ne doit PAS
+changer quand on change ce qui ne compte pas (taille des blocs, départ, décalage, coupe, ordre, groupe neutre, tours déroulés…). Pas de référence à écrire, pas besoin de Tracktion.
 
 La lecture sur disque se force par l'environnement : `OP_STREAM_MB=0` (tout sur disque), `OP_STREAM_KEEP_MB=0` (rien gardé), `OP_DISK_MS=50` (disque lent), `OP_STREAM_STATS=1` (compteurs d'`op-proto`).
 
