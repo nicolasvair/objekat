@@ -30,6 +30,9 @@
 | E-EDI-07 | S-EDI-08 | Couper pendant la lecture laisse un bloc audio de silence sur l'objet coupé (commentaire de `cutAsked`, jamais mesuré ici). Travail délicat dans le moteur. |
 | E-GRP-01 | M-GRP-26 | Elle est remplacée par du silence. |
 | E-GRP-02 | M-GRP-25 | Il le fait sans prévenir. |
+| E-GRP-03 | I-GRP-01 | Le groupe se pose par-dessus l'objet resté entre les autres (`createGroup`, `makeSubgroup`). |
+| E-GRP-04 | I-GRP-01 | Un objet d'un groupe et un objet hors groupe : le premier est ignoré sans le dire. Deux objets de deux groupes : rien ne se passe (`createGroupFromSelection`). |
+| E-GRP-05 | I-GRP-03 | La partie cachée des enfants redevient audible et peut se superposer à un voisin (`disbandGroup`). |
 | E-EXP-01 | S-EXP-03 | En direct, la qualité est un cran en dessous. |
 | E-EXP-02 | S-EXP-04 | Le solo en cours s'entend dans le fichier. |
 | E-APP-01 | M-APP-06 | Un pan hors limites est ramené sans que la réponse le signale. Les autres valeurs restent à vérifier. |

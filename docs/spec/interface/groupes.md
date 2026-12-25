@@ -4,9 +4,9 @@ Modèle : [../modele/groupes.md](../modele/groupes.md) · Son : [../moteur/group
 
 ## Groupes
 
-- **I-GRP-01** ⌘G groupe la sélection. Sur une zone, il découpe ce qui dépasse et groupe l'intérieur.
+- **I-GRP-01** ⌘G groupe la sélection. Sur une zone, il découpe ce qui dépasse et groupe l'intérieur. Si le groupe devait recouvrir un objet non sélectionné, il se pose sur une ligne libre juste à côté. **[écart E-GRP-03]** Refusé, avec la raison, si les objets ne sont pas dans le même groupe. **[écart E-GRP-04]**
 - **I-GRP-02** ⌘G sur une zone vide crée un groupe vide de cette taille ; refusé, avec la raison, s'il recouvrirait quelque chose.
-- **I-GRP-03** Dissoudre rend les enfants à leur place exacte sur la timeline.
+- **I-GRP-03** Dissoudre rend les enfants à leur place exacte sur la timeline, rognés aux bords du groupe : on garde ce qu'on entendait. **[écart E-GRP-05]**
 - **I-GRP-04** Un groupe ouvert montre ses enfants sur leurs lignes, sous son bloc ; ce qui dépasse de sa fenêtre reste visible, grisé.
 
 ## Boucle d'un objet
