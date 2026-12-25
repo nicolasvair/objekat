@@ -14,6 +14,9 @@ Allow 30 to 45 minutes, most of it spent cloning.
   actually asks of it: the macOS 26 SDK, a Swift 6 compiler driving the target in **language
   mode 5** (`SWIFT_VERSION = 5.0`), and a deployment target of macOS 12.0. If an older Xcode
   builds it, so much the better — but you will be the first to know.
+- **Rust** (`cargo`, from <https://rustup.rs>), stable: the app also carries its own audio engine, `tools/moteur-rust-proto/engine`,
+  built by a phase of the Xcode project. No crate is downloaded. The Release build is universal, so it needs both targets:
+  `rustup target add aarch64-apple-darwin x86_64-apple-darwin`. That engine stays off unless the app is launched with `--engine=rust`.
 - `git`, with an identity configured (`git config --global user.email …`): rebuilding the
   engine makes commits.
 - ~3 GB of disk: Tracktion and JUCE are large repositories.
