@@ -33,7 +33,7 @@ Interface : [../interface/edition.md](../interface/edition.md), [../interface/ti
 
 - **M-EDI-16** Refermer, insérer ou dupliquer du temps agit dans un seul conteneur : le plus haut que la sélection touche. Rien ne bouge en dehors.
 - **M-EDI-17** Seules les lignes sélectionnées bougent. Le conteneur ne change de durée que si toutes ses lignes sont prises.
-- **M-EDI-18** Depuis la règle, c'est le temps lui-même : marqueurs, régions et commentaires suivent. La boucle de lecture suit à l'insertion, pas à la suppression.
+- **M-EDI-18** Depuis la règle, c'est le temps lui-même : marqueurs, régions et commentaires suivent. La boucle de lecture suit aussi ; si tout ce qu'elle entoure est supprimé, elle s'éteint. **[écart E-EDI-02]**
 - **M-EDI-19** Un commentaire suit son début : avant le trou il reste, dedans il disparaît, après il glisse.
 - **M-EDI-20** Un groupe en boucle ou un consolidé ouvert refuse qu'on insère ou retire du temps dedans.
 
