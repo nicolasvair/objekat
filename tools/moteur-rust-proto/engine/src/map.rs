@@ -30,8 +30,9 @@ pub struct Run {
 pub struct Runs { a: [Run; 32], n: usize }
 impl std::ops::Deref for Runs { type Target = [Run]; fn deref(&self) -> &[Run] { &self.a[..self.n] } }
 
-const LEN: usize = 256;
-pub struct Map { segs: [UnsafeCell<Seg>; LEN], count: AtomicU64 }
+/// Assez pour qu'une prise retrouve son départ après des centaines de gestes : le journal relit la table depuis là.
+const LEN: usize = 4096;
+pub struct Map { segs: Box<[UnsafeCell<Seg>]>, count: AtomicU64 }
 unsafe impl Sync for Map {}
 
 impl Seg {
@@ -47,7 +48,7 @@ impl Seg {
 }
 
 impl Map {
-    fn new() -> Self { Map { segs: std::array::from_fn(|_| UnsafeCell::new(Seg::default())), count: AtomicU64::new(0) } }
+    fn new() -> Self { Map { segs: (0..LEN).map(|_| UnsafeCell::new(Seg::default())).collect(), count: AtomicU64::new(0) } }
     fn push(&self, s: Seg) {
         let n = self.count.load(Relaxed);
         unsafe { *self.segs[n as usize % LEN].get() = s };
@@ -222,5 +223,13 @@ mod tests {
             }
             assert!(!held && count == 5, "{count}");
         }
+    }
+    /// Une longue prise : le journal part de là où elle a commencé, quel que soit le nombre de gestes posés depuis.
+    #[test]
+    fn journal_keeps_its_start() {
+        let m = Map::new();
+        for k in 0..1500 { m.push(Seg { clock: k * 10, time: 90000 + k * 10, playing: 1, ..Seg::default() }); }
+        let mut at = [0i64; 8];
+        assert_eq!((unsafe { op_map_journal(&m, 0, 15000, at.as_mut_ptr(), 4) }, at[0], at[1]), (1, 0, 90000));
     }
 }
