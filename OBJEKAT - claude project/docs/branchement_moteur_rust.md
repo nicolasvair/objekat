@@ -477,6 +477,12 @@ Mutations : 88 jugées, 51 vues, 2 qui ne compilent pas, 35 survivent. Celles lu
 relancé). Deux vrais trous de test comblés : l'anneau après un geste tardif, la courbure d'une automation (que `--compat` fait calculer par l'hôte, donc jamais comparée).
 
 **Laissé** : une courbe de panoramique garde un reste sous -91 dBFS sur 450 échantillons selon le départ ; la note d'un clip qui finit pile au bord d'un bloc s'éteint un échantillon trop tôt.
+**Trouvé, NON corrigé** : `gestes midi_bords` donne parfois un autre son (-40 dBFS d'écart) pour la note du second synthé d'Apple, toujours le même des deux. Le moteur d'avant cette session le fait aussi (7 fois
+sur 18, app Debug ; 10 sur 17 avec le nouveau). En Release : 0 sur 35 avant, 7 sur 38 après ; ce travail peut donc le rendre plus fréquent. Hors ligne, 13 départs différents donnent le même son. Cause non trouvée.
+
 **Soupçons NON reproduits** : fin de fichier d'une prise si le disque se fige au moment exact du stop (`rec.rs`) ; boucles de moins de 32 par bloc (`Runs`) dépassées dans de très gros blocs.
 
 **Pas couvert** : vraie carte, écoute, Intel, plugins tiers, fenêtres ; Miri, loom et la couverture de code (téléchargements nécessaires) ; la cause des rappels lents de `perf.xruns`.
+
+**Non-régression** (état final) : `verify --compat` 0 hors seuil ; `check_session` 0 problème ; tests Rust 17 sur 17 ; `son` 68 sur 68 ; `gestes` 67 sur 68 (`midi_bords`, ci-dessus) ; app Debug pour ces deux-là.
+Relations, 22 graines de plus dont 10 tout sur disque : un écart, le reste de panoramique ci-dessus. TSan, 15 séances de plus : 0 alerte.
