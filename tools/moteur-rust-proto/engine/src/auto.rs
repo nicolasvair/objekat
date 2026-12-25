@@ -189,4 +189,13 @@ mod tests {
             for (i, x) in heard(from, 40000, block).iter().enumerate() { let y = whole[from as usize + i]; assert!((x - y).abs() < 5e-5, "départ {from}, bloc {block}, {i} : {x} au lieu de {y}"); }
         }
     }
+    /// La courbure entre deux points : la même formule que l'app (`bend`), que `--compat` ne fait jamais passer par ici.
+    #[test]
+    fn a_bent_segment() {
+        for c in [-0.9f32, -0.3, 0.3, 0.6, 0.95] {
+            let p = [OPPoint { t: 1.0, v: -30.0, c }, OPPoint { t: 3.0, v: 10.0, c: 0.0 }];
+            assert!((value(&p, 2.0) - (-30.0 + 40.0 * (1.0 - c) / 2.0)).abs() < 1e-4 && value(&p, 1.0) == -30.0 && (value(&p, 3.0) - 10.0).abs() < 1e-4, "{c}");
+            assert!((1..200).all(|k| value(&p, 1.0 + k as f64 * 0.01) > value(&p, 0.99 + k as f64 * 0.01)), "{c} : la courbe recule");
+        }
+    }
 }
