@@ -18,10 +18,10 @@ Modèle : [../modele/edition.md](../modele/edition.md) · Son : [../moteur/editi
 
 ## Temps
 
-- **I-EDI-09** ⌥⌘D duplique la zone en repoussant la suite. La règle offre aussi insérer et supprimer du temps.
-- **I-EDI-10** Quand la coupure traverse un groupe ou un aux, on demande : Réunir, Garder coupés ou Annuler. Le choix n'est pas mémorisé.
-- **I-EDI-11** Le menu contextuel offre « Réunir » quand les objets le permettent (M-EDI-21).
+- **I-EDI-09** ⌥⌘D duplique la zone, ou sans zone les objets sélectionnés, en repoussant la suite. **[écart E-EDI-05]** La règle offre aussi insérer et supprimer du temps.
+- **I-EDI-10** Insérer, supprimer ou dupliquer du temps à travers un groupe ou un aux pose une question : Réunir (il reste entier et change de durée), Garder coupés ou Annuler. Le choix n'est pas mémorisé. Pas de question pour l'outil Coupe, ni pour une boucle, un consolidé ou un infini.
+- **I-EDI-11** Le menu contextuel offre « Réunir » quand les objets le permettent (M-EDI-21) ; sinon la commande est grisée, avec la raison.
 
 ## Annulation
 
-- **I-EDI-12** ⌘Z annule, ⌘⇧Z refait. Une série de crans de molette rapprochés compte pour un seul pas.
+- **I-EDI-12** ⌘Z annule, ⌘⇧Z refait, un pas à la fois, y compris dans un consolidé ouvert. **[écart E-EDI-06]** Une série de crans de molette rapprochés compte pour un seul pas.

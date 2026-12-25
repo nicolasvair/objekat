@@ -26,6 +26,8 @@
 | E-EDI-02 | M-EDI-18 | La boucle suit à l'insertion, pas à la suppression. |
 | E-EDI-03 | M-EDI-26 | À la main, un geste qui ne change rien vide « refaire » (`pushUndo`) ; l'API le remet déjà. |
 | E-EDI-04 | M-EDI-30 | Un réglage dans un plugin externe ne crée pas de pas : ⌘Z l'annule avec le geste d'avant. Limite : certains changements ne sont pas annoncés à Objekat. |
+| E-EDI-05 | I-EDI-09 | Sans zone, ⌥⌘D fait la même chose que ⌘D et recouvre la suite. |
+| E-EDI-06 | I-EDI-12 | Dans un consolidé ouvert, ⌘Z abandonne toute l'édition et le referme (`performUndoShortcut`), comme Échap. Travail délicat. |
 | E-GRP-01 | M-GRP-26 | Elle est remplacée par du silence. |
 | E-GRP-02 | M-GRP-25 | Il le fait sans prévenir. |
 | E-EXP-01 | S-EXP-03 | En direct, la qualité est un cran en dessous. |
