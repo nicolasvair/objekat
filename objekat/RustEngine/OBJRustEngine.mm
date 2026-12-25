@@ -197,7 +197,8 @@ static BOOL LaunchHasFlag(NSString* f) { return [[[NSProcessInfo processInfo] ar
     auto next = std::make_shared<Player>(sr, h, _formats);
     auto* rack = _rack.get(); auto* bay = _bay.get(); next->x.ara = true; next->x.lend = [rack, bay](const oprust::PluginDef& d, const juce::String& id) { if (d.ara) return bay->lend(d, id); auto g = rack->lend(d, id); return g ? oprust::Doc::Open { {}, g->p, g->last, g->serial } : oprust::Doc::Open {}; };
     next->x.taps = _taps.get(); next->x.ear = OBJRustTaps::hear;
-    if (_player) { next->playing = false; next->want = std::llround((double) _player->head() / _player->sr * sr); if (_player->playing) next->play(); else next->seek(next->want); }
+    if (_player) { next->playing = false; next->want = std::llround((double) _player->head() / _player->sr * sr); if (_player->playing) next->play(); else next->seek(next->want);
+        if (_player->loopOut > _player->loopIn) { const double k = sr / _player->sr; next->loop(std::llround((double) _player->loopIn * k), std::llround((double) _player->loopOut * k)); } }      // the app never says a loop twice
     if (!_noCard) _cards->removeAudioCallback(&_card);
     { std::lock_guard<std::mutex> g(_playerLock); std::swap(_player, next); }
     if (next) next->halt();                               // the instances pass from one player to the other: nobody plays them now
@@ -276,7 +277,8 @@ static BOOL LaunchHasFlag(NSString* f) { return [[[NSProcessInfo processInfo] ar
 - (double)currentPlaybackPosition { return (double) _player->head() / _player->sr; }
 - (BOOL)isCurrentlyPlaying { return _player->playing || _takeWaits; }
 
-- (void)setTracktionLoopRegionFrom:(double)a to:(double)b { _loopA = a; _loopB = b; }
+/// A loop already on follows its new bounds at once, as Tracktion's transport does (a marker let go under a recording).
+- (void)setTracktionLoopRegionFrom:(double)a to:(double)b { _loopA = a; _loopB = b; if (_player->loopOut > _player->loopIn) [self activateTracktionLoop]; }
 - (void)activateTracktionLoop { _player->loop(_player->samples(_loopA), _player->samples(_loopB)); }
 - (void)deactivateTracktionLoop { _player->loop(0, 0); }
 - (BOOL)applyTracktionLoopFrom:(double)a to:(double)b enabled:(BOOL)on { return _player->loop(on ? _player->samples(a) : 0, on ? _player->samples(b) : 0); }
