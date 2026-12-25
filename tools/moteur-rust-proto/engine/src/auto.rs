@@ -114,7 +114,8 @@ impl Auto {
 
     /// Le lissage part de la valeur exacte à l'ouverture de l'objet. Reprise en cours de route : le même que si on avait lu
     /// depuis là ; une seconde en arrière suffit (20 constantes de temps).
-    fn seed(&mut self, r: &mut [Ramp; 2], t: i64) {
+    fn seed(&mut self, r: &mut [Ramp; 2], k: &OPTick) {
+        let t = k.t;
         let (g, ph) = (self.g, self.phase);
         let snap = |t: i64| (t - ph).div_euclid(g) * g + ph;
         let open = (self.opens - ph).div_euclid(self.snap) * self.snap + ph;
@@ -133,16 +134,18 @@ impl Auto {
             x += g;
         }
         self.hold = at;
+        // On entre au milieu d'un pas : le lissage a déjà fait ce bout de chemin.
+        if k.into > 0 && t >= at { self.aim(r, t); for r in r.iter_mut() { r.skip(k.into); } }
     }
 
     pub fn run(&mut self, r: &mut [Ramp; 2], clock: i64, ticks: &[OPTick], a: &mut [f32], b: &mut [f32]) {
         if let Some(t) = self.carry {
             if self.next == i64::MIN { self.aim(r, t); for r in r.iter_mut() { r.land(); } }
-        } else if clock != self.next { self.seed(r, ticks[0].t); }
+        } else if clock != self.next { self.seed(r, &ticks[0]); }
         self.next = clock + a.len() as i64;
         for k in ticks {
             // Chaque tour d'une boucle de groupe part au niveau exact, comme le premier.
-            if k.turn > 0 && self.carry.is_none() { self.seed(r, k.t); }
+            if k.turn > 0 && self.carry.is_none() { self.seed(r, k); }
             let w = k.off as usize..(k.off + k.len) as usize;
             if k.t >= self.hold && k.turn >= 0 {
                 self.hold = i64::MIN;
@@ -154,6 +157,36 @@ impl Auto {
                 r[0].still(&mut a[w.clone()]);
                 r[1].still(&mut b[w]);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::map::Run;
+    /// Le gain entendu sur [from, to), lu par blocs.
+    fn heard(from: i64, to: i64, block: usize) -> Vec<f32> {
+        let p = [OPPoint { t: 0.0, v: -30.0, c: 0.0 }, OPPoint { t: 0.4, v: 0.0, c: 0.0 }, OPPoint { t: 0.6, v: -20.0, c: 0.0 }];
+        let c = [OPCurve { param: DB as i32, num: 3, points: p.as_ptr() }];
+        let mut a = unsafe { Auto::new(&c, [0.0; PARAMS], false, 48000.0, grid(48000.0), 0) }.unwrap();
+        let (mut r, mut v, mut t) = ([Ramp::new(0.0); 2], vec![], from);
+        while t < to {
+            let mut k = [OPTick::default(); TICKS];
+            let n = ticks(&[Run { len: block, t, playing: true, ..Run::default() }], a.g, 0, &mut k);
+            let (mut x, mut y) = (vec![1.0; block], vec![1.0; block]);
+            a.run(&mut r, t, &k[..n], &mut x, &mut y);
+            v.extend(x);
+            t += block as i64;
+        }
+        v.truncate((to - from) as usize);
+        v
+    }
+    #[test]
+    fn same_gain_wherever_playing_starts() {
+        let whole = heard(0, 40000, 512);
+        for (from, block) in [(0, 100), (12800, 512), (12801, 512), (12927, 64), (20000, 1000)] {
+            for (i, x) in heard(from, 40000, block).iter().enumerate() { let y = whole[from as usize + i]; assert!((x - y).abs() < 5e-5, "départ {from}, bloc {block}, {i} : {x} au lieu de {y}"); }
         }
     }
 }
