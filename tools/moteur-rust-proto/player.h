@@ -48,6 +48,10 @@ struct Player {
     void seek (int64_t t) { want = t; post ({ kSeek, t }); }
     bool loop (int64_t a, int64_t b) { const bool on = b > a && head() < b; loopIn = on ? a : 0; loopOut = on ? b : 0; post ({ kLoop, 0, loopIn, loopOut }); return on; }
 
+    // Ce que `perf.audio_probe` raconte de la session. C'est son fil qui l'écrit : lui seul sait quand une paire de graphes s'en va.
+    struct Probe { std::atomic<long> missed { 0 }, edits { 0 }; std::atomic<int64_t> preroll { 0 }; std::atomic<double> serveMs { 0 }, worstServe { 0 }; } probe;
+    void tell() { probe.missed.store (x.missed()); probe.edits.store (x.edits); probe.preroll.store (x.preroll()); probe.serveMs.store (x.serveMs()); probe.worstServe.store (x.worstServe); }
+
     // ---- fil de la session
     void exec (const Cmd& c) {
         if (c.verb == kLoop) { x.loop (c.a, c.b); return; }
@@ -63,7 +67,7 @@ struct Player {
     bool idle() { std::lock_guard<std::mutex> g (lock); return cmds.empty(); }
     // Un départ dont les sons ne sont pas encore lus attend un peu ; ce qui joue continue.
     bool warm() { Cmd c; { std::lock_guard<std::mutex> g (lock); if (cmds.empty()) return true; c = cmds.front(); } if (c.verb != kPlay && (c.verb != kSeek || ! x.seg.playing)) return true; return x.warm (x.cold (c.time)); }
-    void drive() { x.collect(); for (Cmd c; ! x.busy() && warm() && take (c);) { exec (c); x.toggle(); } x.toggle(); x.serve (&quit); x.toggle(); x.log.clear(); x.maps.clear(); hurry.store (x.busy() || x.coldSince > 0); }
+    void drive() { x.collect(); for (Cmd c; ! x.busy() && warm() && take (c);) { exec (c); x.toggle(); } x.toggle(); x.serve (&quit); x.toggle(); x.log.clear(); x.maps.clear(); hurry.store (x.busy() || x.coldSince > 0); tell(); }
     void run() {
         Ctx mine; mine.periodMs = 1000.0 * H / sr; mine.rt = true; threadStart (&mine, -1); setRole (0);
         while (! quit.load()) {

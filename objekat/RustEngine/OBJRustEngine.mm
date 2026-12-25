@@ -332,9 +332,9 @@ static BOOL LaunchHasFlag(NSString* f) { return [[[NSProcessInfo processInfo] ar
     const int64_t c0 = p.x.now.load(), h = p.head(), c1 = p.x.now.load();
     return @{ @"engine": @"rust", @"head": @(h), @"clock_after": @(c1), @"probe_installed": @YES, @"sampleRate": @(p.sr), @"block": @(p.H), @"session_block": @(p.S), @"ready": @((BOOL) p.ready.load()),
               @"clock": @(c0), @"from": @(p.from.load()), @"kept": @(p.kept.load()), @"blocks": @(p.blocks.load()), @"late_callbacks": @(p.late.load()), @"odd_blocks": @(p.oddBlocks.load()),
-              @"missed": @(p.ready.load() ? p.x.missed() : 0), @"edits": @(p.x.edits), @"plugins": @(p.last ? p.last->owned.size() : 0), @"fresh_plugins": @(p.last ? p.last->fresh : 0),
+              @"missed": @(p.probe.missed.load()), @"edits": @(p.probe.edits.load()), @"plugins": @(p.last ? p.last->owned.size() : 0), @"fresh_plugins": @(p.last ? p.last->fresh : 0),
               @"disk": ({ int64_t d[4]; op_stream_stats(d); @[@(d[0]), @(d[1]), @(d[2]), @(d[3])]; }),      // bytes held, pages read, refused by the disk, played as silence
-              @"preroll": @(p.ready.load() ? p.x.preroll() : 0), @"serve_ms": @(p.x.serveMs()), @"worst_serve_ms": @(p.x.worstServe), @"parse_ms": list(_parseMs), @"read_ms": list(_readMs), @"fit_ms": list(_fitMs), @"worst_open_ms": @(_rack->worstOpen), @"worst_close_ms": @(_rack->worstClose), @"worst_state_ms": @(_rack->worstState),
+              @"preroll": @(p.probe.preroll.load()), @"serve_ms": @(p.probe.serveMs.load()), @"worst_serve_ms": @(p.probe.worstServe.load()), @"parse_ms": list(_parseMs), @"read_ms": list(_readMs), @"fit_ms": list(_fitMs), @"worst_open_ms": @(_rack->worstOpen), @"worst_close_ms": @(_rack->worstClose), @"worst_state_ms": @(_rack->worstState),
               @"held": @(_rack->all.size()), @"shelved": @(_rack->shelf.size()), @"opened": @(_rack->opened), @"reused": @(_rack->reused), @"closed": @(_rack->closed), @"ara_held": @(_bay->all.size()), @"ara_shelved": @(_bay->shelf.size()), @"ara_opened": @(_bay->opened), @"ara_closed": @(_bay->closed), @"missing_calls": [self missingCalls] };
 }
 

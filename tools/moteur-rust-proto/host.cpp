@@ -870,6 +870,7 @@ static std::vector<AudioObjectID> deviceIDs() {
 #include "session.h"
 
 #ifndef OP_EMBED
+#include "stress/app.h"
 int main (int argc, char** argv) {
     pthread_key_create (&gRole, nullptr);
     std::map<std::string, std::string> a; std::vector<std::string> pos;
@@ -877,6 +878,7 @@ int main (int argc, char** argv) {
         if (s.rfind ("--", 0) == 0) { auto e = s.find ('='); a[s.substr (2, e == s.npos ? s.npos : e - 2)] = e == s.npos ? "1" : s.substr (e + 1); } else pos.push_back (s); }
     auto opt = [&] (const char* k, double d) { return a.count (k) ? atof (a[k].c_str()) : d; };
     if (pos.empty()) { fprintf (stderr, "op-proto render|live PROJET ...\n"); return 2; }
+    if (pos[0] == "app") return appBench (a, pos);
     if (pos[0] == "plughost") return plughost (a);
     if (pos[0] == "pluginhost") return pluginHost (a);
     if (pos[0] == "editeurs" && pos.size() > 1) {
