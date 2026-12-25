@@ -24,6 +24,8 @@
 | E-PRJ-08 | I-PRJ-03 | Un projet qui s'ouvre dans un nouvel onglet ne peut pas être annulé. |
 | E-EDI-01 | M-EDI-10 | Le seuil est de 50 ms (`EditViewModel+Overlaps`, `minDur`) ; le crossfade reprend le même. |
 | E-EDI-02 | M-EDI-18 | La boucle suit à l'insertion, pas à la suppression. |
+| E-EDI-03 | M-EDI-26 | À la main, un geste qui ne change rien vide « refaire » (`pushUndo`) ; l'API le remet déjà. |
+| E-EDI-04 | M-EDI-30 | Un réglage dans un plugin externe ne crée pas de pas : ⌘Z l'annule avec le geste d'avant. Limite : certains changements ne sont pas annoncés à Objekat. |
 | E-GRP-01 | M-GRP-26 | Elle est remplacée par du silence. |
 | E-GRP-02 | M-GRP-25 | Il le fait sans prévenir. |
 | E-EXP-01 | S-EXP-03 | En direct, la qualité est un cran en dessous. |
