@@ -4,7 +4,7 @@ Interface : [../interface/projet.md](../interface/projet.md)
 
 ## Dossier
 
-- **M-PRJ-01** Un projet est un dossier : `samples/`, `waveforms/`, et un fichier `.objekat.json` par version.
+- **M-PRJ-01** Un projet est un dossier : `samples/`, `waveforms/`, et un fichier `.objekat` par version. Les anciens projets en `.json` s'ouvrent et gardent leur nom. Un dossier déplacé pendant que le projet est ouvert est suivi ; un dossier disparu n'est jamais recréé sans demande.
 - **M-PRJ-02** Enregistrer sous un autre nom dans le même dossier crée une version qui partage les fichiers.
 - **M-PRJ-03** Aucune version ni sauvegarde automatique.
 - **M-PRJ-04** Un fichier importé reste où il est ; le projet y fait référence. Seuls sont écrits dans le projet : prises, consolidés, sons de vidéos, conversions.
@@ -17,6 +17,7 @@ Interface : [../interface/projet.md](../interface/projet.md)
 - **M-PRJ-08** Les formats jusqu'à 24 ne s'ouvrent plus. **[écart E-PRJ-01]**
 - **M-PRJ-09** Un projet d'un format plus récent que l'application s'ouvre après un avertissement, qui propose d'enregistrer une nouvelle version du projet : le fichier d'origine reste intact. **[écart E-PRJ-02]**
 - **M-PRJ-10** Enregistrer ne laisse jamais un fichier à moitié écrit.
+- **M-PRJ-19** Un enregistrement qui échoue est toujours annoncé, avec sa raison. **[écart E-PRJ-03]**
 
 ## Fichiers qui bougent
 

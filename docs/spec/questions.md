@@ -17,6 +17,7 @@
 | E-VID-01 | S-VID-05 | L'export compose bien toutes les images ; la fenêtre d'export dit encore « image de la première vidéo ». |
 | E-PLG-01 | M-PLG-12 | Ouvrir le projet retire le plugin, après un message ; enregistrer ensuite le perd. |
 | E-PRJ-02 | M-PRJ-09 | Il s'ouvre sans rien dire, et l'enregistrer peut perdre ce que l'application ne connaît pas. |
+| E-PRJ-03 | M-PRJ-19 | **Prioritaire.** ⌘S et « Enregistrer sous » n'annoncent un échec que si le dossier a disparu ; disque plein ou dossier protégé, rien ne s'affiche (`save()`, `saveAs(to:)`). |
 | E-GRP-01 | M-GRP-26 | Elle est remplacée par du silence. |
 | E-GRP-02 | M-GRP-25 | Il le fait sans prévenir. |
 | E-EXP-01 | S-EXP-03 | En direct, la qualité est un cran en dessous. |
