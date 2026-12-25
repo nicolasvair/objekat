@@ -257,6 +257,7 @@ struct Session {
                 else lay (*g, s, in);
             } else if (! from && to && s.key > 0 && ! b.live[(size_t) s.to]) { const int f = g->put (keyFeed(), -1); keyOut (*g, s, f, in); rings.push_back ({ f, a.rings[id] }); }
         }
+        if (g->nodes.empty()) { OPNode m {}; m.kind = OP_MASTER; m.parent = -1; m.speed = 1; g->put (m, -1); }      // l'écoute n'avait aucun nœud à elle (après le Main) : rien ne s'en va
         create (D, *g, H, 0); for (auto& [i, r] : rings) op_set_ring (g->eng, i, r);
         return g;
     }
