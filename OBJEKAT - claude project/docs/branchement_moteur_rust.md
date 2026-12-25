@@ -477,12 +477,28 @@ Mutations : 88 jugées, 51 vues, 2 qui ne compilent pas, 35 survivent. Celles lu
 relancé). Deux vrais trous de test comblés : l'anneau après un geste tardif, la courbure d'une automation (que `--compat` fait calculer par l'hôte, donc jamais comparée).
 
 **Laissé** : une courbe de panoramique garde un reste sous -91 dBFS sur 450 échantillons selon le départ ; la note d'un clip qui finit pile au bord d'un bloc s'éteint un échantillon trop tôt.
-**Trouvé, NON corrigé** : `gestes midi_bords` donne parfois un autre son (-40 dBFS d'écart) pour la note du second synthé d'Apple, toujours le même des deux. Le moteur d'avant cette session le fait aussi (7 fois
-sur 18, app Debug ; 10 sur 17 avec le nouveau). En Release : 1 sur 35 avant, 7 sur 38 après ; ce travail le rend peut-être plus fréquent, trop peu d’essais pour le dire. Hors ligne, 13 départs différents donnent le même son. Cause non trouvée.
+**`gestes midi_bords`, l'échec intermittent : trouvé et corrigé** (25 décembre). Deux chemins ouvraient les plugins en attente : l'arrivée du document (ordre du projet) et `tendPlugins`, dix fois par seconde (ordre
+des identifiants, tirés au hasard). Selon qui passait le premier, l'ordre changeait d'une ouverture à l'autre, et certains synthés ne sonnent pas pareil premiers ou suivants dans le processus. Les deux suivent
+maintenant l'ordre où le projet déclare ses plugins (`Held::rank`). Test : `op-proto rack` (avant : `a k m z` ; après : `z m a k`).
+Preuve : hors de l'app et sans moteur, deux instances de DLSMusicDevice nourries à l'identique donnent les deux sons vus dans l'app, au bit près (-40,2 dBFS dès l'échantillon 52891).
+Fréquence en Release, 70 passages alternés chacun : 5 avant cette session, 6 avec ses corrections, 0 après celle-ci. Les corrections précédentes n'y étaient pour rien.
+
+| Synthé (AU) | Se répète | Premier = suivant | Messages, Rust | Messages, Tracktion |
+|---|---|---|---|---|
+| DLSMusicDevice (Apple) | oui | **non** | exacts | extinctions 4 à 5 échantillons plus tôt |
+| Twin 2, One (FabFilter) | oui | **non** | exacts | pareil |
+| SID, SN76489, PAPU, RP2A03 (SocaLabs) | oui | oui | exacts | pareil |
+| bx_oberhausen (Plugin Alliance), DX7 V (Arturia) | oui | oui | exacts | pareil |
+| Zyklop (Dawesome) | **non** | sans objet | exacts | pareil |
+
+Deux lectures par synthé et par moteur ; « exacts » : à l'échantillon près, par un espion posé sur Core Audio (`stress/espion_au.c`) ; colonnes 2 et 3 : `stress/synthes.cpp`. Synthés à leurs réglages d'ouverture.
+En VST3 (moteur Rust seul, hors ligne, deux rendus) : bx_oberhausen et DX7 V se répètent, Zyklop non, ChopSuey reste muet ; messages identiques, avancés de la latence du plugin (37 et 32 échantillons).
+Reste : une instance qui a déjà joué ne revient pas à son état d'origine (DLSMusicDevice), même remise à zéro ; et machine saturée, un bloc de carte silencieux (1 passage sur 70 avant, 1 sur 70 après).
 
 **Soupçons NON reproduits** : fin de fichier d'une prise si le disque se fige au moment exact du stop (`rec.rs`) ; boucles de moins de 32 par bloc (`Runs`) dépassées dans de très gros blocs.
 
 **Pas couvert** : vraie carte, écoute, Intel, plugins tiers, fenêtres ; Miri, loom et la couverture de code (téléchargements nécessaires) ; la cause des rappels lents de `perf.xruns`.
 
-**Non-régression** (état final) : `verify --compat` 0 hors seuil ; `check_session` 0 problème ; tests Rust 17 sur 17 ; `son` 68 sur 68 ; `gestes` 67 sur 68 (`midi_bords`, ci-dessus) ; app Debug pour ces deux-là.
+**Non-régression** (état final, ouverture des plugins corrigée) : `verify --compat` 0 hors seuil ; tests Rust 17 sur 17 ; `op-proto rack` ok ; app Release : `son` 68 sur 68, `gestes` 68 sur 68, `tete` 1 sur 1 ;
+app Debug : `boucle` 1 sur 1, `scenario_rust_loop_rec.py` ok, `midi_bords` 12 sur 12. `check_session` (0 problème) et TSan datent d'avant cette correction, qui ne touche que le fil principal de l'app.
 Relations, 22 graines de plus dont 10 tout sur disque : un écart, le reste de panoramique ci-dessus. TSan, 15 séances de plus : 0 alerte.

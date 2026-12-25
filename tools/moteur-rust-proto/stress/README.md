@@ -11,6 +11,9 @@ l'app veulent aussi `OBJ_STRESS_APP`. Carte simulée, HOME cloné, aucune fenêt
 | `monkey.py rust\|tracktion GRAINE N SECONDES JOBS` | gestes au hasard dans l'app, tirés de la description que l'API donne d'elle-même |
 | `abuse.py rust\|tracktion [cas]` | cartes extrêmes, fichiers retirés en lecture, onglets, sorties brutales, rafales, mémoire |
 | `unplug.py [cas]` | un disque (image créée puis retirée) éjecté, arraché en lecture ou pendant un export ; un fichier réécrit sur place |
+| `op-proto rack` | les plugins s'ouvrent dans l'ordre du projet (`rack.h`) |
+| `synthes.cpp` | un synthé AU sans moteur : se répète-t-il, l'ordre d'ouverture s'entend-il |
+| `espion_au.c` | le journal de tout ce que l'app fait à ses instruments AU, message par message |
 | `tsan.py GRAINE N JOBS [--app\|--rt]` | courses entre fils (ThreadSanitizer, après `./sanitize.sh tsan`) : la session d'`op-proto`, ou `--app` : le lecteur de l'app. `--rt` (RealtimeSanitizer, sur `build/op-proto`) : ce qui alloue ou verrouille sur le fil de la carte |
 | `mutants.py --work DIR [--n 60] [--seed 0] [--jobs 3] [--files …] [--at fichier.rs:ligne]` | change un signe du moteur à la fois et passe tous les tests : un `SURVIT` est une ligne que rien ne surveille, ou un changement sans effet. Le moteur d'origine n'est pas touché |
 
