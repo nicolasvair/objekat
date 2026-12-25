@@ -2,8 +2,8 @@
 
 Modèle : [../modele/projet.md](../modele/projet.md)
 
-- **I-PRJ-01** Plusieurs projets s'ouvrent en onglets : ⌘T nouveau, ⌘W fermer, ⌃Tab suivant, ⌘1 à ⌘9.
-- **I-PRJ-02** Changer d'onglet arrête la lecture ; chacun retrouve sa vue, son curseur et son annulation.
+- **I-PRJ-01** Plusieurs projets s'ouvrent en onglets : ⌘T nouveau, ⌘W fermer, ⌃Tab suivant, ⌃⇧Tab précédent, ⌘1 à ⌘9.
+- **I-PRJ-02** Changer d'onglet arrête la lecture ; chacun retrouve sa vue, son curseur, sa sélection, sa boucle et son annulation.
 - **I-PRJ-03** Ouvrir un projet montre un voile avec la progression et Annuler.
 - **I-PRJ-04** Fermer un projet modifié demande quoi faire.
 - **I-PRJ-05** Un geste impossible sur le moment (changer d'onglet pendant un enregistrement…) est refusé avec sa raison.
