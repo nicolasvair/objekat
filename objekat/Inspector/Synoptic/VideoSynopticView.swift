@@ -17,7 +17,11 @@ struct VideoSynopticView: View {
     var viewModel: EditViewModel
     let objectID: UUID
 
-    @State private var selection: Set<UUID> = []
+    /// The view-model's, as the sound's: ⌫ then takes these cards and not the object.
+    private var selection: Set<UUID> {
+        get { viewModel.selectedPluginHostID == objectID && viewModel.selectionIsImage ? viewModel.selectedPluginIDs : [] }
+        nonmutating set { viewModel.setPluginSelection(newValue, host: objectID, isImage: true) }
+    }
     @State private var selectedInstrumentID: UUID? = nil
     /// The '+' clicked: the picker is open on it (the sound's `activeSheet = .insert`).
     @State private var insertion: VideoEffectInsertion? = nil
@@ -58,7 +62,7 @@ struct VideoSynopticView: View {
         }
         let targets: (UUID) -> Set<UUID> = { fx in selection.contains(fx) ? selection : [fx] }
         return SynopticView(
-            root: root, selection: $selection, selectedInstrumentID: $selectedInstrumentID,
+            root: root, selection: Binding(get: { selection }, set: { selection = $0 }), selectedInstrumentID: $selectedInstrumentID,
             scrolls: false,
             actions: SynopticActions(
                 onOpenEditor: { fx in VideoEffectEditorWindow.show(viewModel: vm, objectID: id, effectID: fx) },

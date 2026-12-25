@@ -320,6 +320,7 @@ extension CommandRegistry {
                 if e.kind == .hydra, let hydra = e.hydra {
                     o["code"] = .string(hydra.code)
                     o["name"] = .stringOrNull(hydra.name)
+                    o["mix"] = hydra.canMix ? .string((hydra.mix ?? .blend).rawValue) : .null
                     o["sliders"] = .array(hydra.sliders.map {
                         .object(["name": .string($0.name), "min": .number($0.min), "max": .number($0.max),
                                  "step": $0.step.map { .number($0) } ?? .null,
@@ -538,6 +539,9 @@ extension CommandRegistry {
                                     + "The effect answers `sliders`, `role` (effect or source) and, for a code that does "
                                     + "not work, `error` { message, line }."),
                           ParamSpec("name", "string", required: false, "Hydra effect: the card's name (empty: none)."),
+                          ParamSpec("mix", "string", required: false,
+                                    "Hydra source: how it meets the picture before it — blend, add, mult, diff, modulate; "
+                                    + "the amount is the value `hydra.mix`."),
                           ParamSpec("enabled", "bool", required: false, "On / off."),
                           ParamSpec("remove", "bool", required: false, "Removes the effect.")],
                  undo: .bus) { p in
@@ -554,6 +558,14 @@ extension CommandRegistry {
             try applyCurves(vm, id, fx, p.raw["curves"])
             try applyLUT(vm, id, fx, p.raw["lut"])
             try applyMoshReset(vm, id, fx, p.raw["reset"])
+            if let m = p.raw["mix"]?.stringValue {
+                guard let mix = VideoHydra.Mix(rawValue: m), vm.videoEffect(fx, of: id)?.hydra?.canMix == true else {
+                    throw CommandError(code: .bad_params, message: "mix: blend, add, mult, diff or modulate, on a Hydra source")
+                }
+                vm.updateVideoEffects(id) { $0 = VideoEffectChain.mappingEntry(fx, in: $0) {
+                    var n = $0; n.hydra?.mix = mix == .blend ? nil : mix; return n
+                } }
+            }
             if let name = p.raw["name"]?.stringValue {
                 vm.updateVideoEffects(id) { $0 = VideoEffectChain.mappingEntry(fx, in: $0) {
                     var n = $0; n.hydra?.name = PluginPresetLibrary.normalisedName(name); return n

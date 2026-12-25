@@ -48,6 +48,21 @@ struct VideoHydraEditor: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 10).padding(.vertical, 5)
             }
+            if let p = effect.params.first(where: { $0.key == VideoHydra.mixKey }) {
+                Divider()
+                HStack(spacing: 8) {
+                    Menu(L((hydra.mix ?? .blend).labelKey)) {
+                        ForEach(VideoHydra.Mix.allCases, id: \.self) { m in
+                            Button(L(m.labelKey)) { viewModel.setVideoEffectMix(effect.id, of: objectID, m) }
+                        }
+                    }
+                    .fixedSize()
+                    .help(L("video.fx.hydra.mix.help"))
+                    VideoEffectParamRow(viewModel: viewModel, objectID: objectID, effect: effect, param: p,
+                                        shown: "\(Int((effect.value(p.key) * 100).rounded())) %")
+                }
+                .padding(.horizontal, 12).padding(.vertical, 7)
+            }
             if !hydra.sliders.isEmpty {
                 Divider()
                 ScrollView {

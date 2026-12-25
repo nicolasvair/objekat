@@ -305,6 +305,8 @@ final class EditViewModel {
     /// selection never spans two hosts: the signal view shows ONE chain at a time, and every
     /// batch operation reads its order from that chain.
     var selectedPluginHostID: UUID? = nil
+    /// The cards selected are those of the host's IMAGE chain (the signal view in Image mode).
+    var selectionIsImage = false
     /// What ⌘C put aside from a chain: plugins deep-copied WITH the state read back off their
     /// live instances. Beside the objects' clipboard, not inside it — a chain fragment is not an
     /// object, and ⌘V has to know which of the two it is pasting.

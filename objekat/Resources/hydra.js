@@ -1008,6 +1008,22 @@ return () => [
   glsl:
 `   return vec4(abs(_c0.rgb-_c1.rgb), max(_c0.a, _c1.a));`
 },
+// Objekat: what a card's « Mix » needs and Hydra has not. `objekatMix`: c1 laid over c0, its transparency kept
+// (Hydra's blend, when c1 is opaque). `objekatDiff`: diff with an amount.
+{
+  name: 'objekatMix',
+  type: 'combine',
+  inputs: [ { type: 'float', name: 'amount', default: 1 } ],
+  glsl:
+`   return _c1*amount + _c0*(1.0-_c1.a*amount);`
+},
+{
+  name: 'objekatDiff',
+  type: 'combine',
+  inputs: [ { type: 'float', name: 'amount', default: 1 } ],
+  glsl:
+`   return vec4(abs(_c0.rgb-_c1.rgb*amount), max(_c0.a, _c1.a*amount));`
+},
 {
   name: 'modulate',
   type: 'combineCoord',

@@ -779,7 +779,7 @@ struct SynopticBoundView: View {
     /// drop the highlight with no `onChange` anywhere: the question "is this selection mine?" is
     /// asked at every read rather than answered once and left to go stale.
     private var pluginSelection: Binding<Set<UUID>> {
-        Binding(get: { viewModel.selectedPluginHostID == objectID ? viewModel.selectedPluginIDs : [] },
+        Binding(get: { viewModel.selectedPluginHostID == objectID && !viewModel.selectionIsImage ? viewModel.selectedPluginIDs : [] },
                 set: { viewModel.setPluginSelection($0, host: objectID) })
     }
 

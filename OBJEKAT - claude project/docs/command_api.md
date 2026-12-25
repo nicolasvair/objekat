@@ -2771,6 +2771,8 @@ The rest of the family reads the picture back, and none of it needs a window:
   `color`, `combine`: Hydra's functions one by one; `source`, `effect`: the finished ones); `video.effect.add {id, model}` lays
   one, `video.hydra.save_model {id, effect, name}` keeps a card as one, `video.hydra.delete_model {name}` deletes one of
   the user's (a process under `--no-recent` or `--headless` has a library of its own).
+  A source also answers `mix` (`blend`, `add`, `mult`, `diff`, `modulate`; set by `video.effect.set {mix}`), its amount
+  being the value `hydra.mix`: 1 unless touched, 0.5 for a model laid after another card.
   On a GROUP, whatever it holds, a card makes ONE image of it: `video.layers` then answers `{object_id, group: true,
   opacity, layers: […]}` for it. With no picture in the project the export and the default still are 1920 × 1080.
 - `video.clock {av_offset?}` takes one sample of the clock the picture follows: `audible` (the engine's audible

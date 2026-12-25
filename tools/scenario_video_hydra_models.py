@@ -116,7 +116,33 @@ with ObjekatClient(SOCK) as c:
     lay("osc", "rotate"); S("video.effect.add", {"id": grp, "kind": "hydra", "code": "let k = 2; src(s0).out()"}); lay("invert")
     d = far(shot(), code_shot("osc(20,.1,.8).rotate(.8).invert(1).out()"))
     check("a card that cannot be joined stands between two chains", d <= 2, str(d))
-    knob = next(m for m in models if m["id"] == "shape")
+    # --- a generator mixed with what comes before it
+    def two(mode, amount):
+        clear(); a, b = lay("osc", "rotate", "noise")[0::2]
+        S("video.effect.set", {"id": grp, "effect": b, "mix": mode, "values": {"hydra.mix": amount}}); return shot()
+    clear(); lay("osc", "noise")
+    d = far(shot(), code_shot("osc(20,.1,.8).blend(noise(5,.2),.5).out()"))
+    check("a generator after another shows both at first", d <= 1, str(d))
+    A = "osc(20,.1,.8).rotate(.8)"
+    for mode, code in (("blend", ".blend(noise(5,.2),.3)"), ("add", ".add(noise(5,.2),.3)"), ("mult", ".mult(noise(5,.2),.3)"),
+                       ("diff", ".diff(noise(5,.2).color(.3,.3,.3))"), ("modulate", ".modulate(noise(5,.2),.3)")):
+        d = far(two(mode, .3), code_shot(A + code + ".out()"))
+        check("mixed by %s: the image of the code" % mode, d <= 1, str(d))
+    plain = code_shot(A + ".out()")
+    check("at zero, what comes before", far(two("blend", 0), plain) <= 1)
+    check("at full, the generator alone", far(two("blend", 1), code_shot("noise(5,.2).out()")) <= 1)
+    S("project.save"); two("add", .3); S("project.save"); S("project.open", {"path": path})
+    e = S("video.effect.list", {"id": grp})["effects"][-1]
+    check("the mix is saved", (e["mix"], round(e["values"]["hydra.mix"], 3)) == ("add", .3), str(e)[:200])
+    fx = S("video.effect.add", {"id": pic, "model": "noise"})["effect"]
+    S("video.effect.set", {"id": pic, "effect": fx, "mix": "blend", "values": {"hydra.mix": .5}})
+    half = frame(0.9); S("video.effect.set", {"id": pic, "effect": fx, "remove": True})
+    check("mixed with a film", gap(half, dry) > 1 and gap(half, frame(10.9)) > 1)
+    try: S("video.effect.set", {"id": grp, "effect": S("video.effect.list", {"id": grp})["effects"][1]["id"], "mix": "add"}); ok = False
+    except ObjekatError: ok = True
+    check("an effect has no mix", ok)
+    clear()
+
     e = lay("shape")[0]; s = next(s for s in S("video.effect.list", {"id": grp})["effects"][0]["sliders"] if s["step"])
     S("video.effect.set", {"id": grp, "effect": e, "values": {s["name"]: 0.1}})
     v = S("video.effect.list", {"id": grp})["effects"][0]["sliders"][0]["value"]

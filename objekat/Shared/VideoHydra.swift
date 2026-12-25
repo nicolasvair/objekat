@@ -18,6 +18,19 @@ nonisolated struct VideoHydra: Codable, Equatable, Hashable, Sendable {
     var isSource: Bool? = nil
     /// The card's name: the model's it was laid from, or the one it was given. nil = « Hydra ».
     var name: String? = nil
+    /// How a source meets the picture that enters its card. nil = laid over it.
+    var mix: Mix? = nil
+
+    /// The ways of combining, Hydra's own. The amount is the effect's value `mixKey`, 1 when never touched.
+    nonisolated enum Mix: String, Codable, CaseIterable, Sendable {
+        case blend, add, mult, diff, modulate
+        var labelKey: String { "video.fx.hydra.mix.\(rawValue)" }
+        fileprivate var function: String { self == .blend ? "objekatMix" : self == .diff ? "objekatDiff" : rawValue }
+    }
+    static let mixKey = "hydra.mix"
+
+    /// The card is a source that can be mixed: its code is one plain chain (@see readChain).
+    var canMix: Bool { isSource == true && Self.chain(drawn) != nil }
 
     /// `slider("speed", 10, 0, 60)` in the code. The name is its identity: the value and the curve of a knob
     /// taken out of the code stay in the document, and come back with it.
@@ -120,10 +133,24 @@ nonisolated struct VideoHydra: Codable, Equatable, Hashable, Sendable {
         return Chain(body: isAlone ? rest : body, follows: isAlone)
     }
 
+    /// A source that is mixed, as the code that mixes it: `src(s0).blend(osc(…), amount)`. One laid over at full is
+    /// left as it is.
+    private static func mixed(_ e: VideoEffect) -> VideoEffect {
+        guard e.kind == .hydra, !e.isContainer, let h = e.hydra, h.canMix, let c = chain(h.drawn) else { return e }
+        let amount = e.value(mixKey), mix = h.mix ?? .blend
+        guard mix != .blend || amount < 0.9995 else { return e }
+        var out = e
+        out.hydra = VideoHydra(code: "src(s0)\n.\(mix.function)(\(c.body), slider(\"\(mixKey)\", 1, 0, 1))\n.out()",
+                               sliders: h.sliders + [Slider(name: mixKey, value: 1, min: 0, max: 1)])
+        out.values[mixKey] = amount
+        return out
+    }
+
     /// The series with its joinable cards joined, those at rest left out. A joined card goes by the id of the
     /// last one. `canDraw`: a joined code that does not work, or not
     /// yet, leaves its cards apart.
-    static func joined(_ series: [VideoEffect], canDraw: (String) -> Bool) -> [VideoEffect] {
+    static func joined(_ cards: [VideoEffect], canDraw: (String) -> Bool) -> [VideoEffect] {
+        let series = cards.contains { $0.kind == .hydra } ? cards.map(mixed) : cards
         guard series.lazy.filter({ $0.kind == .hydra && $0.isActive }).prefix(2).count == 2 else { return series }
         var out: [VideoEffect] = [], run: [(VideoEffect, Chain)] = []
         func close() {

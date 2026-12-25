@@ -222,8 +222,12 @@ struct SynopticCardView: View {
                         Image(systemName: "xmark")
                             .font(.system(size: 9, weight: .bold))
                             .foregroundStyle(.secondary)
+                            // The hand aims at more than the glyph's 9 points; the layout does not see it.
+                            .padding(8)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .padding(-8)
                     .help(isARA ? L("synoptic.ara.remove") : L("synoptic.removePlugin"))
                 }
 

@@ -39,6 +39,9 @@ Interface : [../interface/video.md](../interface/video.md) · Rendu : [../moteur
 - **M-HYD-21** La suite s'interrompt à un effet qui n'est pas Hydra, à un rack, ou à un code qui n'est pas une simple suite de fonctions (variables, `o0` à `o3`) : la carte d'après reçoit alors une image finie.
 - **M-HYD-22** Un cinquième nombre dans `slider` donne le pas : `slider("côtés", 4, 3, 24, 1)`. Un curseur ne peut pas être piloté par un générateur.
 
+- **M-HYD-23** Un générateur se mélange avec ce qui le précède : Normal, Ajouter, Multiplier, Différence ou Déformer, avec une quantité automatisable. À 100 % en Normal, il le recouvre. Posé après une autre carte, il commence à 50 %.
+- **M-HYD-24** Pour traiter un générateur à part avant de le mélanger, on le met dans une branche parallèle.
+
 ### Sur un groupe
 
 - **M-HYD-12** Tout groupe peut porter un Hydra, même vide (M-GRP-04) ou ne contenant que du son. Sa fenêtre donne la durée ; ses fondus, son mute et sa boucle agissent sur l'image.
@@ -47,7 +50,7 @@ Interface : [../interface/video.md](../interface/video.md) · Rendu : [../moteur
 
 ### Limites
 
-- **M-HYD-15** Pas de mode de mélange dans l'interface pour l'instant. Dans le code, tous les mélanges d'Hydra sont disponibles, avec `s0` : `osc(10).blend(src(s0), 0.3).out()`.
+- **M-HYD-15** Dans le code, tous les mélanges d'Hydra sont disponibles, avec `s0` : `osc(10).blend(src(s0), 0.3).out()`.
 - **M-HYD-16** Tout passe par les commandes existantes : `video.effect.add` et `video.effect.set` reçoivent `code`, et répondent avec les curseurs trouvés ou l'erreur et sa ligne. `video.hydra.models` donne les modèles, que `video.effect.add` pose avec `model`.
 - **M-HYD-17** Le son dans le code (`a.fft`) vaut 0. À faire ensuite : un Hydra posé sur un groupe écouterait le son de ce groupe.
 - **M-HYD-18** Sans effet ou refusés dans un code : la souris, la webcam, la capture d'écran, les images et scripts du web, `s1` à `s3`. `render(o1)` choisit la sortie montrée ; les quatre en mosaïque ne s'affichent pas.

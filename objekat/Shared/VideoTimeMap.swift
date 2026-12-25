@@ -702,6 +702,7 @@ nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifi
     var params: [VideoEffectParam] {
         guard let hydra, kind == .hydra else { return kind.params }
         return hydra.sliders.map { VideoEffectParam(key: $0.name, labelKey: $0.name, defaultValue: $0.normalizedDefault, isNamed: true) }
+            + (hydra.canMix ? [VideoEffectParam(key: VideoHydra.mixKey, labelKey: "video.fx.hydra.mix", defaultValue: 1)] : [])
     }
 
     func value(_ key: String) -> Double {

@@ -175,6 +175,13 @@ extension EditViewModel {
         })
     }
 
+    /// How a Hydra source meets the picture before it. One undo when it changes.
+    func setVideoEffectMix(_ effectID: UUID, of id: UUID, _ mix: VideoHydra.Mix) {
+        applyVideoEffects(id, VideoEffectChain.mappingEntry(effectID, in: videoEffects(of: id)) { e in
+            var n = e; n.hydra?.mix = mix == .blend ? nil : mix; return n
+        })
+    }
+
     /// Sets the code of a « Hydra » card. No undo point: the caller pushes it (a writing session is one step).
     /// Compiles (0.1 to 0.2 s the first time a code is seen). A code that does not work is kept as written,
     /// and the last one that worked goes on being drawn, its knobs with it. Returns the mistake.
@@ -207,10 +214,17 @@ extension EditViewModel {
     /// Lays a model as a new card: its code is copied, the card owes it nothing afterwards. One undo.
     @discardableResult
     func addHydraModel(_ model: HydraModel, to id: UUID, into location: SeriesLocation = .root, at index: Int? = nil) -> UUID? {
+        let place = index ?? VideoEffectChain.seriesEntries(location, in: videoEffects(of: id))?.count ?? 0
         guard let fx = addVideoEffect(.hydra, to: id, into: location, at: index) else { return nil }
         setVideoEffectCode(fx, of: id, model.code)
         updateVideoEffects(id) { chain in
             chain = VideoEffectChain.mappingEntry(fx, in: chain) { var e = $0; e.hydra?.name = model.name; e.values = model.values; return e }
+            // After another card, a generator shows both from the start.
+            if place > 0, model.isSource {
+                chain = VideoEffectChain.mappingEntry(fx, in: chain) {
+                    var e = $0; if e.hydra?.canMix == true { e.values[VideoHydra.mixKey] = 0.5 }; return e
+                }
+            }
         }
         return fx
     }
