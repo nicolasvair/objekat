@@ -16,6 +16,8 @@ import UniformTypeIdentifiers
 struct VideoSynopticView: View {
     var viewModel: EditViewModel
     let objectID: UUID
+    /// The visible size of the parent's scroll view: a marquee may begin in the empty room round the chain.
+    var embeddedViewport: CGSize? = nil
 
     /// The view-model's, as the sound's: ⌫ then takes these cards and not the object.
     private var selection: Set<UUID> {
@@ -25,17 +27,22 @@ struct VideoSynopticView: View {
     @State private var selectedInstrumentID: UUID? = nil
     /// The '+' clicked: the picker is open on it (the sound's `activeSheet = .insert`).
     @State private var insertion: VideoEffectInsertion? = nil
+    /// The effect the picker has just laid: its window opens once the sheet is GONE. A panel that takes the key
+    /// while the sheet is still leaving may keep it attached, unseen, and the main window then hears no click.
+    @State private var laid: UUID? = nil
 
     var body: some View {
         WithPerceptionTracking { content }
-            .sheet(item: $insertion) { place in
+            .sheet(item: $insertion, onDismiss: {
+                guard let fx = laid else { return }
+                laid = nil
+                VideoEffectEditorWindow.show(viewModel: viewModel, objectID: objectID, effectID: fx, isNew: true)
+            }) { place in
                 VideoEffectPickerSheet(title: L("video.fx.sheet.add"), dismiss: { insertion = nil }) { choice in
-                    let fx: UUID?
                     switch choice {
-                    case .kind(let kind):   fx = viewModel.addVideoEffect(kind, to: objectID, into: place.location, at: place.index)
-                    case .model(let model): fx = viewModel.addHydraModel(model, to: objectID, into: place.location, at: place.index)
+                    case .kind(let kind):   laid = viewModel.addVideoEffect(kind, to: objectID, into: place.location, at: place.index)
+                    case .model(let model): laid = viewModel.addHydraModel(model, to: objectID, into: place.location, at: place.index)
                     }
-                    if let fx { VideoEffectEditorWindow.show(viewModel: viewModel, objectID: objectID, effectID: fx, isNew: true) }
                 }
             }
     }
@@ -64,6 +71,7 @@ struct VideoSynopticView: View {
         return SynopticView(
             root: root, selection: Binding(get: { selection }, set: { selection = $0 }), selectedInstrumentID: $selectedInstrumentID,
             scrolls: false,
+            embeddedViewport: embeddedViewport,
             actions: SynopticActions(
                 onOpenEditor: { fx in VideoEffectEditorWindow.show(viewModel: vm, objectID: id, effectID: fx) },
                 onToggleBypass: { fx in vm.toggleVideoEffects(targets(fx), of: id) },
@@ -228,6 +236,8 @@ enum VideoEffectEditorWindow {
     static var openIDs: [UUID] { Array(panels.keys) }
 
     static func window(_ effectID: UUID) -> NSWindow? { panels[effectID] }
+
+    static func owns(_ window: NSWindow?) -> Bool { panels.values.contains { $0 === window } }
 
     static func closeAll(except kept: Set<UUID> = []) {
         for (id, p) in panels where !kept.contains(id) { p.close() }
