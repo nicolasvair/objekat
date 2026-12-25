@@ -10,7 +10,7 @@ savoir que c'est fini. Le tenir à jour à chaque étape finie (§1 et §4). Der
 |---|---|
 | Étapes 0 à 9 (prototype séparé) | finies |
 | 10.0 à 10.3 (ouvrir, lire, boucler, gestes, dans l'app) | finies |
-| 10.4 (plugins) | finie, commit `b7085b62` ; seuil tenu à moitié : états relus identiques, 10 scénarios verts, 12 attendent l'export |
+| 10.4 (plugins) | finie, commit `5f4e0d57` ; seuil tenu à moitié : états relus identiques, 10 scénarios verts, 12 attendent l'export |
 | **Export et rendus dans l'app** (avancés de l'étape 11), solo compris | finis : `branchement_moteur_rust.md`, « L'export et les rendus » |
 | 10.5 (cartes, entrées, enregistrement, écoute, MIDI en direct, contrôleurs) | finie sur carte simulée, jamais écoutée : `branchement_moteur_rust.md`, « 10.5 » ; un doute ouvert (essai `gestes`, 1 passage sur 8) |
 | 10.6 (190 scénarios sous les deux moteurs) | finie : 185 passés, huit défauts corrigés, rouges expliqués : `branchement_moteur_rust.md`, « 10.6 » |
@@ -35,7 +35,7 @@ Raisons : un plugin qui plante emporte l'app ; parallélisme ; changer d'onglet 
 |---|---|---|
 | Banc de latence | fini | `banc_latence_rust_2026-12-23.md` |
 | 0. Ce que Tracktion fait pour nous | fini, `3ea172a1` | `etape0_moteur_rust.md` |
-| 1. Prototype | fini, tous seuils tenus, `09f40cda` puis `149aa973` | `prototype_moteur_rust.md` |
+| 1. Prototype | fini, tous seuils tenus, `f5181394` puis `4dc01c6e` | `prototype_moteur_rust.md` |
 | 2. Enregistrement, écoute, MIDI minimal | fini, sauf le placement à travers une vraie carte (entrée à ouvrir : accord requis) | `enregistrement_moteur_rust.md` |
 | 2 quater. Racks, bacs, gains de chaîne | fini, 26 projets sur 26 | `racks_moteur_rust.md` |
 | 3. Automations | fini, 32 projets sur 32, trois vrais projets comparés | `automations_moteur_rust.md` |

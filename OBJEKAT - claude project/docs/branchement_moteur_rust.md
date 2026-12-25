@@ -1,5 +1,7 @@
 # Brancher le moteur Rust dans l'app (étape 10)
 
+Les projets réels des essais portent des noms d'emprunt (CHENE, SAPIN, ERABLE, BOULEAU, FRENE, TILLEUL, HETRE, ORME, CEDRE, PEUPLIER), les mêmes dans tous les documents du moteur Rust.
+
 24 décembre 2026. **État : 10.0 à 10.6, étapes 11 et 12 (ARA) faites.** Jamais écouté, fenêtres jamais vues.
 
 ## Ce qu'on branche
