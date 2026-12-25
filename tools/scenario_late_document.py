@@ -20,9 +20,9 @@ with ObjekatClient(sys.argv[1]) as c:
     c.send("audio.virtual.set_input", {"channel": 0, "signal": "sine", "frequency": 440, "amplitude": 0.5}); c.send("input.enable")
     known = next(p for p in c.send("plugin.list_available")["plugins"] if "lpas" in p["identifier"] and p["format"] == "AudioUnit"); LPF = {"identifier": known["identifier"], "format": "AudioUnit"}
     idle = lambda: c.send("wait_idle", {"timeout_ms": 60000})
-    def cutoff(pid):
+    def cutoff(pid):                       # by its id: its name is in the language of the Mac
         for p in c.send("plugin.get_params", {"plugin": pid}).get("params", []):
-            if "cutoff" in p["name"].lower(): return p["index"], p["value"]
+            if p["param_id"] == "0": return p["index"], p["value"]
         return None, -1.0
     def settle(pid, want=None):
         v = -1.0

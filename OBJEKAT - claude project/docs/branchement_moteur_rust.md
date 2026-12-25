@@ -502,3 +502,11 @@ Reste : une instance qui a déjà joué ne revient pas à son état d'origine (D
 **Non-régression** (état final, ouverture des plugins corrigée) : `verify --compat` 0 hors seuil ; tests Rust 17 sur 17 ; `op-proto rack` ok ; app Release : `son` 68 sur 68, `gestes` 68 sur 68, `tete` 1 sur 1 ;
 app Debug : `boucle` 1 sur 1, `scenario_rust_loop_rec.py` ok, `midi_bords` 12 sur 12. `check_session` (0 problème) et TSan datent d'avant cette correction, qui ne touche que le fil principal de l'app.
 Relations, 22 graines de plus dont 10 tout sur disque : un écart, le reste de panoramique ci-dessus. TSan, 15 séances de plus : 0 alerte.
+
+## Passage sur `main`, avec Hydra (25 décembre 2026)
+
+`claude/chasse-bugs-rust-d956fa` et `feat/hydra` réunies sans conflit ; `feat/hydra` apporte avec elle les 8 premiers commits du système de design, pas les suivants. Format de session 56. Le moteur Rust reste éteint sans `--engine=rust`.
+**Mesuré** : `verify --compat` 0 hors seuil ; `son` et `gestes` 68 sur 68 ; 58 scénarios sous les deux moteurs, aucun vert sous Tracktion et rouge sous Rust.
+Rouges sous les deux, tous connus d'avant : video_export, consolidate, export_background, group_heal, midi_record, zone_menu. `export_regions` et `export_queue` ont été rouges sous Tracktion seul (avancement qui recule ; projet encore en chargement).
+`late_document` cherchait un réglage par son nom anglais : corrigé, 7 sur 7. `volume_eject` : vert sous Tracktion ; sous Rust son témoin cherche un fichier mappé, qui n'existe pas (`stress/unplug.py` le remplace).
+**Pas vérifié** : l'écran, l'écoute, et un build Intel.
