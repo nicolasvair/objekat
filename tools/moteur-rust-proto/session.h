@@ -69,7 +69,8 @@ struct Session {
     std::atomic<void*> rec { nullptr }; RecRun run; std::vector<std::string> log; std::vector<int64_t> maps; std::string error;
 
     Session (double rate, int h, int s, bool off, int w) : sr (rate), H (h), S (s), offline (off), workers (w) { ahead = 2 * S; }
-    ~Session() { pair.reset(); old.reset(); trans.reset(); next.reset(); if (trash.valid()) trash.wait(); op_map_destroy (map); op_midi_in_destroy (keys); }
+    // Un raccord en préparation lit `pair` et écrit `next` : l'attendre d'abord (changer de carte juste après un geste).
+    ~Session() { if (work.valid()) work.wait(); pair.reset(); old.reset(); trans.reset(); next.reset(); if (trash.valid()) trash.wait(); op_map_destroy (map); op_midi_in_destroy (keys); }
 
     // Les plugins sont préparés une fois, au plus gros bloc : ils passent d'un moteur à l'autre sans être réouverts.
     // `last` : l'état dont on part. Un plugin dont l'état enregistré a changé est un autre plugin.
@@ -200,7 +201,9 @@ struct Session {
     }
     // Une boucle qui change ne refait rien : elle vaut à partir de ce qui n'est pas encore calculé.
     // Jamais avant le dernier geste posé : un départ encore à venir serait recouvert par l'arrêt qui le précède, et rien ne jouerait.
+    // Sous 5 ms, chaque note serait relancée des dizaines de fois par bloc : le synthé d'Apple en plante.
     void loop (int64_t a, int64_t b) {
+        if (b > a) b = std::max (b, a + (int64_t) (0.005 * sr));
         const int64_t h = std::max (written + preroll(), seg.clock); int32_t playing = 0; seg.time = op_map_time (map, h, &playing); seg.clock = h; seg.playing = playing; seg.loop_in = a; seg.loop_out = b; op_map_push (map, &seg); maps.push_back (h);
     }
     // ---------------- la bascule de l'écoute, en lecture ou à l'arrêt
@@ -312,6 +315,7 @@ struct Session {
     void finish() {
         if (! on && ! offline && now.load() < mark) return;                                  // le fil audio a lâché le transit
         if (edit && (written < needS || now.load() < needP.load() + H)) return;               // l'ancien s'éteint encore dans le neuf
+        if (edit) op_morph_end (pair->ses.eng);
         for (auto& r : old->rings) gone += op_ring_missed (r.second);
         if (edit) ++edits; unsettled.store (true);
         log.push_back (edit ? "{\"edited\":" + std::to_string (swapAt.load()) + "}" : "{\"toggled\":" + std::to_string (on) + ",\"clock\":" + std::to_string (on ? swapAt.load() : now.load()) + "}");

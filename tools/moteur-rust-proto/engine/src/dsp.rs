@@ -138,8 +138,14 @@ impl Ramp {
     }
 }
 
+/// Au-delà de 200 dB le gain déborderait en infini, qui empoisonne tout ce qui suit.
 pub fn db_gain(db: f32) -> f32 {
-    if db <= -96.0 { 0.0 } else { 10f32.powf(db * 0.05) }
+    if db > -96.0 { 10f32.powf(db.min(200.0) * 0.05) } else { 0.0 }
+}
+
+/// Un son qui n'est plus un nombre se tait, au lieu de passer pour toujours dans l'état de ce qui le reçoit.
+pub fn tame(b: &mut [f32]) {
+    if b.iter().fold(0u32, |m, x| m.max(x.to_bits() & 0x7fff_ffff)) >= 0x7f80_0000 { b.fill(0.0); }
 }
 
 /// Loi de pan linéaire, celle d'Objekat aujourd'hui.

@@ -16,6 +16,8 @@ struct Player {
     std::thread driver;
 
     // Le bloc de la session : 512, ou le plus petit multiple du bloc de la carte qui l'atteint.
+    // Le moteur compte ses blocs jusqu'à 4096 : une carte qui en rend de plus gros est servie en plusieurs fois (`callback`).
+    static int block (int h) { int k = 1; while (h / k > kMaxLen || h % k) ++k; return h / k; }
     static int sessionBlock (int h) { return h >= 512 ? h : (512 + h - 1) / h * h; }
     Player (double rate, int h, juce::AudioPluginFormatManager& fm) : sr (rate), H (h), S (sessionBlock (h)), x (rate, h, sessionBlock (h), false, 6) {
         x.formats = &fm; x.paced = true; driver = std::thread ([this] { run(); });

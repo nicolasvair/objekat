@@ -449,7 +449,7 @@ extension CommandRegistry {
                                 "comment_ids": .array(comments.map { .string($0.id.uuidString) })])
             }
             vm.commitEdgeTrim(left: left,
-                              objects: Dictionary(uniqueKeysWithValues: objs.map { ($0.id, ($0.startTime, $0.duration)) }),
+                              objects: Dictionary(objs.map { ($0.id, ($0.startTime, $0.duration)) }, uniquingKeysWith: { a, _ in a }),
                               comments: comments, d: d)
             return .object(["dt": .number(d), "ids": .array(ids.map { .string($0.uuidString) }),
                             "comment_ids": .array(comments.map { .string($0.id.uuidString) })])

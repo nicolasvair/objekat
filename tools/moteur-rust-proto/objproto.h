@@ -90,6 +90,7 @@ int32_t op_adopt (void* dst, void* src, int64_t clock, int32_t edit);           
 // Même chose quand le graphe a changé (morph.rs) : ce qui est touché est raccordé en un bloc, le reste continue au bit près.
 int32_t op_morph_prepare (void* dst, void* src, int32_t* twice);                // à l'avance, anneaux posés ; rend le nombre de nœuds touchés ; twice : ceux dont les plugins verront un bloc deux fois
 int64_t op_morph (void* dst, void* src, int64_t clock, int32_t prime);             // rend l'horloge jusqu'où dst se sert encore de src
+void    op_morph_end (void*);                           // avant de détruire src : dst l'oublie. Pas pendant qu'il tourne
 void    op_set_gain (void*, int32_t node, float db, float pan);                  // depuis n'importe quel fil
 int32_t op_node_silent (void*, int32_t node);          // diagnostic : le nœud s'est-il tu faute d'hôte au dernier bloc ?
 void    op_destroy (void*);

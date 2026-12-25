@@ -382,3 +382,43 @@ Il attend aussi la fermeture de l'instance précédente avant de comparer deux t
 
 **Pas prouvé** : une vraie **retouche** de note (il faut la main dans la fenêtre de Melodyne ; aucun projet retouché trouvé sur la machine), la fenêtre, la sélection qui la suit, l'écoute
 à l'arrêt dans la fenêtre, le transport demandé par Melodyne. Codé, jamais essayé. Rien n'a été écouté. Autre plugin ARA que Melodyne : Auto-Tune Pro se pose, son son n'est pas comparé.
+
+## Comparaison des deux moteurs et stress (25 décembre 2026)
+
+App Release, carte simulée 48 kHz / 256, M1 Pro. Rust / Tracktion, passages 2 et 3 de trois.
+
+| Projet | CPU à l'arrêt (% d'un cœur) | CPU en lecture | Mémoire (Mo) | Export de 30 s |
+|---|---|---|---|---|
+| SAPIN | 27 / 57 | 115 / 127 à 139 | 1936 / 1345 | 7,5 / 7,7 s |
+| BOULEAU | 59 / 96 | 60 / 112 | 1810 / 1828 | 4,0 / 7,2 s |
+| CHENE | 35 / 111 | 100 / 152 | 4050 / 1535 | 10,5 / 13,5 s |
+| ERABLE | 36 / 93 | 57 / 96 | 660 à 757 / 660 | 6,2 / 6,5 s |
+
+Montée en charge (un passage) : 1000 clips 196 / 286 %, 500 clips avec compresseur et EQ 169 / 280 %, geste médian 5 / 31 à 46 ms.
+
+**Mémoire** : Rust garde chaque fichier son entier et décompressé (flottant 32 bits) ; Tracktion lit le disque au fil de l'eau. CHENE : 88 fichiers = 2582 Mo, écart 2515 Mo.
+Remède possible, pas fait : lire les longs fichiers par morceaux.
+
+**Processeur** (CHENE, échantillonnage) : en lecture le code de Tracktion prend 105 % d'un cœur, celui de Rust 2 %. Dont 48 points à l'attente active de ses fils
+(`waitForFinalNode`, `process`, `processNextFreeNode`), 35 au rééchantillonnage fait à chaque passage, 10 à toucher les fichiers mappés. À l'arrêt, l'attente active reste (23 %), et des plugins que Rust laisse
+dormir tournent encore. Le temps passé DANS les plugins est du même ordre.
+
+**Ce que le stress a cassé, corrigé** (outils : `tools/moteur-rust-proto/stress/`)
+
+| Déclencheur | Défaut |
+|---|---|
+| Modifier, puis lancer ou déplacer la lecture aussitôt | un nœud endormi au raccord lisait l'ancien graphe, déjà détruit (`op_morph_end`) |
+| Changer la taille de bloc juste après un geste, gros projet | l'ancien lecteur était détruit pendant qu'un raccord se préparait (`~Session`). Ancienne app : 2 morts sur 3 |
+| Fichier son à la fréquence absurde, ou vitesse hors bornes | table du filtre dépassée, ou mémoire géante. Hors de 1/256 à 256, le clip se tait, comme sous Tracktion |
+| Un NaN ou un infini dans un fichier ou venant d'un plugin | rendait muet tout le reste de l'export |
+| Carte à plus de 4096 échantillons par bloc | arrêt net ; servie en plusieurs fois |
+| Plus de 65 535 éléments | arrêt net ; limite à 16 millions |
+| Boucle de lecture sous 2 ms environ sur un instrument | le synthé d'Apple plante (messages valides) ; la boucle dure au moins 5 ms |
+| Hauteur, vélocité ou contrôleur hors de 0 à 127 | partaient tels quels ; ramenés aux bornes |
+| `object.adjust_pan` et le rognage de groupe, deux fois le même identifiant (API seulement) | l'app meurt sous les DEUX moteurs ; corrigé dans l'app |
+
+**Tenu** : 1000 projets abîmés sous détecteur de mémoire sur la version finale (environ 4000 en tout) ; une vingtaine de séances de gestes au hasard dans l'app ; 88 000 gestes en 25 s ; fichiers tronqués ou
+supprimés en lecture ; onglets et exports mêlés ; blocs de 1 à 16384. Non-régression : `verify --compat` 0 hors seuil, `son` 68 sur 68, `gestes` 68 sur 68.
+
+**Reste** : un fichier de plus de 2^31 images (12 h à 48 kHz) est muet sous Rust, joué sous Tracktion. `perf.xruns` compte des rappels lents avec 200 clips (45 à 59) sans bloc manqué, cause non cherchée.
+Vraie carte, plugins tiers et longues heures : pas dans ce stress.

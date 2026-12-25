@@ -302,7 +302,7 @@ static OPNode midiNode (Plan& p, const juce::var& it, OPNode n) {
     if (loop) { from = in; to = out; m.loop_out = (out - in) * beat; m.offset = in < 0 ? std::fmod (-in, out - in) * beat : 0; }
     auto add = [&] (double b, int x, int y, int z) { ev->push_back ({ (b - from) * beat, { (uint8_t) x, (uint8_t) y, (uint8_t) z }, {} }); };
     for (int i = 0; i < it["midiExpressions"].size(); ++i) {
-        const auto& e = it["midiExpressions"][i]; const auto k = e["kind"].toString(); const auto& q = e["points"]; const int number = k.retainCharacters ("0123456789").getIntValue();
+        const auto& e = it["midiExpressions"][i]; const auto k = e["kind"].toString(); const auto& q = e["points"]; const int number = juce::jlimit (0, 127, k.retainCharacters ("0123456789").getIntValue());
         const int status = k == "bend" ? 0xe0 : k == "pressure" ? 0xd0 : k.startsWith ("cc") ? 0xb0 : k.startsWith ("poly") ? 0xa0 : 0; if (status == 0) { p.skipped["expression " + k]++; continue; }
         const int rest = status == 0xe0 ? 8192 : status != 0xb0 || number == 1 || (number >= 64 && number <= 69) ? 0 : -1;
         std::vector<std::pair<double, int>> all, v; for (int j = 0; j + 1 < q.size(); j += 2) all.push_back ({ (double) q[j], juce::jlimit (0, status == 0xe0 ? 16383 : 127, (int) q[j + 1]) });
@@ -317,7 +317,7 @@ static OPNode midiNode (Plan& p, const juce::var& it, OPNode n) {
         const auto& q = kind["notes"][i]; if ((bool) q["disabled"]) continue; double a = num (q, "startBeat"); const double b = a + num (q, "lengthBeats");
         if (loop ? a >= out - eps || b <= in + eps : a < 0 || a >= to - 1e-6) continue;
         if (loop) a = std::max (a, in);
-        if (b - a > 1e-5) l.push_back ({ a, b, (int) num (q, "pitch"), (int) num (q, "velocity") });
+        if (b - a > 1e-5) l.push_back ({ a, b, juce::jlimit (0, 127, (int) num (q, "pitch")), juce::jlimit (0, 127, (int) num (q, "velocity")) });
     }
     std::stable_sort (l.begin(), l.end(), [] (auto& x, auto& y) { return x.a < y.a; });
     // Une note que la suivante, à la même hauteur, vient recouvrir ne s'éteint pas elle-même. Tracktion éteint les autres 0,1 ms trop tôt
@@ -403,10 +403,13 @@ static void addItem (Plan& p, const juce::var& it, int parent, bool underHost = 
                 juce::AudioFormatManager fm; fm.registerBasicFormats();
                 const auto f = juce::File::isAbsolutePath (path) ? juce::File (path) : p.folder.getChildFile (path);
                 std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (f));
-                if (r && r->lengthInSamples > 0) {
+                if (r && r->lengthInSamples > std::numeric_limits<int>::max()) p.skipped["fichier trop long"]++;     // plus de 2^31 images : un tampon JUCE ne les compte pas
+                else if (r && r->lengthInSamples > 0) {
                     s->sr = r->sampleRate; const int ch = std::min (2, (int) r->numChannels);
                     s->data.setSize (ch, (int) r->lengthInSamples);
                     r->read (&s->data, 0, (int) r->lengthInSamples, 0, true, true);
+                    // Un NaN ou un infini dans le fichier passerait pour toujours dans l'état des effets.
+                    for (int c = 0; c < ch; ++c) for (auto *x = s->data.getWritePointer (c), *e = x + s->data.getNumSamples(); x != e; ++x) if (! std::isfinite (*x)) *x = 0;
                 } else p.skipped["fichier illisible"]++;
             }
             if (p.cache && s->sr > 0) (*p.cache)[path] = s;

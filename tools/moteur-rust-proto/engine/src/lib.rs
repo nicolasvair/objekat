@@ -652,7 +652,9 @@ impl Shared {
         if shut_main { let f = fade.as_ref().unwrap(); f.hush(f.quiet, &mut main.buf); }
         if hush { let f = fade.as_ref().unwrap(); for o in sends.iter_mut() { f.hush(f.mute, &mut o.buf); } }
         else if nd.muted { for o in sends.iter_mut() { o.silent = true; } }
+        for o in nd.outs.iter_mut().filter(|o| !o.silent) { for b in &mut o.buf { dsp::tame(b); } }
         nd.fade = fade;
+        let main = &nd.outs[0];
         if nd.kind != FEED && !nd.ring.is_null() { (*nd.ring).write(t_out, (!main.silent).then_some(&main.buf), n); }
     }
 
@@ -679,6 +681,8 @@ impl Shared {
                     let ch = [l.as_mut_ptr(), r.as_mut_ptr()];
                     let key = side.map(|s| [s[0].as_ptr(), s[1].as_ptr()]);
                     (self.process)(self.ctx, *id, ch.as_ptr(), key.as_ref().map_or(std::ptr::null(), |k| k.as_ptr()), n as i32, std::ptr::null(), 0, k.as_ptr(), m as i32, at.t, at.playing as i32);
+                    dsp::tame(l);
+                    dsp::tame(r);
                     *any = true;
                 }
                 Fx::Instrument(id, [a, b]) => {
@@ -686,6 +690,8 @@ impl Shared {
                     b.fill(0.0);
                     let ch = [a.as_mut_ptr(), b.as_mut_ptr()];
                     (self.process)(self.ctx, *id, ch.as_ptr(), std::ptr::null(), n as i32, notes.as_ptr(), notes.len() as i32, k.as_ptr(), m as i32, at.t, at.playing as i32);
+                    dsp::tame(a);
+                    dsp::tame(b);
                     add(l, a);
                     add(r, b);
                     *any = true;
@@ -707,6 +713,8 @@ impl Shared {
                     *any = true;
                     self.run_remote(folds, side, *host, slot, asked, muted, post.as_mut().map(|p| (p, notes)), pos, entry, lags, *phase, l, r);
                     *lost |= *muted;
+                    dsp::tame(l);
+                    dsp::tame(r);
                 }
                 Fx::Gain(g) => match auto { Some(a) => a.run(g, pos, &k[..m], l, r), None => { g[0].apply(l); g[1].apply(r); } },
                 Fx::Mark => {}
@@ -794,7 +802,7 @@ impl Shared {
     fn push(&self, task: usize) {
         let t = self.tail.0.fetch_add(1, SeqCst);
         let m = self.ready.len() as u64 - 1;
-        self.ready[(t & m) as usize].store((t + 1) << 16 | task as u64, Release);
+        self.ready[(t & m) as usize].store((t + 1) << 24 | task as u64, Release);
         if self.idle.0.load(SeqCst) > 0 {
             self.signal.0.fetch_add(1, SeqCst);
             self.waiter.wake_one(&self.signal.0, false);
@@ -808,7 +816,7 @@ impl Shared {
             match self.head.0.compare_exchange_weak(h, h + 1, SeqCst, SeqCst) {
                 Ok(_) => loop {
                     let v = self.ready[(h & m) as usize].load(Acquire);
-                    if v >> 16 == (h + 1) & 0xffff_ffff_ffff { return Some((v & 0xffff) as usize); }
+                    if v >> 24 == (h + 1) & 0xff_ffff_ffff { return Some((v & 0xff_ffff) as usize); }
                     relax();
                 },
                 Err(x) => h = x,
@@ -935,7 +943,7 @@ impl Shared {
 pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
     let c = *cfg;
     let (sr, n, count) = (c.sr, c.block as usize, c.num_nodes as usize);
-    assert!(n <= 4096 && count < 65536);
+    assert!(n <= 4096 && count < 1 << 24);
     let nodes = std::slice::from_raw_parts(c.nodes, count);
     fn sl<'a, T>(p: *const T, n: i32) -> &'a [T] { if n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(p, n as usize) } } }
     let sends = sl(c.sends, c.num_sends);
@@ -991,6 +999,8 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
         let clip = (x.kind == CLIP).then(|| {
             let s = *c.sources.add(x.source as usize);
             let ratio = s.sr / sr * x.speed;
+            let warp = Warp::new(sl(x.warp, x.num_warp));
+            if !Clip::playable(warp.as_ref().map_or(ratio, |w| s.sr / sr * w.fastest())) { return None; }
             let key = ratio.to_bits();
             if !phases.iter().any(|p| p.0 == key) { phases.push((key, Phases::new(table, ratio).map(Arc::new))); }
             let ph = phases.iter().find(|p| p.0 == key).unwrap().1.clone();
@@ -1002,8 +1012,8 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
                 opens = opens.max(g.start);
                 up = nodes[up as usize].parent;
             }
-            Clip::new(Source { ch: s.ch, frames: s.frames, sr: s.sr }, x.start, opens, x.offset, x.speed, lp, Warp::new(sl(x.warp, x.num_warp)), x.reversed != 0, (c.compat != 0).then_some(x.start + x.duration), sr, n, table, ph)
-        });
+            Some(Clip::new(Source { ch: s.ch, frames: s.frames, sr: s.sr }, x.start, opens, x.offset, x.speed, lp, warp, x.reversed != 0, (c.compat != 0).then_some(x.start + x.duration), sr, n, table, ph))
+        }).flatten();
         let env = (x.kind < STEM || x.kind == MIDI || x.kind == SEND).then(|| Envelope::new(x.start, x.start + x.duration, sr, x.fade_in, x.fade_out, x.curve_in, x.curve_out, x.bend_in, x.bend_out));
         let first = (c.compat != 0).then_some(-above[i]);
         let plain = |x: &OPNode| latency_of(sl(x.fx, x.num_fx), 0);

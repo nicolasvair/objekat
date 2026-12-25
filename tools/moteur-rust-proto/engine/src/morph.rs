@@ -359,6 +359,18 @@ pub unsafe extern "C" fn op_morph_prepare(dst: *mut Engine, src: *mut Engine, tw
     count as i32
 }
 
+/// `e` ne se sert plus de l'ancien, qui va être détruit. Un nœud qui dormait au raccord garde son fondu armé à cette horloge : si la session y revient (un départ
+/// reprend de l'avance), il irait lire dans l'ancien. `e` ne doit pas tourner.
+#[no_mangle]
+pub unsafe extern "C" fn op_morph_end(e: *mut Engine) {
+    let s: &Shared = &(*e).s;
+    for nd in &s.nodes {
+        let nd = &mut *nd.get();
+        if let Some(f) = &mut nd.fade { (f.next, f.done, f.old) = (i64::MIN, i64::MAX / 2, std::ptr::null()); }
+        for x in &mut nd.edges { x.was = None; }
+    }
+}
+
 /// `dst` prend la suite de `src` à l'horloge `clock`. `prime` : combien de blocs d'amorçage on s'autorise. Ni l'un ni l'autre ne doit tourner.
 /// Rend l'horloge jusqu'à laquelle `dst` se sert encore de `src` et de ses plugins.
 #[no_mangle]

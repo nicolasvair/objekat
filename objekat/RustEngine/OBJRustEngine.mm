@@ -190,7 +190,7 @@ static BOOL LaunchHasFlag(NSString* f) { return [[[NSProcessInfo processInfo] ar
 - (void)fitPlayerToCard { [self makePlayer:NO]; }
 - (void)makePlayer:(BOOL)anyway {
     auto* dev = _cards->getCurrentAudioDevice();
-    const double sr = dev ? dev->getCurrentSampleRate() : 48000.0; const int h = dev ? dev->getCurrentBufferSizeSamples() : 512;
+    const double sr = dev ? dev->getCurrentSampleRate() : 48000.0; const int h = Player::block(dev ? dev->getCurrentBufferSizeSamples() : 512);
     if (sr <= 0 || h <= 0 || (!anyway && _player && _player->sr == sr && _player->H == h)) return;
     if (_recordingActive) [self stop];
     auto next = std::make_shared<Player>(sr, h, _formats);

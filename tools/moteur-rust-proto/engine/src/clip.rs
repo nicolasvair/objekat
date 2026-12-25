@@ -252,6 +252,9 @@ fn dot(c: &[f32], x: &[f32]) -> f32 {
 }
 
 impl Clip {
+    /// Ce que libsamplerate accepte, dans Tracktion aussi : au-delà le clip se tait. Sans cette borne la table de coefficients
+    /// déborde, et les tampons grandissent avec la vitesse.
+    pub fn playable(ratio: f64) -> bool { (1.0 / 256.0..=256.0).contains(&ratio) }
     #[allow(clippy::too_many_arguments)]
     pub fn new(src: Source, start: f64, opens: f64, offset: f64, speed: f64, looped: Option<(f64, f64)>, warp: Option<Warp>, rev: bool, compat: Option<f64>, sr: f64, block: usize,
                table: Table, phases: Option<Arc<Phases>>) -> Self {
