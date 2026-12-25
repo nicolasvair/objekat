@@ -397,7 +397,7 @@ App Release, carte simulée 48 kHz / 256, M1 Pro. Rust / Tracktion, passages 2 e
 Montée en charge (un passage) : 1000 clips 196 / 286 %, 500 clips avec compresseur et EQ 169 / 280 %, geste médian 5 / 31 à 46 ms.
 
 **Mémoire** : Rust garde chaque fichier son entier et décompressé (flottant 32 bits) ; Tracktion lit le disque au fil de l'eau. CHENE : 88 fichiers = 2582 Mo, écart 2515 Mo.
-Remède possible, pas fait : lire les longs fichiers par morceaux.
+Réglé ensuite : voir « Longs fichiers lus par morceaux », plus bas.
 
 **Processeur** (CHENE, échantillonnage) : en lecture le code de Tracktion prend 105 % d'un cœur, celui de Rust 2 %. Dont 48 points à l'attente active de ses fils
 (`waitForFinalNode`, `process`, `processNextFreeNode`), 35 au rééchantillonnage fait à chaque passage, 10 à toucher les fichiers mappés. À l'arrêt, l'attente active reste (23 %), et des plugins que Rust laisse
@@ -420,5 +420,33 @@ dormir tournent encore. Le temps passé DANS les plugins est du même ordre.
 **Tenu** : 1000 projets abîmés sous détecteur de mémoire sur la version finale (environ 4000 en tout) ; une vingtaine de séances de gestes au hasard dans l'app ; 88 000 gestes en 25 s ; fichiers tronqués ou
 supprimés en lecture ; onglets et exports mêlés ; blocs de 1 à 16384. Non-régression : `verify --compat` 0 hors seuil, `son` 68 sur 68, `gestes` 68 sur 68.
 
-**Reste** : un fichier de plus de 2^31 images (12 h à 48 kHz) est muet sous Rust, joué sous Tracktion. `perf.xruns` compte des rappels lents avec 200 clips (45 à 59) sans bloc manqué, cause non cherchée.
+**Reste** : (le fichier de plus de 2^31 images, muet jusque-là, joue depuis la lecture par morceaux.) `perf.xruns` compte des rappels lents avec 200 clips (45 à 59) sans bloc manqué, cause non cherchée.
 Vraie carte, plugins tiers et longues heures : pas dans ce stress.
+
+## Longs fichiers lus par morceaux (25 décembre 2026)
+
+Un WAV ou AIFF de plus de 4 Mo une fois décodé reste sur le disque (`engine/src/disk.rs`) ; les sons courts et les formats compressés restent en mémoire.
+Pages de 65 536 images, trois fils par disque, demandées 2 s d'avance en lecture et 8 s au rendu ; 128 Mo gardés au plus en usage courant.
+Page absente : un rendu l'attend, la session attend 0,75 bloc puis joue du silence, le fil de la carte n'attend jamais. Un départ attend ses premières pages 400 ms au plus.
+
+**Mesuré** (Release, carte simulée, plugins réels ; 2 passages, CHENE 3 fois ; fichiers déjà dans le cache du système, donc PAS une ouverture à froid)
+
+| Projet | Mémoire en lecture, avant → après | Ouverture | Processeur en lecture | Export 30 s |
+|---|---|---|---|---|
+| CHENE | 4030 → 1705 Mo (Tracktion 1535) | 14,3 à 15,3 → 13,4 à 13,8 s | 100 à 105 → 100 à 102 % | 10,7 → 10,9 s |
+| SAPIN | 1935 → 1330 Mo | 6,6 à 7,3 → 6,0 s | 102 à 105 → 102 à 103 % | 7,6 → 7,8 s |
+| ERABLE | 740 → 650 Mo | 3,6 à 3,8 → 3,2 à 3,4 s | 57 à 63 → 58 à 65 % | 6,3 → 6,3 s |
+| BOULEAU | 1809 → 1785 Mo | 6,5 → 6,4 s | 59 → 59 % | 4,0 → 4,0 s |
+
+Aucun bloc manqué. Avec un disque ralenti de 50 ms par lecture (`OP_DISK_MS`), CHENE ne manque pas de bloc, mais 2199 pages ont été remplacées par du silence en trois sauts.
+
+**Trouvé en route**
+
+| Défaut | Correction |
+|---|---|
+| Un départ ou un saut prévu plus loin que ce qui était prêt : l'anneau rejouait le son d'un tour plus tôt (50 à 60 ms, défaut ANTÉRIEUR à ce travail) | fondu de 256 échantillons, puis silence jusqu'à l'atterrissage (`op_ring_rewind`) |
+| L'éjection normale d'un disque était refusée : son fichier restait ouvert | l'objet qui a rendu son fichier perd son chemin dans la copie donnée au moteur (`withoutLetGoFiles`) ; un son que plus rien ne joue se referme aussitôt (`Player::sweep`) |
+
+**Vérifié** : 207 comparaisons au bit près avec l'ancienne version, tout sur disque : 0 différence ; `verify --compat` 0 hors seuil ; `son` et `gestes` 68 sur 68, seuil normal et tout sur disque ;
+200 projets abîmés sous détecteur de mémoire ; disque éjecté, arraché, rebranché ; arraché pendant un export : l'export échoue avec un message ; fichier réécrit sur place.
+**Pas vérifié** : un vrai disque externe lent, une ouverture à froid, l'écoute. `scenario_volume_eject.py` veut l'app Debug (`debug.volume_eject_state`) : pas passé, `stress/unplug.py` couvre l'éjection.

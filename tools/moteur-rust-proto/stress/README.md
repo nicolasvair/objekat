@@ -10,6 +10,9 @@ l'app veulent aussi `OBJ_STRESS_APP`. Carte simulée, HOME cloné, aucune fenêt
 | `media.py rust\|tracktion [cas]` | fichiers son malades : vides, tronqués, NaN, 64 canaux, fréquence folle, 3 milliards d'images |
 | `monkey.py rust\|tracktion GRAINE N SECONDES JOBS` | gestes au hasard dans l'app, tirés de la description que l'API donne d'elle-même |
 | `abuse.py rust\|tracktion [cas]` | cartes extrêmes, fichiers retirés en lecture, onglets, sorties brutales, rafales, mémoire |
+| `unplug.py [cas]` | un disque (image créée puis retirée) éjecté, arraché en lecture ou pendant un export ; un fichier réécrit sur place |
 
-`fuzz.py` et `sizes.py` disent beaucoup plus sur un `op-proto` compilé avec le détecteur de mémoire (Rust nightly `-Zsanitizer=address`,
+La lecture sur disque se force par l'environnement : `OP_STREAM_MB=0` (tout sur disque), `OP_STREAM_KEEP_MB=0` (rien gardé), `OP_DISK_MS=50` (disque lent), `OP_STREAM_STATS=1` (compteurs d'`op-proto`).
+
+`fuzz.py` et `sizes.py` disent beaucoup plus sur un `op-proto` compilé avec le détecteur de mémoire (`-Zsanitizer=address`, que le Rust stable accepte avec `RUSTC_BOOTSTRAP=1`,
 `-Cdebug-assertions -Coverflow-checks`, et `host.cpp` en `-fsanitize=address,undefined`) : c'est lui qui a trouvé la lecture du graphe détruit.

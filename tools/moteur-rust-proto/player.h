@@ -30,9 +30,10 @@ struct Player {
     // ---- fil de fond
     std::shared_ptr<Doc> read (const juce::var& json, const juce::File& folder, const std::map<juce::String, juce::XmlElement>& living) {
         auto D = x.read (json, folder, &living);
-        for (auto it = x.sounds.begin(); it != x.sounds.end();) it = it->second.use_count() == 1 ? x.sounds.erase (it) : std::next (it);      // plus personne ne le joue
-        return D;
+        sweep(); return D;
     }
+    // Un son que plus aucun document ne joue s'en va, et son fichier se referme : un disque ouvert ne s'éjecte pas.
+    void sweep() { for (auto it = x.sounds.begin(); it != x.sounds.end();) it = it->second.use_count() == 1 ? x.sounds.erase (it) : std::next (it); }
     // ---- fil principal
     void open (const std::shared_ptr<Doc>& D) {
         x.fit (D, last); const bool one = last == nullptr; last = D;
@@ -60,17 +61,19 @@ struct Player {
     }
     bool take (Cmd& c) { std::lock_guard<std::mutex> g (lock); if (cmds.empty()) return false; c = cmds.front(); cmds.pop_front(); return true; }
     bool idle() { std::lock_guard<std::mutex> g (lock); return cmds.empty(); }
-    void drive() { x.collect(); for (Cmd c; ! x.busy() && take (c);) { exec (c); x.toggle(); } x.toggle(); x.serve (&quit); x.toggle(); x.log.clear(); x.maps.clear(); hurry.store (x.busy()); }
+    // Un départ dont les sons ne sont pas encore lus attend un peu ; ce qui joue continue.
+    bool warm() { Cmd c; { std::lock_guard<std::mutex> g (lock); if (cmds.empty()) return true; c = cmds.front(); } if (c.verb != kPlay && (c.verb != kSeek || ! x.seg.playing)) return true; return x.warm (x.cold (c.time)); }
+    void drive() { x.collect(); for (Cmd c; ! x.busy() && warm() && take (c);) { exec (c); x.toggle(); } x.toggle(); x.serve (&quit); x.toggle(); x.log.clear(); x.maps.clear(); hurry.store (x.busy() || x.coldSince > 0); }
     void run() {
         Ctx mine; mine.periodMs = 1000.0 * H / sr; mine.rt = true; threadStart (&mine, -1); setRole (0);
         while (! quit.load()) {
             const uint32_t t = tick.load();
             if (! x.pair) {
                 std::shared_ptr<Doc> D; { std::lock_guard<std::mutex> g (lock); D = std::move (first); first.reset(); }
-                if (D) { x.doc = D; x.begin(); x.pair = x.build (D, {}); x.livePath = &x.pair->path; x.serve (&quit); ready.store (true); }
+                if (D) { x.doc = D; x.begin(); x.pair = x.build (D, {}); x.cold (x.seg.time); x.livePath = &x.pair->path; x.serve (&quit); ready.store (true); }
             }
             if (x.pair) drive();
-            if (! x.pair || (x.written >= x.now.load() + H + x.ahead && (x.busy() || idle()))) waitChangeShared (tick, t, 0, kWait);
+            if (! x.pair || (x.written >= x.now.load() + H + x.ahead && (x.busy() || x.coldSince > 0 || idle()))) waitChangeShared (tick, t, 0, kWait);
         }
         ready.store (false); threadStop (&mine, -1);
     }

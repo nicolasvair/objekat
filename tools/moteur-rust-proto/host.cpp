@@ -90,7 +90,51 @@ struct ParamDef { int index; OPCurve curve; };      // -1 : le son sec, -2 : le 
 struct AraDef { juce::String file, identifier, name; double start = 0, duration = 0, offset = 0; juce::String data, sourceID, modID, docArchiveID; };
 struct PluginDef { juce::String identifier, state, name; bool instrument = false; juce::String layout {}; float undo = 1; float in = 1, out = 1, dry = 0, wet = 1; int fold = 3; std::vector<ParamDef> autos {}; bool picked = false; juce::String uid {}; int hash = 0, oldHash = 0; const juce::MemoryBlock* bytes = nullptr; int program = 0; juce::String base {}, key {}; std::shared_ptr<AraDef> ara {}; };   // trims, et ce qu'une paire devient pour une entrée mono (1 L, 2 R, 3 somme)
 struct FxDef { int kind = OP_FX_PLUGIN, id = 0, key = 0; float p[6] {}; std::vector<OPCurve> curves; std::vector<int> plugins; std::vector<std::vector<FxDef>> voices; juce::String uid {}; juce::String metered {}, heardIn {}, heardOut {}; float undo = 1; bool isPlugins() const { return kind == OP_FX_PLUGIN || kind == OP_FX_INSTRUMENT; } };        // une suite de plugins = une chaîne
-struct Sound { juce::AudioBuffer<float> data; double sr = 0; int version = 0; };      // version : combien de fois son fichier a changé sous l'app
+// Un fichier son : entier dans `data`, ou lu par pages. version : combien de fois son fichier a changé sous l'app.
+struct Sound {
+    juce::AudioBuffer<float> data; double sr = 0; int version = 0; int64_t frames = 0; const void* stream = nullptr;
+    Sound() = default; Sound (const Sound&) = delete; ~Sound() { if (stream) op_stream_release (stream); }
+    OPSource source() const { const int ch = data.getNumChannels(); return { { ch > 0 ? data.getReadPointer (0) : nullptr, ch > 1 ? data.getReadPointer (1) : nullptr }, frames, sr, stream }; }
+};
+// Le lecteur d'un long fichier. Son descripteur reste ouvert : un fichier effacé ou remplacé garde le son qu'il avait, jusqu'à ce que l'app le relise.
+struct DiskFile {
+    juce::File file; int ch = 0; std::mutex lock; juce::FileInputStream* in = nullptr; std::unique_ptr<juce::AudioFormatReader> r; struct stat was {};
+    bool open() {
+        r.reset(); in = nullptr; if (::stat (file.getFullPathName().toRawUTF8(), &was) != 0) return false;
+        // Le nom du fichier ne compte pas : le contenu dit lequel des deux formats c'est.
+        for (int k = 0; k < 2 && ! r; ++k) {
+            auto s = std::make_unique<juce::FileInputStream> (file); if (! s->openedOk()) return false; auto* p = s.get();
+            std::unique_ptr<juce::AudioFormat> f; if (k == 0) f = std::make_unique<juce::WavAudioFormat>(); else f = std::make_unique<juce::AiffAudioFormat>();
+            r.reset (f->createReaderFor (s.release(), true)); if (r) in = p;
+        }
+        return r != nullptr;
+    }
+    // Réécrit sur place (même fichier, autre date) : la taille des échantillons a pu changer, on relit l'en-tête avant de lire la suite.
+    bool fresh() {
+        struct stat s {}; if (::stat (file.getFullPathName().toRawUTF8(), &s) != 0 || s.st_ino != was.st_ino || s.st_dev != was.st_dev) return r != nullptr;
+        if (r && s.st_size == was.st_size && s.st_mtimespec.tv_sec == was.st_mtimespec.tv_sec && s.st_mtimespec.tv_nsec == was.st_mtimespec.tv_nsec) return true;
+        return open() && std::min (2, (int) r->numChannels) == ch;
+    }
+    bool read (int64_t from, int n, float* const* out) {
+        static const int slow = [] { const char* e = getenv ("OP_DISK_MS"); return e ? atoi (e) : 0; }(); if (slow) usleep ((useconds_t) slow * 1000);      // un disque lent, pour les essais
+        std::lock_guard<std::mutex> g (lock); if (! fresh()) return false;
+        juce::AudioBuffer<float> b (const_cast<float**> (out), ch, n); r->read (&b, 0, n, from, true, true);
+        return ! in->getStatus().failed();
+    }
+};
+// Plus gros que ça une fois décodé, un WAV ou un AIFF reste sur le disque. Les autres formats ne se lisent pas par morceaux au bon échantillon.
+static int64_t streamFrom() { static const int64_t b = [] { const char* e = getenv ("OP_STREAM_MB"); return (int64_t) ((e ? atof (e) : 4.0) * 1048576); }(); return b; }
+static bool stream (Sound& s, const juce::File& file, const juce::AudioFormatReader& r) {
+    const int ch = std::min (2, (int) r.numChannels); const auto name = r.getFormatName();
+    if (r.lengthInSamples * ch * 4 < streamFrom() || r.lengthInSamples > (int64_t (1) << 36) || ch < 1 || ! (name.startsWith ("WAV") || name.startsWith ("AIFF"))) return false;
+    // Un descripteur par long fichier : la limite d'une app Mac est de 256.
+    static const bool room = [] { rlimit l; if (getrlimit (RLIMIT_NOFILE, &l) == 0 && l.rlim_cur < 10240) { l.rlim_cur = std::min<rlim_t> (l.rlim_max, 10240); setrlimit (RLIMIT_NOFILE, &l); } return true; }(); (void) room;
+    auto f = std::make_unique<DiskFile>(); f->file = file; f->ch = ch;
+    if (! f->open() || f->r->lengthInSamples != r.lengthInSamples || f->r->numChannels != r.numChannels || f->r->sampleRate != r.sampleRate) return false;
+    s.frames = r.lengthInSamples; s.sr = r.sampleRate; const auto dev = (int64_t) f->was.st_dev;
+    s.stream = op_stream_create (s.frames, ch, dev, [] (void* c, int64_t from, int32_t n, float* const* out) { return (int32_t) ((DiskFile*) c)->read (from, n, out); }, [] (void* c) { delete (DiskFile*) c; }, f.release());
+    return true;
+}
 struct SendDef { OPSend s; juce::String to; bool wet = false; OPNode node {}; std::vector<FxDef> fx {}; };
 // Le tempo et la tête de lecture, comme les donne Tracktion : la position du bloc en cours sur ce fil, sinon la dernière connue.
 struct Head { int64_t time = 0; int32_t playing = 0; }; static thread_local Head tlHead;
@@ -403,9 +447,10 @@ static void addItem (Plan& p, const juce::var& it, int parent, bool underHost = 
                 juce::AudioFormatManager fm; fm.registerBasicFormats();
                 const auto f = juce::File::isAbsolutePath (path) ? juce::File (path) : p.folder.getChildFile (path);
                 std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (f));
-                if (r && r->lengthInSamples > std::numeric_limits<int>::max()) p.skipped["fichier trop long"]++;     // plus de 2^31 images : un tampon JUCE ne les compte pas
+                if (r && r->lengthInSamples > 0 && stream (*s, f, *r)) {}
+                else if (r && r->lengthInSamples > std::numeric_limits<int>::max()) p.skipped["fichier trop long"]++;     // plus de 2^31 images : un tampon JUCE ne les compte pas
                 else if (r && r->lengthInSamples > 0) {
-                    s->sr = r->sampleRate; const int ch = std::min (2, (int) r->numChannels);
+                    s->sr = r->sampleRate; s->frames = r->lengthInSamples; const int ch = std::min (2, (int) r->numChannels);
                     s->data.setSize (ch, (int) r->lengthInSamples);
                     r->read (&s->data, 0, (int) r->lengthInSamples, 0, true, true);
                     // Un NaN ou un infini dans le fichier passerait pour toujours dans l'état des effets.
@@ -421,7 +466,7 @@ static void addItem (Plan& p, const juce::var& it, int parent, bool underHost = 
         // À rebours, l'entrée se compte depuis la fin du fichier, et c'est le bord DROIT de l'objet qui la fixe.
         if (n.reversed && p.loadAudio) {
             const auto& s = *p.sounds[(size_t) n.source];
-            n.offset = std::max (0.0, s.data.getNumSamples() / s.sr - n.offset - (n.num_warp ? op_warp_source (n.warp, n.num_warp, n.duration) : n.duration * n.speed));
+            n.offset = std::max (0.0, (double) s.frames / s.sr - n.offset - (n.num_warp ? op_warp_source (n.warp, n.num_warp, n.duration) : n.duration * n.speed));
         }
     } else if (type == "group") {
         n.kind = OP_GROUP;
@@ -934,7 +979,7 @@ int main (int argc, char** argv) {
     if (const int g = (int) opt ("dead", -1); g >= 0 && g < hosts) hp[(size_t) g].r->dead.store (1);
     if (const int g = (int) opt ("mute-host", -1); g >= 0) for (size_t i = 0; i < fx.size(); ++i) if (onHost (fx[i].data(), (int) fx[i].size(), g)) plan.nodes[i].muted = 1;
     std::vector<OPSource> src;
-    for (auto& s : plan.sounds) src.push_back ({ { s->data.getNumChannels() > 0 ? s->data.getReadPointer (0) : nullptr, s->data.getNumChannels() > 1 ? s->data.getReadPointer (1) : nullptr }, s->data.getNumSamples(), s->sr });
+    for (auto& s : plan.sounds) src.push_back (s->source());
     std::vector<OPHost> oh; for (auto& h : hp) oh.push_back ({ (uint32_t*) &h.r->req, (int32_t*) &h.r->dead, h.slots.data(), (int) h.slots.size(), 0 });
     OPConfig c {}; c.sr = sr; c.block = block; c.workers = (int) opt ("workers", 7); c.spin = (int) opt ("spin", 1000); c.offline = render; c.compat = a.count ("compat");
     c.nodes = plan.nodes.data(); c.num_nodes = (int) plan.nodes.size(); c.sends = plan.sends.data(); c.num_sends = (int) plan.sends.size();

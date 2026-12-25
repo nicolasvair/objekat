@@ -88,6 +88,8 @@
         if (!flac && at + n >= heard + std::llround(6 * r->sr)) { heard = at + n; w->flush(); }
         return wrote && !r->cancelled.load(); });
     if (!wrote) r->error = "Écriture impossible (disque plein ?).";
+    // A hole in a file is worse than no file: the disk refused part of a sound.
+    if (b->unread && r->error.empty() && !r->cancelled.load()) { wrote = false; r->error = "Un fichier son n'a pas pu être lu jusqu'au bout (disque débranché ?)."; }
     w.reset();
     NSLog(@"[PERF] rendu Rust : %d plugins, préparé en %.0f ms, %.1f s de son en %.0f ms", b->plugins(), t1 - t0, r->to - r->from, juce::Time::getMillisecondCounterHiRes() - t1);
     return (whole || silent) && wrote;

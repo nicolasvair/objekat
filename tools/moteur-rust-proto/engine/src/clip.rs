@@ -1,6 +1,7 @@
 //! Lecture d'un clip : le sinc de libsamplerate (mêmes tables, même arrondi des index), sans son
-//! tampon circulaire. Les sources sont en mémoire : on lit directement autour de chaque position.
-use crate::map::Run;
+//! tampon circulaire. Un son court est en mémoire, on lit directement autour de chaque position ; un long vient par pages (disk.rs).
+use crate::disk::{Look, Stream, FOREVER};
+use crate::map::{Fold, Run};
 use crate::dsp::to_samples;
 use std::sync::Arc;
 
@@ -9,6 +10,11 @@ pub struct Source {
     pub ch: [*const f32; 2],
     pub frames: i64,
     pub sr: f64,
+    /// Nul : le son est en mémoire, dans `ch`.
+    pub stream: *const Stream,
+}
+impl Source {
+    fn stereo(&self) -> bool { if self.stream.is_null() { !self.ch[1].is_null() } else { unsafe { (*self.stream).ch == 2 } } }
 }
 
 #[derive(Clone, Copy)]
@@ -129,7 +135,7 @@ struct Spot { p: i64, frac: f64, out: f64, head: i64 }
 /// chaque bloc ; elle y glisse depuis la précédente, par paquets de 256, et repart à chaque remplissage de son tampon.
 #[allow(clippy::too_many_arguments)]
 fn replay(w: &Warp, t: Table, src: &Source, start: f64, offset: f64, first: i64, end: f64, n: usize, sr: f64) -> Vec<Spot> {
-    let ch = 1 + !src.ch[1].is_null() as i64;
+    let ch = 1 + src.stereo() as i64;
     let half_len = t.c.len() as f64 - 2.0;
     let round = |x: f64| x.round_ties_even() as i64;
     let blen = (3 * round((half_len + 2.0) / t.inc as f64 * 256.0 + 1.0)).max(4096) * ch + 1;
@@ -228,6 +234,8 @@ pub struct Clip {
     head: i64,
     win: [Vec<f32>; 2],
     coef: Vec<f32>,
+    /// Jusqu'à quand attendre une page qui manque (ticks) : 0 = pas du tout.
+    pub patience: u64,
 }
 
 /// Produit scalaire en 32 voies : le compilateur en fait du NEON ou du SSE.
@@ -277,11 +285,46 @@ impl Clip {
             frac: 0.0, head: 0,
             win: [vec![0.0; win], vec![0.0; win]],
             coef: vec![0.0; taps],
+            patience: FOREVER,
+        }
+    }
+
+    /// De quoi demander d'avance ce qu'il lira. Rien si le son est en mémoire.
+    pub fn look(&self, warp: Option<Warp>, edges: (i64, i64), lead: i64, folds: &[Fold]) -> Option<Look> {
+        if self.src.stream.is_null() { return None; }
+        let around = self.coef.len() as i64 + (self.block as f64 * self.ratio) as i64 + 8;
+        Some(Look { s: self.src.stream, sr: self.src.sr, start: self.start, offset: self.offset, speed: self.speed, warp, looped: self.looped, rev: self.rev, edges, lead, folds: folds.to_vec(), around })
+    }
+
+    /// `m` échantillons à partir de `j`, à la place `at` ; `j` compte dans le sens de lecture. Silence hors du fichier.
+    unsafe fn page(&mut self, at: usize, j: i64, m: usize, chans: usize) {
+        let frames = self.src.frames;
+        let lo = (-j).clamp(0, m as i64) as usize;
+        let hi = (frames - j).clamp(lo as i64, m as i64) as usize;
+        for w in &mut self.win[..chans] { w[at..at + lo].fill(0.0); w[at + hi..at + m].fill(0.0); }
+        if hi == lo { return; }
+        let a = j + lo as i64;
+        let a = if self.rev { frames - a - (hi - lo) as i64 } else { a };
+        (*self.src.stream).copy(a, &mut self.win[..chans], at + lo, hi - lo, self.patience);
+        if self.rev { for w in &mut self.win[..chans] { w[at + lo..at + hi].reverse(); } }
+    }
+
+    unsafe fn gather_stream(&mut self, from: i64, n: usize, chans: usize) {
+        let quiet = self.head.saturating_sub(from).clamp(0, n as i64) as usize;
+        for w in &mut self.win[..chans] { w[..quiet].fill(0.0); }
+        let Some((a, b)) = self.looped else { return self.page(quiet, from + quiet as i64, n - quiet, chans) };
+        let mut i = quiet;
+        while i < n {
+            let j = a + (from + i as i64).rem_euclid(b - a);
+            let m = (n - i).min((b - j) as usize);
+            self.page(i, j, m, chans);
+            i += m;
         }
     }
 
     /// Copie `[from, from + n)` de la source, silence hors du fichier et avant `head`.
     unsafe fn gather(&mut self, from: i64, n: usize, chans: usize) {
+        if !self.src.stream.is_null() { return self.gather_stream(from, n, chans); }
         for c in 0..chans {
             let w = &mut self.win[c][..n];
             let s = std::slice::from_raw_parts(self.src.ch[c], self.src.frames as usize);
@@ -349,7 +392,7 @@ impl Clip {
         let exact = !compat && self.phases.is_none();
         if exact { let x = self.base.0 + (pos - self.base.1) as f64 * self.ratio; self.p = x.floor() as i64; self.frac = x - x.floor(); }
 
-        let stereo = !self.src.ch[1].is_null();
+        let stereo = self.src.stereo();
         let chans = 1 + stereo as usize;
         let p0 = self.p;
         let span = (n as f64 * self.ratio + self.frac) as usize + 2;
@@ -416,7 +459,7 @@ impl Clip {
     unsafe fn render_warped(&mut self, pos: i64, sr: f64, l: &mut [f32], r: &mut [f32]) {
         let n = l.len();
         let w = self.warp.take().unwrap();
-        let stereo = !self.src.ch[1].is_null();
+        let stereo = self.src.stereo();
         let left = self.coef.len() / 2;
         let a = self.spot(&w, pos, sr);
         let z = self.spot(&w, pos + n as i64 - 1, sr);

@@ -11,7 +11,7 @@ enum { OP_CLIP = 0, OP_GROUP = 1, OP_AUX = 2, OP_STEM = 3, OP_MASTER = 4, OP_FEE
 enum { OP_FX_PLUGIN = 0, OP_FX_COMPRESSOR = 1, OP_FX_INSTRUMENT = 2, OP_FX_GAIN = 3, OP_FX_PICK = 4, OP_FX_RACK = 5, OP_FX_MARK = 6 };   // MARK : ne fait rien, un envoi part d'ici (`id`)
 enum { OP_TAP_INPUT = 0, OP_TAP_PRE = 1, OP_TAP_POST = 2, OP_TAP_MARK = 3 };
 
-typedef struct OPSource { const float* ch[2]; int64_t frames; double sr; } OPSource;   // ch[1] nul = mono
+typedef struct OPSource { const float* ch[2]; int64_t frames; double sr; const void* stream; } OPSource;   // ch[1] nul = mono ; `stream` : lu par pages, `ch` ne sert pas
 
 // Automations. `t` en secondes de timeline ; `c` = courbure du segment qui part du point, ±1 = marche.
 typedef struct OPPoint { double t; float v, c; } OPPoint;
@@ -85,6 +85,13 @@ void*   op_create  (const OPConfig*);
 float   op_curve_value (const OPPoint*, int32_t num, double t);
 double op_warp_source (const OPKnot*, int32_t n, double t);   // secondes de source parcourues
 int32_t op_preroll (void*);                            // blocs à jouer avant le départ pour amorcer les latences
+// Un long fichier, lu par pages (disk.rs). `read` (un seul fil à la fois n'est PAS garanti) remplit `n` images dans chaque canal, 0 = refusé ; `drop` rend `ctx`, depuis
+// n'importe quel fil. `dev` : le disque, chacun a ses fils. `op_prefetch` rend le nombre de pages qui manquent encore ; `map` nulle = celle du moteur.
+const void* op_stream_create (int64_t frames, int32_t ch, int64_t dev, int32_t (*read) (void*, int64_t from, int32_t n, float* const*), void (*drop) (void*), void* ctx);
+void op_stream_release (const void*);
+uint32_t op_stream_failed (const void*);     // combien de lectures ce fichier a refusées
+void op_stream_stats (int64_t out[4]);       // octets en mémoire, pages lues, refus du disque, pages rendues muettes
+int32_t op_prefetch (const void* engine, const void* map, int64_t clock, int32_t span);
 int32_t op_process (void*, int64_t clock, float* l, float* r, uint64_t deadline);  // rend le nombre de chaînes en retard ou mortes
 int32_t op_adopt (void* dst, void* src, int64_t clock, int32_t edit);                         // dst continue ce que src a laissé à cette horloge
 // Même chose quand le graphe a changé (morph.rs) : ce qui est touché est raccordé en un bloc, le reste continue au bit près.

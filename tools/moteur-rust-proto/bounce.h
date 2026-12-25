@@ -48,6 +48,7 @@ struct Bounce {
 #endif
         return false;
     }
+    bool unread = false; int64_t seen = INT64_MIN;       // unread : le disque a refusé un morceau de son, le fichier rendu a un trou
     // ---- fil du rendu. `sink` reçoit tout ce qui sort, bloc par bloc ; faux : il abandonne.
     bool run (int64_t from, int64_t total, const std::function<bool (int64_t, float* const*, int)>& sink) {
         const auto& plan = doc->plan; std::vector<int> same (plan.nodes.size());
@@ -56,11 +57,13 @@ struct Bounce {
         // Comme un appui sur lecture : la timeline attend au départ pendant que les plugins à latence se remplissent, puis part.
         OPSeg seg {}; seg.clock = -(int64_t (1) << 40); seg.time = from; op_map_push (x.map, &seg); seg.clock = 0; seg.playing = 1; op_map_push (x.map, &seg);
         x.create (*doc, g, kBlock, x.workers); threadStart (&g.ctx.base, -1); setRole (0);
+        auto refused = [&] { uint32_t n = 0; for (auto& s : doc->plan.sounds) if (s->stream) n += op_stream_failed (s->stream); return n; }; const uint32_t before = refused();
         std::vector<float> l (kBlock), r (kBlock); float* ch[2] = { l.data(), r.data() }; bool ok = true;
         for (int64_t at = -(int64_t) op_preroll (g.eng) * kBlock; ok && at < total; at += kBlock) {
+            for (seen = std::max (seen, at); seen < at + x.look(); seen += Session::kPeek) op_prefetch (g.eng, nullptr, seen, Session::kPeek);
             setRole (1); op_process (g.eng, at, l.data(), r.data(), 0); setRole (0);
             if (at >= 0) { ok = sink (at, ch, (int) std::min<int64_t> (kBlock, total - at)); }
         }
-        threadStop (&g.ctx.base, -1); op_destroy (g.eng); g.eng = nullptr; doc.reset(); x.docs.clear(); return ok;
+        unread = refused() != before; threadStop (&g.ctx.base, -1); op_destroy (g.eng); g.eng = nullptr; doc.reset(); x.docs.clear(); return ok;
     }
 };

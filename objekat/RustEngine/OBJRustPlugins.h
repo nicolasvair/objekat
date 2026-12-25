@@ -29,7 +29,7 @@
         }
     }
     if (!_contentWatched.empty()) { bool any = false; for (auto& [k, h] : _rack->all) if (_contentWatched.count(h->owner)) any |= h->stirred.exchange(false); if (any && _onConsolidateEditParamChanged) _onConsolidateEditParamChanged(); }
-    _player->x.prune();
+    [self releaseStalePlaybackGraph];
     [self tendARA];
     if (_rack->closeOne() || _bay->closeOne()) return;
     if (auto h = _rack->next()) _rack->open(*h);

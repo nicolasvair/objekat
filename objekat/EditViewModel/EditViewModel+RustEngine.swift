@@ -44,7 +44,7 @@ extension EditViewModel {
     /// The document as it is HEARD: a solo is a listening state, never written in the model, and the Rust engine knows
     /// the document only. The rule stays the one of `AudibilitySnapshot`; here it is laid on a copy.
     private func underListening(_ asked: ProjectDocument) -> ProjectDocument {
-        let doc = withoutRefusedRoutes(asked)
+        let doc = withoutLetGoFiles(withoutRefusedRoutes(asked))
         guard audibility.soloActive else { return doc }        // the plain mutes: the engine reads them itself
         func walk(_ list: [SoundObject], ancestors: [SoundObject]) -> [SoundObject] {
             list.map { o in
@@ -64,6 +64,28 @@ extension EditViewModel {
         heard.stems = doc.stems?.map { var s = $0; if s.id != mainStemID { s.muted = false }; return s }   // laid on each object above
         heard.listening = RustListening(wetOnly: Array(audibility.wetOnlySenders))
         return heard
+    }
+
+    /// An object whose volume leaves has no engine clip any more, but the model keeps its path: here it loses it, so that
+    /// the file closes (an open one holds the disk back).
+    private func withoutLetGoFiles(_ doc: ProjectDocument) -> ProjectDocument {
+        let gone = objectsWithoutTheirFile
+        guard !gone.isEmpty else { return doc }
+        func walk(_ list: [SoundObject]) -> [SoundObject] {
+            list.map { o in
+                var r = o
+                switch o.kind {
+                case .clip(_, let offset, let length, let speed, let reversed) where gone.contains(o.id):
+                    r.kind = .clip(filePath: "", sourceOffset: offset, fileDuration: length, speedRatio: speed, isReversed: reversed)
+                case .group(let children, let open): r.kind = .group(children: walk(children), isExpanded: open)
+                default: break
+                }
+                return r
+            }
+        }
+        var left = doc
+        left.items = walk(doc.items)
+        return left
     }
 
     /// A send or a key the rules refuse stays in the model, silent, and says why (@see BridgeScope). The Rust engine

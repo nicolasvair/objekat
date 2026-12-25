@@ -81,7 +81,7 @@ struct Session {
     std::shared_ptr<Doc> read (const juce::var& json, const juce::File& folder, const std::map<juce::String, juce::XmlElement>* living = nullptr) {
         auto D = std::make_shared<Doc>(); auto& plan = D->plan; plan.cache = &sounds; plan.sr = sr; plan.transport = transport; plan.detach = detach; plan.ara = ara; plan.living = living; const bool ok = loadPlan (plan, json, folder, true); plan.living = nullptr; if (! ok) return nullptr;
         for (auto& [path, k] : plan.soundIndex) if (auto v = versions.find (path); v != versions.end()) plan.sounds[(size_t) k]->version = v->second;
-        for (auto& s : plan.sounds) D->src.push_back ({ { s->data.getNumChannels() > 0 ? s->data.getReadPointer (0) : nullptr, s->data.getNumChannels() > 1 ? s->data.getReadPointer (1) : nullptr }, s->data.getNumSamples(), s->sr });
+        for (auto& s : plan.sounds) D->src.push_back (s->source());
         std::map<juce::String, int> seen; for (auto& n : plan.names) { if (const int k = seen[n]++) n << "#" << k; D->slot.push_back (slotOf (n)); }
         for (auto& d : plan.plugins) { const auto a = d.uid + "|" + d.identifier + "|", z = "|" + juce::String (d.layout.hashCode64()); d.base = d.uid + "|" + d.identifier + z; d.key = a + juce::String (d.state.hashCode64()) + z; }
         printSends (plan); return D;
@@ -170,7 +170,8 @@ struct Session {
         create (*D, path, H, 0); for (size_t k = 0; k < listens.size(); ++k) if (auto& l = listens[k]; l.keys()) op_set_keys (path.eng, P->inputs[k], l.door ? l.door->q : keys);
         for (auto& [s, f, i] : feeds) { auto& n = ses.nodes[(size_t) s]; n.lead = n.parent < 0 ? op_node_lead (path.eng, f) : 0; P->lead = std::max<int64_t> (P->lead, n.lead); }
         create (*D, ses, S, workers);
-        for (auto& [s, f, i] : feeds) { void* r = op_ring_create ((int) (8 * S + 2 * P->lead)); P->rings[i] = r; op_set_ring (ses.eng, s, r); op_set_ring (path.eng, f, r); }
+        // Assez long pour le plus lointain des départs : `cue` en prévoit à la mesure des plugins à latence.
+        for (auto& [s, f, i] : feeds) { void* r = op_ring_create ((int) std::max<int64_t> (8 * S + 2 * P->lead, 65536)); P->rings[i] = r; op_set_ring (ses.eng, s, r); op_set_ring (path.eng, f, r); }
         if (fadeIn) for (size_t k = 0; k < listens.size(); ++k) op_set_gain (path.eng, P->inputs[k], listens[k].db, 0);       // 50 ms, à partir du premier bloc
         P->live = std::move (live); return P;
     }
@@ -185,6 +186,23 @@ struct Session {
 
     // ---------------- le fil de la session
     int64_t preroll() const { return (int64_t) op_preroll (pair->ses.eng) * S; }
+    // ---- les longs fichiers (disk.rs) : demandés d'avance, sur la timeline telle qu'elle est prévue. `asked*` : jusqu'où c'est fait.
+    static constexpr int kPeek = 4096; int64_t askedS = INT64_MIN, askedP = INT64_MIN; double coldSince = 0;
+    int64_t look() const { return (int64_t) ((offline ? 8 : 2) * sr); }
+    // En lecture, deux morceaux par bloc au plus : après un geste, tout redemander d'un coup prendrait le temps de calculer ce qui presse (et `warm` a déjà demandé le début).
+    void peek (const Graph& g, int64_t& to) { if (! g.eng) return; int k = 0; for (to = std::max (to, written); to < written + look() && (offline || k < 2); to += kPeek, ++k) op_prefetch (g.eng, nullptr, to, kPeek); }
+    void peekAgain() { askedS = askedP = INT64_MIN; }
+    // Ce qu'un départ à `t` va lire d'abord : combien de pages manquent (et elles sont demandées).
+    int cold (int64_t t) const {
+        if (! pair) return 0; void* m = op_map_create(); OPSeg s = seg; s.clock = 0; s.time = t; s.playing = 1; op_map_push (m, &s); int k = 0;
+        for (int64_t c = 0; c < (int64_t) (0.35 * sr); c += kPeek) k += op_prefetch (pair->ses.eng, m, c, kPeek) + op_prefetch (pair->path.eng, m, c, kPeek);
+        op_map_destroy (m); return k;
+    }
+    // Un geste attend que ses premiers sons soient là, au plus 400 ms : ce qui joue continue pendant ce temps.
+    bool warm (int missing) {
+        const double t = ticksToMs (mach_absolute_time()); if (missing == 0 || offline) { coldSince = 0; return true; }
+        if (coldSince == 0) coldSince = t; if (t - coldSince < 400) return false; coldSince = 0; return true;
+    }
     // Un geste qu'on doit entendre tout de suite : ce qui était prêt d'avance est refait à partir de `clock`.
     // `paced` (l'app) : l'avance d'un départ est le temps MESURÉ qu'il faut pour refaire ce que les plugins retiennent, une fois et demie.
     // Un bloc joué coûte bien plus qu'un bloc à l'arrêt (CHENE : 2,2 ms contre 0,5) : chacun sa moyenne. Le premier départ n'a rien mesuré : quatre fois l'arrêt.
@@ -197,14 +215,14 @@ struct Session {
         seg.clock = c; seg.playing = playing; seg.time = time < 0 ? op_map_time (map, c, nullptr) : time; op_map_push (map, &seg); maps.push_back (c);
         const int64_t back = c - preroll();
         if (back < written) { for (auto& r : pair->rings) op_ring_rewind (r.second, c); written = back; }
-        return c;
+        peekAgain(); if (! playing) cold (seg.time); return c;
     }
     // Une boucle qui change ne refait rien : elle vaut à partir de ce qui n'est pas encore calculé.
     // Jamais avant le dernier geste posé : un départ encore à venir serait recouvert par l'arrêt qui le précède, et rien ne jouerait.
     // Sous 5 ms, chaque note serait relancée des dizaines de fois par bloc : le synthé d'Apple en plante.
     void loop (int64_t a, int64_t b) {
         if (b > a) b = std::max (b, a + (int64_t) (0.005 * sr));
-        const int64_t h = std::max (written + preroll(), seg.clock); int32_t playing = 0; seg.time = op_map_time (map, h, &playing); seg.clock = h; seg.playing = playing; seg.loop_in = a; seg.loop_out = b; op_map_push (map, &seg); maps.push_back (h);
+        const int64_t h = std::max (written + preroll(), seg.clock); int32_t playing = 0; seg.time = op_map_time (map, h, &playing); seg.clock = h; seg.playing = playing; seg.loop_in = a; seg.loop_out = b; op_map_push (map, &seg); maps.push_back (h); peekAgain();
     }
     // ---------------- la bascule de l'écoute, en lecture ou à l'arrêt
     // Les plugins d'un nœud changent de moteur ; la session a de l'avance sur la carte, le trajet n'en a pas.
@@ -294,12 +312,13 @@ struct Session {
             if (work.valid()) { if (work.wait_for (std::chrono::seconds (0)) != std::future_status::ready) return; work.get(); }
             if (on) {
                 if (written < now.load() + std::min<int64_t> (4 * H, H + ahead)) return;     // pas assez d'avance : au tour suivant. `serve` n'en donne jamais plus que H + ahead.
+                if (edit) { int k = 0; for (int64_t c = written; c < written + (int64_t) (0.25 * sr); c += kPeek) k += op_prefetch (next->ses.eng, map, c, kPeek) + op_prefetch (next->path.eng, map, c, kPeek); if (! warm (k)) return; }
                 needS = INT64_MIN; needP.store (INT64_MIN);
                 if (edit && ! amnesia) { setRole (1); needS = op_morph (next->ses.eng, pair->ses.eng, written, 16); setRole (0); } else { adopt (next->ses, pair->ses, written); adopt (next->path, pair->ses, written); }
                 swapEdit.store (edit);
                 swapAt.store (written); swapTrans.store (nullptr); swapTo.store (&next->path, std::memory_order_release);
                 for (auto& l : next->listens) if (l.keys()) shut (l, false);
-                old = std::move (pair); pair = std::move (next); doc = pair->doc; step = waitW;
+                old = std::move (pair); pair = std::move (next); doc = pair->doc; step = waitW; peekAgain(); if (edit && ! seg.playing) cold (seg.time);
             } else step = fading;
         }
         if (step == fading && now.load() >= mark) {
@@ -327,6 +346,7 @@ struct Session {
         sl.resize ((size_t) S); srr.resize ((size_t) S);
         while (written < now.load() + H + ahead && ! (quit && quit->load())) {
             if (step == transit && transPos.load (std::memory_order_acquire) == written) return;      // rejoint : `toggle` prend la main
+            peek (pair->ses, askedS); peek (pair->path, askedP);
             const int64_t room = written - now.load(); const uint64_t t0 = mach_absolute_time(); setRole (1); op_process (pair->ses.eng, written, sl.data(), srr.data(), 0); setRole (0);
             if (const double ms = ticksToMs (mach_absolute_time() - t0); ! offline) { worstServe = std::max (worstServe, ms); (seg.playing ? moving : still).add (ms); if (ms > 1000.0 * S / sr && lates.size() < 200) lates.push_back ({ written, ms, 1000.0 * (double) room / sr }); }
             written += S; if (step == transit) limit.store (written, std::memory_order_release);
@@ -550,6 +570,7 @@ static int session (std::map<std::string, std::string>& a, const std::vector<std
         rt.join(); player.join(); quit.store (true); tick++; wakeShared (tick, kWait); driver.join(); if (wgErr) { fprintf (stderr, "intervalle audio refusé : %d\n", wgErr); return 4; }
     }
     const long missed = x.missed() - m0; malloc_logger = nullptr; x.finishRec (true);
+    if (getenv ("OP_STREAM_STATS")) { int64_t d[4]; op_stream_stats (d); fprintf (stderr, "disque : %.1f Mo, %lld pages, %lld refus, %lld muettes\n", (double) d[0] / 1e6, d[1], d[2], d[3]); }
     printf ("{\"live_block\":%d,\"session_block\":%d,\"live_nodes\":%zu,\"session_nodes\":%zu,\"plugins\":%zu,\"lead\":%lld,\"delay\":%lld,\"feed_missed\":%ld,\"rms\":%.6f", H, S, x.pair->path.nodes.size(), x.pair->ses.nodes.size(), x.doc->owned.size(), (long long) x.pair->lead, (long long) x.delay, missed, std::sqrt (energy / (2.0 * (double) total)));
     if (! pct.empty()) { std::sort (pct.begin(), pct.end()); auto q = [&] (double f) { return pct[(size_t) std::min ((double) pct.size() - 1, f * (double) pct.size())]; }; long over = 0; for (double p : pct) over += p > 100;
         printf (",\"budget_ms\":%.3f,\"blocks\":%zu,\"p50\":%.1f,\"p99\":%.1f,\"p999\":%.1f,\"max\":%.1f,\"over_budget\":%ld,\"late_callbacks\":%ld,\"stalls\":%ld,\"cores\":%.3f", period, pct.size(), q (.5), q (.99), q (.999), pct.back(), over, late, x.stalls, cores); }

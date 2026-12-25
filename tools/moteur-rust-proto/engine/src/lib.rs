@@ -14,6 +14,7 @@ use std::thread::JoinHandle;
 
 mod auto;
 mod clip;
+mod disk;
 mod dsp;
 mod map;
 mod meter;
@@ -31,7 +32,7 @@ use wait::{now_ticks, relax, Waiter};
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct OPSource { ch: [*const f32; 2], frames: i64, sr: f64 }
+pub struct OPSource { ch: [*const f32; 2], frames: i64, sr: f64, stream: *const disk::Stream }
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct OPFx { kind: i32, id: i32, latency: i32, host: i32, slot: i32, p: [f32; 6], voices: *const OPFx, counts: *const i32, num_voices: i32, num_curves: i32, curves: *const OPCurve, lags: *const i32, num_lags: i32, key: i32, print: u64,
@@ -119,7 +120,19 @@ pub extern "C" fn op_ring_create(len: i32) -> *mut Ring {
 pub unsafe extern "C" fn op_ring_missed(r: *const Ring) -> u32 { (*r).missed.load(Relaxed) }
 /// Un geste de transport refait ce qui était prêt d'avance : l'anneau oublie tout à partir de `clock`, garde ce qui précède.
 #[no_mangle]
-pub unsafe extern "C" fn op_ring_rewind(r: *const Ring, clock: i64) { (*r).floor.store(clock, Relaxed); (*r).end.0.store(clock, Release); }
+pub unsafe extern "C" fn op_ring_rewind(r: *const Ring, clock: i64) {
+    let r = &*r;
+    let (end, len) = (r.end.0.load(Relaxed), r.c[0].len() as i64);
+    // Un geste prévu plus loin que ce qui est prêt laisse un trou : ce qui le précède s'éteint, puis du silence. Sinon l'anneau y resservirait le son d'un tour plus tôt.
+    if end < clock && end > i64::MIN / 4 {
+        for c in &r.c {
+            for k in 1..=256i64 { *c[((end - k) & (len - 1)) as usize].get() *= (k - 1) as f32 / 256.0; }
+            for p in end.max(clock - len)..clock { *c[(p & (len - 1)) as usize].get() = 0.0; }
+        }
+    }
+    r.floor.store(clock, Relaxed);
+    r.end.0.store(clock, Release);
+}
 #[no_mangle]
 pub unsafe extern "C" fn op_ring_destroy(r: *mut Ring) { drop(Box::from_raw(r)); }
 /// Un FEED lit l'anneau, tout autre nœud y dépose sa sortie. À poser avant le premier bloc.
@@ -360,6 +373,10 @@ struct Shared {
     ins: Vec<Vec<(usize, usize, Option<usize>, i64)>>,
     morph: UnsafeCell<Option<Box<morph::Morph>>>,
     mode: AtomicI32,
+    /// Les clips dont le son vient du disque, et jusqu'à quand attendre une page, pour le bloc en cours.
+    looks: Vec<disk::Look>,
+    patience: AtomicU64,
+    waits: bool,
 }
 unsafe impl Sync for Shared {}
 unsafe impl Send for Shared {}
@@ -456,6 +473,7 @@ impl Shared {
         l.fill(0.0);
         r.fill(0.0);
         if let Some(c) = &mut nd.clip {
+            c.patience = self.patience.load(Relaxed);
             let e = nd.env.as_ref().unwrap();
             for u in r_in.iter().filter(|u| u.playing && u.t + u.len as i64 > e.s_in && u.t < e.s_out) {
                 c.render(u, sr, &mut l[u.off..u.off + u.len], &mut r[u.off..u.off + u.len], self.compat);
@@ -466,6 +484,7 @@ impl Shared {
             let [a, b] = &mut f.tmp;
             a.fill(0.0);
             b.fill(0.0);
+            c.patience = self.patience.load(Relaxed);
             for u in local(map, was_in, n, &(*was).folds).iter().filter(|u| u.playing && u.t + u.len as i64 > e.s_in && u.t < e.s_out) { c.render(u, sr, &mut a[u.off..u.off + u.len], &mut b[u.off..u.off + u.len], self.compat); any = true; }
             match entry { 0 => morph::mix(l, r, &f.tmp, 0, 0, n as i64), -1 => { l.copy_from_slice(&f.tmp[0]); r.copy_from_slice(&f.tmp[1]); } _ => {} }
         } } }
@@ -867,6 +886,8 @@ impl Shared {
         self.pos.store(pos as u64, Relaxed);
         self.deadline.store(deadline, Relaxed);
         self.misses.0.store(0, Relaxed);
+        // La session a deux blocs d'avance sur la carte : elle peut en donner une part au disque. Sans fils à elle, c'est le fil de la carte.
+        self.patience.store(if self.offline { disk::FOREVER } else if self.waits { now_ticks() + wait::ticks_of_ms(750.0 * self.n as f64 / self.sr) } else { 0 }, Relaxed);
         let map = self.map.load(Acquire);
         // Qui joue ? Du master vers les clips : un groupe hors fenêtre éteint son contenu.
         let mut count = 0;
@@ -1012,7 +1033,7 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
                 opens = opens.max(g.start);
                 up = nodes[up as usize].parent;
             }
-            Some(Clip::new(Source { ch: s.ch, frames: s.frames, sr: s.sr }, x.start, opens, x.offset, x.speed, lp, warp, x.reversed != 0, (c.compat != 0).then_some(x.start + x.duration), sr, n, table, ph))
+            Some(Clip::new(Source { ch: s.ch, frames: s.frames, sr: s.sr, stream: s.stream }, x.start, opens, x.offset, x.speed, lp, warp, x.reversed != 0, (c.compat != 0).then_some(x.start + x.duration), sr, n, table, ph))
         }).flatten();
         let env = (x.kind < STEM || x.kind == MIDI || x.kind == SEND).then(|| Envelope::new(x.start, x.start + x.duration, sr, x.fade_in, x.fade_out, x.curve_in, x.curve_out, x.bend_in, x.bend_out));
         let first = (c.compat != 0).then_some(-above[i]);
@@ -1079,7 +1100,9 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
     keys.sort();
     let shape = nodes.iter().enumerate().map(|(i, x)| Shape { print: x.print, lout: lout[i], lat: lat[i] }).collect();
     let ins = built.iter().map(|x| x.edges.iter().map(|e| (e.from, e.out, e.side, e.delay.as_ref().map_or(0, |d| d.n as i64))).collect()).collect();
+    let looks = built.iter().zip(nodes).filter_map(|(b, x)| { let e = b.env.as_ref()?; b.clip.as_ref()?.look(Warp::new(sl(x.warp, x.num_warp)), (e.s_in, e.s_out), b.lout + b.lat, &b.folds) }).collect();
     let s = Arc::new(Shared {
+        looks, patience: AtomicU64::new(0), waits: c.workers > 0,
         shape, ins, morph: UnsafeCell::new(None), mode: AtomicI32::new(NORMAL),
         sr, n, spin: c.spin, offline: c.offline != 0, compat: c.compat != 0, ctx: c.ctx, process: c.process, thread_start: c.thread_start, thread_stop: c.thread_stop, ear: c.ear,
         waiter: Waiter::new(0),
@@ -1102,6 +1125,15 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
 
 #[no_mangle]
 pub unsafe extern "C" fn op_preroll(e: *mut Engine) -> i32 { (*e).preroll }
+
+/// Demande au disque ce que `[clock, clock + span)` va lire, d'après `map` (nulle : celle du moteur). Rend combien de pages manquent encore. Ne touche à
+/// aucun nœud : se fait pendant que le moteur joue. Pas sur le fil de la carte.
+#[no_mangle]
+pub unsafe extern "C" fn op_prefetch(e: *const Engine, map: *const Map, clock: i64, span: i32) -> i32 {
+    let s: &Shared = &(*e).s;
+    let map = if map.is_null() { s.map.load(Acquire) } else { map };
+    s.looks.iter().map(|l| l.ask(map, clock, span as usize, s.sr)).sum()
+}
 
 #[no_mangle]
 pub unsafe extern "C" fn op_process(e: *mut Engine, pos: i64, l: *mut f32, r: *mut f32, deadline: u64) -> i32 {

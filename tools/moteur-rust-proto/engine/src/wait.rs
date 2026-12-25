@@ -59,6 +59,12 @@ struct Os {
     wake_all: OsWake,
 }
 
+/// Des millisecondes en ticks mach.
+pub fn ticks_of_ms(ms: f64) -> u64 {
+    static T: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+    (ms * T.get_or_init(|| { let t = timebase(); 1e6 * t.denom as f64 / t.numer as f64 })) as u64
+}
+
 pub struct Waiter {
     os: Option<Os>,
     tb: Timebase,
@@ -100,6 +106,9 @@ impl Waiter {
             };
         }
     }
+
+    /// Dort tant que `a` vaut `v`, au plus `ticks`.
+    pub fn wait_ticks(&self, a: &AtomicU32, v: u32, ticks: u64) { self.sleep(a, v, (ticks * self.tb.numer as u64 / self.tb.denom as u64).max(1), false); }
 
     fn op(shared: bool) -> u32 {
         if shared { UL_COMPARE_AND_WAIT_SHARED } else { UL_COMPARE_AND_WAIT }

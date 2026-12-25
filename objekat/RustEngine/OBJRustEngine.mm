@@ -111,6 +111,7 @@ static BOOL gOBJAudioDisabled = NO;
     NSMutableDictionary<NSString*, NSNumber*>* _missing;
     double _tempo; NSInteger _num, _den; double _loopA, _loopB; BOOL _noCard;
     std::vector<double> _parseMs, _readMs, _fitMs;    // main thread
+    BOOL _unswept;                                   // documents have gone since the sounds were last looked over
     std::mutex _reading;                              // one document read at a time: the sounds are shared
     std::mutex _staleLock; std::vector<juce::String> _stale;      // files changed on disk since the last reading: never `_reading` on the main thread, it waits for that one
     std::map<std::string, std::shared_ptr<OBJRustFrozen>> _frozen;
@@ -254,6 +255,13 @@ static BOOL LaunchHasFlag(NSString* f) { return [[[NSProcessInfo processInfo] ar
     { std::lock_guard<std::mutex> g(_staleLock); _stale.push_back(rustJ(path)); }
     [self needDocument];
 }
+/// The files are let go with the last document that plays them: nothing to do per path, the next document is already on its way.
+- (void)releaseAudioReadersForPaths:(NSArray<NSString*>*)paths { [self needDocument]; }
+/// Main thread, at every tick too. A document being read holds the sounds: the next tick will do.
+- (void)releaseStalePlaybackGraph {
+    const size_t n = _player->x.docs.size(); _player->x.prune(); if (n != _player->x.docs.size()) _unswept = true;
+    if (_unswept && _reading.try_lock()) { std::lock_guard<std::mutex> g(_reading, std::adopt_lock); _player->sweep(); _unswept = false; }
+}
 /// Under `_reading`.
 - (void)forgetStale:(Player&)p { std::lock_guard<std::mutex> g(_staleLock); for (auto& s : _stale) p.x.forget(s); _stale.clear(); }
 
@@ -325,6 +333,7 @@ static BOOL LaunchHasFlag(NSString* f) { return [[[NSProcessInfo processInfo] ar
     return @{ @"engine": @"rust", @"head": @(h), @"clock_after": @(c1), @"probe_installed": @YES, @"sampleRate": @(p.sr), @"block": @(p.H), @"session_block": @(p.S), @"ready": @((BOOL) p.ready.load()),
               @"clock": @(c0), @"from": @(p.from.load()), @"kept": @(p.kept.load()), @"blocks": @(p.blocks.load()), @"late_callbacks": @(p.late.load()), @"odd_blocks": @(p.oddBlocks.load()),
               @"missed": @(p.ready.load() ? p.x.missed() : 0), @"edits": @(p.x.edits), @"plugins": @(p.last ? p.last->owned.size() : 0), @"fresh_plugins": @(p.last ? p.last->fresh : 0),
+              @"disk": ({ int64_t d[4]; op_stream_stats(d); @[@(d[0]), @(d[1]), @(d[2]), @(d[3])]; }),      // bytes held, pages read, refused by the disk, played as silence
               @"preroll": @(p.ready.load() ? p.x.preroll() : 0), @"serve_ms": @(p.x.serveMs()), @"worst_serve_ms": @(p.x.worstServe), @"parse_ms": list(_parseMs), @"read_ms": list(_readMs), @"fit_ms": list(_fitMs), @"worst_open_ms": @(_rack->worstOpen), @"worst_close_ms": @(_rack->worstClose), @"worst_state_ms": @(_rack->worstState),
               @"held": @(_rack->all.size()), @"shelved": @(_rack->shelf.size()), @"opened": @(_rack->opened), @"reused": @(_rack->reused), @"closed": @(_rack->closed), @"ara_held": @(_bay->all.size()), @"ara_shelved": @(_bay->shelf.size()), @"ara_opened": @(_bay->opened), @"ara_closed": @(_bay->closed), @"missing_calls": [self missingCalls] };
 }
