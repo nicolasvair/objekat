@@ -366,6 +366,9 @@ static std::vector<OPKnot> speedKnots (const juce::var& lane) {
 
 // Un groupe range le sien sous une autre clé.
 static juce::var instrumentsOf (const juce::var& it) { const auto a = it["instruments"]; return a.size() > 0 ? a : it["zoneInstruments"]; }
+// Un objet enregistré deux fois au même endroit sous le même identifiant (vu dans un vrai projet) n'est joué qu'une fois, comme sous Tracktion.
+static bool isRepeated (const juce::var& it, std::set<juce::String>& heard) { const auto id = it["id"].toString(); return id.isNotEmpty() && ! heard.insert (id).second; }
+
 static void addItem (Plan& p, const juce::var& it, int parent, bool underHost = false) {
     const auto kind = it["kind"]; const auto type = kind["type"].toString();
     if (it["video"].isObject()) return;     // l'IMAGE d'une vidéo : son fichier porte aussi du son (.mp4), que l'import a déjà extrait à côté
@@ -457,7 +460,7 @@ static void addItem (Plan& p, const juce::var& it, int parent, bool underHost = 
         }
         p.pending.push_back (std::move (d));
     }
-    if (type == "group") for (int i = 0; i < kind["children"].size(); ++i) addItem (p, kind["children"][i], me, underHost || host);
+    if (type == "group") { std::set<juce::String> heard; for (int i = 0; i < kind["children"].size(); ++i) if (const auto& c = kind["children"][i]; ! isRepeated (c, heard)) addItem (p, c, me, underHost || host); }
 }
 
 static bool loadPlan (Plan& p, const juce::var& d, const juce::File& folder, bool audio) {
@@ -474,9 +477,10 @@ static bool loadPlan (Plan& p, const juce::var& d, const juce::File& folder, boo
     for (int i = 0; i < stems.size(); ++i) if (stems[i]["name"].toString() == "Main") master = stem (stems[i], -1);
     if (master < 0) return false;
     for (int i = 0; i < stems.size(); ++i) if (stems[i]["name"].toString() != "Main") stem (stems[i], master);
-    p.onObjects.clear();
+    p.onObjects.clear(); std::set<juce::String> onRoot;
     for (int i = 0; i < d["items"].size(); ++i) {
-        const auto it = d["items"][i]; auto s = p.stems.find (it["stemID"].toString());
+        const auto it = d["items"][i]; if (isRepeated (it, onRoot)) continue;
+        auto s = p.stems.find (it["stemID"].toString());
         const int to = s == p.stems.end() ? master : s->second; const size_t me = p.nodes.size(); addItem (p, it, to);
         if (to != master && p.nodes[(size_t) to].muted == 1 && me < p.nodes.size()) p.nodes[me].muted = 1;      // le muet d'un stem est celui de chacun de ses objets
     }

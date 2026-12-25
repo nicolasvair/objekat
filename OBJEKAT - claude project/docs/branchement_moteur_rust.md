@@ -331,6 +331,15 @@ une sonie en mono pourrait se lire jusqu'à 3 dB plus haut, à l'entrée comme �
 
 **Pas prouvé** : rien n'a été vu à l'écran ni écouté ; les vu-mètres pendant l'écoute d'une vraie entrée.
 
+## Après l'étape 12 : l'app d'essai (25 décembre 2026)
+
+`ecoute-moteur-rust/ESSAI.md` (hors git) : une app Release par moteur, quatre copies de vrais projets, la liste de ce que l'utilisateur doit écouter et voir.
+
+- **Défaut corrigé** : un objet enregistré **deux fois** sous le même identifiant, dans le même groupe ou sur la timeline (ERABLE, 2 groupes de kick), était joué deux fois : +6 dB. Tracktion
+  n'en joue qu'un ; Rust aussi désormais (`isRepeated`, `host.cpp`). `tools/scenario_repeated_object.py` : vert sous Tracktion, rouge avant, vert après. Le geste qui a écrit ces doublons n'est pas cherché.
+- **Attaque des notes** (UADx Anthem, 11 notes) : 0,0 ms sous Rust, 1,3 ms de retard sous Tracktion. Le reste de l'écart de ERABLE est le hasard du synthé et des réverbes.
+- Mesuré après la correction : `son` et `gestes` 68 sur 68, `verify --compat` avec et sans hôtes 0 hors seuil. Moteur éteint : non rejoué, aucun code commun touché.
+
 ## Points à trancher par l'utilisateur
 
 1. ~~Départ du volume dans un groupe bouclé~~ : **tranché le 24 décembre 2026, on suit la courbe dessinée** (comportement de Rust). BOULEAU perd de l'attaque

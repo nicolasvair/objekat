@@ -1,7 +1,7 @@
 # Moteur Rust — plan général et reprise
 
 **À lire en premier par tout agent qui reprend le chantier.** Ce fichier dit où on en est, quoi faire ensuite et comment
-savoir que c'est fini. Le tenir à jour à chaque étape finie (§1 et §4). Dernière mise à jour : 24 décembre 2026.
+savoir que c'est fini. Le tenir à jour à chaque étape finie (§1 et §4). Dernière mise à jour : 25 décembre 2026.
 
 
 ## Où on en est (24 décembre 2026)
@@ -17,7 +17,7 @@ savoir que c'est fini. Le tenir à jour à chaque étape finie (§1 et §4). Der
 | 11 (vu-mètres et sondes, après l'export) | finie, jamais vue à l'écran : `branchement_moteur_rust.md`, « Étape 11 » |
 | 12 (ARA) | finie, son identique à Tracktion ; retouche de note et fenêtre de Melodyne jamais essayées : `branchement_moteur_rust.md`, « Étape 12 » |
 
-**Suite** : plus d'étape prévue ici. Reste à l'utilisateur : écouter, voir les fenêtres de plugins, retoucher une note dans Melodyne, essayer la vraie carte.
+**Suite** : plus d'étape prévue ici. App d'essai prête : `ecoute-moteur-rust/ESSAI.md` (local, hors git). Reste à l'utilisateur : écouter, voir les fenêtres de plugins, retoucher une note dans Melodyne, essayer la vraie carte.
 
 Rien de la branche n'est poussé. Jamais écouté, fenêtres de plugins jamais vues.
 
