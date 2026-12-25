@@ -39,7 +39,54 @@ final class CommandServer {
         return base.appendingPathComponent(onDisk ?? "Objekat", isDirectory: true)
     }()
 
+    /// The address this app takes when nobody asked for one: the usual one, or `objekat-<pid>.sock` beside it while
+    /// another OBJEKAT answers on the usual one (M-APP-13). A script outside finds every open app by listing
+    /// `objekat*.sock` in that folder (`tools/objekat_cli.py --list`).
+    nonisolated static func freeSocketPath() -> String {
+        let usual = defaultSocketPath
+        guard isAnswering(usual) else { return usual }
+        return supportDirectory().appendingPathComponent("objekat-\(getpid()).sock").path
+    }
+
+    /// Does a live process listen on `path`? The kernel accepts for the listener, so an app busy or frozen still counts;
+    /// the file of an app that crashed refuses.
+    nonisolated private static func isAnswering(_ path: String) -> Bool {
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        let capacity = MemoryLayout.size(ofValue: address.sun_path)
+        guard path.utf8.count < capacity else { return false }
+        withUnsafeMutablePointer(to: &address.sun_path) { p in
+            p.withMemoryRebound(to: CChar.self, capacity: capacity) { _ = strlcpy($0, path, capacity) }
+        }
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        return withUnsafePointer(to: &address) { p in
+            p.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) == 0
+            }
+        }
+    }
+
+    /// The files left by crashed apps, or they would pile up one per pid.
+    nonisolated private static func sweepDeadSockets() {
+        let folder = supportDirectory()
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        where name.hasPrefix("objekat-") && name.hasSuffix(".sock") {
+            guard let pid = pid_t(name.dropFirst("objekat-".count).dropLast(".sock".count)),
+                  kill(pid, 0) != 0, errno == ESRCH else { continue }
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+        }
+    }
+
+    nonisolated private static func fileID(_ path: String) -> UInt64? {
+        var s = stat()
+        return lstat(path, &s) == 0 ? UInt64(s.st_ino) : nil
+    }
+
     private var listener: NWListener?
+    /// The socket file OUR listener created: another app may have put its own at the same path since.
+    private var socketFileID: UInt64?
     private var connections: [ObjectIdentifier: Connection] = [:]
     private(set) var socketPath: String?
 
@@ -49,7 +96,7 @@ final class CommandServer {
 
     // MARK: - Lifecycle
 
-    func start(socketPath path: String = CommandServer.defaultSocketPath) throws {
+    func start(socketPath path: String = CommandServer.freeSocketPath()) throws {
         guard listener == nil else { return }
         CommandRegistry.shared.bootstrap()
 
@@ -68,9 +115,12 @@ final class CommandServer {
         let fm = FileManager.default
         let directory = URL(fileURLWithPath: path).deletingLastPathComponent()
         try? fm.createDirectory(at: directory, withIntermediateDirectories: true)
-        // A stale socket from a previous run (crash, kill -9): `bind` would fail on an existing
-        // file. We remove it — the presence of the file does not prove a server is listening
-        // behind it.
+        Self.sweepDeadSockets()
+        guard !Self.isAnswering(path) else {
+            throw CommandError(code: .invalid_state,
+                               message: "another process already listens on \(path)")
+        }
+        // Nobody answers: a stale socket from a previous run (crash, kill -9), on which `bind` would fail.
         if fm.fileExists(atPath: path) { try? fm.removeItem(atPath: path) }
 
         let parameters = NWParameters.tcp
@@ -89,6 +139,13 @@ final class CommandServer {
             Task { @MainActor [weak self] in self?.accept(connection) }
         }
         listener.stateUpdateHandler = { [weak self] state in
+            if case .ready = state {
+                Task { @MainActor [weak self] in
+                    guard let self, let bound = self.socketPath else { return }
+                    self.socketFileID = Self.fileID(bound)
+                }
+                return
+            }
             guard case .failed(let error) = state else { return }
             let text = String(describing: error)
             Task { @MainActor [weak self] in
@@ -109,9 +166,12 @@ final class CommandServer {
         listener?.cancel()
         listener = nil
         // The socket is a file: leaving it behind would make the next client believe a server is
-        // listening.
-        if let socketPath { try? FileManager.default.removeItem(atPath: socketPath) }
+        // listening. Only OURS goes: the path may carry another app's by now.
+        if let socketPath, let socketFileID, Self.fileID(socketPath) == socketFileID {
+            try? FileManager.default.removeItem(atPath: socketPath)
+        }
         socketPath = nil
+        socketFileID = nil
     }
 
     // MARK: - Connections

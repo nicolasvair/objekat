@@ -17,6 +17,11 @@ A `--headless` launch asks for it with `--api`.
 
 **Socket**: `~/Library/Application Support/Objekat/objekat.sock`, or `--socket=<path>`.
 
+**Several apps open**: each has its own socket and never touches another's. The first one has the usual address; the
+next ones take `objekat-<pid>.sock` in the same folder. A script launched from an app receives that app's address
+(`OBJEKAT_SOCKET`). From outside, `tools/objekat_cli.py --list` lists the open apps with their project and socket. An
+explicit `--socket=` already in use is refused.
+
 > ⚠️ **Two limits that cost dear if ignored.**
 > 1. Arguments with a value are written **`--key=value`**, never `--key value`: `NSUserDefaults`
 >    pairs each `-` token with the next, the leftover becomes a "file to open"

@@ -129,7 +129,7 @@ final class ObjekatPreferences {
         let server = CommandServer.shared
         guard !server.isRunning, !LaunchArguments.process.headless || Self.apiForcedByLaunchArgument else { return }
         do {
-            try server.start(socketPath: Self.socketPathFromLaunchArguments ?? CommandServer.defaultSocketPath)
+            try server.start(socketPath: Self.socketPathFromLaunchArguments ?? CommandServer.freeSocketPath())
         } catch {
             NSLog("[API] could not start: %@", String(describing: error))
         }
