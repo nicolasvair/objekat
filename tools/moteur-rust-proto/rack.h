@@ -5,7 +5,7 @@
 
 struct Held : juce::AudioProcessorListener {
     struct Param { juce::String name, id; float lo = 0, hi = 1; int index = 0; juce::Identifier prop; float def = 0; int slot = -1; };      // index : -1 dry, -2 wet, -3 une propriété de l'arbre ; slot : son rang dans un effet interne
-    juce::String key, owner, identifier, format, name; bool instrument = false, internal = false, watched = false; int lag = 0; double laid = 0;
+    juce::String key, owner, identifier, format, name; bool instrument = false, internal = false, watched = false; int lag = 0, rank = 0; double laid = 0;
     juce::ValueTree tree;                                     // l'arbre PLUGIN tel que Tracktion l'écrit : le dernier état donné ou lu
     const Effect::Kind* effect = nullptr;                     // un effet interne qui a son instance ; ses réglages sont ceux de l'arbre
     std::shared_ptr<juce::AudioPluginInstance> p; std::shared_ptr<std::array<float, 4>> last; int serial = 0;
@@ -24,7 +24,7 @@ struct Held : juce::AudioProcessorListener {
 struct Rack {
     using Ref = std::shared_ptr<Held>;
     static constexpr double kKeepMs = 20000;                  // comme la consigne du moteur actuel
-    juce::AudioPluginFormatManager& fm; juce::KnownPluginList& known; double sr = 48000; int block = 512, serials = 0;
+    juce::AudioPluginFormatManager& fm; juce::KnownPluginList& known; double sr = 48000; int block = 512, serials = 0, ranks = 0;
     std::map<juce::String, Ref> all; std::vector<Ref> shelf; juce::String tag;
     std::set<juce::String> gone, missed;                      // les clés retirées et jamais redéclarées ; celles qu'un document en retard a demandées sans les avoir
     long reused = 0, opened = 0, closed = 0, carried = 0; double worstOpen = 0, worstClose = 0, worstState = 0;
@@ -120,7 +120,8 @@ struct Rack {
         h.p->addListener (&h); h.dirty.store (true); h.reshaped.store (false); h.lag = h.p->getLatencySamples(); list (h); ++opened; worstOpen = std::max (worstOpen, nowMs() - t);
         if (h.group.isNotEmpty()) seed (h);
     }
-    Ref next() const { for (auto& [k, h] : all) if ((! h->internal || h->effect) && ! h->p && h->error.isEmpty()) return h; return nullptr; }
+    // Dans l'ordre où le projet les déclare : une clé est tirée au hasard, et certains synthés (celui d'Apple) ne sonnent pas pareil premiers ou suivants.
+    Ref next() const { Ref r; for (auto& [k, h] : all) if ((! h->internal || h->effect) && ! h->p && h->error.isEmpty() && (! r || h->rank < r->rank)) r = h; return r; }
     // Une autre carte : même instances, autre fréquence ou autre bloc. Plus personne ne les joue à cet instant.
     void prepare (double rate, int n, bool anyway) { if (! anyway && rate == sr && n == block) return; sr = rate; block = n; auto again = [&] (Held& h) { if (h.p) { h.p->releaseResources(); h.p->setRateAndBufferSizeDetails (sr, block); h.p->prepareToPlay (sr, block); h.p->reset(); h.last->fill (NAN); } }; for (auto& e : all) again (*e.second); for (auto& h : shelf) again (*h); }
 
@@ -201,7 +202,7 @@ struct Rack {
         if (h) { ++reused; apply (*h, t); if (h->instrument != instrument) h = nullptr; }
         if (! h) { h = std::make_shared<Held>(); h->tree = t; }
         h->key = key; h->owner = owner; h->identifier = identifier; h->format = format; h->name = name; h->instrument = instrument; h->internal = format == "TracktionInternal"; h->effect = h->internal ? Effect::kind (identifier) : nullptr; h->group.clear(); h->tag.clear();
-        list (*h); all[key] = h; gone.erase (key); return true;
+        h->rank = ranks++; list (*h); all[key] = h; gone.erase (key); return true;
     }
     void park (const juce::String& key) {
         auto it = all.find (key); if (it == all.end()) return; if (leaving) leaving (key); auto h = it->second; all.erase (it); gone.insert (key); h->watched = false; park (key + "+"); h->owner.clear(); h->group.clear();

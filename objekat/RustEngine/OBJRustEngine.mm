@@ -229,7 +229,10 @@ static BOOL LaunchHasFlag(NSString* f) { return [[[NSProcessInfo processInfo] ar
     if (!doc) { NSLog(@"[RUST] document illisible"); return; }
     // Plugins open on the main thread (AudioUnit), ONE per run loop turn: the interface breathes between two.
     __block std::vector<int> toOpen; auto* rawDoc = doc.get();
-    dispatch_sync(dispatch_get_main_queue(), ^{ for (size_t i = 0; i < rawDoc->plan.plugins.size(); ++i) if (auto h = _rack->find(rawDoc->plan.plugins[i].uid); !h || (!h->p && h->error.isEmpty())) toOpen.push_back((int) i); });
+    dispatch_sync(dispatch_get_main_queue(), ^{ for (size_t i = 0; i < rawDoc->plan.plugins.size(); ++i) if (auto h = _rack->find(rawDoc->plan.plugins[i].uid); !h || (!h->p && h->error.isEmpty())) toOpen.push_back((int) i);
+        // The order the project declares them in, the one `tendPlugins` follows too: whichever comes first, a synth that cares (Apple's) sounds the same.
+        auto rank = [&](int i) { auto h = _rack->find(rawDoc->plan.plugins[(size_t) i].uid); return h ? h->rank : INT_MAX; };
+        std::stable_sort(toOpen.begin(), toOpen.end(), [&](int a, int b) { return rank(a) < rank(b); }); });
     for (int k : toOpen) dispatch_sync(dispatch_get_main_queue(), ^{
         const auto& d = rawDoc->plan.plugins[(size_t) k]; if (auto h = _rack->find(d.uid); h && mine == _asked.load()) _rack->open(*h);
     });

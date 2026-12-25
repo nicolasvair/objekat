@@ -871,6 +871,7 @@ static std::vector<AudioObjectID> deviceIDs() {
 
 #ifndef OP_EMBED
 #include "stress/app.h"
+#include "stress/rack.h"
 int main (int argc, char** argv) {
     pthread_key_create (&gRole, nullptr);
     std::map<std::string, std::string> a; std::vector<std::string> pos;
@@ -879,6 +880,7 @@ int main (int argc, char** argv) {
     auto opt = [&] (const char* k, double d) { return a.count (k) ? atof (a[k].c_str()) : d; };
     if (pos.empty()) { fprintf (stderr, "op-proto render|live PROJET ...\n"); return 2; }
     if (pos[0] == "app") return appBench (a, pos);
+    if (pos[0] == "rack") return rackBench();
     if (pos[0] == "plughost") return plughost (a);
     if (pos[0] == "pluginhost") return pluginHost (a);
     if (pos[0] == "editeurs" && pos.size() > 1) {
