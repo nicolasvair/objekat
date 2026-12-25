@@ -17,7 +17,7 @@ Interface : [../interface/projet.md](../interface/projet.md)
 - **M-PRJ-08** Les formats jusqu'à 24 ne s'ouvrent plus. **[écart E-PRJ-01]**
 - **M-PRJ-09** Un projet d'un format plus récent que l'application s'ouvre après un avertissement. ⌘S ouvre alors « Enregistrer sous » : le fichier d'origine ne peut pas être écrasé. **[écart E-PRJ-02]**
 - **M-PRJ-10** Enregistrer ne laisse jamais un fichier à moitié écrit.
-- **M-PRJ-19** Un enregistrement qui échoue est toujours annoncé, avec sa raison. **[écart E-PRJ-03]**
+- **M-PRJ-19** Un enregistrement qui échoue est toujours annoncé, avec sa raison. Le fichier déjà sur le disque reste entier et le projet reste modifié.
 
 ## Fichiers qui bougent
 

@@ -4188,29 +4188,6 @@
         }
       }
     },
-    "dialog.dirty.saveFailed.info": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The project “%@” could not be saved, so nothing was closed."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se pudo guardar el proyecto «%@»: no se ha cerrado nada."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le projet « %@ » n'a pas pu être enregistré : rien n'a été fermé."
-          }
-        }
-      }
-    },
     "dialog.dirty.title.closeTab": {
       "extractionState": "manual",
       "localizations": {
@@ -21572,6 +21549,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Enregistrer le projet sous"
+          }
+        }
+      }
+    },
+    "project.saveFailed.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The project “%1$@” was not saved.\n\n%2$@\n\nYour changes are still open in Objekat. Free some space, or use “Save As…” to save them elsewhere."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El proyecto «%1$@» no se ha guardado.\n\n%2$@\n\nSus cambios siguen abiertos en Objekat. Libere espacio o utilice «Guardar como…» para guardarlos en otro lugar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le projet « %1$@ » n'a pas été enregistré.\n\n%2$@\n\nVos modifications sont toujours ouvertes dans Objekat. Libérez de la place ou utilisez « Enregistrer sous… » pour les enregistrer ailleurs."
           }
         }
       }

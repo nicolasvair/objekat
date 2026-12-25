@@ -22,6 +22,25 @@ enum ProjectFolderState: Equatable {
     case busy(FolderMove)
 }
 
+/// Why a save wrote nothing (@see `EditViewModel.writeSession`, `announceSaveFailure`).
+enum SaveFailure: Equatable {
+    /// The project's folder cannot be found.
+    case folderMissing
+    /// A refusal that has already shown its own message; `api` is what a script is told.
+    case alreadySaid(api: String)
+    /// The system refused the write (disk full, protected folder…): its own words.
+    case write(String)
+
+    /// Appended to the command API's error message.
+    var apiSuffix: String {
+        switch self {
+        case .folderMissing:        return " (the project folder cannot be found)"
+        case .alreadySaid(let why): return " (\(why))"
+        case .write(let why):       return " (\(why))"
+        }
+    }
+}
+
 extension EditViewModel {
 
     /// Creates a sub-folder of a project WITHOUT ever creating the project folder itself.
@@ -82,10 +101,19 @@ extension EditViewModel {
         return projectURL
     }
 
-    /// What to tell the user when a save of `name` failed.
-    func saveFailureInfo(_ name: String) -> String {
-        followProjectFolder() == .missing ? L("project.folder.missing.info", name)
-                                          : L("dialog.dirty.saveFailed.info", name)
+    /// Tells the user that the last save failed, and why. EVERY save a hand asked for comes through
+    /// here when it fails (spec M-PRJ-19): ⌘S, Save As, the save of a tab or of an app being closed.
+    /// `name` / `failure`: a PARKED tab's (@see Workspace), otherwise the document in front's.
+    func announceSaveFailure(of name: String? = nil, _ failure: SaveFailure? = nil) {
+        let name = name ?? projectName
+        switch failure ?? saveFailure {
+        case .alreadySaid, nil:
+            return
+        case .folderMissing:
+            notify(L("tabs.saveTab.failed.title"), L("project.folder.missing.info", name))
+        case .write(let reason):
+            notify(L("tabs.saveTab.failed.title"), L("project.saveFailed.info", name, reason))
+        }
     }
 
     /// Rewrites everything of the document in front that names a file inside the folder that moved.

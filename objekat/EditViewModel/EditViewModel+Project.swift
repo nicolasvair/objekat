@@ -142,9 +142,7 @@ extension EditViewModel {
     /// It writes where it read, and does not rename a file under the user's feet.
     func save() {
         if let url = projectURL {
-            if !writeSession(to: url), followProjectFolder() == .missing {
-                notify(L("tabs.saveTab.failed.title"), saveFailureInfo(projectName))
-            }
+            if !writeSession(to: url) { announceSaveFailure() }
         } else {
             saveAs()
         }
@@ -185,7 +183,11 @@ extension EditViewModel {
             notify(L("tabs.saveAs.alreadyOpen.title"), L("tabs.saveAs.alreadyOpen.message"))
             return false
         }
-        return writeSession(to: fileURL, asNew: true)
+        guard writeSession(to: fileURL, asNew: true) else {
+            announceSaveFailure()
+            return false
+        }
+        return true
     }
 
     /// The "Save as" panel, as the menu shows it — title, suggested name, folder creation. Static
@@ -382,24 +384,32 @@ extension EditViewModel {
     /// `asNew`: a "Save as" — the folder is created if need be. A plain save never creates it: the
     /// project follows its folder if it moved, and the save is refused if it is gone
     /// (@see EditViewModel+ProjectFolder).
-    @discardableResult
+    ///
+    /// false = nothing was written, and `saveFailure` says why: the caller owes the user that answer
+    /// (`announceSaveFailure`), or the script (its error message).
     func writeSession(to requested: URL, asNew: Bool = false) -> Bool {
+        saveFailure = nil
         let isCurrent = requested == projectURL
         let state = followProjectFolder()
         if !asNew {
             if state == .missing {
                 Diag.log(.proj, "enregistrement refusé : dossier du projet introuvable")
+                saveFailure = .folderMissing
                 return false
             }
             if case .busy(let move) = state { return writeMovedSession(move) }
         } else if case .busy = state {
             // The paths in memory still name the old place: a copy elsewhere would keep them.
             notify(L("tabs.saveTab.failed.title"), L("project.folder.busy.info"))
+            saveFailure = .alreadySaid(api: "the project folder was moved while a render, an export or a recording is running")
             return false
         }
         let fileURL = isCurrent && !asNew ? (projectURL ?? requested) : requested
         // A Save As into ANOTHER folder waits for the consolidation render (@see EditViewModel+ConsolidateDuringRender).
-        if refusesSaveAsDuringRender(to: fileURL) { return false }
+        if refusesSaveAsDuringRender(to: fileURL) {
+            saveFailure = .alreadySaid(api: "a consolidation render is still writing into the current project folder")
+            return false
+        }
         Diag.log(.proj, "enregistrement → \(fileURL.path) (objets=\(items.count))")
         do {
             let folder = fileURL.deletingLastPathComponent()
@@ -416,6 +426,7 @@ extension EditViewModel {
             return true
         } catch {
             Diag.log(.proj, "enregistrement ÉCHOUÉ : \(error.localizedDescription)")
+            saveFailure = .write(error.localizedDescription)
             return false
         }
     }
@@ -423,7 +434,10 @@ extension EditViewModel {
     /// The save of a project whose folder moved while a render, a recording or an export holds the
     /// document: the file is written at the folder's new place, the model follows later.
     private func writeMovedSession(_ move: FolderMove) -> Bool {
-        guard let url = projectURL.map({ move.rewriting($0) }) else { return false }
+        guard let url = projectURL.map({ move.rewriting($0) }) else {
+            saveFailure = .folderMissing
+            return false
+        }
         do {
             try encodedSession(projectFolder: move.new, move: move).write(to: url, options: .atomic)
             isDirty = false
@@ -431,6 +445,7 @@ extension EditViewModel {
             return true
         } catch {
             Diag.log(.proj, "enregistrement ÉCHOUÉ : \(error.localizedDescription)")
+            saveFailure = .write(error.localizedDescription)
             return false
         }
     }
@@ -770,11 +785,11 @@ extension EditViewModel {
             // A known file → a synchronous write, and we carry on. Otherwise the panel has to be
             // gone through, and it is asynchronous: we give up the current operation (false) rather
             // than risk seeing it run before the user has chosen where to write.
-            // And a write that FAILS is not a save: `save()` swallows the error, so carrying on
-            // behind it would throw away exactly the changes the user just asked to keep.
+            // And a write that FAILS is not a save: carrying on behind it would throw away exactly
+            // the changes the user just asked to keep.
             if let url = projectURL {
                 guard writeSession(to: url) else {
-                    notify(L("tabs.saveTab.failed.title"), saveFailureInfo(projectName))
+                    announceSaveFailure()
                     return false
                 }
                 return true

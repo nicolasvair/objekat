@@ -394,6 +394,24 @@ extension CommandRegistry {
                                                     "items": $0.submenu.map { entries($0) } ?? .null]) })
         }
 
+        register("debug.save_menu",
+                 summary: "DEBUG. The menu's own Save, or with `path` what its Save As does once the panel has "
+                        + "answered: the doors that must SAY a failure (@see app.dialogs), where project.save "
+                        + "and project.save_as answer the script instead. Answers whether the project is clean.",
+                 params: [ParamSpec("path", "string", required: false, "The name chosen in the Save As panel.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            if let path = try p.optionalString("path") {
+                vm.saveAs(to: URL(fileURLWithPath: path))
+            } else {
+                guard vm.projectURL != nil else {
+                    throw CommandError(code: .invalid_state, message: "never saved: Save would open a panel")
+                }
+                vm.save()
+            }
+            return .object(["saved": .bool(!vm.isDirty)])
+        }
+
         register("debug.titlebar",
                  summary: """
                  DEBUG. Every NSTextField found in the window's title-bar chrome, with its frame \

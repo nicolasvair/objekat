@@ -2083,6 +2083,9 @@ final class EditViewModel {
     }
     /// The hold on the project's folder, whatever becomes of its path (@see EditViewModel+ProjectFolder).
     @PerceptionIgnored var projectFolderAnchor: ProjectFolderAnchor? = nil
+
+    /// Why the last `writeSession` wrote nothing; nil after one that did (@see announceSaveFailure).
+    @PerceptionIgnored var saveFailure: SaveFailure? = nil
     /// Moves of another tab's folder that arrived while this document could not be touched.
     @PerceptionIgnored var pendingFolderMoves: [FolderMove] = []
     /// Set by `Workspace`: finds the folders of ALL the open projects again.

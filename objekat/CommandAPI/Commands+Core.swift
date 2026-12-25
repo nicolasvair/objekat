@@ -311,8 +311,8 @@ extension CommandRegistry {
                                    message: "project never saved — use project.save_as {path}")
             }
             guard vm.writeSession(to: url) else {
-                let why = vm.followProjectFolder() == .missing ? " (the project folder cannot be found)" : ""
-                throw CommandError(code: .invalid_state, message: "could not write: \(url.path)\(why)")
+                throw CommandError(code: .invalid_state,
+                                   message: "could not write: \(url.path)\(vm.saveFailure?.apiSuffix ?? "")")
             }
             // Where it was really written: the project follows its folder if it moved.
             return .object(["path": .string((vm.currentProjectURL ?? url).path)])
@@ -333,7 +333,8 @@ extension CommandRegistry {
                                    message: "already open in another tab: \(path)")
             }
             guard vm.writeSession(to: url, asNew: true) else {
-                throw CommandError(code: .invalid_state, message: "could not write: \(url.path)")
+                throw CommandError(code: .invalid_state,
+                                   message: "could not write: \(url.path)\(vm.saveFailure?.apiSuffix ?? "")")
             }
             return .object(["path": .string(url.path), "name": .string(vm.projectName)])
         }

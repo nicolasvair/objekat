@@ -435,6 +435,11 @@ reloaded it in place before tabs existed, and another tab's file now does the sa
 write over it (writing there would silently orphan whatever that other tab still holds in memory
 the next time IT saves).
 
+`project.save` / `project.save_as` that could not write answer `invalid_state` with the reason in
+parentheses (folder gone, or the system's own words: disk full, protected folder). The menu's Save and
+Save As show it instead; `debug.save_menu [path]` (DEBUG) runs those doors, `tools/scenario_save_failure.py`
+checks them.
+
 `tab.list` is one of the few commands still answered while a project is loading (alongside
 `app.info`, `wait_idle`, `app.dialogs`, `project.load_status`, `project.cancel_load`) — the tab
 strip itself must stay readable through a switch. `wait_idle`'s `in_flight` names `"tab switch"`

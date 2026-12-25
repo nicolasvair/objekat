@@ -746,7 +746,7 @@ final class Workspace {
     ///
     /// true = the tab may go: it was clean, it was saved, or its changes were explicitly thrown
     /// away. false = it stays: Cancel, a Save As panel dismissed, or a write that FAILED — the
-    /// paths this replaced read a failed write as a green light (`save()` swallows the error) and
+    /// paths this replaced read a failed write as a green light and
     /// closed the tab, or quit, behind it.
     ///
     /// Synchronous on purpose, the Save As panel included (run MODALLY, where the menu's own
@@ -792,14 +792,16 @@ final class Workspace {
             }
         }
         let asNew = knownURL == nil
-        let written = isActive ? vm.writeSession(to: target, asNew: asNew)
-                               : writeParkedTab(id, to: target, asNew: asNew)
-        if !written {
-            let gone = !asNew && !FileManager.default.fileExists(atPath: target.deletingLastPathComponent().path)
-            vm.notify(L("tabs.saveTab.failed.title"),
-                      gone ? L("project.folder.missing.info", name) : L("dialog.dirty.saveFailed.info", name))
+        if isActive {
+            guard vm.writeSession(to: target, asNew: asNew) else {
+                vm.announceSaveFailure()
+                return false
+            }
+        } else if let failure = writeParkedTab(id, to: target, asNew: asNew) {
+            vm.announceSaveFailure(of: name, failure)
+            return false
         }
-        return written
+        return true
     }
 
     /// Writes a PARKED tab's document to `fileURL` and brings its parked state up to date (file,
@@ -807,10 +809,10 @@ final class Workspace {
     /// is really on disk, and the next question about it is not asked for nothing. The paths are
     /// made portable against the destination folder, exactly as `writeSession` writes the active
     /// tab's: the parked document keeps the model's absolute paths, and a file written with them
-    /// would break the day its folder moved.
-    private func writeParkedTab(_ id: UUID, to fileURL: URL, asNew: Bool) -> Bool {
+    /// would break the day its folder moved. nil = written, otherwise why not.
+    private func writeParkedTab(_ id: UUID, to fileURL: URL, asNew: Bool) -> SaveFailure? {
         guard let idx = tabs.firstIndex(where: { $0.id == id }), let parked = tabs[idx].parked
-        else { return false }
+        else { return .folderMissing }
         let vm = session.viewModel
         let folder = fileURL.deletingLastPathComponent()
         var doc = parked.doc
@@ -819,14 +821,16 @@ final class Workspace {
             if asNew { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
             try EditViewModel.writeDocument(doc, to: fileURL, projectFolder: folder)
         } catch {
-            return false
+            Diag.log(.proj, "enregistrement d'un onglet ÉCHOUÉ : \(error.localizedDescription)")
+            if !asNew, !FileManager.default.fileExists(atPath: folder.path) { return .folderMissing }
+            return .write(error.localizedDescription)
         }
         tabs[idx].parked?.projectURL = fileURL
         if asNew { tabs[idx].parked?.folderAnchor = ProjectFolderAnchor(folder: folder) }
         tabs[idx].parked?.projectName = EditViewModel.projectDisplayName(for: fileURL)
         tabs[idx].parked?.isDirty = false
         vm.recordRecentProject(fileURL)
-        return true
+        return nil
     }
 
     /// Closing a tab by HAND — ⌘W and the strip's ✕, one door. A switch that would be refused is
