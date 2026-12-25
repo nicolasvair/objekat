@@ -33,6 +33,13 @@
 | E-GRP-03 | I-GRP-01 | Le groupe se pose par-dessus l'objet resté entre les autres (`createGroup`, `makeSubgroup`). |
 | E-GRP-04 | I-GRP-01 | Un objet d'un groupe et un objet hors groupe : le premier est ignoré sans le dire. Deux objets de deux groupes : rien ne se passe (`createGroupFromSelection`). |
 | E-GRP-05 | I-GRP-03 | La partie cachée des enfants redevient audible et peut se superposer à un voisin (`disbandGroup`). |
+| E-GRP-06 | M-GRP-10 | La boucle exclut l'inversion et la courbe de vitesse (`canLoop`, `canAutomateSpeed`). Inverser un clip en boucle l'éteint sans le dire et garde la longueur, donc une partie peut être silencieuse. Pas prioritaire. |
+| E-GRP-07 | M-GRP-08 | Couper un groupe en boucle, ou en retirer la tête, réordonne le contenu du morceau de droite depuis son bord (`loopedGroupRightHalf`, `LoopRetrim.rotation`). Remplace la décision du 15 décembre 2026. |
+| E-GRP-08 | I-GRP-07 | « Infini » est aussi au clic droit (`menu.context.infinite`). |
+| E-GRP-09 | I-GRP-08, M-GRP-14 | Posé sur la ligne d'un autre infini, il échange sa place avec lui ; un objet posé sur sa ligne y reste et c'est l'infini qui descend (`infiniteBlockLanding`, `giveInfiniteBusesOwnRow`). |
+| E-GRP-10 | I-GRP-11 | Échap jette toutes les modifications sans demander (`cancelConsolidateEdit`). |
+| E-GRP-11 | M-GRP-27 | Le fondu garde sa durée en secondes ; il n'est raccourci que s'il ne tient plus (`applySpeed`). |
+| E-GRP-12 | M-GRP-28 | La longueur perdue contre l'objet suivant ne revient qu'avec ⌘Z ou en tirant le bord (`applySpeed`). |
 | E-EXP-01 | S-EXP-03 | En direct, la qualité est un cran en dessous. |
 | E-EXP-02 | S-EXP-04 | Le solo en cours s'entend dans le fichier. |
 | E-APP-01 | M-APP-06 | Un pan hors limites est ramené sans que la réponse le signale. Les autres valeurs restent à vérifier. |

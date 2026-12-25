@@ -14,24 +14,24 @@ Interface : [../interface/groupes.md](../interface/groupes.md) · Son : [../mote
 ## Boucle
 
 - **M-GRP-07** Un clip, un clip MIDI ou un groupe peut boucler. Sa fenêtre est un hublot sur un motif répété, sans bord propre.
-- **M-GRP-08** Couper donne deux hublots sur le même motif. Retirer la tête fait tourner le motif : son début vient au nouveau bord.
+- **M-GRP-08** Couper donne deux hublots sur le même motif. Le contenu garde son ordre : dans un groupe, ce qui précède le nouveau bord reste là, caché. **[écart E-GRP-07]**
 - **M-GRP-09** Rogner la tête laisse les tours à leur place.
-- **M-GRP-10** Boucle et inversion s'excluent. Boucle et courbe de vitesse aussi.
+- **M-GRP-10** Un clip peut à la fois boucler, être inversé et porter une courbe de vitesse. **[écart E-GRP-06]**
 - **M-GRP-11** Changer la vitesse d'un objet en boucle garde le nombre de répétitions.
 
 ## Infini
 
-- **M-GRP-12** Seuls un aux et un groupe de premier niveau peuvent être infinis. Un infini n'a ni début ni fin, donc pas de boucle.
+- **M-GRP-12** Seuls un aux et un groupe de premier niveau peuvent être infinis. Un infini n'a ni début ni fin, donc pas de boucle : le devenir éteint la boucle, qui ne revient pas toute seule ensuite.
 - **M-GRP-13** La fenêtre qu'il avait est gardée, cachée, et ne sert à rien tant qu'il est infini : ni passage, ni chevauchement.
-- **M-GRP-14** Sa ligne n'accueille rien d'autre.
+- **M-GRP-14** Sa ligne n'accueille rien d'autre : y poser un objet est refusé. **[écart E-GRP-09]**
 - **M-GRP-15** Copier une zone ne copie jamais un infini.
 
 ## Consolidé
 
 - **M-GRP-16** Un consolidé est un contenu figé en un seul son, partagé par des exemplaires.
-- **M-GRP-17** Le contenu est toujours un groupe ; un clip seul y est mis.
+- **M-GRP-17** Le contenu est un groupe, ou un clip seul ; si on lui ajoute un objet, le clip est mis dans un groupe.
 - **M-GRP-18** Tout ce qui est dans le contenu est figé : plugins, mix, courbes, envois internes.
-- **M-GRP-19** Chaque exemplaire garde à lui : position, fenêtre, volume, pan, mute, fondus, plugins, envois, stem. Nom et couleur sont communs.
+- **M-GRP-19** Chaque exemplaire garde à lui : position, fenêtre, volume, pan, mute, fondus, vitesse, inversion, boucle, plugins, envois, stem. Nom et couleur sont communs.
 - **M-GRP-20** On peut ouvrir un consolidé contenu dans celui qu'on édite ; on referme en partant du plus profond.
 - **M-GRP-21** « Partout » change tous les exemplaires ; « Variante » détache celui-ci avec son nouveau contenu.
 - **M-GRP-22** Abandonner rend exactement l'état d'avant l'ouverture.
@@ -42,5 +42,5 @@ Interface : [../interface/groupes.md](../interface/groupes.md) · Son : [../mote
 
 ## Vitesse
 
-- **M-GRP-27** Seul un clip audio, ou un exemplaire consolidé, a une vitesse : de 1/16 à 16 fois, soit ±48 demi-tons. Fondus, courbes et marqueurs suivent la matière.
-- **M-GRP-28** Ralentir n'écrase pas l'objet suivant : la durée bute dessus. Revenir à la vitesse d'avant ne rend pas la longueur perdue.
+- **M-GRP-27** Seul un clip audio, ou un exemplaire consolidé, a une vitesse : de 1/16 à 16 fois, soit ±48 demi-tons. Fondus, courbes et marqueurs suivent la matière. **[écart E-GRP-11]**
+- **M-GRP-28** Ralentir n'écrase pas l'objet suivant : la durée bute dessus. Revenir à la vitesse d'avant rend la longueur. **[écart E-GRP-12]**
