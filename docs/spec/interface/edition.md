@@ -4,16 +4,16 @@ Modèle : [../modele/edition.md](../modele/edition.md) · Son : [../moteur/editi
 
 ## Coupe
 
-- **I-EDI-01** Avec l'outil Coupe, un clic divise l'objet sous le pointeur ; si cet objet est sélectionné, toute la sélection est coupée au même instant.
+- **I-EDI-01** Avec l'outil Coupe, un clic divise l'objet sous le pointeur ; si cet objet est sélectionné, toute la sélection est coupée au même instant. La coupe suit l'aimant ; à moins de 10 px d'un bord, rien ne se passe.
 - **I-EDI-02** Glisser à droite garde la gauche, glisser à gauche garde la droite. Le geste compte à partir de 8 px.
 - **I-EDI-03** ⌥ pendant ce glisser referme aussi le trou.
-- **I-EDI-04** C puis ↩ coupe au point d'insertion, ou aux deux bornes de la zone.
+- **I-EDI-04** C puis ↩ coupe au point d'insertion, ou aux deux bornes de la zone. Sans zone, on coupe les objets sélectionnés, sinon ceux de la ligne du point d'insertion.
 
 ## Effacer, copier
 
-- **I-EDI-05** ⌫ efface la sélection, ou ce que contient la zone. ⌥⌫ efface et referme.
+- **I-EDI-05** ⌫ efface la sélection, ou ce que contient la zone. ⌥⌫ efface et referme. Exception : sans zone, avec l'outil Volume, Pan ou Envoi, ⌫ remet ce réglage à sa valeur neutre et garde les objets.
 - **I-EDI-06** ⌘C, ⌘X et ⌘V portent sur la zone s'il y en a une, sinon sur les objets.
-- **I-EDI-07** Coller se fait au point d'insertion, ou au début et sur les lignes de la zone.
+- **I-EDI-07** Coller se fait au point d'insertion, ou au début et sur les lignes de la zone. Sans ligne visée, on colle sur les lignes d'origine.
 - **I-EDI-08** ⌘D répète la sélection juste après elle-même, en recouvrant ce qui suit.
 
 ## Temps
