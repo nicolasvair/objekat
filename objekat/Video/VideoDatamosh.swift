@@ -374,6 +374,13 @@ nonisolated final class VideoMoshStore: @unchecked Sendable {
         /// The same, with the memories shown and left as they are.
         var holding: Pass { var p = self; p.isHeld = !frozen; p.frozen = true; return p }
 
+        /// Whether a code works. The display's thread does not wait to know: no, until it is compiled.
+        func canDraw(_ code: String) -> Bool {
+            if isLive { return HydraLibrary.shared.ready(code) != nil }
+            if case .success = HydraLibrary.shared.program(code) { return true }
+            return false
+        }
+
         func draw(_ e: VideoEffect, _ image: CIImage, layer: VideoLayer) -> CIImage {
             e.kind == .hydra ? store.drawHydra(e, image, layer: layer, pass: self)
                              : store.draw(e, image, layer: layer, pass: self)

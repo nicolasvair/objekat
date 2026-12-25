@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""The Hydra models: images made and treated without a line of code (docs/spec/modele/video.md, M-HYD-10, -11).
+"""The Hydra models: images made and treated without a line of code (docs/spec/modele/video.md, M-HYD-10, -11, -19 to -21).
 
     objekat.app/Contents/MacOS/objekat --headless --api --no-audio --no-recent --socket=/tmp/h.sock
     ./scenario_video_hydra_models.py /tmp/h.sock /path/to/scratch
@@ -56,7 +56,7 @@ with ObjekatClient(SOCK) as c:
     dry = frame(0.9)
 
     models = [m for m in S("video.hydra.models")["models"] if not m["mine"]]
-    check("about twenty shipped, of both sorts", len(models) >= 20 and {m["role"] for m in models} == {"source", "effect"}, str(len(models)))
+    check("some fifty shipped, of both sorts", len(models) >= 50 and {m["role"] for m in models} == {"source", "effect"}, str(len(models)))
     for m in models:
         source = m["role"] == "source"
         host, t = (grp, 10.9) if source else (pic, 0.9)
@@ -84,6 +84,44 @@ with ObjekatClient(SOCK) as c:
             S("video.effect.set", {"id": host, "effect": fx, "values": {s["name"]: at}})
         check("%s: every knob does something" % m["id"], not dead, str(dead))
         S("video.effect.set", {"id": host, "effect": fx, "remove": True})
+
+    # --- cards one after the other = the code written in one go
+    def clear():
+        for e in S("video.effect.list", {"id": grp})["effects"]: S("video.effect.set", {"id": grp, "effect": e["id"], "remove": True})
+    def lay(*ids): return [S("video.effect.add", {"id": grp, "model": i})["effect"] for i in ids]
+    def shot(t=10.6): return frame(t, w=320, h=180)
+    def code_shot(code):
+        clear(); S("video.effect.add", {"id": grp, "kind": "hydra", "code": code}); img = shot(); clear(); return img
+    def far(a, b): return max(abs(i - j) for p, q in zip(a, b) for i, j in zip(p, q))
+    for cards_, code in (
+        (("osc", "rotate"), "osc(20,.1,.8).rotate(.8)"),
+        (("osc", "rotate", "kaleid", "modulateOsc", "color"), "osc(20,.1,.8).rotate(.8).kaleid(4).modulate(osc(10,.1),.1).color(1,.5,1)"),
+        # Not from `noise`: below zero, posterize's pow() is undefined, in Hydra too.
+        (("noise", "scale", "repeat", "invert"), "noise(5,.2).scale(1.5).repeat(3,3).invert(1)"),
+        (("osc", "scale", "posterize", "shift"), "osc(20,.1,.8).scale(1.5).posterize(3,.6).shift(.5)"),
+        (("voronoi", "scroll", "diffOsc", "hue"), "voronoi(6,.3,.3).scroll(.2,0).diff(osc(20,.1,.8)).hue(.4)"),
+        (("osc", "rotate", "rotate"), "osc(20,.1,.8).rotate(.8).rotate(.8)")):
+        want = code_shot(code + ".out()"); lay(*cards_); d = far(shot(), want)
+        check(" -> ".join(cards_) + ": the same image as the code", d <= 1, str(d))
+    a = shot()
+    two = S("video.effect.list", {"id": grp})["effects"]
+    sl = two[1]["sliders"][0]
+    S("video.effect.set", {"id": grp, "effect": two[1]["id"], "values": {sl["name"]: .5}})
+    d = far(shot(), code_shot("osc(20,.1,.8).rotate(0).rotate(.8).out()"))
+    check("two cards with the same knob: each its own", d <= 1, str(d))
+    ids = lay("osc", "rotate", "kaleid")
+    S("video.effect.set", {"id": grp, "effect": ids[1], "enabled": False})
+    d = far(shot(), code_shot("osc(20,.1,.8).kaleid(4).out()"))
+    check("a card switched off is out of the chain", d <= 1, str(d))
+    lay("osc", "rotate"); S("video.effect.add", {"id": grp, "kind": "hydra", "code": "let k = 2; src(s0).out()"}); lay("invert")
+    d = far(shot(), code_shot("osc(20,.1,.8).rotate(.8).invert(1).out()"))
+    check("a card that cannot be joined stands between two chains", d <= 2, str(d))
+    knob = next(m for m in models if m["id"] == "shape")
+    e = lay("shape")[0]; s = next(s for s in S("video.effect.list", {"id": grp})["effects"][0]["sliders"] if s["step"])
+    S("video.effect.set", {"id": grp, "effect": e, "values": {s["name"]: 0.1}})
+    v = S("video.effect.list", {"id": grp})["effects"][0]["sliders"][0]["value"]
+    check("a number of sides is a whole one", v == 5, str(v))
+    clear()
 
     # --- names, undo
     src = next(m for m in models if m["id"] == "stripes")

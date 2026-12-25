@@ -7,7 +7,8 @@ import Perception
 // pill, the same cards in the same columns (@see PluginBrowserView, PluginBrowserCard, PluginBrowserLayout).
 // What the image has no use for — the colour tabs, the formats, the FX link and send pages, the rescan — is
 // simply not there: the list is the app's own effects, a handful, known in advance, then the Hydra models —
-// those that make an image, those that treat one, the user's first in each.
+// Hydra's functions one by one, then the ready-made ones: those that make an image, those that treat one, the
+// user's first in each.
 
 enum VideoEffectChoice: Hashable {
     case kind(VideoEffect.Kind)
@@ -35,17 +36,15 @@ struct VideoEffectPickerSheet: View {
     }
 
     /// The models a search keeps: their name, or the word « Hydra » and what they are.
-    private func listed(_ isSource: Bool) -> [HydraModel] {
+    private func listed(_ group: HydraModel.Group) -> [HydraModel] {
         let words = searchText.lowercased().split(separator: " ").map(String.init)
-        let kind = title(isSource).lowercased()
-        return models.filter { m in m.isSource == isSource && words.allSatisfy { m.name.lowercased().contains($0) || kind.contains($0) } }
+        let kind = L(group.titleKey).lowercased()
+        return models.filter { m in m.group == group && words.allSatisfy { m.name.lowercased().contains($0) || kind.contains($0) } }
     }
-
-    private func title(_ isSource: Bool) -> String { L(isSource ? "video.fx.hydra.sources" : "video.fx.hydra.effects") }
 
     /// The first card of the sheet: what Return lays.
     private var first: VideoEffectChoice? {
-        listed.first.map { .kind($0) } ?? (listed(true) + listed(false)).first.map { .model($0) }
+        listed.first.map { .kind($0) } ?? HydraModel.Group.allCases.flatMap(listed).first.map { .model($0) }
     }
 
     private var columns: [GridItem] {
@@ -81,8 +80,7 @@ struct VideoEffectPickerSheet: View {
                     }
                 }
                 .padding(.horizontal, 10).padding(.bottom, 10)
-                section(true)
-                section(false)
+                ForEach(HydraModel.Group.allCases, id: \.self) { section($0) }
             }
         }
         .frame(width: PluginBrowserLayout.sheetSize().width, height: 460)
@@ -102,10 +100,10 @@ struct VideoEffectPickerSheet: View {
         }
     }
 
-    @ViewBuilder private func section(_ isSource: Bool) -> some View {
-        let shown = listed(isSource)
+    @ViewBuilder private func section(_ group: HydraModel.Group) -> some View {
+        let shown = listed(group)
         if !shown.isEmpty {
-            Text(verbatim: title(isSource))
+            Text(verbatim: L(group.titleKey))
                 .font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 12).padding(.top, 2)

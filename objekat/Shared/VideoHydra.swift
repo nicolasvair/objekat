@@ -26,12 +26,18 @@ nonisolated struct VideoHydra: Codable, Equatable, Hashable, Sendable {
         var value: Double
         var min: Double
         var max: Double
+        /// It moves by this much, from `min` (a number of sides, of columns). nil = freely.
+        var step: Double? = nil
 
         /// The code's own value, on the 0…1 every image parameter is stored in.
         var normalizedDefault: Double {
             max == min ? 0 : Swift.min(Swift.max((value - min) / (max - min), 0), 1)
         }
-        func real(_ normalized: Double) -> Double { min + normalized * (max - min) }
+        func real(_ normalized: Double) -> Double {
+            let v = min + normalized * (max - min)
+            guard let step, step > 0 else { return v }
+            return Swift.min(max, min + ((v - min) / step).rounded() * step)
+        }
     }
 
     /// The text does not work as it stands.
@@ -70,6 +76,82 @@ nonisolated struct VideoHydra: Codable, Equatable, Hashable, Sendable {
     /// The Hydra cards of a chain that draw something.
     static func cards(_ chain: [VideoEffect]) -> [VideoEffect] {
         VideoEffect.leaves(chain).filter { $0.kind == .hydra && $0.isActive }
+    }
+
+    // MARK: Cards that follow each other
+    //
+    // `osc` then `rotate`, as two cards, must give what `osc(…).rotate(…)` gives. Drawn apart they would not:
+    // the second would turn a finished picture, whose edges then show, where the code turns an endless
+    // pattern. So the cards that can be read as one chain are joined into ONE code when they are drawn. The
+    // document keeps them apart.
+
+    /// A code that is one plain chain ending in `.out()`: what stands before that, and whether it goes on from
+    /// the entering picture alone (`src(s0)…`), so that it may be hung on the chain before it.
+    private struct Chain { var body: String; var follows: Bool }
+    nonisolated(unsafe) private static var chains: [String: Chain?] = [:]
+
+    private static func chain(_ code: String) -> Chain? {
+        lock.lock(); defer { lock.unlock() }
+        if let k = chains[code] { return k }
+        let answer = readChain(code)
+        if chains.count > 256 { chains.removeAll() }
+        chains[code] = .some(answer)
+        return answer
+    }
+
+    private static func readChain(_ code: String) -> Chain? {
+        var body = code.replacingOccurrences(of: #"/\*[\s\S]*?\*/|(?<!:)//[^\n]*"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard body.hasSuffix(".out()") else { return nil }
+        body = String(body.dropLast(6)).trimmingCharacters(in: .whitespacesAndNewlines)
+        // Statements, other outputs, shared chance, a slider whose name is not written there: left alone.
+        guard body.range(of: #"[;`]|=(?!>)|\bo[0-3]\b|\b(out|render|random|update|afterUpdate|setFunction)\b|\bslider\b(?!\(\s*["'])"#, options: .regularExpression) == nil
+        else { return nil }
+        // Several statements with no semicolon: at the outer level, a new line may only go on with a dot.
+        var depth = 0, isNewLine = false
+        for ch in body {
+            if depth == 0, isNewLine, !ch.isWhitespace, ch != "." { return nil }
+            if ch == "(" || ch == "[" || ch == "{" { depth += 1 } else if ch == ")" || ch == "]" || ch == "}" { depth -= 1 }
+            if ch.isNewline { isNewLine = true } else if !ch.isWhitespace { isNewLine = false }
+        }
+        guard let head = body.range(of: #"^src\(\s*s0\s*\)"#, options: .regularExpression) else { return Chain(body: body, follows: false) }
+        let rest = String(body[head.upperBound...])
+        let isAlone = rest.range(of: #"\bs0\b"#, options: .regularExpression) == nil
+        return Chain(body: isAlone ? rest : body, follows: isAlone)
+    }
+
+    /// The series with its joinable cards joined, those at rest left out. A joined card goes by the id of the
+    /// last one. `canDraw`: a joined code that does not work, or not
+    /// yet, leaves its cards apart.
+    static func joined(_ series: [VideoEffect], canDraw: (String) -> Bool) -> [VideoEffect] {
+        guard series.lazy.filter({ $0.kind == .hydra && $0.isActive }).prefix(2).count == 2 else { return series }
+        var out: [VideoEffect] = [], run: [(VideoEffect, Chain)] = []
+        func close() {
+            defer { run = [] }
+            guard run.count > 1 else { out += run.map(\.0); return }
+            var code = run[0].1.follows ? "src(s0)" : "", values: [String: Double] = [:], sliders: [Slider] = []
+            for (i, (e, c)) in run.enumerated() {
+                // Two cards may both have an « Angle »: each keeps its own.
+                code += c.body.replacingOccurrences(of: #"\bslider\(\s*(["'])"#, with: "slider($1\(i)|", options: .regularExpression)
+                for s in e.hydra?.sliders ?? [] {
+                    values["\(i)|\(s.name)"] = e.value(s.name)
+                    var n = s; n.name = "\(i)|\(s.name)"; sliders.append(n)
+                }
+            }
+            code += "\n.out()"
+            guard canDraw(code), var one = run.last?.0 else { out += run.map(\.0); return }
+            one.hydra = VideoHydra(code: code, sliders: sliders)
+            one.values = values
+            out.append(one)
+        }
+        for e in series {
+            guard e.isContainer || e.isActive else { continue }
+            guard !e.isContainer, e.kind == .hydra, let c = chain(e.hydra?.drawn ?? "") else { close(); out.append(e); continue }
+            if !c.follows { close() }
+            run.append((e, c))
+        }
+        close()
+        return out
     }
 
     static func hasMemory(_ e: VideoEffect) -> Bool {

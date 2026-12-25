@@ -105,6 +105,7 @@ struct VideoHydraEditor: View {
 extension VideoHydra.Slider {
     /// Its value as the code reads it, with the decimals its range calls for.
     func text(_ v: Double) -> String {
+        if let step, step == step.rounded(), min == min.rounded() { return String(format: "%.0f", v) }
         let span = abs(max - min)
         return String(format: "%.\(span >= 100 ? 0 : span >= 10 ? 1 : 2)f", v)
     }

@@ -13,7 +13,7 @@ Modèle : [../modele/video.md](../modele/video.md) · Rendu : [../moteur/video.m
 ## Hydra
 
 - **I-HYD-01** Pour une source : ⌘G sur une zone vide crée le groupe (I-GRP-02), puis mode Image, « + », Hydra. Aucun geste nouveau.
-- **I-HYD-02** « + » en mode Image : le sélecteur d'effets montre « Hydra » (code vide, qui laisse passer l'image), puis les modèles, rangés en Sources et Effets, avec la recherche.
+- **I-HYD-02** « + » en mode Image : le sélecteur d'effets montre « Hydra » (code vide, qui laisse passer l'image), puis les fonctions d'Hydra (Générateurs, Géométrie, Couleur, Déformer et mélanger), puis les images et effets tout prêts, avec la recherche.
 - **I-HYD-03** La carte porte le nom du modèle, ou celui qu'on lui donne, et dit « source » ou « effet ».
 - **I-HYD-04** Un groupe sans nom qui porte une source montre le nom de sa carte, après celui de son contenu s'il en a un.
 - **I-HYD-05** Double-clic sur la carte ouvre sa fenêtre : le code en haut, les curseurs dessous. Une carte posée depuis un modèle n'ouvre que ses curseurs ; « Voir le code » montre le reste.

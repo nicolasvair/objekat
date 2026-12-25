@@ -7,12 +7,20 @@ import Foundation
 // afterwards. The shipped ones are here; the user's are files, common to all projects (@see HydraModelStore).
 
 nonisolated struct HydraModel: Identifiable, Hashable, Sendable {
+    /// Its place in the picker: Hydra's own functions, one a card, to be put one after the other (@see
+    /// VideoHydra.joined), then the ready-made images and treatments.
+    enum Group: String, CaseIterable, Sendable {
+        case generator, geometry, color, combine, source, effect
+        var titleKey: String { "video.fx.hydra.group.\(rawValue)" }
+    }
+
     /// The shipped ones: their key. The user's: "mine:" and their name.
     var id: String
     var name: String
     var code: String
     /// Makes an image out of nothing; otherwise treats the one it receives.
     var isSource: Bool
+    var group: Group
     /// The knobs' positions, 0…1; those left out are where the code puts them.
     var values: [String: Double] = [:]
     var isMine = false
@@ -32,15 +40,60 @@ nonisolated struct HydraModel: Identifiable, Hashable, Sendable {
     /// In the interface's language: `"{speed}"` in the codes below is a knob whose name is in the catalogue. Once
     /// laid, a card keeps the names it was given: they are what its values and its curves go by.
     static var shipped: [HydraModel] {
-        (sources.map { ($0, true) } + effects.map { ($0, false) }).map { m, isSource in
-            var code = m.code
-            for k in knobKeys { code = code.replacingOccurrences(of: "\"{\(k)}\"", with: "\"" + L("video.fx.hydra.knob.\(k)") + "\"") }
-            return HydraModel(id: m.id, name: L("video.fx.hydra.model.\(m.id)"), code: code, isSource: isSource)
+        func named(_ code: String) -> String {
+            knobKeys.reduce(code) { $0.replacingOccurrences(of: "\"{\($1)}\"", with: "\"" + L("video.fx.hydra.knob.\($1)") + "\"") }
+        }
+        let blocks = functions.map { f in
+            HydraModel(id: f.id, name: f.name, code: named((f.group == .generator ? "" : "src(s0)\n  .") + f.code + "\n  .out()"),
+                       isSource: f.group == .generator, group: f.group)
+        }
+        return blocks + (sources.map { ($0, true) } + effects.map { ($0, false) }).map { m, isSource in
+            HydraModel(id: m.id, name: L("video.fx.hydra.model.\(m.id)"), code: named(m.code), isSource: isSource,
+                       group: isSource ? .source : .effect)
         }
     }
 
-    static let knobKeys = ["amount", "angle", "color", "contrast", "count", "density", "gamma", "hue", "levels",
-                           "offset", "sides", "size", "softness", "speed", "turn", "zoom"]
+    static let knobKeys = ["amount", "angle", "blue", "color", "columns", "contrast", "count", "density", "gamma", "green",
+                           "height", "hue", "levels", "offset", "offsetX", "offsetY", "positionX", "positionY", "red", "rows",
+                           "sides", "size", "softness", "speed", "speedX", "speedY", "threshold", "turn",
+                           "width", "zoom"]
+
+    /// Hydra's functions. Their names are the language's: the same in the code, on the card and in every language.
+    private static let functions: [(id: String, name: String, group: Group, code: String)] = [
+        ("osc", "osc", .generator, #"osc(slider("{density}", 20, 1, 120), slider("{speed}", 0.1, -1, 1), slider("{color}", 0.8, 0, 3))"#),
+        ("noise", "noise", .generator, #"noise(slider("{size}", 5, 0.5, 40), slider("{speed}", 0.2, 0, 2))"#),
+        ("voronoi", "voronoi", .generator, #"voronoi(slider("{density}", 6, 1, 40), slider("{speed}", 0.3, 0, 2), slider("{softness}", 0.3, 0, 1))"#),
+        ("shape", "shape", .generator, #"shape(slider("{sides}", 4, 3, 24, 1), slider("{size}", 0.4, 0.02, 1), slider("{softness}", 0.02, 0.001, 0.8))"#),
+        ("gradient", "gradient", .generator, #"gradient(slider("{speed}", 0.3, 0, 2))"#),
+        ("solid", "solid", .generator, #"solid(slider("{red}", 1, 0, 1), slider("{green}", 0.5, 0, 1), slider("{blue}", 0, 0, 1))"#),
+
+        ("rotate", "rotate", .geometry, #"rotate(slider("{angle}", 0.8, -3.14, 3.14), slider("{turn}", 0, -2, 2))"#),
+        ("scale", "scale", .geometry, #"scale(slider("{zoom}", 1.5, 0.1, 5), slider("{width}", 1, 0.1, 3), slider("{height}", 1, 0.1, 3))"#),
+        ("scroll", "scroll", .geometry, #"scroll(slider("{positionX}", 0.2, -1, 1), slider("{positionY}", 0, -1, 1), slider("{speedX}", 0, -1, 1), slider("{speedY}", 0, -1, 1))"#),
+        ("repeat", "repeat", .geometry, #"repeat(slider("{columns}", 3, 1, 24, 1), slider("{rows}", 3, 1, 24, 1), slider("{offsetX}", 0, 0, 1), slider("{offsetY}", 0, 0, 1))"#),
+        ("kaleid", "kaleid", .geometry, #"kaleid(slider("{sides}", 4, 1, 24, 1))"#),
+        ("pixelate", "pixelate", .geometry, #"pixelate(slider("{columns}", 32, 1, 200, 1), slider("{rows}", 18, 1, 200, 1))"#),
+
+        ("color", "color", .color, #"color(slider("{red}", 1, -1, 3), slider("{green}", 0.5, -1, 3), slider("{blue}", 1, -1, 3))"#),
+        ("hue", "hue", .color, #"hue(slider("{hue}", 0.4, 0, 1))"#),
+        ("saturate", "saturate", .color, #"saturate(slider("{amount}", 2, 0, 5))"#),
+        ("brightness", "brightness", .color, #"brightness(slider("{amount}", 0.3, -1, 1))"#),
+        ("contrast", "contrast", .color, #"contrast(slider("{amount}", 1.6, 0, 5))"#),
+        ("invert", "invert", .color, #"invert(slider("{amount}", 1, 0, 1))"#),
+        ("posterize", "posterize", .color, #"posterize(slider("{levels}", 3, 2, 16, 1), slider("{gamma}", 0.6, 0.2, 2))"#),
+        ("thresh", "thresh", .color, #"thresh(slider("{threshold}", 0.5, 0, 1), slider("{softness}", 0.04, 0.001, 0.5))"#),
+        ("luma", "luma", .color, #"luma(slider("{threshold}", 0.5, 0, 1), slider("{softness}", 0.1, 0.001, 0.5))"#),
+        ("colorama", "colorama", .color, #"colorama(slider("{amount}", 0.05, 0, 1))"#),
+        ("shift", "shift", .color, #"shift(slider("{red}", 0.5, 0, 1), slider("{green}", 0, 0, 1), slider("{blue}", 0, 0, 1))"#),
+
+        ("modulateOsc", "modulate · osc", .combine, #"modulate(osc(slider("{density}", 10, 1, 120), slider("{speed}", 0.1, -1, 1)), slider("{amount}", 0.1, 0, 1))"#),
+        ("modulateNoise", "modulate · noise", .combine, #"modulate(noise(slider("{size}", 3, 0.5, 40), slider("{speed}", 0.2, 0, 2)), slider("{amount}", 0.1, 0, 1))"#),
+        ("modulateVoronoi", "modulate · voronoi", .combine, #"modulate(voronoi(slider("{density}", 6, 1, 40), slider("{speed}", 0.3, 0, 2)), slider("{amount}", 0.1, 0, 1))"#),
+        ("blendOsc", "blend · osc", .combine, #"blend(osc(slider("{density}", 20, 1, 120), slider("{speed}", 0.1, -1, 1), slider("{color}", 0.8, 0, 3)), slider("{amount}", 0.5, 0, 1))"#),
+        ("addOsc", "add · osc", .combine, #"add(osc(slider("{density}", 20, 1, 120), slider("{speed}", 0.1, -1, 1), slider("{color}", 0.8, 0, 3)), slider("{amount}", 0.5, 0, 1))"#),
+        ("multOsc", "mult · osc", .combine, #"mult(osc(slider("{density}", 20, 1, 120), slider("{speed}", 0.1, -1, 1), slider("{color}", 0.8, 0, 3)), slider("{amount}", 1, 0, 1))"#),
+        ("diffOsc", "diff · osc", .combine, #"diff(osc(slider("{density}", 20, 1, 120), slider("{speed}", 0.1, -1, 1), slider("{color}", 0.8, 0, 3)))"#),
+    ]
 
     private static let sources: [(id: String, code: String)] = [
         ("stripes", """
@@ -101,7 +154,7 @@ nonisolated struct HydraModel: Identifiable, Hashable, Sendable {
           .rotate(slider("{angle}", 0, 0, 3.14), slider("{turn}", 0.05, -1, 1))
           .out()
         """),
-        ("gradient", """
+        ("colorGradient", """
         gradient(slider("{speed}", 0.3, 0, 2))
           .hue(slider("{hue}", 0, 0, 1))
           .saturate(slider("{color}", 1, 0, 3))
@@ -229,7 +282,8 @@ nonisolated final class HydraModelStore: @unchecked Sendable {
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         return files.filter { $0.pathExtension == Self.fileExtension }
             .compactMap { try? JSONDecoder().decode(File.self, from: Data(contentsOf: $0)) }
-            .map { HydraModel(id: "mine:" + $0.name, name: $0.name, code: $0.code, isSource: $0.isSource, values: $0.values, isMine: true) }
+            .map { HydraModel(id: "mine:" + $0.name, name: $0.name, code: $0.code, isSource: $0.isSource,
+                              group: $0.isSource ? .source : .effect, values: $0.values, isMine: true) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
@@ -247,7 +301,8 @@ nonisolated final class HydraModelStore: @unchecked Sendable {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try enc.encode(File(name: name, code: code, isSource: isSource, values: values)).write(to: url(name), options: .atomic)
         } catch { throw PluginPresetLibrary.LibraryError.io(error.localizedDescription) }
-        return HydraModel(id: "mine:" + name, name: name, code: code, isSource: isSource, values: values, isMine: true)
+        return HydraModel(id: "mine:" + name, name: name, code: code, isSource: isSource,
+                          group: isSource ? .source : .effect, values: values, isMine: true)
     }
 
     func delete(_ name: String) throws {

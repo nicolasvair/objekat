@@ -74,6 +74,17 @@ nonisolated func L(_ key: String, _ args: CVarArg...) -> String { key }
         await rest(two, 1, 1)
         check(gap(bytes(image), await still(two, 1)) <= 1, "a new code shows by itself")
 
+        // Two cards one after the other: the code written in one go, once it is compiled.
+        let one = index("osc(20, .1, 1).rotate(.8).out()"), whole = await still(one, 1)
+        var turn = VideoEffect.fresh(.hydra); turn.hydra = VideoHydra(code: "src(s0).rotate(.8).out()")
+        _ = index("osc(20, .1, 1).out()"); entry.effects = [card, turn]
+        let pair = VideoObjectIndex(entries: [entry])
+        await rest(pair, 1, 1.5)
+        check(gap(bytes(image), whole) <= 1, "two cards: the image of the code in one go (\(gap(bytes(image), whole)))")
+        var other = turn; other.hydra = VideoHydra(code: "let k = .8; src(s0).rotate(k).out()"); entry.effects = [card, other]
+        await rest(VideoObjectIndex(entries: [entry]), 1, 1.5)
+        check(gap(bytes(image), whole) > 20, "... which two drawn apart do not give")
+
         // With a memory.
         let echo = index("src(o0).rotate(.02).blend(osc(6, .3, 1), .1).out()")
         await rest(echo, 2, 2.5)

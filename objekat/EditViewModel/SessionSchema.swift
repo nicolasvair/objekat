@@ -61,7 +61,7 @@ enum SessionSchema {
         "  the movement of what follows; `moshReset` cut | beat | bar | bars4 = when the clean picture comes back",
         "  (absent = never). On a group, the memory runs from one picture to the next. A build before 55 drops",
         "  the object's whole image chain.",
-        "  Since format 56: hydra — `hydra: { code, working, sliders: [{ name, value, min, max }] }`, a code in the",
+        "  Since format 56: hydra — `hydra: { code, working, sliders: [{ name, value, min, max, step }] }`, a code in the",
         "  language of hydra.ojack.xyz. `code` is what was written; `working`, there only when `code` does not work,",
         "  is the last one that did, and the one drawn. `sliders` are the parameters the drawn code declares: their",
         "  values are in `values` under their NAME, 0…1 of min…max. A build before 56 drops the object's whole image chain.",

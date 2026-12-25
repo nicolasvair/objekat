@@ -29,8 +29,15 @@ Interface : [../interface/video.md](../interface/video.md) · Rendu : [../moteur
 
 ### Modèles
 
-- **M-HYD-10** Un modèle est un code tout prêt avec ses curseurs. Objekat en fournit 25 ; ceux de l'utilisateur sont communs à tous les projets (comme M-PLG-10).
+- **M-HYD-10** Un modèle est un code tout prêt avec ses curseurs. Objekat en fournit de deux sortes : les fonctions de base d'Hydra (M-HYD-19) et 25 modèles tout prêts. Ceux de l'utilisateur sont communs à tous les projets (comme M-PLG-10).
 - **M-HYD-11** Poser un modèle copie son code dans la carte : le modifier ensuite ne change pas le modèle.
+
+### Construire sans code
+
+- **M-HYD-19** Chaque fonction courante d'Hydra est une carte à curseurs, sous son nom Hydra : générateurs (`osc`, `noise`, `voronoi`, `shape`, `gradient`, `solid`), géométrie, couleur, déformer et mélanger (`modulate`, `blend`, `add`, `mult`, `diff`, avec un générateur inclus).
+- **M-HYD-20** Des cartes à la suite donnent l'image du code écrit d'un trait : `osc`, puis `rotate`, puis `kaleid` = `osc(…).rotate(…).kaleid(…).out()`. Une carte coupée sort de la suite.
+- **M-HYD-21** La suite s'interrompt à un effet qui n'est pas Hydra, à un rack, ou à un code qui n'est pas une simple suite de fonctions (variables, `o0` à `o3`) : la carte d'après reçoit alors une image finie.
+- **M-HYD-22** Un cinquième nombre dans `slider` donne le pas : `slider("côtés", 4, 3, 24, 1)`. Un curseur ne peut pas être piloté par un générateur.
 
 ### Sur un groupe
 

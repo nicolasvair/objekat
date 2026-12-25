@@ -2025,13 +2025,13 @@ globalThis.__objekat = (function () {
   })
   G.setFunction = factory.setFunction.bind(factory)
 
-  // slider(name, value, min, max): a number the hand and the automation move. A function, so that Hydra
+  // slider(name, value, min, max, step): a number the hand and the automation move. A function, so that Hydra
   // reads it at every frame; it also counts as a number inside `() => slider(…) * 2`.
-  G.slider = (name, value = 0.5, min = 0, max = 1) => {
+  G.slider = (name, value = 0.5, min = 0, max = 1, step = 0) => {
     if (typeof name !== 'string' || !name.trim()) throw mistake('slider(): the first argument is its name, between quotes', 'sliderName', '')
-    if (![value, min, max].every(Number.isFinite)) throw mistake('slider("' + name + '"): its value, minimum and maximum are numbers', 'sliderNumbers', name)
+    if (![value, min, max, step].every(Number.isFinite)) throw mistake('slider("' + name + '"): its value, minimum and maximum are numbers', 'sliderNumbers', name)
     let s = sliders.find((x) => x.name === name)
-    if (!s) { s = { name, value, min, max }; sliders.push(s) }
+    if (!s) { s = { name, value, min, max }; if (step > 0) s.step = step; sliders.push(s) }
     const read = () => (name in values ? values[name] : s.value)
     read.valueOf = read
     read.isObjekatSlider = true

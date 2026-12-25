@@ -322,6 +322,7 @@ extension CommandRegistry {
                     o["name"] = .stringOrNull(hydra.name)
                     o["sliders"] = .array(hydra.sliders.map {
                         .object(["name": .string($0.name), "min": .number($0.min), "max": .number($0.max),
+                                 "step": $0.step.map { .number($0) } ?? .null,
                                  "value": .number($0.real(e.value($0.name)))]) })
                     let program = HydraLibrary.shared.program(hydra.drawn)
                     if case .success(let p) = program { o["role"] = .string(p.readsInput ? "effect" : "source") }
@@ -487,7 +488,7 @@ extension CommandRegistry {
                         + "language, and the user's (`mine`), common to all projects.") { _ in
             .object(["models": .array(HydraModelStore.shared.all.map { m in
                 .object(["id": .string(m.id), "name": .string(m.name), "role": .string(m.isSource ? "source" : "effect"),
-                         "mine": .bool(m.isMine), "knobs": .array(m.knobs.map { .string($0) }), "code": .string(m.code)])
+                         "mine": .bool(m.isMine), "group": .string(m.group.rawValue), "knobs": .array(m.knobs.map { .string($0) }), "code": .string(m.code)])
             })])
         }
 

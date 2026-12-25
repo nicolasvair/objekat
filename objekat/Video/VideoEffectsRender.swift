@@ -78,7 +78,8 @@ nonisolated enum VideoEffectsRender {
 
     /// A series: its entries in order.
     static func apply(_ chain: [VideoEffect], to image: CIImage, at t: Double, mosh: Memory? = nil) -> CIImage {
-        chain.reduce(image) { img, e in
+        let cards = mosh.map { m in VideoHydra.joined(chain) { m.pass.canDraw($0) } } ?? chain
+        return cards.reduce(image) { img, e in
             if let r = e.rack { return mix(r, input: img, at: t, mosh: mosh) }
             return e.isActive ? draw(e, img, at: t, mosh: mosh) : img
         }

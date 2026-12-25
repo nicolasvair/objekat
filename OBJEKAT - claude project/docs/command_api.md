@@ -2763,11 +2763,12 @@ The rest of the family reads the picture back, and none of it needs a window:
   of its own, so it never disturbs the preview.
 - **The Hydra effect** (session format 56, `docs/spec/modele/video.md`): `video.effect.add {id, kind: "hydra", code?}` and
   `video.effect.set {id, effect, code}` lay a Hydra code on a picture or a group; `code` on another kind is refused. The card in
-  `video.effect.list` answers `code`, `sliders` (`name`, `value`, `min`, `max`: one per `slider("name", value, min, max)`
+  `video.effect.list` answers `code`, `sliders` (`name`, `value`, `min`, `max`, `step`: one per `slider("name", value, min, max, step?)`
   of the code, set through `values` as 0…1 and automated as `video:<effect>:<name>`), `role` (`effect` when the code
   reads `s0`, the picture; `source` otherwise, laid over it), `memory`, and `error {message, line?}`: the text is then
   kept as written and the last code that worked goes on drawing. A code may take 1 s to answer, no more.
-  `video.hydra.models` lists the ready-made codes, the shipped ones and the user's; `video.effect.add {id, model}` lays
+  `video.hydra.models` lists the ready-made codes, the shipped ones and the user's, by `group` (`generator`, `geometry`,
+  `color`, `combine`: Hydra's functions one by one; `source`, `effect`: the finished ones); `video.effect.add {id, model}` lays
   one, `video.hydra.save_model {id, effect, name}` keeps a card as one, `video.hydra.delete_model {name}` deletes one of
   the user's (a process under `--no-recent` or `--headless` has a library of its own).
   On a GROUP, whatever it holds, a card makes ONE image of it: `video.layers` then answers `{object_id, group: true,
