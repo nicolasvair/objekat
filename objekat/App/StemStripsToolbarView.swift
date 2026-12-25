@@ -13,6 +13,12 @@ import Perception
 // the end of the bar creates a new stem. The popover also allows renaming the stem (⌘R while it
 // is open — a click on the title no longer does) and detaching it from the Main (the 'route to main' checkbox).
 
+/// What a strip says of its bus, from the roomiest to the narrowest (@see ToolbarDensity). The number goes first: it is
+/// the strip's position, which can be counted, and the tooltip carries it.
+enum StemStripLabel {
+    case numberAndName, name, number
+}
+
 struct StemStripsToolbarView: View {
     @Perception.Bindable var viewModel: EditViewModel
     /// The toolbar's LAST degradation step on a narrow window (@see TransportView): each strip
@@ -20,7 +26,8 @@ struct StemStripsToolbarView: View {
     /// horizontal scroll view that can be squeezed below its natural width. The stem's name is
     /// then read in the strip's tooltip, which already carries it. `false` is the bar exactly as
     /// it always was: no scroll view, no measurement, nothing added.
-    var compact: Bool = false
+    private var compact: Bool { label == .number }
+    var label: StemStripLabel = .numberAndName
 
     @State private var levels: [UUID: Float] = [:]
     // The open popover's stem lives in the model (`openStemPopoverID`): ⌘R needs to know that a popover is open.
@@ -138,7 +145,7 @@ struct StemStripsToolbarView: View {
                     blinkOn: blinkOn,
                     isDropTarget: dropTargetStemID == stem.id,
                     isBeingDragged: dragStemID == stem.id,
-                    compact: compact,
+                    label: label,
                     onClearClip: { clippedStems.remove(stem.id) }
                 ) {
                     viewModel.openStemPopoverID = (viewModel.openStemPopoverID == stem.id) ? nil : stem.id
@@ -383,7 +390,8 @@ private struct StemStripButton: View {
     /// no name. Everything laid AROUND the row — tint, border, clip LED — is unchanged,
     /// and the clip LED still lands on the dot: it is aligned on the trailing edge and `hPadding`,
     /// neither of which the compact row moves.
-    var compact: Bool = false
+    private var compact: Bool { label == .number }
+    var label: StemStripLabel = .numberAndName
     var onClearClip: () -> Void = {}
     let action: () -> Void
 
@@ -414,7 +422,7 @@ private struct StemStripButton: View {
                     .strikethrough(stem.muted, color: .secondary)
                     .lineLimit(1)
             } else {
-                if let number {
+                if let number, label == .numberAndName {
                     Text(verbatim: "\(number)")
                         .font(.system(size: 9, weight: .bold).monospacedDigit())
                         .foregroundStyle(.secondary)

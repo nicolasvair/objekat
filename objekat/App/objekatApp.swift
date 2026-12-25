@@ -112,7 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// commands answer `invalid_state`, which is a diagnosis — a silence is not. The call is
     /// idempotent.
     func applicationDidFinishLaunching(_ notification: Notification) {
-        ObjekatPreferences.shared.applyAPIPreference()
+        ObjekatPreferences.shared.startCommandServer()
         // Third-party scripts are read ONCE at launch (the 'Scripts' menu offers to read them
         // again). Rereading them every time the menu opens would mean one disk access per click for
         // a folder that, in practice, never moves during a session.
@@ -177,11 +177,10 @@ struct ObjekatMainWindowRoot: View {
                     appDelegate.viewModel = viewModel
                     appDelegate.workspace = workspace
                     // Command API: the context is always attached (a command arriving with no document
-                    // answers `invalid_state` rather than staying silent), but the server only starts if the
-                    // preference — or `--api` — asks for it.
+                    // answers `invalid_state` rather than staying silent).
                     CommandContext.shared.session = session
                     CommandContext.shared.workspace = workspace
-                    ObjekatPreferences.shared.applyAPIPreference()
+                    ObjekatPreferences.shared.startCommandServer()
                 }
                 // A session handed over by the Finder goes to THIS window, never to a new one: a
                 // `WindowGroup` otherwise answers an external event by opening another window —
@@ -514,10 +513,6 @@ struct objekatApp: App {
         }
         .windowResizability(.contentMinSize)
         .commands { ObjekatMenus(workspace: workspace, scripts: scripts).commands }
-
-        Settings {
-            PreferencesView()
-        }
     }
 }
 
@@ -535,9 +530,5 @@ struct objekatAppLegacy: App {
             ObjekatMainWindowRoot(workspace: workspace, appDelegate: appDelegate)
         }
         .commands { ObjekatMenus(workspace: workspace, scripts: scripts).commands }
-
-        Settings {
-            PreferencesView()
-        }
     }
 }

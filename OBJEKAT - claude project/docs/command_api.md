@@ -12,8 +12,8 @@ layer running alongside the model — every command calls the method the corresp
 button already calls. That is the condition for it never to lie: there are not two
 paths that could diverge.
 
-**Enabling it**: Settings ▸ "Enable the command API" (unchecked by default), or `--api` at
-launch (which does not touch the persisted setting — that is the form a harness uses).
+**Enabling it**: nothing to do in the windowed app, which always listens.
+A `--headless` launch asks for it with `--api`.
 
 **Socket**: `~/Library/Application Support/Objekat/objekat.sock`, or `--socket=<path>`.
 
@@ -816,7 +816,7 @@ objekat.app/Contents/MacOS/objekat --headless --api --socket=/tmp/o.sock
 | argument | effect |
 |---|---|
 | `--headless` | no window |
-| `--api` | starts the command server |
+| `--api` | starts the command server in `--headless` (the windowed app always starts it) |
 | `--socket=<path>` | an explicit socket (several instances side by side) |
 | `--project=<path>` | opens a project on startup |
 | `--exec=<script.jsonl>` | replays a JSON-lines scenario (`#` for a comment, `{DIR}` = the script's folder) |

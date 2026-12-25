@@ -53,7 +53,7 @@ enum HeadlessRunner {
         // The API is not automatic: a windowless launch that exposes no socket and runs no script
         // would have no way of being driven — we say so rather than leave an inert process
         // running.
-        ObjekatPreferences.shared.applyAPIPreference()
+        ObjekatPreferences.shared.startCommandServer()
         let serving = CommandServer.shared.isRunning
 
         if let script = args.execPath {
