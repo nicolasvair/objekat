@@ -28,6 +28,7 @@
 | E-EDI-04 | M-EDI-30 | Un réglage dans un plugin externe ne crée pas de pas : ⌘Z l'annule avec le geste d'avant. Limite : certains changements ne sont pas annoncés à Objekat. |
 | E-EDI-05 | I-EDI-09 | Sans zone, ⌥⌘D fait la même chose que ⌘D et recouvre la suite. |
 | E-EDI-06 | I-EDI-12 | Dans un consolidé ouvert, ⌘Z abandonne toute l'édition et le referme (`performUndoShortcut`), comme Échap. Travail délicat. |
+| E-EDI-07 | S-EDI-08 | Couper pendant la lecture laisse un bloc audio de silence sur l'objet coupé (commentaire de `cutAsked`, jamais mesuré ici). Travail délicat dans le moteur. |
 | E-GRP-01 | M-GRP-26 | Elle est remplacée par du silence. |
 | E-GRP-02 | M-GRP-25 | Il le fait sans prévenir. |
 | E-EXP-01 | S-EXP-03 | En direct, la qualité est un cran en dessous. |
@@ -56,6 +57,7 @@ Voulu, à étudier avant de décider :
 
 - Effets audio ajoutés par une extension. Un programme à part est trop lent pour le son ; pistes : un petit langage audio exécuté par Objekat, ou un assemblage des plugins internes.
 - Effets image ajoutés par une extension. Piste : un programme graphique (shader) fourni par l'extension.
+- Changer la durée d'un son sans changer sa hauteur (S-EDI-05). Le moteur actuel n'a aucune bibliothèque pour cela ; il en faudrait une compatible AGPLv3.
 
 ## Vérifications à faire
 
@@ -64,3 +66,6 @@ Voulu, à étudier avant de décider :
 - I-APP-02 : comparer un par un les raccourcis réels avec ceux affichés dans le menu Aide et l'aide des touches.
 - M-CTL-10 : deux appareils MIDI du même nom, débranchés puis rebranchés.
 - I-CTL-05 : une touche du clavier reliée à deux cibles (testé avec un bouton MIDI, pas avec une touche).
+- S-EDI-04 et S-EDI-06 : relire tout le chemin d'un clip sans fichier et d'un clip inversé.
+- S-EDI-09 : une édition pendant la lecture n'ajoute rien aux objets non concernés.
+- S-EDI-10 : mesurer le processeur en Release avec 100 puis 1 000 objets, et autant de sons à la fois.

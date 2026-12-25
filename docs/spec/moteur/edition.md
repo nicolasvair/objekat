@@ -17,6 +17,6 @@ Modèle : [../modele/edition.md](../modele/edition.md) · Fondus : [courbes.md](
 
 ## Éditer pendant la lecture
 
-- **S-EDI-08** Couper puis ne rien changer d'autre s'entend comme l'original, sauf l'état interne des plugins, copiés sur chaque morceau.
+- **S-EDI-08** Couper puis ne rien changer d'autre s'entend comme l'original, sauf l'état interne des plugins, copiés sur chaque morceau. C'est vrai aussi pendant la lecture : la coupe n'y ajoute aucun silence. **[écart E-EDI-07]**
 - **S-EDI-09** Une édition pendant la lecture ne l'arrête pas et ne touche pas les objets non concernés.
 - **S-EDI-10** Le calcul grandit avec ce qui sonne en même temps, pas avec le nombre d'objets du projet.
