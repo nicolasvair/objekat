@@ -55,16 +55,16 @@ struct SynopticSendRow: View {
             // A received row says where the sender takes the signal when it is not the usual post-fader.
             if !outgoing, let short = send.slot.shortLabel {
                 Text(short)
-                    .font(.system(size: 8, weight: .medium))
+                    .font(.system(size: 9, weight: .medium))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 3)
-                    .background(RoundedRectangle(cornerRadius: 3).fill(Color.secondary.opacity(0.15)))
+                    .background(RoundedRectangle(cornerRadius: 4).fill(Color.secondary.opacity(0.15)))
                     .help(send.slot.longLabel)
             }
             // …and that the sender's send goes through plugins before arriving (nothing editable here).
             if !outgoing, !send.plugins.isEmpty {
                 Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: 8, weight: .semibold))
+                    .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .help(L("synoptic.send.hasPlugins.help"))
             }
@@ -99,7 +99,7 @@ struct SynopticSendRow: View {
                 .automationLocked(send.isAutomated)
         }
         .frame(height: SynopticLayout.sendRowH)
-        .opacity(send.refusal == nil ? 1 : 0.55)
+        .opacity(send.refusal == nil ? 1 : 0.5)
     }
 }
 
@@ -118,10 +118,10 @@ struct AddSendButton: View {
             }
             .foregroundStyle(hovering ? Color.accentColor : Color.secondary)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(RoundedRectangle(cornerRadius: 7)
+            .background(RoundedRectangle(cornerRadius: 6)
                 .strokeBorder((hovering ? Color.accentColor : Color.secondary).opacity(0.6),
                               style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
-            .contentShape(RoundedRectangle(cornerRadius: 7))
+            .contentShape(RoundedRectangle(cornerRadius: 6))
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
@@ -215,7 +215,7 @@ struct SendCardView: View {
                 .padding(.trailing, 4)
             Button { actions.onRemoveSend?(send.id) } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 8, weight: .bold))
+                    .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(.secondary)
                     .frame(width: 12, height: 18)
                     .contentShape(Rectangle())
@@ -227,14 +227,14 @@ struct SendCardView: View {
         // Fill the height the layout gives (`SynopticLayout.sendCardH`): the background and the border hug
         // what they are laid on, so without this the card stayed at its content's height whatever the layout said.
         .frame(maxHeight: .infinity)
-        .background(RoundedRectangle(cornerRadius: 7).fill(isSelected
+        .background(RoundedRectangle(cornerRadius: 6).fill(isSelected
             ? Color.accentColor.opacity(0.18) : Color(nsColor: .controlBackgroundColor)))
-        .overlay(RoundedRectangle(cornerRadius: 7)
+        .overlay(RoundedRectangle(cornerRadius: 6)
             .strokeBorder(isSelected ? Color.accentColor
                           : (isRouted ? Color.accentColor : Color.secondary).opacity(isRouted ? 0.55 : 0.3),
                           lineWidth: isSelected ? 2 : 1)
             .allowsHitTesting(false))
-        .opacity(send.refusal == nil ? 1 : 0.55)
+        .opacity(send.refusal == nil ? 1 : 0.5)
         .contextMenu { sendMenuItems }
     }
 
@@ -300,7 +300,7 @@ struct SendChainCardView: View {
             width: card.frame.width)
             .frame(width: card.frame.width, height: card.frame.height)
             // A refused send: its cards greyed, as its line is.
-            .opacity(send.refusal == nil ? 1 : 0.55)
+            .opacity(send.refusal == nil ? 1 : 0.5)
     }
 }
 
@@ -367,8 +367,8 @@ struct SendDragPreview: View {
         }
         .padding(.horizontal, 10)
         .frame(height: 26)
-        .background(RoundedRectangle(cornerRadius: 7).fill(Color(nsColor: .controlBackgroundColor)))
-        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(tint, lineWidth: 1.5))
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .controlBackgroundColor)))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(tint, lineWidth: 1.5))
     }
 }
 

@@ -13,6 +13,8 @@ struct BuiltInPluginEditorView: View {
         var value: Float
         let min: Float
         let max: Float
+        /// What a double-click goes back to: the plugin's default, or the value the editor opened on.
+        let reset: Float
 
         var isFreq: Bool { name.localizedCaseInsensitiveContains("freq") }
         var isGain: Bool { name.localizedCaseInsensitiveContains("gain") }
@@ -56,19 +58,12 @@ struct BuiltInPluginEditorView: View {
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     .frame(width: 60, alignment: .trailing)
             }
-            Slider(
-                value: Binding(
-                    get: { Double(params.first(where: { $0.id == p.id })?.value ?? p.value) },
-                    set: { newVal in
-                        let f = Float(newVal)
-                        viewModel.setPluginParam(pluginID: plug.id, index: p.id, value: f)
-                        if let i = params.firstIndex(where: { $0.id == p.id }) {
-                            params[i].value = f
-                        }
-                    }
-                ),
-                in: Double(p.min)...Double(p.max)
-            )
+            FineSlider(value: Double(p.value), range: Double(p.min)...Double(p.max),
+                       reset: Double(p.reset)) { newVal in
+                let f = Float(newVal)
+                viewModel.setPluginParam(pluginID: plug.id, index: p.id, value: f)
+                if let i = params.firstIndex(where: { $0.id == p.id }) { params[i].value = f }
+            }
         }
         // A plain CLICK on the row (its name, its value, or the slider without moving it) names that
         // parameter as its object's 'future automation'. Without it one would have to knock the
@@ -108,9 +103,10 @@ struct BuiltInPluginEditorView: View {
     }
 
     private func reload() {
+        let opened = Dictionary(uniqueKeysWithValues: params.map { ($0.id, $0.reset) })
         params = viewModel.getPluginParams(pluginID: plug.id).map {
-            Param(id: $0.index, name: $0.name, value: $0.value,
-                  min: $0.min, max: $0.max)
+            Param(id: $0.index, name: $0.name, value: $0.value, min: $0.min, max: $0.max,
+                  reset: viewModel.pluginParamDefault(plug.id, index: $0.index) ?? opened[$0.index] ?? $0.value)
         }
     }
 }

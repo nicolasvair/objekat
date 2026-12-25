@@ -92,6 +92,7 @@ struct TransportView: View {
                     .frame(width: 16)
             }
             .buttonStyle(.bordered)
+            .help(L("shortcut.transport.playStop"))
 
             // Record: live when a zone is armed AND the project has a folder for the takes. Pressed while
             // stopped it plays and records from the caret; while playing, it punches in; while recording
@@ -115,13 +116,13 @@ struct TransportView: View {
             } label: {
                 Image(systemName: "repeat")
                     .frame(width: 16)
-                    .foregroundStyle(viewModel.loopModeEnabled ? Color.orange : Color.primary)
+                    .foregroundStyle(viewModel.loopModeEnabled ? Color.accentColor : Color.primary)
             }
             .buttonStyle(.bordered)
             .help(L("transport.loop.help"))
             .overlay(
                 viewModel.loopModeEnabled
-                    ? RoundedRectangle(cornerRadius: 6).stroke(Color.orange.opacity(0.7), lineWidth: 1)
+                    ? RoundedRectangle(cornerRadius: 6).stroke(Color.accentColor.opacity(0.7), lineWidth: 1)
                     : nil
             )
 
@@ -154,7 +155,7 @@ struct TransportView: View {
                 HStack(spacing: 3) {
                     Text(L("transport.snap"))
                     Image(systemName: "command")
-                        .font(.system(size: 8, weight: .semibold))
+                        .font(.system(size: 9, weight: .semibold))
                         .opacity(0.55)
                         .accessibilityHidden(true)
                 }
@@ -207,7 +208,7 @@ struct TransportView: View {
                     .font(.system(size: 11).monospacedDigit())
                     .textFieldStyle(.plain)
                     .padding(.horizontal, 4)
-                    .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 3))
+                    .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 4))
                     .focused($bpmFocused)
                     .help(L("transport.tempo.help"))
                     .onSubmit {
@@ -565,8 +566,8 @@ private struct ZoomDragHandles: View {
         }
         .frame(width: waveformIconOnly ? 22 : 62, height: 18)
         .background(Color.secondary.opacity(0.08))
-        .overlay(RoundedRectangle(cornerRadius: 3).stroke(Color.secondary.opacity(0.25), lineWidth: 0.5))
-        .cornerRadius(3)
+        .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.25), lineWidth: 0.5))
+        .cornerRadius(4)
         .help(L("transport.zoom.waveform"))
     }
 
@@ -593,8 +594,8 @@ private struct ZoomDragHandles: View {
         }
         .frame(width: 22, height: 18)
         .background(Color.secondary.opacity(0.08))
-        .overlay(RoundedRectangle(cornerRadius: 3).stroke(Color.secondary.opacity(0.25), lineWidth: 0.5))
-        .cornerRadius(3)
+        .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.25), lineWidth: 0.5))
+        .cornerRadius(4)
         .help(help)
     }
 
@@ -663,10 +664,10 @@ private struct ToolPickerButtons: View {
                         .fixedSize(horizontal: true, vertical: false)
                         .background(isActive ? Color.accentColor.opacity(0.25) : Color.clear)
                         .overlay(
-                            RoundedRectangle(cornerRadius: 3)
+                            RoundedRectangle(cornerRadius: 4)
                                 .stroke(isActive ? Color.accentColor : Color.clear, lineWidth: 1)
                         )
-                        .cornerRadius(3)
+                        .cornerRadius(4)
                 }
                 .buttonStyle(.plain)
                 .help(item.help)
@@ -707,10 +708,10 @@ private struct ToolPickerButtons: View {
                     // its button in the inspector (@see ClipMixZoneView.soloButton).
                     .background(soloOn ? Color.yellow.opacity(0.25) : Color.clear)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 3)
+                        RoundedRectangle(cornerRadius: 4)
                             .stroke(soloOn ? Color.yellow : Color.clear, lineWidth: 1)
                     )
-                    .cornerRadius(3)
+                    .cornerRadius(4)
             }
             .buttonStyle(.plain)
             .help(soloOn

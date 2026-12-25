@@ -7,7 +7,7 @@ import SwiftUI
 /// in what is drawn: a bool is a toggle, a number a slider with its value (or, with `presets`, a row of buttons), a choice a menu, a button
 /// a button, a section a heading, a progress a bar.
 ///
-/// The form holds no state of its own except what it is given: the controls, their current values,
+/// The form is drawn from what it is given: the controls, their current values,
 /// whether the `advanced` ones are shown (`expert`), and two doors back — `set` (a value changed;
 /// `coalesced` = true while a slider is being dragged) and `press` (a button). The label column's
 /// width is the caller's: a 460 pt panel gives it 200, a 300 pt sidebar less.
@@ -18,6 +18,8 @@ struct ExtensionControlsForm: View {
     var labelWidth: CGFloat = 200
     let set: (String, JSONValue, Bool) -> Void
     let press: (String) -> Void
+    /// The values the form opened on: what a double-click on a slider goes back to (a script declares no default).
+    @State private var opened: [String: JSONValue] = [:]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -25,6 +27,7 @@ struct ExtensionControlsForm: View {
                 controlRow(row)
             }
         }
+        .onAppear { if opened.isEmpty { opened = values } }
     }
 
     /// A bool that exactly one number is enabled by is drawn INLINE with that number ("a box and a
@@ -132,9 +135,8 @@ struct ExtensionControlsForm: View {
                 } else {
                     Text(verbatim: c.label).frame(width: labelWidth, alignment: .leading)
                 }
-                Slider(value: Binding(get: { values[c.id]?.doubleValue ?? c.min },
-                                      set: { set(c.id, .number($0), true) }),
-                       in: c.min...c.max, step: c.step)
+                FineSlider(value: values[c.id]?.doubleValue ?? c.min, range: c.min...c.max, step: c.step,
+                           reset: opened[c.id]?.doubleValue ?? c.min) { set(c.id, .number($0), true) }
                     .disabled(!enabled)
                 Text(verbatim: format(values[c.id]?.doubleValue ?? c.min, c))
                     .font(.system(.caption).monospacedDigit())

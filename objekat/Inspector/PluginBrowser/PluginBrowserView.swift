@@ -272,7 +272,7 @@ struct PluginBrowserView: View {
     private var header: some View {
         HStack {
             Text(title)
-                .font(.headline)
+                .font(.system(size: 11, weight: .semibold))
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer()
@@ -537,7 +537,7 @@ struct PluginBrowserView: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
-        .background(RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity(0.08)))
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.08)))
     }
 
     /// The search pill, and at its right the two formats one can hide (kept from one opening to the
@@ -563,7 +563,7 @@ struct PluginBrowserView: View {
             .foregroundStyle(on ? Color.primary : Color.secondary.opacity(0.6))
             .padding(.horizontal, 7)
             .frame(height: 22)
-            .background(RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity(on ? 0.14 : 0.04)))
+            .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(on ? 0.14 : 0.04)))
             .contentShape(Rectangle())
             .onTapGesture { toggle(); refocusSearch() }
             .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
@@ -958,7 +958,7 @@ struct PluginBrowserCard<Label: View>: View {
         .buttonStyle(.plain)
         .disabled(!enabled)
         .background(
-            RoundedRectangle(cornerRadius: 8)
+            RoundedRectangle(cornerRadius: 6)
                 .fill(hovering && enabled ? Color.accentColor.opacity(0.12)
                                           : Color(nsColor: .controlBackgroundColor))
         )

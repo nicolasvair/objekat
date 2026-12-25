@@ -307,10 +307,10 @@ struct SoundBlockView: View {
                     .allowsHitTesting(false)
             }
 
-            // A CONSOLIDATED OBJECT instance: an indigo border (plus a link icon on the label).
+            // A CONSOLIDATED OBJECT instance: a purple border (plus a link icon on the label).
             if object.isConsolidateInstance {
                 RoundedRectangle(cornerRadius: cornerRadius)
-                    .strokeBorder(Color.indigo.opacity(isSelected ? 0.95 : 0.6), lineWidth: 1.5)
+                    .strokeBorder(LinkColor.consolidate.opacity(isSelected ? 0.95 : 0.6), lineWidth: 1.5)
                     .allowsHitTesting(false)
             }
 

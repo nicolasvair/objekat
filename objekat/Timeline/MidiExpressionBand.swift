@@ -74,7 +74,7 @@ struct MidiExpressionBand: View {
                 Text(verbatim: label(r.value))
                     .font(.system(size: 9, weight: .medium)).monospacedDigit()
                     .padding(.horizontal, 3)
-                    .background(RoundedRectangle(cornerRadius: 3).fill(Color(white: 0.2)))
+                    .background(RoundedRectangle(cornerRadius: 4).fill(Color(white: 0.2)))
                     .foregroundStyle(.white)
                     .offset(x: min(max(0, r.p.x + 8), max(0, width - 40)), y: min(max(0, r.p.y - 16), height - 14))
                     .allowsHitTesting(false)
@@ -127,14 +127,15 @@ struct MidiExpressionBand: View {
             fill.addRect(CGRect(x: x0, y: min(h, base), width: x1 - x0, height: abs(base - h)))
             guard pts[i].beat >= 0 else { continue }
             let box = CGRect(x: x0 - 2.5, y: h - 2.5, width: 5, height: 5)
-            if selected?.contains(pts[i].beat) == true { picked.addEllipse(in: box) }
+            if selected?.contains(pts[i].beat) == true { picked.addEllipse(in: box.insetBy(dx: -1, dy: -1)) }
             // A dense passage (a wheel recorded) is a curve, not a string of beads.
             else if x0 - lastDot >= 6 { dots.addEllipse(in: box); lastDot = x0 }
         }
         ctx.fill(fill, with: .color(.accentColor.opacity(0.22)))
         ctx.stroke(line, with: .color(.accentColor), lineWidth: 1)
         ctx.fill(dots, with: .color(.accentColor))
-        ctx.fill(picked, with: .color(.yellow))
+        ctx.fill(picked, with: .color(.accentColor))
+        ctx.stroke(picked, with: .color(.white), lineWidth: 1)   // the curve is blue too
     }
 
     // MARK: Gestures

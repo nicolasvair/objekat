@@ -9,8 +9,8 @@
 // From the repository root, on the film made by `tools/make_mosh_fixtures.swift`:
 //
 //     swiftc -O -parse-as-library -swift-version 5 \
-//         objekat/Video/Video{PlayerEngine,Composer,EffectsRender,Datamosh,ExportRenderer,LUTStore}.swift \
-//         objekat/Shared/{VideoTimeMap,VideoCurves,WaveformShaping,SeriesLocation}.swift \
+//         objekat/Video/Video{PlayerEngine,Composer,EffectsRender,Datamosh,ExportRenderer,LUTStore}.swift objekat/Video/Hydra{Script,Render}.swift \
+//         objekat/Shared/{VideoTimeMap,VideoHydra,VideoCurves,WaveformShaping,SeriesLocation}.swift \
 //         objekat/SoundObject/{FadeCurve,Automation,AutomationCurveMath,AutomationCurveShape,SpeedWarp}.swift \
 //         tools/shim_send_range.swift tools/test_video_datamosh_live.swift -o /tmp/mosh_live && /tmp/mosh_live <folder>/slide.mov
 //

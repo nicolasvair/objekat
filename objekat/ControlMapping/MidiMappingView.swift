@@ -109,7 +109,7 @@ struct MidiMappingView: View {
                     .frame(minWidth: 130)
             }
             .buttonStyle(.borderedProminent)
-            .tint(learn.active ? .orange : .gray)
+            .tint(learn.active ? MappingColor.tint : .gray)
             .disabled(viewModel.isLoadingProject)
             .help(L("mapping.window.learn.help"))
 
@@ -208,7 +208,7 @@ struct MidiMappingView: View {
                         Text(viewModel.controlActionLabel(action)).lineLimit(1).frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
-                    .tint(isPending ? .orange : nil)
+                    .tint(isPending ? MappingColor.tint : nil)
                     .mappingTarget([target])
                     .disabled(!learn.active)
                 }
@@ -327,7 +327,7 @@ struct MidiMappingView: View {
             .frame(width: Self.deleteWidth)
         }
         .padding(.vertical, 5)
-        .background(selected ? Color.accentColor.opacity(0.28) : (bound ? Color.orange.opacity(0.18) : Color.clear))
+        .background(selected ? Color.accentColor.opacity(0.28) : (bound ? MappingColor.tint.opacity(0.18) : Color.clear))
         .contentShape(Rectangle())
         .onTapGesture {
             selection = row.id
@@ -349,10 +349,10 @@ struct MidiMappingView: View {
                       ? L("mapping.window.row.keyReserved")
                       : L("mapping.window.row.keyConflict", conflict.label))
         } else if !row.targetFound {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.yellow)
+            Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange)
                 .help(L("mapping.window.row.targetMissing"))
         } else if !row.sourceLive {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.yellow)
+            Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange)
                 .help(L("mapping.window.row.sourceMissing"))
         } else {
             Circle()

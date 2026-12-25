@@ -69,7 +69,7 @@ extension EditViewModel {
 
     /// Creates the send of `sender` towards `aux` at `position`: silent (-inf), on, already where the
     /// hand asked. ONE undo point. An existing send to that aux is moved, not duplicated. A refused
-    /// creation beeps and changes nothing (Q-U10).
+    /// creation is refused and changes nothing (Q-U10).
     @discardableResult
     func createSendFromHand(from sender: UUID, to aux: UUID, at position: SendPosition) -> Bool {
         guard let obj = find(id: sender), !obj.isPicture, handMayCreateSend(from: sender, to: aux) else { return false }
@@ -124,14 +124,14 @@ extension EditViewModel {
         return nil
     }
 
-    /// The hand's door: an undo point BEFORE the write, popped if nothing moved; beeps on a refusal.
+    /// The hand's door: an undo point BEFORE the write, popped if nothing moved; a refusal is said.
     @discardableResult
     func retargetSendFromHand(from objectID: UUID, aux old: UUID, to new: UUID) -> Bool {
         if old == new { return true }
         pushUndo()
-        if retargetSend(from: objectID, aux: old, to: new) != nil {
+        if let why = retargetSend(from: objectID, aux: old, to: new) {
             _ = undoStack.popLast()          // nothing was written: the point goes with it
-            NSSound.beep()
+            refuse(why.text)
             return false
         }
         return true

@@ -478,10 +478,10 @@ extension View {
             // The fading says 'this no longer answers', the glyph says why — kept BRIGHT, as on the
             // timeline's send knob (a reason as dim as the thing it explains explains nothing).
             self.disabled(true)
-                .opacity(0.4)
+                .opacity(0.5)
                 .overlay(alignment: .topTrailing) {
                     Image(systemName: FeatureIcons.automated)
-                        .font(.system(size: 8, weight: .bold))
+                        .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(.white.opacity(0.9))
                         .offset(x: 3, y: -3)
                         .allowsHitTesting(false)

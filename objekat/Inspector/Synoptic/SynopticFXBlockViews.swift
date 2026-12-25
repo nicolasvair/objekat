@@ -158,23 +158,23 @@ struct FXBlockHeaderView: View {
         }
         .frame(width: rect.width, height: rect.height, alignment: .topLeading)
         .background(Color(nsColor: .controlBackgroundColor))   // OPAQUE: it straddles the body's edge
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .clipShape(RoundedRectangle(cornerRadius: 6))
         .overlay(
-            RoundedRectangle(cornerRadius: 8)
+            RoundedRectangle(cornerRadius: 6)
                 .strokeBorder(link.color.opacity(link.isDetached ? 0.6 : 1), lineWidth: 1.5)
         )
         // A bin that is OFF is the same header, only dimmed. Flattened FIRST (one layer, not each of its
         // pieces dimmed on its own) and laid on an OPAQUE card: the body's top edge runs behind the header's
         // middle, and through a see-through header it read as a second, misaligned top (20 October 2026).
         .compositingGroup()
-        .opacity(link.isEnabled ? 1 : 0.6)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
-        .contentShape(RoundedRectangle(cornerRadius: 8))
+        .opacity(link.isEnabled ? 1 : 0.5)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .controlBackgroundColor)))
+        .contentShape(RoundedRectangle(cornerRadius: 6))
         // A plugin let go on the header goes to the END of the bin; a place where nothing would happen
         // does not light up (@see PluginDropDelegate). The drop layer is a SIBLING behind the content,
         // like the cards': the name carrying the `.onDrag` is a descendant of this view.
         .overlay(
-            RoundedRectangle(cornerRadius: 8)
+            RoundedRectangle(cornerRadius: 6)
                 .strokeBorder(Color.accentColor, lineWidth: dropTargeted ? 2 : 0)
         )
         .background(dropLayer)
@@ -282,7 +282,7 @@ struct FXBlockDragPreview: View {
         }
         .padding(.horizontal, 10)
         .frame(width: width, height: SynopticLayout.fxHeaderCardH)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(link.color, lineWidth: 1.5))
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .controlBackgroundColor)))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(link.color, lineWidth: 1.5))
     }
 }

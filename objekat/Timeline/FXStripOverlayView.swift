@@ -49,7 +49,7 @@ struct FXStripOverlayView: View {
 
     static func draw(_ ctx: inout GraphicsContext, model: FXStripModel, area: CGRect,
                      hover: FXStripLayout.Hit?) {
-        ctx.fill(Path(roundedRect: area, cornerRadius: 3), with: .color(.black.opacity(veilOpacity)))
+        ctx.fill(Path(roundedRect: area, cornerRadius: 4), with: .color(.black.opacity(veilOpacity)))
         let lay = FXStripLayout.layout(model, in: area)
         let ink = Color.white
 
@@ -78,7 +78,7 @@ struct FXStripOverlayView: View {
         // FX link frames.
         for f in lay.bins where f.bin < model.bins.count {
             let detached = model.bins[f.bin].isDetached
-            ctx.stroke(Path(roundedRect: f.rect, cornerRadius: 3), with: .color(.accentColor.opacity(0.85)),
+            ctx.stroke(Path(roundedRect: f.rect, cornerRadius: 4), with: .color(.accentColor.opacity(0.85)),
                        style: StrokeStyle(lineWidth: 1, dash: detached ? [3, 2] : []))
         }
 
@@ -89,7 +89,7 @@ struct FXStripOverlayView: View {
             let off = !e.isEnabled && (e.kind == .plugin || e.kind == .instrument)
             let rect = b.rect
             if lay.detail == .labeled {
-                let shape = Path(roundedRect: rect, cornerRadius: 3)
+                let shape = Path(roundedRect: rect, cornerRadius: 4)
                 ctx.fill(shape, with: .color(Color(white: off ? 0.16 : 0.24).opacity(0.95)))
                 ctx.stroke(shape, with: .color(ink.opacity(hovered ? 0.7 : 0.28)), lineWidth: 1)
                 var textX = rect.minX + 4

@@ -2,17 +2,11 @@ import SwiftUI
 
 // MARK: - Semantic colours of the app's "links"
 //
-// A single convention shared by the whole UI to show that one element is tied to another:
+// How the UI shows that one element is tied to another. Only one of them has a colour of its own:
 //   • purple = linked consolidated objects (placements sharing the same definition)
-//   • yellow = linked plugins (the same parameters synced between instances)
-//   • red    = sends (routing towards an aux)
-//
-// Every line or dot drawn in the timeline or the inspector takes its colour from here, so that
-// one place stays consistent with another.
+// Linked plugins wear their bin's colour, a send wears its aux's (@see EditViewModel.identityColor).
 enum LinkColor {
     static let consolidate = Color.purple
-    static let plugin      = Color.yellow
-    static let send        = Color.red
 }
 
 // MARK: - Reusable link paths
@@ -31,7 +25,7 @@ struct LinkTarget {
     }
 }
 
-// The link curves (red sends, yellow linked plugins, purple linked consolidated objects) all shared
+// The link curves (sends, linked plugins, linked consolidated objects) all shared
 // the same S-shaped sweep, copied and pasted. Factored out here: one path, and the colour
 // carries the meaning (see LinkColor).
 enum LinkOverlay {
@@ -47,7 +41,7 @@ enum LinkOverlay {
 
     /// Draws a "star" of links: an active halo around `source`, a discreet halo around each
     /// `member`, and a curve from the source to each of them. `member` excludes the source.
-    /// Reused for linked plugins (yellow) and linked consolidated objects (purple).
+    /// Reused for linked plugins and linked consolidated objects.
     static func drawStar(in ctx: GraphicsContext, source: LinkTarget,
                          members: [LinkTarget], color: Color) {
         drawHalo(in: ctx, target: source, color: color, active: true)
@@ -104,7 +98,7 @@ enum LinkOverlay {
 // MARK: - The "link" badge (dragging a linked plugin)
 
 /// A "link" icon in a round coloured badge, following the cursor while a plugin is dragged with
-/// ⌘ (yellow = linked plugin). A small component of its own for that single case (a flying hint).
+/// ⌘, in the colour of its bin. A small component of its own for that single case (a flying hint).
 struct LinkBadge: View {
     var color: Color
     var size: CGFloat = 11

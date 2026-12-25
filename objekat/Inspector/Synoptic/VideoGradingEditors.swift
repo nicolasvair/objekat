@@ -77,7 +77,7 @@ struct VideoCurvesEditor: View {
     private var histogramKey: [VideoLayer] {
         guard let session = CommandContext.shared.session else { return [] }
         let t = session.displayedPosition
-        return VideoResolver.layers(at: t, in: viewModel.videoObjectIndex)
+        return VideoResolver.layers(at: t, in: viewModel.videoObjectIndex).everyLayer
             .filter { VideoEffect.leaves($0.effects).contains { $0.id == effect.id } }
             .map { l in var l = l; l.effects = Self.neutral(l.effects, effect.id); return l }
     }
@@ -185,7 +185,7 @@ struct VideoCurvesEditor: View {
                 if at.x + s.width + 6 > side { at.x = q.x - s.width - 16 }
                 if at.y < 2 { at.y = q.y + 10 }
                 let bg = CGRect(x: at.x - 3, y: at.y - 1, width: s.width + 6, height: s.height + 2)
-                ctx.fill(Path(roundedRect: bg, cornerRadius: 3), with: .color(Color.black.opacity(0.75)))
+                ctx.fill(Path(roundedRect: bg, cornerRadius: 4), with: .color(Color.black.opacity(0.75)))
                 ctx.draw(resolved, at: at, anchor: .topLeading)
             }
         }

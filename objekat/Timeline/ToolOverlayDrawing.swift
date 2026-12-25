@@ -33,8 +33,8 @@ import SwiftUI
 /// The fonts the overlays use, by role. A closed set on purpose: it is part of the cache key.
 enum ToolOverlayTextStyle: Hashable {
     case volumeLevelFull        // 9 semibold monospaced
-    case volumeLevelMinimal     // 8 semibold monospaced
-    case muteBadge              // 8 bold
+    case volumeLevelMinimal     // 9 semibold monospaced
+    case muteBadge              // 9 bold
     case volumeLevelFullLarge   // the same three, × ToolOverlayGeometry.volumeLargeScale
     case volumeLevelMinimalLarge
     case muteBadgeLarge
@@ -47,14 +47,14 @@ enum ToolOverlayTextStyle: Hashable {
     var font: Font {
         switch self {
         case .volumeLevelFull:    return .system(size: 9, weight: .semibold).monospacedDigit()
-        case .volumeLevelMinimal: return .system(size: 8, weight: .semibold).monospacedDigit()
-        case .muteBadge:          return .system(size: 8, weight: .bold)
+        case .volumeLevelMinimal: return .system(size: 9, weight: .semibold).monospacedDigit()
+        case .muteBadge:          return .system(size: 9, weight: .bold)
         case .volumeLevelFullLarge:
             return .system(size: 9 * ToolOverlayGeometry.volumeLargeScale, weight: .semibold).monospacedDigit()
         case .volumeLevelMinimalLarge:
-            return .system(size: 8 * ToolOverlayGeometry.volumeLargeScale, weight: .semibold).monospacedDigit()
+            return .system(size: 9 * ToolOverlayGeometry.volumeLargeScale, weight: .semibold).monospacedDigit()
         case .muteBadgeLarge:
-            return .system(size: 8 * ToolOverlayGeometry.volumeLargeScale, weight: .bold)
+            return .system(size: 9 * ToolOverlayGeometry.volumeLargeScale, weight: .bold)
         case .stepGlyph:          return .system(size: 12, weight: .medium)
         case .panLabel:           return .system(size: 9, weight: .semibold).monospacedDigit()
         case .stemLabel:          return .system(size: 9, weight: .semibold)
@@ -258,7 +258,7 @@ func drawPanKnob(_ ctx: GraphicsContext, pan: Float, size: CGSize) {
 /// tool's alone: no other tool's overlay ever draws it.
 func drawSendKnob(_ ctx: GraphicsContext, level: Float, enabled: Bool, focused: Bool,
                   automated: Bool = false, size: CGSize,
-                  minDb: Float = sendMinDb, maxDb: Float = sendMaxDb) {
+                  minDb: Float = sendMinDb, maxDb: Float = sendMaxDb, color: Color = .accentColor) {
     let c = CGPoint(x: size.width / 2, y: size.height / 2)
     let r = min(size.width, size.height) / 2 - 2
     let startA = Angle.degrees(135)
@@ -267,7 +267,7 @@ func drawSendKnob(_ ctx: GraphicsContext, level: Float, enabled: Bool, focused: 
     let valA   = Angle.degrees(135 + sweep * frac)
 
     var knobCtx = ctx
-    if automated { knobCtx.opacity = 0.35 }
+    if automated { knobCtx.opacity = 0.5 }
 
     // The background arc
     var bg = Path()
@@ -281,9 +281,9 @@ func drawSendKnob(_ ctx: GraphicsContext, level: Float, enabled: Bool, focused: 
         var val = Path()
         val.addArc(center: c, radius: r, startAngle: startA,
                    endAngle: valA, clockwise: false)
-        let col: Color = enabled ? .red : .white.opacity(0.4)
+        let col: Color = enabled ? color : .white.opacity(0.4)
         if focused && enabled {
-            knobCtx.stroke(val, with: .color(.red.opacity(0.35)),
+            knobCtx.stroke(val, with: .color(color.opacity(0.35)),
                            style: StrokeStyle(lineWidth: 6, lineCap: .round))
         }
         knobCtx.stroke(val, with: .color(col),
@@ -294,12 +294,12 @@ func drawSendKnob(_ ctx: GraphicsContext, level: Float, enabled: Bool, focused: 
     let px = c.x + cos(valA.radians) * r
     let py = c.y + sin(valA.radians) * r
     knobCtx.fill(Path(ellipseIn: CGRect(x: px - 2.2, y: py - 2.2, width: 4.4, height: 4.4)),
-                 with: .color(enabled ? .red : .white.opacity(0.6)))
+                 with: .color(enabled ? color : .white.opacity(0.6)))
 
     // The lock's glyph, BRIGHT over the faded knob.
     if automated {
         drawOverlaySymbol(ctx, FeatureIcons.automated,
-                          pointSize: max(7, min(size.width, size.height) * 0.5),
+                          pointSize: max(9, min(size.width, size.height) * 0.5),
                           color: .white.opacity(0.9), at: c)
     }
 }
@@ -442,13 +442,13 @@ func drawVolumeVeilFull(_ ctx: GraphicsContext, size: CGSize, volume: Float, isM
     let level = ToolOverlayResolveCache.shared
         .text(ToolOverlayGeometry.volumeLabel(db: volume, compact: false), style: levelStyle, in: c)
         .measure(in: CGSize(width: 10_000, height: 10_000))
-    let arrowH = ToolOverlayResolveCache.shared.symbol("arrow.up.arrow.down", in: c).size.height * (7 * k / symbolBaseSize)
+    let arrowH = ToolOverlayResolveCache.shared.symbol("arrow.up.arrow.down", in: c).size.height * (9 * k / symbolBaseSize)
     let top = (h - (level.height + 2 + arrowH)) / 2
     let mid = x + dragW / 2
     drawOverlayText(c, ToolOverlayGeometry.volumeLabel(db: volume, compact: false),
                     style: levelStyle, color: levelColor,
                     at: CGPoint(x: mid, y: top + level.height / 2))
-    drawOverlaySymbol(c, "arrow.up.arrow.down", pointSize: 7 * k, color: .white.opacity(0.4),
+    drawOverlaySymbol(c, "arrow.up.arrow.down", pointSize: 9 * k, color: .white.opacity(0.4),
                       at: CGPoint(x: mid, y: top + level.height + 2 + arrowH / 2))
 }
 
@@ -497,10 +497,12 @@ struct ToolOverlaySendColumn: Equatable {
     /// The bridge refuses this send although it is alive (a scheduling loop, Q-U10): the whole column is
     /// faded. The reason is said in the signal view's tooltip; a Canvas has none.
     var refused: Bool = false
+    /// The aux's own colour.
+    var color: Color = .accentColor
 }
 
 /// The Send tool's columns over a block of `size` — `ToolSendLayer`, redrawn value for value: a
-/// 66 % (82 % focused) black ground, a red ring when focused, then — bottom-aligned, in the rich
+/// 66 % (82 % focused) black ground, a ring of the aux's colour when focused, then — bottom-aligned, in the rich
 /// layer's order — the knob, the aux's name and the level (only when the column is wide and tall
 /// enough, @see `ToolOverlayGeometry.sendShowsText`), and the on/off button in its 22 px zone.
 ///
@@ -523,7 +525,7 @@ func drawSendColumns(_ ctx: GraphicsContext, size: CGSize, columns: [ToolOverlay
     for (i, column) in columns.enumerated() {
         let rect = CGRect(x: lay.origin + Double(i) * colW, y: 0, width: colW, height: size.height)
         var columnCtx = ctx
-        if column.refused { columnCtx.opacity = 0.4 }
+        if column.refused { columnCtx.opacity = 0.5 }
         drawSendColumn(columnCtx, column, in: rect, minDb: minDb, maxDb: maxDb)
     }
 }
@@ -531,7 +533,7 @@ func drawSendColumns(_ ctx: GraphicsContext, size: CGSize, columns: [ToolOverlay
 private func drawSendColumn(_ ctx: GraphicsContext, _ col: ToolOverlaySendColumn, in rect: CGRect,
                             minDb: Float, maxDb: Float) {
     let routed = col.enabled && col.level > minDb
-    let accent: Color = routed ? .red : .white.opacity(0.35)
+    let accent: Color = routed ? col.color : .white.opacity(0.35)
     let showText = ToolOverlayGeometry.sendShowsText(columnWidth: rect.width, blockHeight: rect.height)
     let knobD = ToolOverlayGeometry.sendKnobDiameter(columnWidth: rect.width, blockHeight: rect.height,
                                                      showText: showText)
@@ -540,7 +542,7 @@ private func drawSendColumn(_ ctx: GraphicsContext, _ col: ToolOverlaySendColumn
     let ground = Path(roundedRect: rect.insetBy(dx: 1, dy: 1), cornerRadius: ToolOverlayGeometry.cornerRadius)
     ctx.fill(ground, with: .color(.black.opacity(col.focused ? 0.82 : 0.66)))
     if col.focused {
-        ctx.stroke(ground, with: .color(.red.opacity(0.9)), lineWidth: 1.5)
+        ctx.stroke(ground, with: .color(col.color.opacity(0.9)), lineWidth: 1.5)
     }
 
     // Bottom-aligned content, in the VStack(spacing: 2) / padding(.vertical, 2) the layer has:
@@ -552,7 +554,7 @@ private func drawSendColumn(_ ctx: GraphicsContext, _ col: ToolOverlaySendColumn
     let button = CGRect(x: cx - 8, y: toggleY - 8, width: 16, height: 16)
     ctx.stroke(Path(ellipseIn: button), with: .color(accent.opacity(0.8)), lineWidth: 2)
     if routed {
-        ctx.fill(Path(ellipseIn: button.insetBy(dx: 3, dy: 3)), with: .color(.red))
+        ctx.fill(Path(ellipseIn: button.insetBy(dx: 3, dy: 3)), with: .color(col.color))
     }
     bottom -= sendToggleZoneHeight + 2
 
@@ -564,9 +566,9 @@ private func drawSendColumn(_ ctx: GraphicsContext, _ col: ToolOverlaySendColumn
         var level = cache.text(ToolOverlayGeometry.sendLevelLabel(db: col.level, minDb: minDb),
                                style: .sendLevel, in: ctx)
         let levelSize = level.measure(in: huge)
-        level.shading = .color(routed ? Color.red.opacity(0.95) : Color.white.opacity(0.6))
+        level.shading = .color(Color.white.opacity(routed ? 1 : 0.6))
         var levelCtx = ctx
-        if col.automated { levelCtx.opacity = 0.35 }
+        if col.automated { levelCtx.opacity = 0.5 }
         levelCtx.draw(level, at: CGPoint(x: cx, y: bottom - levelSize.height / 2), anchor: .center)
         bottom -= levelSize.height + 2
 
@@ -591,7 +593,7 @@ private func drawSendColumn(_ ctx: GraphicsContext, _ col: ToolOverlaySendColumn
     knobCtx.translateBy(x: cx - knobD / 2, y: bottom - knobD)
     drawSendKnob(knobCtx, level: col.level, enabled: routed, focused: col.focused,
                  automated: col.automated, size: CGSize(width: knobD, height: knobD),
-                 minDb: minDb, maxDb: maxDb)
+                 minDb: minDb, maxDb: maxDb, color: col.color)
 }
 
 // MARK: - What the Canvas draws over a block

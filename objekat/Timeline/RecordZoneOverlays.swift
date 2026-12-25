@@ -38,7 +38,7 @@ struct RecordDropGhostOverlay: View {
             ForEach(Array(viewModel.recordDropGhosts.enumerated()), id: \.offset) { _, g in WithPerceptionTracking {
                 let refused = g.kind == .refused
                 let w = max(refused ? 24 : 3, (g.end - g.start) * pixelsPerSecond)
-                let colour: Color = refused ? .red : .accentColor
+                let colour: Color = refused ? .orange : .accentColor
                 RoundedRectangle(cornerRadius: 4)
                     .fill(colour.opacity(g.kind == .assign ? 0.10 : 0.20))
                     .overlay(
@@ -87,9 +87,9 @@ struct RecordingProgressOverlay: View {
                 // The pass being recorded, and — through a loop — the ghost of each finished one under it: the same red,
                 // fainter, with a dashed edge (it is not a take yet, it is the place one will take). Inside each, what that
                 // pass drew so far: the notes played, or the loudness of the input (@see RecordLivePicture).
-                RoundedRectangle(cornerRadius: 3)
+                RoundedRectangle(cornerRadius: 4)
                     .fill(RecordZoneIcon.red.opacity(b.current ? 0.30 : 0.15))
-                    .overlay(RoundedRectangle(cornerRadius: 3)
+                    .overlay(RoundedRectangle(cornerRadius: 4)
                         .strokeBorder(RecordZoneIcon.red.opacity(b.current ? 0.75 : 0.40),
                                       style: StrokeStyle(lineWidth: 1, dash: b.current ? [] : [3, 2])))
                     .overlay {

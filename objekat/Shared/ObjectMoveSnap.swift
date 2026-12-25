@@ -39,7 +39,7 @@ enum ObjectMoveSnap {
         var start: Double
         /// Where the guide line stands: the winning edge, after the travel.
         var guideTime: Double
-        /// True when the edge landed on a real mark (the guide goes yellow).
+        /// True when the edge landed on a real mark (the guide goes white).
         var onTarget: Bool
         var edge: Edge
     }

@@ -1,0 +1,33 @@
+# Projet et fichiers : modèle
+
+Interface : [../interface/projet.md](../interface/projet.md)
+
+## Dossier
+
+- **M-PRJ-01** Un projet est un dossier : `samples/`, `waveforms/`, et un fichier `.objekat.json` par version.
+- **M-PRJ-02** Enregistrer sous un autre nom dans le même dossier crée une version qui partage les fichiers.
+- **M-PRJ-03** Aucune version ni sauvegarde automatique.
+- **M-PRJ-04** Un fichier importé reste où il est ; le projet y fait référence. Seuls sont écrits dans le projet : prises, consolidés, sons de vidéos, conversions.
+- **M-PRJ-05** Coller depuis un autre projet ne copie pas les fichiers.
+
+## Format
+
+- **M-PRJ-06** Le fichier est du JSON lisible, avec un numéro de format.
+- **M-PRJ-07** Un projet ancien s'ouvre et est converti ; il n'est réécrit qu'à l'enregistrement.
+- **M-PRJ-08** Les formats jusqu'à 24 ne s'ouvrent plus. **[écart E-PRJ-01]**
+- **M-PRJ-09** Un projet d'un format plus récent que l'application s'ouvre après un avertissement, qui propose d'enregistrer une nouvelle version du projet : le fichier d'origine reste intact. **[écart E-PRJ-02]**
+- **M-PRJ-10** Enregistrer ne laisse jamais un fichier à moitié écrit.
+
+## Fichiers qui bougent
+
+- **M-PRJ-11** Fichier introuvable : l'objet reste, muet, avec tous ses réglages.
+- **M-PRJ-12** Fichier modifié par une autre application : rechargé sans rien demander, hors annulation.
+- **M-PRJ-13** Disque éjecté : Objekat lâche ses fichiers, les objets deviennent muets et reviennent au rebranchement.
+- **M-PRJ-14** Rien n'est effacé pour de bon : le nettoyage met à la corbeille.
+- **M-PRJ-15** Convertir en FLAC ne se fait que si le résultat est identique, à l'échantillon près.
+
+## Onglets
+
+- **M-PRJ-16** Un seul projet joue à la fois.
+- **M-PRJ-17** Changer d'onglet est refusé pendant : export direct, enregistrement, rendu de consolidé, édition d'un consolidé, chargement, import vidéo.
+- **M-PRJ-18** Copier-coller marche entre onglets : envois, clés et bacs suivent quand ils font partie de la copie.

@@ -89,7 +89,7 @@ struct ProjectLoadOverlay: View {
     private var card: some View {
         VStack(spacing: 10) {
             Text(viewModel.loadState?.projectName ?? viewModel.projectName)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 12, weight: .semibold))
                 .lineLimit(1)
                 .truncationMode(.middle)
 

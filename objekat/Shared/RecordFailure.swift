@@ -5,6 +5,13 @@ import Foundation
 /// internal one: it is shown inside a translated sentence rather than dropped.
 enum RecordFailure {
     static func localized(_ why: String) -> String {
+        known(why) ?? L("transport.record.failed.internal", why)
+    }
+
+    /// False for an internal error.
+    static func isKnown(_ why: String) -> Bool { known(why) != nil }
+
+    private static func known(_ why: String) -> String? {
         switch why {
         case "a project is loading": return L("transport.record.failed.loading")
         case "already recording": return L("transport.record.failed.already")
@@ -13,7 +20,7 @@ enum RecordFailure {
             return L("transport.record.failed.unsaved")
         case "the MIDI input of a zone is not there": return L("transport.record.failed.midiInput")
         case "the inputs are closed": return L("transport.record.failed.inputsClosed")
-        default: return L("transport.record.failed.internal", why)
+        default: return nil
         }
     }
 }

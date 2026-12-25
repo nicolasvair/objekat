@@ -72,11 +72,11 @@ struct SynopticCardView: View {
         }
         .frame(width: cardW, height: cardH, alignment: .topLeading)
         .background(isSelected ? Color.accentColor.opacity(0.12) : Color(nsColor: .controlBackgroundColor))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .clipShape(RoundedRectangle(cornerRadius: 6))
         // The halo = the instance's identity colour, always visible: it is what allows finding an
         // open plugin's card at a glance.
         .overlay(
-            RoundedRectangle(cornerRadius: 8)
+            RoundedRectangle(cornerRadius: 6)
                 .strokeBorder(isSelected ? Color.accentColor : plugin.color.opacity(0.7),
                               lineWidth: isSelected ? 2 : 1)
         )
@@ -86,13 +86,13 @@ struct SynopticCardView: View {
         // disabled container. A plugin that is itself off is already at half opacity with a grey
         // button, so the two remain tellable apart: on-and-greyed keeps a filled button.
         .saturation(plugin.greyedByBlock ? 0.25 : 1)
-        .opacity(plugin.greyedByBlock ? 0.6 : 1)
-        .contentShape(RoundedRectangle(cornerRadius: 8))
+        .opacity(plugin.greyedByBlock ? 0.5 : 1)
+        .contentShape(RoundedRectangle(cornerRadius: 6))
         .onTapGesture { onSelect() }
         .onHover { inside in if plugin.gainStage != nil { hovering = inside } }
         // Highlighted when a plugin card hovers this card (the axis accepts the drop).
         .overlay(
-            RoundedRectangle(cornerRadius: 8)
+            RoundedRectangle(cornerRadius: 6)
                 .strokeBorder(Color.accentColor, lineWidth: dropTargeted ? 2 : 0)
         )
         // Dropping a plugin ONTO the card (a branch's axis): reorders/moves/copies into this
@@ -109,7 +109,7 @@ struct SynopticCardView: View {
             if plugin.trimInDb != 0 || plugin.trimOutDb != 0 || plugin.trimCompDb != 0 {
                 Text(verbatim: PluginExpertBar.dbText(plugin.trimInDb) + " / " + PluginExpertBar.dbText(plugin.trimOutDb)
                      + (plugin.trimCompDb != 0 ? " · " + PluginExpertBar.dbText(plugin.trimCompDb) : ""))
-                    .font(.system(size: 8, weight: .semibold).monospacedDigit())
+                    .font(.system(size: 9, weight: .semibold).monospacedDigit())
                     .foregroundStyle(plugin.color)
                     .padding(.horizontal, 5)
                     .frame(height: 12)
@@ -121,9 +121,9 @@ struct SynopticCardView: View {
                             PluginExpertBar.dbText(plugin.trimOutDb), PluginExpertBar.dbText(plugin.trimCompDb)))
             }
         }
-        // The warning of a mono plugin fed stereo, OUTSIDE the card, above its top-right corner.
+        // The warning (a mono plugin fed stereo, a code that does not work), OUTSIDE the card, above its top-right corner.
         .overlay(alignment: .topTrailing) {
-            if monoFoldWarning {
+            if let warning = plugin.warning ?? (monoFoldWarning ? L("synoptic.card.monoFold.warning") : nil) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(Color.orange)
@@ -132,7 +132,7 @@ struct SynopticCardView: View {
                     .background(Capsule().fill(Color(nsColor: .controlBackgroundColor)))
                     .overlay(Capsule().strokeBorder(Color.orange.opacity(0.6), lineWidth: 1))
                     .offset(x: -4, y: -15)
-                    .help(L("synoptic.card.monoFold.warning"))
+                    .help(warning)
             }
         }
         // The sidechain key, OUTSIDE the card: a small tag hanging above its top-left corner, in the
@@ -141,7 +141,7 @@ struct SynopticCardView: View {
             if let badge = sidechainBadge {
                 HStack(spacing: 3) {
                     Image(systemName: FeatureIcons.sidechainReception)
-                        .font(.system(size: 8, weight: .bold))
+                        .font(.system(size: 9, weight: .bold))
                     Text(verbatim: badge.text)
                         .font(.system(size: 9, weight: .semibold))
                         .lineLimit(1)
@@ -222,8 +222,12 @@ struct SynopticCardView: View {
                         Image(systemName: "xmark")
                             .font(.system(size: 9, weight: .bold))
                             .foregroundStyle(.secondary)
+                            // The hand aims at more than the glyph's 9 points; the layout does not see it.
+                            .padding(8)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .padding(-8)
                     .help(isARA ? L("synoptic.ara.remove") : L("synoptic.removePlugin"))
                 }
 
@@ -474,10 +478,10 @@ struct PluginDragPreview: View {
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            RoundedRectangle(cornerRadius: 8)
+            RoundedRectangle(cornerRadius: 6)
                 .fill(Color(nsColor: .controlBackgroundColor))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 8)
+                    RoundedRectangle(cornerRadius: 6)
                         .strokeBorder(plugin.color, lineWidth: 1.5)
                 )
 
@@ -570,9 +574,9 @@ struct SendSlotDropView: View {
                                                  onSendDrop: onSendDrop))
             .overlay(alignment: .topLeading) {
                 if targeted {
-                    RoundedRectangle(cornerRadius: 7)
+                    RoundedRectangle(cornerRadius: 6)
                         .fill(Color.accentColor.opacity(0.12))
-                        .overlay(RoundedRectangle(cornerRadius: 7)
+                        .overlay(RoundedRectangle(cornerRadius: 6)
                             .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [4, 3])))
                         .frame(width: zone.previewFrame.width, height: zone.previewFrame.height)
                         .offset(x: zone.previewFrame.minX - zone.rect.minX,

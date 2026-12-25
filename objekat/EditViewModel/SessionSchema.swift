@@ -18,7 +18,7 @@ enum SessionSchema {
 
     /// Version of the session format. THIS is where it gets bumped, along with the text that
     /// describes it.
-    static let formatVersion = 55
+    static let formatVersion = 56
 
     /// One entry per line: JSON has no multi-line string, and an array stays readable in the raw
     /// file where one long string full of `\n` does not.
@@ -61,6 +61,10 @@ enum SessionSchema {
         "  the movement of what follows; `moshReset` cut | beat | bar | bars4 = when the clean picture comes back",
         "  (absent = never). On a group, the memory runs from one picture to the next. A build before 55 drops",
         "  the object's whole image chain.",
+        "  Since format 56: hydra — `hydra: { code, working, mix, sliders: [{ name, value, min, max, step }] }`, a code in the",
+        "  language of hydra.ojack.xyz. `code` is what was written; `working`, there only when `code` does not work,",
+        "  is the last one that did, and the one drawn. `sliders` are the parameters the drawn code declares: their",
+        "  values are in `values` under their NAME, 0…1 of min…max. A build before 56 drops the object's whole image chain.",
         "video (format 39) — on a CLIP only: the PICTURE of an imported video file. { pixelSize: { width, height },",
         "  nominalFPS }. The clip's `filePath` is the MOVIE (an .mp4 or .mov, referenced where it is: never",
         "  copied into the project), its window and `sourceOffset` are the picture's own. Such a clip makes no",

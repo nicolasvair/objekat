@@ -362,15 +362,16 @@ struct ExtensionCanvasView: View {
 
     /// The monitoring level ("Volume d'écoute"): what is HEARD in this window, -20…+20 dB, never the result
     /// that Validate lays back. App-side (@see ExtensionCanvasAudition), so it follows the hand at once, with
-    /// no recompute. A double-click on the value puts it back to 0 dB. A remembering canvas keeps it in the
+    /// no recompute. A double-click puts it back to 0 dB. A remembering canvas keeps it in the
     /// PROJECT (@see CanvasProjectSettings). It sits at the right of the readout strip: the toolbar is
     /// already as wide as the window's default width.
     private func monitorControl(_ c: ExtensionCanvas) -> some View {
         let db = c.transport.monitorDB
         return HStack(spacing: 4) {
             Image(systemName: "speaker.wave.2").foregroundStyle(.secondary)
-            Slider(value: Binding(get: { db }, set: { try? store.setMonitor(canvasID, db: $0) }),
-                   in: CanvasProjectSettings.monitorRange, step: 0.5)
+            FineSlider(value: db, range: CanvasProjectSettings.monitorRange, step: 0.1, reset: 0) {
+                try? store.setMonitor(canvasID, db: $0)
+            }
                 .controlSize(.mini)
                 .frame(width: 110)
             Text(verbatim: CanvasFormat.signedDB(db))
@@ -492,7 +493,6 @@ struct ExtensionCanvasView: View {
                 HStack(spacing: 6) {
                     Spacer(minLength: 0)
                     Button(L("common.cancel")) { try? store.input(canvasID, values: [:], press: "cancel") }
-                        .tint(.red)
                     Button(L("extensionpanel.validate")) { validate(c) }
                         .disabled(c.showsComputing)
                 }

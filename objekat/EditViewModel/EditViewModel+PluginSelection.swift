@@ -47,8 +47,9 @@ extension EditViewModel {
     /// which is the harmless half of the alternative: the other half was ⌫ deleting the OBJECT
     /// while the hand was plainly in the signal view. A click in the timeline gives everything
     /// back (@see clearPluginSelection).
-    func setPluginSelection(_ ids: Set<UUID>, host: UUID) {
+    func setPluginSelection(_ ids: Set<UUID>, host: UUID, isImage: Bool = false) {
         clearSendSelection()                 // the two selections hold the keyboard one at a time
+        selectionIsImage = isImage
         selectedPluginHostID = host
         selectedPluginIDs = ids
     }
@@ -96,6 +97,13 @@ extension EditViewModel {
     @discardableResult
     func removeSelectedPlugins() -> Int {
         guard let host = selectedPluginHostID else { return 0 }
+        if selectionIsImage {
+            let gone = selectedPluginIDs.filter { videoEffect($0, of: host) != nil }
+            removeVideoEffects(gone, from: host)
+            gone.forEach { VideoEffectEditorWindow.close(effectID: $0) }
+            selectedPluginIDs = []
+            return gone.count
+        }
         let ids = orderedSelectedPluginIDs()
         guard !ids.isEmpty, chainPlugins(host) != nil, engine != nil else { return 0 }
         // The choices of channel that belong to the one-input plugins leaving (@see `cableChoicesOwned`):
@@ -185,7 +193,7 @@ extension EditViewModel {
         guard !selected.isEmpty, let plugins = chainPlugins(host), engine != nil else { return [] }
         guard let anchor = selected.last,
               let (loc, idx) = Self.locateOutsideFXBlock(anchor.id, in: plugins) else { return [] }
-        guard sendChainRefusal(adding: selected.count, to: host) == nil else { NSSound.beep(); return [] }
+        if let why = sendChainRefusal(adding: selected.count, to: host) { refuse(Self.sendChainRefusalText(why)); return [] }
         let copies = selected.map { independentCopy(of: $0) }
         pushUndo()
         updateChainPlugins(host) { p in
@@ -217,9 +225,10 @@ extension EditViewModel {
     /// twice gives two independent sets rather than two views of one.
     @discardableResult
     func pastePlugins(into host: UUID) -> [UUID] {
-        guard !pluginClipboard.isEmpty,
+        // Plugins have no place in an image chain, and the sound's is not the one shown.
+        guard !(selectionIsImage && selectedPluginHostID == host), !pluginClipboard.isEmpty,
               let plugins = chainPlugins(host), engine != nil else { return [] }
-        guard sendChainRefusal(adding: pluginClipboard.count, to: host) == nil else { NSSound.beep(); return [] }
+        if let why = sendChainRefusal(adding: pluginClipboard.count, to: host) { refuse(Self.sendChainRefusalText(why)); return [] }
         // COLD clones: the clipboard's cards already carry the state frozen at the copy, and their ids
         // belong to no live instance — nothing is read off the engine here (an id of ANOTHER tab's
         // document could, by a Save As, name an unrelated instance of this one). A sidechain key names
@@ -275,7 +284,7 @@ extension EditViewModel {
         guard !ordered.isEmpty else { return [] }
         // A send's mini-chain has its own limit; a move inside the same box adds nothing.
         let adding = (mode == .move && sourceHostID == targetHostID) ? 0 : ordered.count
-        guard sendChainRefusal(adding: adding, to: targetHostID) == nil else { NSSound.beep(); return [] }
+        if let why = sendChainRefusal(adding: adding, to: targetHostID) { refuse(Self.sendChainRefusalText(why)); return [] }
 
         if undo { pushUndo() }
 

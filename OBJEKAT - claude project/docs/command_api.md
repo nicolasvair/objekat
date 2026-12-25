@@ -2761,6 +2761,20 @@ The rest of the family reads the picture back, and none of it needs a window:
   frames, sRGB). The default size is the front-most picture's. With no picture at that instant the frame is
   black (`layers: 0`); `decoded` below `layers` means a file could not be decoded. It uses short-lived players
   of its own, so it never disturbs the preview.
+- **The Hydra effect** (session format 56, `docs/spec/modele/video.md`): `video.effect.add {id, kind: "hydra", code?}` and
+  `video.effect.set {id, effect, code}` lay a Hydra code on a picture or a group; `code` on another kind is refused. The card in
+  `video.effect.list` answers `code`, `sliders` (`name`, `value`, `min`, `max`, `step`: one per `slider("name", value, min, max, step?)`
+  of the code, set through `values` as 0…1 and automated as `video:<effect>:<name>`), `role` (`effect` when the code
+  reads `s0`, the picture; `source` otherwise, laid over it), `memory`, and `error {message, line?}`: the text is then
+  kept as written and the last code that worked goes on drawing. A code may take 1 s to answer, no more.
+  `video.hydra.models` lists the ready-made codes, the shipped ones and the user's, by `group` (`generator`, `geometry`,
+  `color`, `combine`: Hydra's functions one by one; `source`, `effect`: the finished ones); `video.effect.add {id, model}` lays
+  one, `video.hydra.save_model {id, effect, name}` keeps a card as one, `video.hydra.delete_model {name}` deletes one of
+  the user's (a process under `--no-recent` or `--headless` has a library of its own).
+  A source also answers `mix` (`blend`, `add`, `mult`, `diff`, `modulate`; set by `video.effect.set {mix}`), its amount
+  being the value `hydra.mix`: 1 unless touched, 0.5 for a model laid after another card.
+  On a GROUP, whatever it holds, a card makes ONE image of it: `video.layers` then answers `{object_id, group: true,
+  opacity, layers: […]}` for it. With no picture in the project the export and the default still are 1920 × 1080.
 - `video.clock {av_offset?}` takes one sample of the clock the picture follows: `audible` (the engine's audible
   position), `output_latency`, `av_offset`, the anchor (`anchor_position`, `anchor_advancing`, `epoch`),
   `position_now` (the anchor extrapolated to now) and the preview's counters (`players`, `ticks`, `presented`,

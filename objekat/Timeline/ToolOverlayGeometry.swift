@@ -74,7 +74,7 @@ enum ToolOverlayGeometry {
     // MARK: - Volume: larger icons and texts where there is room
 
     /// The mute's and the level's icons and texts grow by this where the block has the room.
-    static let volumeLargeScale: Double = 1.2
+    static let volumeLargeScale: Double = 11.0 / 9.0
 
     static func volumeIsLarge(spanWidth: Double, blockHeight: Double) -> Bool {
         blockHeight >= 48 && volumePad(spanWidth: spanWidth).width >= 160

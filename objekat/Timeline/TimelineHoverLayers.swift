@@ -26,8 +26,9 @@ struct CutHoverLine: View {
                 let absX = entry.absStart * pixelsPerSecond + hover.localX
                 let by   = rulerHeight + Double(entry.displayLane) * laneStep
                 Rectangle()
-                    .fill(Color.yellow.opacity(0.85))
+                    .fill(Color.white)
                     .frame(width: 1.5, height: blockHeight)
+                    .shadow(color: .black.opacity(0.7), radius: 1)   // a block's ground is pale
                     .offset(x: absX - 0.75, y: by)
                     .allowsHitTesting(false)
             }

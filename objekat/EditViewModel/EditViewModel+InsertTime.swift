@@ -155,7 +155,7 @@ extension EditViewModel {
         return outcome
     }
 
-    /// The refusals of an insertion, said with a beep: the same two as the ripple's, which for a
+    /// The refusals of an insertion, said to the hand: the same two as the ripple's, which for a
     /// gesture that is asked for by a menu entry deserve to be heard (the entry looks available).
     ///  • a consolidated object open for editing, at the root or in its stage — time cannot be
     ///    inserted there (@see `sessionRefusal(.moveInTime)`);
@@ -163,11 +163,11 @@ extension EditViewModel {
     ///    would change every repeat at once.
     func insertTimeRefused(container: UUID?) -> Bool {
         if !consolidateEditStack.isEmpty, container == nil || sessionStageIDs.contains(container!) {
-            NSSound.beep()
+            refuse(L("refusal.consolidateOpen.time"))
             return true
         }
         if let container, let obj = find(id: container), isLoopedGroupPorthole(obj) {
-            NSSound.beep()
+            refuse(L("refusal.insertTime.loop"))
             return true
         }
         return false
@@ -349,7 +349,7 @@ extension EditViewModel {
     /// An infinite bus is never copied: the content of an infinite group is doubled inside it.
     ///
     /// Afterwards the selection is the COPY, still the ruler's if it was: a second ⌥⌘D doubles on.
-    /// Returns false (and beeps, no undo step) when there is nothing to do or the scope refuses.
+    /// Returns false (and says why, no undo step) when there is nothing to do or the scope refuses.
     @discardableResult
     func duplicateTimeSelectionInserting(joinGroups: Bool? = nil) -> Bool {
         guard let sel = timeSelection else { return false }
@@ -393,7 +393,7 @@ extension EditViewModel {
             // An empty zone with nothing after it: no edit, no undo point.
             _ = undoStack.popLast()
             select(sel.timeRange)
-            NSSound.beep()
+            refuse(L("refusal.duplicateZone.empty"))
             return false
         }
         // The copy stays selected — the ruler's if the zone was (⌘D left a plain one).

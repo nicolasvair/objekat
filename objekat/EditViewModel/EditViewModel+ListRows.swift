@@ -73,6 +73,9 @@ extension EditViewModel {
         return stems.first(where: { $0.id == sid })?.color ?? stems.first?.color ?? .cyan
     }
 
+    /// The colour an object is known by: its own, else its stem's. A send wears its aux's.
+    func identityColor(of object: SoundObject) -> Color { object.customColor ?? stemColor(of: object) }
+
     /// True if this object's own file is missing, or if anything under it is missing its own.
     ///
     /// This is what the panel's "missing files" filter keeps, and it is a PREDICATE rather than a

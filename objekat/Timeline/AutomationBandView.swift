@@ -328,7 +328,7 @@ struct AutomationBandView: View {
             == AutomationWriteTarget(objectID: object.id, param: ref)
         let enabled = isPlaying
         return ZStack {
-            RoundedRectangle(cornerRadius: 3)
+            RoundedRectangle(cornerRadius: 4)
                 .fill(writing ? tint.opacity(0.85) : Color.black.opacity(enabled ? 0.35 : 0.18))
             Image(systemName: "pencil")
                 .font(.system(size: max(7, min(12, r.height - 4)), weight: .semibold))
@@ -672,7 +672,7 @@ struct AutomationBandView: View {
                 ctx.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)),
                            with: .color(.white.opacity(0.8)), lineWidth: 1)
             }
-            // A SELECTED point wears a RING, and the colour is the piano roll's yellow rather than
+            // A SELECTED point wears a RING, and the colour is the accent, like any selection, rather than
             // the white halo one row above: the halo says "this would answer the click", which is
             // a promise about the next instant, and a selection says "this is taken", which is a
             // state. Two different things must not share a vocabulary on the same pixels.
@@ -680,7 +680,7 @@ struct AutomationBandView: View {
                 let rr = r + 2.5
                 ctx.stroke(Path(ellipseIn: CGRect(x: c.x - rr, y: c.y - rr,
                                                   width: rr * 2, height: rr * 2)),
-                           with: .color(.yellow), lineWidth: 1.2)
+                           with: .color(.accentColor), lineWidth: 1.5)
             }
         }
     }
@@ -826,7 +826,7 @@ struct AutomationBandView: View {
             return placed.clamped(to: 3...max(3, geo.interactiveHeight - size.height - 3))
         }()
         let box = CGRect(x: x - 3, y: y - 1, width: size.width + 6, height: size.height + 2)
-        ctx.fill(Path(roundedRect: box, cornerRadius: 3), with: .color(.black.opacity(0.55)))
+        ctx.fill(Path(roundedRect: box, cornerRadius: 4), with: .color(.black.opacity(0.55)))
         ctx.draw(resolved, at: CGPoint(x: x, y: y), anchor: .topLeading)
     }
 

@@ -288,7 +288,8 @@ extension EditViewModel {
                     enabled: e?.enabled ?? false,
                     focused: focus == SendFocus(objectID: s.id, auxID: aux.id),
                     automated: isAutomated(.send(auxID: aux.id), on: s),
-                    refusal: sendRouteStatus[SendKey(sender: s.id, aux: aux.id)]))
+                    refusal: sendRouteStatus[SendKey(sender: s.id, aux: aux.id)],
+                    color: identityColor(of: aux)))
             }
             result[s.id] = rows
         }
@@ -573,7 +574,7 @@ extension EditViewModel {
     @discardableResult
     func setSendPositionFromHand(from objectID: UUID, to auxID: UUID, _ position: SendPosition) -> Bool {
         guard let obj = find(id: objectID), let current = obj.sendPosition(auxID: auxID) else {
-            NSSound.beep()
+            refuse(L("send.retarget.noSend"))
             return false
         }
         var wanted = position

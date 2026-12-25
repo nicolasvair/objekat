@@ -383,7 +383,7 @@ extension EditViewModel {
         // A send's mini-chain takes plain plugins only, up to its own limit (@see SendChain.refusal).
         if let why = sendChainRefusal(adding: 1, to: objectID, instrument: available.isInstrument) {
             NSLog("[SENDS] plugin not added to a send: %@", why.rawValue)
-            NSSound.beep()
+            refuse(Self.sendChainRefusalText(why))
             return
         }
         let plug = freshPlugin(available)      // its type's default preset, if one is set
@@ -687,6 +687,12 @@ extension EditViewModel {
                          forObjectID: engineHostKey(objectID).uuidString)
         updateChainPlugins(objectID) { p in p = Self.settingEnabled(pluginID, newEnabled, in: p) }
         isDirty = true
+    }
+
+    /// The default value of a parameter, in its own unit; nil when the plugin declares none.
+    func pluginParamDefault(_ pluginID: UUID, index: Int) -> Float? {
+        let raw = engine?.getPluginParams(pluginID.uuidString) as? [[String: Any]] ?? []
+        return raw.indices.contains(index) ? raw[index]["defaultValue"] as? Float : nil
     }
 
     func getPluginParams(pluginID: UUID) -> [(index: Int, name: String, value: Float, min: Float, max: Float, valueString: String, curvePoints: Int, paramID: String)] {

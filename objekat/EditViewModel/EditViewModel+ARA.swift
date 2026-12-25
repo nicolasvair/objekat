@@ -227,7 +227,10 @@ extension EditViewModel {
     }
 
     func presentARARefusal(_ refusal: ARARefusal, pluginName: String) {
-        notify(L("ara.refusal.title", pluginName), refusal.localizedInfo)
+        let title = L("ara.refusal.title", pluginName)
+        // A plugin that would not set up is a failure, not a refused gesture.
+        if refusal == .setupFailed { notify(title, refusal.localizedInfo) }
+        else { refuse(refusal.localizedInfo, title: title) }
     }
 
     /// Melodyne is still analysing the object's audio (the card shows a spinner).

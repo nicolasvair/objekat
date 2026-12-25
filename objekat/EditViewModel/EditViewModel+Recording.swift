@@ -197,8 +197,14 @@ extension EditViewModel {
     }
 
     func refuseDeletingRecordingZone() {
-        NSSound.beep()
-        notify(L("transport.record.deleteArmed"), L("transport.record.deleteArmed.detail"))
+        refuse(L("transport.record.deleteArmed.detail"), title: L("transport.record.deleteArmed"))
+    }
+
+    /// The hand asked for a recording that did not start: a known reason is a refused gesture, an internal error a failure.
+    func reportRecordingNotStarted(_ why: String) {
+        let title = L("transport.record.failed")
+        if RecordFailure.isKnown(why) { refuse(RecordFailure.localized(why), title: title) }
+        else { notify(title, RecordFailure.localized(why)) }
     }
 
     func beginRecording(startTime: Double, date: Date = Date()) -> String? {

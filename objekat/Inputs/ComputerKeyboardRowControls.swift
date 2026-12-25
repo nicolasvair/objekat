@@ -41,9 +41,9 @@ struct ComputerKeyboardRowControls: View {
                     .font(.system(size: 15))
                     .foregroundStyle(on ? Color.white : Color.primary)
                     .frame(width: 46, height: 22)
-                    .background(RoundedRectangle(cornerRadius: 5)
+                    .background(RoundedRectangle(cornerRadius: 6)
                         .fill(on ? Color.accentColor : Color.secondary.opacity(0.18)))
-                    .overlay(RoundedRectangle(cornerRadius: 5)
+                    .overlay(RoundedRectangle(cornerRadius: 6)
                         .stroke(Color.secondary.opacity(0.5), lineWidth: 1))
                     .contentShape(Rectangle())
             }
@@ -52,7 +52,7 @@ struct ComputerKeyboardRowControls: View {
 
             HStack(spacing: 0) {
                 Button { step(-1) } label: {
-                    Image(systemName: "chevron.left").font(.system(size: 8, weight: .semibold))
+                    Image(systemName: "chevron.left").font(.system(size: 9, weight: .semibold))
                         .frame(width: 12, height: 14).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -64,7 +64,7 @@ struct ComputerKeyboardRowControls: View {
                     .frame(minWidth: 22)
 
                 Button { step(1) } label: {
-                    Image(systemName: "chevron.right").font(.system(size: 8, weight: .semibold))
+                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
                         .frame(width: 12, height: 14).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

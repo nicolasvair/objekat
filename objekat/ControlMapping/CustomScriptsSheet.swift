@@ -23,7 +23,7 @@ struct CustomScriptsSheet: View {
         _ = cs.revision
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                Text(L("customScripts.title")).font(.title3.weight(.semibold))
+                Text(L("customScripts.title")).font(.system(size: 11, weight: .semibold))
                 Spacer()
                 Button(L("customScripts.openFolder")) {
                     let dir = CustomScripts.directory
@@ -94,7 +94,7 @@ struct CustomScriptsSheet: View {
                     CustomScripts.shared.restart(folder: s.id)
                 }))
                 .toggleStyle(.switch).labelsHidden().disabled(!s.isAvailable)
-                Text(s.displayName).font(.headline)
+                Text(s.displayName).font(.system(size: 12, weight: .semibold))
                 Text(statusText).font(.caption.weight(.semibold)).foregroundColor(statusColor)
                 Spacer()
                 Button(L("customScripts.edit")) { NSWorkspace.shared.open(s.executableURL) }
@@ -114,7 +114,7 @@ struct CustomScriptsSheet: View {
             logSection(s)
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.08)))
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.08)))
     }
 
     private func controlsSection(_ s: CustomScript, _ b: CustomScriptBinding) -> some View {
@@ -136,7 +136,7 @@ struct CustomScriptsSheet: View {
                         if isLearning { CustomScripts.shared.stopLearning() }
                         else { CustomScripts.shared.startLearning(folder: s.id, control: name) }
                     }
-                    .tint(isLearning ? .orange : nil)
+                    .tint(isLearning ? MappingColor.tint : nil)
                     Button { viewModel.editCustomScriptBinding(s.id) { $0.controls.removeValue(forKey: name) } } label: {
                         Image(systemName: "xmark.circle")
                     }

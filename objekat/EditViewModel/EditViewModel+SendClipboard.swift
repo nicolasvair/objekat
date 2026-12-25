@@ -191,7 +191,7 @@ extension EditViewModel {
     }
 
     /// ⌘V: lays the clipboard's sends onto every object selected (@see the file's header). Returns how
-    /// many sends were laid, over all the targets; beeps when none could be.
+    /// many sends were laid, over all the targets; says so when none could be.
     @discardableResult
     func pasteSendsOntoSelection() -> Int {
         pasteSends(onto: allObjectsFlat.map(\.id).filter { selectedIDs.contains($0) })
@@ -211,7 +211,7 @@ extension EditViewModel {
     @discardableResult
     func pasteSends(onto targets: [UUID]) -> Int {
         let jobs = sendPasteJobs(onto: targets)
-        guard !jobs.isEmpty else { NSSound.beep(); return 0 }
+        guard !jobs.isEmpty else { refuse(L("refusal.sendPaste")); return 0 }
         pushUndo()
         for job in jobs { layPastedSend(job.entry, on: job.target) }
         isDirty = true

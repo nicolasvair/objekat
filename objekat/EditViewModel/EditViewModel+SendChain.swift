@@ -87,6 +87,10 @@ extension EditViewModel {
         return SendChain.refusal(count: chainPlugins(hostID)?.count ?? 0, adding: adding, instrument: instrument)
     }
 
+    static func sendChainRefusalText(_ why: SendChain.Refusal) -> String {
+        why == .full ? L("hud.pluginDrop.send.full") : L("hud.pluginDrop.send.leavesOnly")
+    }
+
     /// What a send's plugins leave behind when the send goes: their touch watches, what was known
     /// of their parameters, and the plugin selection if it was that send's box.
     func forgetSendPlugins(sender: UUID, aux: UUID) {

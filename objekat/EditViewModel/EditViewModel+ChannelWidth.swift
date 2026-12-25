@@ -297,7 +297,7 @@ extension EditViewModel {
         return nil
     }
 
-    /// The hand's door onto `setChannelVariant`: a refusal is SAID (a dialogue, journalled when headless) rather
+    /// The hand's door onto `setChannelVariant`: a refusal is SAID (by the pointer, journalled when headless) rather
     /// than swallowed. The machine's door (`plugin.set_channel_layout`) answers with the reason instead.
     func setChannelVariantFromHand(_ variant: ChannelVariant, pluginID: UUID, host: UUID) {
         guard case .refused(let reason) = setChannelVariant(variant, pluginID: pluginID, host: host) else { return }
@@ -308,6 +308,6 @@ extension EditViewModel {
         case "not_loaded":              key = "channels.refused.notLoaded"
         default:                        key = "channels.refused.generic"
         }
-        notify(L("channels.refused.title"), L(key))
+        refuse(L(key), title: L("channels.refused.title"))
     }
 }

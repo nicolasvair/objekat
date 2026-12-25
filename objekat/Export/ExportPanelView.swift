@@ -172,7 +172,7 @@ struct ExportPanelView: View {
         let showsQueue = buttons.showsQueueColumn || pendingQueueReveal
         VStack(alignment: .leading, spacing: 14) {
             Text(L("export.panel.title"))
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(size: 11, weight: .semibold))
                 .padding(.horizontal, Self.margin)
 
             HStack(alignment: .top, spacing: 0) {

@@ -91,8 +91,7 @@ struct InfiniteBusBandView: View {
             RoundedRectangle(cornerRadius: cornerRadius)
                 .fill(color.opacity(isSelected ? 0.55 : 0.30))
             RoundedRectangle(cornerRadius: cornerRadius)
-                .strokeBorder(isSelected ? Color.accentColor : color.opacity(0.5),
-                              lineWidth: isSelected ? 2 : 1.5)
+                .strokeBorder(color.opacity(isSelected ? 0.9 : 0.5), lineWidth: 1.5)
 
             // An infinite group: one sees what is INSIDE. The same composite as the group block
             // (GroupWaveformView), simply reset on the band — which starts at the viewport's left edge
@@ -144,10 +143,10 @@ struct InfiniteBusBandView: View {
             // The refusal, laid over everything: letting go here leaves the bus where it was.
             if dragRefused {
                 RoundedRectangle(cornerRadius: cornerRadius)
-                    .fill(Color.red.opacity(0.22))
+                    .fill(Color.orange.opacity(0.22))
                     .overlay(
                         RoundedRectangle(cornerRadius: cornerRadius)
-                            .strokeBorder(Color.red, lineWidth: 2)
+                            .strokeBorder(Color.orange, lineWidth: 2)
                     )
                     .allowsHitTesting(false)
             }
@@ -193,7 +192,7 @@ struct InfiniteBusBandView: View {
                 }
                 if item.isMuted {
                     Text(L("common.muteBadge"))
-                        .font(.system(size: 8, weight: .bold))
+                        .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(.red)
                 }
                 Spacer(minLength: 0)

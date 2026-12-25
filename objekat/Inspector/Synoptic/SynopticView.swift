@@ -334,7 +334,7 @@ struct SynopticView: View {
                 .position(x: vg.center.x + 48, y: vg.center.y)
             } }
             }   // Group FX
-            .opacity(fxPassive ? 0.45 : 1)      // plan 2.5: compiled but off, the chain of an empty clip is greyed
+            .opacity(fxPassive ? 0.5 : 1)      // plan 2.5: compiled but off, the chain of an empty clip is greyed
 
             // The '+' on the wire mixer → stems: a send taken after the fader, its only gesture (D2) — a
             // click opens the same "Send to…" menu. Not in the FX group: a closed consolidated object keeps
@@ -852,8 +852,8 @@ struct SynopticView: View {
         }
         .padding(2)
         .frame(width: rect.width, height: rect.height)
-        .background(RoundedRectangle(cornerRadius: 9).fill(Color(nsColor: .controlBackgroundColor)))
-        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.purple.opacity(0.35), lineWidth: 0.5))
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .controlBackgroundColor)))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.purple.opacity(0.35), lineWidth: 0.5))
         .position(x: rect.midX, y: rect.midY)
     }
 
@@ -861,7 +861,7 @@ struct SynopticView: View {
         let label = Self.closeModeLabel(mode)
         let tint: Color = on ? .purple : .secondary
         let fill: Color = on ? Color.purple.opacity(0.16) : Color.clear
-        let shape = RoundedRectangle(cornerRadius: 7)
+        let shape = RoundedRectangle(cornerRadius: 4)
         return Text(label)
             .font(.system(size: 10, weight: on ? .semibold : .regular))
             .foregroundStyle(tint)
@@ -870,7 +870,7 @@ struct SynopticView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(shape.fill(fill))
             .contentShape(shape)
-            .opacity(enabled ? 1 : 0.4)
+            .opacity(enabled ? 1 : 0.5)
             .onTapGesture { if enabled { actions.onSetCloseMode?(mode) } }
             // The whole selector is greyed with one sentence (the same on all three segments, so
             // whichever one the pointer rests on says it).
@@ -997,7 +997,7 @@ struct SynopticView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(closed)
-                    .opacity(closed ? 0.4 : 1)
+                    .opacity(closed ? 0.5 : 1)
                     .help(instrumentSlotRefusal
                           ?? (instrumentWarning ? L("synoptic.input.instrument.warning") : L("synoptic.addInstrument")))
                     // An instrument dropped on the empty slot (laid BEFORE `.position`, which would otherwise
@@ -1173,7 +1173,7 @@ struct SynopticView: View {
         }
 
         for s in d.placement.scopes.sorted(by: { $0.depth < $1.depth }) {
-            let path = Path(roundedRect: s.rect, cornerRadius: 14)
+            let path = Path(roundedRect: s.rect, cornerRadius: 10)
             ctx.fill(path, with: .color(Color.gray.opacity(0.06 + Double(s.depth) * 0.05)))
         }
 

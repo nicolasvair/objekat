@@ -330,7 +330,7 @@ struct SynopticBoundView: View {
                 case .plugin(let id):
                     made = viewModel.synopticBranch(objectID: objectID, pluginID: id, selection: selected)
                 }
-                if made == nil { NSSound.beep() }
+                if made == nil { viewModel.refuse(L("refusal.branch")) }
             },
             instanceState: { instanceStates[$0] ?? 0 },
             loadError: { loadErrors[$0] },
@@ -580,7 +580,7 @@ struct SynopticBoundView: View {
             // same editor opening). Not installed any more → nothing (the zone was drawn greyed already).
             onPlusInsertPlugin: { seriesID, index, ref in
                 guard let loc = locations[seriesID], let available = viewModel.availablePlugin(for: ref) else {
-                    NSSound.beep()
+                    viewModel.refuse(L("refusal.pluginNotInstalled"))
                     return
                 }
                 viewModel.synopticInsert(objectID: objectID, available: available, into: loc, at: index)
@@ -600,7 +600,7 @@ struct SynopticBoundView: View {
             },
             onSendPlusInsertPlugin: { aux, index, ref in
                 guard let available = viewModel.availablePlugin(for: ref) else {
-                    NSSound.beep()
+                    viewModel.refuse(L("refusal.pluginNotInstalled"))
                     return
                 }
                 let host = sendHost(aux)
@@ -697,11 +697,11 @@ struct SynopticBoundView: View {
         }
     }
 
-    /// Lays a NEW gain stage; a chain with no room left says so with a beep, like a plugin that would not fit.
+    /// Lays a NEW gain stage; a chain with no room left says so, like a plugin that would not fit.
     private func layGainStage(host: UUID, series: SeriesLocation, index: Int, face: GainStageFace) {
         if case .failure(let why) = viewModel.insertGainStage(host: host, series: series, index: index, face: face) {
             NSLog("[SYNOPTIC] gain stage not laid: %@", why.rawValue)
-            NSSound.beep()
+            viewModel.refuse(viewModel.isSendChainHost(host) ? L("hud.pluginDrop.send.full") : L("refusal.gainStage"))
         }
     }
 
@@ -779,7 +779,7 @@ struct SynopticBoundView: View {
     /// drop the highlight with no `onChange` anywhere: the question "is this selection mine?" is
     /// asked at every read rather than answered once and left to go stale.
     private var pluginSelection: Binding<Set<UUID>> {
-        Binding(get: { viewModel.selectedPluginHostID == objectID ? viewModel.selectedPluginIDs : [] },
+        Binding(get: { viewModel.selectedPluginHostID == objectID && !viewModel.selectionIsImage ? viewModel.selectedPluginIDs : [] },
                 set: { viewModel.setPluginSelection($0, host: objectID) })
     }
 
@@ -979,7 +979,7 @@ struct SynopticEditorView: View {
     @ViewBuilder private var perceivedBody: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(L("synoptic.window.title", title)).font(.headline)
+                Text(L("synoptic.window.title", title)).font(.system(size: 12, weight: .semibold))
                 Spacer()
                 Button(L("common.close")) { dismiss() }
             }
@@ -1020,7 +1020,7 @@ struct SynopticSheet: View {
     @ViewBuilder private var perceivedBody: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(L("synoptic.demo.title", title)).font(.headline)
+                Text(L("synoptic.demo.title", title)).font(.system(size: 12, weight: .semibold))
                 Spacer()
                 Button(L("common.close")) { dismiss() }
             }

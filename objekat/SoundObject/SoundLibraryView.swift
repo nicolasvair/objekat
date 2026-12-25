@@ -963,7 +963,7 @@ struct SoundLibraryView: View {
                         .padding(.horizontal, 8)
                         .padding(.vertical, 5)
                         .background(Color(nsColor: .controlBackgroundColor))
-                        .clipShape(RoundedRectangle(cornerRadius: 5))
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
                     }
                     .buttonStyle(.plain)
                 } else {
@@ -997,7 +997,7 @@ struct SoundLibraryView: View {
                     .padding(.horizontal, 6)
                     .padding(.vertical, 4)
                     .background(Color(nsColor: .controlBackgroundColor))
-                    .clipShape(RoundedRectangle(cornerRadius: 5))
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
                 }
 
                 HStack(spacing: 4) {
@@ -1011,7 +1011,7 @@ struct SoundLibraryView: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
                 .background(Color(nsColor: .controlBackgroundColor))
-                .clipShape(RoundedRectangle(cornerRadius: 5))
+                .clipShape(RoundedRectangle(cornerRadius: 6))
             }
             .padding(8)
 
@@ -1519,15 +1519,15 @@ private struct SoundLibraryMiniPlayerView: View {
         }
     }
 
-    /// I (yellow, left), O (yellow, right) and S (cyan, sync).
+    /// I (white, left), O (white, right) and S (cyan, sync).
     @ViewBuilder
     private func handles(w: Double, h: Double, dur: Double) -> some View {
         let sAbsolute: Double = vm.pointI + vm.pointS
-        handleLine(x: vm.pointI / dur * w, height: h, color: .yellow, label: "I")
+        handleLine(x: vm.pointI / dur * w, height: h, color: .white, label: "I")
             .gesture(DragGesture(minimumDistance: 1)
                 .onChanged { v in vm.setI((v.location.x / w) * dur) }
                 .onEnded { v in vm.setI((v.location.x / w) * dur) })
-        handleLine(x: vm.pointO / dur * w, height: h, color: .yellow, label: "O")
+        handleLine(x: vm.pointO / dur * w, height: h, color: .white, label: "O")
             .gesture(DragGesture(minimumDistance: 1)
                 .onChanged { v in vm.setO((v.location.x / w) * dur) }
                 .onEnded { v in vm.setO((v.location.x / w) * dur) })
@@ -1556,6 +1556,7 @@ private struct SoundLibraryMiniPlayerView: View {
                         .frame(width: 12)
                 }
                 .buttonStyle(.plain)
+                .help(playing ? L("library.player.stop") : L("library.player.play"))
 
                 Button(action: { vm.stepFile(1) }) {
                     Image(systemName: "forward.end.fill").font(.system(size: 10))
@@ -1568,10 +1569,10 @@ private struct SoundLibraryMiniPlayerView: View {
                     .font(.system(size: 9))
                     .foregroundStyle(.secondary)
                     .padding(.leading, 4)
-                Slider(value: Binding(get: { volume },
-                                      set: { ObjekatPreferences.shared.previewVolume = $0
-                                             vm.applyPreviewVolume() }),
-                       in: 0...1)
+                FineSlider(value: volume, range: 0...1, reset: ObjekatPreferences.previewVolumeDefault) {
+                    ObjekatPreferences.shared.previewVolume = $0
+                    vm.applyPreviewVolume()
+                }
                     .controlSize(.mini)
                     .frame(minWidth: 40)
                     .help(L("library.player.volume"))
@@ -1580,11 +1581,11 @@ private struct SoundLibraryMiniPlayerView: View {
 
             // The I / S / O readings
             HStack(spacing: 0) {
-                iosLabel("I", time: vm.pointI, color: .yellow)
+                iosLabel("I", time: vm.pointI, color: .white)
                 Spacer(minLength: 4)
                 iosLabel("S", time: vm.pointI + vm.pointS, color: .cyan)
                 Spacer(minLength: 4)
-                iosLabel("O", time: vm.pointO, color: .yellow)
+                iosLabel("O", time: vm.pointO, color: .white)
             }
         }
         .padding(.horizontal, 8)
@@ -1599,7 +1600,7 @@ private struct SoundLibraryMiniPlayerView: View {
                 .fill(color.opacity(0.9))
                 .frame(width: 1.5, height: height)
             Text(label)
-                .font(.system(size: 8, weight: .bold).monospacedDigit())
+                .font(.system(size: 9, weight: .bold).monospacedDigit())
                 .foregroundStyle(color)
                 .offset(x: 3, y: 2)
         }

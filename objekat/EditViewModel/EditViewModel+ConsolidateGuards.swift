@@ -17,7 +17,7 @@ import Foundation
 //   • Whatever is dropped ON the stage goes into A: the stage always has exactly one child.
 //   • Copying or duplicating the stage (or a mirror) hands out the CLOSED instance it stands for.
 //
-// Every door a gesture can come through asks `sessionRefusal`; a refusal beeps and does nothing.
+// Every door a gesture can come through asks `sessionRefusal`; a refusal says why and does nothing.
 // The command API turns it into an `invalid_state` error with the reason.
 
 /// A gesture the session's scaffolding refuses.
@@ -58,10 +58,15 @@ extension EditViewModel {
         return nil
     }
 
-    /// `sessionRefusal`, with the beep a refused gesture gives. Returns true when REFUSED.
+    /// The words of a session's refusal, for the hand (`sessionRefusal` speaks the API's English).
+    static func sessionRefusalText(_ gesture: SessionGesture) -> String {
+        gesture == .moveInTime ? L("refusal.consolidateOpen.moveInTime") : L("refusal.consolidateOpen.scaffold")
+    }
+
+    /// `sessionRefusal`, said to the hand. Returns true when REFUSED.
     func refusedBySession<S: Sequence>(_ gesture: SessionGesture, ids: S) -> Bool where S.Element == UUID {
         guard sessionRefusal(gesture, ids: ids) != nil else { return false }
-        NSSound.beep()
+        refuse(Self.sessionRefusalText(gesture))
         return true
     }
 

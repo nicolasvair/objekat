@@ -105,7 +105,8 @@ extension CommandRegistry {
         register("video.layers",
                  summary: "The pictures visible at a timeline instant, BOTTOM first (the order they are composed in), "
                         + "at most two, the front-most last. Each carries the object, its file, the instant of the "
-                        + "FILE it shows and the rate it advances at. The very resolver the preview and "
+                        + "FILE it shows and the rate it advances at. A group drawn by a Hydra card is ONE layer "
+                        + "(group: true, its own 'layers' inside). The very resolver the preview and "
                         + "video.render_frame use. No window, no player: usable headless.",
                  params: [ParamSpec("t", "number", required: false,
                                     "Timeline seconds (default: the displayed position, i.e. the cursor when stopped).")]) { p in
@@ -114,17 +115,22 @@ extension CommandRegistry {
             let t = try p.optionalDouble("t") ?? session.displayedPosition
             let index = vm.videoObjectIndex
             let layers = VideoResolver.layers(at: t, in: index)
+            func answer(_ l: VideoLayer) -> JSONValue {
+                if let children = l.children {
+                    return .object(["object_id": .string(l.objectID.uuidString), "group": .bool(true),
+                                    "opacity": .number(l.opacity), "layers": .array(children.map(answer))])
+                }
+                return .object(["object_id": .string(l.objectID.uuidString),
+                                "file": .string(l.filePath),
+                                "source_time": .number(l.sourceTime),
+                                "rate": .number(l.rate),
+                                "reversed": .bool(l.isReversed),
+                                "fps": .number(l.nominalFPS),
+                                "opacity": .number(l.opacity)])
+            }
             return .object(["t": .number(t),
-                            "pictures": .int(index.entries.count),
-                            "layers": .array(layers.map { l in
-                                .object(["object_id": .string(l.objectID.uuidString),
-                                         "file": .string(l.filePath),
-                                         "source_time": .number(l.sourceTime),
-                                         "rate": .number(l.rate),
-                                         "reversed": .bool(l.isReversed),
-                                         "fps": .number(l.nominalFPS),
-                                         "opacity": .number(l.opacity)])
-                            })])
+                            "pictures": .int(index.entries.filter { !$0.isStage }.count),
+                            "layers": .array(layers.map(answer))])
         }
 
         register("video.render_frame",
@@ -149,6 +155,8 @@ extension CommandRegistry {
             var width = 1280, height = 720
             if let front = layers.last, let size = vm.find(id: front.objectID)?.video?.pixelSize {
                 width = size.width; height = size.height
+            } else if layers.last?.children != nil {
+                width = Int(index.frame.width); height = Int(index.frame.height)
             }
             width = try p.optionalInt("width") ?? width
             height = try p.optionalInt("height") ?? height
@@ -164,7 +172,7 @@ extension CommandRegistry {
                 let t0 = CACurrentMediaTime()
                 let still = index.moshStart(at: t) != nil
                     ? await VideoPlayerEngine.renderMoshedStill(index: index, at: t, size: size, composer: composer)
-                    : VideoPlayerEngine.renderStill(layers: layers, size: size, composer: composer)
+                    : VideoPlayerEngine.renderStill(layers: layers, size: size, composer: composer, index: index)
                 guard let r = still, let image = r.image else { return (false, 0, CACurrentMediaTime() - t0) }
                 let ok = VideoComposer.writePNG(image, to: url)
                 return (ok, r.shown, CACurrentMediaTime() - t0)
@@ -201,7 +209,7 @@ extension CommandRegistry {
             }
             let t = try p.optionalDouble("time") ?? session.displayedPosition
             let layers = VideoResolver.layers(at: t, in: vm.videoObjectIndex)
-            let holders = layers.filter { VideoEffect.leaves($0.effects).contains { $0.id == fx } }.count
+            let holders = layers.everyLayer.filter { VideoEffect.leaves($0.effects).contains { $0.id == fx } }.count
             let h = await Task.detached(priority: .userInitiated) {
                 VideoPlayerEngine.histogram(layers: layers, effectID: fx, composer: composer, bins: bins)
             }.value
@@ -298,7 +306,7 @@ extension CommandRegistry {
                 var o: [String: JSONValue] = ["id": .string(e.id.uuidString), "kind": .string(e.kind.rawValue),
                                 "enabled": .bool(e.isEnabled),
                                 "values": .object(Dictionary(uniqueKeysWithValues:
-                                    e.kind.params.map { ($0.key, JSONValue.number(e.value($0.key))) }))]
+                                    e.params.map { ($0.key, JSONValue.number(e.value($0.key))) }))]
                 if e.kind == .curves {
                     let set = e.curves ?? .identity
                     o["curves"] = .object(Dictionary(uniqueKeysWithValues: VideoCurveSet.Channel.allCases.map { ch in
@@ -308,6 +316,21 @@ extension CommandRegistry {
                 if e.kind == .lut {
                     o["lut"] = .object(["builtin": .stringOrNull(e.lut?.builtin), "path": .stringOrNull(e.lut?.path),
                                         "error": .stringOrNull(VideoLUTStore.shared.failure(e.lut))])
+                }
+                if e.kind == .hydra, let hydra = e.hydra {
+                    o["code"] = .string(hydra.code)
+                    o["name"] = .stringOrNull(hydra.name)
+                    o["mix"] = hydra.canMix ? .string((hydra.mix ?? .blend).rawValue) : .null
+                    o["sliders"] = .array(hydra.sliders.map {
+                        .object(["name": .string($0.name), "min": .number($0.min), "max": .number($0.max),
+                                 "step": $0.step.map { .number($0) } ?? .null,
+                                 "value": .number($0.real(e.value($0.name)))]) })
+                    let program = HydraLibrary.shared.program(hydra.drawn)
+                    if case .success(let p) = program { o["role"] = .string(p.readsInput ? "effect" : "source") }
+                    o["memory"] = .bool(VideoHydra.remembers(hydra.drawn))
+                    if case .failure(let f) = HydraLibrary.shared.program(hydra.code) {
+                        o["error"] = .object(["message": .string(f.message), "line": f.line.map { .int($0) } ?? .null])
+                    }
                 }
                 if e.kind == .datamosh { o["reset"] = .string((e.moshReset ?? .never).rawValue) }
                 return .object(o)
@@ -320,6 +343,9 @@ extension CommandRegistry {
             guard let block = UUID(uuidString: b) else { throw CommandError(code: .bad_params, message: "bad block id") }
             return .voice(blockID: block, voiceIndex: try p.int("voice", or: 0))
         }
+
+        /// The writing session `debug.hydra_typing` keeps between two calls.
+        var typing: HydraWriting?
 
         func requireEffect(_ vm: EditViewModel, _ id: UUID, _ fx: UUID) throws -> VideoEffect {
             guard let e = vm.videoEffect(fx, of: id) else {
@@ -377,6 +403,16 @@ extension CommandRegistry {
             }
         }
 
+        /// `code` of a script: a Hydra card's code. A code that does not work is kept, and answered with its
+        /// error; the last one that worked goes on being drawn.
+        func applyCode(_ vm: EditViewModel, _ id: UUID, _ fx: UUID, _ raw: JSONValue?) throws {
+            guard let code = raw?.stringValue else { return }
+            guard vm.videoEffect(fx, of: id)?.kind == .hydra else {
+                throw CommandError(code: .bad_params, message: "code: only a hydra effect has one")
+            }
+            vm.setVideoEffectCode(fx, of: id, code)
+        }
+
         register("video.effect.list",
                  summary: "The image effects of a picture or of a group holding one, in series order, with every "
                         + "parameter's value (0…1, defaults filled in).",
@@ -386,6 +422,7 @@ extension CommandRegistry {
             guard vm.find(id: id) != nil else { throw CommandError(code: .not_found, message: "no object \(id)") }
             return .object(["id": .string(id.uuidString), "can_have": .bool(vm.canHaveVideoEffects(id)),
                             "mixed": .bool(vm.isMixedVideoObject(id)),
+                            "shown_name": .string(vm.find(id: id).map { vm.displayName(of: $0) } ?? ""),
                             "effects": effectsJSON(vm.videoEffects(of: id))])
         }
 
@@ -400,20 +437,38 @@ extension CommandRegistry {
                           ParamSpec("values", "object", required: false, "{ key: 0…1 } to set at once."),
                           ParamSpec("curves", "object", required: false, "Curves effect: as video.effect.set."),
                           ParamSpec("lut", "string", required: false, "LUT effect: as video.effect.set."),
-                          ParamSpec("reset", "string", required: false, "Datamosh: as video.effect.set.")],
+                          ParamSpec("reset", "string", required: false, "Datamosh: as video.effect.set."),
+                          ParamSpec("code", "string", required: false, "Hydra effect: as video.effect.set."),
+                          ParamSpec("model", "string", required: false,
+                                    "Lays a Hydra model (an id of video.hydra.models): `kind` is then hydra.")],
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let id = try p.uuid("id")
-            let kindName = try p.string("kind", or: "glitch")
+            var model: HydraModel? = nil
+            if let wanted = try p.optionalString("model") {
+                model = HydraModelStore.shared.all.first { $0.id == wanted }
+                guard model != nil else { throw CommandError(code: .not_found, message: "no Hydra model '\(wanted)'") }
+            }
+            let kindName = try p.string("kind", or: model == nil ? "glitch" : "hydra")
+            guard model == nil || kindName == "hydra" else {
+                throw CommandError(code: .bad_params, message: "model: only a hydra effect has one")
+            }
             guard let kind = VideoEffect.Kind(rawValue: kindName) else {
                 throw CommandError(code: .bad_params, message: "unknown effect '\(kindName)'")
             }
             guard vm.canHaveVideoEffects(id) else {
-                throw CommandError(code: .invalid_state, message: "\(id) is neither a picture nor a group holding one")
+                throw CommandError(code: .invalid_state, message: "\(id) is neither a picture nor a group")
             }
-            guard let fx = vm.addVideoEffect(kind, to: id, into: try seriesParam(p), at: try p.optionalInt("index")) else {
+            if kind != .hydra, p.raw["code"]?.stringValue != nil {
+                throw CommandError(code: .bad_params, message: "code: only a hydra effect has one")
+            }
+            let place = try seriesParam(p), index = try p.optionalInt("index")
+            guard let fx = model.map({ vm.addHydraModel($0, to: id, into: place, at: index) })
+                    ?? vm.addVideoEffect(kind, to: id, into: place, at: index) else {
                 throw CommandError(code: .invalid_state, message: "effect not added")
             }
+            // The code first: the values are those of the parameters it declares.
+            try applyCode(vm, id, fx, p.raw["code"])
             for (k, v) in p.raw["values"]?.objectValue ?? [:] {
                 guard let d = v.doubleValue else { continue }
                 vm.setVideoEffectValue(fx, of: id, key: k, value: d)
@@ -429,6 +484,44 @@ extension CommandRegistry {
             .object(["looks": .array(VideoLUTLook.allCases.map { .string($0.rawValue) })])
         }
 
+        register("video.hydra.models",
+                 summary: "The Hydra models video.effect.add takes as `model`: the shipped ones, in the interface's "
+                        + "language, and the user's (`mine`), common to all projects.") { _ in
+            .object(["models": .array(HydraModelStore.shared.all.map { m in
+                .object(["id": .string(m.id), "name": .string(m.name), "role": .string(m.isSource ? "source" : "effect"),
+                         "mine": .bool(m.isMine), "group": .string(m.group.rawValue), "knobs": .array(m.knobs.map { .string($0) }), "code": .string(m.code)])
+            })])
+        }
+
+        register("video.hydra.save_model",
+                 summary: "Keeps a Hydra card as a model of the user's, its knobs where they are (over the one of that "
+                        + "name), and gives the card its name.",
+                 params: [ParamSpec("id", "string", "The picture or group."),
+                          ParamSpec("effect", "string", "The Hydra effect."),
+                          ParamSpec("name", "string", "The model's name.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id"), fx = try p.uuid("effect")
+            _ = try requireEffect(vm, id, fx)
+            do {
+                guard let m = try vm.saveHydraModel(fx, of: id, name: try p.string("name")) else {
+                    throw CommandError(code: .bad_params, message: "only a hydra effect makes a model")
+                }
+                return .object(["model": .string(m.id)])
+            } catch PluginPresetLibrary.LibraryError.emptyName {
+                throw CommandError(code: .bad_params, message: "the name is empty")
+            }
+        }
+
+        register("video.hydra.delete_model",
+                 summary: "Deletes a model of the user's. The cards laid from it keep their code.",
+                 params: [ParamSpec("name", "string", "The model's name.")]) { p in
+            let name = try p.string("name")
+            guard HydraModelStore.shared.exists(name) else { throw CommandError(code: .not_found, message: "no model '\(name)'") }
+            try HydraModelStore.shared.delete(name)
+            return .object([:])
+        }
+
         register("video.effect.set",
                  summary: "Sets parameters, the on/off or removes one image effect. One undo.",
                  params: [ParamSpec("id", "string", "The picture or group."),
@@ -440,6 +533,15 @@ extension CommandRegistry {
                                     "LUT effect: a built-in look (video.effect.luts) or an absolute .cube path."),
                           ParamSpec("reset", "string", required: false,
                                     "Datamosh: when the clean picture comes back — never, cut, beat, bar, bars4."),
+                          ParamSpec("code", "string", required: false,
+                                    "Hydra effect: its code (hydra.ojack.xyz). s0 is the entering picture; slider(name, value, "
+                                    + "min, max) declares a parameter, set by `values` under its name (0…1 of its range). "
+                                    + "The effect answers `sliders`, `role` (effect or source) and, for a code that does "
+                                    + "not work, `error` { message, line }."),
+                          ParamSpec("name", "string", required: false, "Hydra effect: the card's name (empty: none)."),
+                          ParamSpec("mix", "string", required: false,
+                                    "Hydra source: how it meets the picture before it — blend, add, mult, diff, modulate; "
+                                    + "the amount is the value `hydra.mix`."),
                           ParamSpec("enabled", "bool", required: false, "On / off."),
                           ParamSpec("remove", "bool", required: false, "Removes the effect.")],
                  undo: .bus) { p in
@@ -447,6 +549,8 @@ extension CommandRegistry {
             let id = try p.uuid("id")
             let fx = try p.uuid("effect")
             let e = try requireEffect(vm, id, fx)
+            // The code first: the values are those of the parameters it declares.
+            try applyCode(vm, id, fx, p.raw["code"])
             for (k, v) in p.raw["values"]?.objectValue ?? [:] {
                 guard let d = v.doubleValue else { continue }
                 vm.setVideoEffectValue(fx, of: id, key: k, value: d)
@@ -454,6 +558,19 @@ extension CommandRegistry {
             try applyCurves(vm, id, fx, p.raw["curves"])
             try applyLUT(vm, id, fx, p.raw["lut"])
             try applyMoshReset(vm, id, fx, p.raw["reset"])
+            if let m = p.raw["mix"]?.stringValue {
+                guard let mix = VideoHydra.Mix(rawValue: m), vm.videoEffect(fx, of: id)?.hydra?.canMix == true else {
+                    throw CommandError(code: .bad_params, message: "mix: blend, add, mult, diff or modulate, on a Hydra source")
+                }
+                vm.updateVideoEffects(id) { $0 = VideoEffectChain.mappingEntry(fx, in: $0) {
+                    var n = $0; n.hydra?.mix = mix == .blend ? nil : mix; return n
+                } }
+            }
+            if let name = p.raw["name"]?.stringValue {
+                vm.updateVideoEffects(id) { $0 = VideoEffectChain.mappingEntry(fx, in: $0) {
+                    var n = $0; n.hydra?.name = PluginPresetLibrary.normalisedName(name); return n
+                } }
+            }
             if let on = p.raw["enabled"]?.boolValue, on != e.isEnabled {
                 vm.updateVideoEffects(id) { $0 = VideoEffectChain.mappingEntry(fx, in: $0) { var n = $0; n.isEnabled = on; return n } }
             }
@@ -462,6 +579,28 @@ extension CommandRegistry {
                 vm.removeVideoEffectAutomation(Set(VideoEffect.leaves([e]).map(\.id) + [fx]), of: id)
             }
             return .object(["effects": effectsJSON(vm.videoEffects(of: id))])
+        }
+
+        register("debug.hydra_typing",
+                 summary: "What the window of a Hydra card does with the typing, with no window: each text laid in "
+                        + "turn, one writing session until `end`. Answers the depth of the undo stack.",
+                 params: [ParamSpec("id", "string", "The picture or group."),
+                          ParamSpec("effect", "string", "The effect's id."),
+                          ParamSpec("texts", "array", "The successive texts."),
+                          ParamSpec("lay", "bool", required: false, "false = typed and not laid yet (default true)."),
+                          ParamSpec("end", "bool", required: false, "The text loses the keyboard after them (default true).")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id"), fx = try p.uuid("effect")
+            _ = try requireEffect(vm, id, fx)
+            let w = typing?.effectID == fx ? typing! : HydraWriting(viewModel: vm, objectID: id, effectID: fx)
+            typing = w
+            for t in (p.raw["texts"]?.arrayValue ?? []).compactMap(\.stringValue) {
+                w.typed(t)
+                if try p.bool("lay", or: true) { w.flush() }
+            }
+            if try p.bool("end", or: true) { w.end(); typing = nil }
+            return .object(["undo_depth": .int(vm.undoStack.count)])
         }
 
         register("video.effect.move",

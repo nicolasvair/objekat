@@ -326,6 +326,8 @@ struct SendRow: Identifiable {
     /// Why the bridge refuses this send although it is alive (a scheduling loop with the keys already
     /// laid — Q-U10): the row is shown greyed, with this reason. nil = accepted, or not alive.
     var refusal: BridgeScope.Refusal? = nil
+    /// The aux's own colour (@see EditViewModel.identityColor).
+    var color: Color = .accentColor
     var id: UUID { auxID }
 }
 

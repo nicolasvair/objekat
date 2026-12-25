@@ -8822,7 +8822,9 @@ void objScanPlugins(juce::KnownPluginList& kl) {
         if (!param) continue;
         auto range = param->getValueRange();
         juce::String valStr = param->getCurrentValueAsString();
+        auto byDefault = param->getDefaultValue();
         [result addObject:@{
+            @"defaultValue":  byDefault ? (id) @(*byDefault) : (id) [NSNull null],
             @"name":          [NSString stringWithUTF8String:param->paramName.toRawUTF8()],
             @"paramID":       [NSString stringWithUTF8String:param->paramID.toRawUTF8()],
             @"value":         @(param->getCurrentValue()),

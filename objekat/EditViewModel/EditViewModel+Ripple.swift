@@ -245,7 +245,7 @@ extension EditViewModel {
         // A ripple at the root (or in a stage) slides what follows the hole IN TIME — stages and
         // mirrors included, which a session does not allow (@see sessionRefusal(.moveInTime)).
         if !consolidateEditStack.isEmpty, container == nil || sessionStageIDs.contains(container!) {
-            NSSound.beep()
+            refuse(L("refusal.consolidateOpen.time"))
             return false
         }
 

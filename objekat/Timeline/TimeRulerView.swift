@@ -108,7 +108,7 @@ struct TimeRulerView: View {
                         let isMajorBar = bar % majorMult == 0
                         if showBarLabel && isMajorBar {
                             let label = Text(verbatim: "\(bar + 1)")
-                                .font(.system(size: 8).monospacedDigit())
+                                .font(.system(size: 9).monospacedDigit())
                                 .foregroundColor(.secondary)
                             context.draw(label, at: CGPoint(x: barX + 3, y: height * 0.55), anchor: .topLeading)
                         }
@@ -310,7 +310,7 @@ struct TimeRulerView: View {
 
         // The 'I' / 'O' label
         let label = Text(verbatim: isIn ? "I" : "O")
-            .font(.system(size: 7, weight: .bold).monospacedDigit())
+            .font(.system(size: 9, weight: .bold).monospacedDigit())
             .foregroundColor(color)
         let labelX = isIn ? x + flagW + 2 : x - flagW - 2
         context.draw(label, at: CGPoint(x: labelX, y: flagH * 0.25),

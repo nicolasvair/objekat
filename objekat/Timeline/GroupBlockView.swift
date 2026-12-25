@@ -348,7 +348,7 @@ struct GroupBlockView: View {
 
                         if blockWidth >= 60 {
                             Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                                .font(.system(size: 8, weight: .semibold))
+                                .font(.system(size: 9, weight: .semibold))
                                 .foregroundStyle(BlockInk.metaColor(light: lightInk))
                                 .padding(.trailing, 6)
                         }

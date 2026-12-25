@@ -201,7 +201,7 @@ def d2(app):
     check("D2 A still sounds (%.4f), disabled B is silent (%.2e)" % (la, lb), la > LOUD and lb < SILENT)
     app.c.send("project.save_as", {"path": PROJ})
     doc = json.load(open(PROJ))
-    check("D2 saved: format 55", doc.get("version") == 55, str(doc.get("version")))
+    check("D2 saved: format 56", doc.get("version") == 56, str(doc.get("version")))
     clip = next(o for o in doc["items"] if o["id"].lower() == m.lower())
     by = {n["id"].lower(): n for n in clip["kind"]["notes"]}
     check("D2 saved: `disabled: true` on B, no key on A",

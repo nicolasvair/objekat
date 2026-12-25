@@ -313,6 +313,8 @@ final class EditViewModel {
     /// selection never spans two hosts: the signal view shows ONE chain at a time, and every
     /// batch operation reads its order from that chain.
     var selectedPluginHostID: UUID? = nil
+    /// The cards selected are those of the host's IMAGE chain (the signal view in Image mode).
+    var selectionIsImage = false
     /// What ⌘C put aside from a chain: plugins deep-copied WITH the state read back off their
     /// live instances. Beside the objects' clipboard, not inside it — a chain fragment is not an
     /// object, and ⌘V has to know which of the two it is pasting.
@@ -1590,7 +1592,11 @@ final class EditViewModel {
         if item.label == nil, item.isGroup, let ref = item.recordMidiInput { return midiInputName(ref) }
         guard item.label == nil, item.isGroup else { return item.displayName }
         if let cached = composedNameCache[item.id] { return cached }
-        let name = item.displayName
+        var name = item.displayName
+        // An image made by a card is named after it, alone when the group holds nothing.
+        if let source = Self.sourceCardName(item) {
+            if case .group(let children, _) = item.kind, children.isEmpty { name = source } else { name += " · " + source }
+        }
         composedNameCache[item.id] = name
         return name
     }
@@ -1857,7 +1863,7 @@ final class EditViewModel {
     /// It exists because an alignment one cannot SEE is an alignment one does not trust: the line
     /// is drawn for the whole of a move / crop / trim, not only when it has something to say. Its
     /// COLOUR is what says which of the two happened — grey while the edge is merely following the
-    /// hand or the grid, yellow the moment it lands on a mark (an object's edge, a marker, a
+    /// hand or the grid, white the moment it lands on a mark (an object's edge, a marker, a
     /// region's bound). So one reads at a glance whether one is aligned, and with what.
     struct SnapGuide: Equatable {
         let time: Double

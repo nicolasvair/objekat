@@ -89,11 +89,18 @@ struct ObjectInspectorView: View {
         // chain and not only on the chain's own pixels. (A `GeometryReader`'s closure is evaluated
         // outside the tracked body, hence its own `WithPerceptionTracking`.)
         //
-        // A MIXED object (a group holding a picture) gets the Image / Sound switch ABOVE the scroll
+        // A group gets the Image / Sound switch, whatever it holds, ABOVE the scroll
         // view, centred on the visible width: it does not scroll away with the chain.
         VStack(spacing: 0) {
-            if !obj.isPicture, viewModel.isMixedVideoObject(id) {
-                MediaModeSwitch(showsImage: $showsImageSynoptic)
+            if obj.isGroup {
+                MediaModeSwitch(showsImage: Binding(get: { showsImageSynoptic }, set: { image in
+                    // The cards selected leave the screen: ⌫ must not reach them there. The keyboard stays
+                    // with the signal view, empty-handed, so that it does not fall on the group either.
+                    if image != showsImageSynoptic, viewModel.pluginSurfaceHasKeyboard || viewModel.sendSurfaceHasKeyboard {
+                        viewModel.setPluginSelection([], host: id, isImage: image)
+                    }
+                    showsImageSynoptic = image
+                }))
                     .frame(maxWidth: .infinity)
                     .padding(.top, 12)
                     .padding(.bottom, 6)
@@ -118,11 +125,11 @@ struct ObjectInspectorView: View {
         // now (its `embeddedPad`), so they belong to the marquee's surface instead of being a dead strip.
         VStack(alignment: .leading, spacing: 6) {
             if obj.isPicture {
-                VideoSynopticView(viewModel: viewModel, objectID: id)
-            } else if viewModel.isMixedVideoObject(id) {
+                VideoSynopticView(viewModel: viewModel, objectID: id, embeddedViewport: viewport)
+            } else if obj.isGroup {
                 // The switch itself sits above the scroll view (@see singleObjectColumns).
                 if showsImageSynoptic {
-                    VideoSynopticView(viewModel: viewModel, objectID: id)
+                    VideoSynopticView(viewModel: viewModel, objectID: id, embeddedViewport: viewport)
                 } else {
                     SynopticBoundView(viewModel: viewModel, objectID: id, scrolls: false, embeddedViewport: viewport)
                 }
@@ -230,8 +237,8 @@ struct ObjectInspectorView: View {
             .foregroundStyle(.secondary)
             .padding(.horizontal, 8)
             .frame(height: 22)
-            .background(RoundedRectangle(cornerRadius: 9).fill(Color.secondary.opacity(0.15)))
-            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.secondary.opacity(0.4), lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.15)))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.4), lineWidth: 1))
             .help(L("inspector.selection.more.help", hidden.count) + "\n" + names.joined(separator: "\n") + more)
     }
 
@@ -260,10 +267,10 @@ struct ObjectInspectorView: View {
     private func relBadge(_ relative: Bool) -> some View {
         if relative {
             Text(L("inspector.badge.relative"))
-                .font(.system(size: 8, weight: .semibold))
+                .font(.system(size: 9, weight: .semibold))
                 .foregroundStyle(.tertiary)
                 .padding(.horizontal, 3).padding(.vertical, 1)
-                .background(RoundedRectangle(cornerRadius: 3).fill(Color.secondary.opacity(0.12)))
+                .background(RoundedRectangle(cornerRadius: 4).fill(Color.secondary.opacity(0.12)))
                 .help(L("inspector.badge.relative.help"))
         }
     }
@@ -359,7 +366,7 @@ struct ObjectInspectorView: View {
                     // heard, so its boxes are locked with the automation glyph, the BPM with them.
                     multiBPMFields(sounds)
                         .disabled(sounds.contains(where: \.hasSpeedCurve))
-                        .opacity(sounds.contains(where: \.hasSpeedCurve) ? 0.4 : 1)
+                        .opacity(sounds.contains(where: \.hasSpeedCurve) ? 0.5 : 1)
                 }
             }
         }
@@ -381,7 +388,7 @@ struct ObjectInspectorView: View {
             .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.secondary.opacity(0.45)))
             .onSubmit { commitMultiBaseBPM(sounds) }
             .help(L("synoptic.wavBPM"))
-        Image(systemName: "arrow.right").font(.system(size: 8)).foregroundStyle(.tertiary)
+        Image(systemName: "arrow.right").font(.system(size: 9)).foregroundStyle(.tertiary)
         if snap.everySoundHasBase, let firstTarget = snap.firstTargetBPM {
             DragValueBox(
                 value: firstTarget,
@@ -635,7 +642,7 @@ struct ObjectInspectorView: View {
             .help(L("common.mute"))
         }
         .frame(height: SynopticLayout.sendRowH)
-        .opacity(allRefused ? 0.55 : 1)
+        .opacity(allRefused ? 0.5 : 1)
     }
 
     // 'stems': the destination, one menu. The background takes the current stem's colour; a mixed
@@ -674,13 +681,13 @@ struct ObjectInspectorView: View {
                             .foregroundStyle(.primary)
                         Spacer(minLength: 4)
                         Image(systemName: "chevron.up.chevron.down")
-                            .font(.system(size: 7))
+                            .font(.system(size: 9))
                             .foregroundStyle(.secondary)
                     }
                     .padding(.horizontal, 8).frame(height: 22)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 5).fill(tint.opacity(0.22)))
-                    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(tint.opacity(0.5)))
+                    .background(RoundedRectangle(cornerRadius: 6).fill(tint.opacity(0.22)))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(tint.opacity(0.5)))
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
@@ -831,7 +838,7 @@ struct ObjectInspectorView: View {
     private var emptyState: some View {
         VStack(spacing: 6) {
             Image(systemName: "waveform.badge.plus")
-                .font(.system(size: 28)).foregroundStyle(.tertiary)
+                .font(.system(size: 15)).foregroundStyle(.tertiary)
             Text(L("inspector.empty"))
                 .font(.callout).foregroundStyle(.secondary)
         }
@@ -878,7 +885,7 @@ private struct SelectionChip: View, Equatable {
                 .lineLimit(1).truncationMode(.middle)
             // Always laid out, shown only when muted: a mute must not reflow the whole bunch.
             Image(systemName: "speaker.slash.fill")
-                .font(.system(size: 8)).foregroundStyle(Color.black.opacity(0.5))
+                .font(.system(size: 9)).foregroundStyle(Color.black.opacity(0.5))
                 .opacity(muted ? 1 : 0)
         }
         .padding(.horizontal, round ? 8 : 5)

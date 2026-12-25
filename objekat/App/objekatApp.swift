@@ -71,10 +71,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// the one session is exactly what `applicationWillFinishLaunching` turns tabbing off to avoid.
     /// If SwiftUI does not answer it, nothing worse happens than before this method existed — and a
     /// click on the Dock icon still brings a window, which then takes the queued file.
-    /// NOT SEEN ON A SCREEN: this is the half of the feature that needs a real cold launch.
-    private func ensureDocumentWindowAfterLaunch() {
-        DispatchQueue.main.async { [weak self] in
-            guard let self, self.workspace == nil, !self.pendingOpenURLs.isEmpty else { return }
+    /// The same after ANY launch: macOS restores the windows of the last one, and when the last tab had been
+    /// closed (⌘W) before the application stopped, what it restores is no window at all.
+    private func ensureDocumentWindowAfterLaunch(after delay: Double = 0) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, self.workspace == nil, !LaunchArguments.process.headless else { return }
             let hasDocumentWindow = NSApp.windows.contains {
                 $0.styleMask.contains(.titled) && !($0 is NSPanel)
             }
@@ -128,6 +129,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             CommandContext.shared.viewModel?.notify(title, message)
         }
         CustomScripts.shared.reload()
+        // Late enough for a restored window to be there: two windows on one session is worse than a wait.
+        ensureDocumentWindowAfterLaunch(after: 1)
     }
 
     /// Tabs (INC 1): a native tab's own "+" would open a SECOND `WindowGroup` scene instance —
@@ -265,7 +268,7 @@ struct ObjekatMenus {
     private func selectTab(_ id: UUID) {
         Task {
             if case .failure(.blocked(let reasonKey)) = await workspace.select(id) {
-                viewModel.notify(L("tabs.switch.refused.title"), L(reasonKey))
+                viewModel.refuse(L(reasonKey), title: L("tabs.switch.refused.title"))
             }
         }
     }
@@ -275,7 +278,7 @@ struct ObjekatMenus {
     /// and nothing told the hand why.
     private func newTab() {
         if case .failure(.blocked(let reasonKey)) = workspace.newTab() {
-            viewModel.notify(L("tabs.switch.refused.title"), L(reasonKey))
+            viewModel.refuse(L(reasonKey), title: L("tabs.switch.refused.title"))
         }
     }
 
