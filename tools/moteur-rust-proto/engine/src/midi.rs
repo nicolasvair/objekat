@@ -40,11 +40,15 @@ pub unsafe extern "C" fn op_midi_in_push(m: *const MidiIn, clock: i64, a: u8, b:
 #[no_mangle]
 pub unsafe extern "C" fn op_midi_in_mute(m: *const MidiIn, off: i32) { (*m).off.store(off != 0, Release); }
 
-/// Les messages d'un bloc, `at` = décalage dans le bloc. Réservé d'avance : au-delà, on compte au lieu d'allouer.
+/// Les messages d'un bloc, `at` = décalage dans le bloc. Réservé d'avance : au-delà, on compte au lieu d'allouer. La seconde moitié
+/// ne sert qu'à relâcher : un bloc débordé perd des notes, jamais leur extinction.
 pub struct Events { pub v: Vec<OPMidi>, pub lost: u32 }
 impl Events {
-    pub fn new(used: bool) -> Self { Events { v: Vec::with_capacity(if used { LEN } else { 0 }), lost: 0 } }
-    pub fn add(&mut self, e: OPMidi) { if self.v.len() < self.v.capacity() { self.v.push(e) } else { self.lost += 1 } }
+    pub fn new(used: bool) -> Self { Events { v: Vec::with_capacity(if used { 2 * LEN } else { 0 }), lost: 0 } }
+    pub fn add(&mut self, e: OPMidi) {
+        let lets_go = is_off(e.b) || at_rest(e.b) || e.b[0] == RELEASE;
+        if self.v.len() < if lets_go { self.v.capacity() } else { LEN.min(self.v.capacity()) } { self.v.push(e) } else { self.lost += 1 }
+    }
     /// Tri stable et sans allocation (peu de messages, presque triés).
     pub fn sort(&mut self) {
         for i in 1..self.v.len() { let mut j = i; while j > 0 && self.v[j - 1].at > self.v[j].at { self.v.swap(j - 1, j); j -= 1; } }
@@ -415,5 +419,18 @@ mod tests {
         i.add(OPMidi { at: 5, b: [0xb1, 64, 0], live: 1 });
         p.run(&run(256), Some(&e), &mut i, &mut o);
         assert_eq!(o.v.iter().map(|x| x.b).collect::<Vec<_>>(), [[0xb1, 64, 0]], "relâchée hors du groupe");
+    }
+    /// Un bloc débordé perd des notes, jamais une extinction : l'instrument croirait la touche encore enfoncée, sans que rien ne la lui relâche.
+    #[test]
+    fn a_flooded_block_still_lets_go() {
+        let mut p = Player::default();
+        let u = [Run { len: 512, playing: true, ..Run::default() }];
+        let (mut i, mut o) = (Events::new(true), Events::new(true));
+        i.add(OPMidi { at: 0, b: [0x90, 61, 90], live: 0 });
+        for k in 0..600 { i.add(OPMidi { at: k / 2, b: [0x90, 60, 90], live: 0 }); }
+        i.add(OPMidi { at: 400, b: [0x80, 60, 0], live: 0 });
+        p.run(&u, None, &mut i, &mut o);
+        let mut held = 0; for x in &o.v { track(&mut held, x.b); }
+        assert!(o.lost > 0 && held == bit(61), "la note reste enfoncée");
     }
 }
