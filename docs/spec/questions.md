@@ -22,6 +22,7 @@
 | E-PRJ-06 | M-PRJ-17, M-PRJ-20 | Changer d'onglet est aussi refusé pendant un rendu de consolidé, l'édition d'un consolidé et un import vidéo (`tabSwitchBlocker`). |
 | E-PRJ-07 | M-PRJ-18 | L'envoi est retiré sans rien dire. |
 | E-PRJ-08 | I-PRJ-03 | Un projet qui s'ouvre dans un nouvel onglet ne peut pas être annulé. |
+| E-EDI-01 | M-EDI-10 | Le seuil est de 50 ms (`EditViewModel+Overlaps`, `minDur`) ; le crossfade reprend le même. |
 | E-GRP-01 | M-GRP-26 | Elle est remplacée par du silence. |
 | E-GRP-02 | M-GRP-25 | Il le fait sans prévenir. |
 | E-EXP-01 | S-EXP-03 | En direct, la qualité est un cran en dessous. |

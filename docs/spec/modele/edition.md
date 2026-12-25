@@ -18,8 +18,8 @@ Interface : [../interface/edition.md](../interface/edition.md), [../interface/ti
 
 ## Chevauchement
 
-- **M-EDI-09** Deux objets d'une même ligne ne se recouvrent pas, sauf dans un crossfade. Celui qu'on pose gagne : l'autre est rogné, coupé en deux ou supprimé.
-- **M-EDI-10** Un morceau de moins d'une microseconde n'existe pas : il est ignoré, jamais gardé.
+- **M-EDI-09** Deux objets d'une même ligne ne se recouvrent pas, sauf dans un crossfade. Celui qu'on pose gagne : l'autre est rogné, coupé en deux ou supprimé. Un bus infini n'écrase rien et n'est jamais écrasé.
+- **M-EDI-10** Un morceau de moins d'une microseconde n'existe pas : il est ignoré, jamais gardé. Quand un objet en recouvre un autre, un reste de moins de 10 ms est supprimé. **[écart E-EDI-01]**
 
 ## Coupe
 
