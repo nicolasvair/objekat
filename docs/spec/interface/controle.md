@@ -9,4 +9,4 @@ Modèle : [../modele/controle.md](../modele/controle.md)
 - **I-CTL-05** Une touche déjà prise par Objekat ou par macOS est refusée, avec le nom de ce qui l'utilise. Une lettre qui joue une note sur le clavier ordinateur est refusée seule, acceptée avec ⌘, ⌥, ⌃ ou ⇧. Si Objekat prend plus tard une touche déjà liée, le lien est gardé, inactif et signalé. Une même touche peut piloter plusieurs cibles.
 - **I-CTL-06** Couper un objet piloté demande quel morceau garde le lien : gauche, droite, les deux, ou aucun.
 - **I-CTL-07** Une fenêtre liste les scripts : marche/arrêt par projet, état, réglages, journal. **[écart E-CTL-07]**
-- **I-CTL-08** Le menu Extensions lance des outils externes ; une extension peut afficher un panneau ou dessiner sur la timeline.
+- **I-CTL-08** Une extension se lance depuis le menu Extensions ou par clic droit sur un objet. Elle peut ouvrir un panneau ou une fenêtre de dessin, et dessiner sur la timeline ; ce dessin n'est pas enregistré et disparaît quand elle se termine. Outils et panneaux permanents : M-CTL-15.
