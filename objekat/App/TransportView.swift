@@ -726,15 +726,16 @@ private struct ToolPickerButtons: View {
 /// How much the transport bar gives up to fit a narrow window, in the order it gives it up. The
 /// levels are CUMULATIVE — each one keeps everything the previous ones gave up — and ordered from
 /// the least to the most costly to the reader: tool names shorten to the key they already carry in
-/// bold, the waveform zoom loses its value, the project's total time goes, the stems lose their
-/// number, and last they keep only their number and VU (their bar scrolling for the rest, @see StemStripsToolbarView).
+/// bold, the waveform zoom loses its value, the project's total time goes, the stems' names
+/// shorten to four letters, then three, and last they keep only their number and VU (their bar scrolling for the rest, @see StemStripsToolbarView).
 /// `nonisolated`: carried inside the measurement `onGeometryChange` makes off the main actor.
 private nonisolated enum ToolbarDensity: Int, Comparable, Sendable {
-    case full, toolInitials, waveformIconOnly, noTotalTime, stemNamesOnly, compactStems
+    case full, toolInitials, waveformIconOnly, noTotalTime, stemFourLetters, stemThreeLetters, compactStems
 
     var stemLabel: StemStripLabel {
         switch self {
-        case .stemNamesOnly: .name
+        case .stemFourLetters: .fourLetters
+        case .stemThreeLetters: .threeLetters
         case .compactStems: .number
         default: .numberAndName
         }
@@ -774,7 +775,7 @@ private nonisolated struct ToolbarDensityProbe: Equatable, Sendable {
 /// The records below the current level would go stale when the content changes (a stem added or
 /// renamed, a tempo with more digits), so a change seen AT a level — two uncompressed readings in a
 /// row there, the window's width playing no part in either — shifts them by the same amount. Exact
-/// up to `noTotalTime`, where every level draws the stems alike; approximate from `stemNamesOnly`,
+/// up to `noTotalTime`, where every level draws the stems alike; approximate from `stemFourLetters`,
 /// whose strips are narrower than the full ones. What is still wrong then costs one frame: stepping
 /// down overflows and steps straight back up, the record raised.
 private final class ToolbarDensityMemo {

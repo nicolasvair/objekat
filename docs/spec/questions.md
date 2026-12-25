@@ -23,8 +23,7 @@
 | E-EXP-02 | S-EXP-04 | Le solo en cours s'entend dans le fichier. |
 | E-APP-01 | M-APP-06 | Un pan hors limites est ramené sans que la réponse le signale. Les autres valeurs restent à vérifier. |
 | E-APP-02 | M-APP-10 | Fenêtre ouverte, la question peut s'afficher et bloquer le script. Sans fenêtre, la réponse est « oui, continuer » : un projet modifié n'est pas enregistré. |
-| E-APP-03 | M-APP-05 | L'API est éteinte par défaut, avec une case dans les réglages. E-APP-04 est à corriger avant ; mesurer aussi le coût au repos. |
-| E-APP-04 | M-APP-13 | Un second Objekat prend l'adresse du premier, et fermer l'un peut supprimer celle de l'autre. Aucune liste des Objekat ouverts. |
+| E-APP-04 | M-APP-13 | Un second Objekat prend l'adresse du premier, et fermer l'un peut supprimer celle de l'autre. Aucune liste des Objekat ouverts. À corriger en premier : l'API est maintenant toujours allumée (M-APP-05). Son coût au repos n'est pas mesuré. |
 
 Détail, avec les endroits du code : [ecarts_design.md](ecarts_design.md).
 

@@ -11,7 +11,7 @@ Modèle : [../modele/mixage.md](../modele/mixage.md) · Son : [../moteur/mixage.
 - **I-MIX-05** Clic droit : renommer, supprimer, couleur (16). Supprimer demande confirmation et dit ce qui est perdu.
 - **I-MIX-06** ⌘R renomme quand la vue du stem est ouverte. Échap annule, quitter le champ valide.
 - **I-MIX-07** Déposer un plugin sur une bande l'ajoute au stem : il est déplacé, ou copié avec ⌥.
-- **I-MIX-08** Fenêtre étroite : bandes réduites au numéro et au VU, barre défilante.
+- **I-MIX-08** Fenêtre étroite : le numéro et le VU restent toujours. Le nom se raccourcit à quatre lettres, puis trois, et ne disparaît que si ça ne suffit pas ; la barre défile alors.
 - **I-MIX-09** Stem muet : bande à moitié effacée, nom barré, haut-parleur barré à la place du VU.
 - **I-MIX-10** Ni un stem ni le Main n'ont de réglage de volume (M-MIX-11).
 

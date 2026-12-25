@@ -13,10 +13,23 @@ import Perception
 // the end of the bar creates a new stem. The popover also allows renaming the stem (⌘R while it
 // is open — a click on the title no longer does) and detaching it from the Main (the 'route to main' checkbox).
 
-/// What a strip says of its bus, from the roomiest to the narrowest (@see ToolbarDensity). The number goes first: it is
-/// the strip's position, which can be counted, and the tooltip carries it.
+/// What a strip says of its bus, from the roomiest to the narrowest (@see ToolbarDensity). The number
+/// NEVER goes: it is the key that reaches the stem. The name shortens to its first letters, then goes (I-MIX-08).
 enum StemStripLabel {
-    case numberAndName, name, number
+    case numberAndName, fourLetters, threeLetters, number
+
+    func text(_ name: String) -> String {
+        switch self {
+        case .numberAndName: name
+        case .fourLetters: Self.start(of: name, 4)
+        case .threeLetters: Self.start(of: name, 3)
+        case .number: ""
+        }
+    }
+
+    private static func start(of name: String, _ count: Int) -> String {
+        String(name.trimmingCharacters(in: .whitespaces).prefix(count)).trimmingCharacters(in: .whitespaces)
+    }
 }
 
 struct StemStripsToolbarView: View {
@@ -422,12 +435,12 @@ private struct StemStripButton: View {
                     .strikethrough(stem.muted, color: .secondary)
                     .lineLimit(1)
             } else {
-                if let number, label == .numberAndName {
+                if let number {
                     Text(verbatim: "\(number)")
                         .font(.system(size: 9, weight: .bold).monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
-                Text(isMain ? L("stem.main.name") : stem.name)
+                Text(label.text(isMain ? L("stem.main.name") : stem.name))
                     .font(.system(size: 11, weight: isMain ? .semibold : .medium))
                     .strikethrough(stem.muted, color: .secondary)
                     .lineLimit(1)
