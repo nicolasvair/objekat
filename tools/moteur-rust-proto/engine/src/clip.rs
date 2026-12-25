@@ -390,7 +390,9 @@ impl Clip {
         }
         self.read_pos += n as f64 * self.speed;
         let exact = !compat && self.phases.is_none();
-        if exact { let x = self.base.0 + (pos - self.base.1) as f64 * self.ratio; self.p = x.floor() as i64; self.frac = x - x.floor(); }
+        // Refaite à chaque morceau, même à rapport simple : un tour de boucle qui répète son dernier échantillon recule d'un seul, trop peu
+        // pour être vu comme un saut, et la suite de la lecture ferait entendre ce qui est après OUT.
+        if !compat { let x = self.base.0 + (pos - self.base.1) as f64 * self.ratio; self.p = x.floor() as i64; self.frac = x - x.floor(); }
 
         let stereo = self.src.stereo();
         let chans = 1 + stereo as usize;
@@ -476,5 +478,35 @@ impl Clip {
         }
         if !stereo { r.copy_from_slice(l); }
         self.warp = Some(w);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::map::local;
+    #[test]
+    fn nothing_after_out() {
+        let (sr, per) = (48000.0, 0.0205001);      // 984,0048 échantillons : un tour sur deux cents en compte 985
+        let mut x = vec![0f32; 48000];
+        x[984] = 0.5;
+        let mut len = 0; let mut inc = 0;
+        // Un filtre réduit à une impulsion : la copie est exacte.
+        let table = Table { c: Box::leak(vec![1.0f32, 0.0, 0.0].into_boxed_slice()), inc: 1 };
+        let ph = Phases::new(table, 1.0).map(Arc::new);
+        assert!(ph.is_some());
+        let src = Source { ch: [x.as_ptr(), std::ptr::null()], frames: 48000, sr, stream: std::ptr::null() };
+        let mut c = Clip::new(src, 0.0, 0.0, 0.0, 1.0, None, None, false, None, sr, 512, table, ph);
+        let f = [Fold { start: 0, end: 480000, open: 0, close: 480000, inn: 0, len: 984, from: 0.0, per, sr }];
+        let (mut l, mut r) = (vec![0f32; 512], vec![0f32; 512]);
+        for b in 0..900i64 {
+            for u in local(std::ptr::null(), b * 512, 512, &f).iter() {
+                let w = u.off..u.off + u.len;
+                unsafe { c.render(u, sr, &mut l[w.clone()], &mut r[w], false) };
+                len += u.len; inc += u.turn as usize;
+            }
+            assert!(l.iter().all(|x| *x == 0.0), "bloc {b}");
+        }
+        assert!(len == 900 * 512 && inc > 400);
     }
 }
