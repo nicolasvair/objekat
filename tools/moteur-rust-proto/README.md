@@ -11,6 +11,9 @@ Hors de l'app : aucun interrupteur, aucune interface. Sert à trancher les seuil
 build/op-proto live PROJET --hosts=2 --kill-after=2 --count-allocs
 ../audio_state_guard.py run -- ./compare_live.py run --real --sr 96000 --app APP PROJET   # vraie carte, muette, à SA fréquence
 ./check_session.py --work DIR PARTIE...                      # transport, écoute, enregistrement, MIDI (parties : les fonctions du fichier)
+./invariants/invariants.py --work DIR --count 20 [--reduce]  # ce qui ne doit pas changer le son, sur des projets au hasard
+./sanitize.sh tsan && ./stress/tsan.py 0 8 2 [--app|--rt]    # courses entre fils ; temps réel du fil de la carte
+./stress/mutants.py --work DIR --n 60                        # ce que les tests ne surveillent pas (stress/README.md)
 ```
 
 - `objproto.h` : l'interface C. `engine/` : le moteur Rust (`lib.rs` graphe, `clip.rs` lecture, `dsp.rs`, `wait.rs` réveil).

@@ -450,3 +450,33 @@ Aucun bloc manqué. Avec un disque ralenti de 50 ms par lecture (`OP_DISK_MS`), 
 **Vérifié** : 207 comparaisons au bit près avec l'ancienne version, tout sur disque : 0 différence ; `verify --compat` 0 hors seuil ; `son` et `gestes` 68 sur 68, seuil normal et tout sur disque ;
 200 projets abîmés sous détecteur de mémoire ; disque éjecté, arraché, rebranché ; arraché pendant un export : l'export échoue avec un message ; fichier réécrit sur place.
 **Pas vérifié** : un vrai disque externe lent, une ouverture à froid, l'écoute. `scenario_volume_eject.py` veut l'app Debug (`debug.volume_eject_state`) : pas passé, `stress/unplug.py` couvre l'éjection.
+
+## Chasse aux bugs par d'autres méthodes (25 décembre 2026)
+
+**Méthode** : relations qui doivent toujours tenir (`invariants/`), fils (ThreadSanitizer, `sanitize.sh`, `stress/tsan.py`), temps réel (RealtimeSanitizer, `stress/tsan.py --rt`), mutations du code
+(`stress/mutants.py`), relecture ciblée des bords app / moteur. Mode d'emploi : `stress/README.md`.
+
+**Trouvé, reproduit, corrigé** (un commit chacun)
+
+| Souci | Méthode | Sous Tracktion |
+|---|---|---|
+| Pendant une prise, déplacer un bord de la boucle n'arrivait pas au moteur : la prise tournait dans l'ancienne boucle | relecture, `tools/scenario_rust_loop_rec.py` | suit tout de suite (joué) |
+| Changer de carte, de fréquence ou de tampon en lecture perdait la boucle | idem | pas joué |
+| Groupe bouclé : l'échantillon d'après OUT s'entendait à chaque tour (0,48 pour une impulsion de 0,5) | relations | pas joué ; `--compat` ne le fait pas |
+| Note jouée en direct hors du canal 1 (MPE) : son extinction automatique partait sur le canal 1 | relecture | par canal (code lu) |
+| Pédale, molette ou pression tenue quand l'écoute se coupe : restait enfoncée | relecture | pédales relâchées (code lu) |
+| Courbe de volume ou de panoramique : départ au milieu d'un pas de grille (-60,5 dBFS au pire, sans doute inaudible) | relations | pas comparé |
+| Plus de 255 gestes de transport pendant une prise : son départ devenait 0 | relecture | pas joué |
+| Plus de 1024 messages MIDI dans un bloc : des extinctions se perdaient (cas extrême, test unitaire seulement) | relecture | pas comparé |
+| Ne plus écouter une entrée posée après le Main : arrêt net (banc d'essai seulement, l'app a toujours un Main) | gestes sous TSan | sans objet |
+| `perf.audio_probe` lisait un graphe que l'autre fil détruisait (commande de diagnostic) | TSan | sans objet |
+
+**Mesuré** : TSan, 48 séances et 24 suites d'ouvertures de documents, plus rien que des faux positifs connus (std non instrumentée) et une lecture sans effet dans `op_morph_prepare`. RTSan, 30 séances : le fil de la
+carte n'alloue ni ne verrouille. Relations : 160 graines × 12 et 700 graines MIDI × 3.
+Mutations : 88 jugées, 51 vues, 2 qui ne compilent pas, 35 survivent. Celles lues sont surtout sans effet sur le son, ou dans la lecture sur disque, que le juge n'exerçait pas (ajouté depuis à `mutants.py`, pas
+relancé). Deux vrais trous de test comblés : l'anneau après un geste tardif, la courbure d'une automation (que `--compat` fait calculer par l'hôte, donc jamais comparée).
+
+**Laissé** : une courbe de panoramique garde un reste sous -91 dBFS sur 450 échantillons selon le départ ; la note d'un clip qui finit pile au bord d'un bloc s'éteint un échantillon trop tôt.
+**Soupçons NON reproduits** : fin de fichier d'une prise si le disque se fige au moment exact du stop (`rec.rs`) ; boucles de moins de 32 par bloc (`Runs`) dépassées dans de très gros blocs.
+
+**Pas couvert** : vraie carte, écoute, Intel, plugins tiers, fenêtres ; Miri, loom et la couverture de code (téléchargements nécessaires) ; la cause des rappels lents de `perf.xruns`.

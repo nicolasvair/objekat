@@ -47,6 +47,8 @@ def judge(d, w):
     for x in parts:
         if r := run([sys.executable, "check_session.py", "--work", w, *x], d): return "check_session" + (" (bloqué)" if r == "bloqué" else "")
     if r := run([sys.executable, "invariants/invariants.py", "--work", w, "--exe", d + "/build/op-proto", "--seed", "0", "--count", "8", "--jobs", "2"], d): return "invariants" + (" (bloqué)" if r == "bloqué" else "")
+    disk = dict(env0, OP_STREAM_MB="0")      # sans quoi la lecture par morceaux ne sert jamais : ces projets tiennent en mémoire
+    if r := run([sys.executable, "invariants/invariants.py", "--work", w, "--exe", d + "/build/op-proto", "--seed", "100", "--count", "5", "--jobs", "2"], d, env=disk): return "invariants, disque" + (" (bloqué)" if r == "bloqué" else "")
     return None
 def one(x):
     f, n, i, j, new, line = x; d, w = free.pop(); q = "%s/engine/src/%s.rs" % (d, f); s = open(q).read(); t = time.time()
