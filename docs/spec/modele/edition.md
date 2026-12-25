@@ -4,10 +4,10 @@ Interface : [../interface/edition.md](../interface/edition.md), [../interface/ti
 
 ## Objet
 
-- **M-EDI-01** Tout ce qui est sur la timeline est un objet : clip audio, clip MIDI, image, groupe, aux. Il n'y a pas de piste ; une ligne n'est qu'une position.
-- **M-EDI-02** Un objet porte : début, durée, ligne, nom, couleur, volume, pan, mute, fondus, vitesse, inversion, boucle, plugins, envois, courbes, marqueurs, stem.
+- **M-EDI-01** Tout ce qui est sur la timeline est un objet : clip audio, clip MIDI, image, groupe, aux. Il n'y a pas de piste ; une ligne n'est qu'une position. Les commentaires sont à part : ce ne sont pas des objets.
+- **M-EDI-02** Un objet porte : début, durée, ligne, nom, couleur, volume, pan, mute, fondus, vitesse, inversion, boucle, plugins, envois, courbes, marqueurs, stem. Chaque type n'utilise que ce qui a un sens pour lui.
 - **M-EDI-03** Un clip est une fenêtre sur un fichier. Rogner cache, n'efface jamais : rouvrir le bord rend la matière.
-- **M-EDI-04** Un clip ne s'étend pas au-delà de son fichier. Groupe et clip MIDI n'ont pas cette limite.
+- **M-EDI-04** Un clip ne s'étend pas au-delà de son fichier, sauf en boucle. Groupe et clip MIDI n'ont pas cette limite.
 
 ## Zéro
 
