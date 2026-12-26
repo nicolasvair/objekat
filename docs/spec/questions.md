@@ -35,6 +35,8 @@
 | E-VID-05 | S-VID-03 | Deux images au plus, les plus hautes ; les autres sont ignorées (`VideoResolver.maxLayers`). |
 | E-VID-06 | I-VID-10 | Le synoptique d'une image ne montre que ses effets (`VideoSynopticView`) ; vitesse, inversion et boucle existent dans le modèle et le rendu. |
 | E-VID-07 | M-VID-09, I-VID-11 | L'effet Transformation et ses poignées n'existent pas ; une image est toujours ajustée au cadre et centrée (`VideoComposer.fitted`). |
+| E-VID-08 | M-EXP-01, I-VID-12 | MP4 en H.264 seulement, à débit fixe selon la taille et la cadence (`VideoExportRenderer`). Ni H.265, ni ProRes, ni choix de qualité ; la taille estimée est vide pour une vidéo (`ExportPanelView`). |
+| E-VID-09 | M-EXP-05 | La file refuse une vidéo (`export.queue.error.video`) ; son image est lue dans le projet ouvert (`videoExportFrame`). |
 | E-PLG-01 | M-PLG-12 | Ouvrir le projet retire le plugin, après un message ; enregistrer ensuite le perd, avec ses courbes, ses liens et sa sidechain. |
 | E-PLG-02 | I-PLG-08 | Seul le nom d'une carte se glisse et se double-clique : les marges et la ligne du VU n'y répondent pas (`SynopticCardViews`). |
 | E-PLG-03 | I-PLG-09 | Un dépôt de plugin refusé se voit au curseur seulement ; la raison n'est donnée qu'à l'API (`EditViewModel+PluginDrop`). |
