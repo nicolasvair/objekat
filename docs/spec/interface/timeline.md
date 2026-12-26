@@ -81,5 +81,5 @@ Modèle : [../modele/edition.md](../modele/edition.md) · Courbes et fondus : [c
 ## Clavier
 
 - **I-TIM-47** Tenir une touche affiche, après un court délai, les raccourcis de cette touche.
-- **I-TIM-48** La dernière case de valeur touchée garde les flèches, les chiffres et ⌫ jusqu'à Échap ou un clic dans la timeline. ⌫ y remet la valeur neutre et n'efface jamais l'objet. Les flèches avec ⇧ ou ⌘ lui restent aussi. **[écart E-TIM-05]**
+- **I-TIM-48** La dernière case de valeur touchée garde les flèches, les chiffres et ⌫ jusqu'à Échap ou un clic dans la timeline. ⌫ y remet la valeur neutre et n'efface jamais l'objet. Les flèches avec ⇧ ou ⌘ lui restent aussi.
 - **I-TIM-49** Outils : E sélection, C coupe, V volume, P pan, A aux, F effets, 1 à 9 stem.
