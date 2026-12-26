@@ -41,7 +41,7 @@ Modèle : [../modele/edition.md](../modele/edition.md) · Courbes et fondus : [c
 
 ## Aimant
 
-- **I-TIM-26** Le début de l'objet accroche en priorité, puis sa fin. Un bord voisin attire à moins de 5 px et passe avant la grille. Un marqueur ou le point d'insertion attire aussi à moins de 5 px, sauf si une ligne de la grille est aussi proche. Sinon, c'est la grille. Les bords des enfants visibles d'un groupe ouvert attirent comme les autres. **[écart E-TIM-02]**
+- **I-TIM-26** Le début de l'objet accroche en priorité, puis sa fin. Un bord voisin attire à moins de 5 px et passe avant la grille. Un marqueur ou le point d'insertion attire aussi à moins de 5 px, sauf si une ligne de la grille est aussi proche. Sinon, c'est la grille. Les bords des enfants visibles d'un groupe ouvert attirent comme les autres.
 - **I-TIM-27** Les objets déplacés et leurs enfants ne servent jamais de cible. Un bord avant zéro non plus.
 - **I-TIM-28** À plusieurs, l'aimant décide d'un seul déplacement, celui de l'objet tenu.
 

@@ -204,5 +204,21 @@ def crossfade_says_why(t):
     t.check("an edge with no neighbour is no crossfade", r["stop"] is None and abs(r["room"] - 3.0) < 1e-3, r)
 
 
+@section("I-TIM-26")
+def what_attracts(t):
+    c = t.open(); src = t.sine(); c("project.set_snap", enabled=True)
+    land = lambda i, dt: c("debug.move_snap", id=i, raw_dt=dt)["start"]
+    near = lambda x, y: abs(x - y) < 1e-6
+    a = add(c, src, duration=1.0); k = add(c, src, lane=2, start=5.04, duration=1.23)
+    t.check("a neighbour's edge comes before a nearer grid line", near(land(a, 5.01), 5.04), land(a, 5.01))
+    t.check("…at less than 5 pixels", near(land(a, 5.1), 5.0), land(a, 5.1))
+    g = c("group.create", ids=[k, add(c, src, lane=2, start=6.9, duration=1.1)])["id"]
+    c("group.expand", id=g, expanded=False); t.check("the children of a folded group do not attract", near(land(a, 6.24), 6.0), land(a, 6.24))
+    c("group.expand", id=g, expanded=True); t.check("those of an open one do", near(land(a, 6.24), 6.27), land(a, 6.24))
+    c("object.trim", id=g, start=5.04, duration=1.0)
+    t.check("…but not what its window hides", near(land(a, 6.24), 6.0), land(a, 6.24))
+    t.check("a group carried away is not pulled by its own children", near(land(g, 0.17), 5.0), land(g, 0.17))
+
+
 if __name__ == "__main__":
     main(__doc__)

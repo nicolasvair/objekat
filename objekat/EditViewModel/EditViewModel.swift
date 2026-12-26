@@ -1945,40 +1945,47 @@ final class EditViewModel {
     /// VISIBLE rows count — a hidden row keeps its content but has stopped saying anything, and an
     /// edge jumping onto something nobody can see reads as a fault.
     ///
-    /// The scope of the objects is deliberately the top level, exactly as it was: a child's edges
-    /// live inside its group's window, and the group's own two edges already stand for them.
+    /// The objects are those one SEES: the top level, and the children of an open group — the part of their
+    /// edges its window shows. An infinite one has no edge (the window it stores means nothing).
     ///
     /// `excluding` holds ids, and they may be an OBJECT's or a MARK's — the ids are unique across
     /// both. A mark has to be able to exclude itself for one reason that only shows once a mark is
     /// dragged: the band's drag writes into the model on every frame, so the mark stands where the
-    /// hand last put it, and left in this list it would be its own target. Well within the eight
-    /// pixels of tolerance, it would win every time, and the mark would stick to its own previous
-    /// position until the hand tore it eight pixels away — a magnet with nothing on the other end.
+    /// hand last put it, and left in this list it would be its own target. Well within the
+    /// tolerance, it would win every time, and the mark would stick to its own previous
+    /// position until the hand tore it away — a magnet with nothing on the other end.
     /// The same reason objects are excluded, and it went unnoticed only because a mark had no
     /// gesture that snapped it.
     ///
     /// `includeCaret`: the caret's instant is one more target (@see CaretSnap). Only the gestures that
     /// carry or trim an OBJECT's edge ask for it — the move and the two trims; a click, the ruler,
     /// the loop, a mark or a crossfade do not.
-    func snapTargets(excluding: Set<UUID> = [], includeCaret: Bool = false) -> [Double] {
-        var out: [Double] = []
-        for item in items where !excluding.contains(item.id) {
-            out.append(item.startTime)
-            out.append(item.startTime + item.duration)
-        }
+    func snapTargets(excluding: Set<UUID> = [], includeCaret: Bool = false) -> SnapTargets {
+        var out = SnapTargets()
+        var windows: [UUID: ClosedRange<Double>] = [:]          // what each open group shows, a parent coming first
         for lane in markerLanes where lane.isVisible {
             for m in lane.markers where !excluding.contains(m.id) {
-                out.append(m.time)
-                if m.isRegion { out.append(m.endTime) }
+                out.marks.append(m.time)
+                if m.isRegion { out.marks.append(m.endTime) }
             }
         }
-        for e in laneEntries where !excluding.contains(e.item.id) {
+        for e in laneEntries {
+            let shown = e.parentID.flatMap { windows[$0] } ?? (-Double.infinity ... .infinity)
+            let end = e.absStart + e.item.duration
+            if e.item.showsChildrenInline {
+                let lo = max(shown.lowerBound, e.absStart), hi = min(shown.upperBound, end)
+                windows[e.item.id] = e.item.isInfiniteBus ? shown : lo...max(lo, hi)
+            }
+            guard !excluding.contains(e.item.id) else { continue }
+            if !e.item.isInfiniteBus {
+                for edge in [e.absStart, end] where shown.contains(edge) { out.edges.append(edge) }
+            }
             // Behind an edge: kept in the model, not drawn, hence not a target either — the same
             // bound `ObjectMarkersOverlay` draws by. A mark waiting for a trim to be reopened
             // must not pull an edge onto a place nothing shows (@see Array where Element == Marker).
             for m in e.item.markers where !excluding.contains(m.id)
                                        && e.item.showsMarker(at: m.time) {
-                out.append(e.absStart + m.time)
+                out.marks.append(e.absStart + m.time)
             }
         }
         // The edges of the comments ON SCREEN (Q-I5): a comment is a box of the timeline like an
@@ -1986,17 +1993,17 @@ final class EditViewModel {
         // carries are `excluding` (its own ids): the model still holds them where they were.
         if CommentRules.commentsAreSnapTargets {
             for p in visibleComments where !excluding.contains(p.id) {
-                out.append(p.absStart)
-                out.append(p.absEnd)
+                out.edges.append(p.absStart)
+                out.edges.append(p.absEnd)
             }
         }
         if includeCaret,
            let c = CaretSnap.target(cursor: cursorPosition, caretLane: caretLane,
                                     hasTimeSelection: timeSelection != nil) {
-            out.append(c)
+            out.marks.append(c)
         }
         // An edge (or a mark) before 0 is not drawn, so nothing may land on it (@see ZeroFloor, R9).
-        return out.filter(ZeroFloor.isSnapTarget)
+        return out.filtered(ZeroFloor.isSnapTarget)
     }
 
     /// A pure snap (the grid + the marks), with NO side effect. Usable on every
@@ -2019,15 +2026,15 @@ final class EditViewModel {
         let grid: Double
         let threshold: Double
         let eps: Double
-        let targets: [Double]
+        let targets: SnapTargets
     }
 
     func snapFrame(excluding: Set<UUID> = [], includeCaret: Bool = false) -> SnapFrame {
         guard effectiveSnapEnabled else {
-            return SnapFrame(enabled: false, grid: 0, threshold: 0, eps: 0, targets: [])
+            return SnapFrame(enabled: false, grid: 0, threshold: 0, eps: 0, targets: SnapTargets())
         }
         return SnapFrame(enabled: true, grid: effectiveSnapGrid,
-                         threshold: 8.0 / pixelsPerSecond,
+                         threshold: SnapReach.pixels / pixelsPerSecond,
                          // The grid won — but it may have won ON a mark. Half a pixel of tolerance:
                          // the two are computed by different routes and an exact equality would
                          // almost never hold.
@@ -2037,15 +2044,10 @@ final class EditViewModel {
 
     static func snappedTime(_ t: Double, in f: SnapFrame) -> (time: Double, onTarget: Bool) {
         guard f.enabled else { return (t, false) }
-        let g = f.grid
-        let gridSnap = g > 0 ? (t / g).rounded() * g : t
-        var best: Double? = nil
-        for target in f.targets {
-            guard abs(target - t) <= f.threshold else { continue }
-            if best == nil || abs(target - t) < abs(best! - t) { best = target }
-        }
-        if let b = best, abs(b - t) < abs(gridSnap - t) { return (b, true) }
-        return (gridSnap, f.targets.contains { abs($0 - gridSnap) <= f.eps })
+        let onGrid = SnapReach.gridPoint(near: t, interval: f.grid)
+        if let target = SnapReach.target(near: t, in: f.targets, tolerance: f.threshold,
+                                         gridTravel: f.grid > 0 ? abs(onGrid - t) : nil) { return (target, true) }
+        return (onGrid, f.targets.contains(onGrid, within: f.eps))
     }
 
     /// `snapTime` on a frame taken earlier, writing the guide ONLY when it changes: the guide is an

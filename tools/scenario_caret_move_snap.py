@@ -7,7 +7,7 @@
     objekat.app/Contents/MacOS/objekat --headless --api --no-audio --no-recent --socket=/tmp/o.sock
     ./scenario_caret_move_snap.py /tmp/o.sock
 
-At the default zoom (100 px/s) the grid is 0.5 s and the tolerance 0.08 s. The caret stands at 4.27,
+At the default zoom (100 px/s) the grid is 0.5 s and the tolerance 0.05 s. The caret stands at 4.27,
 OFF the grid and far from every other edge: only the caret can pull a start (or an end) onto it.
 
 Exit: 0 if every assertion passes, 1 otherwise.
@@ -78,7 +78,7 @@ check(abs(r["start"] + 1.0 - 4.27) < EPS, "the END (start + 1.0) lands on the ca
 check(r["guide"] is not None and r["guide"]["on_target"] and abs(r["guide"]["time"] - 4.27) < EPS,
       "guide on the caret, lit: %s" % r["guide"])
 
-# ── 3. Out of reach (more than 8 px = 0.08 s): the grid decides ───────────────────────────
+# ── 3. Out of reach (more than 5 px = 0.05 s): the grid decides ───────────────────────────
 r = snap(a, 4.10)
 check(abs(r["start"] - 4.0) < EPS and not r["guide"]["on_target"],
       "raw start 4.10 is out of the caret's reach: grid 4.0, guide grey: %s %s" % (r["start"], r["guide"]))

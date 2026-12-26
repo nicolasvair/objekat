@@ -12,7 +12,7 @@ extension EditViewModel {
     /// `moved` are the objects the gesture carries. What the drag does first — cut everything that
     /// straddles the two bounds (`prepareTimeSelectionTranslate`) — leaves, outside the range, the
     /// two scraps of each object cut: one ENDING exactly at the start, one STARTING exactly at the
-    /// end. Left in the targets they would be a magnet on oneself: eight pixels of reach around the
+    /// end. Left in the targets they would be a magnet on oneself: a few pixels of reach around the
     /// very place the range has just left, winning every time, so the range would stick to a travel
     /// of zero. They are recognised by where they touch the range, on its own lanes. (With ⌥ nothing
     /// is cut and nothing is carried out of its place: the originals stay, and they ARE targets —
@@ -56,10 +56,9 @@ extension EditViewModel {
                               excluding: Set<UUID>) -> SelectionMoveSnap.Result {
         SelectionMoveSnap.resolve(
             lo: range.lowerBound, hi: range.upperBound, rawDt: rawDt,
-            // Only the REAL marks: the grid is the second step of the precedence, never a rival.
-            targets: effectiveSnapEnabled ? snapTargets(excluding: excluding) : [],
+            targets: effectiveSnapEnabled ? snapTargets(excluding: excluding) : SnapTargets(),
             gridInterval: effectiveSnapGrid,
-            tolerance: 8.0 / pixelsPerSecond,
+            tolerance: SnapReach.pixels / pixelsPerSecond,
             onTargetEpsilon: 0.5 / max(Self.minPixelsPerSecond, pixelsPerSecond),
             snapEnabled: effectiveSnapEnabled,
             minDt: -range.lowerBound)
@@ -75,7 +74,7 @@ extension EditViewModel {
     }
 
     /// The snap of a plain MOVE of objects (no time selection) by `rawDt`: the grabbed object's two
-    /// edges are the ONLY references, and its START has priority (@see `ObjectMoveSnap`): a real mark
+    /// edges are the ONLY references, and its START has priority (@see `ObjectMoveSnap`): a target
     /// within reach of the start wins even if the end is nearer to one, then the end, then the grid on
     /// the start. The other moved objects only follow with the same `dt`, and nothing carried by the
     /// hand is a target. The caret IS one (@see CaretSnap). Leaves the guide where the winner landed.

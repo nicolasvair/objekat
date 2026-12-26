@@ -3,7 +3,7 @@ import Foundation
 // What a time selection LANDS ON when it is carried by the hand — the arithmetic, with no model
 // and no view behind it, so it can be compiled and asserted alone:
 //
-//     swiftc -parse-as-library ../objekat/Shared/SelectionMoveSnap.swift test_selection_move_snap.swift \
+//     swiftc -parse-as-library ../objekat/Shared/SnapReach.swift ../objekat/Shared/SelectionMoveSnap.swift test_selection_move_snap.swift \
 //         -o /tmp/selmovesnap && /tmp/selmovesnap
 //
 // Why it is not `EditViewModel.snappedTime`. That one answers "where does THIS instant land", and
@@ -18,12 +18,11 @@ import Foundation
 // mark its own bounds were nowhere near). The order of precedence, in two steps (the first one that
 // finds something decides):
 //
-//   1. A REAL target — an edge, a marker, a region's bound; the grid does not count — within the
+//   1. A target (@see SnapReach: a neighbour's edge, or a mark when no grid line is as near) within the
 //      tolerance of the range's START (the caret): the start lands on it, EVEN IF the end is nearer
 //      to a target of its own (the start has priority, decided 17 November 2026 — the same rule as
-//      an object's move, @see ObjectMoveSnap). A real target is never beaten by the grid, which
-//      `snappedTime` allows.
-//   2. Otherwise a real target within the tolerance of the range's END: the end lands on it.
+//      an object's move, @see ObjectMoveSnap).
+//   2. Otherwise a target within the tolerance of the range's END: the end lands on it.
 //   3. Otherwise the grid, on the range's START.
 //
 // With the snap off (⌘ inverts it, that is the caller's business) nothing is looked at: the range
@@ -54,28 +53,20 @@ enum SelectionMoveSnap {
     }
 
     /// - `lo`, `hi`: the range BEFORE the travel. `rawDt`: what the hand asked for.
-    /// - `targets`: the real marks, the grid aside (@see `EditViewModel.snapTargets`).
+    /// - `targets`: what is on screen, the grid aside (@see `EditViewModel.snapTargets`).
     /// - `gridInterval`: the grid; <= 0 means none.
-    /// - `tolerance`: the reach of a target, in seconds (8 px, so it follows the zoom).
+    /// - `tolerance`: the reach of a target, in seconds (`SnapReach.pixels`, so it follows the zoom).
     /// - `onTargetEpsilon`: how close a grid line must fall to a mark to count as landing on it.
     /// - `minDt`: the floor of the travel (the range's start at zero is `-lo`).
     static func resolve(lo: Double, hi: Double, rawDt: Double,
-                        targets: [Double], gridInterval: Double,
+                        targets: SnapTargets, gridInterval: Double,
                         tolerance: Double, onTargetEpsilon: Double,
                         snapEnabled: Bool, minDt: Double) -> Result {
 
-        // The nearest target within reach of `t`: its value and how far it is.
-        func nearest(to t: Double) -> (value: Double, distance: Double)? {
-            var best: (value: Double, distance: Double)? = nil
-            for target in targets {
-                let d = abs(target - t)
-                guard d <= tolerance else { continue }
-                if best == nil || d < best!.distance { best = (target, d) }
-            }
-            return best
-        }
-        func gridPoint(near t: Double) -> Double {
-            gridInterval > 0 ? (t / gridInterval).rounded() * gridInterval : t
+        let onGrid = SnapReach.gridPoint(near: lo + rawDt, interval: gridInterval)
+        func nearest(to t: Double) -> Double? {
+            SnapReach.target(near: t, in: targets, tolerance: tolerance,
+                             gridTravel: gridInterval > 0 ? abs(onGrid - (lo + rawDt)) : nil)
         }
 
         var dt = rawDt
@@ -84,16 +75,15 @@ enum SelectionMoveSnap {
 
         if snapEnabled {
             if let l = nearest(to: lo + rawDt) {
-                // 1. the range's start against the real marks: it has priority
-                dt = l.value - lo; edge = .start; onTarget = true
+                // 1. the range's start against the targets: it has priority
+                dt = l - lo; edge = .start; onTarget = true
             } else if let h = nearest(to: hi + rawDt) {
-                // 2. the range's end against the real marks
-                dt = h.value - hi; edge = .end; onTarget = true
+                // 2. the range's end against the targets
+                dt = h - hi; edge = .end; onTarget = true
             } else if gridInterval > 0 {
                 // 3. the grid, on the start
-                let pLo = gridPoint(near: lo + rawDt)
-                dt = pLo - lo; edge = .start
-                onTarget = targets.contains { abs($0 - pLo) <= onTargetEpsilon }
+                dt = onGrid - lo; edge = .start
+                onTarget = targets.contains(onGrid, within: onTargetEpsilon)
             }
         }
 
