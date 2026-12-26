@@ -32,7 +32,6 @@
 | E-EDI-04 | M-EDI-30 | Un réglage dans un plugin externe ne crée pas de pas : ⌘Z l'annule avec le geste d'avant. Limite : certains changements ne sont pas annoncés à Objekat. |
 | E-EDI-06 | I-EDI-12 | Dans un consolidé ouvert, ⌘Z abandonne toute l'édition et le referme (`performUndoShortcut`), comme Échap. Travail délicat. |
 | E-EDI-07 | S-EDI-08 | Couper pendant la lecture laisse un bloc audio de silence sur l'objet coupé (commentaire de `cutAsked`, jamais mesuré ici). Travail délicat dans le moteur. |
-| E-GRP-03 | I-GRP-01 | Le groupe se pose par-dessus l'objet resté entre les autres (`createGroup`, `makeSubgroup`). |
 | E-GRP-04 | I-GRP-01 | Un objet d'un groupe et un objet hors groupe : le premier est ignoré sans le dire. Deux objets de deux groupes : rien ne se passe (`createGroupFromSelection`). |
 | E-GRP-05 | I-GRP-03 | La partie cachée des enfants redevient audible et peut se superposer à un voisin (`disbandGroup`). |
 | E-GRP-06 | M-GRP-10 | La boucle exclut l'inversion et la courbe de vitesse (`canLoop`, `canAutomateSpeed`). Inverser un clip en boucle l'éteint sans le dire et garde la longueur, donc une partie peut être silencieuse. Pas prioritaire. |

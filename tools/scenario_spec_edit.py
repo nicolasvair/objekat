@@ -82,5 +82,20 @@ def duplicate_pushing(t):
     t.check("a whole group", len(n) == 1 and spans(c, g, n[0], e) == [(0, 3), (3, 6), (6, 7)], spans(c, g, n[0], e))
 
 
+@section("I-GRP-01")
+def a_group_covers_nothing(t):
+    c = t.open(); src = t.sine()
+    a, b, d = (add(c, src, start=2.0 * i, duration=1.0) for i in range(3))
+    e = add(c, src, lane=1, start=0.0, duration=1.0)
+    g = c("group.create", ids=[a, d])["id"]
+    r = rows(c)
+    t.check("an object between the two keeps its row, the group takes the nearest free one",
+            r[b]["lane"] == 0 and r[g]["lane"] == 2 and spans(c, g) == [(0, 5)], [(r[x]["lane"]) for x in (b, e, g)])
+    c("edit.undo")
+    p = c("group.create", ids=[a, b, d])["id"]; c("group.expand", id=p, expanded=True)
+    g = c("group.create", ids=[a, d])["id"]; r = rows(c)
+    t.check("the same inside a group", r[g]["parent"] == p and r[g]["lane"] == r[b]["lane"] + 1, (r[b], r[g]))
+
+
 if __name__ == "__main__":
     main(__doc__)

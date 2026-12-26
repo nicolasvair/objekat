@@ -431,6 +431,17 @@ extension EditViewModel {
         }
     }
 
+    /// The row a group covering [lo, hi] takes: its own, or the nearest one it covers nothing on (I-GRP-01),
+    /// below before above.
+    private func freeGroupLane(near lane: Int, lo: Double, hi: Double, among siblings: [SoundObject]) -> Int {
+        var d = 0
+        while true {
+            for l in [lane + d, lane - d] where l >= 0
+                && !emptyGroupWouldOverlap(lane: l, lo: lo, hi: hi, among: siblings) { return l }
+            d += 1
+        }
+    }
+
     func createGroup(from ids: Set<UUID>) {
         if refusedBySession(.regroup, ids: ids) { return }
         // The selected top-level items: clips AND groups.
@@ -445,7 +456,8 @@ extension EditViewModel {
 
         let groupStart   = members.map(\.startTime).min()!
         let groupEnd     = members.map { $0.startTime + $0.duration }.max()!
-        let groupLane    = members.min(by: { $0.startTime < $1.startTime })?.lane ?? 0
+        let groupLane    = freeGroupLane(near: members.min(by: { $0.startTime < $1.startTime })?.lane ?? 0,
+                                         lo: groupStart, hi: groupEnd, among: items.filter { !ids.contains($0.id) })
 
         // Children: their lane relative to the new group, their startTime kept (absolute), their bus aligned on
         // the group's (a child has no bus of its own). The groups included keep their
@@ -546,7 +558,8 @@ extension EditViewModel {
         // Children in absolute startTime: the sub-group's bounds.
         let groupStart = bounds?.lowerBound ?? selected.map(\.startTime).min()!
         let groupEnd   = bounds?.upperBound ?? selected.map { $0.startTime + $0.duration }.max()!
-        let minLane    = selected.map(\.lane).min() ?? fallbackLane   // lanes relative to the parent
+        let minLane    = freeGroupLane(near: selected.map(\.lane).min() ?? fallbackLane,   // lanes relative to the parent
+                                       lo: groupStart, hi: groupEnd, among: parentChildren.filter { !ids.contains($0.id) })
 
         // The sub-group's children: their lane relative to the sub-group, their startTime kept (absolute).
         // Captures the plugin state BEFORE removeFromEngine (a re-sync through addChild otherwise defaults).
