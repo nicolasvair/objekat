@@ -14,7 +14,7 @@ Interface : [../interface/liens.md](../interface/liens.md) · Son : [../moteur/l
 
 ## Canaux
 
-- **M-LIE-08** Un plugin s'insère en stéréo, même sur un son mono. On peut le passer en mono à la main ; un plugin qui n'existe qu'en mono reste mono. Sa largeur ne change jamais seule. **[écart E-LIE-05]**
+- **M-LIE-08** Un plugin s'insère en stéréo, même sur un son mono. On peut le passer en mono à la main ; un plugin qui n'existe qu'en mono reste mono. Sa largeur ne change jamais seule.
 - **M-LIE-09** Un seul choix de canal par câble ; il vaut pour tout ce qui suit. Si on retire le plugin qui séparait deux câbles ayant chacun un choix, le premier des deux reste. Exception : le choix placé juste avant un plugin mono part avec ce plugin.
 
 ## Melodyne

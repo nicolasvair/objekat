@@ -88,5 +88,19 @@ def the_audio_button_says_so(t):
     c("audio.set_input_device"); t.check("until one is accepted", said()["current"] == [], said())
 
 
+@section("M-LIE-08")
+def a_stereo_plugin_on_a_mono_sound(t):
+    c = t.open(); a = add(c, t.sine(seconds=2.0)); path = lambda n: t.path(n + ".wav")
+    dry = c.export(path("dry"), 0.0, 2.0)
+    r = c("plugin.add", host=a, identifier="AudioUnit:Effects/" + APPLE_AU[0]); c.idle(1.0); p = r["plugin"]["id"]
+    i, q = next((i, q) for i, q in enumerate(c("plugin.get_params", plugin=p)["params"]) if "cutoff" in q["name"].lower())
+    c("plugin.set_param", plugin=p, index=i, value=q["max"]); c.idle()
+    w = c("plugin.channel_layouts", host=a, plugin=p)
+    t.check("the plugin is in stereo", (w["inputs"], w["outputs"]) == (2, 2), w)
+    wet = c.export(path("wet"), 0.0, 2.0); d, l = level(dry, 1.0, 0.5), level(wet, 1.0, 0.5)
+    t.check("the mono sound comes out of both sides alike", len(wet) == 2 and max(abs(x - y) for x, y in zip(*wet)) < 1e-4)
+    t.check("…at its level", abs(d - l) < 0.5 and d > -40, (d, l))
+
+
 if __name__ == "__main__":
     main(__doc__)
