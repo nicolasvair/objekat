@@ -496,7 +496,8 @@ extension EditViewModel {
     }
 
     /// The cmd+G entry point on an item selection (outside a TimeSelection).
-    /// Routes: a sub-group inside a common parent, otherwise a top-level group (the existing one).
+    /// Routes: a sub-group inside a common parent, a top-level group at the root. Objects of different
+    /// parents are refused, and it is said (I-GRP-01).
     func createGroupFromSelection(_ ids: Set<UUID>) {
         // An item one of whose ANCESTORS is itself selected already leaves with that ancestor:
         // keeping it would make two different parents count (the group and the root) and would send
@@ -512,15 +513,16 @@ extension EditViewModel {
         }
         guard !members.isEmpty else { return }
         let parentIDs = Set(members.map { parentGroup(for: $0)?.id })
+        guard parentIDs.count == 1 else { refuse(L("refusal.group.parents")); return }
         // A MIXED selection (objects + comments): the comments laid in the frame the new group is
         // born into come with it (Q-D3). Read BEFORE the grouping, which resets the selection.
-        let frame: UUID? = (parentIDs.count == 1 ? parentIDs.first : nil) ?? nil
+        let frame: UUID? = parentIDs.first ?? nil
         let notes = selectedCommentIDs(inFrame: frame)
         let memberLanes = Set(members.compactMap { find(id: $0)?.lane })
-        if parentIDs.count == 1, let common = parentIDs.first, let commonParent = common {
+        if let commonParent = frame {
             createGroup(from: members, in: commonParent)   // all children of ONE SAME group
         } else {
-            createGroup(from: members)                     // top-level or a mixture → unchanged
+            createGroup(from: members)
         }
         // The grouping leaves the new group alone selected; anything else means it was refused.
         if !notes.isEmpty, selectedIDs.count == 1, let newID = selectedIDs.first,

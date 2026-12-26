@@ -96,6 +96,12 @@ def a_group_covers_nothing(t):
     g = c("group.create", ids=[a, d])["id"]; r = rows(c)
     t.check("the same inside a group", r[g]["parent"] == p and r[g]["lane"] == r[b]["lane"] + 1, (r[b], r[g]))
 
+    out = add(c, src, lane=9); n = len(rows(c))
+    e = c.fails("group.create", ids=[b, out])
+    t.check("a child and an object outside: refused, and said", e and "same group" in str(e) and len(rows(c)) == n, e)
+    e = c.fails("group.create", ids=[b, a])
+    t.check("two children of two groups: refused too", e and "same group" in str(e) and len(rows(c)) == n, e)
+
 
 if __name__ == "__main__":
     main(__doc__)

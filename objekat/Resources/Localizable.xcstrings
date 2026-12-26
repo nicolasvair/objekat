@@ -22427,6 +22427,29 @@
         }
       }
     },
+    "refusal.group.parents": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These objects are not in the same group."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estos objetos no están en el mismo grupo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ces objets ne sont pas dans le même groupe."
+          }
+        }
+      }
+    },
     "refusal.insertTime.loop": {
       "extractionState": "manual",
       "localizations": {

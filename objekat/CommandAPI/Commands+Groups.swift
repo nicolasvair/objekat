@@ -12,7 +12,8 @@ extension CommandRegistry {
 
         register("group.create",
                  summary: "Groups objects (default: the current selection). A subgroup if every "
-                        + "member shares the same parent, a root group otherwise.",
+                        + "member shares the same parent, a root group if none has one; `invalid_state` "
+                        + "for objects of different groups.",
                  params: [ParamSpec("ids", "array<uuid>", required: false,
                                     "Objects to group; default = current selection."),
                           Self.newGroupStemParam],
@@ -32,6 +33,9 @@ extension CommandRegistry {
             // Naming the group just created: compare the identifiers before and after. (All the
             // grouping paths now leave the selection on the new group, but a time-selection or
             // no-op path would not say so; the comparison needs no assumption about it.)
+            guard Set(ids.map { vm.parentGroup(for: $0)?.id }).count == 1 || ids.contains(where: { id in
+                vm.parentGroup(for: id).map { ids.contains($0.id) } ?? false
+            }) else { throw CommandError(code: .invalid_state, message: "the objects are not in the same group") }
             let before = Set(vm.laneEntries.map(\.item.id))
             vm.createGroupFromSelection(ids)
             let created = vm.laneEntries.map(\.item.id).filter { !before.contains($0) }
