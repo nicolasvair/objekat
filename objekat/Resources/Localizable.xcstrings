@@ -13940,6 +13940,52 @@
         }
       }
     },
+    "inputs.pair.refused": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose two neighbouring mono inputs."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elija dos entradas mono contiguas."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez deux entrées mono voisines."
+          }
+        }
+      }
+    },
+    "inputs.pair.refused.recording": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not while recording."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No durante una grabación."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas pendant un enregistrement."
+          }
+        }
+      }
+    },
     "inputs.rename.help": {
       "extractionState": "manual",
       "localizations": {
@@ -14120,6 +14166,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Supprimer la paire"
+          }
+        }
+      }
+    },
+    "inputs.unpair.refused": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No pair chosen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ningún par elegido."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune paire choisie."
           }
         }
       }
@@ -28748,6 +28817,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Créer une branche parallèle"
+          }
+        }
+      }
+    },
+    "synoptic.menu.createBranch.refused": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A plugin of an FX link stays in its block: the whole block goes parallel."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un plugin de un FX link se queda en su bloque: es el bloque entero el que pasa en paralelo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un plugin d'un FX link reste dans son bloc : c'est le bloc entier qui passe en parallèle."
           }
         }
       }

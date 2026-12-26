@@ -163,12 +163,10 @@ struct MidiInputsSection: View {
             .padding(.horizontal, InputRowStyle.horizontalPadding).padding(.vertical, InputRowStyle.stripSpacing / 2)
             .contextMenu {
                 WithPerceptionTracking {
-                    if chain.instrument != nil {
-                        Button(L("inputs.instrument.remove")) { viewModel.removeInputInstrument(chainKey: key) }
-                    }
-                    if !chain.plugins.isEmpty {
-                        Button(L("inputs.fx.removeAll")) { viewModel.clearMidiInputFX(chainKey: key) }
-                    }
+                    Button(L("inputs.instrument.remove")) { viewModel.removeInputInstrument(chainKey: key) }
+                        .disabled(chain.instrument == nil)
+                    Button(L("inputs.fx.removeAll")) { viewModel.clearMidiInputFX(chainKey: key) }
+                        .disabled(chain.plugins.isEmpty)
                 }
             }
     }

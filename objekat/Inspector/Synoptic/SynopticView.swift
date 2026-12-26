@@ -281,8 +281,10 @@ struct SynopticView: View {
                     .contextMenu {
                         // A parallel branch of this card — of the selected run round it when it is selected
                         // (@see SynopticBranchRun.around). Never for a bin's instance: its block is branched whole.
-                        if !c.plugin.inFXBlock, let branch = actions.onBranch {
+                        if let branch = actions.onBranch {
                             Button(L("synoptic.menu.createBranch")) { branch(.plugin(c.plugin.id)) }
+                                .disabled(c.plugin.inFXBlock)
+                                .help(c.plugin.inFXBlock ? L("synoptic.menu.createBranch.refused") : "")
                         }
                         // The width of the main bus: mono / mono→stereo / stereo (only an external plugin has one).
                         if c.plugin.gainStage == nil, let menu = actions.channelMenu?(c.plugin.id) {

@@ -1178,17 +1178,18 @@ private struct FinderSlotsBar: View {
                 Circle().strokeBorder(colour.opacity(0.6), lineWidth: 1).frame(width: 9, height: 9)
             }
         }
-        // ⌥ held over the slot: the trash takes the WHOLE dot (nothing moves, the click is the capsule's
+        // ⌥ held over the slot: the trash covers the WHOLE dot (nothing moves, the click is the capsule's
         // own ⌥ + click, which removes the slot).
         .overlay {
             if optionHeld, hoveredID == slot.id, draggingID == nil {
                 ZStack {
                     Circle().fill(Color.black.opacity(0.5))
                     Image(systemName: "trash")
-                        .font(.system(size: 7, weight: .bold))
+                        .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(Color.white)
                 }
-                .frame(width: 9, height: 9)
+                // Wider than the dot it stands for: an overlay, nothing moves.
+                .frame(width: 14, height: 14)
                 .allowsHitTesting(false)
             }
         }
