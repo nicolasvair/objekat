@@ -680,7 +680,7 @@ extension EditViewModel {
                                                        capturedGroupIDs: carvedGroups)
             pushUndo()
             guard carveTimeRange(lo: lo, hi: hi, lanes: sel.lanes) || !cut.isEmpty else {
-                _ = undoStack.popLast()
+                dropUndoPoint()
                 return
             }
             for d in cut { carveComment(id: d.comment.id, lo: lo, hi: hi) }

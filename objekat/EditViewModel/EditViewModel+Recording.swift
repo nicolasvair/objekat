@@ -362,7 +362,7 @@ extension EditViewModel {
         for ids in log.mutedByZone.values { setMuted(ids, false) }
         for (zoneID, shift) in log.laneShiftByZone { shiftChildLanes(of: zoneID, by: -shift) }
         if let depth = log.undoDepthAfterPush, undoStack.count == depth {
-            undoStack.removeLast()
+            dropUndoPoint()
             isDirty = log.wasDirty
         }
     }
@@ -699,7 +699,7 @@ extension EditViewModel {
         }
         // Nothing recorded at all: the point pushed for the mutes holds a state identical to this one.
         if reports.isEmpty, let depth = log.undoDepthAfterPush, undoStack.count == depth {
-            undoStack.removeLast()
+            dropUndoPoint()
             isDirty = log.wasDirty
         }
         lastRecordingTakes = reports

@@ -343,7 +343,7 @@ extension EditViewModel {
         // A drop that landed NOTHING in the model (a target that could not hold it) leaves no undo
         // point behind, the project's convention: no empty undo.
         if !placed.contains(where: { find(id: $0) != nil }) {
-            _ = undoStack.popLast()
+            dropUndoPoint()
             isDirty = dirtyBefore
             return FileDropOutcome(placed: [], insertion: plan, refused: false)
         }

@@ -450,7 +450,7 @@ extension EditViewModel {
         fxLinks.append(link)
         guard attachFXLink(link.id, to: hostID, at: place, undo: false) != nil else {
             fxLinks.removeAll { $0.id == link.id }
-            if undo { _ = undoStack.popLast() }                                          // nothing was written
+            if undo { dropUndoPoint() }                                          // nothing was written
             return nil
         }
         return link.id
@@ -945,7 +945,7 @@ extension EditViewModel {
             // Into a branch of a parallel block of the definition (format 50).
             guard let rack = fxLink(linkID)?.definitionEntries.first(where: { $0.id == voice.rackID })?.rack,
                   rack.voices.indices.contains(voice.index) else {
-                if undo { _ = undoStack.popLast() }
+                if undo { dropUndoPoint() }
                 return nil
             }
             let series = rack.voices[voice.index]

@@ -1130,6 +1130,7 @@ extension CommandRegistry {
             guard !vm.isRecording else {
                 throw CommandError(code: .invalid_state, message: "a recording is under way: nothing is undone until it ends")
             }
+            vm.settleIdleUndoPoints()
             guard vm.canUndo else {
                 throw CommandError(code: .invalid_state, message: "nothing to undo")
             }
@@ -1143,6 +1144,7 @@ extension CommandRegistry {
             guard !vm.isRecording else {
                 throw CommandError(code: .invalid_state, message: "a recording is under way: nothing is undone until it ends")
             }
+            vm.settleIdleUndoPoints()
             guard vm.canRedo else {
                 throw CommandError(code: .invalid_state, message: "nothing to redo")
             }

@@ -321,7 +321,7 @@ extension EditViewModel {
             marksMoved = band || notes || loop
         }
         guard outcome.changed || marksMoved else {
-            _ = undoStack.popLast()
+            dropUndoPoint()
             return nil
         }
         selectedIDs = []
@@ -391,7 +391,7 @@ extension EditViewModel {
         }
         guard opened || items != itemsBefore || comments != commentsBefore else {
             // An empty zone with nothing after it: no edit, no undo point.
-            _ = undoStack.popLast()
+            dropUndoPoint()
             select(sel.timeRange)
             refuse(L("refusal.duplicateZone.empty"))
             return false

@@ -1059,7 +1059,7 @@ extension TimelineView {
             }
             if phase == .ended {
                 // A null gesture (⌥ plus a micro-movement): do not leave an empty undo on the stack.
-                if state.dt == 0 { _ = viewModel.undoStack.popLast() }
+                if state.dt == 0 { viewModel.dropUndoPoint() }
                 slipDrag = nil
             } else {
                 slipDrag = state
@@ -1255,7 +1255,7 @@ extension TimelineView {
                     let stored = obj.loopRangeFromLocal(start: s, end: e)
                     viewModel.updateLoopRange(id: state.id, start: stored.start, end: stored.end)
                 } else {
-                    _ = viewModel.undoStack.popLast()
+                    viewModel.dropUndoPoint()
                 }
                 loopRangeDrag = nil
             } else {
@@ -2195,7 +2195,7 @@ extension TimelineView {
         }
         if phase == .ended {
             let unchanged = state.anchors.allSatisfy { viewModel.find(id: $0.key)?.volume == $0.value }
-            if unchanged { _ = viewModel.undoStack.popLast() }
+            if unchanged { viewModel.dropUndoPoint() }
             volumeDrag = nil
         }
     }
@@ -2270,7 +2270,7 @@ extension TimelineView {
         viewModel.applyPanDelta(dPan, from: state.anchors, fine: fine)
         if phase == .ended {
             let unchanged = state.anchors.allSatisfy { viewModel.find(id: $0.key)?.pan == $0.value }
-            if unchanged { _ = viewModel.undoStack.popLast() }
+            if unchanged { viewModel.dropUndoPoint() }
             panDrag = nil
         }
     }
@@ -2389,7 +2389,7 @@ extension TimelineView {
             let unchanged = state.anchors.allSatisfy {
                 viewModel.sendLevel(from: $0.key, to: state.auxID) == $0.value
             }
-            if unchanged { _ = viewModel.undoStack.popLast() }
+            if unchanged { viewModel.dropUndoPoint() }
             sendDrag = nil
         }
     }
@@ -2650,7 +2650,7 @@ extension TimelineView {
             : viewModel.moveInfiniteBlock(ids: state.ids, by: travel.base, notes: state.notes)
         // Refused after all (the model is the authority, not the preview): the point just pushed
         // would be an undo that undoes nothing.
-        if !done { _ = viewModel.undoStack.popLast() }
+        if !done { viewModel.dropUndoPoint() }
     }
 
     /// Move or ⌥ copy, and whether the row under the hand takes it: the two do not refuse the same rows.

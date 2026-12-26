@@ -138,7 +138,7 @@ extension EditViewModel {
             if rebuildClip(id: id, onFile: path, fileLength: length, size: size) { done += 1 }
         }
         guard done > 0 else {
-            _ = undoStack.popLast()
+            dropUndoPoint()
             return false
         }
         // A replacement can mend a missing file as much as break one (pointing at a file that is
@@ -207,7 +207,7 @@ extension EditViewModel {
             done += 1
         }
         guard done > 0 else {
-            _ = undoStack.popLast()
+            dropUndoPoint()
             return false
         }
         // `videoObjectIndexCache` is emptied by `items`' own `didSet`, which `update` goes through.
@@ -271,7 +271,7 @@ extension EditViewModel {
             if mended > 0 { objects += mended; paths += 1 }
         }
         guard objects > 0 else {
-            _ = undoStack.popLast()
+            dropUndoPoint()
             return RelinkReport(objects: 0, paths: 0, substitution: learned)
         }
         rescanMissingFiles()
@@ -313,7 +313,7 @@ extension EditViewModel {
         var objects = 0
         for target in targets { objects += rebuildClips(onPath: target.old, to: target.new) }
         guard objects > 0 else {
-            _ = undoStack.popLast()
+            dropUndoPoint()
             return 0
         }
         rescanMissingFiles()
@@ -377,7 +377,7 @@ extension EditViewModel {
             objects += rebuildClips(onPath: old, to: best.path)
         }
         guard objects > 0 else {
-            _ = undoStack.popLast()
+            dropUndoPoint()
             return 0
         }
         rescanMissingFiles()

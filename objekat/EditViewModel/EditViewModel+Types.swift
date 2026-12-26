@@ -240,6 +240,16 @@ struct EditSnapshot {
     // step finds it). Empty for every other gesture, hence for almost every snapshot. It is NOT part of what `isPatchable`
     // compares (that is the objects alone): an undo is never turned into a rebuild by it.
     var mappingCuts: [MappingCutEffect] = []
+    // The redo steps this point set aside when it was taken: given back if its gesture changes nothing (M-EDI-26).
+    var heldRedo: [EditSnapshot] = []
+
+    /// Would going from one to the other change anything? The held redo is not part of the state.
+    func isSameState(as other: EditSnapshot) -> Bool {
+        items == other.items && stems == other.stems && consolidateDefinitions == other.consolidateDefinitions
+            && tempo == other.tempo && timeSigNumerator == other.timeSigNumerator && timeSigDenominator == other.timeSigDenominator
+            && markerLanes == other.markerLanes && comments == other.comments && fxLinks == other.fxLinks
+            && inputChains == other.inputChains && mappingCuts.isEmpty && other.mappingCuts.isEmpty
+    }
 }
 
 // MARK: - Common types

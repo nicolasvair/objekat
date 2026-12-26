@@ -287,7 +287,7 @@ extension EditViewModel {
         let travelled = abs(dt) > ZeroFloor.epsilon || dl != 0 || insertPlan != nil
 
         var out = SelectionMoveOutcome()
-        let undoDepth = undoStack.count
+        let undoPushes = undoPushCount
         if !ids.isEmpty {
             let decision = commitMoveDrop(
                 ids: ids, anchors: anchors, grabbedID: grabbedID,
@@ -298,7 +298,7 @@ extension EditViewModel {
             guard !notePlan.isEmpty, travelled else { return out }
             // A release that left the objects where they were pushed no undo point: the comments,
             // which did move, need theirs.
-            if undoStack.count == undoDepth { pushUndo() }
+            if undoPushCount == undoPushes { pushUndo() }
         } else {
             guard !notePlan.isEmpty, travelled else { return out }
             pushUndo()

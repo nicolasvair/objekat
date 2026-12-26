@@ -204,6 +204,7 @@ extension FolderMove {
     func rewriting(_ snapshot: EditSnapshot) -> EditSnapshot {
         var s = snapshot
         s.items = rewriting(snapshot.items)
+        s.heldRedo = snapshot.heldRedo.map(rewriting)
         return s
     }
     func rewriting(_ doc: ProjectDocument) -> ProjectDocument {

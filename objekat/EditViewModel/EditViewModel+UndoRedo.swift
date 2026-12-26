@@ -6,14 +6,15 @@ extension EditViewModel {
 
     func undo() {
         guard !directExportIsRunning else { return }      // the project is locked (M-EXP-04)
+        // The snapshot of the LIVE state serves twice: it goes onto the redo stack, and it serves
+        // as the reference `applySnapshot` compares against (rebuild only what differs).
+        var live = currentSnapshot()
+        dropIdleUndoPoints(live)
         guard let snapshot = undoStack.popLast() else {
             Diag.log(.undo, "undo ignoré (pile vide)")
             return
         }
         Diag.log(.undo, "undo (pile \(undoStack.count + 1) → \(undoStack.count), redo \(redoStack.count + 1))")
-        // The snapshot of the LIVE state serves twice: it goes onto the redo stack, and it serves
-        // as the reference `applySnapshot` compares against (rebuild only what differs).
-        var live = currentSnapshot()
         // What the cut after this point did to the mappings travels with the pair of states (@see EditSnapshot.mappingCuts):
         // the redo step will find it on the snapshot the live state leaves behind.
         live.mappingCuts = snapshot.mappingCuts
@@ -24,16 +25,36 @@ extension EditViewModel {
 
     func redo() {
         guard !directExportIsRunning else { return }
+        var live = currentSnapshot()
+        dropIdleUndoPoints(live)                          // a gesture that changed nothing did not cost the redo
         guard let snapshot = redoStack.popLast() else {
             Diag.log(.undo, "redo ignoré (pile vide)")
             return
         }
         Diag.log(.undo, "redo (pile \(undoStack.count) → \(undoStack.count + 1), redo \(redoStack.count))")
-        var live = currentSnapshot()
         live.mappingCuts = snapshot.mappingCuts
         undoStack.append(live)
         applySnapshot(snapshot, live: live)
         if !snapshot.mappingCuts.isEmpty { applyMappingCutEffects(snapshot.mappingCuts, reverse: false) }
+    }
+
+    // A gesture that changed nothing leaves no step and does not empty the redo (M-EDI-26). Most gestures push their point
+    // before knowing (a click on a value, a drag that comes back): the point keeps the redo it set aside, and it is dropped
+    // as soon as the state is read again and found to be its own — by the next gesture, an undo or a redo.
+
+    /// The last point goes, its gesture having changed nothing.
+    func dropUndoPoint() {
+        guard let point = undoStack.popLast() else { return }
+        if redoStack.isEmpty { redoStack = point.heldRedo }
+    }
+
+    /// For a door that asks `canUndo` / `canRedo` before it acts.
+    func settleIdleUndoPoints() { if !undoStack.isEmpty { dropIdleUndoPoints(currentSnapshot()) } }
+
+    /// `live`: the state as it is now. Not inside a run that counts the points it pushed, nor while a recording or a consolidated session remembers the depth of the stack.
+    private func dropIdleUndoPoints(_ live: EditSnapshot) {
+        guard undoTransactionDepth == 0, !isRecording, !isEditingConsolidate else { return }
+        while let last = undoStack.last, last.isSameState(as: live) { dropUndoPoint() }
     }
 
     /// Gives the last undo point back as if the gesture it covered had never happened: the state goes back
@@ -41,9 +62,10 @@ extension EditViewModel {
     /// withdrew itself is a ghost). For a gesture that is replaced by another before the hand has let go —
     /// the first click of a double click.
     func takeBackLastUndoPoint() {
-        guard !undoStack.isEmpty else { return }
+        guard let held = undoStack.last?.heldRedo else { return }
         undo()
         _ = redoStack.popLast()
+        if redoStack.isEmpty { redoStack = held }
     }
 
     func edit(_ action: () -> Void, from function: StaticString = #function,
@@ -56,13 +78,13 @@ extension EditViewModel {
         // A mute button clicked in mapping mode designated a function and changed nothing: no undo point either.
         if controlLearn.swallowed, items == itemsBefore {
             controlLearn.swallowed = false
-            _ = undoStack.popLast()
+            dropUndoPoint()
             isDirty = dirtyBefore
             return
         }
         // A gesture the rule of an instrument group turned down changed nothing: it leaves no undo point behind.
         if groupInstrumentRefusal != nil, items == itemsBefore {
-            _ = undoStack.popLast()
+            dropUndoPoint()
             isDirty = dirtyBefore
         }
     }
@@ -83,7 +105,11 @@ extension EditViewModel {
         // The model's Melodyne archives catch up with the engine's BEFORE the point is taken and
         // before the gesture reads any object from the model (@see EditViewModel+ARA).
         refreshARAModelArchives()
-        undoStack.append(currentSnapshot())
+        var point = currentSnapshot()
+        dropIdleUndoPoints(point)
+        if undoTransactionDepth == 0, let last = undoStack.indices.last { undoStack[last].heldRedo = [] }   // its gesture did change something
+        point.heldRedo = redoStack
+        undoStack.append(point)
         redoStack = []
         // The cap waits for the end of a `singleUndoStep`: trimming the bottom of the stack while
         // the run measures its depth from the top would put that depth off by one.

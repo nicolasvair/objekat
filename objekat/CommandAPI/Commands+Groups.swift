@@ -198,7 +198,7 @@ extension CommandRegistry {
             let moved = try p.bool("alt", or: false)
                 ? vm.copyInfiniteBlock(ids: ids, by: travel.base, notes: notes)
                 : vm.moveInfiniteBlock(ids: ids, by: travel.base, notes: notes)
-            if !moved { _ = vm.undoStack.popLast() }
+            if !moved { vm.dropUndoPoint() }
             return .object(["moved": .bool(moved), "display": .int(travel.display), "base": .int(travel.base)])
         }
 

@@ -345,7 +345,7 @@ extension EditViewModel {
         }
 
         guard !report.mergedIDs.isEmpty else {
-            _ = undoStack.popLast()
+            dropUndoPoint()
             return .failure(refusal ?? .notJointive)
         }
 

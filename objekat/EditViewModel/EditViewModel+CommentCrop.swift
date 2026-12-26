@@ -37,7 +37,7 @@ extension EditViewModel {
         let applied = CommentCrop.clamped(dt, live.map(\.box), edge: edge)
         if pushesUndo {
             pushUndo()
-            if abs(applied) < ZeroFloor.epsilon { _ = undoStack.popLast(); return applied }
+            if abs(applied) < ZeroFloor.epsilon { dropUndoPoint(); return applied }
         }
         for a in live {
             let b = CommentCrop.applied(a.box, edge: edge, dt: applied)

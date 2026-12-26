@@ -79,7 +79,7 @@ extension EditViewModel {
             // The engine said no: the model goes back to what it was and the undo point is dropped.
             update(id: objectID) { $0.araSource = nil }
             araForget(objectID)
-            if undoStack.count == undoDepth { undoStack.removeLast() }
+            if undoStack.count == undoDepth { dropUndoPoint() }
             return ARARefusal(engineReason: reason)
         }
         isDirty = true

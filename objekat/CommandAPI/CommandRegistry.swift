@@ -455,7 +455,6 @@ final class CommandRegistry {
             let beforeStems = vm.stems
             let beforeDefs  = vm.consolidateDefinitions
             let beforeDirty = vm.isDirty
-            let beforeRedo  = vm.redoStack
 
             vm.pushUndo()
 
@@ -464,12 +463,8 @@ final class CommandRegistry {
                 guard vm.items == beforeItems,
                       vm.stems == beforeStems,
                       vm.consolidateDefinitions == beforeDefs else { return false }
-                _ = vm.undoStack.popLast()
+                vm.dropUndoPoint()          // gives the redo back too
                 vm.isDirty = beforeDirty
-                // `pushUndo` empties the redo stack: a no-op must not cost the pending redo. (The
-                // historical UI sites do not put it back; here we can, it is invisible to them and
-                // strictly better for a script.)
-                vm.redoStack = beforeRedo
                 return true
             }
 

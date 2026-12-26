@@ -109,7 +109,7 @@ extension EditViewModel {
         if takeBackUnresolved(stage.id, host: host, failed: compileRack(objectID: host)) {
             // The engine had no room: the entry is out of the model again.
             // Nothing happened, so the point goes too.
-            if undoStack.count == depth { _ = undoStack.popLast() }
+            if undoStack.count == depth { dropUndoPoint() }
             return .failure(.chainFull)
         }
         isDirty = true

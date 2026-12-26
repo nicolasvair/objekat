@@ -95,7 +95,7 @@ extension EditViewModel {
         pushUndo()
         let result = cutCore(ids: ids, atTime: splitTime, keeping: keeping, windowOnly: windowOnly)
         guard !result.isEmpty else {
-            _ = undoStack.popLast()
+            dropUndoPoint()
             return []
         }
         return result
@@ -269,7 +269,7 @@ extension EditViewModel {
                 if _splitInternal(id: id, atTime: t, windowOnly: true) != nil { didSplit = true }
             }
         }
-        guard didSplit else { _ = undoStack.popLast(); return }
+        guard didSplit else { dropUndoPoint(); return }
         selectedIDs = Set(laneEntries
             .filter { sel.lanes.contains($0.displayLane) }
             .filter { $0.absStart > t1 - 0.001 && $0.absStart + $0.item.duration < t2 + 0.001 }

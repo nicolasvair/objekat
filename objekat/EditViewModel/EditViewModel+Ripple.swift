@@ -459,7 +459,7 @@ extension EditViewModel {
             marksMoved = band || notes
         }
         guard rippled || marksMoved else {
-            _ = undoStack.popLast()
+            dropUndoPoint()
             return
         }
         selectedIDs   = []
@@ -615,7 +615,7 @@ extension EditViewModel {
             } else { break }
             if rippleRemoveTimeRange(lo: span.lo, hi: span.hi, container: container, rows: rows) { closed = true }
         }
-        guard closed else { _ = undoStack.popLast(); return false }
+        guard closed else { dropUndoPoint(); return false }
         selectedIDs = []
         isDirty     = true
         return true
@@ -643,7 +643,7 @@ extension EditViewModel {
             if rippleRemoveTimeRange(lo: c.startTime, hi: c.endTime,
                                      container: container, rows: rows) { closed = true }
         }
-        guard closed else { _ = undoStack.popLast(); return false }
+        guard closed else { dropUndoPoint(); return false }
         selectedAnnotations = []
         isDirty = true
         return true
@@ -684,7 +684,7 @@ extension EditViewModel {
         defer { engine?.endPlaybackEdit() }
         pushUndo()
         guard rippleRemoveTimeRange(lo: range.lo, hi: range.hi, container: container, rows: rows) else {
-            _ = undoStack.popLast()
+            dropUndoPoint()
             return
         }
         // No `selectedIDs = []` here: the selection follows the matter, same rule as an ordinary

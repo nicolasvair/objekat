@@ -50,7 +50,7 @@ Interface : [../interface/edition.md](../interface/edition.md), [../interface/ti
 
 ## Annulation
 
-- **M-EDI-26** Un geste = un pas. Un geste qui ne change rien n'en crée pas et ne vide pas « refaire ». **[écart E-EDI-03]**
+- **M-EDI-26** Un geste = un pas. Un geste qui ne change rien n'en crée pas et ne vide pas « refaire ».
 - **M-EDI-27** Tout ce qui change le son s'annule, bypass compris. Exceptions : solo, boucle de lecture, écoute.
 - **M-EDI-28** 50 pas sont gardés par onglet. Ils ne sont pas enregistrés avec le projet.
 - **M-EDI-29** Annuler est refusé pendant un enregistrement.

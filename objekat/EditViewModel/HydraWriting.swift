@@ -72,7 +72,7 @@ final class HydraWriting {
     func end() {
         flush()
         if holdsStep, let step, code == step.before {
-            _ = viewModel.undoStack.popLast()
+            viewModel.dropUndoPoint()
             viewModel.isDirty = step.wasDirty
         }
         step = nil

@@ -22,6 +22,14 @@ extension CommandRegistry {
             return try await Quiescence.waitIdle(timeoutMs: timeout, settleMs: settle)
         }
 
+        register("debug.empty_gesture",
+                 summary: "DEBUG. A gesture of the hand that changes nothing: takes an undo point and leaves everything as it is.",
+                 undo: .handled) { _ in
+            let vm = try CommandContext.shared.requireViewModel()
+            vm.pushUndo()
+            return .object(["undo_depth": .int(vm.undoStack.count)])
+        }
+
         // MARK: batch
 
         register("batch",
