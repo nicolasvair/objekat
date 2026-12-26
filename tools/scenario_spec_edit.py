@@ -147,5 +147,27 @@ def an_infinite_has_its_row(t):
     c("object.move", id=k, lane=1); t.check("…and the one it left is free again", rows(c)[k]["lane"] == 1, rows(c)[k])
 
 
+@section("M-GRP-27")
+def speed_carries_the_matter(t):
+    c = t.open(); src = t.sine(seconds=8.0); path = t.path("held.objekat.json")
+    a = add(c, src, duration=4.0); n = add(c, src, start=5.0, duration=1.0)
+    c("object.set_fade", id=a, **{"in": 0.5, "out": 1.0})
+    def state(cl=c):
+        o = cl("object.get", id=a); return tuple(round(o[k], 4) for k in ("duration", "fade_in", "fade_out"))
+    c("object.set_speed", id=a, ratio=2.0); t.check("faster: the fades shorten as much", state() == (2, 0.25, 0.5), state())
+    c("object.set_speed", id=a, ratio=1.0); t.check("back: as before", state() == (4, 0.5, 1), state())
+    c("object.set_speed", id=a, ratio=0.5)
+    t.check("slower: it stops at the next one, which is whole", state() == (5, 1, 2) and spans(c, n) == [(5, 6)], state())
+    c("object.set_speed", id=a, ratio=0.1); t.check("much slower: the fades still fit", state() == (5, 5, 0), state())
+    c("project.save_as", path=path); c("project.open", path=path); c.idle()
+    c("object.set_speed", id=a, ratio=1.0); t.check("the former speed gives the length back, even reopened", state() == (4, 0.5, 1), state())
+    c("object.set_reversed", id=a, reversed=True)
+    c("object.set_speed", id=a, ratio=0.5); c("object.set_speed", id=a, ratio=1.0)
+    t.check("the same in reverse", state() == (4, 0.5, 1), state())
+    c("object.set_reversed", id=a, reversed=False)
+    c("object.set_speed", id=a, ratio=0.5); c("object.set_duration", id=a, duration=3.0); c("object.set_speed", id=a, ratio=1.0)
+    t.check("a crop in between is what counts", state()[0] == 1.5, state())
+
+
 if __name__ == "__main__":
     main(__doc__)

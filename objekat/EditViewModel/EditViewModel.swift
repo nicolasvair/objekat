@@ -2495,7 +2495,7 @@ final class EditViewModel {
     func updateSpeed(id: UUID, ratio: Double) -> ARARefusal? {
         let clamped = max(0.0625, min(16.0, ratio))
         if let refusal = araRefusalForSpeedChange(id: id, to: clamped) { return refusal }
-        applySpeed(id: id, ratio: ratio)
+        withCrossfadeRefit(around: [id]) { applySpeed(id: id, ratio: ratio) }
         return nil
     }
 
@@ -2503,15 +2503,19 @@ final class EditViewModel {
         // A speed CURVE is the authority (@see ParamRef.speed): the static speed is not heard.
         if find(id: id)?.hasSpeedCurve == true { return }
         let newSpeed = max(0.0625, min(16.0, ratio))  // ±48 semitones (2^±4)
-        // Non-destructive: the lengthening by varispeed must not overlap the next clip.
-        // NB: a "quick" choice — the stored duration is trimmed, so resetting the pitch does not restore it.
-        let gap = availableDurationBeforeNext(id: id)
+        // The lengthening stops at the next clip (M-GRP-28); the one it is crossfaded with is met already.
+        let gap = max(availableDurationBeforeNext(id: id),
+                      crossfadePartners(of: id)?.right == nil ? 0 : find(id: id)?.duration ?? 0)
         update(id: id) { obj in
             guard case .clip(let fp, let so, let fd, let oldSpeed, let rev) = obj.kind else { return }
             // Varispeed: the source content is preserved → the timeline duration varies as 1/speed
             // (speeding up shortens the clip). Never beyond the content available.
             let oldSourceSpan = obj.duration * oldSpeed      // the source range taken up, before
-            var D = obj.duration * oldSpeed / newSpeed
+            // What a slower speed had made it give up comes back (@see HeldLength).
+            let held = obj.heldLength.flatMap {
+                $0.stillHolds(duration: obj.duration, speed: oldSpeed, sourceOffset: so) ? $0 : nil }
+            let wanted = held?.span ?? oldSourceSpan
+            var D = wanted / newSpeed
             // The content available from the entry point: played forwards, what follows `so`;
             // in reverse the playback goes back up the range, hence what PRECEDES its end.
             let available = rev ? (so + oldSourceSpan) : max(0, fd - so)
@@ -2520,9 +2524,12 @@ final class EditViewModel {
             // NUMBER of repetitions is kept (D = duration × oldSpeed / newSpeed, only the
             // neighbour and the floor bound it).
             if fd > 0 && !obj.loopEnabled { D = min(D, available / newSpeed) }
-            D = min(D, gap)
-            D = max(0.01, D)
-            var fi = obj.fadeIn, fo = obj.fadeOut
+            let whole = D
+            D = max(0.01, min(D, gap))
+            // The fades follow the matter, like the curves and the markers below (M-GRP-27).
+            let (fiSource, foSource) = held?.fades(current: obj.fadeIn, obj.fadeOut, speed: oldSpeed)
+                ?? (obj.fadeIn * oldSpeed, obj.fadeOut * oldSpeed)
+            var fi = fiSource / newSpeed, fo = foSource / newSpeed
             if D < fi { fi = D; fo = 0 } else if D < fi + fo { fo = D - fi }
             obj.duration = D
             obj.fadeIn   = fi
@@ -2540,6 +2547,10 @@ final class EditViewModel {
             // durations: the duration may have been trimmed by the content available or by the neighbour
             // (D is bounded above), and a curve must not compress for that
             // reason — the points that overrun stay stored, as after a trim.
+            obj.heldLength = D < whole - 1e-6
+                ? HeldLength(span: whole * newSpeed, fadeIn: fiSource, fadeOut: foSource, duration: D, speed: newSpeed,
+                             sourceOffset: newSO, laidFadeIn: fi, laidFadeOut: fo)
+                : nil
             obj.automation = obj.automation.timeScaled(by: oldSpeed / newSpeed)
             obj.markers    = obj.markers.timeScaled(by: oldSpeed / newSpeed)
             // The loop's IN/OUT bounds are in LOCAL timeline seconds: they scale like the

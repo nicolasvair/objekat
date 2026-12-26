@@ -42,5 +42,5 @@ Interface : [../interface/groupes.md](../interface/groupes.md) · Son : [../mote
 
 ## Vitesse
 
-- **M-GRP-27** Seul un clip audio, ou un exemplaire consolidé, a une vitesse : de 1/16 à 16 fois, soit ±48 demi-tons. Fondus, courbes et marqueurs suivent la matière. **[écart E-GRP-11]**
-- **M-GRP-28** Ralentir n'écrase pas l'objet suivant : la durée bute dessus. Revenir à la vitesse d'avant rend la longueur. **[écart E-GRP-12]**
+- **M-GRP-27** Seul un clip audio, ou un exemplaire consolidé, a une vitesse : de 1/16 à 16 fois, soit ±48 demi-tons. Fondus, courbes et marqueurs suivent la matière.
+- **M-GRP-28** Ralentir n'écrase pas l'objet suivant : la durée bute dessus. Revenir à la vitesse d'avant rend la longueur.

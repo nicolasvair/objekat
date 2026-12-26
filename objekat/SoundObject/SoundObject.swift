@@ -721,6 +721,8 @@ struct SoundObject: Identifiable, Codable, Equatable {
     /// 'sampler-style' loop point, past what is visible. @see [[loop-item-plan]]
     var loopRangeStart: Double? = nil
     var loopRangeEnd: Double? = nil
+    /// The length a slowed-down clip gave up against its neighbour (@see HeldLength).
+    var heldLength: HeldLength? = nil
 
     /// True if this object is an instance of a consolidated object (baked, tied to a definition).
     var isConsolidateInstance: Bool { consolidateID != nil }
@@ -1526,6 +1528,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
                     kind: kind)
         derived.araSource = inheritedARA
         derived.video = video
+        derived.heldLength = heldLength
         derived.videoEffects = videoEffects
         derived.recordInput = recordInput
         derived.recordMidiInput = recordMidiInput
@@ -1575,7 +1578,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
         case isMuted, stemID, plugins, instruments, label, colorIndex, colorHex, sends, baseBPM, kind
         case chainInGainDb, chainOutGainDb, pianoRollOpen
         case isInfinite, automation, automationOpen, automationTouch, loopEnabled
-        case loopRangeStart, loopRangeEnd, markers, comments, fileSize, channelMode, araSource, recordInput, recordTakeMode, recordMidiInput, zoneInstruments, midiSequence, midiExpressions, video, videoEffects
+        case loopRangeStart, loopRangeEnd, heldLength, markers, comments, fileSize, channelMode, araSource, recordInput, recordTakeMode, recordMidiInput, zoneInstruments, midiSequence, midiExpressions, video, videoEffects
         // The Swift identifier is "consolidated" (@see plan_consolidate.md); the JSON key stays
         // "definitionID" — a data contract, not a name a reader sees, and every session on disk
         // already carries it under that key (cas E7: rename the code, never the key).
@@ -1623,6 +1626,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
         if loopEnabled { try c.encode(true, forKey: .loopEnabled) }
         try c.encodeIfPresent(loopRangeStart, forKey: .loopRangeStart)
         try c.encodeIfPresent(loopRangeEnd,   forKey: .loopRangeEnd)
+        try c.encodeIfPresent(heldLength,     forKey: .heldLength)
         if !markers.isEmpty { try c.encode(markers, forKey: .markers) }
         if !comments.isEmpty { try c.encode(comments, forKey: .comments) }
         try c.encodeIfPresent(fileSize, forKey: .fileSize)
@@ -1682,6 +1686,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
         loopEnabled    = try c.decodeIfPresent(Bool.self, forKey: .loopEnabled) ?? false
         loopRangeStart = try c.decodeIfPresent(Double.self, forKey: .loopRangeStart)
         loopRangeEnd   = try c.decodeIfPresent(Double.self, forKey: .loopRangeEnd)
+        heldLength     = try c.decodeIfPresent(HeldLength.self, forKey: .heldLength)
         // A region an older file gave to an object becomes the marker of its start (M-EXP-09).
         markers        = (try c.decodeIfPresent([Marker].self, forKey: .markers) ?? [])
             .map { var m = $0; m.duration = 0; return m }
