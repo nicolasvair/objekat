@@ -66,6 +66,9 @@ enum Quiescence {
             if vm.exportQueue.isActive {
                 reasons.append("export queue")
             }
+            if vm.rustDocumentInFlight {
+                reasons.append("document on its way to the engine")
+            }
             if vm.isRecording {
                 reasons.append("recording")
             }

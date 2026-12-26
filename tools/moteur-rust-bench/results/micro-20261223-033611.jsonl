@@ -1,0 +1,7 @@
+{"ffi_cpp_to_cpp_ns": 0.96, "ffi_rust_to_cpp_ns": 0.96, "load1": 133.1}
+{"pingpong": "os_sync", "spin": 0, "period_ms": 1.333, "count": 3000, "p50_us": 23.2, "p99_us": 40.8, "max_us": 53.7, "load1": 113.11}
+{"pingpong": "ulock", "spin": 0, "period_ms": 1.333, "count": 3000, "p50_us": 25.8, "p99_us": 38.8, "max_us": 53.9, "load1": 104.13}
+{"pingpong": "mach_semaphore", "spin": 0, "period_ms": 1.333, "count": 3000, "p50_us": 15.7, "p99_us": 27.3, "max_us": 38.1, "load1": 95.95}
+{"pingpong": "os_sync", "spin": 2000, "period_ms": 1.333, "count": 3000, "p50_us": 23.5, "p99_us": 39.6, "max_us": 55.8, "load1": 88.35}
+{"pingpong": "ulock", "spin": 2000, "period_ms": 1.333, "count": 3000, "p50_us": 22.2, "p99_us": 37.9, "max_us": 48.9, "load1": 81.43}
+{"pingpong": "mach_semaphore", "spin": 2000, "period_ms": 1.333, "count": 3000, "p50_us": 18.2, "p99_us": 30.1, "max_us": 35.2, "load1": 74.99}

@@ -117,8 +117,10 @@ extension EditViewModel {
         // The plugins those sends carried: their touch watches and parameter infos go with them (the
         // engine side went with the aux, @see removeAux).
         let alive = Self.auxIDs(in: items)
+        var carriers: [UUID] = []
         func forget(_ array: [SoundObject]) {
             for o in array {
+                if o.sends.contains(where: { !alive.contains($0.auxID) && !$0.plugins.isEmpty }) { carriers.append(o.id) }
                 for s in o.sends where !alive.contains(s.auxID) { forgetSendPlugins(sender: o.id, aux: s.auxID) }
                 if case .group(let children, _) = o.kind { forget(children) }
             }
@@ -126,6 +128,8 @@ extension EditViewModel {
         forget(items)
         // The markers of the sends that went with the aux go too (a marker needs its send).
         items = Self.sanitisingSendMarkers(result.items).items
+        // The Rust engine has no `removeAux` purge: each chain is told again without what its send carried.
+        if OBJRustEngine.current() != nil { for id in carriers { compileRack(objectID: id) } }
         isDirty = true
         NSLog("[SENDS] purged %d send(s) and %d automation lane(s) aimed at a deleted aux", result.sends, result.lanes)
     }

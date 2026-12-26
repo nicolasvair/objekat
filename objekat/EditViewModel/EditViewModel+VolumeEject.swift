@@ -175,6 +175,9 @@ extension EditViewModel {
         return a == b
     }
 
+    /// The objects that gave their file back to a volume that leaves or left: silent, their engine clip gone.
+    var objectsWithoutTheirFile: Set<UUID> { Set(ejectBook.released.values.joined()).union(ejectBook.silenced.values.joined()) }
+
     /// For the test command (Debug).
     func volumeEjectSnapshot(for volume: String) -> VolumeEjectSnapshot {
         let book = ejectBook
@@ -406,6 +409,12 @@ extension EditViewModel {
         }
         if !relaunchedIDs.isEmpty {
             for key in Array(book.released.keys) { book.released[key]?.removeAll { relaunchedIDs.contains($0) } }
+            // The Rust engine reads the document, and nothing in it says an object has its file back.
+            if OBJRustEngine.current() != nil {
+                for clip in allClips where relaunchedIDs.contains(clip.id) {
+                    if case .clip(let path, _, _, _, _) = clip.kind { engine?.refreshSourceFile(atPath: path) }
+                }
+            }
         }
         for volume in Set(relaunched.keys).union(silent.keys).sorted() {
             let muted = silent[volume] ?? 0

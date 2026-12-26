@@ -1,0 +1,13 @@
+[package]
+name = "objengine"
+version = "0.0.1"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[profile.release]
+opt-level = 3
+panic = "abort"
+codegen-units = 1

@@ -15,13 +15,15 @@ extension EditViewModel {
         var built = VideoObjectIndex(items: items, audibility: audibility)
         built.tempo = tempo
         built.beatsPerBar = timeSigNumerator
+        if let size = firstPicture(in: built)?.pixelSize { built.frame = CGSize(width: size.width, height: size.height) }
         videoObjectIndexCache = built
         return built
     }
 }
 
 /// What a video export composes: the picture index frozen at the launch, and the frame of the file —
-/// the size and rate of the FIRST picture of the project.
+/// the size and rate of the FIRST picture of the project; 1920 × 1080 at 30 when its images are only made by
+/// Hydra cards on groups.
 struct VideoExportFrame: Sendable {
     var index: VideoObjectIndex
     var width: Int
@@ -31,15 +33,19 @@ struct VideoExportFrame: Sendable {
 
 extension EditViewModel {
 
-    /// nil when the project holds no picture: no video export then.
-    var videoExportFrame: VideoExportFrame? {
-        let index = videoObjectIndex
-        guard let first = index.entries.first(where: { find(id: $0.id)?.video != nil }),
-              let facet = find(id: first.id)?.video else { return nil }
-        return VideoExportFrame(index: index, width: facet.pixelSize.width, height: facet.pixelSize.height,
-                                fps: facet.nominalFPS > 1 ? facet.nominalFPS : first.nominalFPS)
+    private func firstPicture(in index: VideoObjectIndex) -> VideoFacet? {
+        index.entries.lazy.filter { !$0.isStage }.compactMap { self.find(id: $0.id)?.video }.first
     }
 
-    /// True when the project holds at least one picture object (the MP4 format is offered).
+    /// nil when the project shows nothing: no video export then.
+    var videoExportFrame: VideoExportFrame? {
+        let index = videoObjectIndex
+        guard !index.isEmpty else { return nil }
+        let fps = firstPicture(in: index)?.nominalFPS ?? 0
+        return VideoExportFrame(index: index, width: Int(index.frame.width), height: Int(index.frame.height),
+                                fps: fps > 1 ? fps : 30)
+    }
+
+    /// True when the project shows an image: a picture object, or a group drawn by a Hydra card.
     var canExportVideo: Bool { !videoObjectIndex.isEmpty }
 }

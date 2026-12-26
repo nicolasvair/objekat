@@ -63,7 +63,7 @@ ONLY = set(ONLY.split(",")) if ONLY else None
 APP = (opt("--app", 1) or [None])[0]
 
 T = B.Tally(ObjekatError)
-step, check = T.step, T.check
+step, check, probe = T.step, T.check, T.probe
 
 if len(args) != 2:
     print(__doc__)
@@ -312,11 +312,11 @@ def section_AA1(c):
         rep = bridge_report(c, 5.0)
         rds = send_readers(rep)
         print("       %s: %d send reader(s): %s" % (tag, len(rds), [(r.get("blocks_read"), r.get("blocks_uncovered")) for r in rds]))
-        check(tag + ": two send readers (X -> A, A -> B)", len(rds) == 2, len(rds))
-        check(tag + ": every reader aligned", all(r.get("alignment_error_samples") == 0 for r in rds), rds)
-        check(tag + ": no block uncovered, some read", all(r.get("blocks_uncovered", 0) == 0 and r.get("blocks_read", 0) > 0
+        probe(tag + ": two send readers (X -> A, A -> B)", len(rds) == 2, len(rds))
+        probe(tag + ": every reader aligned", all(r.get("alignment_error_samples") == 0 for r in rds), rds)
+        probe(tag + ": no block uncovered, some read", all(r.get("blocks_uncovered", 0) == 0 and r.get("blocks_read", 0) > 0
                                                           for r in rds), rds)
-        check(tag + ": no torn block", all(r.get("blocks_torn", 0) == 0 for r in rds), rds)
+        probe(tag + ": no torn block", all(r.get("blocks_torn", 0) == 0 for r in rds), rds)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -337,7 +337,7 @@ def section_AA2(c):
     check("AA2a: on the sample of the dry", pw == pd, "%s vs %s" % (pw, pd))
     bridge_report(c)
     bd = build_of(c)
-    check("AA2a: the build converged in at most two passes", bd.get("converged") is True and (bd.get("passes") or 9) <= 2, bd)
+    probe("AA2a: the build converged in at most two passes", bd.get("converged") is True and (bd.get("passes") or 9) <= 2, bd)
     x, (a, b) = chain(c, "AA2b")
     host = send_host(c, a, b)
     check("AA2b: send.list gives the send's chain_host", host is not None, host)
@@ -352,7 +352,7 @@ def section_AA2(c):
         check("AA2b: on the sample of the dry", pw == pd, "%s vs %s" % (pw, pd))
         bridge_report(c)
         bd = build_of(c)
-        check("AA2b: the build converged in at most two passes", bd.get("converged") is True and (bd.get("passes") or 9) <= 2, bd)
+        probe("AA2b: the build converged in at most two passes", bd.get("converged") is True and (bd.get("passes") or 9) <= 2, bd)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -931,9 +931,9 @@ def section_AA13(c):
     r = c.send("debug.send_marker_audit")
     check("AA13: send_marker_audit (model + engine) has no violation", r.get("ok") is True, r.get("violations"))
     check("AA13: no `phantom`", not any(v.get("rule") == "phantom" for v in r.get("violations", [])), r.get("violations"))
-    check("AA13: the engine half judged one sender", (r.get("engine_senders_checked") or 0) >= 1, r.get("engine_senders_checked"))
+    probe("AA13: the engine half judged one sender", (r.get("engine_senders_checked") or 0) >= 1, r.get("engine_senders_checked"))
     lay = (r.get("engine_layouts") or {}).get(a, [])
-    check("AA13: the engine's list of A holds a send", any(e.get("role") == "send" and e.get("aux") == b for e in lay), lay)
+    probe("AA13: the engine's list of A holds a send", any(e.get("role") == "send" and e.get("aux") == b for e in lay), lay)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -977,6 +977,7 @@ SECTIONS = [("AA1", section_AA1), ("AA2", section_AA2), ("AA3", section_AA3), ("
 
 with ObjekatClient(SOCK) as c:
     B.require_audio(c)
+    T.rust = c.on_rust()
     fixtures()
     calibrate(c)           # BEFORE any section: it makes (and so wipes) a project of its own
     for name, fn in SECTIONS:

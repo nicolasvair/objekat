@@ -132,6 +132,7 @@ def model_enabled(app, host, pid):
 
 
 def engine_enabled(app, pid):
+    app.c.send("wait_idle")            # the Rust engine takes a gesture with the next document
     return app.c.send("debug.plugin_buses", {"plugin": pid}).get("enabled")
 
 

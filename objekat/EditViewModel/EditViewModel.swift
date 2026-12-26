@@ -81,6 +81,14 @@ final class EditViewModel {
     /// frame that lays N writes down one at a time costs N rebuilds, and one wrapped in
     /// `batchItemsMutation` costs one (`debug.crossfade_drag`, `perf.census`) — and a gesture that
     /// only previews, as every edge drag now does, costs none.
+    /// Which watch of the document is the live one (`--engine=rust` only, @see EditViewModel+RustEngine).
+    @PerceptionIgnored var rustWatch = 0
+    @PerceptionIgnored var photographingForRust = false
+    /// True for the document that is PLAYED (not a render's): its ARA sources go without their archive, the instance holds it.
+    @PerceptionIgnored var photographingForRustPlayback = false
+    /// The content roots about to be rendered, when they are not the model's own object as it stands: the Rust engine
+    /// reads the document and never the engine calls made around the render. Taken by the render itself.
+    @PerceptionIgnored var rustRenderContent: [UUID: SoundObject] = [:]
     @PerceptionIgnored var itemsWriteCount = 0
     @PerceptionIgnored var enforcingOneOpenGroupPerLane = false
     /// The last `commitMoveDrop` was taken back because it would have overwritten an open stage (Q2).
@@ -305,6 +313,8 @@ final class EditViewModel {
     /// selection never spans two hosts: the signal view shows ONE chain at a time, and every
     /// batch operation reads its order from that chain.
     var selectedPluginHostID: UUID? = nil
+    /// The cards selected are those of the host's IMAGE chain (the signal view in Image mode).
+    var selectionIsImage = false
     /// What ⌘C put aside from a chain: plugins deep-copied WITH the state read back off their
     /// live instances. Beside the objects' clipboard, not inside it — a chain fragment is not an
     /// object, and ⌘V has to know which of the two it is pasting.
@@ -1582,7 +1592,11 @@ final class EditViewModel {
         if item.label == nil, item.isGroup, let ref = item.recordMidiInput { return midiInputName(ref) }
         guard item.label == nil, item.isGroup else { return item.displayName }
         if let cached = composedNameCache[item.id] { return cached }
-        let name = item.displayName
+        var name = item.displayName
+        // An image made by a card is named after it, alone when the group holds nothing.
+        if let source = Self.sourceCardName(item) {
+            if case .group(let children, _) = item.kind, children.isEmpty { name = source } else { name += " · " + source }
+        }
         composedNameCache[item.id] = name
         return name
     }
@@ -3064,7 +3078,8 @@ final class EditViewModel {
         // true start is stretched here like every other time (audit 2026-11-16 #6), and the
         // `syncPosition` below hands the engine the new head cut. -1 = no engine clip (a ghost).
         func remappedStart(_ o: SoundObject) -> Double {
-            if o.startTime < 0 { return o.startTime * scale }
+            // The Rust engine holds no clip to read back: it plays the document, and the document is remapped here.
+            if o.startTime < 0 || (OBJRustEngine.current() != nil && !o.isPicture) { return o.startTime * scale }
             let t = engine.getClipStartTime(forID: o.id.uuidString)
             return t >= 0 ? t : o.startTime
         }

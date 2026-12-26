@@ -9,6 +9,7 @@
 #define objekat_Bridging_Header_h
 
 #import "OBJEngineCore.h"
+#import "RustEngine/OBJRustEngine.h"
 
 // Le cœur du journal de diagnostic (C pur, partagé avec le pont C++) — @see Shared/DiagLog.swift
 #import "Shared/OBJDiagLog.h"

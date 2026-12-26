@@ -541,7 +541,7 @@ def path_a(v, S, base):
             n = a.audit()["engine_foreign_refusals"]
             check("[A] after %s: the owners are unchanged, the process is alive" % label,
                   cur == expected and a.alive(), "%s vs %s" % (cur, expected))
-            if strict:
+            if strict and not a.client.on_rust():       # there a gesture does not call the engine: nothing to refuse again
                 check("[A] ...and the engine refused something more (%d -> %d)" % (refusals[-1], n),
                       n > refusals[-1])
             else:

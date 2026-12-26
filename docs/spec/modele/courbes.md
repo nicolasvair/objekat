@@ -18,7 +18,7 @@ Interface : [../interface/courbes.md](../interface/courbes.md) · Son : [../mote
 
 - **M-CRB-10** La durée de l'objet découle de la courbe : c'est le temps qu'il faut pour jouer sa matière. S'il s'allonge jusqu'à un voisin, il est rogné là ; le voisin ne bouge pas.
 - **M-CRB-11** Modifier la courbe déplace les autres points de l'objet avec leur matière ; celui que la main tient reste où elle le met, sans dépasser la fin du son.
-- **M-CRB-12** Clip audio seulement, sans boucle et non édité dans Melodyne. Ni écriture en direct, ni contrôle externe.
+- **M-CRB-12** Clip audio seulement, en boucle ou non (M-GRP-10), et non édité dans Melodyne. Ni écriture en direct, ni contrôle externe.
 
 ## Fondus
 

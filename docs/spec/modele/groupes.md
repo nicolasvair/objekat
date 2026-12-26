@@ -28,7 +28,7 @@ Interface : [../interface/groupes.md](../interface/groupes.md) · Son : [../mote
 
 ## Consolidé
 
-- **M-GRP-16** Un consolidé est un contenu figé en un seul son, partagé par des exemplaires.
+- **M-GRP-16** Un consolidé est un contenu figé en un seul son, avec son image s'il en a une (M-VID-08), partagé par des exemplaires.
 - **M-GRP-17** Le contenu est un groupe, ou un clip seul ; si on lui ajoute un objet, le clip est mis dans un groupe.
 - **M-GRP-18** Tout ce qui est dans le contenu est figé : plugins, mix, courbes, envois internes.
 - **M-GRP-19** Chaque exemplaire garde à lui : position, fenêtre, volume, pan, mute, fondus, vitesse, inversion, boucle, plugins, envois, stem. Nom et couleur sont communs.

@@ -542,6 +542,7 @@ extension EditViewModel {
             NSLog("[OBJECT] headless rebake \(defID) → \(wav.lastPathComponent) (revision \(nextRevision))")
             completion(true)
         }
+        if OBJRustEngine.current() != nil { rustRenderContent[restored.id] = restored }
         engine.renderConsolidateContent(toFileAsync: restored.id.uuidString, filePath: wav.path,
                                         start: renderStart, end: renderEnd,
                                         faders: contentRenderFaders(of: restored), completion: finish)
@@ -674,6 +675,7 @@ extension EditViewModel {
                                    renderStart: renderStart, renderEnd: renderEnd,
                                    alsoLinkIDs: alsoLinkIDs, launchPrints: launchPrints)
         }
+        if OBJRustEngine.current() != nil { rustRenderContent[clipID] = content }
         engine.renderConsolidateContent(toFileAsync: clipID.uuidString, filePath: wav.path,
                                         start: renderStart, end: renderEnd,
                                         faders: contentRenderFaders(of: content),
@@ -1177,6 +1179,7 @@ extension EditViewModel {
                                         renderStart: renderStart, renderEnd: renderEnd, variant: variant,
                                         remembered: remembered)
         }
+        if OBJRustEngine.current() != nil { rustRenderContent[contentID] = content }
         engine.renderConsolidateContent(toFileAsync: contentID.uuidString, filePath: wav.path,
                                         start: renderStart, end: renderEnd,
                                         faders: contentRenderFaders(of: content),

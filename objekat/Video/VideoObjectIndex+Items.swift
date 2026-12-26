@@ -36,6 +36,7 @@ extension VideoObjectIndex {
                 }
             case .group(let children, _):
                 let window = groupWindow(of: o, isMuted: audibility.isSilenced(o))
+                if window.isStage { out.append(.stage(o.id, path: ancestors + [window])) }
                 collect(children, ancestors: ancestors + [window], audibility: audibility, into: &out)
             case .aux, .midiClip:
                 continue

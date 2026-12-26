@@ -130,8 +130,9 @@ def run_case(c, label, *, y_lat=None, x_lat=None, expect_declared=None, expect_s
     time.sleep(0.4)                           # a latency tester asks for a rebuild on its own timer
     wait(c)
 
-    rd, build = reader(c)
-    check(label + ": the reader is built and converged", rd is not None and build.get("converged") is True, (rd, build))
+    rd, build = reader(c) if not RUST else (None, {})
+    if not RUST:
+        check(label + ": the reader is built and converged", rd is not None and build.get("converged") is True, (rd, build))
     if rd is not None:
         check(label + ": the key is aligned in the graph", rd["status"] == "aligned", rd["status"])
         if expect_declared is not None:
@@ -159,8 +160,11 @@ def run_case(c, label, *, y_lat=None, x_lat=None, expect_declared=None, expect_s
     return {"left": left, "right": right, "x_tester": x_tester}
 
 
+RUST = False       # the Rust engine has no bridge reader to report on: there, the exports alone decide
+
 with ObjekatClient(SOCK) as c:
     require_audio(c)
+    RUST = c.on_rust()
     c.send("app.set_dialog_policy", {"policy": "assume_yes"})
     # `debug.bridge_report` counts in the LIVE graph's samples, i.e. at the device's rate (44.1 kHz
     # on many machines), not at the export's B.SR: the expected latencies follow the device.
@@ -224,18 +228,22 @@ with ObjekatClient(SOCK) as c:
     if info["x_tester"]:
         step("H: 20 -> 40 ms", lambda: c.send("debug.set_plugin_property",
                                               {"plugin": info["x_tester"], "property": "time", "value": 0.040}))
-        deadline = time.time() + 3.0
-        rdn, bn = reader(c)
-        while time.time() < deadline and bn.get("id") == b0.get("id"):
-            time.sleep(0.1)
+        if RUST:
+            time.sleep(1.0)
+            wait(c)
+        else:
+            deadline = time.time() + 3.0
             rdn, bn = reader(c)
-        check("H: the graph was rebuilt", bn.get("id") != b0.get("id"), bn)
-        wait(c)
-        rdn, bn = reader(c)
-        print("  ..   H: the first build after the change took %s pass(es) (expected 2; informative only — "
-              "a rebuild that began after the latency was already read can take one)" % bn.get("passes"))
-        check("H: declared == source age == %d" % smp(40),
-              rdn and rdn["declared"] == smp(40) and rdn["source_age"] == smp(40), rdn)
+            while time.time() < deadline and bn.get("id") == b0.get("id"):
+                time.sleep(0.1)
+                rdn, bn = reader(c)
+            check("H: the graph was rebuilt", bn.get("id") != b0.get("id"), bn)
+            wait(c)
+            rdn, bn = reader(c)
+            print("  ..   H: the first build after the change took %s pass(es) (expected 2; informative only — "
+                  "a rebuild that began after the latency was already read can take one)" % bn.get("passes"))
+            check("H: declared == source age == %d" % smp(40),
+                  rdn and rdn["declared"] == smp(40) and rdn["source_age"] == smp(40), rdn)
         left, right = render(c, "lat_H_after.wav")
         il, ir = B.peak_index(left), B.peak_index(right)
         check("H: idx(L) == idx(R) after the change", il is not None and il == ir, "L %s R %s" % (il, ir))

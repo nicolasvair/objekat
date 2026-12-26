@@ -374,8 +374,8 @@ extension CommandRegistry {
             let delta = Float(try p.double("by"))
             let fine = try p.bool("fine", or: false)
             let ids = try CommandAdapters.targetIDs(p, in: vm)
-            let anchors = Dictionary(uniqueKeysWithValues:
-                ids.compactMap { vm.find(id: $0) }.map { ($0.id, $0.pan) })
+            // The same id may be listed twice: `uniqueKeysWithValues` would trap.
+            let anchors = Dictionary(ids.compactMap { vm.find(id: $0) }.map { ($0.id, $0.pan) }, uniquingKeysWith: { a, _ in a })
             vm.applyPanDelta(delta, from: anchors, fine: fine)
             let pans = ids.compactMap { vm.find(id: $0) }.map { JSONValue.number(Double($0.pan)) }
             return .object(["count": .int(ids.count), "pans": .array(pans)])

@@ -132,6 +132,9 @@ enum DiagInputMonitor {
         var line = "\(phase) \(side) (\(Int(p.x)),\(Int(p.y)))"
         if phase == "down" {
             line += " clics=\(event.clickCount) \(modifierString(event.modifierFlags)) → \(className(hitView(event)))"
+            // A click AppKit is about to throw away, which nothing else in the journal tells from a served one.
+            if let sheet = event.window?.attachedSheet { line += " FEUILLE attachée (visible=\(sheet.isVisible ? 1 : 0))" }
+            if NSApp.modalWindow != nil { line += " MODAL" }
         } else if let vm = CommandContext.shared.viewModel {
             line += " sélection=\(vm.selectedIDs.count) objets=\(vm.items.count) modifié=\(vm.isDirty ? 1 : 0)"
         }

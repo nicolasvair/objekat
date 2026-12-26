@@ -168,7 +168,7 @@ with ObjekatClient(SOCK) as c:
     before = frame(1.51, "saved")
     S("project.save", {}); idle()
     doc = json.load(open(path))
-    check("saved: format 55", doc.get("version") == 55, str(doc.get("version")))
+    check("saved: format 56", doc.get("version") == 56, str(doc.get("version")))
     S("project.open", {"path": path}); idle()
     e = S("video.effect.list", {"id": a})["effects"][0]
     check("reopened: settings and return", e["kind"] == "datamosh" and e["reset"] == "bars4" and abs(e["values"]["motion"] - 0.6) < 1e-6, str(e))

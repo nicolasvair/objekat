@@ -518,7 +518,9 @@ extension EditViewModel {
         let carried = !(sendEntry(from: objectID, to: auxID)?.plugins.isEmpty ?? true)
         forgetSendPlugins(sender: objectID, aux: auxID)
         update(id: objectID) { obj in obj = obj.removingSends([auxID]) }
-        if hadMarker { recompileForSendMarker(objectID) }
+        // The Rust engine has no bridge to purge what the send carried: the chain is told again without it.
+        if carried && OBJRustEngine.current() != nil { compileRack(objectID: objectID) }
+        else if hadMarker { recompileForSendMarker(objectID) }
         // A send that was NOT alive but carried plugins was laid all the same (the materialisation
         // rule): the hot path below does not know it, the sync takes it away.
         if carried { scheduleBridgeSync() }

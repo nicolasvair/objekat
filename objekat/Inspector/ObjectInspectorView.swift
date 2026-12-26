@@ -89,11 +89,18 @@ struct ObjectInspectorView: View {
         // chain and not only on the chain's own pixels. (A `GeometryReader`'s closure is evaluated
         // outside the tracked body, hence its own `WithPerceptionTracking`.)
         //
-        // A MIXED object (a group holding a picture) gets the Image / Sound switch ABOVE the scroll
+        // A group gets the Image / Sound switch, whatever it holds, ABOVE the scroll
         // view, centred on the visible width: it does not scroll away with the chain.
         VStack(spacing: 0) {
-            if !obj.isPicture, viewModel.isMixedVideoObject(id) {
-                MediaModeSwitch(showsImage: $showsImageSynoptic)
+            if obj.isGroup {
+                MediaModeSwitch(showsImage: Binding(get: { showsImageSynoptic }, set: { image in
+                    // The cards selected leave the screen: ⌫ must not reach them there. The keyboard stays
+                    // with the signal view, empty-handed, so that it does not fall on the group either.
+                    if image != showsImageSynoptic, viewModel.pluginSurfaceHasKeyboard || viewModel.sendSurfaceHasKeyboard {
+                        viewModel.setPluginSelection([], host: id, isImage: image)
+                    }
+                    showsImageSynoptic = image
+                }))
                     .frame(maxWidth: .infinity)
                     .padding(.top, 12)
                     .padding(.bottom, 6)
@@ -118,11 +125,11 @@ struct ObjectInspectorView: View {
         // now (its `embeddedPad`), so they belong to the marquee's surface instead of being a dead strip.
         VStack(alignment: .leading, spacing: 6) {
             if obj.isPicture {
-                VideoSynopticView(viewModel: viewModel, objectID: id)
-            } else if viewModel.isMixedVideoObject(id) {
+                VideoSynopticView(viewModel: viewModel, objectID: id, embeddedViewport: viewport)
+            } else if obj.isGroup {
                 // The switch itself sits above the scroll view (@see singleObjectColumns).
                 if showsImageSynoptic {
-                    VideoSynopticView(viewModel: viewModel, objectID: id)
+                    VideoSynopticView(viewModel: viewModel, objectID: id, embeddedViewport: viewport)
                 } else {
                     SynopticBoundView(viewModel: viewModel, objectID: id, scrolls: false, embeddedViewport: viewport)
                 }

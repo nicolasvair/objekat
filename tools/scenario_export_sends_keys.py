@@ -55,6 +55,20 @@ def render(c, name, background):
     return B.read_wav(OUT(name))[0]
 
 
+PLAYED = 3.0
+
+
+def played(c):
+    """The left side of what the Rust engine has just played, at the export's rate."""
+    x, _, rate = c.played(OUT("played.f32"))
+    k = rate / B.SR
+    out = []
+    for i in range(int((len(x) - 1) / k)):
+        j = int(i * k)
+        out.append(x[j] + (x[j + 1] - x[j]) * (i * k - j))
+    return out
+
+
 def diff_db(a, b):
     return B.db(max(abs(x - y) for x, y in zip(a, b)))
 
@@ -204,6 +218,15 @@ with ObjekatClient(SOCK) as c:
                 for background in (False, True):
                     d = depth[background] = duck(render(c, "k.wav", background))
                     check("%s: ducked, %s" % (label, "background" if background else "direct"), d <= floor, "%.2f dB" % d)
+                if c.on_rust():        # no reader to count there: the duck itself, in what is played (played + 0.6 s, whole seconds of the file)
+                    s("perf.audio_probe", action="reset")
+                    s("transport.seek", seconds=0.0)
+                    s("transport.play")
+                    time.sleep(PLAYED + 0.8)
+                    s("transport.stop")
+                    d = duck(played(c))
+                    check("%s: ducked, in playback" % label, d <= floor and abs(d - depth[False]) < 0.5, "%.2f dB, %.2f in the export" % (d, depth[False]))
+                    continue
                 # Counted once the playhead rolls: the first play of a process runs the graph for a
                 # moment before any clip is read, and every key, whatever its source, reads nothing then.
                 s("transport.play")

@@ -86,6 +86,7 @@ class App:
                 break
             time.sleep(0.25)
         self.c = ObjekatClient(self.sock).connect()
+        self.rust = self.c.on_rust()
 
     def close(self):
         try:
@@ -235,7 +236,18 @@ def group(app, ids):
 
 
 def mount(app, gid):
+    # The Rust engine plays the document: an instrument laid beside the model does not exist for it. There, the
+    # product's own door (the instrument of a group), which came after this experiment, is the one to prove.
+    if app.rust:
+        # It opens in the background: a note already begun when it arrives stays silent (as under Tracktion).
+        key = app.c.send("instrument.set", {"id": gid, **app.inst})["instrument"]["id"]
+        app.c.send("wait_idle", {"timeout_ms": 30000})
+        return key
     return app.c.send("debug.mount_instrument", {"id": gid, **app.inst})["plugin_key"]
+
+
+def engine_chain(app, gid):
+    return [] if app.rust else app.c.send("debug.engine_chain", {"id": gid})["chain"]
 
 
 def export(app, name, start, end):
@@ -315,7 +327,7 @@ def p1():
         g = group(app, [m])
         wit = export(app, "p1_witness", 0, 4)                 # witness: the group has no instrument yet
         key = mount(app, g)
-        chain = [e["role"] for e in c.send("debug.engine_chain", {"id": g})["chain"]]
+        chain = [e["role"] for e in engine_chain(app, g)]
         say("P1", "chain of the group after the mount: %s" % chain)
         x = export(app, "p1_host", 0, 4)
         pw, px = peak(wit), peak(x)
@@ -695,7 +707,7 @@ def p8():
             mount(app, g)
             if lat:
                 c.send("debug.add_test_plugin", {"host": g, "type": "latencyTester", "latency_ms": lat})
-                chain = [(e["role"], e["type"]) for e in c.send("debug.engine_chain", {"id": g})["chain"]]
+                chain = [(e["role"], e["type"]) for e in engine_chain(app, g)]
                 say("P8", "host chain: %s" % chain)
                 c.send("wait_idle")
                 time.sleep(0.6)          # a latency tester asks for a rebuild on its own timer (~250 ms)
@@ -888,6 +900,10 @@ def p12():
 
             def setm(v, t):
                 def f():
+                    if app.rust:                  # no mute beside the model there: the object's own
+                        c.send("object.set_mute", {"ids": [m], "muted": v})
+                        steps.append((t, v))
+                        return
                     r = c.send("debug.midi_mute", {"id": m, "muted": v})
                     steps.append((t, r["engine_muted"]))
                 return f
@@ -941,7 +957,7 @@ def p13():
             verdict("P13", "ERROR", "an emptied group disappears: another way to get an empty group is needed (zone)")
             return
         key = mount(app, g)
-        chain0 = [e["role"] for e in c.send("debug.engine_chain", {"id": g})["chain"]]
+        chain0 = [e["role"] for e in engine_chain(app, g)]
         say("P13", "chain of the empty group after the mount: %s" % chain0)
         m = midi_clip(app, 0, 4, 1, [(72, NOTE_ON, 0.4, 127)])
         c.send("group.reparent", {"ids": [m], "group": g})
@@ -949,7 +965,7 @@ def p13():
         o = {o["id"]: o for o in c.send("object.list")["objects"]}
         say("P13", "clip parent == group: %s ; group start %.2f dur %.2f"
             % (o[m]["parent"] == g, o[g]["start"], o[g]["duration"]))
-        chain1 = [e["role"] for e in c.send("debug.engine_chain", {"id": g})["chain"]]
+        chain1 = [e["role"] for e in engine_chain(app, g)]
         say("P13", "chain of the group after the clip arrived: %s" % chain1)
         x = export(app, "p13", 0, 4)
         say("P13", "export peak %.4f, onset %s" % (peak(x), onset(x, 0.5, 2.0)))

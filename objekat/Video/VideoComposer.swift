@@ -32,12 +32,37 @@ nonisolated final class VideoComposer: @unchecked Sendable {
 
     /// One layer to draw: the decoded frame of a file, the orientation its track asks for, its opacity.
     struct Input {
-        var buffer: CVPixelBuffer
+        /// nil for a group that is one image: `content` then.
+        var buffer: CVPixelBuffer?
         var orientation: CGImagePropertyOrientation
         var opacity: Double
         /// The image effects, applied to the layer once fitted in the canvas, before its opacity
         /// (@see VideoEffectsRender). nil = shown dry.
         var process: (@Sendable (CIImage) -> CIImage)? = nil
+        /// What a group that is one image holds, BOTTOM first, laid over nothing in a `frame` (@see VideoLayer).
+        var content: [Input] = []
+        var frame = VideoObjectIndex.defaultFrame
+    }
+
+    /// A frame read for a layer. `isBehind`: the player has not caught up after a jump.
+    typealias Source = (buffer: CVPixelBuffer, orientation: CGImagePropertyOrientation, isBehind: Bool)
+
+    /// The inputs of `layers`, their frames given by `read`: the ONE way from the resolver's answer to a
+    /// composition. A picture whose frame is missing is left out; a group stays, drawn with what it has.
+    static func inputs(_ layers: [VideoLayer], mosh: VideoMoshStore.Pass?, read: (VideoLayer) -> Source?) -> [Input] {
+        func input(_ l: VideoLayer) -> (Input, isBehind: Bool)? {
+            if let children = l.children {
+                let made = children.compactMap(input)
+                let isBehind = made.contains { $0.isBehind }
+                return (Input(buffer: nil, orientation: .up, opacity: l.opacity,
+                              process: VideoEffectsRender.processor(l, mosh: isBehind ? mosh?.holding : mosh),
+                              content: made.map(\.0), frame: l.frame), isBehind)
+            }
+            guard let s = read(l) else { return nil }
+            return (Input(buffer: s.buffer, orientation: s.orientation, opacity: l.opacity,
+                          process: VideoEffectsRender.processor(l, mosh: s.isBehind ? mosh?.holding : mosh)), s.isBehind)
+        }
+        return layers.compactMap { input($0)?.0 }
     }
 
     let device: MTLDevice
@@ -58,15 +83,22 @@ nonisolated final class VideoComposer: @unchecked Sendable {
     /// A layer fitted (aspect kept) and centred in the canvas, then brought to the ENCODED values the
     /// mix is done in, its alpha scaled by `opacity`.
     private func fitted(_ input: Input, size: CGSize, opacity: Double) -> CIImage? {
-        var img = CIImage(cvPixelBuffer: input.buffer).oriented(input.orientation)
-        let e = img.extent
-        guard e.width > 0, e.height > 0, size.width > 0, size.height > 0 else { return nil }
-        let s = min(size.width / e.width, size.height / e.height)
-        let w = e.width * s, h = e.height * s
-        img = img.transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY))
-                 .transformed(by: CGAffineTransform(scaleX: s, y: s))
-                 .transformed(by: CGAffineTransform(translationX: (size.width - w) / 2,
-                                                    y: (size.height - h) / 2))
+        guard size.width > 0, size.height > 0 else { return nil }
+        var img: CIImage
+        if let buffer = input.buffer {
+            img = CIImage(cvPixelBuffer: buffer).oriented(input.orientation)
+            let e = img.extent
+            guard e.width > 0, e.height > 0 else { return nil }
+            let s = min(size.width / e.width, size.height / e.height)
+            let w = e.width * s, h = e.height * s
+            img = img.transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY))
+                     .transformed(by: CGAffineTransform(scaleX: s, y: s))
+                     .transformed(by: CGAffineTransform(translationX: (size.width - w) / 2,
+                                                        y: (size.height - h) / 2))
+        } else {
+            guard let content = content(of: input, size: size) else { return nil }
+            img = content
+        }
         if let process = input.process {
             let frame = img.extent
             img = process(img).cropped(to: frame)
@@ -79,18 +111,39 @@ nonisolated final class VideoComposer: @unchecked Sendable {
         return img
     }
 
+    /// What a group holds, in the export's frame fitted in the canvas: transparent where it holds nothing.
+    /// The picture its effects receive. In the working space, like a decoded frame.
+    func content(of input: Input, size: CGSize) -> CIImage? {
+        guard input.frame.width > 0, input.frame.height > 0 else { return nil }
+        let s = min(size.width / input.frame.width, size.height / input.frame.height)
+        let w = max(1, (input.frame.width * s).rounded()), h = max(1, (input.frame.height * s).rounded())
+        let clear = CIImage(color: .clear).cropped(to: CGRect(x: 0, y: 0, width: w, height: h))
+        let laid = input.content.isEmpty ? clear : lay(input.content, over: clear, size: CGSize(width: w, height: h))
+        return (laid.matchedToWorkingSpace(from: colorSpace) ?? laid).cropped(to: clear.extent)
+            .transformed(by: CGAffineTransform(translationX: ((size.width - w) / 2).rounded(), y: ((size.height - h) / 2).rounded()))
+    }
+
     /// The finished image in a `size` canvas, black behind, layers fitted (aspect kept) and centred,
     /// already flipped for a texture. `inputs` are BOTTOM first.
     func image(for inputs: [Input], size: CGSize) -> CIImage {
         let canvas = CGRect(origin: .zero, size: size)
         let black = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 1)).cropped(to: canvas)
-        var out = black
+        let out = lay(inputs, over: black, size: size)
+        // Back to the working space (the context's output conversion re-encodes it), and CoreImage draws
+        // into a texture upside down (V0, measured): one flip, here.
+        return (out.cropped(to: canvas).matchedToWorkingSpace(from: colorSpace) ?? out.cropped(to: canvas))
+            .transformed(by: CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: size.height))
+    }
+
+    /// The layers over `ground`, in ENCODED values.
+    private func lay(_ inputs: [Input], over ground: CIImage, size: CGSize) -> CIImage {
+        var out = ground
         if inputs.count == 2, inputs[0].opacity + inputs[1].opacity <= 1 + 1e-9 {
-            // A crossfade: add the two weighted layers (premultiplied), over black.
+            // A crossfade: add the two weighted layers (premultiplied), over the ground.
             if let back = fitted(inputs[0], size: size, opacity: inputs[0].opacity),
                let front = fitted(inputs[1], size: size, opacity: inputs[1].opacity) {
                 out = front.applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: back])
-                           .composited(over: black)
+                           .composited(over: ground)
             }
         } else {
             for (i, input) in inputs.enumerated() {
@@ -103,10 +156,7 @@ nonisolated final class VideoComposer: @unchecked Sendable {
                 out = img.composited(over: out)
             }
         }
-        // Back to the working space (the context's output conversion re-encodes it), and CoreImage draws
-        // into a texture upside down (V0, measured): one flip, here.
-        return (out.cropped(to: canvas).matchedToWorkingSpace(from: colorSpace) ?? out.cropped(to: canvas))
-            .transformed(by: CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: size.height))
+        return out
     }
 
     /// Encodes the graph on `commandBuffer` (not committed) into `texture`. `texture` must be one of

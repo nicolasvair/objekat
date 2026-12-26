@@ -816,7 +816,8 @@ def section_E(rig):
     _, o = rig.fresh("undo")
     g = [tg(rig, o, "G%d" % (i + 1)) for i in range(3)]
     base = fx_instances(rig.engine(o))
-    check("the chain has its three cards, the fader and the window", len(base) == 5, base)
+    rust = rig.send("perf.audio_probe", {"action": "stats"}).get("engine") == "rust"      # there, a fader and a window are not effects
+    check("the chain has its three cards" + ("" if rust else ", the fader and the window"), len(base) == (3 if rust else 5), base)
     rig.set_cable(o, 1, "left")
     check("left: one pick", pick_modes(rig, o) == ["left"], pick_modes(rig, o))
     exp_check("left: heard", rig.export("undo_left"), fold("left", SRC))

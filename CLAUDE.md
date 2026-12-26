@@ -25,7 +25,7 @@ rule or a trap that applies beyond itself. Its story goes to the commit message,
 
 ## Current state (checked 22 December 2026)
 
-- `main`, open source at `github.com/nicolasvair/objekat`. Session format **55**
+- `main`, open source at `github.com/nicolasvair/objekat`. Session format **56**
   (`SessionSchema.formatVersion`), waveform cache `.wfc` format 4.
 - Engine: Tracktion 3.5 + JUCE 8 in the submodule `tracktion_engine/`, pointing at the fork
   `nicolasvair/tracktion_engine_for_objekat`, branch `objekat-patches-3.5` (`237c1a93c5a`, up to `0062`). 60 patches in `engine-patches/3.5/`, `0001` → `0062` (`0004` and `0010` are set aside in
@@ -35,6 +35,10 @@ rule or a trap that applies beyond itself. Its story goes to the commit message,
   under the public first commit. A copy is in `../objekat-historique-avant-greffe-2026-09-04.bundle`.
 - In the local clone `tracktion_engine/`, never delete the branch `objekat-patches` (old 3.2 base): it is its
   only copy.
+
+- **Second engine, in Rust**, off unless `--engine=rust`: `tools/moteur-rust-proto/` + `objekat/RustEngine/`, built by `cargo` in the Xcode build.
+  It reads the DOCUMENT, not the calls: a state the model does not carry must be laid on its copy (`EditViewModel+RustEngine`).
+  Follow-up and tests: `OBJEKAT - claude project/docs/branchement_moteur_rust.md`. A change of sound is made in BOTH engines.
 
 ## Working rules
 

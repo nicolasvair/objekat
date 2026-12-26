@@ -18,14 +18,14 @@ extension EditViewModel {
         return false
     }
 
-    /// The object can carry image effects: a picture, or a group holding one.
+    /// The object can carry image effects: a picture, or any group — a Hydra card on it makes an image out of
+    /// nothing.
     func canHaveVideoEffects(_ id: UUID) -> Bool {
         guard let o = find(id: id) else { return false }
-        return o.isPicture || (o.isGroup && Self.holdsPicture(o))
+        return o.isPicture || o.isGroup
     }
 
-    /// A MIXED object — a group holding a picture: its synoptic offers the Image / Sound switch.
-    /// A picture alone has no sound and opens straight onto its Image mode.
+    /// A MIXED object — a group holding a picture.
     func isMixedVideoObject(_ id: UUID) -> Bool {
         guard let o = find(id: id) else { return false }
         return o.isGroup && Self.holdsPicture(o)
@@ -175,6 +175,85 @@ extension EditViewModel {
         })
     }
 
+    /// How a Hydra source meets the picture before it. One undo when it changes.
+    func setVideoEffectMix(_ effectID: UUID, of id: UUID, _ mix: VideoHydra.Mix) {
+        applyVideoEffects(id, VideoEffectChain.mappingEntry(effectID, in: videoEffects(of: id)) { e in
+            var n = e; n.hydra?.mix = mix == .blend ? nil : mix; return n
+        })
+    }
+
+    /// Sets the code of a « Hydra » card. No undo point: the caller pushes it (a writing session is one step).
+    /// Compiles (0.1 to 0.2 s the first time a code is seen). A code that does not work is kept as written,
+    /// and the last one that worked goes on being drawn, its knobs with it. Returns the mistake.
+    @discardableResult
+    func setVideoEffectCode(_ effectID: UUID, of id: UUID, _ code: String) -> HydraError? {
+        let result = HydraLibrary.shared.program(code)
+        updateVideoEffects(id) { chain in
+            chain = VideoEffectChain.mappingEntry(effectID, in: chain) { e in
+                guard e.kind == .hydra else { return e }
+                var n = e
+                var h = n.hydra ?? .empty
+                switch result {
+                case .success(let p):
+                    h.code = code; h.working = nil; h.sliders = p.sliders
+                    h.isSource = p.readsInput ? nil : true
+                case .failure:
+                    h.working = h.drawn == code ? nil : h.drawn
+                    h.code = code
+                }
+                n.hydra = h
+                return n
+            }
+        }
+        if case .failure(let e) = result { return e }
+        return nil
+    }
+
+    // MARK: Hydra models
+
+    /// Lays a model as a new card: its code is copied, the card owes it nothing afterwards. One undo.
+    @discardableResult
+    func addHydraModel(_ model: HydraModel, to id: UUID, into location: SeriesLocation = .root, at index: Int? = nil) -> UUID? {
+        let place = index ?? VideoEffectChain.seriesEntries(location, in: videoEffects(of: id))?.count ?? 0
+        guard let fx = addVideoEffect(.hydra, to: id, into: location, at: index) else { return nil }
+        setVideoEffectCode(fx, of: id, model.code)
+        updateVideoEffects(id) { chain in
+            chain = VideoEffectChain.mappingEntry(fx, in: chain) { var e = $0; e.hydra?.name = model.name; e.values = model.values; return e }
+            // After another card, a generator shows both from the start.
+            if place > 0, model.isSource {
+                chain = VideoEffectChain.mappingEntry(fx, in: chain) {
+                    var e = $0; if e.hydra?.canMix == true { e.values[VideoHydra.mixKey] = 0.5 }; return e
+                }
+            }
+        }
+        return fx
+    }
+
+    /// Keeps a card as a model of the user's, its knobs where they are, and gives the card its name. A code that
+    /// does not work is not kept: the last one that did is. nil when `effectID` is no Hydra card.
+    func saveHydraModel(_ effectID: UUID, of id: UUID, name: String) throws -> HydraModel? {
+        guard let e = videoEffect(effectID, of: id), let hydra = e.hydra else { return nil }
+        let known = Set(hydra.sliders.map(\.name))
+        let model = try HydraModelStore.shared.save(name, code: hydra.drawn, isSource: hydra.isSource == true,
+                                                    values: e.values.filter { known.contains($0.key) })
+        renameHydraCard(effectID, of: id, model.name)
+        return model
+    }
+
+    /// Names a Hydra card; empty = « Hydra » again. One undo when it changes.
+    func renameHydraCard(_ effectID: UUID, of id: UUID, _ name: String) {
+        applyVideoEffects(id, VideoEffectChain.mappingEntry(effectID, in: videoEffects(of: id)) {
+            var e = $0; e.hydra?.name = PluginPresetLibrary.normalisedName(name); return e
+        })
+    }
+
+    /// The name of the card that makes a group's image, when one does.
+    static func sourceCardName(_ o: SoundObject) -> String? {
+        guard o.isGroup, !o.videoEffects.isEmpty,
+              let e = VideoHydra.cards(o.videoEffects).last(where: { $0.hydra?.isSource == true }) else { return nil }
+        return e.hydra?.name ?? L(e.kind.labelKey)
+    }
+
     /// The folder imported `.cube` files are copied into, so that the project carries them as it carries its
     /// sounds: `<project>/luts/`. nil = a project never saved (the file is then used where it is).
     var lutFolder: URL? { projectFolder?.appendingPathComponent("luts", isDirectory: true) }
@@ -282,4 +361,9 @@ extension EditViewModel {
     func isVideoEffectParamAutomated(_ effectID: UUID, key: String, of id: UUID) -> Bool {
         find(id: id)?.hasAutomationPoints(.videoEffect(effectID: effectID, key: key)) ?? false
     }
+}
+
+extension VideoEffectParam {
+    /// What the interface calls it.
+    var label: String { isNamed ? labelKey : L(labelKey) }
 }

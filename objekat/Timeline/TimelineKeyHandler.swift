@@ -742,7 +742,12 @@ extension TimelineView {
                     DispatchQueue.main.async { vm.cancelConsolidateEdit() }
                     return nil
                 }
-                DispatchQueue.main.async { vm.performBareEscape() }
+                // Read NOW: a panel in front closes itself on the very same key, and the deferred call would then
+                // find no window, hence deselect the object as well.
+                let windowsOpen = vm.isAnyPluginWindowOpen
+                DispatchQueue.main.async { vm.performBareEscape(windowsOpen: windowsOpen) }
+                // An image effect's panel leaves its closing to the line above, which knows the solo and the locks.
+                if VideoEffectEditorWindow.owns(event.window) { return nil }
             case 36, 76:  // Return / numpad Enter
                 // 's' held → freezes into the committed solo what one is hearing temporarily (the starting
                 // selection plus click adjustments). Nothing to clear first: the two layers add up, so

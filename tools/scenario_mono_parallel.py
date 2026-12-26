@@ -144,6 +144,7 @@ LIVE = {"ran": False}
 def live(tag, host, plugin):
     """What really ARRIVES at `plugin` during live playback (debug.plugin_input): the export renders a
     CLONE (fresh instances), so a state held by a live instance can only be seen here."""
+    idle()                         # the Rust engine takes a gesture with the next document
     diffs = send("debug.chain_audit", {"host": host})["differences"]
     check("%s: model and engine chains in step" % tag, not diffs, diffs)
     idle()
@@ -156,6 +157,15 @@ def live(tag, host, plugin):
 
 
 def live_once(host, plugin):
+    if cli.on_rust():              # `plugin` is transparent and last: what comes out is what reached it
+        send("perf.audio_probe", {"action": "reset"})
+        send("transport.seek", {"seconds": 0.0})
+        send("transport.play")
+        time.sleep(1.7)
+        send("transport.stop")
+        left, right, _ = cli.played(os.path.join(WORK, "played.f32"))
+        return {"blocks": len(left), "peak_l": max(map(abs, left)), "peak_r": max(map(abs, right)),
+                "max_diff": max(abs(x - y) for x, y in zip(left, right))}
     send("transport.seek", {"seconds": 0.0})
     send("debug.plugin_input", {"host": host, "plugin": plugin, "action": "start"})
     send("transport.play")

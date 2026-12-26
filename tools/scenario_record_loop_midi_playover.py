@@ -365,6 +365,7 @@ try:
     proc = None
     proc2, sock2, err2 = launch("b", {"OBJ_REC_STOCK": "1"})
     with ObjekatClient(sock2) as c:
+        rust = c.on_rust()
         dev, gid, dls = setup(c, False)
         bus = Bus(c)
         loop_on(c)
@@ -376,7 +377,8 @@ try:
         play(c, [(60, 200, 500)])
         bus.window(0.25, 0.45)
         if wait_wrap(c):
-            heard("P10 stock: pass 2, nothing played, the note of pass 1 comes back", bus.window(0.25, 0.45))
+            w = bus.window(0.25, 0.45)
+            if not rust: heard("P10 stock: pass 2, nothing played, the note of pass 1 comes back", w)     # the switch is Tracktion's
         else:
             check("P10 stock: the head wraps (the recording went on through the loop)", False)
         try:

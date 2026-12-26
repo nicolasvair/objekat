@@ -211,6 +211,7 @@ def run(stock):
     out = {}
     try:
         with ObjekatClient(app.sock) as c:
+            rust = c.on_rust()          # its clock never had the defects the two STOCK checks prove, and has no unlooped one
             c.send("project.new")
             c.send("input.enable")
             c.send("audio.virtual.set_input", {"channel": 0, "signal": "sine", "frequency": 440, "amplitude": 0.5})
@@ -235,7 +236,7 @@ def run(stock):
                 dur = len(arr) / sr
                 print("       press at %.3f s (looped), file %.3f s long, LEADING SILENCE %.3f s" % (pos_press, dur, sil))
                 out["p1_silence"] = sil
-                if stock:
+                if stock and not rust:
                     check("[STOCK] DEFECT PROVEN: the file starts with N x L = a multiple of 2 s of silence (%.3f s)" % sil,
                           sil > 1.5, sil)
                 else:
@@ -265,7 +266,7 @@ def run(stock):
             rec_going = c.send("rec.status")["recording"]
             if stock:
                 check("[STOCK] DEFECT PROVEN: switching the loop on ended the recording (recording=%s)" % rec_after_on,
-                      rec_after_on is False, rec_after_on)
+                      rec_after_on is False, rec_after_on) if not rust else check("no such defect: the recording goes on", rec_after_on is True, rec_after_on)
                 c.send("transport.stop") if c.send("transport.state")["playing"] else None
             else:
                 check("[0050] the recording goes on through the three loop edits", rec_going is True, rec_going)
@@ -279,7 +280,7 @@ def run(stock):
                           % (len(pts), rebases, jump, over))
                     print("       points (clock, timeline): %s" % ", ".join("(%.3f, %.3f)" % p for p in pts))
                     check("[0050] the recording clock is monotone (strictly increasing journal)", all(b > a for a, b in zip(clocks, clocks[1:])), clocks)
-                    check("[0050] the stock unlooped clock WAS rebased by the loop edits (%d) -- the recording clock was not" % rebases, rebases >= 1, rebases)
+                    if not rust: check("[0050] the stock unlooped clock WAS rebased by the loop edits (%d) -- the recording clock was not" % rebases, rebases >= 1, rebases)
                     out["p3_rebases"] = rebases
                     check("[0050] no overflow", not over)
                     if t:

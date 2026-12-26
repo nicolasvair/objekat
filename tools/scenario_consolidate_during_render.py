@@ -63,6 +63,10 @@ def cmd(_name, **params):
     return client.send(_name, params or None)
 
 
+if "OCR_LONG_S" not in os.environ and client.on_rust():
+    LONG_S = 900.0                                   # it renders a minute in under half a second
+
+
 def try_cmd(_name, **params):
     """(answer, None) or (None, error code)."""
     try:

@@ -14,7 +14,7 @@
 // From `tools/`:
 //
 //     swiftc -parse-as-library \
-//         ../objekat/Shared/VideoTimeMap.swift ../objekat/Shared/WaveformShaping.swift \
+//         ../objekat/Shared/VideoHydra.swift ../objekat/Shared/VideoCurves.swift ../objekat/Shared/VideoTimeMap.swift ../objekat/Shared/WaveformShaping.swift \
 //         ../objekat/SoundObject/FadeCurve.swift ../objekat/SoundObject/SpeedWarp.swift \
 //         ../objekat/SoundObject/Automation.swift ../objekat/SoundObject/AutomationCurveMath.swift \
 //         ../objekat/SoundObject/AutomationCurveShape.swift shim_send_range.swift \
@@ -422,6 +422,57 @@ enum VideoTimeMapTest {
                    isReversed: false, effects: [], time: 0)])
     check("one over another (sum above 1): each on its own",
           near(over[0].opacity, 1) && near(over[1].opacity, pow(0.5, k)))
+
+    // MARK: - A group that is ONE image (a Hydra card in its chain)
+
+    func card(_ code: String) -> VideoEffect { var e = VideoEffect.fresh(.hydra); e.hydra = VideoHydra(code: code); return e }
+    func stage(_ n: Int, lane: Int = 0, start: Double, duration: Double, loop: VideoLoopRange? = nil, fadeIn: Double = 0,
+               infinite: Bool = false, code: String = "osc().out()") -> VideoGroupWindow {
+        var g = VideoGroupWindow(id: UUID(uuidString: String(format: "00000000-0000-0000-0001-%012d", n))!, lane: lane,
+                                 start: start, duration: duration, isInfinite: infinite, loop: loop, fadeIn: fadeIn)
+        g.effects = [card(code)]
+        return g
+    }
+    func at(_ t: Double, _ e: [VideoPictureEntry]) -> [VideoLayer] { VideoResolver.layers(at: t, in: VideoObjectIndex(entries: e)) }
+    let bare = stage(1, start: 10, duration: 4)
+    let empty = VideoPictureEntry.stage(bare.id!, path: [bare])
+    check("an empty group shows inside its window only",
+          at(9.9, [empty]).isEmpty && at(14, [empty]).isEmpty && at(12, [empty]).first?.children == [])
+    check("its time is counted from its start", near(at(12, [empty])[0].hydraTime.values.first, 2))
+    let turning = stage(2, start: 10, duration: 6, loop: VideoLoopRange(start: 0, end: 1.5))
+    check("... and starts again at each turn of its loop",
+          near(at(12, [.stage(turning.id!, path: [turning])])[0].hydraTime.values.first, 0.5))
+    let endless = stage(3, start: 7, duration: 1, infinite: true)
+    check("an infinite group counts from the timeline's zero",
+          near(at(30, [.stage(endless.id!, path: [endless])])[0].hydraTime.values.first, 30))
+    let faded = stage(4, start: 0, duration: 10, fadeIn: 2)
+    let inside = [VideoPictureEntry.stage(faded.id!, path: [faded])] + (0..<3).map { pic(80 + $0, lane: $0, ancestors: [faded]) }
+    let one = at(1, inside)
+    check("its pictures are laid inside it, two at most, the front ones",
+          one.count == 1 && ids(one[0].children ?? []) == ["/v81.mov", "/v80.mov"], "\(one)")
+    check("the group's fade and chain are the image's, not its pictures'",
+          near(one[0].opacity, pow(0.5, VideoResolver.perceptualExponent)) && one[0].effects.count == 1
+          && one[0].children!.allSatisfy { near($0.opacity, 1) && $0.effects.isEmpty && $0.hydraTime.isEmpty })
+    let shown = at(1, inside + [pic(90, lane: 1), pic(91, lane: 2)])
+    check("it counts for one among the two layers", ids(shown) == ["/v90.mov", ""], "\(ids(shown))")
+    let around = stage(5, start: 0, duration: 10), within = stage(6, start: 2, duration: 4)
+    let deep = at(3, [.stage(around.id!, path: [around]), .stage(within.id!, path: [around, within]),
+                        pic(95, ancestors: [around, within]), pic(96, lane: 1, ancestors: [around])])
+    check("one inside another", deep.count == 1 && ids(deep[0].children ?? []) == ["/v96.mov", ""]
+          && ids(deep[0].children?.last?.children ?? []) == ["/v95.mov"], "\(deep)")
+    check("every file to read is found, however deep", Set(ids(deep.pictures)) == ["/v95.mov", "/v96.mov"])
+    let loopedOut = stage(7, start: 0, duration: 10, loop: VideoLoopRange(start: 0, end: 2))
+    let folded = at(5, [.stage(loopedOut.id!, path: [loopedOut]), pic(97, duration: 2, ancestors: [loopedOut])])
+    check("the group's loop folds the time of what it holds", near(folded.first?.children?.first?.sourceTime, 1))
+    let keeps = stage(8, start: 1, duration: 8, code: "src(o0).out()")
+    let anchors = at(6, [.stage(keeps.id!, path: [keeps]), pic(98, start: 5, ancestors: [keeps])])
+    check("its memory is the group's, from its opening, whatever comes in",
+          anchors.first?.mosh.values.first == VideoMosh.Anchor(owner: keeps.id!, origin: 1), "\(anchors.first?.mosh ?? [:])")
+    let moved = VideoObjectIndex(entries: inside).previewing(id: faded.id!, fadeIn: 1)
+    check("a fade being dragged reaches it", near(VideoResolver.layers(at: 1, in: moved)[0].opacity, 1))
+    let plain = VideoGroupWindow(id: UUID(), lane: 0, start: 0, duration: 10)
+    check("without a card nothing changes: each picture on its own",
+          at(1, [pic(99, ancestors: [plain])]).first?.children == nil && at(1, [pic(99, ancestors: [plain])]).count == 1)
 
     print("\n\(total - fails.count)/\(total) passed")
     if !fails.isEmpty {

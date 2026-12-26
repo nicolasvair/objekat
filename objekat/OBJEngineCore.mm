@@ -4,6 +4,7 @@
 //
 
 #import "OBJEngineCore.h"
+#include "OBJEngineShared.h"
 #import <AppKit/AppKit.h>   // notifications d'activation de l'app (éditeurs suivant le focus)
 #import <AudioUnit/AudioUnit.h>
 #include <chrono>
@@ -33,9 +34,10 @@
 #define OBJ_DIAG_PLUG(...) \
     do { if (objdiag_enabled() && !objdiag_is_realtime_thread()) \
              objdiag_log("PLUG", [[NSString stringWithFormat:__VA_ARGS__] UTF8String]); } while (0)
-#include "Shared/OBJLoudness.h"   // la mesure de sonie de l'export (OBJExportTap) — C pur, partagé avec le test
+#include "OBJRenderTap.h"         // ce qu'un rendu écrit et mesure : format, crêtes, sonie (partagé avec le moteur Rust)
 #include "Shared/OBJSampleRatePolicy.h"   // adopter ou non la fréquence de la carte — C++ pur, partagé avec le test
 #include "Shared/OBJInputLayout.h"        // which input channels are described as mono / stereo devices — pure C++, shared with its test
+#include "OBJCardHelpers.h"               // the card and the MIDI inputs, as both engines see them
 #include "OBJVirtualAudioDevice.h"        // --virtual-audio: a paced test card with synthetic inputs
 #include "Shared/OBJCoreAudioProbe.h"     // does the output device own its inputs? (AirPods = no)
 #include "Shared/OBJAggregateDevice.h"     // a private aggregate for an input card other than the output card
@@ -121,47 +123,6 @@ struct OBJRenderPluginFilter {
     };
 };
 
-// The private AGGREGATE the engine holds while the inputs are taken from a card other than the output
-// card (@see Shared/OBJAggregateDevice.h). From JUCE's side it is ONE CoreAudio device with both sides,
-// named `objaggregate::makeName`; from everyone else's it does not exist: its name never reaches a
-// list, an answer, the window or Settings.xml, and what is shown and kept is the REAL output card.
-// A function-local static behind a mutex: the property storage reads it from whatever thread saves.
-struct OBJAggState {
-    std::mutex  mutex;
-    bool        live = false;      // an aggregate is the open device
-    std::string name;              // the aggregate's own name (kept after it is gone: a late save may still carry it)
-    std::string outputName;        // the REAL output card's name: what the user chose, what Settings.xml keeps
-    std::string outputUID, inputUID;
-    int         inputCount = 0;    // the input window's width (N): the engine sees the card's inputs and no others
-};
-static OBJAggState& objAgg() { static OBJAggState s; return s; }
-
-static bool objIsAggregateName(const juce::String& n) { return objaggregate::isOurs(n.toStdString()); }
-
-/// The output card's name as the USER knows it: the setup's own, unless the setup names our aggregate.
-static juce::String objRealOutputName(const juce::AudioDeviceManager::AudioDeviceSetup& setup) {
-    if (!objIsAggregateName(setup.outputDeviceName)) return setup.outputDeviceName;
-    std::lock_guard<std::mutex> lock(objAgg().mutex);
-    return juce::String(objAgg().outputName);
-}
-
-/// How many input channels the engine sees on a device: all of them, except on the aggregate, where
-/// the input card's own window (the output card's inputs sit after it and are never addressed).
-static int objInputWindowCount(juce::AudioIODevice& d) {
-    const int n = d.getInputChannelNames().size();
-    if (!objIsAggregateName(d.getName())) return n;
-    std::lock_guard<std::mutex> lock(objAgg().mutex);
-    return std::min(n, objAgg().inputCount);
-}
-
-/// The name of the card a device stands for: its own, unless it is our aggregate (then the real output card).
-static juce::String objRealDeviceName(juce::AudioIODevice& d) {
-    juce::String n = d.getName();
-    if (!objIsAggregateName(n)) return n;
-    std::lock_guard<std::mutex> lock(objAgg().mutex);
-    return juce::String(objAgg().outputName);
-}
-
 // Stockage des réglages moteur (Settings.xml) : celui de Tracktion, à UNE différence près — il ne
 // RELIT jamais la fréquence d'échantillonnage mémorisée de la carte son.
 //
@@ -187,11 +148,6 @@ static juce::String objRealDeviceName(juce::AudioIODevice& d) {
 //  - The `wavein` items (a wave input's gain, monitor mode, record adjustment...) are never
 //    persisted nor read: an input's settings belong to the PROJECT, not to a per-machine file, and
 //    Tracktion would otherwise write one at every device destruction.
-// The internal name of the computer keyboard's virtual MIDI input: a CONSTANT, never shown as it is (the
-// interface localises it from `computerKeyboard` in -midiInputDevices). Tracktion derives the device id from it
-// (`vmidiin_<hash>`), so it is also stable from one launch, and one machine, to the next.
-static const juce::String kOBJComputerKeyboardMidiName ("Computer Keyboard");
-
 struct OBJPropertyStorage : public te::PropertyStorage {
     using te::PropertyStorage::PropertyStorage;
 
@@ -311,31 +267,6 @@ struct OBJPropertyStorage : public te::PropertyStorage {
     }
 };
 
-// Format WAV des rendus : celui de JUCE, à une différence près — le champ « Originator » du chunk
-// bext vaut « created by objekat ».
-//
-// Pourquoi ici : Tracktion écrit `"tracktion"` dans ce champ, SANS condition, au moment du rendu
-// (AudioFileUtils::addBWAVStartToMetadata, appelé par NodeRenderContext qui ÉCRASE r.metadata —
-// pré-remplir les métadonnées du Renderer::Parameters ne sert donc à rien). Le seul point de passage
-// qui voit la valeur finale et qui nous appartient est le format d'écriture : on le dérive, on
-// remplace la valeur à la création du writer, et on laisse tout le reste (début BWF, date, taux,
-// profondeur) à JUCE. Pas de patch moteur. « created by objekat » = 18 caractères pour 32 octets.
-// Utilisé aux DEUX seuls sites de rendu : renderTrackToFileAsync (bake, consolidé, aperçu live) et
-// exportMixToFileAsync (export WAV, panneau, régions). Le MP3 n'est pas concerné.
-struct OBJWavAudioFormat final : public juce::WavAudioFormat {
-    using juce::WavAudioFormat::createWriterFor;
-
-    std::unique_ptr<juce::AudioFormatWriter> createWriterFor(std::unique_ptr<juce::OutputStream>& stream,
-                                                             const juce::AudioFormatWriterOptions& options) override {
-        auto meta = options.getMetadataValues();
-        const juce::String key(juce::WavAudioFormat::bwavOriginator);
-        auto it = meta.find(key);
-        if (it != meta.end())
-            it->second = "created by objekat";
-        return juce::WavAudioFormat::createWriterFor(stream, options.withMetadataValues(meta));
-    }
-};
-
 // Qualité de rééchantillonnage des clips audio.
 //
 // Le défaut de Tracktion est `lagrange`, dont le lecteur recale la source sur une position
@@ -434,32 +365,6 @@ static int objThreadPoolStrategyFromEnv() {
     if (end != v && *end == '\0' && n >= 0 && n <= 5) return (int) n;
     NSLog(@"[OBJ] OBJ_THREAD_POOL_STRATEGY=%s ignoré (nom ou 0…5 attendu)", v);
     return -1;
-}
-
-/// Ce qui, dans le device ouvert, change le workgroup que les workers doivent rejoindre : la carte,
-/// sa fréquence, son buffer. Vide = rien d'ouvert.
-static juce::String objAudioBindingSignature(juce::AudioDeviceManager& jdm) {
-    auto* dev = jdm.getCurrentAudioDevice();
-    if (dev == nullptr || !dev->isOpen()) return {};
-    // The aggregate is named by the process and a serial: a signature carrying that name would change at
-    // every rebuild, and stop a recording for nothing. It carries what the aggregate is MADE of instead.
-    juce::String name = dev->getName();
-    if (objIsAggregateName(name)) {
-        std::lock_guard<std::mutex> lock(objAgg().mutex);
-        name = juce::String("aggregate[in=") + objAgg().inputUID + ",out=" + objAgg().outputUID + "]";
-    }
-    return dev->getTypeName() + "|" + name + "|" + juce::String(dev->getCurrentSampleRate())
-         + "|" + juce::String(dev->getCurrentBufferSizeSamples());
-}
-
-/// What a recording depends on in the open card: the binding signature (type, name, rate, buffer) AND the
-/// active input / output channels. Empty = nothing open. @see -stopRecordingIfCardChanged.
-static juce::String objRecordCardSignature(juce::AudioDeviceManager& jdm) {
-    auto* dev = jdm.getCurrentAudioDevice();
-    if (dev == nullptr || !dev->isOpen()) return {};
-    return objAudioBindingSignature(jdm)
-         + "|in=" + dev->getActiveInputChannels().toString(16)
-         + "|out=" + dev->getActiveOutputChannels().toString(16);
 }
 
 static const char* objThreadPoolStrategyName(int s) {
@@ -1110,6 +1015,14 @@ static NSView* (^gPluginEditorLockViewProvider)(NSString*) = nil;
 static BOOL (^gPluginEditorPlacementProvider)(NSString*, NSSize, NSPoint*) = nil;
 static void (^gPluginEditorFrameRecorder)(NSString*, NSRect) = nil;
 
+// Les deux moteurs les posent (@see OBJEngineShared.h).
+void objSetPluginKeyFallback(BOOL (^b)(NSEvent*)) { auto old = gPluginKeyFallback; gPluginKeyFallback = [b copy]; [old release]; }
+void objSetPluginEditorAccessoryProvider(NSView* (^b)(NSString*)) { auto old = gPluginEditorAccessoryProvider; gPluginEditorAccessoryProvider = [b copy]; [old release]; }
+void objSetPluginEditorTitleAccessoryProvider(NSView* (^b)(NSString*)) { auto old = gPluginEditorTitleAccessoryProvider; gPluginEditorTitleAccessoryProvider = [b copy]; [old release]; }
+void objSetPluginEditorLockViewProvider(NSView* (^b)(NSString*)) { auto old = gPluginEditorLockViewProvider; gPluginEditorLockViewProvider = [b copy]; [old release]; }
+void objSetPluginEditorPlacementProvider(BOOL (^b)(NSString*, NSSize, NSPoint*)) { auto old = gPluginEditorPlacementProvider; gPluginEditorPlacementProvider = [b copy]; [old release]; }
+void objSetPluginEditorFrameRecorder(void (^b)(NSString*, NSRect)) { auto old = gPluginEditorFrameRecorder; gPluginEditorFrameRecorder = [b copy]; [old release]; }
+
 struct OBJPluginEditorWindow : public juce::DocumentWindow {
     std::function<void()> onClose;
     // La clé de CE plugin (l'UUID en chaîne), posée par l'ouvreur juste après la construction :
@@ -1255,7 +1168,7 @@ struct OBJPluginEditorWindow : public juce::DocumentWindow {
 @implementation OBJAudioDeviceSnapshot
 @end
 
-static NSString* const kPluginCacheKey = @"OBJPluginListXMLCache";
+NSString* const kOBJPluginCacheKey = @"OBJPluginListXMLCache";
 
 // MARK: - LINK : mirroir de paramètres entre instances liées
 
@@ -1491,195 +1404,6 @@ struct OBJRenderJob {
     bool                                            cancelled = false;
 };
 
-// Sonde du rendu d'export : les crêtes de ce qui vient d'être rendu, pendant qu'on rend.
-//
-// C'est l'accroche que Tracktion offre déjà — NodeRenderContext passe chaque bloc à son
-// IncomingDataReceiver après dithering et juste avant l'écriture. Les échantillons sont donc déjà
-// là : la sonde ne coûte qu'un min/max, sans patch de moteur et sans relire le fichier.
-//
-// Deux contraintes expliquent la forme. addBlock arrive sur le THREAD DE RENDU et le sondage vient
-// du thread principal : d'où des atomiques relâchées et pas un verrou — un verrou ferait attendre
-// le rendu pour un dessin, et une crête lue à moitié écrite ne coûte qu'un pixel d'un seau, le
-// temps d'une image. Et le nombre de seaux est FIXE : la mémoire ne dépend pas de la durée.
-//
-// SONIE (BS.1770-4 / EBU R128). La même accroche porte la mesure : chaque bloc rendu passe dans
-// `objloud_process` (Shared/OBJLoudness.h — pondération K recalculée pour la vraie fréquence,
-// énergie par sous-blocs de 100 ms, true peak 4×), qui rend un sous-bloc à chaque fois qu'un est
-// complet. Les sous-blocs sont publiés un par un (énergie, crête) dans un tableau dont la taille est
-// connue dès `reset` — durée du rendu ÷ 100 ms — et alloué là, sur le thread principal, AVANT que le
-// rendu ne démarre : `addBlock` (thread de rendu) n'alloue rien et ne prend aucun verrou. Le lecteur
-// (le poll à 10 Hz) relit incrémentalement : les valeurs sont écrites en relaxed PUIS le compteur
-// `loudBlocks` en release, lu en acquire — un sous-bloc compté est donc un sous-bloc entièrement
-// écrit, ce qui est plus exigeant que pour les crêtes (où une lecture à moitié écrite ne coûte qu'un
-// pixel) : une énergie lue à moitié fausserait toute la fenêtre de 3 s qui la contient.
-// Le calcul des fenêtres et des portes est fait côté Swift (LoudnessAnalysis) : ici, seulement le signal.
-struct OBJExportTap : public juce::AudioFormatWriter::ThreadedWriter::IncomingDataReceiver {
-    static constexpr int kBuckets = 1024;
-
-    std::atomic<float>      lo[kBuckets];
-    std::atomic<float>      hi[kBuckets];
-    std::atomic<int>        filled { 0 };          // seaux déjà touchés, donc avancement visible
-    std::atomic<long long>  totalSamples { 0 };
-
-    // — Sonie : les sous-blocs de 100 ms déjà mesurés.
-    struct LoudSeries {
-        int capacity = 0;
-        std::unique_ptr<std::atomic<double>[]> energy;
-        std::unique_ptr<std::atomic<float>[]>  truePeak;
-        explicit LoudSeries(int n) : capacity(n),
-            energy(new std::atomic<double>[(size_t) n]), truePeak(new std::atomic<float>[(size_t) n]) {
-            for (int i = 0; i < n; ++i) {
-                energy[(size_t) i].store(0.0, std::memory_order_relaxed);
-                truePeak[(size_t) i].store(0.0f, std::memory_order_relaxed);
-            }
-        }
-    };
-    std::atomic<LoudSeries*>                 loudSeries { nullptr };   // publiée par reset()
-    std::atomic<int>                         loudBlocks { 0 };         // sous-blocs COMPLETS, release
-    std::vector<std::unique_ptr<LoudSeries>> loudOwned;                // propriétaire (reset + destructeur)
-    OBJLoudness*                             loudState = nullptr;      // état DSP, thread de rendu seul
-
-    OBJExportTap() { clear(); }
-    ~OBJExportTap() { if (loudState) objloud_destroy(loudState); }
-    OBJExportTap(const OBJExportTap&) = delete;
-    OBJExportTap& operator=(const OBJExportTap&) = delete;
-
-    static void emitLoudBlock(void* context, int index, double energy, float truePeak) {
-        auto* self = static_cast<OBJExportTap*>(context);
-        LoudSeries* series = self->loudSeries.load(std::memory_order_relaxed);
-        if (!series || index < 0 || index >= series->capacity) return;
-        series->energy[(size_t) index].store(energy, std::memory_order_relaxed);
-        series->truePeak[(size_t) index].store(truePeak, std::memory_order_relaxed);
-        self->loudBlocks.store(index + 1, std::memory_order_release);
-    }
-
-    void clear() {
-        for (int i = 0; i < kBuckets; ++i) {
-            lo[i].store(0.0f, std::memory_order_relaxed);
-            hi[i].store(0.0f, std::memory_order_relaxed);
-        }
-        filled.store(0, std::memory_order_relaxed);
-    }
-
-    void reset(int numChannels, double sampleRate, juce::int64 totalSamplesInSource) override {
-        totalSamples.store((long long) juce::jmax((juce::int64) 1, totalSamplesInSource),
-                           std::memory_order_relaxed);
-        clear();
-
-        // La mesure de sonie : SEULE allocation, faite ici (thread principal, avant que le rendu
-        // ne démarre — NodeRenderContext appelle reset dans son constructeur).
-        loudBlocks.store(0, std::memory_order_release);
-        if (loudState) { objloud_destroy(loudState); loudState = nullptr; }
-        loudState = objloud_create(sampleRate, numChannels);
-        if (loudState) {
-            const long long capacity = totalSamplesInSource / loudState->subblockLength + 2;
-            loudOwned.push_back(std::make_unique<LoudSeries>(
-                (int) juce::jlimit<long long>(1, 100000000LL, capacity)));   // 100 M sous-blocs = 115 jours
-            loudSeries.store(loudOwned.back().get(), std::memory_order_release);
-        } else {
-            loudSeries.store(nullptr, std::memory_order_release);
-        }
-    }
-
-    void addBlock(juce::int64 startSample, const juce::AudioBuffer<float>& buffer,
-                  int startOffsetInBuffer, int numSamples) override {
-        const long long total = totalSamples.load(std::memory_order_relaxed);
-        if (numSamples <= 0 || total <= 0 || buffer.getNumChannels() <= 0) return;
-
-        if (loudState) {
-            const float* channels[OBJLOUD_MAX_CHANNELS];
-            const int last = buffer.getNumChannels() - 1;
-            for (int c = 0; c < loudState->channels; ++c)
-                channels[c] = buffer.getReadPointer(juce::jmin(c, last), startOffsetInBuffer);
-            objloud_process(loudState, channels, numSamples, &OBJExportTap::emitLoudBlock, this);
-        }
-
-        // Un bloc peut chevaucher deux seaux (il tombe presque toujours dans un seul) : on le
-        // découpe sur les frontières plutôt que de l'attribuer en bloc au seau de son début.
-        int pos = 0;
-        while (pos < numSamples) {
-            const long long sample = (long long) startSample + pos;
-            if (sample < 0) break;
-            int bucket = (int) ((sample * (long long) kBuckets) / total);
-            if (bucket < 0) break;
-            if (bucket >= kBuckets) bucket = kBuckets - 1;
-
-            // Premier échantillon du seau suivant — d'où la fin de celui-ci, bornée par le bloc.
-            const long long bucketEnd = ((long long) (bucket + 1) * total + kBuckets - 1) / kBuckets;
-            int n = (int) juce::jmin((long long) (numSamples - pos), bucketEnd - sample);
-            if (n <= 0) n = numSamples - pos;
-
-            float mn = 0.0f, mx = 0.0f;
-            for (int ch = buffer.getNumChannels(); --ch >= 0;) {
-                const auto r = juce::FloatVectorOperations::findMinAndMax(
-                                   buffer.getReadPointer(ch, startOffsetInBuffer + pos), n);
-                mn = juce::jmin(mn, r.getStart());
-                mx = juce::jmax(mx, r.getEnd());
-            }
-            if (mn < lo[bucket].load(std::memory_order_relaxed))
-                lo[bucket].store(mn, std::memory_order_relaxed);
-            if (mx > hi[bucket].load(std::memory_order_relaxed))
-                hi[bucket].store(mx, std::memory_order_relaxed);
-            if (bucket + 1 > filled.load(std::memory_order_relaxed))
-                filled.store(bucket + 1, std::memory_order_relaxed);
-
-            pos += n;
-        }
-    }
-};
-
-// Sonde de crête d'un rendu de bake : la valeur absolue maximale du signal tel qu'il est remis à
-// l'écrivain, AVANT quantification. Elle existe pour le FLAC : un fichier FLAC est entier (16 ou
-// 24 bits), alors que les bakes étaient des WAV 32 bits flottants qui conservaient tout dépassement
-// de 0 dBFS ; l'écrivain JUCE écrête en silence tout échantillon |x| ≥ 1,0. Cette crête permet à
-// l'appelant de DIRE qu'un wave baké a été écrêté, au lieu de le laisser passer sous silence.
-// Pas de patch moteur : EditRenderer::render accepte un IncomingDataReceiver (comme OBJExportTap),
-// et NodeRenderContext l'appelle avec le tampon final juste avant l'écriture. Un seul écrivain
-// (le thread de rendu), un seul lecteur (le message thread, une fois le rendu fini).
-struct OBJRenderPeakProbe : public juce::AudioFormatWriter::ThreadedWriter::IncomingDataReceiver {
-    std::atomic<float> peak { 0.0f };
-
-    void reset(int, double, juce::int64) override { peak.store(0.0f, std::memory_order_relaxed); }
-
-    void addBlock(juce::int64, const juce::AudioBuffer<float>& buffer,
-                  int startOffsetInBuffer, int numSamples) override {
-        if (numSamples <= 0) return;
-        float m = peak.load(std::memory_order_relaxed);
-        for (int ch = buffer.getNumChannels(); --ch >= 0;)
-            m = juce::jmax(m, buffer.getMagnitude(ch, startOffsetInBuffer, numSamples));
-        peak.store(m, std::memory_order_relaxed);
-    }
-};
-
-// Choix du format d'écriture d'un rendu d'après l'EXTENSION de la destination : `.flac` → FLAC,
-// tout le reste → WAV (comportement historique, bext « created by objekat »). C'est l'extension, et
-// non un paramètre de plus, qui décide : le nom de fichier est déjà ce que l'appelant maîtrise, et
-// ce que le moteur relira (Tracktion choisit lui aussi son lecteur par l'extension).
-static bool objIsFlacDestination(const juce::File& f) {
-    return f.hasFileExtension("flac");
-}
-
-// La destination d'un rendu doit être VIDÉE avant : l'écrivain de Tracktion ouvre son flux par
-// `File::createOutputStream()`, qui se place à la FIN d'un fichier existant — un rendu par-dessus un
-// fichier ajoutait donc un second RIFF derrière l'ancien, et tout lecteur s'arrêtait au premier,
-// c'est-à-dire à l'ANCIEN rendu. Tracktion attend que l'appelant efface (@see
-// EditRenderer::checkFileForOverwrite) ; ce pont ne passait pas par là.
-static bool objClearRenderDestination(const juce::File& f) {
-    if (!f.existsAsFile()) return true;
-    if (f.deleteFile()) return true;
-    const juce::String path = f.getFullPathName();   // toRawUTF8() jamais sur un temporaire
-    NSLog(@"[OBJ] rendu : impossible d'effacer la destination existante %s", path.toRawUTF8());
-    return false;
-}
-
-// FLAC est ENTIER, 16 ou 24 bits seulement (FlacAudioFormat::getPossibleBitDepths ; un autre
-// nombre fait échouer la création de l'écrivain, donc le rendu entier). 16 si on le demande
-// explicitement, 24 sinon — y compris pour un défaut « 32 bits flottant » d'avant, dont le FLAC
-// ne peut pas conserver le dépassement de 0 dBFS.
-static int objFlacBitDepth(int requested) {
-    return requested == 16 ? 16 : 24;
-}
-
 // MARK: - OBJEngineCore
 
 // INC 2 — veilleur de latence (PDC à chaud). Un te::Plugin peut changer la latence qu'il rapporte
@@ -1711,59 +1435,6 @@ struct OBJLatencyWatcher : public juce::Timer {
 - (void)syncGroupMonitors;       // @see "Group monitoring"
 - (void)stripHiddenTracksFromRenderCopy:(juce::ValueTree&)state;   // @see "Input chains"
 @end
-
-// Peak meter on the card's INPUTS (recording work, increment 1): a second juce::AudioIODeviceCallback
-// beside Tracktion's DeviceManager, registered only while the inputs are open. It reads the device's
-// own input buffers — what the card delivers, before any gain or routing — and keeps, per DEVICE
-// channel, the linear peak since the last read (the reader clears it: -audioInputPeaksDb).
-//
-// Two JUCE facts it is built around:
-//  - the input buffers are COMPACTED to the active channels, so `map` turns "i-th active channel"
-//    back into the device's channel number (a card with inputs 1, 3, 4 open hands over 3 buffers);
-//  - every callback after the first is given an UNCLEARED scratch buffer as its output, and
-//    AudioDeviceManager ADDS that buffer to the real output: a meter that left it alone would put
-//    garbage into the speakers. It clears its outputs every block.
-struct OBJInputMeter : public juce::AudioIODeviceCallback {
-    static constexpr int kMax = 64;
-    std::array<std::atomic<float>, kMax> peak;
-    // A SEPARATE accumulator for the picture of a take being recorded (L11): reading it clears only itself, so it never
-    // steals the peaks the Inputs tab's meters read from `peak`.
-    std::array<std::atomic<float>, kMax> recPeak;
-    std::array<int, kMax>                map {};
-    std::atomic<int>                     numActive { 0 };
-    std::atomic<int>                     numDeviceChannels { 0 };
-
-    OBJInputMeter() { for (auto& p : peak) p.store(0.0f); for (auto& p : recPeak) p.store(0.0f); }
-
-    void audioDeviceAboutToStart(juce::AudioIODevice* d) override {
-        int n = 0;
-        const auto act = d->getActiveInputChannels();
-        for (int c = act.findNextSetBit(0); c >= 0 && n < kMax; c = act.findNextSetBit(c + 1))
-            if (c < kMax) map[(size_t) n++] = c;
-        numActive.store(n);
-        numDeviceChannels.store(std::min(kMax, objInputWindowCount(*d)));
-        for (auto& p : peak) p.store(0.0f);
-        for (auto& p : recPeak) p.store(0.0f);
-    }
-
-    void audioDeviceStopped() override {}
-
-    void audioDeviceIOCallbackWithContext(const float* const* in, int nIn, float* const* out, int nOut,
-                                          int numSamples, const juce::AudioIODeviceCallbackContext&) override {
-        for (int c = 0; c < nOut; ++c)
-            if (out[c] != nullptr) juce::FloatVectorOperations::clear(out[c], numSamples);
-        const int n = std::min(nIn, numActive.load(std::memory_order_relaxed));
-        for (int i = 0; i < n; ++i) {
-            if (in[i] == nullptr) continue;
-            const auto r = juce::FloatVectorOperations::findMinAndMax(in[i], numSamples);
-            const float m = std::max(std::abs(r.getStart()), std::abs(r.getEnd()));
-            auto& p = peak[(size_t) map[(size_t) i]];
-            if (m > p.load(std::memory_order_relaxed)) p.store(m, std::memory_order_relaxed);
-            auto& rp = recPeak[(size_t) map[(size_t) i]];
-            if (m > rp.load(std::memory_order_relaxed)) rp.store(m, std::memory_order_relaxed);
-        }
-    }
-};
 
 // Listens to the transport while inputs record: collects the clip Tracktion makes for each recorded file
 // (on the hidden input track) and says when the recording stopped. The clips are read and removed by
@@ -1863,70 +1534,17 @@ struct OBJMidiInputTrack {
     std::string       deviceID;
 };
 
-// A note event kept for the red block of a recording in progress (L11, docs/plan_retours_2026-11-04.md).
-struct OBJLiveMidiEvent {
-    uint8_t pitch    = 0;
-    uint8_t velocity = 0;
-    bool    on       = false;
-    double  ms       = 0.0;      // juce::Time::getMillisecondCounterHiRes() when it arrived
-};
-
-// The loudest note-on velocity on a MIDI input since the last read. The device is held so that the keyboard
-// state this listens to outlives the listener.
-//
-// While a recording is under way (`capturing`) it also keeps the note events, for the picture of the take being
-// made — a fixed ring of 1024, emptied by `drain` on the main thread. The listener runs on whatever thread delivered
-// the message (CoreMIDI's, the main thread for the computer keyboard, several for "All MIDI Ins"): it never blocks —
-// the lock is only TRIED, and an event that finds it busy or the ring full is dropped (a picture, not the recording,
-// which Tracktion makes by its own road). Nothing is allocated here.
-struct OBJMidiActivity : public juce::MidiKeyboardState::Listener {
-    static constexpr size_t kLiveRing = 1024;
-
+// What a MIDI input has been playing (@see OBJMidiActivityCore), read off the device's keyboard state. The device is
+// held so that this state outlives the listener.
+struct OBJMidiActivity : public OBJMidiActivityCore, public juce::MidiKeyboardState::Listener {
     std::shared_ptr<te::MidiInputDevice> device;
-    std::atomic<int> peak { 0 };
-    std::atomic<bool> capturing { false };
-    juce::SpinLock lock;                                  // guards `ring` and `ringCount`
-    std::array<OBJLiveMidiEvent, kLiveRing> ring {};
-    size_t ringCount = 0;
 
     explicit OBJMidiActivity(std::shared_ptr<te::MidiInputDevice> d) : device(std::move(d)) {
         device->keyboardState.addListener(this);
     }
     ~OBJMidiActivity() override { device->keyboardState.removeListener(this); }
-
-    void push(int pitch, int velocity, bool on) {
-        if (!capturing.load(std::memory_order_relaxed)) return;
-        const juce::SpinLock::ScopedTryLockType guard(lock);
-        if (!guard.isLocked() || ringCount >= kLiveRing) return;
-        ring[ringCount++] = { (uint8_t) juce::jlimit(0, 127, pitch), (uint8_t) juce::jlimit(0, 127, velocity), on,
-                              juce::Time::getMillisecondCounterHiRes() };
-    }
-
-    // Main thread: the events since the last drain, oldest first.
-    void drain(std::vector<OBJLiveMidiEvent>& out) {
-        const juce::SpinLock::ScopedLockType guard(lock);
-        out.assign(ring.begin(), ring.begin() + (std::ptrdiff_t) ringCount);
-        ringCount = 0;
-    }
-
-    // Main thread: starts (or stops) keeping events; either way the ring starts empty.
-    void setCapturing(bool on) {
-        {
-            const juce::SpinLock::ScopedLockType guard(lock);
-            ringCount = 0;
-        }
-        capturing.store(on, std::memory_order_relaxed);
-    }
-
-    void handleNoteOn(juce::MidiKeyboardState*, int, int note, float velocity) override {
-        const int v = std::max(1, (int) std::lround(velocity * 127.0f));
-        int cur = peak.load();
-        while (v > cur && !peak.compare_exchange_weak(cur, v)) {}
-        push(note, v, true);
-    }
-    void handleNoteOff(juce::MidiKeyboardState*, int, int note, float velocity) override {
-        push(note, (int) std::lround(velocity * 127.0f), false);
-    }
+    void handleNoteOn(juce::MidiKeyboardState*, int, int note, float velocity) override { noteOn(note, (int) std::lround(velocity * 127.0f)); }
+    void handleNoteOff(juce::MidiKeyboardState*, int, int note, float velocity) override { noteOff(note, (int) std::lround(velocity * 127.0f)); }
 };
 
 // Tells the engine the list of MIDI devices changed (plugged, unplugged, enabled): the device manager
@@ -1936,37 +1554,8 @@ struct OBJMidiDevicesWatcher : public juce::ChangeListener {
     void changeListenerCallback(juce::ChangeBroadcaster*) override { [owner midiDevicesChanged]; }
 };
 
-// The engine's door for the control mapping (patch 0052): tracktion calls `consumeIncoming` on the thread that delivers
-// each MIDI message (CoreMIDI's, the injecting thread of the virtual device), before anything else sees it. All the
-// rules live in objctl::FilterCore; this only turns a juce message into plain numbers, leaves out the two devices that
-// are never a source ("All MIDI Ins", a mirror; the computer keyboard, which has its own road), and asks the main
-// thread for a drain when the queue goes from empty to not. It never blocks and, once a device has been seen, never
-// allocates — apart from the block of that one `dispatch_async`.
-struct OBJControlMidiFilter : public te::MidiInputMessageFilter {
-    objctl::FilterCore core;
-    __unsafe_unretained OBJEngineCore* owner = nil;
-
-    static uint64_t nowNs() { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }   // ProcessInfo.systemUptime's clock
-
-    /// The part of `consumeIncoming` that does not need a tracktion device (the test hook of
-    /// `-sendVirtualMidiEvents:` uses neither).
-    bool consume(const juce::String& deviceID, const juce::String& deviceName, const juce::MidiMessage& m) noexcept {
-        if (deviceID == "all_midi_in" || deviceName == kOBJComputerKeyboardMidiName) { core.noteIgnored(); return false; }
-        objctl::Kind kind = objctl::Kind::other;
-        int number = 0, value = 0;
-        if (m.isController())      { kind = objctl::Kind::cc;      number = m.getControllerNumber(); value = m.getControllerValue(); }
-        else if (m.isNoteOn())     { kind = objctl::Kind::noteOn;  number = m.getNoteNumber();       value = m.getVelocity(); }
-        else if (m.isNoteOff())    { kind = objctl::Kind::noteOff; number = m.getNoteNumber(); }   // includes a note-on of velocity 0
-        bool needWake = false;
-        const auto verdict = core.decide(std::string_view(deviceID.toRawUTF8(), deviceID.getNumBytesAsUTF8()), kind,
-                                         m.getChannel(), number, value, nowNs(), needWake);
-        if (needWake) {
-            __unsafe_unretained OBJEngineCore* me = owner;
-            dispatch_async(dispatch_get_main_queue(), ^{ [me drainControlMidi]; });
-        }
-        return verdict == objctl::Verdict::consumed;
-    }
-
+// The gate as tracktion calls it (engine patch 0052).
+struct OBJControlMidiFilter : public OBJControlMidiGate, public te::MidiInputMessageFilter {
     bool consumeIncoming(te::MidiInputDevice& dev, const juce::MidiMessage& m) noexcept override {
         return consume(dev.getDeviceID(), dev.getName(), m);
     }
@@ -1991,47 +1580,6 @@ struct OBJDeviceChangeWatcher : public juce::ChangeListener {
         [owner syncInputMonitors];
         if (owner.onAudioDeviceChanged) owner.onAudioDeviceChanged();
     }
-};
-
-/// What the Bluetooth state machine listens to while it waits for the system to calm down: the audio device
-/// manager's own change broadcasts (the device list, the open device) and CoreAudio's own properties —
-/// the device list, and the rate and channel layout of the cards involved. Main thread, both ways.
-struct OBJInputCardWatch : public juce::ChangeListener {
-    juce::AudioDeviceManager&  dm;
-    std::function<void()>      onChange;
-    struct Registered { AudioObjectID object; AudioObjectPropertyAddress address; AudioObjectPropertyListenerBlock block; };
-    std::vector<Registered>    registered;
-
-    OBJInputCardWatch(juce::AudioDeviceManager& manager, const std::vector<AudioObjectID>& devices, std::function<void()> fn)
-        : dm(manager), onChange(std::move(fn))
-    {
-        dm.addChangeListener(this);
-        add(kAudioObjectSystemObject, { kAudioHardwarePropertyDevices, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain });
-        for (AudioObjectID d : devices) {
-            if (d == kAudioObjectUnknown) continue;
-            add(d, { kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain });
-            add(d, { kAudioDevicePropertyStreamConfiguration, kAudioObjectPropertyScopeInput, kAudioObjectPropertyElementMain });
-            add(d, { kAudioDevicePropertyStreamConfiguration, kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain });
-        }
-    }
-    ~OBJInputCardWatch() override
-    {
-        dm.removeChangeListener(this);
-        for (auto& r : registered) {
-            AudioObjectRemovePropertyListenerBlock(r.object, &r.address, dispatch_get_main_queue(), r.block);
-            Block_release(r.block);          // this file is MRC: the block was copied to the heap by `add`
-        }
-    }
-    void add(AudioObjectID object, AudioObjectPropertyAddress address)
-    {
-        std::function<void()>* fn = &onChange;
-        AudioObjectPropertyListenerBlock block = Block_copy(^(UInt32, const AudioObjectPropertyAddress*) { if (*fn) (*fn)(); });
-        if (AudioObjectAddPropertyListenerBlock(object, &address, dispatch_get_main_queue(), block) == noErr)
-            registered.push_back({ object, address, block });
-        else
-            Block_release(block);
-    }
-    void changeListenerCallback(juce::ChangeBroadcaster*) override { if (onChange) onChange(); }
 };
 
 // Timer générique à callback (même patron que OBJLatencyWatcher ci-dessus).
@@ -2566,11 +2114,6 @@ struct OBJExportSnapshot {
     std::unique_ptr<OBJWavAudioFormat> _wavFormat;
     std::unique_ptr<juce::FlacAudioFormat> _flacFormat;   // destination `.flac` (@see objIsFlacDestination)
     std::unique_ptr<te::Engine> _engine;
-    // Décision de fréquence de la carte (@see -applySampleRatePolicy, OBJSampleRatePolicy.h).
-    // `_rateDecision` = OBJRateDecisionKind ; 0 (adopt) tant qu'aucune décision n'a été prise.
-    int    _rateDecision;
-    double _rateBeforeDecision;   // la fréquence de la carte AU MOMENT de la décision
-    double _rateDecided;          // celle qu'elle a eue APRÈS (sert à repérer une décision périmée)
     OBJAudioProbe* _audioProbe;   // DIAGNOSTIC, possédé par le DeviceManager (@see OBJAudioProbe.h)
     // Workgroup audio : ce que le device offrait la dernière fois qu'on a regardé (@see
     // -rebindAudioWorkgroupIfDeviceChanged). `_wgRebindPending` = un changement a été vu pendant
@@ -2874,36 +2417,7 @@ struct OBJExportSnapshot {
     // sur tout changement du juce::AudioDeviceManager (device, taux, buffer, liste).
     std::unique_ptr<OBJDeviceChangeWatcher>               _deviceWatcher;
 
-    // Peak meter on the card's inputs; registered on the device manager ONLY while the inputs are
-    // open (@see OBJInputMeter, -openAudioInputs).
-    std::unique_ptr<OBJInputMeter>                        _inputMeter;
-
-    // The card the INPUTS are taken from, when it is not the output card: its CoreAudio UID (the name of
-    // the second card under `--virtual-audio`). nil = the output card's own inputs, which is the default
-    // and the only thing that existed before. Only a CHOICE, remembered while the inputs are closed;
-    // opening them is what uses it (@see -setInputDevice:, -openAudioInputs).
-    NSString*                                             _inputDeviceUID;
-
-    // The private aggregate held while the inputs come from a card other than the output card
-    // (@see -openAggregateInputs). `_aggregateRealSetup` is the setup as it was on the REAL output card
-    // just before: leaving the aggregate puts it back, channel mask included.
-    objaggregate::Live                                    _aggregate;
-    int                                                   _aggregateSerial;
-
-    // The Bluetooth microphone: the machine that decides when it is safe to build the aggregate, and what it
-    // owns while it waits (@see -beginBluetoothOpenFor:). `_btFailure` outlives the machine's `failed` state
-    // until the next request, a close or a change of card, so the interface can say why.
-    OBJBluetoothInputMachine                              _bt;
-    OBJAbsenceJudge                                       _absence;           // @see -checkCardPresence
-    NSString*                                             _inputCardName;     // the chosen input card's name, for a message after it is gone
-    BOOL                                                  _inCardLoss;
-    int                                                   _presenceToken;
-    NSString*                                             _btUID;
-    NSString*                                             _btFailure;
-    dispatch_source_t                                     _btTimer;
-    std::unique_ptr<objaggregate::PreSwitch>              _btPreSwitch;
-    std::unique_ptr<OBJInputCardWatch>                    _btWatch;
-    juce::AudioDeviceManager::AudioDeviceSetup            _aggregateRealSetup;
+#include "OBJCardIvars.h"
 
     // Barre de progression au chargement de projet : posé par -beginBulkLoad, détruit par
     // -endBulkLoad. Tant qu'il vit, l'Edit n'alloue aucun nouveau graphe de lecture — chaque
@@ -3021,7 +2535,7 @@ static BOOL gOBJAudioDisabled = NO;
         _flacFormat = std::make_unique<juce::FlacAudioFormat>();
         _engine->getPluginManager().createBuiltInType<te::ObjGainPlugin>();
         // The user GAIN STAGE (a "+" gesture, or a migrated trim / FX link output): one class, two
-        // type names — its two faces (@see OBJGainStagePlugin.h). Not in tracktionBuiltInPluginList():
+        // type names — its two faces (@see OBJGainStagePlugin.h). Not in objBuiltInPlugins():
         // it is never offered by the browser.
         _engine->getPluginManager().registerBuiltInType(
             std::make_unique<te::ObjGainStageBuiltInType>(te::ObjGainStagePlugin::xmlTypeName));
@@ -3038,7 +2552,7 @@ static BOOL gOBJAudioDisabled = NO;
         _engine->getPluginManager().createBuiltInType<te::ObjMonoFoldPlugin>();
         _engine->getPluginManager().createBuiltInType<te::ObjParallelBlockPlugin>();
         // The audio bridge (patch 0037): the engine-only tap, and two MEASURING tools reachable only
-        // through DEBUG commands. None is added to tracktionBuiltInPluginList(): nothing new in the UI.
+        // through DEBUG commands. None is added to objBuiltInPlugins(): nothing new in the UI.
         _engine->getPluginManager().createBuiltInType<te::ObjBridgeTapPlugin>();
         // The bridge SEND (patch 0039): the tap that carries a send's level.
         _engine->getPluginManager().createBuiltInType<te::ObjBridgeSendPlugin>();
@@ -3078,7 +2592,8 @@ static BOOL gOBJAudioDisabled = NO;
         // The control mapping's filter in front of every incoming MIDI message (engine patch 0052): installed BEFORE the
         // first device exists, removed first thing in -dealloc (it names `self`). Empty snapshot: nothing is consumed.
         _controlFilter = std::make_unique<OBJControlMidiFilter>();
-        _controlFilter->owner = self;
+        { __unsafe_unretained OBJEngineCore* me = self;
+          _controlFilter->wake = [me] { dispatch_async(dispatch_get_main_queue(), ^{ [me drainControlMidi]; }); }; }
         te::MidiInputDevice::setIncomingMessageFilter(_controlFilter.get());
         // The computer keyboard's MIDI input: created ONCE, here, and never again whatever the mode does. A change
         // of the device list destroys and rebuilds every input instance (@see -midiDevicesChanged), which would
@@ -3202,34 +2717,17 @@ static BOOL gOBJAudioDisabled = NO;
     return NO;
 }
 
-- (void)setPluginKeyFallback:(BOOL (^)(NSEvent*))handler {
-    gPluginKeyFallback = [handler copy];
-}
+- (void)setPluginKeyFallback:(BOOL (^)(NSEvent*))handler { objSetPluginKeyFallback(handler); }
 
-- (void)setPluginEditorAccessoryProvider:(NSView* (^)(NSString*))provider {
-    if (gPluginEditorAccessoryProvider) [gPluginEditorAccessoryProvider release];
-    gPluginEditorAccessoryProvider = [provider copy];
-}
+- (void)setPluginEditorAccessoryProvider:(NSView* (^)(NSString*))provider { objSetPluginEditorAccessoryProvider(provider); }
 
-- (void)setPluginEditorTitleAccessoryProvider:(NSView* (^)(NSString*))provider {
-    if (gPluginEditorTitleAccessoryProvider) [gPluginEditorTitleAccessoryProvider release];
-    gPluginEditorTitleAccessoryProvider = [provider copy];
-}
+- (void)setPluginEditorTitleAccessoryProvider:(NSView* (^)(NSString*))provider { objSetPluginEditorTitleAccessoryProvider(provider); }
 
-- (void)setPluginEditorLockViewProvider:(NSView* (^)(NSString*))provider {
-    if (gPluginEditorLockViewProvider) [gPluginEditorLockViewProvider release];
-    gPluginEditorLockViewProvider = [provider copy];
-}
+- (void)setPluginEditorLockViewProvider:(NSView* (^)(NSString*))provider { objSetPluginEditorLockViewProvider(provider); }
 
-- (void)setPluginEditorPlacementProvider:(BOOL (^)(NSString*, NSSize, NSPoint*))provider {
-    if (gPluginEditorPlacementProvider) [gPluginEditorPlacementProvider release];
-    gPluginEditorPlacementProvider = [provider copy];
-}
+- (void)setPluginEditorPlacementProvider:(BOOL (^)(NSString*, NSSize, NSPoint*))provider { objSetPluginEditorPlacementProvider(provider); }
 
-- (void)setPluginEditorFrameRecorder:(void (^)(NSString*, NSRect))recorder {
-    if (gPluginEditorFrameRecorder) [gPluginEditorFrameRecorder release];
-    gPluginEditorFrameRecorder = [recorder copy];
-}
+- (void)setPluginEditorFrameRecorder:(void (^)(NSString*, NSRect))recorder { objSetPluginEditorFrameRecorder(recorder); }
 
 // App passée à l'arrière-plan : on masque les éditeurs visibles et on retient lesquels, pour ne
 // rétablir QUE ceux-là (un éditeur fermé entre-temps ne doit pas ressusciter).
@@ -3655,7 +3153,7 @@ static void objCensusContainer(te::ContainerClip& cc, int depth, OBJContainerCen
 // MARK: - Cache plugins
 
 - (void)loadPluginCache {
-    NSString* xml = [[NSUserDefaults standardUserDefaults] stringForKey:kPluginCacheKey];
+    NSString* xml = [[NSUserDefaults standardUserDefaults] stringForKey:kOBJPluginCacheKey];
     if (!xml) return;
     auto xmlElem = juce::XmlDocument::parse(juce::String::fromUTF8([xml UTF8String]));
     if (!xmlElem) return;
@@ -3669,20 +3167,20 @@ static void objCensusContainer(te::ContainerClip& cc, int depth, OBJContainerCen
     if (!xmlElem) return;
     juce::String xmlStr = xmlElem->toString();
     NSString* xml = [NSString stringWithUTF8String:xmlStr.toRawUTF8()];
-    [[NSUserDefaults standardUserDefaults] setObject:xml forKey:kPluginCacheKey];
+    [[NSUserDefaults standardUserDefaults] setObject:xml forKey:kOBJPluginCacheKey];
     NSLog(@"[OBJ] Plugin cache sauvegardé : %d plugins",
           _engine->getPluginManager().knownPluginList.getNumTypes());
 }
 
 - (BOOL)hasCachedPlugins {
-    return [[NSUserDefaults standardUserDefaults] objectForKey:kPluginCacheKey] != nil;
+    return [[NSUserDefaults standardUserDefaults] objectForKey:kOBJPluginCacheKey] != nil;
 }
 
 - (void)clearPluginCache {
     // Effacer uniquement le cache persisté (UserDefaults).
     // Ne PAS toucher knownPluginList en mémoire : les ExternalPlugin actifs
     // y sont ancrés ; les vider détruirait les instances déjà chargées.
-    [[NSUserDefaults standardUserDefaults] removeObjectForKey:kPluginCacheKey];
+    [[NSUserDefaults standardUserDefaults] removeObjectForKey:kOBJPluginCacheKey];
     NSLog(@"[OBJ] Plugin cache UserDefaults effacé (liste mémoire conservée)");
 }
 
@@ -6819,34 +6317,9 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
 
 + (NSInteger)exportPeakResolution { return OBJExportTap::kBuckets; }
 
-- (NSData*)exportPeaks {
-    if (!_exportTap) return nil;
-    const int n = juce::jlimit(0, OBJExportTap::kBuckets,
-                               _exportTap->filled.load(std::memory_order_relaxed));
-    if (n <= 0) return [NSData data];
-    std::vector<float> out((size_t) n * 2);
-    for (int i = 0; i < n; ++i) {
-        out[(size_t) i * 2]     = _exportTap->lo[i].load(std::memory_order_relaxed);
-        out[(size_t) i * 2 + 1] = _exportTap->hi[i].load(std::memory_order_relaxed);
-    }
-    return [NSData dataWithBytes:out.data() length:out.size() * sizeof(float)];
-}
+- (NSData*)exportPeaks { return _exportTap ? _exportTap->peaks() : nil; }
 
-- (NSData*)exportLoudnessBlocksFrom:(NSInteger)from {
-    if (!_exportTap) return nil;
-    OBJExportTap::LoudSeries* series = _exportTap->loudSeries.load(std::memory_order_acquire);
-    if (!series) return [NSData data];
-    // Le compteur d'ABORD, en acquire : tout sous-bloc qu'il compte est entièrement écrit.
-    const int n = juce::jlimit(0, series->capacity, _exportTap->loudBlocks.load(std::memory_order_acquire));
-    const int start = (int) juce::jlimit<NSInteger>(0, (NSInteger) n, from);
-    if (start >= n) return [NSData data];
-    std::vector<double> out((size_t) (n - start) * 2);
-    for (int i = start; i < n; ++i) {
-        out[(size_t) (i - start) * 2]     = series->energy[(size_t) i].load(std::memory_order_relaxed);
-        out[(size_t) (i - start) * 2 + 1] = (double) series->truePeak[(size_t) i].load(std::memory_order_relaxed);
-    }
-    return [NSData dataWithBytes:out.data() length:out.size() * sizeof(double)];
-}
+- (NSData*)exportLoudnessBlocksFrom:(NSInteger)from { return _exportTap ? _exportTap->loudnessFrom(from) : nil; }
 
 - (void)cancelExport {
     if (_exportJobID.empty()) return;
@@ -8560,7 +8033,7 @@ static bool objApplyLoopToHead(te::Edit& edit, double start, double end, bool on
 
 // MARK: - Plugins
 
-static NSArray<NSDictionary*>* tracktionBuiltInPluginList() {
+NSArray<NSDictionary*>* objBuiltInPlugins() {
     return @[
         @{@"name": @"Equalizer",   @"manufacturer": @"Tracktion", @"identifier": @"4bandEq",     @"format": @"TracktionInternal"},
         @{@"name": @"Reverb",      @"manufacturer": @"Tracktion", @"identifier": @"reverb",       @"format": @"TracktionInternal"},
@@ -8614,10 +8087,9 @@ static std::map<std::string, juce::PluginDescription>& objResolvedARADescription
     return m;
 }
 
-- (NSArray<NSDictionary*>*)availablePlugins {
-    NSMutableArray* result = [NSMutableArray arrayWithArray:tracktionBuiltInPluginList()];
-    // Ajoute les plugins externes scannés
-    auto& kl = _engine->getPluginManager().knownPluginList;
+// Les plugins externes scannés, tels que le catalogue de l'app les lit.
+NSArray<NSDictionary*>* objExternalCatalogue(juce::KnownPluginList& kl) {
+    NSMutableArray* result = [NSMutableArray array];
 
     for (int i = 0; i < kl.getNumTypes(); i++) {
         auto* d = kl.getType(i);
@@ -8640,6 +8112,10 @@ static std::map<std::string, juce::PluginDescription>& objResolvedARADescription
         }];
     }
     return result;
+}
+
+- (NSArray<NSDictionary*>*)availablePlugins {
+    return [objBuiltInPlugins() arrayByAddingObjectsFromArray:objExternalCatalogue(_engine->getPluginManager().knownPluginList)];
 }
 
 // Résout un plugin du catalogue vers sa description VST3 ARA (l'hôte ARA de Tracktion ne sait
@@ -8994,7 +8470,7 @@ static void objClearARAState(te::WaveAudioClip& clip) {
 // on scope la recherche à l'intérieur de chaque tableau "Sub Categories" pour éviter les faux
 // positifs sur un nom de plugin contenant « Instrument ». Retourne NO si pas de moduleinfo.json
 // (vieux plugins) — ils restent traités comme effets (limite connue).
-- (BOOL)vst3IsInstrumentAtURL:(NSURL*)bundleURL {
+static BOOL objVST3IsInstrument(NSURL* bundleURL) {
     NSURL* infoURL = [bundleURL URLByAppendingPathComponent:@"Contents/Resources/moduleinfo.json"];
     NSString* text = [NSString stringWithContentsOfURL:infoURL encoding:NSUTF8StringEncoding error:nil];
     if (text.length == 0) return NO;
@@ -9014,100 +8490,103 @@ static void objClearARAState(te::WaveAudioClip& clip) {
     return NO;
 }
 
+void objScanPlugins(juce::KnownPluginList& kl) {
+    // ── AU : énumération via CoreAudio sans instanciation ─────────────────
+    // AudioComponentFindNext + GetDescription + CopyName ne créent jamais
+    // d'instance AU → aucun risque de crash AudioComponentInstanceDispose.
+    {
+        // Convertit un OSType en chaîne 4 caractères (format JUCE)
+        auto fourCC = [](OSType t) -> juce::String {
+            char s[5] = {
+                (char)((t >> 24) & 0xFF), (char)((t >> 16) & 0xFF),
+                (char)((t >>  8) & 0xFF), (char)(t & 0xFF), '\0'
+            };
+            return juce::String(s);
+        };
+
+        AudioComponentDescription search = {};  // zéro = wildcard tous types
+        AudioComponent comp = nullptr;
+        while ((comp = AudioComponentFindNext(comp, &search)) != nullptr) {
+            AudioComponentDescription cd;
+            if (AudioComponentGetDescription(comp, &cd) != noErr) continue;
+
+            // Ne garder que les types pertinents pour une DAW
+            OSType t = cd.componentType;
+            if (t != kAudioUnitType_Effect       &&
+                t != kAudioUnitType_MusicEffect   &&
+                t != kAudioUnitType_MusicDevice   &&
+                t != kAudioUnitType_MIDIProcessor) continue;
+
+            CFStringRef nameRef = nullptr;
+            if (AudioComponentCopyName(comp, &nameRef) != noErr) continue;
+            NSString* fullName = (__bridge_transfer NSString*)nameRef;
+
+            // Format standard CoreAudio : "Fabricant: NomPlugin"
+            NSArray<NSString*>* parts = [fullName componentsSeparatedByString:@": "];
+            NSString* manufacturer = (parts.count >= 2) ? parts[0] : @"";
+            NSString* name        = (parts.count >= 2) ? parts[1] : fullName;
+
+            // fileOrIdentifier au format JUCE AudioUnit : "xxxx,yyyy,zzzz"
+            juce::String identifier = fourCC(cd.componentType)         + ","
+                                    + fourCC(cd.componentSubType)      + ","
+                                    + fourCC(cd.componentManufacturer);
+
+            juce::PluginDescription pd;
+            pd.name             = juce::String::fromUTF8([name UTF8String]);
+            pd.pluginFormatName = "AudioUnit";
+            pd.fileOrIdentifier = identifier;
+            pd.manufacturerName = juce::String::fromUTF8([manufacturer UTF8String]);
+            pd.numInputChannels  = 2;
+            pd.numOutputChannels = 2;
+            pd.isInstrument      = (t == kAudioUnitType_MusicDevice);
+            pd.uniqueId          = (int)(cd.componentSubType ^ cd.componentManufacturer);
+            kl.addType(pd);
+            NSLog(@"[OBJ] AU trouvé: %@ / %@", name, manufacturer);
+        }
+    }
+
+    // ── VST3 : lecture Info.plist — le binaire n'est jamais chargé ────────
+    NSArray<NSString*>* vst3Dirs = @[
+        @"/Library/Audio/Plug-Ins/VST3",
+        [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Audio/Plug-Ins/VST3"]
+    ];
+    NSFileManager* fm = [NSFileManager defaultManager];
+    for (NSString* baseDir in vst3Dirs) {
+        NSDirectoryEnumerator* enumerator =
+            [fm enumeratorAtURL:[NSURL fileURLWithPath:baseDir]
+            includingPropertiesForKeys:@[NSURLIsDirectoryKey]
+            options:NSDirectoryEnumerationSkipsHiddenFiles
+            errorHandler:nil];
+        for (NSURL* url in enumerator) {
+            if (![url.pathExtension isEqualToString:@"vst3"]) continue;
+            [enumerator skipDescendants];
+            NSURL* plistURL = [url URLByAppendingPathComponent:@"Contents/Info.plist"];
+            NSDictionary* plist = [NSDictionary dictionaryWithContentsOfURL:plistURL];
+            NSString* bundleName = plist[@"CFBundleName"]
+                ?: url.URLByDeletingPathExtension.lastPathComponent;
+            NSString* bundleID = plist[@"CFBundleIdentifier"] ?: @"";
+            juce::PluginDescription pd;
+            pd.name             = juce::String::fromUTF8([bundleName UTF8String]);
+            pd.pluginFormatName = "VST3";
+            pd.fileOrIdentifier = juce::String::fromUTF8([url.path UTF8String]);
+            pd.manufacturerName = juce::String::fromUTF8([bundleID UTF8String]);
+            pd.numInputChannels  = 2;
+            pd.numOutputChannels = 2;
+            pd.isInstrument      = objVST3IsInstrument(url);
+            // uniqueId dérivé du chemin pour distinguer les sub-plugins
+            pd.uniqueId = (int)juce::String::fromUTF8([url.path UTF8String]).hashCode();
+            kl.addType(pd);
+            NSLog(@"[OBJ] VST3 trouvé: %@ (%@)%@", bundleName, url.lastPathComponent,
+                  pd.isInstrument ? @" [instrument]" : @"");
+        }
+    }
+}
+
 - (void)scanPluginsWithCompletion:(void(^)(NSArray<NSDictionary*>*))completion {
     auto& kl = _engine->getPluginManager().knownPluginList;
 
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        // ── AU : énumération via CoreAudio sans instanciation ─────────────────
-        // AudioComponentFindNext + GetDescription + CopyName ne créent jamais
-        // d'instance AU → aucun risque de crash AudioComponentInstanceDispose.
-        {
-            // Convertit un OSType en chaîne 4 caractères (format JUCE)
-            auto fourCC = [](OSType t) -> juce::String {
-                char s[5] = {
-                    (char)((t >> 24) & 0xFF), (char)((t >> 16) & 0xFF),
-                    (char)((t >>  8) & 0xFF), (char)(t & 0xFF), '\0'
-                };
-                return juce::String(s);
-            };
-
-            AudioComponentDescription search = {};  // zéro = wildcard tous types
-            AudioComponent comp = nullptr;
-            while ((comp = AudioComponentFindNext(comp, &search)) != nullptr) {
-                AudioComponentDescription cd;
-                if (AudioComponentGetDescription(comp, &cd) != noErr) continue;
-
-                // Ne garder que les types pertinents pour une DAW
-                OSType t = cd.componentType;
-                if (t != kAudioUnitType_Effect       &&
-                    t != kAudioUnitType_MusicEffect   &&
-                    t != kAudioUnitType_MusicDevice   &&
-                    t != kAudioUnitType_MIDIProcessor) continue;
-
-                CFStringRef nameRef = nullptr;
-                if (AudioComponentCopyName(comp, &nameRef) != noErr) continue;
-                NSString* fullName = (__bridge_transfer NSString*)nameRef;
-
-                // Format standard CoreAudio : "Fabricant: NomPlugin"
-                NSArray<NSString*>* parts = [fullName componentsSeparatedByString:@": "];
-                NSString* manufacturer = (parts.count >= 2) ? parts[0] : @"";
-                NSString* name        = (parts.count >= 2) ? parts[1] : fullName;
-
-                // fileOrIdentifier au format JUCE AudioUnit : "xxxx,yyyy,zzzz"
-                juce::String identifier = fourCC(cd.componentType)         + ","
-                                        + fourCC(cd.componentSubType)      + ","
-                                        + fourCC(cd.componentManufacturer);
-
-                juce::PluginDescription pd;
-                pd.name             = juce::String::fromUTF8([name UTF8String]);
-                pd.pluginFormatName = "AudioUnit";
-                pd.fileOrIdentifier = identifier;
-                pd.manufacturerName = juce::String::fromUTF8([manufacturer UTF8String]);
-                pd.numInputChannels  = 2;
-                pd.numOutputChannels = 2;
-                pd.isInstrument      = (t == kAudioUnitType_MusicDevice);
-                pd.uniqueId          = (int)(cd.componentSubType ^ cd.componentManufacturer);
-                kl.addType(pd);
-                NSLog(@"[OBJ] AU trouvé: %@ / %@", name, manufacturer);
-            }
-        }
-
-        // ── VST3 : lecture Info.plist — le binaire n'est jamais chargé ────────
-        NSArray<NSString*>* vst3Dirs = @[
-            @"/Library/Audio/Plug-Ins/VST3",
-            [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Audio/Plug-Ins/VST3"]
-        ];
-        NSFileManager* fm = [NSFileManager defaultManager];
-        for (NSString* baseDir in vst3Dirs) {
-            NSDirectoryEnumerator* enumerator =
-                [fm enumeratorAtURL:[NSURL fileURLWithPath:baseDir]
-                includingPropertiesForKeys:@[NSURLIsDirectoryKey]
-                options:NSDirectoryEnumerationSkipsHiddenFiles
-                errorHandler:nil];
-            for (NSURL* url in enumerator) {
-                if (![url.pathExtension isEqualToString:@"vst3"]) continue;
-                [enumerator skipDescendants];
-                NSURL* plistURL = [url URLByAppendingPathComponent:@"Contents/Info.plist"];
-                NSDictionary* plist = [NSDictionary dictionaryWithContentsOfURL:plistURL];
-                NSString* bundleName = plist[@"CFBundleName"]
-                    ?: url.URLByDeletingPathExtension.lastPathComponent;
-                NSString* bundleID = plist[@"CFBundleIdentifier"] ?: @"";
-                juce::PluginDescription pd;
-                pd.name             = juce::String::fromUTF8([bundleName UTF8String]);
-                pd.pluginFormatName = "VST3";
-                pd.fileOrIdentifier = juce::String::fromUTF8([url.path UTF8String]);
-                pd.manufacturerName = juce::String::fromUTF8([bundleID UTF8String]);
-                pd.numInputChannels  = 2;
-                pd.numOutputChannels = 2;
-                pd.isInstrument      = [self vst3IsInstrumentAtURL:url];
-                // uniqueId dérivé du chemin pour distinguer les sub-plugins
-                pd.uniqueId = (int)juce::String::fromUTF8([url.path UTF8String]).hashCode();
-                kl.addType(pd);
-                NSLog(@"[OBJ] VST3 trouvé: %@ (%@)%@", bundleName, url.lastPathComponent,
-                      pd.isInstrument ? @" [instrument]" : @"");
-            }
-        }
-
+        objScanPlugins(kl);
         dispatch_async(dispatch_get_main_queue(), ^{
             [self savePluginCache];
             completion([self availablePlugins]);
@@ -9530,9 +9009,6 @@ static float objDbToLinear(double db) { return (float) std::pow(10.0, db / 20.0)
     return bypassed ? YES : NO;
 }
 
-// The K-weighted loudness of the last `seconds` of measurement: what entered the plugin (before its
-// input trim) and what left it (after its output trim, before the compensation), over the sub-blocks whose INPUT is above the
-// absolute gate of BS.1770 (−70 LUFS) — silence says nothing about a gain. nil = nothing measured.
 - (void)setPluginInputWatch:(NSString*)pluginKey enabled:(BOOL)enabled {
     if (!pluginKey) return;
     const std::string key([pluginKey UTF8String]);
@@ -9555,26 +9031,13 @@ static float objDbToLinear(double db) { return (float) std::pow(10.0, db / 20.0)
               @"probe_installed": @(it != _pluginMap.end() && it->second && it->second->objGetProbe() != nullptr) };
 }
 
+// nil = never measured. @see objProbeLoudness.
 - (NSDictionary<NSString*, NSNumber*>* _Nullable)pluginLoudnessReading:(NSString*)pluginKey seconds:(double)seconds {
     if (!pluginKey) return nil;
     auto st = [self probeStateForKey:std::string([pluginKey UTF8String]) create:NO];
     if (!st) return nil;
-    const uint64_t written = st->written.load(std::memory_order_acquire);
-    const int want = std::clamp((int) std::lround(seconds / OBJLOUD_SUBBLOCK_SECONDS), 1, OBJProbeState::ringSize - 8);
-    const uint64_t first = written > (uint64_t) want ? written - (uint64_t) want : 0;
-    const double gate = std::pow(10.0, (-70.0 + 0.691) / 10.0);
-    double sumIn = 0, sumOut = 0; int kept = 0;
-    for (uint64_t i = first; i < written; ++i) {
-        const int slot = (int) (i % OBJProbeState::ringSize);
-        const double ei = st->energyIn[slot].load(std::memory_order_relaxed);
-        const double eo = st->energyOut[slot].load(std::memory_order_relaxed);
-        if (ei <= gate) continue;
-        sumIn += ei; sumOut += eo; ++kept;
-    }
-    return @{ @"blocks": @(kept),
-              @"total": @((long long) written),
-              @"input_lufs":  kept > 0 ? @(objloud_lufs(sumIn / kept))  : @(-INFINITY),
-              @"output_lufs": kept > 0 ? @(objloud_lufs(sumOut / kept)) : @(-INFINITY) };
+    const auto r = objProbeLoudness(*st, seconds);
+    return @{ @"blocks": @(r.kept), @"total": @((long long) r.written), @"input_lufs": @(r.input), @"output_lufs": @(r.output) };
 }
 
 // A render clone recreates its plugins from the tree: they carry no probe. Each one whose live twin
@@ -10852,14 +10315,14 @@ static NSArray* objBusList(juce::AudioProcessor& proc, bool isInput) {
 // `getNumOutputChannelsGivenInputs` = max(1, sorties du bus principal) pour la sortie) : c'est elle
 // qu'on rapporte, rien d'autre.
 
-static const char* objWidthVariantID(int nin, int nout) {
+const char* objWidthVariantID(int nin, int nout) {
     if (nin == 1 && nout == 1) return "mono";
     if (nin == 1 && nout == 2) return "mono_stereo";
     if (nin == 2 && nout == 2) return "stereo";
     return nullptr;
 }
 
-static bool objWidthVariantCounts(NSString* variant, int& nin, int& nout) {
+bool objWidthVariantCounts(NSString* variant, int& nin, int& nout) {
     if ([variant isEqualToString:@"mono"])        { nin = 1; nout = 1; return true; }
     if ([variant isEqualToString:@"mono_stereo"]) { nin = 1; nout = 2; return true; }
     if ([variant isEqualToString:@"stereo"])      { nin = 2; nout = 2; return true; }
@@ -10912,7 +10375,7 @@ static std::vector<juce::AudioProcessor::BusesLayout> objLayoutCandidates(juce::
 // (JUCE compares with the layouts the unit declared once). VST3: exact only while it is not active
 // (`isBusesLayoutSupported` then really tries the layout and comes back); active, JUCE answers "yes unless
 // discrete" — hence the `exact` flag handed to the caller.
-static std::optional<juce::AudioProcessor::BusesLayout> objLayoutForVariant(juce::AudioProcessor& proc, int nin, int nout) {
+std::optional<juce::AudioProcessor::BusesLayout> objLayoutForVariant(juce::AudioProcessor& proc, int nin, int nout) {
     if (proc.getBusCount(true) < 1 || proc.getBusCount(false) < 1) return std::nullopt;
     for (auto& l : objLayoutCandidates(proc, nin, nout))
         if (proc.checkBusesLayoutSupported(l)) return l;
@@ -11293,6 +10756,57 @@ static bool objPrepareForEditor(te::ExternalPlugin& ext, te::Engine& engine) {
     return true;
 }
 
+// La fenêtre d'un éditeur natif, posée à l'écran (@see OBJEngineShared.h : les deux moteurs s'en servent).
+juce::DocumentWindow* objMakePluginEditorWindow(const std::string& key, const juce::String& title, juce::AudioProcessorEditor* editor,
+                                                bool isARA, bool floating, NSInteger colorHex,
+                                                const std::vector<juce::Component*>& open, std::function<void()> onClose) {
+    NSString* nsKey = [NSString stringWithUTF8String:key.c_str()];
+    juce::Colour accent((juce::uint8)((colorHex >> 16) & 0xFF),
+                        (juce::uint8)((colorHex >> 8) & 0xFF),
+                        (juce::uint8)(colorHex & 0xFF));
+    // La bande Sidechain (ou rien) : demandée MAINTENANT, l'instance étant chargée.
+    NSView* accessory = gPluginEditorAccessoryProvider ? gPluginEditorAccessoryProvider(nsKey) : nil;
+    // Le menu des presets (pas pour une source ARA : Melodyne n'est pas un réglage qu'on range).
+    NSView* titleView = (!isARA && gPluginEditorTitleAccessoryProvider)
+        ? gPluginEditorTitleAccessoryProvider(nsKey) : nil;
+    auto* win = new OBJPluginEditorWindow(title, editor, accessory, titleView, std::move(onClose), floating, accent);
+    win->editorKey = key;
+    if (gPluginEditorLockViewProvider) win->setLockView(gPluginEditorLockViewProvider(nsKey));
+    // Une fenêtre qui a déjà été ouverte rouvre OÙ ELLE ÉTAIT, sur le même écran (l'app rend un
+    // cadre ramené dans une zone visible, et dit non pendant la pose d'une mosaïque : c'est elle
+    // qui place alors, @see EditorTiling). Placée tout de suite, dans le tour de boucle qui la
+    // crée : rien n'est encore peint à l'ancien endroit.
+    bool placedFromMemory = false;
+    if (gPluginEditorPlacementProvider) {
+        if (auto* peer = win->getPeer()) {
+            NSView* view = (__bridge NSView*) peer->getNativeHandle();
+            NSWindow* nsw = view.window;
+            NSPoint origin = NSZeroPoint;
+            if (nsw && gPluginEditorPlacementProvider(nsKey, nsw.frame.size, &origin)) {
+                [nsw setFrameOrigin:origin];
+                placedFromMemory = true;
+            }
+        }
+    }
+    // Sinon, chaque fenêtre naît CENTRÉE : plusieurs éditeurs ouverts d'un coup (sélection multiple)
+    // s'empileraient au même endroit. Celle qui tomberait pile sur une autre déjà ouverte (même
+    // coin ou même centre) descend en cascade jusqu'à montrer sa propre barre de titre.
+    if (!placedFromMemory) {
+        auto overlaps = [&open](const juce::Rectangle<int>& r) {
+            for (auto* w : open) {
+                auto o = w->getBounds();
+                if (o.getTopLeft().getDistanceFrom(r.getTopLeft()) < 2
+                    || o.getCentre().getDistanceFrom(r.getCentre()) < 2) return true;
+            }
+            return false;
+        };
+        auto b = win->getBounds();
+        for (int i = 0; i < 64 && overlaps(b); ++i) b.translate(24, 24);
+        if (b != win->getBounds()) win->setBounds(b);
+    }
+    return win;
+}
+
 - (void)_doOpenPluginEditor:(NSString*)pluginKey attempt:(int)attempt colorHex:(NSInteger)colorHex {
     [self _doOpenEditorForKey:pluginKey araObjectID:nil attempt:attempt colorHex:colorHex];
 }
@@ -11380,16 +10894,9 @@ static bool objPrepareForEditor(te::ExternalPlugin& ext, te::Engine& engine) {
 
     juce::String title = instance->getName();
     OBJEngineCore* rawSelf = self;
-    const bool floating = _pluginEditorsFloating;
-    juce::Colour accent((juce::uint8)((colorHex >> 16) & 0xFF),
-                        (juce::uint8)((colorHex >> 8) & 0xFF),
-                        (juce::uint8)(colorHex & 0xFF));
-    // La bande Sidechain (ou rien) : demandée MAINTENANT, l'instance étant chargée.
-    NSView* accessory = gPluginEditorAccessoryProvider ? gPluginEditorAccessoryProvider(pluginKey) : nil;
-    // Le menu des presets (pas pour une source ARA : Melodyne n'est pas un réglage qu'on range).
-    NSView* titleView = (!isARA && gPluginEditorTitleAccessoryProvider)
-        ? gPluginEditorTitleAccessoryProvider(pluginKey) : nil;
-    auto* win = new OBJPluginEditorWindow(title, editor, accessory, titleView, [rawSelf, pk, isARA] {
+    std::vector<juce::Component*> open;
+    for (auto& kv : _editorWindows) if (kv.second) open.push_back(kv.second.get());
+    auto* win = static_cast<OBJPluginEditorWindow*>(objMakePluginEditorWindow(pk, title, editor, isARA, _pluginEditorsFloating, colorHex, open, [rawSelf, pk, isARA] {
         // « delete this » indirect (erase détruit la fenêtre + ce lambda + pk) :
         // on sort tout ce dont on a besoin sur la pile AVANT l'erase.
         OBJEngineCore* engineRef = rawSelf;
@@ -11402,43 +10909,7 @@ static bool objPrepareForEditor(te::ExternalPlugin& ext, te::Engine& engine) {
         engineRef->_editorWindows.erase(keyCopy);
         [engineRef updateLinkStateTimer];
         if (engineRef.onEditorVisibilityChanged) engineRef.onEditorVisibilityChanged(nsKey, NO);
-    }, floating, accent);
-    win->editorKey = pk;
-    if (gPluginEditorLockViewProvider) win->setLockView(gPluginEditorLockViewProvider(pluginKey));
-    // Une fenêtre qui a déjà été ouverte rouvre OÙ ELLE ÉTAIT, sur le même écran (l'app rend un
-    // cadre ramené dans une zone visible, et dit non pendant la pose d'une mosaïque : c'est elle
-    // qui place alors, @see EditorTiling). Placée tout de suite, dans le tour de boucle qui la
-    // crée : rien n'est encore peint à l'ancien endroit.
-    bool placedFromMemory = false;
-    if (gPluginEditorPlacementProvider) {
-        if (auto* peer = win->getPeer()) {
-            NSView* view = (__bridge NSView*) peer->getNativeHandle();
-            NSWindow* nsw = view.window;
-            NSPoint origin = NSZeroPoint;
-            if (nsw && gPluginEditorPlacementProvider(pluginKey, nsw.frame.size, &origin)) {
-                [nsw setFrameOrigin:origin];
-                placedFromMemory = true;
-            }
-        }
-    }
-    // Sinon, chaque fenêtre naît CENTRÉE : plusieurs éditeurs ouverts d'un coup (sélection multiple)
-    // s'empileraient au même endroit. Celle qui tomberait pile sur une autre déjà ouverte (même
-    // coin ou même centre) descend en cascade jusqu'à montrer sa propre barre de titre.
-    if (!placedFromMemory) {
-        auto& open = _editorWindows;
-        auto overlaps = [&open](const juce::Rectangle<int>& r) {
-            for (auto& kv : open) {
-                if (!kv.second) continue;
-                auto o = kv.second->getBounds();
-                if (o.getTopLeft().getDistanceFrom(r.getTopLeft()) < 2
-                    || o.getCentre().getDistanceFrom(r.getCentre()) < 2) return true;
-            }
-            return false;
-        };
-        auto b = win->getBounds();
-        for (int i = 0; i < 64 && overlaps(b); ++i) b.translate(24, 24);
-        if (b != win->getBounds()) win->setBounds(b);
-    }
+    }));
     _editorWindows[pk].reset(win);
     if (isARA) {
         _araEditorObjectByKey[pk] = std::string([araObjectID UTF8String]);
@@ -12808,847 +12279,14 @@ static void objClearCurveBypass(juce::ValueTree& tree) {
           numChans < 2 ? "  ⚠️ MONO" : "", (int) outs.size());
 }
 
-- (NSArray<NSString*>*)availableOutputDevices {
-    auto& dm = _engine->getDeviceManager().deviceManager;
-    NSMutableArray* result = [NSMutableArray array];
-    for (auto* type : dm.getAvailableDeviceTypes()) {
-        // getDeviceNames() sert une liste MISE EN CACHE : sans ce scan, une carte branchée
-        // après le lancement n'apparaît jamais (elle ne surgissait que parce que changer de
-        // device force JUCE à re-scanner de son côté).
-        type->scanForDevices();
-        for (auto& name : type->getDeviceNames(false)) {
-            if (objIsAggregateName(name)) continue;       // our private aggregate is nobody's card
-            [result addObject:[NSString stringWithUTF8String:name.toRawUTF8()]];
-        }
-    }
-    return result;
-}
-
-- (NSString*)currentOutputDeviceName {
-    auto& dm = _engine->getDeviceManager().deviceManager;
-    if (auto* dev = dm.getCurrentAudioDevice()) {
-        juce::String n = objRealDeviceName(*dev);   // local nommé (piège toRawUTF8 sur temporaire)
-        return [NSString stringWithUTF8String:n.toRawUTF8()];
-    }
-    return nil;
-}
-
-// MARK: Fréquence de la carte : adopter, ne pas imposer
-//
-// La carte tourne à SA fréquence, qui peut avoir été choisie dans Réglages Audio MIDI, par une
-// autre application, par la carte elle-même. On la prend telle quelle (`adopt`) et on ne touche à
-// la carte que si cette fréquence est inutilisable pour nous (`fallback`) : hors de [22,05 ; 192]
-// kHz, ou absente de la liste que la carte propose. Rien n'est jamais « rappelé » d'une session à
-// l'autre. Un changement DÉCIDÉ AILLEURS (le système, une autre application) est suivi, pas
-// combattu : le veilleur de device relit, personne ne remet l'ancienne valeur.
-// @see Shared/OBJSampleRatePolicy.h (la décision, pure) et OBJPropertyStorage (le démarrage).
-- (void)applySampleRatePolicy {
-    auto& jdm = _engine->getDeviceManager().deviceManager;
-    auto* dev = jdm.getCurrentAudioDevice();
-    // `--no-audio` : le device est CRÉÉ et jamais OUVERT — rien à décider, rien à changer. Et même
-    // si Settings.xml l'a fait ouvrir malgré tout (@see docs/command_api.md, « audio.* »), une
-    // instance sans audio ne touche JAMAIS à la fréquence d'une vraie carte.
-    if (gOBJAudioDisabled || dev == nullptr || !dev->isOpen()) return;
-
-    const double cur = dev->getCurrentSampleRate();
-    std::vector<double> available;
-    for (double r : dev->getAvailableSampleRates()) available.push_back(r);
-
-    const OBJRateDecision d = objDecideSampleRate(cur, available);
-    _rateDecision       = (int)d.kind;
-    _rateBeforeDecision = cur;
-    _rateDecided        = cur;
-    NSLog(@"[OBJ] Fréquence de la carte : %.0f Hz → décision %d (%.0f Hz)", cur, (int)d.kind, d.rate);
-    if (d.kind != OBJRateDecisionKind::fallback) return;
-
-    auto setup = jdm.getAudioDeviceSetup();
-    setup.sampleRate = d.rate;
-    auto err = jdm.setAudioDeviceSetup(setup, true);
-    if (!err.isEmpty()) {
-        NSLog(@"[OBJ] ERROR switching sample rate to %.0f: %s", d.rate, err.toRawUTF8());
-        // Un échec de réouverture ferme la carte : on tente de la rendre telle qu'elle tournait.
-        setup.sampleRate = cur;
-        jdm.setAudioDeviceSetup(setup, true);
-        _rateDecision = (int)OBJRateDecisionKind::outOfRangeKept;
-        if (auto* back = jdm.getCurrentAudioDevice()) _rateDecided = back->getCurrentSampleRate();
-        return;
-    }
-    if (auto* now = jdm.getCurrentAudioDevice()) _rateDecided = now->getCurrentSampleRate();
-}
-
-- (void)setOutputDevice:(NSString*)name {
-    NSLog(@"[OBJ] setOutputDevice: %@", name);
-    auto& dm = _engine->getDeviceManager().deviceManager;
-    const juce::String newName = juce::String::fromUTF8([name UTF8String]);
-    // Same card while the aggregate is the open device: nothing to do (and never write the real
-    // name over the aggregate's in the setup — that would reopen the card alone, inputs lost).
-    if (_aggregate && dm.getCurrentAudioDevice() != nullptr && objRealOutputName(dm.getAudioDeviceSetup()) == newName) return;
-    BOOL wasPlaying = [self isCurrentlyPlaying];
-    // Inputs on a CHOSEN card that were open (or opening) follow the change of output: reopened on the new one.
-    const BOOL reopenInputs = _inputDeviceUID != nil &&
-        ([self audioInputsOpen] || _bt.state == OBJBluetoothInputState::stabilising);
-    [self stop];
-    [self cancelBluetoothOpen];
-    if (_bt.state == OBJBluetoothInputState::open) _bt.close();
-    // Another card: the aggregate is built on the old one, so it goes first (JUCE back on the real
-    // card BEFORE the aggregate is destroyed under it).
-    if (_aggregate) [self leaveAggregate];
-
-    auto setup = dm.getAudioDeviceSetup();
-    // Même carte : on ne touche à rien (le setup reste identique, JUCE ne rouvre pas) — c'est le
-    // cas du rappel du choix mémorisé à l'apparition de la fenêtre.
-    const bool sameDevice = dm.getCurrentAudioDevice() != nullptr && setup.outputDeviceName == newName;
-    setup.outputDeviceName = newName;
-    // Autre carte : on N'EMPORTE PAS la fréquence de l'ancienne (c'est elle qui, rejouée sur la
-    // nouvelle, changeait la fréquence nominale d'une carte pour tout le système). 0 = « celle
-    // dont la carte tourne déjà » (AudioDeviceManager::chooseBestSampleRate).
-    if (!sameDevice) {
-        setup.sampleRate = 0;
-        // The inputs belong to the card they were opened on: another card starts with them closed
-        // (the user opens them again), never half-open on the previous card.
-        [self releaseInputMeter];
-        setup.inputDeviceName = {};
-        setup.inputChannels.clear();
-        setup.useDefaultInputChannels = false;
-    }
-    auto err = dm.setAudioDeviceSetup(setup, true);
-    if (!err.isEmpty()) {
-        NSLog(@"[OBJ] ERROR setting device: %s", err.toRawUTF8());
-        return;
-    }
-    if (!sameDevice) [self applySampleRatePolicy];
-    if (reopenInputs && !sameDevice) {
-        // The new output may BE the chosen input card: then it is the same card again.
-        if ([_inputDeviceUID isEqualToString:@([self outputCardUID].c_str())]) { [_inputDeviceUID release]; _inputDeviceUID = nil; }
-        if (_inputDeviceUID != nil) {
-            NSString* why = [self openAudioInputs];
-            if (why != nil) { [self setBluetoothFailure:why]; NSLog(@"[OBJ] inputs not reopened on the new output: %@", why); }
-        }
-        [self notifyAudioDeviceChanged];
-    }
-    // Relance si on était en lecture (l'Edit est intact, pas besoin de reconstruire)
-    if (wasPlaying) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            dispatch_async(dispatch_get_main_queue(), ^{ [self play]; });
-        });
-    }
-}
-
-// MARK: Réglages audio avancés (fréquence d'échantillonnage / taille du buffer)
-
-- (NSArray<NSNumber*>*)availableSampleRates {
-    auto& dm = _engine->getDeviceManager().deviceManager;
-    NSMutableArray* result = [NSMutableArray array];
-    if (auto* dev = dm.getCurrentAudioDevice())
-        for (double r : dev->getAvailableSampleRates())
-            [result addObject:@(r)];
-    return result;
-}
-
-- (double)currentSampleRate {
-    auto& dm = _engine->getDeviceManager().deviceManager;
-    if (auto* dev = dm.getCurrentAudioDevice())
-        return dev->getCurrentSampleRate();
-    return 0;
-}
-
-- (void)setSampleRate:(double)rate {
-    NSLog(@"[OBJ] setSampleRate: %.0f", rate);
-    BOOL wasPlaying = [self isCurrentlyPlaying];
-    [self stop];
-
-    auto& dm = _engine->getDeviceManager().deviceManager;
-    auto setup = dm.getAudioDeviceSetup();
-    setup.sampleRate = rate;
-    auto err = dm.setAudioDeviceSetup(setup, true);
-    if (!err.isEmpty()) {
-        NSLog(@"[OBJ] ERROR setting sample rate: %s", err.toRawUTF8());
-        return;
-    }
-    // Un choix explicite de l'utilisateur : ni imposé ni corrigé, donc `adopt`.
-    if (auto* dev = dm.getCurrentAudioDevice()) {
-        _rateDecision       = (int)OBJRateDecisionKind::adopt;
-        _rateBeforeDecision = _rateDecided = dev->getCurrentSampleRate();
-    }
-    if (wasPlaying) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            dispatch_async(dispatch_get_main_queue(), ^{ [self play]; });
-        });
-    }
-}
-
-- (NSArray<NSNumber*>*)availableBufferSizes {
-    auto& dm = _engine->getDeviceManager().deviceManager;
-    NSMutableArray* result = [NSMutableArray array];
-    if (auto* dev = dm.getCurrentAudioDevice())
-        for (int b : dev->getAvailableBufferSizes())
-            [result addObject:@(b)];
-    return result;
-}
-
-- (NSInteger)currentBufferSize {
-    auto& dm = _engine->getDeviceManager().deviceManager;
-    if (auto* dev = dm.getCurrentAudioDevice())
-        return dev->getCurrentBufferSizeSamples();
-    return 0;
-}
-
-- (void)setBufferSize:(NSInteger)frames {
-    NSLog(@"[OBJ] setBufferSize: %ld", (long)frames);
-    BOOL wasPlaying = [self isCurrentlyPlaying];
-    [self stop];
-
-    auto& dm = _engine->getDeviceManager().deviceManager;
-    auto setup = dm.getAudioDeviceSetup();
-    setup.bufferSize = (int)frames;
-    auto err = dm.setAudioDeviceSetup(setup, true);
-    if (!err.isEmpty()) {
-        NSLog(@"[OBJ] ERROR setting buffer size: %s", err.toRawUTF8());
-        return;
-    }
-    if (wasPlaying) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            dispatch_async(dispatch_get_main_queue(), ^{ [self play]; });
-        });
-    }
-}
-
 NSString* const OBJInputsSeparateDeviceReason =
     @"the inputs of this device are a separate device (e.g. AirPods): not supported";
 
-// The verdict, from the live system. Only a device we can actually ask about is ever judged
-// "separate": the virtual card says so by configuration (`splitin:1`), a CoreAudio card by the
-// probe; any other type, or an answer we cannot get, is "not separate" — the previous behaviour.
-static bool objOutputInputsAreSeparate(juce::AudioDeviceManager& dm)
-{
-    auto* type = dm.getCurrentDeviceTypeObject();
-    const juce::String outName = objRealOutputName(dm.getAudioDeviceSetup());
-    if (type == nullptr || outName.isEmpty()) return false;
-    if (!type->getDeviceNames(true).contains(outName)) return false;     // no input of that name at all
+- (juce::AudioDeviceManager&)cards { return _engine->getDeviceManager().deviceManager; }
 
-    if (type->getTypeName() == objvirtual::cardName())
-        return objvirtual::state().active && objvirtual::state().config.splitIn;
-    if (type->getTypeName() == "CoreAudio")
-        return objcoreaudio::outputOwnership(outName.toStdString()) == objcoreaudio::Ownership::separateInputs;
-    return false;
-}
+#include "OBJCards.h"
 
-// Le device RÉELLEMENT en usage. Deux pièges que ne referment pas les getters ci-dessus
-// (@see plan_titlebar_audio_device.md §1) :
-//  - `--no-audio` : getCurrentAudioDevice() est non nul et getName() rend un vrai nom bien que
-//    rien ne soit ouvert (le device est CRÉÉ, jamais OUVERT) → il faut tester isOpen().
-//  - un device ouvert mais arrêté (mort, ou dans le trou d'un redémarrage) : ouvert, ne joue pas.
-- (OBJAudioDeviceSnapshot*)audioDeviceSnapshot {
-    OBJAudioDeviceSnapshot* s = [OBJAudioDeviceSnapshot new];
-    auto& dm = _engine->getDeviceManager().deviceManager;
-    auto* dev = dm.getCurrentAudioDevice();
-    s.rateDecision = (NSInteger)OBJRateDecisionKind::unknown;       // rien d'ouvert : rien de décidé
-    s.inputsState = [self inputsState];
-    s.inputsMessage = _btFailure;
-    if (dev == nullptr || !dev->isOpen()) return s;                 // --no-audio, ouverture ratée
-    const int outs = dev->getActiveOutputChannels().countNumberOfSetBits();
-    if (outs == 0) return s;                                        // device entrée seule
-    juce::String n = objRealDeviceName(*dev), t = dev->getTypeName();   // locaux nommés (piège toRawUTF8)
-    s.deviceName = [NSString stringWithUTF8String:n.toRawUTF8()];
-    s.deviceType = [NSString stringWithUTF8String:t.toRawUTF8()];
-    s.sampleRate = dev->getCurrentSampleRate();
-    s.bufferSize = dev->getCurrentBufferSizeSamples();
-    s.outputChannels = outs;
-    s.inputChannels = dev->getActiveInputChannels().countNumberOfSetBits();
-    s.running = dev->isPlaying();
-    // With another card CHOSEN for the inputs, the output card's own inputs are not in question.
-    s.inputsSeparate = s.inputChannels == 0 && _inputDeviceUID == nil && objOutputInputsAreSeparate(dm);
-    s.inputsSeparateUnnamed = s.inputsSeparate && [self separateInputSiblingUID] == nil;
-    s.inputDeviceUID = _inputDeviceUID;
-    s.inputDeviceName = _inputDeviceUID != nil ? [self nameOfInputDevice:_inputDeviceUID] : nil;
-    // La décision de fréquence — sauf si la carte ne tourne plus à ce qu'elle avait décidé (le
-    // système ou une autre application l'a changée depuis) : un message « passée à 48k » devant
-    // une carte à 96k serait faux, et ce changement-là est suivi, pas combattu.
-    NSInteger kind = _rateDecision;
-    double before = _rateBeforeDecision;
-    const bool moved = std::fabs(s.sampleRate - _rateDecided) > 1.0;
-    if (moved && (kind == (NSInteger)OBJRateDecisionKind::fallback ||
-                  kind == (NSInteger)OBJRateDecisionKind::outOfRangeKept)) {
-        kind = (NSInteger)OBJRateDecisionKind::adopt;
-        before = s.sampleRate;
-    }
-    s.rateDecision = kind;
-    s.deviceRateBeforeDecision = before > 0 ? before : s.sampleRate;
-    return s;
-}
-
-// MARK: Audio inputs (on demand)
-//
-// The card's inputs stay CLOSED until -openAudioInputs, and then stay open until the device
-// changes (-setOutputDevice with another card, or -closeAudioInputs). Why on demand: opening an
-// input is what makes macOS ask for the microphone — and what switches AirPods from music to the
-// call profile. Neither may happen at launch for an app that has not been asked to record.
-// Opening is the SAME device as the output (`inputDeviceName = outputDeviceName`), so playback and
-// recording share one clock: no drift to compensate, no aggregate device.
-
-- (BOOL)audioInputsOpen {
-    auto* dev = _engine->getDeviceManager().deviceManager.getCurrentAudioDevice();
-    return dev != nullptr && dev->isOpen() && !dev->getActiveInputChannels().isZero();
-}
-
-- (void)ensureInputMeter {
-    if (_inputMeter != nullptr) return;
-    _inputMeter = std::make_unique<OBJInputMeter>();
-    _engine->getDeviceManager().deviceManager.addAudioCallback(_inputMeter.get());
-}
-
-- (void)releaseInputMeter {
-    if (_inputMeter == nullptr) return;
-    _engine->getDeviceManager().deviceManager.removeAudioCallback(_inputMeter.get());
-    _inputMeter.reset();
-}
-
-// MARK: The input card (it may differ from the output card)
-//
-// The inputs come from the OUTPUT card unless another one is CHOSEN (`-setInputDevice:`, by CoreAudio
-// UID: a name is not an identity, two AirPods or two identical interfaces share one). The choice is
-// only remembered here; the inputs open on demand like they always did, and open on the chosen card.
-
-/// The CoreAudio UID of the output card, when it can be told (exactly one output-capable device
-/// carries the open output's name); empty otherwise. Under `--virtual-audio`, the virtual card's name.
-- (std::string)outputCardUID {
-    auto& dm = _engine->getDeviceManager().deviceManager;
-    auto* type = dm.getCurrentDeviceTypeObject();
-    const juce::String outName = objRealOutputName(dm.getAudioDeviceSetup());
-    if (type == nullptr || outName.isEmpty()) return {};
-    if (type->getTypeName() == objvirtual::cardName()) return objvirtual::cardName();
-    if (type->getTypeName() != "CoreAudio") return {};
-    return objcoreaudio::outputUID(objcoreaudio::listDevices(), outName.toStdString());
-}
-
-- (NSString* _Nullable)nameOfInputDevice:(NSString*)uid {
-    for (NSDictionary* d in [self availableInputDevices])
-        if ([d[@"uid"] isEqualToString:uid]) return d[@"name"];
-    return nil;
-}
-
-- (NSArray<NSDictionary<NSString*, id>*>*)availableInputDevices {
-    NSMutableArray* result = [NSMutableArray array];
-    if (gOBJAudioDisabled) return result;
-    auto& dm = _engine->getDeviceManager().deviceManager;
-    auto* type = dm.getCurrentDeviceTypeObject();
-    if (type == nullptr) return result;
-    const std::string outUID = [self outputCardUID];
-
-    if (type->getTypeName() == objvirtual::cardName()) {
-        auto& cfg = objvirtual::state().config;
-        if (cfg.numIn > 0)
-            [result addObject:@{ @"uid": @(objvirtual::cardName()), @"name": @(objvirtual::cardName()),
-                                 @"channels": @(cfg.numIn), @"same_as_output": @YES }];
-        if (cfg.numIn2 > 0 && objvirtual::state().secondPresent)
-            [result addObject:@{ @"uid": @(objvirtual::secondCardName()), @"name": @(objvirtual::secondCardName()),
-                                 @"channels": @(cfg.numIn2), @"same_as_output": @NO }];
-        return result;
-    }
-    if (type->getTypeName() != "CoreAudio") return result;
-    for (const auto& d : objcoreaudio::listDevices()) {
-        if (d.inputChannels <= 0 || d.uid.empty() || objaggregate::isOurs(d.name)) continue;
-        [result addObject:@{ @"uid": @(d.uid.c_str()), @"name": @(d.name.c_str()),
-                             @"channels": @(d.inputChannels),
-                             @"same_as_output": @(!outUID.empty() && d.uid == outUID) }];
-    }
-    return result;
-}
-
-- (NSString* _Nullable)currentInputDeviceUID { return _inputDeviceUID; }
-
-- (NSString* _Nullable)setInputDevice:(NSString* _Nullable)uid {
-    if (uid.length == 0) uid = nil;
-    // Choosing the output card itself is choosing "the same card".
-    if (uid != nil) {
-        BOOL listed = NO;
-        for (NSDictionary* d in [self availableInputDevices]) {
-            if (![d[@"uid"] isEqualToString:uid]) continue;
-            listed = YES;
-            if ([d[@"same_as_output"] boolValue]) uid = nil;
-            break;
-        }
-        if (!listed) return @"no such input card";
-    }
-    if ((uid == nil && _inputDeviceUID == nil) || [uid isEqualToString:_inputDeviceUID ?: @""]) return nil;
-    if (_recordingActive) return @"a recording is running";
-    [self cancelBluetoothOpen];
-
-    const BOOL wasOpen = [self audioInputsOpen];
-    NSLog(@"[OBJ] setInputDevice: %@ (was %@, inputs %s)", uid ?: @"(same card)", _inputDeviceUID ?: @"(same card)",
-          wasOpen ? "open" : "closed");
-    if (wasOpen) [self closeAudioInputs];
-    [_inputDeviceUID release];
-    _inputDeviceUID = [uid copy];
-    [self rememberInputCardName:uid];
-    if (!wasOpen) return nil;          // only a choice: nothing changes in the engine until the inputs open
-    return [self openAudioInputs];
-}
-
-- (BOOL)audioInputsAreOnSeparateDevice {
-    if (gOBJAudioDisabled) return NO;
-    return objOutputInputsAreSeparate(_engine->getDeviceManager().deviceManager);
-}
-
-- (NSString* _Nullable)openAudioInputs {
-    if (gOBJAudioDisabled) return @"audio is disabled (--no-audio)";
-    auto& dm = _engine->getDeviceManager().deviceManager;
-    auto* dev = dm.getCurrentAudioDevice();
-    if (dev == nullptr || !dev->isOpen()) return @"no audio device is open";
-    if ([self audioInputsOpen]) { [self ensureInputMeter]; return nil; }
-    if (_inputDeviceUID != nil) return [self beginOpenInputsFor:_inputDeviceUID];
-
-    auto setup = dm.getAudioDeviceSetup();
-    const juce::String outName = setup.outputDeviceName;
-    auto* type = dm.getCurrentDeviceTypeObject();
-    // JUCE deletes the current device BEFORE it checks that a new input name exists, and answers
-    // "No such device" with the output dead: look first, so a refusal costs nothing.
-    if (type == nullptr || !type->getDeviceNames(true).contains(outName))
-        return @"this device has no inputs";
-    // The inputs under this name may be ANOTHER CoreAudio device (AirPods: speaker and microphone are
-    // two devices with one name). JUCE's own aggregation of them is what crashed (the switch to the call
-    // profile makes CoreAudio retire and republish both while this thread is still inside
-    // setAudioDeviceSetup), so it is never used: the microphone half is taken as THE INPUT CARD and opened
-    // through our own private aggregate, after the Bluetooth state machine has waited for the switch to
-    // settle (@see -beginBluetoothOpenFor:). With no microphone to be found, the old refusal stands, before
-    // anything is touched.
-    if (objOutputInputsAreSeparate(dm)) {
-        NSString* sibling = [self separateInputSiblingUID];
-        if (sibling == nil) {
-            NSLog(@"[OBJ] openAudioInputs refused: the inputs of '%s' are a separate device nobody can name", outName.toRawUTF8());
-            return OBJInputsSeparateDeviceReason;
-        }
-        return [self beginOpenInputsFor:sibling];
-    }
-
-    // How many channels to ask for: a throw-away input-only object of the same card answers without
-    // opening anything (so without any microphone prompt). Asking for "all" with a default count
-    // would open none — the setup's default input count is 0.
-    int numIn = 0;
-    {
-        std::unique_ptr<juce::AudioIODevice> probe(type->createDevice({}, outName));
-        if (probe != nullptr) numIn = probe->getInputChannelNames().size();
-    }
-    if (numIn <= 0) return @"this device has no input channels";
-
-    NSLog(@"[OBJ] openAudioInputs : %s, %d canaux", outName.toRawUTF8(), numIn);
-    const BOOL wasPlaying = [self isCurrentlyPlaying];
-    [self stop];
-
-    const auto before = setup;
-    setup.inputDeviceName = outName;
-    setup.useDefaultInputChannels = false;
-    setup.inputChannels.clear();
-    setup.inputChannels.setRange(0, numIn, true);
-    auto err = dm.setAudioDeviceSetup(setup, true);
-    NSString* failure = nil;
-    if (!err.isEmpty()) {
-        NSLog(@"[OBJ] ERROR opening the inputs: %s", err.toRawUTF8());
-        failure = [NSString stringWithUTF8String:err.toRawUTF8()];
-        // A failed reopening leaves the card closed: bring the output back as it was.
-        auto back = before;
-        dm.setAudioDeviceSetup(back, true);
-    } else {
-        [self ensureInputMeter];
-    }
-    if (wasPlaying) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            dispatch_async(dispatch_get_main_queue(), ^{ [self play]; });
-        });
-    }
-    return failure;
-}
-
-/// The input card that carries the inputs of an output card whose inputs are a SEPARATE device (AirPods), when
-/// it can be named: nil otherwise. `--virtual-audio` with `splitin:1`: the second card, if there is one.
-- (NSString* _Nullable)separateInputSiblingUID {
-    auto& dm = _engine->getDeviceManager().deviceManager;
-    auto* type = dm.getCurrentDeviceTypeObject();
-    if (type == nullptr) return nil;
-    if (type->getTypeName() == objvirtual::cardName())
-        return objvirtual::state().config.numIn2 > 0 ? @(objvirtual::secondCardName()) : nil;
-    if (type->getTypeName() != "CoreAudio") return nil;
-    const juce::String outName = objRealOutputName(dm.getAudioDeviceSetup());
-    const std::string uid = objcoreaudio::siblingInputUID(objcoreaudio::listDevices(), outName.toStdString(),
-                                                          [self outputCardUID]);
-    return uid.empty() ? nil : @(uid.c_str());
-}
-
-- (void)rememberInputCardName:(NSString* _Nullable)uid {
-    NSString* name = uid != nil ? [self nameOfInputDevice:uid] : nil;
-    if (name == nil) return;                      // keep what was known: the card may be about to vanish
-    [_inputCardName release];
-    _inputCardName = [name copy];
-}
-
-/// Is this input card a Bluetooth microphone? `--virtual-audio` with `hfp:1`: the second card plays one.
-- (BOOL)inputCardIsBluetooth:(NSString*)uid {
-    auto* type = _engine->getDeviceManager().deviceManager.getCurrentDeviceTypeObject();
-    if (type == nullptr) return NO;
-    if (type->getTypeName() == objvirtual::cardName())
-        return objvirtual::state().config.hfp && [uid isEqualToString:@(objvirtual::secondCardName())];
-    if (type->getTypeName() != "CoreAudio") return NO;
-    return objcoreaudio::isBluetooth(objcoreaudio::listDevices(), std::string([uid UTF8String]));
-}
-
-/// Opens the inputs on `uid`, a card other than the output's: at once, or — a Bluetooth microphone — by the
-/// state machine, which answers nil NOW and finishes later (`-inputsState` says where it stands).
-- (NSString* _Nullable)beginOpenInputsFor:(NSString*)uid {
-    [self rememberInputCardName:uid];
-    if ([self inputCardIsBluetooth:uid]) return [self beginBluetoothOpenFor:uid];
-    return [self openSeparateAudioInputsFor:uid];
-}
-
-/// The inputs of ANOTHER card than the output's. `--virtual-audio`: the virtual second card, as one
-/// device with the output card's outputs. A real CoreAudio card: the private aggregate.
-- (NSString* _Nullable)openSeparateAudioInputsFor:(NSString*)uid {
-    auto& dm = _engine->getDeviceManager().deviceManager;
-    auto* type = dm.getCurrentDeviceTypeObject();
-    if (type == nullptr) return @"no audio device is open";
-    if (type->getTypeName() == "CoreAudio") return [self openAggregateInputsFor:uid];
-    if (type->getTypeName() != objvirtual::cardName())
-        return @"an input card different from the output card is not available on this card type";
-
-    auto setup = dm.getAudioDeviceSetup();
-    const juce::String inName = juce::String::fromUTF8([uid UTF8String]);
-    const int numIn = inName == objvirtual::secondCardName() ? objvirtual::state().config.numIn2
-                                                              : objvirtual::state().config.numIn;
-    if (numIn <= 0) return @"this input card has no input channels";
-
-    NSLog(@"[OBJ] openSeparateAudioInputs : %s, %d canaux", inName.toRawUTF8(), numIn);
-    const BOOL wasPlaying = [self isCurrentlyPlaying];
-    [self stop];
-    const auto before = setup;
-    setup.inputDeviceName = inName;
-    setup.useDefaultInputChannels = false;
-    setup.inputChannels.clear();
-    setup.inputChannels.setRange(0, numIn, true);
-    auto err = dm.setAudioDeviceSetup(setup, true);
-    NSString* failure = nil;
-    if (!err.isEmpty()) {
-        NSLog(@"[OBJ] ERROR opening the inputs: %s", err.toRawUTF8());
-        failure = [NSString stringWithUTF8String:err.toRawUTF8()];
-        auto back = before;
-        dm.setAudioDeviceSetup(back, true);
-    } else {
-        [self ensureInputMeter];
-    }
-    if (wasPlaying) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            dispatch_async(dispatch_get_main_queue(), ^{ [self play]; });
-        });
-    }
-    return failure;
-}
-
-/// The inputs of a REAL card other than the output card: one private aggregate of both, opened as ONE
-/// CoreAudio device (so JUCE builds no combiner — the output is the master clock and the input
-/// is drift-compensated against it). The input card is listed first, so its channels are the aggregate's
-/// first (window [0, N)); the output card's channels follow, at [J, J+M).
-- (NSString* _Nullable)openAggregateInputsFor:(NSString*)uid {
-    auto& dm = _engine->getDeviceManager().deviceManager;
-    auto* type = dm.getCurrentDeviceTypeObject();
-    auto* cur  = dm.getCurrentAudioDevice();
-    if (type == nullptr || cur == nullptr || !cur->isOpen()) return @"no audio device is open";
-
-    const std::string outUID = [self outputCardUID];
-    if (outUID.empty()) return @"the output card cannot be identified";
-    const std::string inUID = std::string([uid UTF8String]);
-    objaggregate::Card outCard, inCard;
-    if (!objaggregate::describe(outUID, outCard)) return @"the output card is not available";
-    if (!objaggregate::describe(inUID, inCard))   return @"this input card is not available";
-    if (inCard.inputChannels <= 0) return @"this input card has no input channels";
-    if (outCard.outputChannels <= 0) return @"the output card has no output channels";
-    const objaggregate::Window win = objaggregate::window(outCard, inCard);
-
-    // THE FREQUENCY: the output card decides, the input card aligns on it or the choice is refused with a
-    // message (never the other way round, never a resampling nobody asked for).
-    {
-        const double outRate = cur->getCurrentSampleRate();
-        const OBJInputRateDecision d = objDecideInputRate(outRate, objaggregate::nominalRate(inUID),
-                                                          objaggregate::availableRates(inUID));
-        if (d.kind == OBJInputRateKind::refuse) {
-            NSLog(@"[OBJ] input card refused: %s runs at %.0f Hz and does not offer %.0f Hz", inCard.name.c_str(),
-                  objaggregate::nominalRate(inUID), outRate);
-            return [NSString stringWithFormat:@"%s does not offer %.0f Hz, the rate of the output card (it runs at %.0f Hz).",
-                    inCard.name.c_str(), outRate, objaggregate::nominalRate(inUID)];
-        }
-        if (d.kind == OBJInputRateKind::align && !objaggregate::setNominalRate(inUID, d.rate))
-            return [NSString stringWithFormat:@"%s did not move to %.0f Hz, the rate of the output card.",
-                    inCard.name.c_str(), d.rate];
-    }
-
-    const auto before = dm.getAudioDeviceSetup();     // the REAL setup, put back on any failure
-    NSLog(@"[OBJ] openAggregateInputs : in %s (%d), out %s (%d, window from %d)", inCard.name.c_str(), win.inCount,
-          outCard.name.c_str(), win.outCount, win.outFirst);
-    const BOOL wasPlaying = [self isCurrentlyPlaying];
-    [self stop];
-
-    std::string error;
-    objaggregate::Live live = objaggregate::create(outCard, inCard, ++_aggregateSerial, error);
-    if (!live) {
-        NSLog(@"[OBJ] ERROR aggregate: %s", error.c_str());
-        return [NSString stringWithUTF8String:error.c_str()];
-    }
-    type->scanForDevices();
-    // The aggregate must be listed under its name, on both sides, or JUCE would answer "No such device"
-    // with the output already deleted.
-    const juce::String aggName(live.name);
-    if (!type->getDeviceNames(false).contains(aggName) || !type->getDeviceNames(true).contains(aggName)) {
-        objaggregate::destroy(live);
-        NSLog(@"[OBJ] ERROR aggregate: not listed by the audio system");
-        return @"the aggregate device is not listed by the audio system";
-    }
-
-    // The state the property storage and the readers need, BEFORE JUCE saves the new setup.
-    {
-        std::lock_guard<std::mutex> lock(objAgg().mutex);
-        objAgg().live = true;
-        objAgg().name = live.name;
-        objAgg().outputName = objRealOutputName(before).toStdString();
-        objAgg().outputUID = outUID;
-        objAgg().inputUID = inUID;
-        objAgg().inputCount = win.inCount;
-    }
-    _aggregate = live;
-    _aggregateRealSetup = before;
-
-    // The output channels: the same COUNT as on the real card, shifted to the window.
-    juce::BigInteger outMask;
-    const juce::BigInteger realOut = cur->getActiveOutputChannels();
-    for (int i = 0; i < win.outCount; ++i)
-        if (realOut[i]) outMask.setBit(win.outFirst + i);
-    if (outMask.isZero()) outMask.setRange(win.outFirst, std::min(2, win.outCount), true);
-
-    auto setup = before;
-    setup.outputDeviceName = aggName;
-    setup.inputDeviceName  = aggName;
-    setup.useDefaultOutputChannels = false;
-    setup.outputChannels = outMask;
-    setup.useDefaultInputChannels = false;
-    setup.inputChannels.clear();
-    setup.inputChannels.setRange(win.inFirst, win.inCount, true);
-    setup.sampleRate = cur->getCurrentSampleRate();      // the output card's: the aggregate follows its master
-
-    auto err = dm.setAudioDeviceSetup(setup, true);
-    NSString* failure = nil;
-    if (!err.isEmpty()) failure = [NSString stringWithUTF8String:err.toRawUTF8()];
-    else {
-        // The anti-combiner guard: what is open must be ONE CoreAudio device, our aggregate, with the
-        // input window we asked for. Anything else is a combiner (or nothing) — back out.
-        auto* d = dm.getCurrentAudioDevice();
-        if (d == nullptr || !d->isOpen() || d->getTypeName() != "CoreAudio" || d->getName() != aggName
-            || d->getActiveInputChannels().countNumberOfSetBits() != win.inCount)
-            failure = @"the audio system did not open the input card as expected";
-    }
-    if (failure != nil) {
-        NSLog(@"[OBJ] ERROR opening the aggregate inputs: %@", failure);
-        [self leaveAggregateWithSetup:before];
-    } else {
-        [self ensureInputMeter];
-    }
-    if (wasPlaying) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            dispatch_async(dispatch_get_main_queue(), ^{ [self play]; });
-        });
-    }
-    return failure;
-}
-
-// MARK: The Bluetooth microphone
-//
-// Opening a Bluetooth headset's microphone flips it from music to the call profile, and the system republishes
-// its devices in bursts, changing their rate. An aggregate built DURING that would hold devices that are
-// about to vanish. So the open goes through `OBJBluetoothInputMachine`: a throw-away IOProc started on the
-// microphone PROVOKES the switch (on `--virtual-audio` with `hfp:1`, a scripted burst of device-list changes
-// stands in for it), every change of the system is counted, and the aggregate is built once the system has
-// been calm for a second — or given up on at six, with a message the interface shows.
-
-static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
-
-- (NSInteger)inputsState {
-    if (_bt.state != OBJBluetoothInputState::closed) return (NSInteger) _bt.state;
-    if (_btFailure != nil && ![self audioInputsOpen]) return (NSInteger) OBJBluetoothInputState::failed;
-    return [self audioInputsOpen] ? (NSInteger) OBJBluetoothInputState::open : (NSInteger) OBJBluetoothInputState::closed;
-}
-
-- (NSString* _Nullable)inputsFailureMessage { return _btFailure; }
-
-- (void)notifyAudioDeviceChanged {
-    if (self.onAudioDeviceChanged) self.onAudioDeviceChanged();
-}
-
-- (NSString* _Nullable)beginBluetoothOpenFor:(NSString*)uid {
-    if (_bt.state == OBJBluetoothInputState::stabilising) return nil;       // already on its way
-    auto& dm = _engine->getDeviceManager().deviceManager;
-    auto* type = dm.getCurrentDeviceTypeObject();
-    if (type == nullptr) return @"no audio device is open";
-    [self setBluetoothFailure:nil];
-    [_btUID release];
-    _btUID = [uid copy];
-    _bt.request(objBtNow());
-    NSLog(@"[OBJ] Bluetooth input %@: stabilising", uid);
-
-    std::vector<AudioObjectID> devices;
-    const bool virt = type->getTypeName() == objvirtual::cardName();
-    if (!virt) {
-        devices.push_back(objaggregate::deviceByUID(std::string([uid UTF8String])));
-        devices.push_back(objaggregate::deviceByUID([self outputCardUID]));
-    }
-    __unsafe_unretained OBJEngineCore* me = self;
-    _btWatch = std::make_unique<OBJInputCardWatch>(dm, devices, [me] { [me bluetoothNoteChange]; });
-
-    if (virt) {
-        // The simulated profile switch: a burst of device-list changes, a quarter of a second apart.
-        for (int i = 0; i < 5; ++i)
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t) (i * 0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                if (me->_bt.state == OBJBluetoothInputState::stabilising && objvirtual::state().fireDeviceChange)
-                    objvirtual::state().fireDeviceChange();
-            });
-    } else {
-        _btPreSwitch = std::make_unique<objaggregate::PreSwitch>();
-        if (!_btPreSwitch->start(std::string([uid UTF8String])))
-            NSLog(@"[OBJ] Bluetooth input: the pre-switch could not start (the system may not switch)");
-    }
-
-    _btTimer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
-    dispatch_source_set_timer(_btTimer, dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC), 100 * NSEC_PER_MSEC, 10 * NSEC_PER_MSEC);
-    dispatch_source_set_event_handler(_btTimer, ^{ [me bluetoothTick]; });
-    dispatch_resume(_btTimer);
-    [self notifyAudioDeviceChanged];
-    return nil;
-}
-
-- (void)bluetoothNoteChange { _bt.noteChange(objBtNow()); }
-
-- (void)bluetoothTick {
-    switch (_bt.poll(objBtNow())) {
-        case OBJBluetoothAction::none: return;
-        case OBJBluetoothAction::giveUp:
-            [self setBluetoothFailure:@"The Bluetooth microphone did not settle: the audio system kept changing. Try again."];
-            NSLog(@"[OBJ] Bluetooth input: given up");
-            [self releaseBluetoothHelpers];
-            [self notifyAudioDeviceChanged];
-            return;
-        case OBJBluetoothAction::openNow: {
-            NSLog(@"[OBJ] Bluetooth input: calm, opening");
-            NSString* uid = [[_btUID copy] autorelease];
-            // The watch and the timer go BEFORE the open (it changes the device itself); the pre-switch stays
-            // until the inputs are open, or the headset would flip back to music under it.
-            [self releaseBluetoothWatching];
-            NSString* why = [self openSeparateAudioInputsFor:uid];
-            if (why != nil) { _bt.failed(); [self setBluetoothFailure:why]; } else _bt.opened();
-            [self releaseBluetoothHelpers];
-            [self notifyAudioDeviceChanged];
-            return;
-        }
-    }
-}
-
-- (void)releaseBluetoothWatching {
-    if (_btTimer != nil) { dispatch_source_cancel(_btTimer); dispatch_release(_btTimer); _btTimer = nil; }
-    _btWatch.reset();
-}
-
-- (void)releaseBluetoothHelpers {
-    [self releaseBluetoothWatching];
-    _btPreSwitch.reset();
-}
-
-/// The inputs were closed, another card was chosen, the output changed: the machine starts over.
-- (void)cancelBluetoothOpen {
-    [self releaseBluetoothHelpers];
-    if (_bt.state == OBJBluetoothInputState::closed && _btFailure == nil) return;
-    _bt.close();
-    [self setBluetoothFailure:nil];
-    [_btUID release];
-    _btUID = nil;
-}
-
-- (void)setBluetoothFailure:(NSString* _Nullable)why {
-    if (why == _btFailure) return;
-    [_btFailure release];
-    _btFailure = [why copy];
-}
-
-/// Back to the real output card, inputs closed, then the aggregate destroyed — in THAT order: JUCE
-/// must have let go of the aggregate before it disappears under it.
-- (void)leaveAggregate { [self leaveAggregateWithSetup:_aggregateRealSetup]; }
-
-- (void)leaveAggregateWithSetup:(juce::AudioDeviceManager::AudioDeviceSetup)real {
-    if (!_aggregate) return;
-    auto& dm = _engine->getDeviceManager().deviceManager;
-    [self releaseInputMeter];
-    auto setup = real;
-    setup.inputDeviceName = {};
-    setup.inputChannels.clear();
-    setup.useDefaultInputChannels = false;
-    // Real card, its own channel mask — the aggregate's is not meaningful on it.
-    auto err = dm.setAudioDeviceSetup(setup, true);
-    if (!err.isEmpty()) NSLog(@"[OBJ] ERROR leaving the aggregate: %s", err.toRawUTF8());
-    objaggregate::destroy(_aggregate);
-    {
-        std::lock_guard<std::mutex> lock(objAgg().mutex);
-        objAgg().live = false;           // `name` stays: a late save may still carry it
-        objAgg().inputCount = 0;
-    }
-}
-
-- (void)closeAudioInputs {
-    const BOOL btWasWaiting = _bt.state == OBJBluetoothInputState::stabilising || _bt.state == OBJBluetoothInputState::failed;
-    [self cancelBluetoothOpen];
-    if (btWasWaiting) [self notifyAudioDeviceChanged];
-    [self stopRecordingIfActive];
-    [self releaseInputMeter];
-    _monitoredInputs.clear();
-    _inputMonitorGains.clear();
-    _armedInputs.clear();
-    [self syncInputMonitors];
-    if (_bt.state == OBJBluetoothInputState::open) _bt.close();
-    if (_aggregate) {
-        NSLog(@"[OBJ] closeAudioInputs (aggregate)");
-        const BOOL wasPlayingAgg = [self isCurrentlyPlaying];
-        [self stop];
-        [self leaveAggregate];
-        if (wasPlayingAgg) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                dispatch_async(dispatch_get_main_queue(), ^{ [self play]; });
-            });
-        }
-        return;
-    }
-    if (![self audioInputsOpen]) return;
-    NSLog(@"[OBJ] closeAudioInputs");
-    const BOOL wasPlaying = [self isCurrentlyPlaying];
-    [self stop];
-    auto& dm = _engine->getDeviceManager().deviceManager;
-    auto setup = dm.getAudioDeviceSetup();
-    setup.inputDeviceName = {};
-    setup.inputChannels.clear();
-    setup.useDefaultInputChannels = false;
-    auto err = dm.setAudioDeviceSetup(setup, true);
-    if (!err.isEmpty()) NSLog(@"[OBJ] ERROR closing the inputs: %s", err.toRawUTF8());
-    if (wasPlaying) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            dispatch_async(dispatch_get_main_queue(), ^{ [self play]; });
-        });
-    }
-}
-
-- (NSArray<NSString*>*)audioInputChannelNames {
-    NSMutableArray* result = [NSMutableArray array];
-    if (![self audioInputsOpen]) return result;
-    auto* dev = _engine->getDeviceManager().deviceManager.getCurrentAudioDevice();
-    const int window = objInputWindowCount(*dev);
-    int i = 0;
-    for (auto& n : dev->getInputChannelNames()) {
-        if (i++ >= window) break;       // on the aggregate: the input card's channels, not the output card's
-        juce::String name = n;      // named local (toRawUTF8 trap)
-        [result addObject:[NSString stringWithUTF8String:name.toRawUTF8()]];
-    }
-    return result;
-}
-
+// The inputs as Tracktion describes them (its own devices): the one part of the cards that is this engine's.
 - (NSArray<NSDictionary<NSString*, id>*>*)audioInputDevices {
     NSMutableArray* result = [NSMutableArray array];
     if (![self audioInputsOpen]) return result;
@@ -13661,30 +12299,6 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
                              @"first": @(ch[0].indexInDevice),
                              @"count": @(ch.getNumChannels()),
                              @"enabled": @(wi->isEnabled()) }];
-    }
-    return result;
-}
-
-- (NSArray<NSNumber*>*)audioInputPeaksDb {
-    NSMutableArray* result = [NSMutableArray array];
-    if (_inputMeter == nullptr || ![self audioInputsOpen]) return result;
-    const int n = _inputMeter->numDeviceChannels.load();
-    for (int c = 0; c < n; ++c) {
-        const float p = _inputMeter->peak[(size_t) c].exchange(0.0f);
-        [result addObject:@(p > 1.0e-6f ? std::max(-120.0, 20.0 * std::log10((double) p)) : -120.0)];
-    }
-    return result;
-}
-
-// The peak of each DEVICE input channel since the last call, for the picture of a take being recorded (L11) — read off
-// its own accumulator (`recPeak`), so the Inputs tab's meters keep theirs. Cleared by the read. Main thread.
-- (NSArray<NSNumber*>*)audioInputRecordPeaksDb {
-    NSMutableArray* result = [NSMutableArray array];
-    if (_inputMeter == nullptr || ![self audioInputsOpen]) return result;
-    const int n = _inputMeter->numDeviceChannels.load();
-    for (int c = 0; c < n; ++c) {
-        const float p = _inputMeter->recPeak[(size_t) c].exchange(0.0f);
-        [result addObject:@(p > 1.0e-6f ? std::max(-120.0, 20.0 * std::log10((double) p)) : -120.0)];
     }
     return result;
 }
@@ -13709,101 +12323,6 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
     const auto& requested = static_cast<OBJEngineBehaviour&>(_engine->getEngineBehaviour()).inputPairs;
     for (int first : objinput::validPairs(n, requested)) [result addObject:@(first)];
     return result;
-}
-
-// MARK: The input card is gone
-//
-// A card that leaves the system's list is not necessarily gone (a Bluetooth headset republishes its
-// devices when its profile changes, a USB hub blinks): absence is judged BY UID, and only once the list
-// has been STABLE for a second (`OBJAbsenceJudge`). Then the inputs close — a running recording is ended
-// cleanly FIRST (its take is kept and becomes an object through `onRecordingFinished`), the aggregate is left
-// before the card disappears from under it — the choice of the input card goes back to the output card's own,
-// and `onInputCardLost` tells the interface (which says so only if a take was interrupted). Nothing
-// switches back by itself when the card returns.
-
-/// The UIDs the system lists right now (the virtual cards' names under `--virtual-audio`).
-- (std::vector<std::string>)presentCardUIDs {
-    std::vector<std::string> uids;
-    auto* type = _engine->getDeviceManager().deviceManager.getCurrentDeviceTypeObject();
-    if (type == nullptr) return uids;
-    if (type->getTypeName() == objvirtual::cardName()) {
-        uids.push_back(objvirtual::cardName());
-        if (objvirtual::state().config.numIn2 > 0 && objvirtual::state().secondPresent)
-            uids.push_back(objvirtual::secondCardName());
-        return uids;
-    }
-    if (type->getTypeName() != "CoreAudio") return uids;
-    for (const auto& d : objcoreaudio::listDevices())
-        if (!d.uid.empty() && !objaggregate::isOurs(d.name)) uids.push_back(d.uid);
-    return uids;
-}
-
-- (void)checkCardPresence {
-    if (gOBJAudioDisabled || _inCardLoss) return;
-    std::string inUID, outUID;
-    if (_aggregate) {
-        std::lock_guard<std::mutex> lock(objAgg().mutex);
-        inUID = objAgg().inputUID;
-        outUID = objAgg().outputUID;
-    } else if (_inputDeviceUID != nil) {
-        inUID = std::string([_inputDeviceUID UTF8String]);
-    }
-    if (inUID.empty()) return;
-
-    const double now = objBtNow();
-    _absence.note([self presentCardUIDs], now);
-    bool undecided = false;
-    int lost = -1;
-    switch (_absence.verdict(inUID, now)) {
-        case OBJPresence::absent:    lost = 0; break;
-        case OBJPresence::undecided: undecided = true; break;
-        case OBJPresence::present:   break;
-    }
-    if (lost < 0 && !outUID.empty()) {
-        switch (_absence.verdict(outUID, now)) {
-            case OBJPresence::absent:    lost = 1; break;
-            case OBJPresence::undecided: undecided = true; break;
-            case OBJPresence::present:   break;
-        }
-    }
-    if (lost >= 0) { [self handleCardLoss:lost]; return; }
-    if (undecided) {
-        // No further broadcast is guaranteed: look again once the list has had time to settle.
-        const int token = ++_presenceToken;
-        __unsafe_unretained OBJEngineCore* me = self;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t) (0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            if (me->_presenceToken == token) [me checkCardPresence];
-        });
-    }
-}
-
-- (void)handleCardLoss:(int)kind {
-    _inCardLoss = YES;
-    NSString* name = nil;
-    if (kind == 0) {
-        name = _inputCardName != nil ? [[_inputCardName copy] autorelease] : @"";
-    } else {
-        std::lock_guard<std::mutex> lock(objAgg().mutex);
-        name = [NSString stringWithUTF8String:objAgg().outputName.c_str()];
-    }
-    const BOOL interrupted = _recordingActive;
-    NSLog(@"[OBJ] %s card gone (%@)%s", kind == 0 ? "input" : "output", name, interrupted ? ", a take was running" : "");
-    if (interrupted) [self stop];            // the take is kept: finishRecording delivers it before we say anything
-    [self closeAudioInputs];
-    if (kind == 0) { [_inputDeviceUID release]; _inputDeviceUID = nil; }
-    if (self.onInputCardLost) self.onInputCardLost(kind, name, interrupted);
-    [self notifyAudioDeviceChanged];
-    _inCardLoss = NO;
-}
-
-- (NSString* _Nullable)setVirtualInputCardPresent:(BOOL)present {
-    auto& st = objvirtual::state();
-    if (!st.active) return @"the virtual card is not active (launch with --virtual-audio)";
-    if (st.config.numIn2 <= 0) return @"the virtual card has no second card (in2:N)";
-    if (st.secondPresent == (bool) present) return nil;
-    st.secondPresent = present;
-    if (st.fireDeviceChange) st.fireDeviceChange();
-    return nil;
 }
 
 // MARK: Input monitoring
@@ -14551,70 +13070,7 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
     return result;
 }
 
-// Feedback outputs (MIDI mapping, step 2). Main thread only: no lock.
-static std::map<juce::String, std::unique_ptr<juce::MidiOutput>>& objFeedbackOutputs() {
-    static std::map<juce::String, std::unique_ptr<juce::MidiOutput>> outs;
-    return outs;
-}
-
-- (NSArray<NSDictionary<NSString*, NSString*>*>*)midiOutputDevices {
-    NSMutableArray* result = [NSMutableArray array];
-    for (const auto& d : juce::MidiOutput::getAvailableDevices())
-        [result addObject:@{ @"identifier": [NSString stringWithUTF8String:d.identifier.toRawUTF8()],
-                             @"name": [NSString stringWithUTF8String:d.name.toRawUTF8()] }];
-    return result;
-}
-
-- (BOOL)sendMidiToOutput:(NSString*)identifier status:(int)status data1:(int)data1 data2:(int)data2 {
-    const juce::String key (identifier.UTF8String);
-    auto& outs = objFeedbackOutputs();
-    auto it = outs.find (key);
-    if (it == outs.end() || it->second == nullptr) {
-        auto out = juce::MidiOutput::openDevice (key);
-        if (out == nullptr) return NO;
-        it = outs.insert_or_assign (key, std::move (out)).first;
-    }
-    it->second->sendMessageNow (juce::MidiMessage (juce::jlimit (0x80, 0xEF, status),
-                                                   juce::jlimit (0, 127, data1), juce::jlimit (0, 127, data2)));
-    return YES;
-}
-
-- (void)closeMidiOutputs {
-    objFeedbackOutputs().clear();
-}
-
-- (NSDictionary<NSString*, NSNumber*>*)midiInputActivity {
-    NSMutableDictionary* result = [NSMutableDictionary dictionary];
-    for (auto& kv : _midiActivity) {
-        const int v = kv.second->peak.exchange(0);
-        if (v > 0) result[[NSString stringWithUTF8String:kv.first.c_str()]] = @(v);
-    }
-    return result;
-}
-
-// The note events of the MIDI devices a recording listens to, since the last drain (L11): per device id, oldest first,
-// each `{pitch, velocity, on, age_ms}` — the age is counted at THIS call, so that the receiver dates them from its own
-// clock. Empty unless a recording is running (the listeners keep nothing otherwise). Main thread; the producers only
-// ever try the lock (@see OBJMidiActivity), so a drain cannot make a MIDI thread wait.
-- (NSDictionary<NSString*, NSArray<NSDictionary<NSString*, NSNumber*>*>*>*)drainLiveRecordMidi {
-    NSMutableDictionary* result = [NSMutableDictionary dictionary];
-    // Reserved here, once, so that `drain` never reallocates while it holds the spin lock (a producer that finds the
-    // lock busy drops its event).
-    std::vector<OBJLiveMidiEvent> events;
-    events.reserve(OBJMidiActivity::kLiveRing);
-    const double now = juce::Time::getMillisecondCounterHiRes();
-    for (auto& kv : _midiActivity) {
-        if (!kv.second->capturing.load(std::memory_order_relaxed)) continue;
-        kv.second->drain(events);
-        if (events.empty()) continue;
-        NSMutableArray* list = [NSMutableArray arrayWithCapacity:events.size()];
-        for (const auto& e : events)
-            [list addObject:@{ @"pitch": @((int) e.pitch), @"velocity": @((int) e.velocity), @"on": @(e.on),
-                               @"age_ms": @(std::max(0.0, now - e.ms)) }];
-        result[[NSString stringWithUTF8String:kv.first.c_str()]] = list;
-    }
-    return result;
-}
+#include "OBJMidiShared.h"
 
 // The list changed (or was first read): enable what is disabled, listen to the new devices, put the
 // attachments that the rebuild of the input instances dropped back, tell Swift.
@@ -14811,133 +13267,5 @@ static std::map<juce::String, std::unique_ptr<juce::MidiOutput>>& objFeedbackOut
     return NO;
 }
 
-// MARK: Control mapping — MIDI (docs/plan_midi_mapping.md 2.3 / 2.4, increment 2)
-//
-// The filter itself is `OBJControlMidiFilter` (above, the adapter of engine patch 0052) over `objctl::FilterCore`
-// (OBJControlMidiFilter.h, where the rules are). What is here is the main thread's half: the snapshot that says which
-// sources are mapped, and the drain that hands the consumed messages to Swift.
-
-- (void)setControlMidiSnapshot:(NSArray<NSDictionary<NSString*, id>*>*)entries learning:(BOOL)learning {
-    if (!_controlFilter) return;
-    auto snap = std::make_shared<objctl::Snapshot>();
-    snap->learning = learning;
-    auto fill = [](std::bitset<objctl::kSlots>& bits, id list) {
-        if (![list isKindOfClass:[NSArray class]]) return;
-        for (id n in (NSArray*)list) {
-            if (![n isKindOfClass:[NSNumber class]]) continue;
-            const NSInteger slot = [n integerValue];
-            if (slot >= 0 && slot < objctl::kSlots) bits.set((size_t) slot);
-        }
-    };
-    for (NSDictionary* e in entries) {
-        NSString* dev = e[@"device"];
-        if (![dev isKindOfClass:[NSString class]] || dev.length == 0) continue;
-        objctl::DeviceSources s;
-        s.id = std::string([dev UTF8String]);
-        fill(s.cc, e[@"cc"]);
-        fill(s.notes, e[@"notes"]);
-        _controlFilter->core.prepareDevice(s.id);          // so that the message thread never makes a state
-        snap->devices.push_back(std::move(s));
-    }
-    _controlFilter->core.setSnapshot(snap);
-}
-
-- (void)drainControlMidi {
-    if (!_controlFilter) return;
-    auto& core = _controlFilter->core;
-    auto& events = core.takePending();
-    if (events.empty()) { core.releasePending(); return; }
-    core.coalesce(events);
-    NSMutableArray* out = [NSMutableArray arrayWithCapacity:events.size()];
-    for (const auto& e : events) {
-        NSString* kind = e.kind == objctl::Kind::cc ? @"cc" : e.kind == objctl::Kind::noteOn ? @"on" : @"off";
-        [out addObject:@{ @"device": [NSString stringWithUTF8String:e.device->id.c_str()],
-                          @"kind": kind,
-                          @"channel": @((int) e.channel),
-                          @"number": @((int) e.number),
-                          @"value": @((int) e.value),
-                          @"t": @((double) e.timeNs / 1.0e9) }];
-    }
-    core.noteDelivered(events.size());
-    core.releasePending();
-    if (self.onControlMidiEvents) self.onControlMidiEvents(out);
-}
-
-- (NSDictionary<NSString*, id>*)controlMidiFilterStatus {
-    if (!_controlFilter) return @{ @"installed": @NO };
-    auto& core = _controlFilter->core;
-    const auto snap = core.currentSnapshot();
-    NSMutableArray* devices = [NSMutableArray array];
-    for (const auto& d : snap->devices)
-        [devices addObject:@{ @"id": [NSString stringWithUTF8String:d.id.c_str()],
-                              @"cc": @((int) d.cc.count()), @"notes": @((int) d.notes.count()) }];
-    NSMutableArray* helds = [NSMutableArray array];
-    for (const auto& s : core.devicesSeen())
-        if (s.second > 0) [helds addObject:@{ @"id": [NSString stringWithUTF8String:s.first.c_str()], @"held": @(s.second) }];
-    const auto c = core.counters();
-    return @{ @"installed": @YES, @"learning": @(snap->learning), @"devices": devices, @"held_notes": helds,
-              @"consumed": @(c.consumed), @"passed": @(c.passed), @"ignored": @(c.ignored), @"dropped": @(c.dropped),
-              @"coalesced": @(c.coalesced), @"delivered": @(c.delivered), @"queued": @(core.queued()) };
-}
-
-- (void)resetControlMidiCounters {
-    if (_controlFilter) _controlFilter->core.resetCounters();
-}
-
-// MARK: Virtual card (--virtual-audio)
-
-- (NSDictionary<NSString*, id>*)virtualAudioStatus {
-    auto& st = objvirtual::state();
-    if (!st.active) return @{ @"active": @NO };
-
-    auto& dm = _engine->getDeviceManager().deviceManager;
-    auto* dev = dm.getCurrentAudioDevice();
-    const bool onVirtual = dev != nullptr && dev->isOpen() && dev->getTypeName() == objvirtual::cardName();
-    const int block = onVirtual ? dev->getCurrentBufferSizeSamples() : st.config.blockSize;
-
-    NSMutableArray* signals = [NSMutableArray array];
-    for (int i = 0; i < st.config.numIn + st.config.numIn2; ++i) {
-        auto& sig = st.inputs[(size_t) i];
-        [signals addObject:@{ @"channel": @(i),
-                              @"signal": [NSString stringWithUTF8String:objvirtual::signalName((objvirtual::Signal) sig.kind.load())],
-                              @"frequency": @(sig.freq.load()),
-                              @"amplitude": @(sig.amp.load()),
-                              @"period": @(sig.period.load()) }];
-    }
-    return @{ @"active": @YES,
-              @"open": @(onVirtual),
-              @"inputs": @(st.config.numIn),
-              @"outputs": @(st.config.numOut),
-              @"second_card_inputs": @(st.config.numIn2),
-              @"sample_rate": @(onVirtual ? dev->getCurrentSampleRate() : st.config.sampleRate),
-              @"block_size": @(block),
-              @"input_latency": @(st.config.inLatency),
-              @"output_latency": @(st.config.outLatency),
-              @"split_inputs": @(st.config.splitIn),
-              @"hfp": @(st.config.hfp),
-              @"announced_input_latency": @(onVirtual ? dev->getInputLatencyInSamples() : st.config.inLatency + block),
-              @"announced_output_latency": @(onVirtual ? dev->getOutputLatencyInSamples() : st.config.outLatency + block),
-              @"loopback_delay": @(objvirtual::loopbackDelaySamples(st.config, block)),
-              @"signals": signals };
-}
-
-- (NSString* _Nullable)setVirtualInputChannel:(NSInteger)channel signal:(NSString*)signal
-                                    frequency:(double)frequency amplitude:(double)amplitude
-                                       period:(double)period {
-    auto& st = objvirtual::state();
-    if (!st.active) return @"the virtual card is not active (launch with --virtual-audio)";
-    const int totalIn = st.config.numIn + st.config.numIn2;     // the second card's channels follow the main card's
-    if (channel < 0 || channel >= totalIn)
-        return [NSString stringWithFormat:@"channel %ld outside 0..%d", (long) channel, totalIn - 1];
-    objvirtual::Signal kind;
-    if (!objvirtual::parseSignal(std::string([signal UTF8String]), kind))
-        return [NSString stringWithFormat:@"unknown signal '%@'", signal];
-    auto& sig = st.inputs[(size_t) channel];
-    sig.freq.store(frequency);
-    sig.amp.store(amplitude);
-    sig.period.store(period);
-    sig.kind.store((int) kind);          // last: the audio thread reads the parameters after the kind
-    return nil;
-}
 
 @end

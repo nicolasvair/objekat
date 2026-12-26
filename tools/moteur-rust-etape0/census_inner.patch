@@ -1,0 +1,28 @@
+diff --git a/modules/tracktion_engine/playback/graph/tracktion_CombiningNode.cpp b/modules/tracktion_engine/playback/graph/tracktion_CombiningNode.cpp
+index aa14e896ff6..13b54bd3438 100644
+--- a/modules/tracktion_engine/playback/graph/tracktion_CombiningNode.cpp
++++ b/modules/tracktion_engine/playback/graph/tracktion_CombiningNode.cpp
+@@ -353,6 +353,23 @@ tracktion::graph::NodeProperties CombiningNode::getNodeProperties()
+ 
+ void CombiningNode::prepareToPlay (const tracktion::graph::PlaybackInitialisationInfo& info)
+ {
++   #if OBJ_GRAPH_CENSUS
++    // MESURE (moteur-rust-etape0) : les nœuds des clips vivent ici, hors de la liste du lecteur.
++    {
++        std::vector<Node*> all;
++
++        for (auto& i : inputs)
++            for (auto n : i->getNodes())
++                all.push_back (n);
++
++        const auto text = "[GRAPH-IN] " + std::to_string (all.size()) + " noeuds dans " + std::to_string (inputs.size()) + " clips\n"
++                            + tracktion::graph::node_player_utils::objFormatCensus (tracktion::graph::node_player_utils::objCensusNodes (all));
++        static std::mutex m;
++        const std::lock_guard<std::mutex> l (m);
++        std::fputs (text.c_str(), stderr);
++    }
++   #endif
++
+     isReadyToProcessBlock.store (true, std::memory_order_release);
+     // Patch local Objekat (pont audio) — wide enough for the widest INTERNAL node of any chain,
+     // not only for the chains' outputs (@see TimedNode::getMaxInternalChannels).

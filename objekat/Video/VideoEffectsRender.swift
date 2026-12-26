@@ -28,6 +28,10 @@ nonisolated enum VideoEffectsRender {
         // Kept INSIDE the picture by its own alpha (source-in), not by a crop alone: CoreImage folds a crop
         // into the colour kernels it follows, and a table that maps black to white (an inverted curve, an
         // inverting LUT) then painted the whole canvas — the letterbox around the picture came out white.
+        // A group that is one image has no such edge: what its cards draw covers the whole frame.
+        if layer.children != nil {
+            return { image in apply(chain, to: image, at: t, mosh: memory).cropped(to: image.extent) }
+        }
         return { image in
             apply(chain, to: image, at: t, mosh: memory).cropped(to: image.extent)
                 .applyingFilter("CISourceInCompositing", parameters: [kCIInputBackgroundImageKey: image])
@@ -48,7 +52,12 @@ nonisolated enum VideoEffectsRender {
         hash(layer.effects, at: layer.time, into: &h)
         if !layer.mosh.isEmpty {
             h.combine(layer.mosh)
-            h.combine(VideoMosh.step(layer.time, rate: VideoMosh.rate(layer.nominalFPS)))
+            h.combine(VideoMosh.step(layer.time, rate: VideoMosh.rate(layer.matter.nominalFPS)))
+        }
+        if !layer.hydraTime.isEmpty {
+            h.combine(layer.hydraTime)
+            h.combine(layer.tempo)
+            h.combine(HydraLibrary.shared.revision)
         }
         return UInt64(bitPattern: Int64(h.finalize()))
     }
@@ -69,7 +78,8 @@ nonisolated enum VideoEffectsRender {
 
     /// A series: its entries in order.
     static func apply(_ chain: [VideoEffect], to image: CIImage, at t: Double, mosh: Memory? = nil) -> CIImage {
-        chain.reduce(image) { img, e in
+        let cards = mosh.map { m in VideoHydra.joined(chain) { m.pass.canDraw($0) } } ?? chain
+        return cards.reduce(image) { img, e in
             if let r = e.rack { return mix(r, input: img, at: t, mosh: mosh) }
             return e.isActive ? draw(e, img, at: t, mosh: mosh) : img
         }
@@ -139,7 +149,7 @@ nonisolated enum VideoEffectsRender {
         case .curves:    return curves(img, e)
         case .lut:       return lut(img, e)
         case .vignette:  return vignette(img, e)
-        case .datamosh:  return mosh.map { $0.pass.draw(e, img, layer: $0.layer) } ?? img
+        case .datamosh, .hydra: return mosh.map { $0.pass.draw(e, img, layer: $0.layer) } ?? img
         }
     }
 

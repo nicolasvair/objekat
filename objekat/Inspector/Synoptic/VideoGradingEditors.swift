@@ -77,7 +77,7 @@ struct VideoCurvesEditor: View {
     private var histogramKey: [VideoLayer] {
         guard let session = CommandContext.shared.session else { return [] }
         let t = session.displayedPosition
-        return VideoResolver.layers(at: t, in: viewModel.videoObjectIndex)
+        return VideoResolver.layers(at: t, in: viewModel.videoObjectIndex).everyLayer
             .filter { VideoEffect.leaves($0.effects).contains { $0.id == effect.id } }
             .map { l in var l = l; l.effects = Self.neutral(l.effects, effect.id); return l }
     }

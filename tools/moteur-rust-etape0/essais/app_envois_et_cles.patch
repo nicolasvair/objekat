@@ -1,0 +1,116 @@
+--- a/objekat/OBJBridgeSendPlugin.h	2026-12-23 15:22:51
++++ b/objekat/OBJBridgeSendPlugin.h	2026-12-23 18:09:18
+@@ -114,6 +114,9 @@
+         envelopeRaw.store (window.get(), std::memory_order_release);
+     }
+ 
++    /// The envelope this send follows, or an invalid ID: a render CLONE is made of the Edit's state, which
++    /// does not carry the link — it is laid again there. Message thread.
++    EditItemID getEnvelopeID() const                        { return envelope != nullptr ? envelope->itemID : EditItemID(); }
+     bool hasEnvelopeSource() const noexcept                 { return envelopeRaw.load (std::memory_order_acquire) != nullptr; }
+ 
+     float getLevelDb() const                                { return levelParam->getCurrentValue(); }
+--- a/objekat/OBJEngineCore.mm	2026-12-23 15:22:51
++++ b/objekat/OBJEngineCore.mm	2026-12-23 18:09:18
+@@ -9992,6 +9992,28 @@
+     const double sr = dm.getSampleRate() > 0 ? dm.getSampleRate() : 44100.0;
+     const int    bs = dm.getBlockSize()  > 0 ? dm.getBlockSize()  : 512;
+ 
++    // A send's envelope (its sender's window and fades) and its gate (a muted group) are LIVE links, not
++    // state: the clone was born without them, so that an export or a bake sent an object's sound past its
++    // fades, and let a muted group's child feed its aux. Laid again here, from the live send of the same ID.
++    {
++        std::unordered_map<juce::uint64, te::ObjBridgeSendPlugin*> live;
++        for (auto& [key, p] : _bridgeSendMap)
++            if (auto* s = dynamic_cast<te::ObjBridgeSendPlugin*>(p.get())) live[s->itemID.getRawID()] = s;
++        if (!live.empty()) {
++            const auto all = objAllPluginsDeep(clone);
++            std::unordered_map<juce::uint64, te::ObjWindowFadePlugin*> windows;
++            for (auto* p : all) if (auto* w = dynamic_cast<te::ObjWindowFadePlugin*>(p)) windows[w->itemID.getRawID()] = w;
++            for (auto* p : all) {
++                auto* s = dynamic_cast<te::ObjBridgeSendPlugin*>(p);
++                auto it = s ? live.find(s->itemID.getRawID()) : live.end();
++                if (it == live.end()) continue;
++                s->setGated(it->second->isGated());
++                if (const auto id = it->second->getEnvelopeID(); id.isValid())
++                    if (auto w = windows.find(id.getRawID()); w != windows.end()) s->setEnvelopeSource(w->second);
++            }
++        }
++    }
++
+     int reasserted = 0;
+ 
+     // Balayage PROFOND, comme le flush côté vivant : sans lui, l'AU d'un objet CONTENU dans le
+--- a/tracktion_engine/modules/tracktion_engine/playback/graph/tracktion_ObjBridgeNodes.h
++++ b/tracktion_engine/modules/tracktion_engine/playback/graph/tracktion_ObjBridgeNodes.h
+@@ -105,7 +105,8 @@
+                                public TracktionEngineNode
+ {
+ public:
+-    BridgeReaderNode (ProcessState&, std::shared_ptr<BridgeBuild>, int readerIndex, int rank, size_t nodeID);
++    BridgeReaderNode (ProcessState&, std::shared_ptr<BridgeBuild>, int readerIndex, int rank, size_t nodeID,
++                      std::shared_ptr<tracktion::graph::Node> after = {});
+ 
+     //==============================================================================
+     tracktion::graph::NodeProperties getNodeProperties() override;
+@@ -120,6 +121,7 @@
+     const size_t nodeID;
+     const int declaredLatencyNumSamples;
+     std::unique_ptr<tracktion::graph::Node> gate;       // BridgeGateNode, rank >= 1 only
++    std::shared_ptr<tracktion::graph::Node> after;      // rank 0: the plugin's own input, which may hold the tap
+     BridgeBuild::ReaderPlan plan;
+     BridgeBuild::Counters* counters = nullptr;
+ };
+--- a/tracktion_engine/modules/tracktion_engine/playback/graph/tracktion_ObjBridgeNodes.cpp
++++ b/tracktion_engine/modules/tracktion_engine/playback/graph/tracktion_ObjBridgeNodes.cpp
+@@ -236,12 +236,13 @@
+ 
+ //==============================================================================
+ BridgeReaderNode::BridgeReaderNode (ProcessState& ps, std::shared_ptr<BridgeBuild> buildToUse,
+-                                    int index, int rank, size_t id)
++                                    int index, int rank, size_t id, std::shared_ptr<tracktion::graph::Node> afterNode)
+     : TracktionEngineNode (ps),
+       build (std::move (buildToUse)),
+       readerIndex (index),
+       nodeID (id),
+-      declaredLatencyNumSamples (build->getDeclaredLatency (index))
++      declaredLatencyNumSamples (build->getDeclaredLatency (index)),
++      after (std::move (afterNode))
+ {
+     if (rank >= 1)
+         gate = tracktion::graph::makeNode<BridgeGateNode> (rank, nodeID ^ size_t (0x6A7E), build);
+@@ -270,13 +271,15 @@
+ {
+     if (gate != nullptr)
+         return { gate.get() };
++    if (after != nullptr)
++        return { after.get() };
+ 
+     return {};
+ }
+ 
+ bool BridgeReaderNode::isReadyToProcess()
+ {
+-    return gate == nullptr || gate->hasProcessed();
++    return (gate == nullptr || gate->hasProcessed()) && (after == nullptr || after->hasProcessed());
+ }
+ 
+ void BridgeReaderNode::prepareToPlay (const tracktion::graph::PlaybackInitialisationInfo&)
+--- a/tracktion_engine/modules/tracktion_engine/playback/graph/tracktion_EditNodeBuilder.cpp
++++ b/tracktion_engine/modules/tracktion_engine/playback/graph/tracktion_EditNodeBuilder.cpp
+@@ -1822,8 +1822,14 @@
+                                                                      plugin.itemID.getRawID());
+         const int readerRank = (int) plugin.state.getProperty (objbridge_ids::rank, 0);
+ 
++        std::shared_ptr<Node> after;
++        if (readerRank == 0)
++        {
++            after = std::shared_ptr<Node> (std::move (directInput));
++            directInput = makeNode<BridgeTapHeadNode> (params.processState, after, plugin.itemID);
++        }
+         sidechainInput = makeNode<BridgeReaderNode> (params.processState, params.bridgeBuild, readerIndex, readerRank,
+-                                                     hash ((size_t) 0x0B71D6E5, plugin.itemID.getRawID()));
++                                                     hash ((size_t) 0x0B71D6E5, plugin.itemID.getRawID()), after);
+     }
+     else
+     {

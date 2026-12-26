@@ -313,6 +313,7 @@ extension EditViewModel {
     /// `source` with its archive read live. The plugin entry is returned as it is.
     func capturingARA(_ id: UUID, _ source: ARASource) -> ARASource {
         var s = source
+        if photographingForRustPlayback { s.archive = nil; return s }
         s.archive = liveARAArchive(for: id, fallback: source.archive)
         return s
     }

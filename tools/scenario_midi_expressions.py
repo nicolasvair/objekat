@@ -10,7 +10,7 @@ the pitch of a held A4 (440 Hz), a whole tone up when the bend is at its top.
   H  heard: bend, value in force after a trim / a cut / a start in the middle, rest at the clip's end, sustain, loop,
      duplicate, consolidation
   E  edited: set, select, copy, cut, paste, undo
-  F  the file: format 55, reopened as it was
+  F  the file: format 56, reopened as it was
 
     ./scenario_midi_expressions.py /path/to/objekat.app      (Debug build: debug.transport_loop)
 
@@ -184,7 +184,7 @@ try:
         c.send("project.save")
         json_path = next(os.path.join(r, f) for r, _, fs in os.walk(os.path.join(tmp, "p")) for f in fs if f.endswith(".objekat") or f.endswith(".objekat.json"))
         d = doc()
-        check("F format 55, the sequence carries the capture's", d["version"] == 55 and d["midiSequences"][0]["expressions"][0]["kind"] == "cc1",
+        check("F format 56, the sequence carries the capture's", d["version"] == 56 and d["midiSequences"][0]["expressions"][0]["kind"] == "cc1",
               (d["version"], d.get("midiSequences")))
         c.send("midi.set_expression", {"id": one, "kind": "cc1", "points": [[0, 5]]})
         c.send("object.trim", {"id": one, "start": 1.0, "duration": 1.5})

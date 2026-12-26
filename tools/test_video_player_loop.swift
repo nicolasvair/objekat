@@ -11,9 +11,10 @@
 // From the repository root, with a corpus built by `tools/video_scenario_common.make_fixtures`:
 //
 //     swiftc -O -parse-as-library -swift-version 5 \
-//         objekat/Video/VideoPlayerEngine.swift objekat/Video/VideoComposer.swift objekat/Video/VideoEffectsRender.swift \
-//         objekat/Shared/VideoTimeMap.swift objekat/Shared/WaveformShaping.swift \
-//         objekat/SoundObject/FadeCurve.swift tools/test_video_player_loop.swift \
+//         objekat/Video/Video{PlayerEngine,Composer,EffectsRender,Datamosh,ExportRenderer,LUTStore}.swift objekat/Video/Hydra{Script,Render}.swift \
+//         objekat/Shared/{VideoTimeMap,VideoHydra,VideoCurves,WaveformShaping,SeriesLocation}.swift \
+//         objekat/SoundObject/{FadeCurve,Automation,AutomationCurveMath,AutomationCurveShape,SpeedWarp}.swift \
+//         tools/shim_send_range.swift tools/test_video_player_loop.swift \
 //         -o /tmp/vpl && /tmp/vpl <corpus>/aac_mp4.mp4
 //
 // Exit: 0 if every assertion passes, 1 otherwise. The players need the main thread free for their
@@ -23,6 +24,8 @@ import Foundation
 import AVFoundation
 import CoreImage
 import QuartzCore
+
+nonisolated func L(_ key: String, _ args: CVarArg...) -> String { key }
 
 // What `VideoClock.swift` declares: that file needs the engine bridge, the reading does not.
 nonisolated struct VideoClockReading: Equatable, Sendable {

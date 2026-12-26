@@ -98,5 +98,12 @@ KinoDatamosh
     TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR
     THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+Hydra (hydra-synth 1.4.0)
+    https://github.com/hydra-synth/hydra-synth
+    Copyright (c) Olivia Jack and the Hydra contributors
+    GNU Affero General Public License, version 3, the licence of OBJEKAT itself.
+    The compiler of the Hydra image effect (objekat/Resources/hydra.js) holds eight
+    of its modules, with the few changes marked in the file.
+
 The complete text of the licence covering OBJEKAT is in LICENSE, at the root of
 this repository.

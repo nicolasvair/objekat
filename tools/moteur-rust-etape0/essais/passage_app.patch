@@ -1,0 +1,42 @@
+diff --git a/objekat/CommandAPI/Commands+Core.swift b/objekat/CommandAPI/Commands+Core.swift
+index 4c8ca37f..b0e38f57 100644
+--- a/objekat/CommandAPI/Commands+Core.swift
++++ b/objekat/CommandAPI/Commands+Core.swift
+@@ -15,6 +15,37 @@ extension CommandRegistry {
+ 
+     func registerCoreCommands() {
+ 
++        // BANC TEMPORAIRE, jamais commité
++        register("debug.passage", summary: "bench") { _ in
++            let vm = try CommandContext.shared.requireViewModel()
++            struct Light: Encodable { var items: [SoundObject]; var stems: [Stem]; var fxLinks: [FXLink]; var defs: [ConsolidateDefinition]; var inputs: InputChains?; var midi: [MidiSequence]?; var tempo: Double }
++            @MainActor func ms(_ n: Int, _ f: @MainActor () -> Void) -> JSONValue {
++                var t: [Double] = []
++                for _ in 0..<n { let a = CFAbsoluteTimeGetCurrent(); f(); t.append((CFAbsoluteTimeGetCurrent() - a) * 1000) }
++                t.sort(); return .array([.number(t[t.count / 2]), .number(t.last!)])
++            }
++            var doc: Light! ; var out: [String: JSONValue] = [:]; var bytes = 0
++            @MainActor func take() -> Light { Light(items: vm.items, stems: vm.stems, fxLinks: vm.fxLinks, defs: Array(vm.consolidateDefinitions.values), inputs: vm.inputChainsForDocument(), midi: vm.midiSequencesForDocument(items: vm.items), tempo: vm.tempo) }
++            out["capture"] = ms(200) { doc = take() }
++            out["encode"] = ms(20) { bytes = (try? JSONEncoder().encode(doc))?.count ?? -1 }
++            out["bytes"] = .int(bytes); out["bytes_items"] = .int((try? JSONEncoder().encode(doc.items))?.count ?? -1)
++            // Ailleurs que sur le fil principal, qui reste libre.
++            let held = doc!; var bg: [Double] = []
++            for _ in 0..<20 { bg.append(await Task.detached { () -> Double in let a = CFAbsoluteTimeGetCurrent(); _ = try? JSONEncoder().encode(held); return (CFAbsoluteTimeGetCurrent() - a) * 1000 }.value) }
++            bg.sort(); out["encode_fond"] = .array([.number(bg[10]), .number(bg[19])])
++            // Un geste : un objet change ; retrouver lesquels, n'encoder qu'eux.
++            var after = vm.items; var changed: [Int] = []; var one: [Double] = []; var cmp: [Double] = []
++            for i in after.indices {
++                after = vm.items; after[i].volume -= 1
++                var a = CFAbsoluteTimeGetCurrent(); changed = after.indices.filter { after[$0] != held.items[$0] }; cmp.append((CFAbsoluteTimeGetCurrent() - a) * 1000)
++                a = CFAbsoluteTimeGetCurrent(); _ = try? JSONEncoder().encode(changed.map { after[$0] }); one.append((CFAbsoluteTimeGetCurrent() - a) * 1000)
++            }
++            cmp.sort(); one.sort()
++            out["comparer"] = .array([.number(cmp[cmp.count / 2]), .number(cmp.last!)]); out["encode_change"] = .array([.number(one[one.count / 2]), .number(one.last!)])
++            out["trouves"] = .int(changed.count); out["objets"] = .int(vm.items.count)
++            return .object(out)
++        }
++
+         // MARK: app
+ 
+         register("app.info",

@@ -26,7 +26,7 @@ plays THROUGH it, ahead of its chain. This scenario asserts, with no screen:
                        undo / redo, save / reopen, copy / cut of a bypassed object, export == dry file
   Z  end               no window on the headless pid; no duplicated plugin id
 
-It launches ITS OWN instance (`--headless --api --no-recent`, `--no-audio` unless --audio) on its own
+It launches ITS OWN instance (`--headless --api --no-recent`, on a simulated card unless --audio) on its own
 socket and exits 3 (SKIP) if no Melodyne VST3 is installed.
 
     ./scenario_ara.py /path/to/objekat.app [--sections=ABCG] [--audio] [--quick]
@@ -243,7 +243,7 @@ make_melody(MELODY30, 30.0)
 
 argv = [BIN, "--headless", "--api", "--no-recent", "--language=en", "--socket=" + SOCK]
 if not WITH_AUDIO:
-    argv.insert(2, "--no-audio")
+    argv.insert(2, "--virtual-audio=sr:48000,bs:256")     # `--no-audio` does not keep Tracktion off the real card (@see app.info)
 LOGFILE = os.path.join(WORK, "app.log")
 proc = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=open(LOGFILE, "w"))
 rc = 1
@@ -328,6 +328,17 @@ try:
 
         def wait_ara(oid, timeout_ms=180000):
             return send("object.ara.wait_analysis", {"id": oid, "timeout_ms": timeout_ms})
+
+        def settle():
+            """The Rust engine closes a removed source a moment later, and Melodyne writes ~15 bytes more in every
+            archive of the document until then: sizes compare once it is gone."""
+            for _ in range(100):
+                try:
+                    if not send("perf.audio_probe", {"action": "stats"}).get("ara_shelved"):
+                        return
+                except ObjekatError:
+                    return
+                time.sleep(0.05)
 
         def status(oid):
             return send("object.ara.status", {"id": oid})
@@ -615,6 +626,7 @@ try:
             # Q1(b): a live capture is never replaced by a snapshot's archive
             send("object.move", {"id": a, "start": 1.0})       # an undo point holding the archive known now
             wait_ara(a)
+            settle()
             cap1 = send("object.ara.capture", {"id": a})
             plug_before = send("plugin.list", {"host": a})["plugins"][0]["id"]
             send("object.move", {"id": a, "start": 2.0})

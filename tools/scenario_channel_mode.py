@@ -157,6 +157,7 @@ try:
             return read_rms_db(path)
 
         def get(oid):
+            send("wait_idle")          # the Rust engine takes a gesture with the next document, not in the gesture
             return send("object.get", {"id": oid})
 
         def fresh(name, mode=None):
