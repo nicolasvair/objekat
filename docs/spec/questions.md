@@ -11,7 +11,6 @@
 | E-VID-01 | S-VID-05 | L'export compose bien toutes les images ; la fenêtre d'export dit encore « image de la première vidéo ». |
 | E-VID-02 | I-VID-08 | Aucun choix : taille et cadence de la première image du projet, même hors de la plage (`videoExportFrame`). |
 | E-VID-03 | M-VID-08, I-VID-09 | Le groupe devient un simple son, sans prévenir ; l'image ne revient qu'en rouvrant le consolidé (`consolidate(groupID:)`). Rien n'écrit encore de ProRes. |
-| E-VID-04 | M-VID-03 | FLAC et ALAC passent toujours en 16 bits, un PCM 32 bits entier en 24. Un flux qui ne commence pas à zéro est converti au lieu d'être gardé et décalé (`VideoAudioRule`). |
 | E-VID-05 | S-VID-03 | Deux images au plus, les plus hautes ; les autres sont ignorées (`VideoResolver.maxLayers`). |
 | E-VID-06 | I-VID-10 | Le synoptique d'une image ne montre que ses effets (`VideoSynopticView`) ; vitesse, inversion et boucle existent dans le modèle et le rendu. |
 | E-VID-07 | M-VID-09, I-VID-11 | L'effet Transformation et ses poignées n'existent pas ; une image est toujours ajustée au cadre et centrée (`VideoComposer.fitted`). |

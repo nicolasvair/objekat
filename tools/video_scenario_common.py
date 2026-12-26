@@ -62,6 +62,9 @@ import AVFoundation
             spec("pcm16.mov", container: .mov, audio: [a(.pcm16)]),
             spec("pcm24.mov", container: .mov, audio: [a(.pcm24)]),
             spec("pcm32f.mov", container: .mov, audio: [a(.pcm32f)]),
+            spec("pcm32i.mov", container: .mov, audio: [a(.pcm32i)]),
+            spec("alac16.mov", container: .mov, audio: [a(.alac16)]),
+            spec("alac24.mov", container: .mov, audio: [a(.alac24)]),
             spec("late_audio.mp4", audio: [a(.aac, impulse: 4.0, start: 1.5)]),          // impulse at 4.0, audio from 1.5
             spec("late_audio_pcm.mov", container: .mov, audio: [a(.pcm24, impulse: 4.0, start: 1.5)]),
             spec("late_aac.mov", container: .mov, audio: [a(.aac, impulse: 4.0, start: 1.5)]),

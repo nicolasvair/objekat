@@ -33,6 +33,9 @@ nonisolated enum VideoAudioExtract {
     struct Extracted: Equatable, Sendable {
         var url: URL
         var written: Written
+        /// Where the file's first frame falls on the movie's clock, seconds: 0 for a WAV (padded), the
+        /// track's own start for a kept stream.
+        var start: Double = 0
         /// The file's length in seconds, as the engine will read it.
         var duration: Double
         var sampleRate: Double
@@ -49,7 +52,7 @@ nonisolated enum VideoAudioExtract {
 
     /// Verification tolerance on decoded samples, an AAC decoder's own determinism plus float noise.
     static let sampleTolerance: Float = 2e-3
-    /// A kept stream's first decoded sample must sit at the movie's zero within this many seconds.
+    /// A kept stream's first decoded sample must sit where the track is said to begin within this many seconds.
     static let firstSampleTolerance = 0.001
     /// How much of the head is compared sample by sample.
     static let verifySeconds = 10.0
@@ -68,10 +71,7 @@ nonisolated enum VideoAudioExtract {
                         progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> Extracted {
         let layout = await channelLayoutData(track: track, channels: info.channels)
         var fallbackReason: String?
-        var choice = VideoAudioRule.choice(for: info.codec, startsAtZero: info.startsAtZero)
-        if !info.startsAtZero, info.codec.isKeepable {
-            fallbackReason = "the track starts at \(String(format: "%.3f", info.start)) s, not 0: a stream cannot be padded"
-        }
+        var choice = VideoAudioRule.choice(for: info.codec)
 
         if choice.isKept {
             let name = VideoAudioRule.fileName(baseName: baseName, trackNumber: info.number, hash8: hash8, ext: "m4a")
@@ -119,7 +119,14 @@ nonisolated enum VideoAudioExtract {
               let range = try? await track.load(.timeRange) else {
             return .failure(KeepFailure("could not build the extraction composition"))
         }
-        do { try target.insertTimeRange(range, of: track, at: .zero) }
+        // From the track's first SOUND: a late track holds an empty edit before it, which an M4A cannot
+        // carry (the object is laid at `Extracted.start` instead).
+        var kept = range
+        if info.start > range.start.seconds {
+            let from = CMTime(seconds: info.start, preferredTimescale: CMTimeScale(max(1, info.sampleRate)))
+            kept = CMTimeRange(start: from, end: range.end)
+        }
+        do { try target.insertTimeRange(kept, of: track, at: .zero) }
         catch { return .failure(KeepFailure("insert: \(error.localizedDescription)")) }
         guard let session = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough) else {
             return .failure(KeepFailure("no passthrough export session"))
@@ -153,11 +160,10 @@ nonisolated enum VideoAudioExtract {
                                             progress: { progress(keepExportShare + (1 - keepExportShare) * $0) }) else {
                 return .failure(KeepFailure("the source's own decode failed"))
             }
-            // The track's REAL first sample, on the movie's clock. A late start hidden in an edit list does
-            // not show in the track's time range, and an M4A cannot carry a leading silence: such a stream
-            // would play early by that much, with every sample matching. (A WAV is padded instead.)
-            guard ref.firstPTS < firstSampleTolerance else {
-                return .failure(KeepFailure("the first sample is at \(String(format: "%.3f", ref.firstPTS)) s, not 0"))
+            // The track's REAL first sample, on the movie's clock: a start the probe did not see would play
+            // early or late by that much, with every sample matching. (A WAV is padded instead.)
+            guard abs(ref.firstPTS - info.start) < firstSampleTolerance else {
+                return .failure(KeepFailure("the first sample is at \(String(format: "%.3f", ref.firstPTS)) s, not \(String(format: "%.3f", info.start))"))
             }
             guard reader.channels == ref.channels else {
                 return .failure(KeepFailure("channel count differs (\(reader.channels) vs \(ref.channels))"))
@@ -182,6 +188,7 @@ nonisolated enum VideoAudioExtract {
                 return .failure(KeepFailure("samples differ by up to \(worst): the stream is not aligned"))
             }
             return .success(Extracted(url: dest, written: .keptStream,
+                                      start: info.startsAtZero ? 0 : ref.firstPTS,
                                       duration: Double(reader.lengthFrames) / reader.sampleRate,
                                       sampleRate: reader.sampleRate, channels: reader.channels,
                                       fallbackReason: nil))
@@ -216,6 +223,11 @@ nonisolated enum VideoAudioExtract {
         out.alwaysCopiesSampleData = false
         guard reader.canAdd(out) else { return nil }
         reader.add(out)
+        // A reader fills the empty edit before a late track with silence: the reference starts with the sound.
+        if !info.startsAtZero, info.start > 0 {
+            reader.timeRange = CMTimeRange(start: CMTime(seconds: info.start, preferredTimescale: CMTimeScale(max(1, info.sampleRate))),
+                                           duration: .positiveInfinity)
+        }
         guard reader.startReading() else { return nil }
         let ch = max(1, info.channels)
         var planes = [[Float]](repeating: [], count: ch)
@@ -245,11 +257,12 @@ nonisolated enum VideoAudioExtract {
     }
 
     /// The reader's output settings: 32-bit float, interleaved, at the file's own rate and channel count.
-    private static func readerSettings(info: VideoProbe.AudioTrack, layout: Data?) -> [String: Any] {
+    /// `integer`: 32-bit integer instead, which a float would round.
+    private static func readerSettings(info: VideoProbe.AudioTrack, layout: Data?, integer: Bool = false) -> [String: Any] {
         var s: [String: Any] = [
             AVFormatIDKey: kAudioFormatLinearPCM,
             AVLinearPCMBitDepthKey: 32,
-            AVLinearPCMIsFloatKey: true,
+            AVLinearPCMIsFloatKey: !integer,
             AVLinearPCMIsBigEndianKey: false,
             AVLinearPCMIsNonInterleaved: false,
             AVSampleRateKey: info.sampleRate,
@@ -259,16 +272,16 @@ nonisolated enum VideoAudioExtract {
         return s
     }
 
-    /// Splits the interleaved float32 of a sample buffer into per-channel arrays.
-    private static func appendDeinterleaved(_ sb: CMSampleBuffer, frames n: Int, keep: Int, channels ch: Int,
-                                            into planes: inout [[Float]]) -> Bool {
+    /// Splits the interleaved 32-bit samples of a sample buffer (float, or the raw bits) into per-channel arrays.
+    private static func appendDeinterleaved<T>(_ sb: CMSampleBuffer, frames n: Int, keep: Int, channels ch: Int,
+                                               into planes: inout [[T]]) -> Bool {
         guard let bb = CMSampleBufferGetDataBuffer(sb) else { return false }
         var length = 0
         var pointer: UnsafeMutablePointer<CChar>?
         guard CMBlockBufferGetDataPointer(bb, atOffset: 0, lengthAtOffsetOut: nil,
                                           totalLengthOut: &length, dataPointerOut: &pointer) == kCMBlockBufferNoErr,
-              let pointer, length >= n * ch * MemoryLayout<Float>.size else { return false }
-        pointer.withMemoryRebound(to: Float.self, capacity: n * ch) { p in
+              let pointer, length >= n * ch * MemoryLayout<T>.size else { return false }
+        pointer.withMemoryRebound(to: T.self, capacity: n * ch) { p in
             for c in 0..<ch {
                 planes[c].reserveCapacity(planes[c].count + keep)
                 for i in 0..<keep { planes[c].append(p[i * ch + c]) }
@@ -290,7 +303,17 @@ nonisolated enum VideoAudioExtract {
             let rate = info.sampleRate
             let ch = max(1, info.channels)
             guard rate > 0 else { throw Failure.readFailed("the track has no sample rate") }
-            let settings = readerSettings(info: info, layout: layout)
+            // A reader that converts goes through a float, which rounds a 32-bit integer: linear PCM is
+            // taken as it is stored (`raw`), and only its byte order is put right.
+            var raw = false, bigEndian = false
+            if depth == .int32, case .pcm = info.codec,
+               let fd = track.formatDescriptions.first,
+               let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(fd as! CMAudioFormatDescription)?.pointee,
+               asbd.mFormatFlags & kAudioFormatFlagIsNonInterleaved == 0, asbd.mBytesPerFrame == UInt32(4 * ch) {
+                raw = true
+                bigEndian = asbd.mFormatFlags & kAudioFormatFlagIsBigEndian != 0
+            }
+            let settings = raw ? nil : readerSettings(info: info, layout: layout, integer: depth == .int32)
             guard let reader = try? AVAssetReader(asset: asset) else { throw Failure.readFailed("no reader") }
             let out = AVAssetReaderTrackOutput(track: track, outputSettings: settings)
             out.alwaysCopiesSampleData = false
@@ -312,13 +335,19 @@ nonisolated enum VideoAudioExtract {
             if let layout { fileSettings[AVChannelLayoutKey] = layout }
             let file: AVAudioFile
             do { file = try AVAudioFile(forWriting: dest, settings: fileSettings,
-                                        commonFormat: .pcmFormatFloat32, interleaved: false) }
+                                        commonFormat: depth == .int32 ? .pcmFormatInt32 : .pcmFormatFloat32,
+                                        interleaved: false) }
             catch { throw Failure.writeFailed(error.localizedDescription) }
             let format = file.processingFormat
 
             let targetFrames = Int64((max(movieDuration, info.start + info.duration) * rate).rounded())
             var written: Int64 = 0
             let chunk = 16384
+
+            // Both client formats hold 32 bits per sample: the planes are moved as raw bits.
+            func planePointer(_ buf: AVAudioPCMBuffer, _ c: Int) -> UnsafeMutableRawPointer {
+                depth == .int32 ? UnsafeMutableRawPointer(buf.int32ChannelData![c]) : UnsafeMutableRawPointer(buf.floatChannelData![c])
+            }
 
             func writeSilence(_ frames: Int64) throws {
                 var left = frames
@@ -328,7 +357,7 @@ nonisolated enum VideoAudioExtract {
                         throw Failure.writeFailed("no buffer")
                     }
                     buf.frameLength = AVAudioFrameCount(n)
-                    for c in 0..<ch { memset(buf.floatChannelData![c], 0, n * MemoryLayout<Float>.size) }
+                    for c in 0..<ch { memset(planePointer(buf, c), 0, n * MemoryLayout<UInt32>.size) }
                     do { try file.write(from: buf) } catch { throw Failure.writeFailed(error.localizedDescription) }
                     left -= Int64(n)
                     written += Int64(n)
@@ -342,22 +371,27 @@ nonisolated enum VideoAudioExtract {
                 // Where this buffer lands on the movie's clock: silence for a gap, a trim for an overlap.
                 let pts = CMSampleBufferGetPresentationTimeStamp(sb).seconds
                 let at = Int64((max(0, pts) * rate).rounded())
-                var skip = 0
                 if at > written { try writeSilence(at - written) }
-                else if at < written { skip = Int(min(Int64(n), written - at)) }
+                var skip = at < written ? Int(min(Int64(n), written - at)) : 0
+                if raw, let trim = CMGetAttachment(sb, key: kCMSampleBufferAttachmentKey_TrimDurationAtStart, attachmentModeOut: nil) {
+                    // Stored samples an edit hides: a converting reader drops them itself.
+                    let hidden = CMTimeMakeFromDictionary((trim as! CFDictionary)).seconds
+                    if hidden.isFinite { skip = min(n, skip + Int((hidden * rate).rounded())) }
+                }
                 let usable = n - skip
                 guard usable > 0 else { continue }
-                var planes = [[Float]](repeating: [], count: ch)
+                var planes = [[UInt32]](repeating: [], count: ch)
                 guard appendDeinterleaved(sb, frames: n, keep: n, channels: ch, into: &planes) else {
                     throw Failure.readFailed("unreadable sample buffer")
                 }
+                if bigEndian { for c in 0..<ch { for i in 0..<n { planes[c][i] = planes[c][i].byteSwapped } } }
                 guard let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(usable)) else {
                     throw Failure.writeFailed("no buffer")
                 }
                 buf.frameLength = AVAudioFrameCount(usable)
                 for c in 0..<ch {
                     _ = planes[c].withUnsafeBufferPointer { src in
-                        memcpy(buf.floatChannelData![c], src.baseAddress! + skip, usable * MemoryLayout<Float>.size)
+                        memcpy(planePointer(buf, c), src.baseAddress! + skip, usable * MemoryLayout<UInt32>.size)
                     }
                 }
                 do { try file.write(from: buf) } catch { throw Failure.writeFailed(error.localizedDescription) }

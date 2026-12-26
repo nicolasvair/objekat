@@ -336,7 +336,7 @@ extension EditViewModel {
             let t = info.audioTracks[i]
             let file = files[i]
             var clip = SoundObject(
-                id: UUID(), startTime: start, duration: e.duration, lane: i + 1,
+                id: UUID(), startTime: start + e.start, duration: e.duration, lane: i + 1,
                 volume: 0, pan: 0,
                 kind: .clip(filePath: file.path, sourceOffset: 0, fileDuration: e.duration,
                             speedRatio: 1, isReversed: false))
