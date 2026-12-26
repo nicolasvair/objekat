@@ -20,7 +20,7 @@ Interface : [../interface/midi.md](../interface/midi.md) · Son : [../moteur/mid
 ## Entrées
 
 - **M-MID-10** Noms, paires et effets d'entrée appartiennent au projet. L'écoute et son niveau, non.
-- **M-MID-11** Poser une entrée qui crée une zone y copie sa chaîne, une fois ; ensuite les deux sont indépendantes. Sur un groupe existant, même vide, rien n'est copié : il change seulement d'entrée. **[écart E-MID-04]**
+- **M-MID-11** Poser une entrée qui crée une zone y copie sa chaîne, une fois ; ensuite les deux sont indépendantes. Sur un groupe existant, même vide, rien n'est copié : il change seulement d'entrée.
 
 ## Zone d'enregistrement
 

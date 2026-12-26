@@ -1025,11 +1025,9 @@ load door (`setInputChains`), not left to the next project.
 ### Decision: a chain is COPIED by the drag-and-drop of an input, nowhere else
 
 Dropping an input on empty room makes a zone with an independent copy of the input's FX or instrument and the FX behind it
-(new ids, live state or the model's, no parameter link, a FX link bin flattened). Dropping it on an existing group copies
-only when the group is ENTIRELY empty (no child, no instrument, no FX, no send: `RecordDropInheritance`, pure); a group that
-holds anything keeps its chain and only its source changes. Choosing the source in the synoptic's menu copies nothing, and
-recording never does. One function (`giveInheritedChain`) serves both cases, worked out before the undo point.
-Changing one side afterwards leaves the other alone: the input is the model of a setup, the zone is a take of it.
+(new ids, live state or the model's, no parameter link, a FX link bin flattened). Dropping it on an existing group, even an
+empty one, only changes its source (M-MID-11, December 2026: before, an entirely empty group took the copy too). Choosing the source in the synoptic's menu copies nothing, and
+recording never does. Changing one side afterwards leaves the other alone: the input is the model of a setup, the zone is a take of it.
 
 ### Decision: a MIDI input's chain is [instrument, FX]; no engine patch
 
