@@ -1574,7 +1574,7 @@ extension TimelineView {
             // The primary entries (dissolve, group, consolidate…), in the model's order.
             for e in entries {
                 switch e.action {
-                case .runExtension, .setColor, .createFXLink: continue
+                case .runExtension, .setColor: continue
                 default:
                     let item = menuItem(e)
                     item.state = e.isChecked ? .on : .off
@@ -1589,14 +1589,6 @@ extension TimelineView {
                 if plan.offersComment, case .zone(let sel) = scope {
                     if !menu.items.isEmpty { menu.addItem(.separator()) }
                     addCommentItem(menu: menu, proxies: &proxies, vm: vm, selection: sel)
-                }
-
-                // The relink block: search a folder for everything the project has lost (and the
-                // line naming an unmounted volume). The same plan the sound list's rows read
-                // (@see RelinkDialogs.MenuPlan), minus "Replace File…", which is the list's alone.
-                // Withheld in `.zone` scope: a path is mended for the object, not for a passage of it.
-                if case .objects = scope, let target = clickedEntry?.item {
-                    addRelinkItems(menu: menu, proxies: &proxies, vm: vm, object: target)
                 }
             }
 
@@ -1663,12 +1655,6 @@ extension TimelineView {
                         }
                     })
                 menu.addItem(swatchItem)
-            }
-
-            // 'Create an FX link' — the very last entry, on a multiple scope.
-            if let fx = entries.first(where: { $0.action == .createFXLink }) {
-                if !menu.items.isEmpty { menu.addItem(.separator()) }
-                menu.addItem(menuItem(fx))
             }
 
             guard !menu.items.isEmpty else { return event }

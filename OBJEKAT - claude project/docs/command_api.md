@@ -2575,10 +2575,10 @@ otherwise — `range_annotations_menu` included), the `entries` the menu lists a
 is never re-selected (the multiple selection is kept, the range too); a click on an empty lane never
 selects. `apply: false` only asks. The menu itself is not reachable from here, but its content is:
 `entries` is read off `EditViewModel.objectMenuEntries(clicked:scope:)`, the very list the AppKit menu
-is built from. Each entry is `{action, title, enabled}` (`action` = the machine name: `disband_group`,
+is built from. Each entry is `{action, title, enabled}`, plus `reason` when it is greyed (`action` = the machine name: `disband_group`,
 `consolidate_group`, `consolidate_clip`, `consolidate_linked`, `consolidate_each`, `deconsolidate`,
 `group_selection`, `create_aux`, `create_midi_clip`, `set_color` (+ `checked`, `color_index`),
-`create_fx_link`, `run_script` (+ `plugin`, `entry`), `baking`).
+`run_script` (+ `plugin`, `entry`), `baking`).
 `tools/scenario_context_click.py` asserts the rest.
 
 #### One object menu, two scopes
@@ -2589,14 +2589,14 @@ The object's menu has ONE definition and two scopes (`ObjectActionScope`):
   object clicked having been selected first (unless it already was);
 - **zone** — the right click INSIDE the time selection, on the LOWER half (body) of an object's block
   (the upper half keeps the annotation items, marker + comment): the same entries, applied to
-  the part of the objects inside the range and to nothing else (`consolidate_linked` and 'relink',
-  which are about whole objects, are not offered). The objects the range crosses, on the display rows
+  the part of the objects inside the range and to nothing else (`consolidate_linked`,
+  which is about whole objects, is greyed). The objects the range crosses, on the display rows
   it covers (an infinite bus excepted; a child leaves with its ancestor when that one is crossed too),
   are first CUT at the range's two bounds (`isolateTimeSelection`, the ordinary `cut`), and the action
   then applies to the pieces inside — top-level object, child of an open group or group alike, there
   is no branch for the depth.
 
-Undo in zone scope: `disband_group`, `deconsolidate`, `set_color` and `create_fx_link` run
+Undo in zone scope: `disband_group`, `deconsolidate` and `set_color` run
 `isolate; action` inside ONE undo step (`singleUndoStep`): one ⌘Z gives the objects back whole.
 `consolidate_group`, `consolidate_clip`, `consolidate_each` and `run_script` have an undo point of
 their own that comes AFTER (a render in the background, a script), so the isolation is a step of its

@@ -10881,29 +10881,6 @@
         }
       }
     },
-    "fxlink.menu.create": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Create an FX link"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Crear un FX link"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Créer un FX link"
-          }
-        }
-      }
-    },
     "fxlink.menu.delete": {
       "extractionState": "manual",
       "localizations": {
@@ -17524,6 +17501,121 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fige en un son ; double-clic pour le rouvrir."
+          }
+        }
+      }
+    },
+    "menu.context.consolidate.refused.baking": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One of these objects is being rendered."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uno de estos objetos se está renderizando."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un de ces objets est en cours de rendu."
+          }
+        }
+      }
+    },
+    "menu.context.consolidate.refused.notCopies": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These objects are not identical copies of one sound, without plugins."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estos objetos no son copias idénticas de un mismo sonido, sin plugins."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ces objets ne sont pas des copies identiques d'un même son, sans plugin."
+          }
+        }
+      }
+    },
+    "menu.context.consolidate.refused.tooFew": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fewer than two of these objects can be consolidated."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menos de dos de estos objetos se pueden consolidar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moins de deux de ces objets peuvent être consolidés."
+          }
+        }
+      }
+    },
+    "menu.context.consolidate.refused.unsaved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save the project first: the renders go into its folder."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guarde primero el proyecto: los renderizados van a su carpeta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrez d'abord le projet : les rendus vont dans son dossier."
+          }
+        }
+      }
+    },
+    "menu.context.consolidate.refused.zone": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only on whole objects, not on a time zone."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo sobre objetos enteros, no sobre una zona de tiempo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seulement sur des objets entiers, pas sur une zone de temps."
           }
         }
       }

@@ -456,7 +456,7 @@ extension EditViewModel {
         return link.id
     }
 
-    /// The bin of several OBJECTS (the timeline menu's last entry): the first of them — in timeline
+    /// The bin of several OBJECTS (`fxlink.create` with `objects`): the first of them — in timeline
     /// order — that has plugins gives the bin its definition (the first run of plain plugins of its
     /// chain), and every OTHER object receives a block of it at the END of its chain, its own
     /// plugins untouched. Nothing is ever removed from an object that was only asked to join.
@@ -474,30 +474,6 @@ extension EditViewModel {
         }
         for h in hosts where h.id != source.id { attachFXLink(linkID, to: h.id, undo: false) }
         return linkID
-    }
-
-    /// The bin of the pieces a ZONE just isolated (the zone menu's "create an FX link"). A cut has
-    /// ALREADY given every piece a block of an automatic bin (one per cut object, tying its pieces
-    /// together), so the plain plugins `createFXLinkFromObjects` looks for are gone and it would find
-    /// nothing to link. The pieces therefore LEAVE the bins that the cut made (`knownLinks` = the
-    /// registry as it was BEFORE the isolation: a bin that already existed is the user's, it stays) and
-    /// get the common bin from their own, now plain, plugins. A bin the cut made that is left with one
-    /// member or none has no reason to exist and is dissolved — the piece that stays keeps its plugins.
-    /// Undo is the caller's (`singleUndoStep`).
-    @discardableResult
-    func createFXLinkFromCutPieces(_ ids: [UUID], knownLinks: Set<UUID>, name: String? = nil) -> UUID? {
-        adoptPendingFXSources()      // the originals of the cut's bins join them first: one state to reason on
-        var touched = Set<UUID>()
-        for id in ids {
-            guard let chain = chainPlugins(id) else { continue }
-            for b in Self.fxBlocks(in: chain) {
-                guard let fb = b.fxBlock, !knownLinks.contains(fb.linkID) else { continue }
-                touched.insert(fb.linkID)
-                releaseFXBlock(hostID: id, blockID: b.id, undo: false)
-            }
-        }
-        for link in touched where fxLinkMembers(link).count <= 1 { deleteFXLink(link, undo: false) }
-        return createFXLinkFromObjects(ids, name: name, undo: false)
     }
 
     // MARK: Attaching, detaching

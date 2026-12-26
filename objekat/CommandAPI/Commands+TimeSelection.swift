@@ -244,14 +244,14 @@ extension CommandRegistry {
                         + "(`selection.context_click` lists them in `entries`: `disband_group`, "
                         + "`consolidate_group`, `consolidate_clip`, `consolidate_linked`, "
                         + "`consolidate_each`, `deconsolidate`, `group_selection`, `heal_groups`, `create_aux`, "
-                        + "`create_midi_clip`, `set_color`, `create_fx_link`, `run_script`). `id` is "
+                        + "`create_midi_clip`, `set_color`, `run_script`). `id` is "
                         + "the object the click lands on (omit it for an empty lane). The scope is "
                         + "the SELECTION by default — the object clicked is selected first when it "
                         + "is not part of it, exactly as the right click does — or, with "
                         + "`apply_to_zone`, the TIME SELECTION: the objects are isolated on its "
                         + "bounds and the action applies to the pieces inside the range and "
                         + "nothing else (then the selection is those pieces). In zone scope "
-                        + "dissolve / deconsolidate / colour / FX link are ONE undo step; "
+                        + "dissolve / deconsolidate / colour are ONE undo step; "
                         + "consolidating and scripts isolate with an undo step of their own, then "
                         + "act (two steps). `args`: `color_hex` (\"#RRGGBB\") or `color_index` (int, or null = the stem's) "
                         + "for `set_color`; `plugin` (the script's name) and `entry` (its index, "
@@ -785,6 +785,7 @@ extension CommandRegistry {
             "title": .string(e.title),
             "enabled": .bool(e.isEnabled),
         ]
+        if !e.isEnabled, let why = e.toolTip { o["reason"] = .string(why) }
         switch e.action {
         case .setColor:
             o["checked"] = .bool(e.isChecked)

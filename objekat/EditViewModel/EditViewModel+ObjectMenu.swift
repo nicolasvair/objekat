@@ -53,8 +53,6 @@ nonisolated enum ObjectMenuAction: Equatable {
     case createMidiClip
     /// A custom colour (nil = the stem's): a free colour from the menu, or a pastel by index (API).
     case setColor(ObjectColorValue?)
-    /// The objects come to share ONE bin of plugins.
-    case createFXLink
     /// An installed script declared for the object context.
     case runExtension(plugin: UUID, entry: Int)
     /// Informational and greyed: an object render is under way.
@@ -75,7 +73,6 @@ nonisolated enum ObjectMenuAction: Equatable {
         case .createAux:         return "create_aux"
         case .createMidiClip:     return "create_midi_clip"
         case .setColor:           return "set_color"
-        case .createFXLink:       return "create_fx_link"
         case .runExtension:          return "run_script"
         case .baking:             return "baking"
         }
@@ -120,7 +117,8 @@ extension EditViewModel {
         }
         let count = targetIDs.count
 
-        func consolidateEachEntry() -> ObjectMenuEntry? {
+        // Impossible ⇒ greyed, with the reason (I-SYS-24): the two entries are there as soon as several objects are aimed at.
+        func consolidateEachEntry() -> ObjectMenuEntry {
             let eligible: [UUID]
             switch scope {
             case .objects:
@@ -130,15 +128,21 @@ extension EditViewModel {
                     ($0.isGroup || $0.isClip || $0.isMIDI) && !$0.isConsolidateInstance && !$0.isInfiniteBus
                 }.map(\.id)
             }
-            guard eligible.count >= 2, consolidateFolder != nil else { return nil }
-            guard !eligible.contains(where: { isBaking($0) }) else { return nil }
+            let why = consolidateFolder == nil ? "menu.context.consolidate.refused.unsaved"
+                : eligible.contains(where: { isBaking($0) }) ? "menu.context.consolidate.refused.baking"
+                : eligible.count < 2 ? "menu.context.consolidate.refused.tooFew" : nil
             return ObjectMenuEntry(action: .consolidateEach,
-                                   title: L("menu.context.consolidateEach", eligible.count))
+                                   title: L("menu.context.consolidateEach", eligible.count < 2 ? count : eligible.count),
+                                   isEnabled: why == nil, toolTip: why.map { L($0) })
         }
-        func consolidateLinkedEntry() -> ObjectMenuEntry? {
-            guard !scope.isZone, let n = uniformClipSelectionForConsolidate() else { return nil }
+        func consolidateLinkedEntry() -> ObjectMenuEntry {
+            let why = consolidateFolder == nil ? "menu.context.consolidate.refused.unsaved"
+                : targetIDs.contains(where: { isBaking($0) }) ? "menu.context.consolidate.refused.baking"
+                : scope.isZone ? "menu.context.consolidate.refused.zone"
+                : uniformClipSelectionForConsolidate() == nil ? "menu.context.consolidate.refused.notCopies" : nil
             return ObjectMenuEntry(action: .consolidateLinked,
-                                   title: L("menu.context.consolidateLinked", n))
+                                   title: L("menu.context.consolidateLinked", count),
+                                   isEnabled: why == nil, toolTip: why.map { L($0) })
         }
         func bakingEntry() -> ObjectMenuEntry {
             ObjectMenuEntry(action: .baking, title: L("menu.context.baking"), isEnabled: false)
@@ -151,10 +155,8 @@ extension EditViewModel {
             if baking {
                 out.append(bakingEntry())
             } else if count >= 2 {
-                // 'Consolidate' of a MULTIPLE scope: as N linked instances if it is an identical
-                // copy-paste, otherwise one independent object per element (or nothing).
-                if let linked = consolidateLinkedEntry() { out.append(linked) }
-                if let each = consolidateEachEntry() { out.append(each) }
+                // 'Consolidate' of a MULTIPLE scope: as N linked instances of identical copies, or one object per element.
+                out += [consolidateLinkedEntry(), consolidateEachEntry()]
             } else {
                 out.append(ObjectMenuEntry(action: .consolidateGroup,
                                            title: L("menu.context.consolidate"),
@@ -186,8 +188,7 @@ extension EditViewModel {
                 if isBaking(clip.id) {
                     out.append(bakingEntry())
                 } else if count >= 2 {
-                    if let linked = consolidateLinkedEntry() { out.append(linked) }
-                    if let each = consolidateEachEntry() { out.append(each) }
+                    out += [consolidateLinkedEntry(), consolidateEachEntry()]
                 } else {
                     out.append(ObjectMenuEntry(action: .consolidateClip,
                                                title: L("menu.context.consolidate"),
@@ -218,18 +219,6 @@ extension EditViewModel {
         out.append(ObjectMenuEntry(action: .setColor(nil), title: L("menu.context.stemColor"),
                                    isChecked: item.colorValue == nil,
                                    currentColor: item.colorValue))
-
-        // 'Create an FX link' — the very last entry, on a MULTIPLE scope the clicked object belongs
-        // to (or, in `.zone` scope, that the range crosses): the objects come to share ONE bin of
-        // plugins. Offered only when one of them has plain plugins to make the bin of.
-        let belongs: Bool
-        switch scope {
-        case .objects(let ids): belongs = ids.contains(item.id)
-        case .zone:             belongs = true
-        }
-        if count >= 2, belongs, canCreateFXLinkFromObjects(targetIDs) {
-            out.append(ObjectMenuEntry(action: .createFXLink, title: L("fxlink.menu.create")))
-        }
         return out
     }
 
@@ -293,8 +282,6 @@ extension EditViewModel {
             let targets: Set<UUID>
             if let id = clickedID, !(ids.contains(id) && ids.count > 1) { targets = [id] } else { targets = ids }
             setObjectColor(ids: targets, value: value)
-        case .createFXLink:
-            _ = createFXLinkFromObjects(Array(ids))
         case .runExtension(let pluginID, let entryIndex):
             let target: [UUID]
             if let id = clickedID { target = ids.contains(id) ? Array(ids) : [id] } else { target = Array(ids) }
