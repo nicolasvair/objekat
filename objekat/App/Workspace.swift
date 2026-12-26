@@ -465,6 +465,7 @@ final class Workspace {
         do {
             doc = try vm.decodeProjectDocument(at: url)
         } catch {
+            if requester == .hand { vm.announceUnreadable(error, url: url) }
             return .failure(.decodeFailed(String(describing: error)))
         }
         let displayName = EditViewModel.projectDisplayName(for: url)
@@ -473,6 +474,7 @@ final class Workspace {
             if let reason = vm.tabSwitchBlocker { return .failure(.blocked(reasonKey: reason)) }
             // Asked BEFORE the current tab is parked: a question put after would sit over a window
             // already half taken apart, and a "no" would have nothing to go back to.
+            vm.warnNewerFormat(doc, name: displayName)
             let repair = vm.resolvePluginIDRepair(pluginIDRepair, doc: doc, url: url)
             isSwitching = true
             session.stop()
@@ -505,6 +507,7 @@ final class Workspace {
                 return .failure(.blocked(reasonKey: vm.documentPinReasonKey))
             }
             guard vm.confirmDiscardIfDirty() else { return .failure(.cancelled) }
+            vm.warnNewerFormat(doc, name: displayName)
             let repair = vm.resolvePluginIDRepair(pluginIDRepair, doc: doc, url: url)
             let ok = await vm.applyProjectDocumentAsync(doc, displayName: displayName,
                                                         repairPluginIDs: repair)
@@ -615,10 +618,12 @@ final class Workspace {
         do {
             doc = try vm.decodeProjectDocument(at: url)
         } catch {
+            if requester == .hand { vm.announceUnreadable(error, url: url) }
             return .failure(.decodeFailed(String(describing: error)))
         }
         let displayName = EditViewModel.projectDisplayName(for: url)
         // Settled before the teardown, as at any opening: the file may carry duplicated plugin ids.
+        vm.warnNewerFormat(doc, name: displayName)
         let repair = vm.resolvePluginIDRepair(pluginIDRepair, doc: doc, url: url)
 
         isSwitching = true
@@ -731,8 +736,9 @@ final class Workspace {
             }
         case .failure(.blocked(let reasonKey)):
             vm.refuse(L(reasonKey), title: L("tabs.switch.refused.title"))
+        case .failure(.decodeFailed):
+            return   // said where the file was read (@see announceUnreadable)
         case .failure:
-            // `.decodeFailed` above all: a file with the right extension and the wrong content.
             vm.notify(L("project.openFailed.title"), L("project.openFailed.info", url.lastPathComponent))
         }
     }
@@ -776,14 +782,18 @@ final class Workspace {
         let vm = session.viewModel
         let isActive = id == activeTabID
         followMovedFolders()
-        let knownURL = isActive ? vm.projectURL : tabs.first(where: { $0.id == id })?.parked?.projectURL
+        let parked = isActive ? nil : tabs.first(where: { $0.id == id })?.parked
+        let ownURL = isActive ? vm.projectURL : parked?.projectURL
+        // A file of a newer format is never written over: the panel, as for a project with no file yet.
+        let isNewer = (isActive ? vm.newerFormatVersion : parked?.newerFormatVersion) != nil
+        let knownURL = isNewer ? nil : ownURL
         let target: URL
         if let knownURL {
             target = knownURL
         } else {
             guard vm.hasInterface else { return false }
-            let panel = EditViewModel.makeSaveAsPanel(projectURL: nil, projectName: name,
-                                                      startingAt: vm.saveAsStartFolder(for: nil))
+            let panel = EditViewModel.makeSaveAsPanel(projectURL: ownURL, projectName: name,
+                                                      startingAt: vm.saveAsStartFolder(for: ownURL))
             guard panel.runModal() == .OK, let chosen = panel.url else { return false }
             target = EditViewModel.saveAsFileURL(for: chosen)
             if isURLOpen(target, inTabOtherThan: id) {
@@ -813,6 +823,9 @@ final class Workspace {
     private func writeParkedTab(_ id: UUID, to fileURL: URL, asNew: Bool) -> SaveFailure? {
         guard let idx = tabs.firstIndex(where: { $0.id == id }), let parked = tabs[idx].parked
         else { return .folderMissing }
+        if let v = parked.newerFormatVersion, let origin = parked.projectURL, FolderIdentity.same(origin, fileURL) {
+            return .newerFormat(v)
+        }
         let vm = session.viewModel
         let folder = fileURL.deletingLastPathComponent()
         var doc = parked.doc
@@ -826,6 +839,7 @@ final class Workspace {
             return .write(error.localizedDescription)
         }
         tabs[idx].parked?.projectURL = fileURL
+        tabs[idx].parked?.newerFormatVersion = nil
         if asNew { tabs[idx].parked?.folderAnchor = ProjectFolderAnchor(folder: folder) }
         tabs[idx].parked?.projectName = EditViewModel.projectDisplayName(for: fileURL)
         tabs[idx].parked?.isDirty = false

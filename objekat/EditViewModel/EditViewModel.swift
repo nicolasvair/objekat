@@ -367,6 +367,12 @@ final class EditViewModel {
     /// report something. `.ask` (the default) = the historical behaviour, the modal shows.
     /// External driving switches it for the length of a command. See EditViewModel+Dialogs.
     var dialogPolicy: DialogPolicy = .ask
+    /// The format number of the project's file when it is NEWER than this build's: opened after a warning, and the
+    /// file is never written over (M-PRJ-09). nil for every other project; a Save As elsewhere clears it.
+    @PerceptionIgnored var newerFormatVersion: Int?
+    /// @see EditViewModel+RecordRefusals: the last look at the disk, and what ends the take (the session's punch-out).
+    @PerceptionIgnored var recordDiskLookedAt = Date.distantPast
+    @PerceptionIgnored var onRecordDiskFull: (() -> Void)?
     /// What the policy settled without showing it — otherwise removing the modals would come to
     /// replacing a freeze with a silence. Bounded, purgeable. See EditViewModel+Dialogs.
     var dialogJournal: [DialogRecord] = []

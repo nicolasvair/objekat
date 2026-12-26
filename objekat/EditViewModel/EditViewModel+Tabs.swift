@@ -35,6 +35,8 @@ struct ParkedProject {
     var fileIdentities: [String: SourceFileIdentity] = [:]
     /// The hold on this tab's project folder (@see EditViewModel+ProjectFolder).
     var folderAnchor: ProjectFolderAnchor? = nil
+    /// The tab's file is of a newer format: never written over (@see EditViewModel.newerFormatVersion).
+    var newerFormatVersion: Int? = nil
 }
 
 extension EditViewModel {
@@ -187,7 +189,8 @@ extension EditViewModel {
                              loopRegion: loopRegion,
                              viewport: currentViewport,
                              fileIdentities: fileChanges.known,
-                             folderAnchor: projectFolderAnchor)
+                             folderAnchor: projectFolderAnchor,
+                             newerFormatVersion: newerFormatVersion)
     }
 
     /// Brings a parked tab back to the front: loads its document through the SAME door a project
@@ -208,6 +211,7 @@ extension EditViewModel {
 
         projectFolderAnchor = parked.folderAnchor
         projectURL = parked.projectURL
+        newerFormatVersion = parked.newerFormatVersion
         projectName = parked.projectName
 
         undoStack = parked.undoStack

@@ -30,6 +30,8 @@ enum SaveFailure: Equatable {
     case alreadySaid(api: String)
     /// The system refused the write (disk full, protected folder…): its own words.
     case write(String)
+    /// The project's file is of a newer format than this build writes: its number.
+    case newerFormat(Int)
 
     /// Appended to the command API's error message.
     var apiSuffix: String {
@@ -37,6 +39,9 @@ enum SaveFailure: Equatable {
         case .folderMissing:        return " (the project folder cannot be found)"
         case .alreadySaid(let why): return " (\(why))"
         case .write(let why):       return " (\(why))"
+        case .newerFormat(let v):
+            return " (the file is of format \(v), newer than this app's \(SessionSchema.formatVersion): it is never "
+                 + "written over — use project.save_as with another path)"
         }
     }
 }
@@ -111,9 +116,29 @@ extension EditViewModel {
             return
         case .folderMissing:
             notify(L("tabs.saveTab.failed.title"), L("project.folder.missing.info", name))
+        case .newerFormat:
+            notify(L("tabs.saveTab.failed.title"), L("project.newerFormat.noOverwrite", name))
         case .write(let reason):
             notify(L("tabs.saveTab.failed.title"), L("project.saveFailed.info", name, reason))
         }
+    }
+
+    /// The warning a project of a newer format opens with. A script reads it in `app.dialogs` and in
+    /// `project.load_status`.
+    func warnNewerFormat(_ doc: ProjectDocument, name: String) {
+        guard doc.version > SessionSchema.formatVersion else { return }
+        notify(L("project.newerFormat.title"), L("project.newerFormat.info", name))
+    }
+
+    /// A file a hand asked to open and that could not be read: the reason when it is its format.
+    func announceUnreadable(_ error: Error, url: URL) {
+        let info: String
+        switch error as? SessionFormatError {
+        case .tooOld:          info = L("project.tooOld.info", url.lastPathComponent)
+        case .newerUnreadable: info = L("project.newerFormat.unreadable", url.lastPathComponent)
+        case nil:              info = L("project.openFailed.info", url.lastPathComponent)
+        }
+        notify(L("project.openFailed.title"), info)
     }
 
     /// Rewrites everything of the document in front that names a file inside the folder that moved.

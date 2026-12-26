@@ -27,7 +27,6 @@
 | E-MIX-21 | S-MIX-25 | Une source exclue par un solo ne pilote plus la sidechain. |
 | E-CRB-01 | I-CRB-01 | La ligne de vitesse s'appelle « vitesse » dans toutes les langues (`ParamRef.shortLabel`). |
 | E-CRB-02 | I-CRB-16 | Un crossfade impossible ou à sa limite ne dit pas pourquoi : l'aperçu s'arrête ou n'apparaît pas. Raisons déjà connues du code (`SeamRefusal`) : plus de matière cachée, objet en boucle, son contre image, zone trop large. |
-| E-PRJ-01 | M-PRJ-08 | Les formats jusqu'à 24 sont encore convertis à l'ouverture. |
 | E-VID-01 | S-VID-05 | L'export compose bien toutes les images ; la fenêtre d'export dit encore « image de la première vidéo ». |
 | E-VID-02 | I-VID-08 | Aucun choix : taille et cadence de la première image du projet, même hors de la plage (`videoExportFrame`). |
 | E-VID-03 | M-VID-08, I-VID-09 | Le groupe devient un simple son, sans prévenir ; l'image ne revient qu'en rouvrant le consolidé (`consolidate(groupID:)`). Rien n'écrit encore de ProRes. |
@@ -46,7 +45,6 @@
 | E-LIE-03 | I-LIE-09 | Boucler un groupe qui contient un clip Melodyne, ou changer la vitesse ou le sens d'une sélection qui en contient un, ne fait rien sans le dire (`SynopticBoundView`, `ObjectInspectorView`). |
 | E-LIE-04 | M-LIE-04, I-LIE-10 | Les quatre gestes lient toujours, sans question ni réglage (`copiedPlugins(of:)`). |
 | E-LIE-05 | M-LIE-08 | La largeur suit ce qui entre : sur un son mono, un plugin externe s'insère en mono (`decideWidthAtInsertion`). |
-| E-PRJ-02 | M-PRJ-09 | Il s'ouvre sans rien dire, et l'enregistrer peut perdre ce que l'application ne connaît pas. |
 | E-PRJ-04 | M-PRJ-13 | Un objet Melodyne ou un consolidé reste muet jusqu'à la réouverture du projet ; les vidéos ne sont pas gérées (`EditViewModel+VolumeEject`). |
 | E-PRJ-06 | M-PRJ-17, M-PRJ-20 | Changer d'onglet est aussi refusé pendant un rendu de consolidé, l'édition d'un consolidé et un import vidéo (`tabSwitchBlocker`). |
 | E-PRJ-07 | M-PRJ-18 | L'envoi est retiré sans rien dire. |

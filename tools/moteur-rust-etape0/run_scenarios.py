@@ -21,7 +21,6 @@ EXCLUDED = {
     **{n: "demande une fenêtre" for n in ("canvas_nested group_move_snap_drag modifiers navigation reveal "
        "shortcut_catalog_ui vertical_snap waveform_cache waveform_open_spill zoom_out nested_group_waveform").split()},
     "audio_device": "ouvre la vraie carte et une fenêtre", "input_device_real": "ouvre la vraie carte",
-    "gain_migration": "demande un ancien build (format 24)",
 }
 # Arguments que l'en-tête ne permet pas de deviner. {app} {bin} {sock} {work}
 ARGS = {

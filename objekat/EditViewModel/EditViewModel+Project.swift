@@ -141,7 +141,8 @@ extension EditViewModel {
     /// Saves into the active version if there is one, otherwise "Save as".
     /// It writes where it read, and does not rename a file under the user's feet.
     func save() {
-        if let url = projectURL {
+        // A file of a newer format is never written over: ⌘S asks where to write (M-PRJ-09).
+        if let url = projectURL, newerFormatVersion == nil {
             if !writeSession(to: url) { announceSaveFailure() }
         } else {
             saveAs()
@@ -392,6 +393,11 @@ extension EditViewModel {
         saveFailure = nil
         HydraWriting.flushAll()   // a code being typed is saved as it stands
         let isCurrent = requested == projectURL
+        if let v = newerFormatVersion, let origin = projectURL, isCurrent || FolderIdentity.same(origin, requested) {
+            Diag.log(.proj, "enregistrement refusé : fichier d'un format plus récent (\(v))")
+            saveFailure = .newerFormat(v)
+            return false
+        }
         let state = followProjectFolder()
         if !asNew {
             if state == .missing {
@@ -419,6 +425,7 @@ extension EditViewModel {
             try Self.createProjectTree(in: folder)
             try encodedSession(projectFolder: folder).write(to: fileURL, options: .atomic)
             projectURL = fileURL
+            newerFormatVersion = nil   // a file of this build's own from here on
             projectName = displayName(for: fileURL)
             isDirty = false
             recordRecentProject(fileURL)
@@ -553,6 +560,7 @@ extension EditViewModel {
         snapEnabled = true          // a fresh project is on the grid — @see ProjectDocument.snapEnabled
         timeLocked = false          // and free in time — @see ProjectDocument.timeLocked
         projectURL = nil
+        newerFormatVersion = nil
         projectName = L("project.untitled")
         isDirty = false
         projectLoadToken &+= 1   // the canvas rearmed on emptiness (@see projectLoadToken)
@@ -619,14 +627,16 @@ extension EditViewModel {
     /// never touches the tab already open). See `ProjectPaths.resolved`.
     func decodeProjectDocument(at url: URL) throws -> ProjectDocument {
         let data = try Data(contentsOf: url)
-        var doc = try JSONDecoder().decode(ProjectDocument.self, from: data)
-        // The old trims and FX link outputs become gain stages, BEFORE anything reads the chains
-        // (the plugin-id detection included: the stages carry fresh ids). @see LegacyGainMigration.
-        let migration = LegacyGainMigration.migrate(&doc)
-        doc.legacyGainMigration = migration
-        if !migration.isEmpty {
-            NSLog("[LOAD] legacy gains → gain stages: %d trim(s), %d FX output(s), %d curve(s), %d clamped",
-                  migration.trims, migration.fxOutputs, migration.automationLanes, migration.clamped)
+        // The format first: a file too old, or too new, may not decode at all (@see SessionFormatGate).
+        let verdict = SessionFormatGate.version(of: data)
+            .map { SessionFormatGate.verdict(version: $0, current: SessionSchema.formatVersion) } ?? .current
+        if case .tooOld(let v) = verdict { throw SessionFormatError.tooOld(v) }
+        var doc: ProjectDocument
+        do {
+            doc = try JSONDecoder().decode(ProjectDocument.self, from: data)
+        } catch {
+            if case .newer(let v) = verdict { throw SessionFormatError.newerUnreadable(v) }
+            throw error
         }
         doc.items = resolvedItems(doc.items, projectFolder: url.deletingLastPathComponent())
         // The export window's folder is written relative to the project folder when it lies inside it: absolute in memory.
@@ -645,6 +655,7 @@ extension EditViewModel {
         do {
             let doc = try decodeProjectDocument(at: url)
             applyProjectDocument(doc, displayName: Self.projectDisplayName(for: url))
+            warnNewerFormat(doc, name: displayName(for: url))
             lastProjectLoad?.path = url.path
             projectURL = url
             projectName = displayName(for: url)
@@ -677,6 +688,7 @@ extension EditViewModel {
         Diag.log(.proj, "ouverture début (async) \(url.path)")
         do {
             let doc = try decodeProjectDocument(at: url)
+            warnNewerFormat(doc, name: displayName(for: url))
             let repair = resolvePluginIDRepair(pluginIDRepair, doc: doc, url: url)
             let ok = await applyProjectDocumentAsync(doc, displayName: Self.projectDisplayName(for: url),
                                                      repairPluginIDs: repair)
@@ -703,6 +715,7 @@ extension EditViewModel {
             loadState = nil
             lastProjectLoad = ProjectLoadOutcome(path: url.path, success: false,
                                                  errorMessage: String(describing: error), durationMs: 0)
+            if pluginIDRepair == .ask { announceUnreadable(error, url: url) }   // a hand's opening
             return false
         }
     }

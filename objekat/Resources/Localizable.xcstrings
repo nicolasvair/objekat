@@ -21047,6 +21047,98 @@
         }
       }
     },
+    "project.newerFormat.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” was saved by a newer version of Objekat. Some things may be missing here.\n\nIts file will not be changed: ⌘S will ask where to save."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» se guardó con una versión más reciente de Objekat. Aquí pueden faltar algunas cosas.\n\nSu archivo no se modificará: ⌘S preguntará dónde guardar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« %@ » a été enregistré par une version plus récente d'Objekat. Certaines choses peuvent manquer ici.\n\nSon fichier ne sera pas modifié : ⌘S demandera où enregistrer."
+          }
+        }
+      }
+    },
+    "project.newerFormat.noOverwrite": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” comes from a newer version of Objekat: its file cannot be replaced. Choose another name."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» viene de una versión más reciente de Objekat: su archivo no se puede reemplazar. Elija otro nombre."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« %@ » vient d'une version plus récente d'Objekat : son fichier ne peut pas être remplacé. Choisissez un autre nom."
+          }
+        }
+      }
+    },
+    "project.newerFormat.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project from a newer version"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proyecto de una versión más reciente"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Projet d'une version plus récente"
+          }
+        }
+      }
+    },
+    "project.newerFormat.unreadable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” was saved by a newer version of Objekat, which this one cannot read."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» se guardó con una versión más reciente de Objekat, que esta no puede leer."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« %@ » a été enregistré par une version plus récente d'Objekat, que celle-ci ne sait pas lire."
+          }
+        }
+      }
+    },
     "project.notFound.info": {
       "extractionState": "manual",
       "localizations": {
@@ -21480,6 +21572,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Le projet « %1$@ » n'a pas été enregistré.\n\n%2$@\n\nVos modifications sont toujours ouvertes dans Objekat. Libérez de la place ou utilisez « Enregistrer sous… » pour les enregistrer ailleurs."
+          }
+        }
+      }
+    },
+    "project.tooOld.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” was saved by a version of Objekat too old for this one to open."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» se guardó con una versión de Objekat demasiado antigua, que esta ya no abre."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« %@ » a été enregistré par une version trop ancienne d'Objekat, que celle-ci n'ouvre plus."
           }
         }
       }

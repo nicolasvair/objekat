@@ -79,9 +79,6 @@ struct ProjectDocument: Codable {
     /// The locked editor windows (format 52), by plugin / ARA source / image effect id. nil/absent ⇒ none.
     /// See `EditorWindowLock`.
     var editorLocks: [String: EditorWindowLock]?
-    /// TRANSIENT, never encoded: what `LegacyGainMigration` did to this document when it was decoded
-    /// (nil = not decoded from a file). Read by the load to report it (`project.load_status`).
-    var legacyGainMigration: LegacyGainMigration.Report? = nil
 
     enum CodingKeys: String, CodingKey {
         case schemaNote = "_readme"

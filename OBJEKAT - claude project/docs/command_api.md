@@ -298,7 +298,7 @@ finalise) and are **never learned or remembered** from one load to the next. `ph
 was edited outside the app can carry the same `ObjectPlugin.id` under several hosts; the engine holds
 ONE instance per id, so only one of them gets the plugin and the others play dry. The load always
 DETECTS it and never repairs on its own: `project.open` and `tab.open` take `repair_plugin_ids`
-(bool, default `false`). `false` leaves the file's duplicates in the model (the engine copes: the first
+(bool). A file with such duplicates needs the answer: without it the opening is refused, nothing changed. `false` leaves the file's duplicates in the model (the engine copes: the first
 host to compile an id keeps the instance, the others play without it, and the operations addressed by
 (plugin, host) are refused for a foreign host); `true` gives a fresh id to every later occurrence
 (the first keeps its id, the host's automation follows) and the project opens **modified**
@@ -323,12 +323,9 @@ interface shows (Repair / Copy report / Don't repair), with or without a window.
   "Some FX links in this project have members that do not sound alike" (Repair / Copy report / Don't
   repair, and a box "Align on the state most members share rather than on the definition"); the API
   never shows it, and repairs only through `fxlink.repair_divergences`.
-- `legacy_gain_migration`: `{trims, fx_outputs, automation_lanes, clamped}` — what the load turned into
-  GAIN STAGES (session format 25, see "Gain stages" below): the old chain trims (a stage at index 0 for
-  the in, at the end for the out, on objects, groups, stems, the Main and consolidate definitions), the
-  old FX link output sections (a `gain_pan_mute` stage at the end of the bin, or of a detached block),
-  the automation lanes re-aimed at a stage's gain, and the FX outputs CLAMPED to ±24 dB. All zero for a
-  format-25 file; a second save writes none of the old keys.
+- `newer_format`: the file's format number when it is NEWER than this app's, else `null`. Such a project opens
+  after a warning (`app.dialogs`), and `project.save` / `tab.save` refuse to write over it: `project.save_as`
+  elsewhere. A file of format 24 or older is refused (`invalid_state`, the message names the format).
 
 **While a project is loading, almost every other command answers `invalid_state` ("project
 loading")** — the model is being rewritten under it. The only exceptions: `app.info`,
@@ -1102,8 +1099,7 @@ rows the "+" picker would offer for that object NOW, and the click on one of the
 A **gain stage** is a plugin leaf of a chain — `identifier` `objGainStage` (face `gain`, name "Gain") or
 `objGainPanMute` (face `gain_pan_mute`, name "Gain · Pan") — with ONE parameter list: index 0 gain (dB,
 −24…24), 1 pan (−1…1), 2 mute (0/1). It replaces the chain's old trims (in / out) and an FX link's old output
-section: since format 25 neither exists, and a file that carried them is migrated at load (`last_load
-.legacy_gain_migration`). Everything a plugin does, a stage does — `plugin.list` (a row says `gain_stage`:
+section: since format 25 neither exists, and an older file is refused. Everything a plugin does, a stage does — `plugin.list` (a row says `gain_stage`:
 the face, `null` on any other plugin), `plugin.remove` / `move` / `copy` / `drop`, `plugin.set_param` /
 `get_params` (a set is an undo point), automation, copies, cut, cross-project paste, consolidation, a send's
 mini-chain, an FX link's definition (mirrored on every member). Except: it has NO bypass (`plugin.toggle` /
