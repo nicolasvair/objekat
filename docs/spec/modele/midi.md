@@ -5,9 +5,9 @@ Interface : [../interface/midi.md](../interface/midi.md) · Son : [../moteur/mid
 ## Clip MIDI
 
 - **M-MID-01** Un clip MIDI garde toutes ses notes et expressions. Rogner ou couper masque ce qui sort de la fenêtre ; rouvrir le rend.
-- **M-MID-02** Notes et expressions se comptent en temps musical : changer le tempo les déplace.
+- **M-MID-02** Notes et expressions se comptent en temps musical. Grille en mesures : changer le tempo les déplace, comme tous les objets. Grille en secondes : rien ne bouge, ni le clip, ni sa durée, ni ses notes. **[écart E-MID-02]**
 - **M-MID-03** Une note désactivée reste dans le clip, muette.
-- **M-MID-04** Un clip a son instrument, ou est vide.
+- **M-MID-04** Un clip a un ou plusieurs instruments, joués ensemble, ou est vide.
 
 ## Groupe instrument
 

@@ -45,6 +45,8 @@
 | E-TIM-03 | I-TIM-29 | Sur un groupe, un clip audio ou un aux, le double-clic n'agit que sur la moitié basse (`handleLaneClick`). |
 | E-TIM-04 | I-TIM-38 | Si le curseur est hors de l'écran, le zoom en largeur se centre sur le milieu de l'écran (`openHorizontalZoomSession`). |
 | E-TIM-05 | I-TIM-48 | ⇧ ou ⌘ avec une flèche peut aller aux notes sélectionnées ou à l'outil Volume ou Pan au lieu de la case (`KeyboardClaim.owns`). |
+| E-MID-01 | I-MID-02 | La vélocité ne se règle que par ⌘ + glisser sur la note ; la bande du bas (`MidiExpressionBand`) ne montre que les expressions. |
+| E-MID-02 | M-MID-02 | En grille de secondes, changer le tempo étire les notes et la durée des clips MIDI (`rescaleMidiClipDurations`). |
 | E-EXP-01 | S-EXP-03 | En direct, la qualité est un cran en dessous. |
 | E-EXP-02 | S-EXP-04 | Le solo en cours s'entend dans le fichier. |
 | E-APP-01 | M-APP-06 | Un pan hors limites est ramené sans que la réponse le signale. Les autres valeurs restent à vérifier. |
@@ -86,3 +88,7 @@ Voulu, à étudier avant de décider :
 - I-TIM-05 : relire les refus du reste de l'app (piano-roll, courbes, vidéo, entrées).
 - I-TIM-19, 33 à 37 : à regarder à l'écran (curseurs, formes d'onde, pastilles, nom, fichier introuvable).
 - I-EDI-12 : consolider une zone au milieu d'un clip se défait en 2 ⌘Z ; `scenario_zone_menu.py` en attend 3 et échoue. Dire si c'est le test ou l'app qui a raison.
+- Revue du MIDI : restent à soumettre I-MID-07 à 15, M-MID-05, M-MID-07 à 21 et tout S-MID.
+- I-MID-14 : `scenario_record_loop_midi.py` échoue sur 2 contrôles (bloc rouge et notes en direct pendant une boucle), lancé avec deux autres files ; à relancer seul.
+- I-MID-15 : aucun code trouvé qui signale un disque plein ou une écriture ratée pendant une prise ; à confirmer.
+- M-MID-07 et M-MID-11 : les tests Swift `group_instrument_rule` et `record_drop_inheritance` ne compilent plus (fichiers manquants dans leur ligne `swiftc`).

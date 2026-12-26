@@ -4,12 +4,12 @@ Modèle : [../modele/midi.md](../modele/midi.md) · Son : [../moteur/midi.md](..
 
 ## Piano-roll
 
-- **I-MID-01** Double-clic sur un clip MIDI ouvre le piano-roll sous le bloc. Double-clic y crée ou supprime une note.
-- **I-MID-02** On trace, déplace, allonge, copie des notes ; la vélocité et les expressions ont leur bande dessous.
-- **I-MID-03** ↑ et ↓ transposent : ⇧ d'un demi-ton, ⌘ d'une octave.
+- **I-MID-01** Double-clic sur un clip MIDI ouvre le piano-roll sous le bloc. Double-clic y crée une note, longue d'une case de grille, ou en supprime une.
+- **I-MID-02** On déplace, allonge, copie des notes. Les expressions ont leur bande dessous, avec un crayon. La vélocité se règle en ⌘ + glisser vertical sur la note, et aussi dans cette bande. **[écart E-MID-01]**
+- **I-MID-03** ↑ et ↓ transposent les notes sélectionnées d'un demi-ton, avec ⌘ d'une octave.
 - **I-MID-04** Clic droit : désactiver ou réactiver des notes. Désactivée, une note est grisée.
 - **I-MID-05** Coller se fait au point d'insertion ; le clip s'allonge si besoin, sauf s'il est en boucle.
-- **I-MID-06** Un clip vide sans instrument au-dessus de lui est affiché comme muet.
+- **I-MID-06** Un clip vide sans instrument au-dessus de lui est signalé dans le synoptique ; la timeline ne le marque pas.
 
 ## Entrées
 
