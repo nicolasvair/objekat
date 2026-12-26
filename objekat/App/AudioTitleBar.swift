@@ -73,7 +73,8 @@ struct AudioSettingsMenu: View {
         .onChangeCompat(of: shown) { _, now in if !now { inputError = nil } }
         .popover(isPresented: $shown, arrowEdge: .bottom) {
             WithPerceptionTracking {
-                TreePickerPopover(sections: { Self.sections(engine: viewModel.engine, inputError: inputError) },
+                TreePickerPopover(sections: { Self.sections(engine: viewModel.engine, inputError: inputError,
+                                                             lockedReason: viewModel.audioCardLock) },
                                   closesOnChoose: false, minWidth: 260,
                                   accordion: true, opensCheckedBranches: false,
                                   onChoose: { choose($0) },
@@ -87,7 +88,8 @@ struct AudioSettingsMenu: View {
     /// Evaluated in the popover's `body`: the two reads below (`AudioDeviceWatcher.generation` and the
     /// snapshot) are what redraw it when a card comes or goes or when the engine has changed something.
     @MainActor
-    static func sections(engine: OBJEngineCore?, inputError: String? = nil) -> [TreePickerSection] {
+    static func sections(engine: OBJEngineCore?, inputError: String? = nil,
+                         lockedReason: String? = nil) -> [TreePickerSection] {
         _ = AudioDeviceWatcher.shared.generation
         let snap = AudioDeviceStatus.shared.snapshot
         let state = AudioMenuState(
@@ -111,7 +113,8 @@ struct AudioSettingsMenu: View {
                 return AudioMenuInputCard(uid: uid, name: name)
             },
             currentInput: snap.inputDeviceUID,
-            inputNote: inputNote(snap, error: inputError))
+            inputNote: inputNote(snap, error: inputError),
+            lockedReason: lockedReason)
         return AudioMenuModel.sections(state, labels: AudioMenuLabels(
             output: L("audio.menu.device"), input: L("audio.menu.input"),
             sameInputCard: L("audio.menu.input.same"), sampleRate: L("audio.menu.sampleRate"),
@@ -121,6 +124,7 @@ struct AudioSettingsMenu: View {
     // MARK: A click (apply and restart if needed)
 
     private func choose(_ id: String) {
+        if let reason = viewModel.audioCardLock { viewModel.refuse(reason); return }
         switch AudioMenuModel.action(forID: id) {
         case .output(let name):
             // `--virtual-audio` is a test fixture: it must not become the remembered choice.

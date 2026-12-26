@@ -47,7 +47,7 @@ Driven on `--virtual-audio` (4 inputs, a known signal on each; real time: the sc
      `recordingFinished` per input (no restart, none before `rec.stop`), the BWAV time reference (`bext`) is the press
      (exact when cold); 10 quick 2 s record / stop cycles in the "mute" mode: no take under 0.5 s; a device-change
      broadcast that changes nothing (`audio.debug.broadcast_change`) does not end the recording
-  H  the buffer size changes during a recording: clean stop, the take is kept, the file is valid
+  H  the buffer size is asked to change during a recording: refused (M-AUD-07), the take goes on, whole
   G  Settings.xml is byte for byte what it was
 
 Settings.xml is only READ (hash). Run on the virtual card ONLY.
@@ -954,7 +954,7 @@ try:
         c.send("edit.undo")
 
         # ── H: the card changes during a recording -------------------------------------------------
-        section("H  buffer size changed during a recording: clean stop, takes kept")
+        section("H  buffer size asked during a recording: refused, the take goes on")
         P5 = new_project(c, tmp, "p5")
         c.send("audio.virtual.set_input", {"channel": 0, "signal": "sine", "frequency": 440, "amplitude": 0.5})
         zh = make_zone(c, 0, 0, 20, 0)
@@ -962,21 +962,18 @@ try:
         c.send("transport.seek", {"seconds": 0})
         c.send("rec.start")
         wait_pos(c, 1.5)
-        c.send("audio.set_buffer_size", {"frames": 128})
-        deadline = time.time() + 10
-        while time.time() < deadline and c.send("rec.status")["recording"]:
-            time.sleep(0.1)
-        st = c.send("rec.status")
-        check("the recording stopped by itself", st["recording"] is False, st)
-        check("... the transport stopped too", c.send("transport.state")["playing"] is False)
+        check("the change is refused", refused(c, "audio.set_buffer_size", frames=128) is not None)
+        wait_pos(c, 2.5)
+        check("... the recording goes on", c.send("rec.status")["recording"] is True)
+        st = c.send("rec.stop")
         lt = st["last_takes"]
         check("... the take is in the project", len(lt) == 1, lt)
         if lt:
             tag, ch, sr, bits, arr = read_wav(lt[0]["path"])
-            check("... the file is a valid WAV holding the sine (>= 1 s)", arr.shape[0] / sr >= 1.0
+            check("... the file is a valid WAV holding the sine (>= 2 s)", arr.shape[0] / sr >= 2.0
                   and sine_rms_ok(arr[int(0.5 * sr):int(1.0 * sr), 0], 0.5), (arr.shape, sr))
         b = c.send("audio.set_buffer_size", {"frames": 256})
-        check("the card is back to 256", b["buffer_size"] == 256, b)
+        check("the recording over, the buffer changes", b["buffer_size"] == 256, b)
         check("the project is not stuck: a new recording starts", refused(c, "rec.start") is None)
         c.send("rec.stop")
 

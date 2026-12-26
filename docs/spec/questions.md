@@ -75,7 +75,6 @@
 | E-AUD-02 | I-AUD-08, S-AUD-06 | Fréquence changée et entrée refusée se lisent dans le menu, mais rien ne le signale sur le bouton (`AudioSettingsMenu`). La surcharge n'est dite nulle part. |
 | E-AUD-03 | M-AUD-02 | La taille de bloc posée par l'API est retrouvée au lancement suivant (`audio.set_buffer_size`, `Settings.xml`). |
 | E-AUD-04 | M-AUD-05 | ⌘Z remet le tempo et les objets, pas la boucle (`tempo`, `isRestoringTransport`). |
-| E-AUD-05 | M-AUD-07 | Changer la sortie, la fréquence ou la taille de bloc arrête la prise, qui est gardée ; seule l'entrée est refusée (`setOutputDevice`, `setSampleRate`, `setBufferSize`). |
 | E-AUD-06 | M-AUD-08, M-AUD-09, I-AUD-09 | Rien n'est verrouillable : tous les choix sont ceux de la machine. |
 | E-EXP-01 | S-EXP-03 | En direct, la qualité est un cran en dessous. |
 | E-EXP-02 | S-EXP-04 | Le solo en cours s'entend dans le fichier. |

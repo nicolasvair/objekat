@@ -26,6 +26,8 @@ struct AudioMenuState: Equatable {
     var currentInput: String? = nil
     /// One sentence under the input rows: the microphone is switching, or opening failed. Nil says nothing.
     var inputNote: String? = nil
+    /// Why nothing can be changed for now (a recording is running, M-AUD-07): every row is greyed with it.
+    var lockedReason: String? = nil
 }
 
 /// An input card of the menu: its UID is its identity (a name is not one — two identical interfaces).
@@ -120,6 +122,13 @@ enum AudioMenuModel {
                     TreePickerNode(id: bufferID($0), name: formatBuffer($0, sampleRate: state.currentSampleRate),
                                    checked: $0 == state.currentBufferSize)
                 }))
+        }
+        if let reason = state.lockedReason {
+            for b in branches.indices {
+                for r in branches[b].children.indices where branches[b].children[r].role == .choice {
+                    branches[b].children[r].disabledReason = reason
+                }
+            }
         }
         return [TreePickerSection(id: "audio", title: nil, nodes: branches, collapsible: false)]
     }

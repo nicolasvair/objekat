@@ -439,6 +439,29 @@
         }
       }
     },
+    "audio.menu.locked.recording": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not possible while recording."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No es posible durante una grabación."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible pendant un enregistrement."
+          }
+        }
+      }
+    },
     "audio.menu.noDevice": {
       "extractionState": "manual",
       "localizations": {

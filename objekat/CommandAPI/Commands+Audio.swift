@@ -37,6 +37,7 @@ extension CommandRegistry {
             ])
         }
 
+        // The card, its rate and its buffer stay as they are during a recording (M-AUD-07).
         register("audio.set_buffer_size",
                  summary: "Sets the CURRENT device's buffer size (latency). Touches the real " +
                           "hardware and rewrites ~/Library/objekat/Settings.xml.",
@@ -51,6 +52,7 @@ extension CommandRegistry {
                                             "list \(available)")
             }
             let before = AudioDeviceStatus.shared.generation
+            try Self.requireCardFree()
             engine.setBufferSize(frames)
             let settled = await Self.awaitDeviceSettled(from: before)
             return Self.audioStatusPayload(settled: settled)
@@ -70,6 +72,7 @@ extension CommandRegistry {
                                    message: "hz \(hz) not in the device's available list \(available)")
             }
             let before = AudioDeviceStatus.shared.generation
+            try Self.requireCardFree()
             engine.setSampleRate(hz)
             let settled = await Self.awaitDeviceSettled(from: before)
             return Self.audioStatusPayload(settled: settled)
@@ -90,6 +93,7 @@ extension CommandRegistry {
                                    message: "'\(name)' not in the device's available list")
             }
             let before = AudioDeviceStatus.shared.generation
+            try Self.requireCardFree()
             engine.setOutputDevice(name)
             let settled = await Self.awaitDeviceSettled(from: before)
             return Self.audioStatusPayload(settled: settled)
@@ -234,6 +238,12 @@ extension CommandRegistry {
     /// `AudioDeviceStatus.shared` — the exact snapshot the title bar shows; `live` is read from
     /// the engine RIGHT NOW, so a script can assert the two agree instead of taking it on trust.
     @MainActor
+    static func requireCardFree() throws {
+        if try CommandContext.shared.requireViewModel().isRecording {
+            throw CommandError(code: .invalid_state, message: "a recording is running: the card, its rate and its buffer cannot change")
+        }
+    }
+
     static func audioStatusPayload(settled: Bool? = nil) -> JSONValue {
         let status = AudioDeviceStatus.shared
         let s = status.snapshot

@@ -109,6 +109,11 @@ func check(_ label: String, _ ok: Bool, _ detail: String = "") {
         check("input ids never meet the other prefixes",
               AudioMenuModel.action(forID: AudioMenuModel.outputID("in:x")) == .output("in:x"))
 
+        t.lockedReason = "recording"
+        let locked = branches(t).flatMap(\.children).filter { $0.role == .choice }
+        check("a recording greys every choice, with its reason (M-AUD-07)",
+              !locked.isEmpty && locked.allSatisfy { !$0.isChoosable && $0.disabledReason == "recording" })
+
         print("\n\(total - fails.count)/\(total) assertions passed")
         exit(fails.isEmpty ? 0 : 1)
     }
