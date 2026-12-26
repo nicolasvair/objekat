@@ -548,7 +548,7 @@ def main():
     cmd("consolidate.set_close_mode", id=def_id, mode="propagate")
     check("...and comes back when the setting does",
           sorted(cmd("consolidate.state")["linked_with"]) == [i3])
-    cmd("consolidate.edit_cancel"); settle()
+    cmd("consolidate.edit_cancel", discard=True); settle()
 
     # ── 5 — everywhere ──
     section("5 — close EVERYWHERE: the three instances change")
@@ -794,7 +794,7 @@ def main():
     dlg = last_dialog()
     check("an instance nested inside another object counts as one (the box says 1)",
           dlg is not None and dlg["answer"] == "cancel" and bool(re.search(r"\b1\b", dlg["info"])), str(dlg))
-    cmd("consolidate.edit_cancel"); settle()
+    cmd("consolidate.edit_cancel", discard=True); settle()
     cmd("app.set_dialog_policy", policy="ask")
 
     # ── 12 — a variant needs somebody else ──
@@ -920,7 +920,7 @@ def main():
         check("remember without mode refused", False)
     except ObjekatError as e:
         check("remember without mode: bad_params", e.code == "bad_params", e.code)
-    cmd("consolidate.edit_cancel"); settle()
+    cmd("consolidate.edit_cancel", discard=True); settle()
 
     # the policy's yes journals « everywhere » and remembers nothing
     cmd("app.dialogs", clear=True)
@@ -954,7 +954,7 @@ def main():
         os.chmod(cons, 0o755)
     check("...and the failure was reported", any(d["answer"] == "reported" for d in cmd("app.dialogs")["dialogs"]))
     cmd("app.set_dialog_policy", policy="ask")
-    cmd("consolidate.edit_cancel"); settle()
+    cmd("consolidate.edit_cancel", discard=True); settle()
 
     section("done")
     print("\n%d failure(s)" % len(fails))

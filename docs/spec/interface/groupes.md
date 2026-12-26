@@ -23,7 +23,7 @@ Modèle : [../modele/groupes.md](../modele/groupes.md) · Son : [../moteur/group
 ## Consolidé
 
 - **I-GRP-10** Consolider remplace l'objet par son rendu, avec un cercle de progression.
-- **I-GRP-11** Double-clic ouvre le contenu pour le modifier ; refermer refait le rendu si quelque chose a changé. Échap abandonne les modifications, après une question s'il y en a. **[écart E-GRP-10]** ⌘Z revient d'un pas (I-EDI-12).
+- **I-GRP-11** Double-clic ouvre le contenu pour le modifier ; refermer refait le rendu si quelque chose a changé. Échap abandonne les modifications, après une question s'il y en a. ⌘Z revient d'un pas (I-EDI-12).
 - **I-GRP-12** À la fermeture : Demander (défaut), Partout ou Variante, réglable par objet. Grisé s'il n'y a qu'un exemplaire.
 - **I-GRP-13** Fermé, une pastille montre le nom du contenu ; ses plugins internes ne se voient qu'une fois ouvert. Les plugins de l'exemplaire se voient et se modifient toujours.
 - **I-GRP-14** Dé-consolider rend un groupe ordinaire.

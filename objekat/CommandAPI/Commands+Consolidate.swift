@@ -288,11 +288,19 @@ extension CommandRegistry {
         }
 
         register("consolidate.edit_cancel",
-                 summary: "Abandons the edit in progress and puts the instance back as it was.",
-                 undo: .handled) { _ in
+                 summary: "Abandons the edit in progress and puts the instance back as it was. Refused "
+                        + "(invalid_state) when the content was changed, unless 'discard' is true.",
+                 params: [ParamSpec("discard", "bool", required: false,
+                                    "true = the changes made to the content are thrown away.")],
+                 undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             guard vm.isEditingConsolidate else {
                 throw CommandError(code: .invalid_state, message: "no edit in progress")
+            }
+            guard try p.bool("discard", or: false) || !vm.consolidateContentModifiedSinceOpening else {
+                throw CommandError(code: .invalid_state,
+                                   message: "the content was changed — pass discard: true to abandon the changes, "
+                                          + "or call consolidate.edit_commit")
             }
             vm.cancelConsolidateEdit()
             return .object(["editing": .bool(vm.isEditingConsolidate),

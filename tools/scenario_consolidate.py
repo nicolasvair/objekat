@@ -369,7 +369,7 @@ try:
         check("B3: B's content holds an instance of A reading A's wave in objects/",
               len(nested) == 1 and nested[0]["file"] == os.path.join(OBJ, defs[ids["a"]]["wave"]),
               nested)
-        r = cmd("consolidate.edit_cancel")
+        r = cmd("consolidate.edit_cancel", discard=True)
         check("B3: edit_cancel closes (depth 0)", r["depth"] == 0 and not r["editing"], r)
         check("B3: still no samples/consolidate/", not os.path.exists(CONS))
 
@@ -640,7 +640,7 @@ try:
                   dlg["count"] >= 1
                   and any("samples/consolidate/" in x["info"] for x in dlg["dialogs"]), dlg)
             print("info  B13 dialogue(s): %s" % [(x["title"], x["info"]) for x in dlg["dialogs"]])
-            r = cmd("consolidate.edit_cancel")
+            r = cmd("consolidate.edit_cancel", discard=True)
             check("B13: edit_cancel afterwards closes cleanly", r["depth"] == 0, r)
             check("B13: nothing written on the read-only project", fingerprint(RO) == ro_before,
                   set(fingerprint(RO).items()) ^ set(ro_before.items()))
@@ -783,10 +783,10 @@ try:
                   r["depth"] == 1 and len(nested) == 1
                   and nested[0]["file"] == os.path.join(cs, "consolidate", d14[ids["a"]]["wave"]),
                   (r, nested))
-            cmd("consolidate.edit_cancel")
+            cmd("consolidate.edit_cancel", discard=True)
             r = cmd("consolidate.edit_begin", placement=ids["pc"])
             check("X  B14: C (from the legacy folder) opens in the capsule", r["depth"] == 1, r)
-            cmd("consolidate.edit_cancel")
+            cmd("consolidate.edit_cancel", discard=True)
             cmd("project.new")
         finally:
             os.rename(HIDDEN, LEG)
@@ -875,7 +875,7 @@ try:
         cmd("consolidate.edit_begin", placement=pa1)
         kids = [o for o in children_of(cmd, pa1) if o["kind"] == "clip"]
         cmd("object.set_gain", ids=[kids[0]["id"]], db=-12)
-        cmd("consolidate.edit_cancel")
+        cmd("consolidate.edit_cancel", discard=True)
         ok, row = linked(pa1, ua, d1[ua]["wave"])
         check("BUG2 cancel: linked on revision 1", ok, row)
         cmd("edit.undo")

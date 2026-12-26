@@ -480,7 +480,7 @@ def main():
     cmd("object.set_gain", ids=[i1], db=-5.0)
     cmd("object.set_gain", ids=[a], db=-9.0)
     cmd("object.trim", id=a, start=0.2, duration=1.0); settle()
-    cmd("consolidate.edit_cancel"); settle()
+    cmd("consolidate.edit_cancel", discard=True); settle()
     after = {i: find(i) for i in (i1, i2, i3)}
     check("the three instances are exactly as before (model)", before == after,
           str([i[:6] for i in before if before[i] != after[i]]))
@@ -576,7 +576,7 @@ def main():
     kids = [c["id"] for c in children(find(a))][:2]
     g2 = cmd("group.create", ids=kids)["id"]; settle()
     check("grouping two children of A is allowed (content)", parent_of(g2) == a)
-    cmd("consolidate.edit_cancel"); settle()
+    cmd("consolidate.edit_cancel", discard=True); settle()
     check("cancel: the three instances are closed clips again", all(clip_of(find(i)) for i in (i1, i2, i3)))
 
     # ── 9 — copy / paste / duplicate / time selection in a session ──
@@ -637,7 +637,7 @@ def main():
     check("a time-selection delete over the stage leaves the stage and A", find(i1) is not None and find(a) is not None
           and len(children(find(i1))) == 1)
     cmd("timesel.clear")
-    cmd("consolidate.edit_cancel"); settle()
+    cmd("consolidate.edit_cancel", discard=True); settle()
     copies = [o for o in walk(state_items()) if o["id"] not in known and o.get("definitionID") == def_id]
     check("after the cancel every copy is a CLOSED linked clip (3 copies + the fragment)",
           len(copies) >= 4 and all(clip_of(o) is not None for o in copies),
@@ -760,7 +760,7 @@ def main():
     cmd("consolidate.edit_begin", placement=i1); settle()
     cmd("transport.play", seconds=0.0)
     time.sleep(0.3)
-    cmd("consolidate.edit_cancel"); settle()
+    cmd("consolidate.edit_cancel", discard=True); settle()
     cmd("transport.stop")
     check("cancelled while playing: the application answers, I1 closed again",
           clip_of(find(i1)) is not None)
@@ -817,7 +817,7 @@ def main():
           str((st.get("volume"), st.get("fadeIn"), len(kids[0].get("plugins", [])))))
     check("consolidate.state exposes the content root (the clip)",
           cmd("consolidate.state").get("content_root_id") == kids[0]["id"])
-    cmd("consolidate.edit_cancel"); settle()
+    cmd("consolidate.edit_cancel", discard=True); settle()
     check("cancelled: the closed instance again", clip_of(find(c)) is not None)
 
     # ── 12 — N objects replaced by N linked instances ──

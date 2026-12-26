@@ -19,7 +19,7 @@ Modèle : [../modele/edition.md](../modele/edition.md) · Courbes et fondus : [c
 - **I-TIM-10** Glisser dans le vide ou sur la moitié haute d'un bloc trace une zone : une plage de temps sur une ou plusieurs lignes.
 - **I-TIM-11** Une zone sélectionne les objets qu'elle contient en entier.
 - **I-TIM-12** ↑ et ↓ déplacent la zone, ou à défaut le point d'insertion, d'une ligne. Rien d'autre ne bouge. Avec des objets sélectionnés et sans zone, une zone de leur taille apparaît sur la ligne voisine et les objets ne sont plus sélectionnés.
-- **I-TIM-13** Échap, dans l'ordre : quitte un choix en cours ; abandonne l'édition d'un consolidé, après une question s'il a été modifié **[écart E-GRP-10]** ; ferme les fenêtres de plugins en gardant la sélection ; sinon, ou s'il y a un solo, quitte le solo et désélectionne. Dans les deux premiers cas, il ne fait que ça ; dans les autres, il rend aussi l'outil de sélection et désarme les zones d'enregistrement.
+- **I-TIM-13** Échap, dans l'ordre : quitte un choix en cours ; abandonne l'édition d'un consolidé, après une question s'il a été modifié ; ferme les fenêtres de plugins en gardant la sélection ; sinon, ou s'il y a un solo, quitte le solo et désélectionne. Dans les deux premiers cas, il ne fait que ça ; dans les autres, il rend aussi l'outil de sélection et désarme les zones d'enregistrement.
 - **I-TIM-14** ⌘R renomme ce qui est sélectionné : objet (ou plusieurs d'un coup), marqueur, commentaire, stem, bac FX link ou entrée.
 
 ## Zones d'un bloc

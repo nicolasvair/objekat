@@ -739,7 +739,7 @@ extension TimelineView {
                 // An open consolidated object → Esc = cancel with a rollback (a design decision),
                 // with priority over resetting the selection/tool.
                 if vm.isEditingConsolidate {
-                    DispatchQueue.main.async { vm.cancelConsolidateEdit() }
+                    DispatchQueue.main.async { vm.askThenCancelConsolidateEdit() }
                     return nil
                 }
                 // Read NOW: a panel in front closes itself on the very same key, and the deferred call would then

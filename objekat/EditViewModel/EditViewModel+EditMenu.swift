@@ -29,7 +29,7 @@ extension EditViewModel {
     /// bookkeeping (@see `RecordingMuteLog.undoDepthAfterPush`) counts on it, so ⌘Z is refused.
     func performUndoShortcut(redo: Bool) {
         guard !isRecording else { refuse(L("refusal.undo.recording")); return }
-        if !redo, isEditingConsolidate { cancelConsolidateEdit() }
+        if !redo, isEditingConsolidate { askThenCancelConsolidateEdit() }
         else if redo { self.redo() }
         else { undo() }
     }

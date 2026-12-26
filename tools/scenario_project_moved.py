@@ -118,7 +118,7 @@ with ObjekatClient(sys.argv[1], timeout=60) as c:
     # 3. Renamed with a consolidated object open, and while playing.
     d, ids = build("editing"); n = d + "-x"
     cmd("consolidate.edit_begin", placement=ids["cons"]); os.rename(d, n)
-    cmd("project.save"); cmd("consolidate.edit_cancel"); idle()
+    cmd("project.save"); cmd("consolidate.edit_cancel", discard=True); idle()
     cmd("transport.play", seconds=0.0); time.sleep(.3); os.rename(n, n + "y"); cmd("project.save")
     cmd("transport.stop"); idle(); moved_ok("editing", d, n + "y", "editing")
     check("editing: nor at the middle place", not os.path.exists(n))

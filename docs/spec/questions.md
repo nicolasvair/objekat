@@ -60,7 +60,6 @@
 | E-GRP-07 | M-GRP-08 | Couper un groupe en boucle, ou en retirer la tête, réordonne le contenu du morceau de droite depuis son bord (`loopedGroupRightHalf`, `LoopRetrim.rotation`). Remplace la décision du 15 décembre 2026. |
 | E-GRP-08 | I-GRP-07 | « Infini » est aussi au clic droit (`menu.context.infinite`). |
 | E-GRP-09 | I-GRP-08, M-GRP-14 | Posé sur la ligne d'un autre infini, il échange sa place avec lui ; un objet posé sur sa ligne y reste et c'est l'infini qui descend (`infiniteBlockLanding`, `giveInfiniteBusesOwnRow`). |
-| E-GRP-10 | I-GRP-11 | Échap jette toutes les modifications sans demander (`cancelConsolidateEdit`). |
 | E-GRP-11 | M-GRP-27 | Le fondu garde sa durée en secondes ; il n'est raccourci que s'il ne tient plus (`applySpeed`). |
 | E-GRP-12 | M-GRP-28 | La longueur perdue contre l'objet suivant ne revient qu'avec ⌘Z ou en tirant le bord (`applySpeed`). |
 | E-TIM-01 | I-TIM-05 | Quatre refus muets : poser un infini sur une ligne refusée ; C+⏎ quand le curseur ne traverse aucun objet visé (`splitAtCaret`) ; déposer un plugin là où il ne va pas, sauf sur un envoi ; étirer un fondu entre un son et une image. Vérifié pour la timeline et le dépôt de plugins, pas pour toute l'app. |

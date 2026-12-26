@@ -316,7 +316,7 @@ def main():
     pre_mix = export_mix("s3d_pre")
     cmd("consolidate.edit_begin", placement=i1); settle()
     cmd("debug.file_drop", paths=[BIP], lane=1, start=1.0)
-    cmd("consolidate.edit_cancel"); settle()
+    cmd("consolidate.edit_cancel", discard=True); settle()
     check("cancel after a drop: the model is exactly as before the opening", state_dump() == pre)
     check("...the instance is a closed clip again, the revision is unchanged",
           kind(find(i1)).get("type") == "clip" and defs()[def_id]["revision"] == 0)
@@ -337,7 +337,7 @@ def main():
     check("a group content takes the sound itself: same content root, one more child",
           cmd("consolidate.state")["content_root_id"] == A_group and len(children(find(A_group))) == n_before + 1,
           "%d -> %d" % (n_before, len(children(find(A_group)))))
-    cmd("consolidate.edit_cancel"); settle()
+    cmd("consolidate.edit_cancel", discard=True); settle()
 
     # ── 3b-3: ⌘V ──
     def_id, i1, twin = lone_clip("s3v")
@@ -354,7 +354,7 @@ def main():
           and any(abs(c["startTime"] - 1.0) < 1e-6 and kind(c).get("type") == "clip" for c in children(root)),
           str(r))
     check("...the source object is untouched, at the top level", find(src) is not None and parent_of(src) is None)
-    cmd("consolidate.edit_cancel"); settle()
+    cmd("consolidate.edit_cancel", discard=True); settle()
 
     # ── 3c: reparent from the timeline (group.reparent = the drop's own release) ──
     def_id, i1, twin = lone_clip("s3r")
@@ -390,7 +390,7 @@ def main():
     cmd("object.set_mute", ids=[root_id], muted=True); settle()
     check("a muted root is not neutral", cmd("consolidate.state")["content_root_neutral"] is False)
     cmd("object.set_mute", ids=[root_id], muted=False); settle()
-    cmd("consolidate.edit_cancel"); settle()
+    cmd("consolidate.edit_cancel", discard=True); settle()
     check("no session: the field is null", cmd("consolidate.state")["content_root_neutral"] is None)
 
     # ── 4b: detaching a neutral root — ONE level of group, the same sound ──
@@ -440,7 +440,7 @@ def main():
     _, root_id = content_root()
     check("5c: the sound is now inside the content", parent_of(X) is not None and parent_of(X)["id"] == root_id,
           str(parent_of(X) and parent_of(X)["id"]))
-    cmd("consolidate.edit_cancel"); settle()
+    cmd("consolidate.edit_cancel", discard=True); settle()
     x = find(X)
     check("5c: after Cancel the sound is BACK where it was (the old build: gone)", x is not None, "lost")
     check("5c: ... at the root, on its lane and at its start",
@@ -474,7 +474,7 @@ def main():
     r = cmd("group.eject", ids=[kid]); settle()
     check("5a: taking a sound out of the content is allowed (a')", parent_of(kid) is None and find(kid) is not None,
           str(parent_of(kid)))
-    cmd("consolidate.edit_cancel"); settle()
+    cmd("consolidate.edit_cancel", discard=True); settle()
     check("5a: Cancel: the exited sound is not left outside (no duplicate of what the content holds)",
           find(kid) is None)
     check("5a: ... and the whole model is exactly what it was", state_dump() == pre)
@@ -512,7 +512,7 @@ def main():
     cmd("group.reparent", ids=[kid], group=other, child_lane=0); settle()
     check("5d: reparent to a group OUTSIDE the content is allowed", parent_of(kid) is not None and parent_of(kid)["id"] == other,
           str(parent_of(kid) and parent_of(kid)["id"]))
-    cmd("consolidate.edit_cancel"); settle()
+    cmd("consolidate.edit_cancel", discard=True); settle()
     check("5d: Cancel: the other group is as it was, the model is exactly the original", state_dump() == pre)
 
     # ── the scaffolding is still protected ──
@@ -521,7 +521,7 @@ def main():
     _, root_id = content_root()
     ok = fails_with("invalid_state", "group.eject", ids=[root_id])
     check("5e: the content root itself cannot be taken out", ok)
-    cmd("consolidate.edit_cancel"); settle()
+    cmd("consolidate.edit_cancel", discard=True); settle()
 
     section("done")
     print("\n%d failure(s)" % len(fails))

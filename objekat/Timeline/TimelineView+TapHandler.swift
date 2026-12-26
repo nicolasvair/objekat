@@ -188,7 +188,7 @@ extension TimelineView {
             let bw = max(e.item.duration * pixelsPerSecond, 2)
             let by = rulerHeight + Double(e.displayLane) * laneStep
             switch EditingConsolidateButtons.hit(at: point, blockMaxX: bx + bw, blockMinY: by) {
-            case .cancel?:   viewModel.cancelConsolidateEdit(); return
+            case .cancel?:   viewModel.askThenCancelConsolidateEdit(); return
             case .validate?: viewModel.closeConsolidate(force: true); return
             case nil:        break
             }

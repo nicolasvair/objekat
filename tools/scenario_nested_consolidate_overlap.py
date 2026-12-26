@@ -391,7 +391,7 @@ def step(rng):
     if r < 0.70 and open_ids():
         return ("consolidate.edit_commit", {"mode": rng.choice(["propagate", "variant"])})
     if r < 0.74 and open_ids():
-        return ("consolidate.edit_cancel", {})
+        return ("consolidate.edit_cancel", {"discard": True})
     if r < 0.80:
         gs = [e for e in ents if e["kind"] == "group"]
         if gs:
@@ -399,7 +399,7 @@ def step(rng):
             return ("group.expand", {"id": g["id"]})
     if r < 0.88:
         if open_ids():
-            return ("consolidate.edit_cancel", {})     # what ⌘Z does inside a session (the UI's rule)
+            return ("consolidate.edit_cancel", {"discard": True})     # what ⌘Z does inside a session (the UI's rule)
         return ("edit.undo", {})
     if r < 0.94:
         return ("edit.redo", {})
@@ -532,7 +532,7 @@ def case_drop_over_open_stage():
     except ObjekatError:
         bad.append("the open stage was DELETED by the drop (the session is left without it)")
     try:
-        cmd("consolidate.edit_cancel"); settle()
+        cmd("consolidate.edit_cancel", discard=True); settle()
     except ObjekatError as e:
         bad.append("cancel refused: %s" % e)
     return bad + ["after cancel: " + b for b in check_invariants()]
@@ -549,7 +549,7 @@ def case_insert_lane_then_cancel():
     cmd("consolidate.edit_begin", placement=ix); settle()
     row = [e for e in entries() if e["id"] == ix][0]["display_lane"]
     cmd("debug.move_drop", id=z, insert_row=row); settle()
-    cmd("consolidate.edit_cancel"); settle()
+    cmd("consolidate.edit_cancel", discard=True); settle()
     return check_invariants()
 
 

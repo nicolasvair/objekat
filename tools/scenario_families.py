@@ -1042,7 +1042,7 @@ with ObjekatClient(SOCK) as c:
             if pl:
                 step("consolidate.edit_begin", lambda: c.send("consolidate.edit_begin", {"placement": pl[0]}))
                 step("consolidate.state",  lambda: c.send("consolidate.state"))
-                step("consolidate.edit_cancel", lambda: c.send("consolidate.edit_cancel"))
+                step("consolidate.edit_cancel", lambda: c.send("consolidate.edit_cancel", {"discard": True}))
                 step("consolidate.unmake", lambda: c.send("consolidate.unmake", {"placement": pl[0]}))
 
     # --- object colour: a free colour (color_hex), the old pastel (color_index), undo, file, shared

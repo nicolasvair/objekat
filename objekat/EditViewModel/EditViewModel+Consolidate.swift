@@ -1388,6 +1388,14 @@ extension EditViewModel {
         }
     }
 
+    /// The hand's cancel (Esc, ↩︎, ⌘Z): asks first when the content was changed (I-GRP-11).
+    func askThenCancelConsolidateEdit() {
+        guard !consolidateContentModifiedSinceOpening
+                || confirm(L("consolidate.abandon.title"), L("consolidate.abandon.info"),
+                           yes: L("consolidate.abandon.confirm"), no: L("common.cancel")) else { return }
+        cancelConsolidateEdit()
+    }
+
     /// Cancels the edit under way: restores the open stage to its linked state from BEFORE
     /// the edit (the exact snapshot taken at opening), whatever was modified during
     /// the session. Writes nothing (no new revision).
