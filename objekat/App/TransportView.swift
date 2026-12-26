@@ -210,6 +210,7 @@ struct TransportView: View {
                     .padding(.horizontal, 4)
                     .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 4))
                     .focused($bpmFocused)
+                    .overlay(TempoScrubArea(viewModel: viewModel, isTyping: bpmFocused) { bpmFocused = true })
                     .help(L("transport.tempo.help"))
                     .onSubmit {
                         commitBPM()

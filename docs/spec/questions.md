@@ -34,7 +34,6 @@
 | E-GRP-07 | M-GRP-08 | Couper un groupe en boucle, ou en retirer la tête, réordonne le contenu du morceau de droite depuis son bord (`loopedGroupRightHalf`, `LoopRetrim.rotation`). Remplace la décision du 15 décembre 2026. |
 | E-MID-01 | I-MID-02 | La vélocité ne se règle que par ⌘ + glisser sur la note ; la bande du bas (`MidiExpressionBand`) ne montre que les expressions. |
 | E-MID-06 | S-MID-04 | La correction ne regarde pas par où l'on s'écoute. À étudier : écoute par l'entrée, écoute par le groupe (latence de ses plugins et du reste du projet), en audio et en MIDI. |
-| E-AUD-01 | I-AUD-04 | Clavier seulement : ni glisser ni molette sur le tempo (`TransportView`). |
 | E-AUD-02 | I-AUD-08, S-AUD-06 | Fréquence changée et entrée refusée se lisent dans le menu, mais rien ne le signale sur le bouton (`AudioSettingsMenu`). La surcharge n'est dite nulle part. |
 | E-AUD-03 | M-AUD-02 | La taille de bloc posée par l'API est retrouvée au lancement suivant (`audio.set_buffer_size`, `Settings.xml`). |
 | E-AUD-06 | M-AUD-08, M-AUD-09, I-AUD-09 | Rien n'est verrouillable : tous les choix sont ceux de la machine. |

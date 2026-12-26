@@ -420,6 +420,21 @@ extension CommandRegistry {
             return .object(["locked": .bool(vm.timeLocked)])
         }
 
+        #if DEBUG
+        register("debug.tempo_scrub",
+                 summary: "DEBUG. The tempo's figure dragged with no mouse (`EditViewModel.scrubTempo`): one travel "
+                        + "(points, upwards, since the press) per frame. One undo step for the whole gesture.",
+                 params: [ParamSpec("travel", "array<number>", "The travel of each frame."),
+                          ParamSpec("shift", "bool", required: false, "⇧ held (tenths). Default false.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let fine = try p.bool("shift", or: false)
+            var scrub = TempoScrub(start: vm.tempo, fine: fine)
+            for case .number(let t) in try p.array("travel") { vm.scrubTempo(&scrub, travel: t, fine: fine) }
+            return .object(["tempo": .number(vm.tempo)])
+        }
+        #endif
+
         register("project.set_tempo",
                  summary: "Sets the project's tempo (BPM), exactly as the transport's BPM field does: "
                         + "clamped to [20, 300] and rounded as the field rounds it, UNDOABLE (one step, "

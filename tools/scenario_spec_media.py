@@ -60,5 +60,17 @@ def undo_brings_the_loop_back(t):
     t.check("in seconds it does not move", loop() == [2.0, 4.0], loop())
 
 
+@section("I-AUD-04")
+def tempo_dragged(t):
+    c = t.open(); add(c, t.sine(), start=2.0); c("project.set_grid_mode", mode="bpm"); c("project.set_tempo", bpm=120)
+    depth = lambda: c("perf.census")["undo_depth"]; d0 = depth()
+    r = c("debug.tempo_scrub", travel=[4, 9, 17, 41])
+    t.check("a drag gives whole numbers, slowly", r["tempo"] == 125, r)
+    t.check("one step for the whole gesture", depth() == d0 + 1, depth())
+    c("edit.undo"); t.check("⌘Z gives the first tempo back", c("project.set_tempo", bpm=120)["changed"] is False)
+    r = c("debug.tempo_scrub", travel=[8, 16], shift=True); t.check("⇧ gives tenths", r["tempo"] == 120.2, r)
+    d1 = depth(); c("debug.tempo_scrub", travel=[2, 0]); t.check("a gesture that changes nothing is no step", depth() == d1, depth())
+
+
 if __name__ == "__main__":
     main(__doc__)

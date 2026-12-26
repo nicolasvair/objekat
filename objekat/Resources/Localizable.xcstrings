@@ -31288,19 +31288,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tempo — ↑/↓ ±1 · ⇧ ±0.1 · ⌘ ±10"
+            "value": "Tempo — ↑/↓ ±1 · ⇧ ±0.1 · ⌘ ±10\nDrag or scroll: whole numbers, ⇧ tenths"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tempo — ↑/↓ ±1 · ⇧ ±0,1 · ⌘ ±10"
+            "value": "Tempo — ↑/↓ ±1 · ⇧ ±0,1 · ⌘ ±10\nArrastrar o rueda: enteros, ⇧ décimas"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tempo — ↑/↓ ±1 · ⇧ ±0,1 · ⌘ ±10"
+            "value": "Tempo — ↑/↓ ±1 · ⇧ ±0,1 · ⌘ ±10\nGlisser ou molette : nombres entiers, ⇧ dixièmes"
           }
         }
       }

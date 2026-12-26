@@ -1381,6 +1381,14 @@ final class EditViewModel {
         tempo = clamped
     }
 
+    /// The tempo under a hand that drags or wheels over its figure. One undo step for the whole gesture.
+    func scrubTempo(_ scrub: inout TempoScrub, travel: Double, fine: Bool) {
+        guard let value = scrub.value(travel: travel, fine: fine) else { return }
+        let before = tempo
+        applyTempo(value, continuing: scrub.moved)
+        if tempo != before { scrub.moved = true }
+    }
+
     /// The same for the time signature (undoable + marks it modified).
     func applyTimeSig(numerator: Int, denominator: Int) {
         guard numerator != timeSigNumerator || denominator != timeSigDenominator else { return }
