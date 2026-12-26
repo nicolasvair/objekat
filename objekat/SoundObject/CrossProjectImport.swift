@@ -80,6 +80,8 @@ enum CrossProjectImport {
         /// The bins the pasted blocks belong to, ALL new (one per source bin of the batch): to be
         /// registered in the target BEFORE the objects that refer to them are added.
         var newFXLinks: [FXLink] = []
+        /// The sends taken off because their aux is not part of the copy (told to the user, M-PRJ-18).
+        var droppedSends = 0
     }
 
     static func plan(_ clipboard: Clipboard, target: PasteTarget) -> Plan {
@@ -284,6 +286,7 @@ enum CrossProjectImport {
         // by `laneDelta`. (Declared before `cloneObject`, which carries `dt` down the tree.)
         let dt = target.pasteTime - clipboard.originTime
         let laneDelta = target.pasteLane - clipboard.originLane
+        var droppedSends = 0
 
         func cloneObject(_ o: SoundObject) -> SoundObject {
             var no = o
@@ -326,7 +329,7 @@ enum CrossProjectImport {
             // old → new ids join the table, so that the curves aimed at a send plugin follow. A send
             // that is dropped leaves its plugins out of the table: their curves are dropped below.
             no.sends = o.sends.compactMap { send -> AuxSend? in
-                guard let newAux = objectIDMap[send.auxID] else { return nil }
+                guard let newAux = objectIDMap[send.auxID] else { droppedSends += 1; return nil }
                 var s = send
                 s.auxID = newAux
                 if !send.plugins.isEmpty {
@@ -400,6 +403,7 @@ enum CrossProjectImport {
                     comments: placedComments,
                     newConsolidateDefinitions: newDefs,
                     consolidateOriginFolders: originFolders,
-                    newFXLinks: newFXLinks)
+                    newFXLinks: newFXLinks,
+                    droppedSends: droppedSends)
     }
 }

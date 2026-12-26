@@ -28568,6 +28568,75 @@
         }
       }
     },
+    "tabs.paste.droppedSends.info.one": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One send aimed at an aux that is not in the copy: it was removed, with its plugins and its curve."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un envío apuntaba a un aux que no está en la copia: se quitó, con sus plugins y su curva."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un envoi visait un aux qui n'est pas dans la copie : il a été retiré, avec ses plugins et sa courbe."
+          }
+        }
+      }
+    },
+    "tabs.paste.droppedSends.info.other": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d sends aimed at an aux that is not in the copy: they were removed, with their plugins and their curves."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d envíos apuntaban a un aux que no está en la copia: se quitaron, con sus plugins y sus curvas."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d envois visaient un aux qui n'est pas dans la copie : ils ont été retirés, avec leurs plugins et leurs courbes."
+          }
+        }
+      }
+    },
+    "tabs.paste.droppedSends.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sends removed"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envíos quitados"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envois retirés"
+          }
+        }
+      }
+    },
     "tabs.saveAs.alreadyOpen.message": {
       "extractionState": "manual",
       "localizations": {

@@ -113,5 +113,9 @@ extension EditViewModel {
             timeSelection = nil
         }
         isDirty = true
+        if result.droppedSends > 0 {
+            notify(L("tabs.paste.droppedSends.title"),
+                   Ln("tabs.paste.droppedSends.info", result.droppedSends, result.droppedSends), style: .informational)
+        }
     }
 }
