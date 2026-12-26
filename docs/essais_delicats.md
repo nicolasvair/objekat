@@ -1,0 +1,203 @@
+# Écarts délicats : essais à faire à la main
+
+Du moins risqué au plus risqué. Une fiche par écart : ce qui change, le danger, ce que la nuit doit prouver, ce que **toi** tu essaies.
+Travaille sur une **copie** d'un vrai projet. Si un essai échoue, note l'heure et le dernier geste.
+
+Suivi : ☐ pas essayé · ✅ bon · ❌ problème.
+
+---
+
+## 1. E-VID-03 — Consolider une vidéo
+
+**Change** : consolider un groupe avec une image donne un fichier ProRes, image et son.
+**Danger** : image décalée du son, couleurs changées, trou devenu noir au lieu de transparent.
+**La nuit prouve** : première, dernière et une image du milieu identiques à l'aperçu ; durée juste ; rouvrir rend le groupe d'origine.
+
+**Tes essais**
+- ☐ Vidéo où l'on voit parler : consolider, vérifier la synchro au début **et à la fin**.
+- ☐ Groupe avec un trou entre deux plans, posé au-dessus d'une autre vidéo : on doit voir l'autre dans le trou.
+- ☐ Fondu entre deux plans à l'intérieur : même fondu après.
+- ☐ Comparer les couleurs avant et après, sur un visage et dans les noirs.
+- ☐ Rouvrir, changer un effet, refermer. Puis ⌘Z jusqu'au début.
+
+**Fait par la nuit** : —
+
+## 2. E-VID-09 — Vidéo dans la file d'export
+
+**Change** : on peut modifier le projet pendant l'export.
+**Danger** : une modification faite pendant l'export se retrouve dans le fichier.
+**La nuit prouve** : même fichier avec et sans modifications pendant l'export.
+
+**Tes essais**
+- ☐ Lancer un export d'au moins une minute, puis supprimer un plan, changer un effet, changer d'onglet. Le fichier doit montrer le projet d'avant.
+- ☐ Mettre une vidéo et un son dans la file, les réordonner, annuler la vidéo en cours : le son sort quand même.
+- ☐ Lire le projet pendant l'export : le son ne craque pas.
+
+**Fait par la nuit** : —
+
+## 3. E-MIX-18 et E-MIX-19 — Les envois suivent volume, pan et groupes
+
+**Change** : un envoi suit le volume et le pan de l'objet et de ses groupes, sauf si son bouton le coupe.
+**Danger** : un ancien projet qui ne sonne plus pareil.
+**La nuit prouve** : niveaux mesurés pour chaque point de prise, avec et sans suivi, à 0, 1 et 2 groupes ; les anciens envois d'avant volume gardent leur son.
+
+**Tes essais**
+- ☐ Exporter un vrai projet avec l'ancienne version, puis avec la nouvelle, et comparer à l'oreille les réverbes.
+- ☐ Le message à l'ouverture liste bien les objets dont la réverbe a changé, et pas les autres.
+- ☐ Voix dans un groupe, réverbe dehors : baisser le groupe baisse la réverbe. Couper le suivi : elle ne bouge plus.
+- ☐ Fondu de sortie sur le groupe : la réverbe s'éteint avec lui.
+- ☐ Bouger volume et pan en lecture : pas de clic.
+
+**Fait par la nuit** : —
+
+## 4. E-GRP-07 — Couper un groupe en boucle
+
+**Change** : le contenu garde son ordre ; ce qui précède le nouveau bord reste là, caché.
+**Danger** : le morceau de droite joue le motif décalé.
+**La nuit prouve** : le son est le même avant et après la coupe, à toute position, dans un groupe imbriqué aussi.
+
+**Tes essais**
+- ☐ Boucle de batterie, 4 tours : couper au milieu du 3ᵉ. Rien ne change à l'oreille.
+- ☐ Ouvrir le morceau de droite : les objets sont dans le même ordre que l'original.
+- ☐ Tirer les deux bords du morceau, le recouper, déplacer sa partie droite.
+- ☐ Changer la vitesse d'un enfant, puis couper.
+
+**Fait par la nuit** : —
+
+## 5. E-PRJ-04 — Disque débranché puis rebranché
+
+**Change** : Melodyne, consolidés et vidéos reviennent sans rouvrir le projet.
+**Danger** : plantage, retouches Melodyne perdues.
+**La nuit prouve** : sur une image disque montée puis éjectée ; pas sur un vrai disque.
+
+**Tes essais**
+- ☐ Projet sur un disque externe avec un clip Melodyne retouché, un consolidé et une vidéo : éjecter depuis le Finder, rebrancher. Tout rejoue, retouches comprises.
+- ☐ Débrancher le câble **sans** éjecter, pendant la lecture : l'app ne plante pas.
+- ☐ Éjecter pendant un export : refusé, avec la raison.
+- ☐ Enregistrer le projet disque absent, puis rebrancher.
+
+**Fait par la nuit** : —
+
+## 6. E-PRJ-06 — Changer d'onglet pendant un travail
+
+**Change** : consolider, éditer un consolidé ou importer une vidéo n'empêche plus de changer d'onglet.
+**Danger** : le résultat arrive dans le mauvais projet.
+**La nuit prouve** : chaque travail fini dans son onglet, l'autre fichier de projet inchangé octet pour octet.
+
+**Tes essais**
+- ☐ Consolider un long groupe, passer dans l'autre onglet, y couper et déplacer, revenir : le consolidé est dans le premier.
+- ☐ Même chose avec un import vidéo.
+- ☐ Ouvrir un consolidé, le modifier, changer d'onglet, revenir : il est resté ouvert, avec les modifications.
+- ☐ Fermer l'onglet pendant le travail : que se passe-t-il, est-ce clair ?
+- ☐ Deux onglets qui sont deux versions du **même** projet.
+
+**Fait par la nuit** : —
+
+## 7. E-EDI-04 — Un réglage dans un plugin devient un pas de ⌘Z
+
+**Change** : bouger un bouton dans la fenêtre d'un plugin s'annule seul.
+**Danger** : trop de pas, ou un ⌘Z qui remet le plugin dans un état faux.
+**La nuit prouve** : un geste = un pas, avec plusieurs plugins Audio Unit et VST3 ; état relu après annuler et refaire.
+
+**Tes essais**
+- ☐ Avec **tes** plugins habituels : tourner un bouton, déplacer un objet, tourner un autre bouton, puis trois ⌘Z. Chaque pas défait un seul geste.
+- ☐ Changer de preset dans la fenêtre du plugin, puis ⌘Z.
+- ☐ Ouvrir une fenêtre sans rien toucher : aucun pas ajouté. Attention aux plugins qui bougent seuls (analyseurs, LFO).
+- ☐ Plugin dans un FX link : ⌘Z le remet sur tous les objets.
+- ☐ Noter les plugins qui n'annoncent pas leurs changements.
+
+**Fait par la nuit** : —
+
+## 8. E-AUD-06 — Cadenas des réglages audio
+
+**Change** : carte, entrée, fréquence et taille de bloc peuvent être liées au projet.
+**Danger** : l'app ne joue plus sans qu'on comprenne pourquoi, ou change ta carte toute seule.
+**La nuit prouve** : sur carte simulée seulement.
+
+**Tes essais**
+- ☐ Verrouiller l'Apollo, fermer, l'éteindre, rouvrir : le projet s'ouvre, se modifie, ne joue pas, et le dit. L'allumer : elle est reprise.
+- ☐ L'éteindre pendant la lecture d'un projet verrouillé, puis d'un projet qui ne l'est pas.
+- ☐ Retirer le cadenas carte absente : on peut en choisir une autre.
+- ☐ Deux onglets, 44,1 et 48 kHz verrouillés : passer de l'un à l'autre en lecture.
+- ☐ Exporter carte absente : l'export doit marcher.
+- ☐ Après tout ça, Réglages Système ▸ Son : rien n'a changé tout seul, sauf la fréquence de la carte verrouillée.
+- ☐ Le cadenas presque transparent se voit-il assez ?
+
+**Fait par la nuit** : —
+
+## 9. E-MID-06 — Calage des prises
+
+**Change** : une prise tombe juste, que tu t'écoutes par l'entrée ou par le groupe.
+**Danger** : toutes les prises décalées de quelques millièmes de seconde.
+**La nuit prouve** : décalage mesuré sur carte simulée, à 64, 256 et 1024, avec et sans plugin à latence dans le groupe.
+
+**Tes essais**, sur l'Apollo
+- ☐ Câble de la sortie vers l'entrée, enregistrer un clic du projet : la prise doit tomber sur le clic, en zoomant au maximum. À 64 puis à 1024.
+- ☐ Même essai en s'écoutant par le groupe, avec un plugin à latence dedans.
+- ☐ Jouer vraiment avec un clic, par l'entrée puis par le groupe : la prise sonne comme ce que tu as joué.
+- ☐ Clavier MIDI : les deux mêmes essais.
+- ☐ En boucle, trois tours : le 2ᵉ et le 3ᵉ sont calés comme le 1ᵉʳ.
+
+**Fait par la nuit** : —
+
+## 10. E-EDI-07 — Couper pendant la lecture, sans silence
+
+**Change** : une coupe en lecture ne s'entend plus.
+**Danger** : clic, son doublé, plugins relancés, plantage.
+**La nuit prouve** : avec la coupe et sans, le son est le même, sur 100 coupes à des moments au hasard.
+
+**Tes essais**
+- ☐ Son tenu (nappe, note longue) : le couper 10 fois en lecture, juste devant la tête, puis juste derrière. Rien ne s'entend.
+- ☐ Même chose avec une réverbe longue sur l'objet.
+- ☐ Avec un clip MIDI et un instrument : la note tenue.
+- ☐ Sur ton projet le plus lourd, à la plus petite taille de bloc.
+- ☐ ⌘Z en lecture juste après.
+
+**Fait par la nuit** : —
+
+## 11. E-GRP-06 — Boucle, inversion et courbe de vitesse ensemble
+
+**Change** : un clip peut porter les trois à la fois.
+**Danger** : tour qui dérive, clic à la jointure, forme d'onde différente du son.
+**La nuit prouve** : les 8 combinaisons, 10 tours, à l'échantillon près contre un calcul fait à part.
+
+**Tes essais**
+- ☐ Boucle de batterie : inverser. Les tours restent calés sur la grille.
+- ☐ Ajouter une courbe de vitesse qui descend : elle suit le bloc, elle ne recommence pas à chaque tour.
+- ☐ Tirer les bords, déplacer les repères bleus, couper au milieu d'un tour.
+- ☐ La forme d'onde montre-t-elle bien ce qu'on entend ?
+- ☐ Consolider le tout : même son.
+
+**Fait par la nuit** : —
+
+## 12. E-EDI-06 — ⌘Z dans un consolidé ouvert
+
+**Change** : ⌘Z défait un seul pas, sans refermer.
+**Danger** : le plus sournois. Le contenu, les autres exemplaires et le projet peuvent ne plus dire la même chose, et l'enregistrement garde l'erreur.
+**La nuit prouve** : suites de gestes au hasard, puis tout annuler : projet identique à celui d'avant l'ouverture ; tout refaire : identique à la fin.
+
+**Tes essais**
+- ☐ Trois exemplaires. En ouvrir un, faire 5 gestes, 2 ⌘Z : les deux autres suivent en direct.
+- ☐ Tout annuler, puis encore un ⌘Z : que se passe-t-il à l'ouverture, est-ce naturel ?
+- ☐ Fermer avec « Partout », puis ⌘Z. Recommencer avec « Variante ».
+- ☐ Un consolidé **dans** un consolidé : modifier le plus profond, ⌘Z à chaque étage.
+- ☐ Toucher un plugin à l'intérieur, puis ⌘Z.
+- ☐ Échap après des ⌘Z : la question ne vient que s'il reste des modifications.
+- ☐ Enregistrer, rouvrir le projet : même son, mêmes exemplaires.
+
+**Fait par la nuit** : —
+
+## 13. E-CTL-04 et E-CTL-05 — Extensions qui restent
+
+**Change** : une extension peut ajouter un outil ou un panneau permanent ; absente, ce qui vient d'elle reste dans le projet, grisé.
+**Danger** : une extension qui plante bloque l'app, une touche volée à Objekat, des données perdues.
+**La nuit prouve** : extension tuée en plein travail ; projet ouvert, enregistré et rouvert sans elle, données identiques.
+
+**Tes essais**
+- ☐ L'outil d'exemple : le prendre avec sa touche, s'en servir, en sortir avec Échap.
+- ☐ Le panneau : le laisser ouvert en travaillant, fermer et rouvrir l'app.
+- ☐ Retirer l'extension, ouvrir le projet, enregistrer, la remettre : rien n'est perdu.
+- ☐ Deux extensions qui veulent la même touche.
+- ☐ Le geste est-il celui que tu imaginais ? C'est le moment de le dire, avant d'en écrire d'autres.
+
+**Fait par la nuit** : —
