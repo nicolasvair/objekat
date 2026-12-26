@@ -249,7 +249,7 @@ def read_wav(path):
 
 def export_mix(c, path, start=None, end=None, timeout_ms=120000):
     """Renders the mix through the engine's real export (24-bit, 48 kHz WAV) and reads it back."""
-    params = {"path": path, "format": "wav", "sample_rate": SR, "bit_depth": 24}
+    params = {"path": path, "format": "wav", "sample_rate": SR, "bit_depth": 24, "overwrite": True}
     if start is not None:
         params["start"] = start
     if end is not None:

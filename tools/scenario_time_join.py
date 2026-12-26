@@ -7,7 +7,7 @@
 
 `join_groups: true` on timesel.insert_time / ripple_delete / duplicate_time: the group keeps its id,
 no second group appears, its window grows/shrinks, its children move inside, nested groups too, no
-FX link is made for the group. `join_groups` absent headless = journalled, answered "keep cut".
+FX link is made for the group. `join_groups` absent headless = refused, nothing done.
 """
 import math, os, struct, sys, tempfile, wave
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
@@ -68,11 +68,12 @@ with ObjekatClient(SOCK) as c:
     check("2: keep cut gives two groups", len(groups()) == 2, str(len(groups())))
     cmd("edit.undo")
 
-    # ── 3. headless with no answer: journalled, keep cut ────────────────────────────────────
+    # ── 3. headless with no answer: refused, untouched ────────────────────────────────────
     cmd("timesel.set", start=5.0, end=7.0, from_ruler=True)
-    cmd("timesel.insert_time")
-    check("3: no answer headless = keep cut", len(groups()) == 2, str(len(groups())))
-    cmd("edit.undo")
+    before = kids(g)
+    try: cmd("timesel.insert_time"); refused = False
+    except ObjekatError as e: refused = e.code == "invalid_state"
+    check("3: no answer headless = refused, nothing done", refused and kids(g) == before and len(groups()) == 1, str(kids(g)))
 
     # ── 4. delete time, joined ──────────────────────────────────────────────────────────────
     g, a, b, after = fixture()
