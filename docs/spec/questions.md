@@ -48,7 +48,6 @@
 | E-PRJ-04 | M-PRJ-13 | Un objet Melodyne ou un consolidé reste muet jusqu'à la réouverture du projet ; les vidéos ne sont pas gérées (`EditViewModel+VolumeEject`). |
 | E-PRJ-06 | M-PRJ-17, M-PRJ-20 | Changer d'onglet est aussi refusé pendant un rendu de consolidé, l'édition d'un consolidé et un import vidéo (`tabSwitchBlocker`). |
 | E-PRJ-07 | M-PRJ-18 | L'envoi est retiré sans rien dire. |
-| E-PRJ-08 | I-PRJ-03 | Un projet qui s'ouvre dans un nouvel onglet ne peut pas être annulé. |
 | E-EDI-01 | M-EDI-10 | Le seuil est de 50 ms (`EditViewModel+Overlaps`, `minDur`) ; le crossfade reprend le même. |
 | E-EDI-02 | M-EDI-18 | La boucle suit à l'insertion, pas à la suppression. |
 | E-EDI-03 | M-EDI-26 | À la main, un geste qui ne change rien vide « refaire » (`pushUndo`) ; l'API le remet déjà. |

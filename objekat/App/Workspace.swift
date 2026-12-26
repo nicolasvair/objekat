@@ -484,11 +484,20 @@ final class Workspace {
                 tabs[outgoingIdx].parked = outgoingParked
             }
             vm.engine?.beginHoldingParkedPlugins(forTab: activeTabID.uuidString)
-            let ok = await vm.applyProjectDocumentAsync(doc, displayName: displayName, cancellable: false,
+            let ok = await vm.applyProjectDocumentAsync(doc, displayName: displayName,
                                                         repairPluginIDs: repair)
             vm.engine?.endHoldingParkedPlugins()
+            guard ok else {
+                // Cancelled from the overlay: the new tab is not kept, the one left comes back as it was
+                // (its plugins were held, and are taken back).
+                await vm.restoreParkedProject(outgoingParked)
+                vm.engine?.expireParkedPlugins(forTab: activeTabID.uuidString)
+                if let i = tabs.firstIndex(where: { $0.id == activeTabID }) { tabs[i].parked = nil }
+                Diag.setProject(name: vm.projectName, path: vm.projectURL?.path)
+                isSwitching = false
+                return .failure(.cancelled)
+            }
             isSwitching = false
-            guard ok else { return .failure(.loadFailed) }
             vm.lastProjectLoad?.path = url.path
             vm.projectURL = url
             vm.projectName = displayName
@@ -728,10 +737,9 @@ final class Workspace {
             return
         case .failure(.loadFailed):
             // In place (`untouched`), false means ONE thing: a load the hand cancelled from the
-            // overlay (that path stays cancellable) — a decision, not a failure. In a NEW tab the
-            // load is not cancellable, so false there is a real failure, and it is said — and so
-            // is a RELOAD's, which is not cancellable either.
-            if !untouched || alreadyHeld {
+            // overlay — a decision, not a failure (in a new tab, that is `.cancelled`). A RELOAD
+            // is not cancellable: false there is a real failure, and it is said.
+            if alreadyHeld {
                 vm.notify(L("project.openFailed.title"), L("project.openFailed.info", url.lastPathComponent))
             }
         case .failure(.blocked(let reasonKey)):

@@ -4,7 +4,7 @@ Modèle : [../modele/projet.md](../modele/projet.md)
 
 - **I-PRJ-01** Plusieurs projets s'ouvrent en onglets : ⌘T nouveau, ⌘W fermer, ⌃Tab suivant, ⌃⇧Tab précédent, ⌘1 à ⌘9.
 - **I-PRJ-02** Changer d'onglet arrête la lecture ; chacun retrouve sa vue, son curseur, sa sélection, sa boucle et son annulation.
-- **I-PRJ-03** Ouvrir un projet montre un voile avec la progression et Annuler. Annuler un projet qui s'ouvre dans un nouvel onglet ferme cet onglet. **[écart E-PRJ-08]** Pas d'Annuler pour un rechargement ou un retour à un onglet : il resterait vide.
+- **I-PRJ-03** Ouvrir un projet montre un voile avec la progression et Annuler. Annuler un projet qui s'ouvre dans un nouvel onglet ferme cet onglet. Pas d'Annuler pour un rechargement ou un retour à un onglet : il resterait vide.
 - **I-PRJ-04** Fermer un projet modifié demande quoi faire.
 - **I-PRJ-05** Un geste impossible sur le moment (changer d'onglet pendant un enregistrement…) est refusé avec sa raison.
 - **I-PRJ-06** Un objet dont le fichier manque est en rouge. Clic droit dans la liste des sons : « Chercher dans le dossier » répare tout ce qu'il trouve ; « Remplacer le fichier » vaut pour la sélection ou pour tous les objets qui lisent ce fichier.
