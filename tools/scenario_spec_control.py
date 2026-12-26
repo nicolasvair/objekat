@@ -63,6 +63,18 @@ def limits(t):
     r = c("batch", commands=[{"cmd": "object.set_pan", "params": {"ids": [a], "pan": -9}}, {"cmd": "object.set_pan", "params": {"ids": [a], "pan": 0.1}}])
     t.check("in a batch, each answer says its own", '"limited"' in json.dumps(r) and json.dumps(r).count('"limited"') == 1, r)
 
+@section("I-SYS-27")
+def waits_say_where_they_are(t):
+    c = t.open()
+    r = c("job.wait", id=c("plugin.scan")["job_id"], timeout_ms=170000); r = r.get("result", r)
+    t.check("the scan says how many plugins there are to read", r.get("scanned", 0) > 0, r)
+    t.check("…names one at a time, and never goes back", r["progress"]["told"] >= 1 and r["progress"]["ordered"] and r["progress"]["last_name"], r)
+    t.check("the list is there", r["plugin_count"] >= r["scanned"], r)
+    add(c, t.sine(), start=0.0); path = t.path("dropped.wav")
+    j = c("export.run", format="wav", start=0.0, end=3.0, path=path); c("export.cancel"); c.idle(1.0)
+    t.check("an export cancelled while it prepares is dropped", not os.path.exists(path) and c("export.status").get("phase") != "finished", c("export.status"))
+    x = c.export(t.path("after.wav")); t.check("the next one goes through", max(map(abs, x[0])) > 0.01)
+
 
 if __name__ == "__main__":
     main(__doc__)

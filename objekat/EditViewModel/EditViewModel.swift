@@ -2159,7 +2159,11 @@ final class EditViewModel {
     var redoStack: [EditSnapshot] = []
 
     var availablePlugins: [AvailablePlugin] = []
-    var isScanning: Bool = false
+    var isScanning: Bool = false {
+        didSet { if !isScanning { scanProgress = nil } }
+    }
+    /// The plugin the scan is reading, and how far it is (I-SYS-27). nil out of a scan.
+    var scanProgress: PluginScanProgress?
 
     /// The plugin browser's sheet is up. Read LIVE by the app-wide key monitor (@see
     /// `TimelineKeyHandler.registerKeyMonitor`): while it is true the keys belong to the sheet, whatever

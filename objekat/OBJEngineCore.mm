@@ -8600,7 +8600,26 @@ static BOOL objVST3IsInstrument(NSURL* bundleURL) {
     return NO;
 }
 
-void objScanPlugins(juce::KnownPluginList& kl) {
+void objScanPlugins(juce::KnownPluginList& kl) { objScanPlugins(kl, {}); }
+
+OBJScanProgress objScanOnMain(void (^progress)(NSString*, NSInteger, NSInteger)) {
+    if (progress == nil) return {};
+    auto last = std::make_shared<CFAbsoluteTime>(0);
+    // The caller's own block keeps `progress` alive for as long as the scan runs.
+    return [progress, last](const juce::String& name, int done, int total) {
+        const CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+        if (done > 0 && now - *last < 0.04) return;
+        *last = now;
+        const juce::String kept = name;
+        NSString* text = [NSString stringWithUTF8String:kept.toRawUTF8()] ?: @"";
+        dispatch_async(dispatch_get_main_queue(), ^{ progress(text, done, total); });
+    };
+}
+
+void objScanPlugins(juce::KnownPluginList& kl, const OBJScanProgress& progress) {
+    // What there is to read, counted first: the AudioUnits of a kind a DAW hosts, and the VST3 bundles.
+    std::vector<std::function<void()>> toRead;
+    std::vector<juce::String> names;
     // ── AU : énumération via CoreAudio sans instanciation ─────────────────
     // AudioComponentFindNext + GetDescription + CopyName ne créent jamais
     // d'instance AU → aucun risque de crash AudioComponentInstanceDispose.
@@ -8650,7 +8669,8 @@ void objScanPlugins(juce::KnownPluginList& kl) {
             pd.numOutputChannels = 2;
             pd.isInstrument      = (t == kAudioUnitType_MusicDevice);
             pd.uniqueId          = (int)(cd.componentSubType ^ cd.componentManufacturer);
-            kl.addType(pd);
+            names.push_back(pd.name);
+            toRead.push_back([&kl, pd] { kl.addType(pd); });
             NSLog(@"[OBJ] AU trouvé: %@ / %@", name, manufacturer);
         }
     }
@@ -8670,6 +8690,10 @@ void objScanPlugins(juce::KnownPluginList& kl) {
         for (NSURL* url in enumerator) {
             if (![url.pathExtension isEqualToString:@"vst3"]) continue;
             [enumerator skipDescendants];
+            const juce::String path = juce::String::fromUTF8([url.path UTF8String]);
+            names.push_back(juce::File(path).getFileNameWithoutExtension());
+            toRead.push_back([&kl, path] { @autoreleasepool {
+            NSURL* url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path.toRawUTF8()]];
             NSURL* plistURL = [url URLByAppendingPathComponent:@"Contents/Info.plist"];
             NSDictionary* plist = [NSDictionary dictionaryWithContentsOfURL:plistURL];
             NSString* bundleName = plist[@"CFBundleName"]
@@ -8688,15 +8712,28 @@ void objScanPlugins(juce::KnownPluginList& kl) {
             kl.addType(pd);
             NSLog(@"[OBJ] VST3 trouvé: %@ (%@)%@", bundleName, url.lastPathComponent,
                   pd.isInstrument ? @" [instrument]" : @"");
+            } });
         }
+    }
+
+    const int total = (int) toRead.size();
+    for (int i = 0; i < total; ++i) {
+        if (progress) progress(names[(size_t) i], i, total);
+        toRead[(size_t) i]();
     }
 }
 
 - (void)scanPluginsWithCompletion:(void(^)(NSArray<NSDictionary*>*))completion {
+    [self scanPluginsWithProgress:nil completion:completion];
+}
+
+- (void)scanPluginsWithProgress:(void(^)(NSString*, NSInteger, NSInteger))progress
+                     completion:(void(^)(NSArray<NSDictionary*>*))completion {
+    void (^told)(NSString*, NSInteger, NSInteger) = [[progress copy] autorelease];
     auto& kl = _engine->getPluginManager().knownPluginList;
 
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        objScanPlugins(kl);
+        objScanPlugins(kl, objScanOnMain(told));
         dispatch_async(dispatch_get_main_queue(), ^{
             [self savePluginCache];
             completion([self availablePlugins]);

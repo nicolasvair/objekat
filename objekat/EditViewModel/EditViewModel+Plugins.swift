@@ -2,6 +2,12 @@ import Foundation
 import AppKit
 import SwiftUI
 
+struct PluginScanProgress: Equatable {
+    var name: String
+    var done: Int
+    var total: Int
+}
+
 extension EditViewModel {
 
     // MARK: - Plugins absent from the machine (before opening baked content)
@@ -193,7 +199,10 @@ extension EditViewModel {
     func scanPlugins() {
         guard let engine, !isScanning else { return }
         isScanning = true
-        engine.scanPlugins { [weak self] list in
+        engine.scanPlugins(progress: { [weak self] name, done, total in
+            guard let self, self.isScanning else { return }
+            self.scanProgress = PluginScanProgress(name: name, done: done, total: total)
+        }) { [weak self] list in
             let plugins = (list as? [[String: Any]] ?? []).compactMap { d in
                 Self.availablePlugin(from: d)
             }

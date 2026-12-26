@@ -104,11 +104,20 @@ extension CommandRegistry {
             // `scanPlugins` takes no completion: it flips `isScanning`. We follow that flag — it is
             // the only end-of-scan observable without touching the view-model.
             Task { @MainActor in
+                var last: PluginScanProgress?, told = 0, ordered = true
                 while vm.isScanning {
-                    try? await Task.compatSleep(.milliseconds(100))
+                    if let p = vm.scanProgress, p != last {
+                        ordered = ordered && p.done >= (last?.done ?? 0) && p.total == (last?.total ?? p.total)
+                        last = p; told += 1
+                    }
+                    try? await Task.compatSleep(.milliseconds(5))
                 }
                 JobRegistry.shared.finish(jobID, result: .object([
-                    "plugin_count": .int(vm.availablePlugins.count)
+                    "plugin_count": .int(vm.availablePlugins.count),
+                    // What the browser's bar was told while the scan ran.
+                    "scanned": .int(last?.total ?? 0),
+                    "progress": .object(["told": .int(told), "ordered": .bool(ordered),
+                                         "last_name": last.map { .string($0.name) } ?? .null])
                 ]))
             }
             return .object(["job_id": .string(jobID)])

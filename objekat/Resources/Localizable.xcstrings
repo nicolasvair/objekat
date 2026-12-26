@@ -21185,6 +21185,29 @@
         }
       }
     },
+    "plugins.scanningNamed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scanning: %1$d / %2$d — %3$@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escaneo: %1$d / %2$d — %3$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan : %1$d / %2$d — %3$@"
+          }
+        }
+      }
+    },
     "plugins.scanningShort": {
       "extractionState": "manual",
       "localizations": {

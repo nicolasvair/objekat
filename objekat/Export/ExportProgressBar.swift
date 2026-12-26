@@ -104,10 +104,8 @@ struct ExportProgressBar: View {
                     if job.isRunning {
                         Button(L("common.cancel")) { viewModel.cancelExport() }
                             .controlSize(.small)
-                            // While preparing, the engine has no render to interrupt yet — and the click
-                            // would not arrive anyway, the app being frozen. The button only appears once
-                            // the render has started.
-                            .disabled(job.isIndeterminate)
+                            // Live while preparing too: the app is frozen then, the click is delivered right after,
+                            // and the render is dropped before it starts (@see beginExportRender).
                     } else {
                         if case .finished = job.phase {
                             Button(L("export.reveal")) { viewModel.revealExportedFileInFinder() }

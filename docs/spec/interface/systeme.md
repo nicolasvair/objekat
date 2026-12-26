@@ -47,7 +47,7 @@ Exceptions : l'échelle des VU (I-MIX-11), les courbes de sonie avec leur légen
 - **I-SYS-24** Une action impossible reste visible, grisée, avec sa raison. Elle n'est absente que si elle n'a aucun sens pour ce type d'objet.
 - **I-SYS-25** Un geste refusé montre sa raison près du pointeur, avec un bip.
 - **I-SYS-26** Un mode qui change le sens des clics se voit en permanence, et Échap en sort.
-- **I-SYS-27** Au-delà d'une seconde, une attente montre sa progression, ou un rond qui tourne si sa durée est inconnue ; si elle peut être abandonnée, une croix. **[écart E-SYS-03]**
+- **I-SYS-27** Au-delà d'une seconde, une attente montre sa progression, ou un rond qui tourne si sa durée est inconnue ; si elle peut être abandonnée, une croix.
 
 ## Composants
 

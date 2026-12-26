@@ -525,6 +525,9 @@
 // scanPlugins : scan async VST3+AU, appelle completion sur le main thread avec la liste
 // Sauvegarde automatiquement le résultat dans UserDefaults.
 - (void)scanPluginsWithCompletion:(void(^)(NSArray<NSDictionary*>*))completion;
+// The same, telling on the main thread the plugin being read and the count (I-SYS-27).
+- (void)scanPluginsWithProgress:(void(^_Nullable)(NSString* _Nonnull name, NSInteger done, NSInteger total))progress
+                     completion:(void(^_Nonnull)(NSArray<NSDictionary*>* _Nonnull))completion;
 
 // clearPluginCache : supprime le cache UserDefaults (force un nouveau scan au prochain lancement)
 - (void)clearPluginCache;

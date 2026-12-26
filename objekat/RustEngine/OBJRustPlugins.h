@@ -57,10 +57,12 @@
 }
 - (BOOL)hasCachedPlugins { return [[NSUserDefaults standardUserDefaults] objectForKey:kOBJPluginCacheKey] != nil; }
 - (void)clearPluginCache { [[NSUserDefaults standardUserDefaults] removeObjectForKey:kOBJPluginCacheKey]; }
-- (void)scanPluginsWithCompletion:(void (^)(NSArray<NSDictionary*>*))completion {
+- (void)scanPluginsWithCompletion:(void (^)(NSArray<NSDictionary*>*))completion { [self scanPluginsWithProgress:nil completion:completion]; }
+- (void)scanPluginsWithProgress:(void (^)(NSString*, NSInteger, NSInteger))progress completion:(void (^)(NSArray<NSDictionary*>*))completion {
+    void (^told)(NSString*, NSInteger, NSInteger) = [[progress copy] autorelease];
     void (^done)(NSArray<NSDictionary*>*) = [[completion copy] autorelease];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        objScanPlugins(_known);
+        objScanPlugins(_known, objScanOnMain(told));
         dispatch_async(dispatch_get_main_queue(), ^{
             if (auto x = _known.createXml()) [[NSUserDefaults standardUserDefaults] setObject:rustNS(x->toString()) forKey:kOBJPluginCacheKey];
             if (done) done([self availablePlugins]);
