@@ -4073,6 +4073,52 @@
         }
       }
     },
+    "cut.refused.nothingAtBounds": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The edges of the time selection cross no object to cut"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los bordes de la zona no cruzan ningún objeto que cortar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les bords de la zone ne traversent aucun objet à couper"
+          }
+        }
+      }
+    },
+    "cut.refused.nothingAtCaret": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The cursor crosses no object to cut"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El cursor no cruza ningún objeto que cortar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le curseur ne traverse aucun objet à couper"
+          }
+        }
+      }
+    },
     "diag.issue.info": {
       "extractionState": "manual",
       "localizations": {
@@ -11157,25 +11203,94 @@
         }
       }
     },
-    "hud.crossfade.seamEmpty": {
+    "hud.crossfade.refused.mixedMedia": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "no material on either side"
+            "value": "No crossfade between a sound and a picture"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "sin materia por ninguno de los dos lados"
+            "value": "No hay crossfade entre un sonido y una imagen"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "aucune matière des deux côtés"
+            "value": "Pas de crossfade entre un son et une image"
+          }
+        }
+      }
+    },
+    "hud.crossfade.refused.noMaterial": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hidden material left on this side"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No queda materia oculta de este lado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plus de matière cachée de ce côté"
+          }
+        }
+      }
+    },
+    "hud.crossfade.refused.porthole": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No crossfade on a looping object"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay crossfade en un objeto en bucle"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas de crossfade sur un objet en boucle"
+          }
+        }
+      }
+    },
+    "hud.crossfade.refused.tooWide": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A crossfade cannot cover the whole object or its other fade"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un crossfade no puede cubrir todo el objeto ni su otro fundido"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un crossfade ne peut pas couvrir tout l’objet ni l’autre fondu"
           }
         }
       }
@@ -11682,6 +11797,351 @@
           "stringUnit": {
             "state": "translated",
             "value": "HORS DU FX LINK, POUR TOUS LES OBJETS"
+          }
+        }
+      }
+    },
+    "hud.pluginDrop.refused.audioInput": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An audio input takes no instrument"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una entrada de audio no admite instrumento"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une entrée audio ne reçoit pas d’instrument"
+          }
+        }
+      }
+    },
+    "hud.pluginDrop.refused.image": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An image effect stays on its object"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un efecto de imagen se queda en su objeto"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un effet image reste sur son objet"
+          }
+        }
+      }
+    },
+    "hud.pluginDrop.refused.inputMissing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This input is not connected"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta entrada no está conectada"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette entrée n’est pas branchée"
+          }
+        }
+      }
+    },
+    "hud.pluginDrop.refused.instrumentPlace": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An instrument goes into a MIDI object's instrument slot"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un instrumento va en el lugar de instrumento de un objeto MIDI"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un instrument va dans la place d’instrument d’un objet MIDI"
+          }
+        }
+      }
+    },
+    "hud.pluginDrop.refused.linkAlone": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An FX link moves on its own"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un FX link se mueve solo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un FX link se déplace seul"
+          }
+        }
+      }
+    },
+    "hud.pluginDrop.refused.linkAlready": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This FX link is already there"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este FX link ya está ahí"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce FX link y est déjà"
+          }
+        }
+      }
+    },
+    "hud.pluginDrop.refused.linkInLink": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An FX link cannot hold another one"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un FX link no contiene otro"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un FX link n’en contient pas un autre"
+          }
+        }
+      }
+    },
+    "hud.pluginDrop.refused.linkOnInput": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An input takes no FX link"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una entrada no admite un FX link"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une entrée ne reçoit pas de FX link"
+          }
+        }
+      }
+    },
+    "hud.pluginDrop.refused.linkToLink": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A plugin does not move from one FX link to another"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un plugin no pasa de un FX link a otro"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un plugin ne passe pas d’un FX link à un autre"
+          }
+        }
+      }
+    },
+    "hud.pluginDrop.refused.linkedIntoLink": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A plugin already linked cannot join an FX link"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un plugin ya enlazado no entra en un FX link"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un plugin déjà lié n’entre pas dans un FX link"
+          }
+        }
+      }
+    },
+    "hud.pluginDrop.refused.linkedToHost": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An FX link's plugin cannot move elsewhere, but ⌥ copies it there"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un plugin de FX link no va a otro lugar, pero ⌥ lo copia"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un plugin de FX link ne va pas ailleurs, mais ⌥ l’y copie"
+          }
+        }
+      }
+    },
+    "hud.pluginDrop.refused.linkedToSend": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An FX link's plugin cannot move to a send, but ⌥ copies it there"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un plugin de FX link no pasa a un envío, pero ⌥ lo copia"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un plugin de FX link ne va pas sur un envoi, mais ⌥ l’y copie"
+          }
+        }
+      }
+    },
+    "hud.pluginDrop.refused.mixed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These plugins cannot move together: they are not in the same FX link"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estos plugins no se mueven juntos: no son del mismo FX link"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ces plugins ne se déplacent pas ensemble : ils ne sont pas du même FX link"
+          }
+        }
+      }
+    },
+    "hud.pluginDrop.refused.notInstrument": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This slot takes an instrument"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este lugar espera un instrumento"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette place attend un instrument"
+          }
+        }
+      }
+    },
+    "hud.pluginDrop.refused.recording": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An input's chain does not change during a take"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La cadena de una entrada no cambia durante una toma"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La chaîne d’une entrée ne change pas pendant une prise"
           }
         }
       }

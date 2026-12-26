@@ -439,6 +439,9 @@ extension EditViewModel {
         /// The material the two files have between them: nil of it is a seam that cannot open at
         /// all, as opposed to one that merely cannot go this far.
         let byMaterial: Double
+        /// Whether each of the two bounds is the end of a file (else it is what an object keeps for itself).
+        let floorIsFile: Bool
+        let ceilingIsFile: Bool
 
         var centre: Double { (leftEnd + rightStart) / 2 }
         /// The widest zone whose START stays exactly where it is.
@@ -579,7 +582,9 @@ extension EditViewModel {
                                             rightStart: rightStart, rightEnd: rightEnd,
                                             headLRight: headL.right, headRLeft: headR.left,
                                             keepLeft: keepLeft, keepRight: keepRight),
-            byMaterial: currentOverlap + headL.right + headR.left))
+            byMaterial: currentOverlap + headL.right + headR.left,
+            floorIsFile: rightStart - headR.left >= left.startTime + keepLeft,
+            ceilingIsFile: leftEnd + headL.right <= rightEnd - keepRight))
     }
 
     func plannedCrossfade(leftID: UUID, rightID: UUID, width: Double,

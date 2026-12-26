@@ -374,6 +374,7 @@ extension CommandRegistry {
                             "zones": .int(tracks.count),
                             "legacy": .bool(legacy),
                             "did_change": .bool(state.didChange),
+                            "refusal": state.refusal.map { .string($0.rawValue) } ?? .null,
                             "undo_pushes": .int(vm.undoPushCount - u0),
                             "items_writes": .int(writes),
                             "lane_entries_rebuilds": .int(rebuilds),
@@ -389,6 +390,21 @@ extension CommandRegistry {
                             "commit_ms": .number(commitMs)]
             for (key, value) in video { answer[key] = value }
             return .object(answer)
+        }
+
+        register("debug.fade_edge_reach",
+                 summary: "DEBUG. How far a fade pulled outwards can carry the edge of its object, and why a crossfade "
+                        + "goes no further (`stop`: noMaterial, tooWide, mixedMedia, porthole, or null). "
+                        + "Not present in Release builds.",
+                 params: [ParamSpec("ids", "array<uuid>", "The objects held."),
+                          ParamSpec("side", "string", required: false, "out (default) | in.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let reach = vm.fadeEdgeReach(of: try p.uuids("ids").compactMap { vm.find(id: $0) },
+                                         onRight: try p.string("side", or: "out") != "in")
+            return .object(["room": reach.room.isFinite ? .number(reach.room) : .null,
+                            "stop": reach.stop.map { .string($0.rawValue) } ?? .null,
+                            "neighbours": .int(reach.neighbours.count)])
         }
 
         register("debug.crossfade_spill_preview",

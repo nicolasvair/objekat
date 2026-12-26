@@ -897,6 +897,18 @@ extension CommandRegistry {
                             "comment_ids": .array(vm.selectedCommentIDs.map { .string($0.uuidString) })])
         }
 
+        register("object.split_at_caret",
+                 summary: "The Cut tool's Return (C + ⏎): cuts at the two edges of the time selection when there is "
+                        + "one, else at the caret, the selected objects or failing that those of the caret's row. "
+                        + "Refused when nothing there can be cut.",
+                 undo: .handled) { _ in
+            let vm = try CommandContext.shared.requireViewModel()
+            guard vm.splitAtCaret() else {
+                throw CommandError(code: .invalid_state, message: "no object to cut at the caret or at the edges of the time selection")
+            }
+            return .object(["selection": .array(vm.selectedIDs.map { .string($0.uuidString) })])
+        }
+
         register("object.split_at",
                  summary: "Cuts the given objects at an instant.",
                  params: [ParamSpec("seconds", "number", "Instant to cut at."),

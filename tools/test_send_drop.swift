@@ -55,11 +55,22 @@ struct Main {
         check(Set(all.map(\.titleKey)).count == all.count, "one catalogue key per banner")
         check(all.filter(\.isRefusal).count == 4, "four refusal banners")
 
-        // INC 3: a PLUGIN refused by a send's box. Two reasons have a line; any other has none.
-        check(SendBoxPluginRefusal.titleKey(reason: "send_chain_leaves_only") == "hud.pluginDrop.send.leavesOnly",
+        // A PLUGIN that cannot go there (I-TIM-05): every reason of the resolver has its line, or is one with nothing to explain.
+        check(PluginDropRefusal.titleKey(reason: "send_chain_leaves_only") == "hud.pluginDrop.send.leavesOnly",
               "leaves only: its line")
-        check(SendBoxPluginRefusal.titleKey(reason: "chainFull") == "hud.pluginDrop.send.full", "full: its line")
-        check(SendBoxPluginRefusal.titleKey(reason: "dropped on itself") == nil, "any other refusal: the cursor alone")
+        check(PluginDropRefusal.titleKey(reason: "chainFull") == "hud.pluginDrop.send.full", "full: its line")
+        check(PluginDropRefusal.titleKey(reason: "dropped on itself") == nil, "back where it came from: the cursor alone")
+        check(PluginDropRefusal.titleKey(reason: "Une phrase") == "Une phrase", "a sentence already for the eye passes through")
+        let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        for file in ["EditViewModel/EditViewModel+PluginDrop", "Inspector/Synoptic/SynopticBoundView",
+                     "Inspector/Synoptic/VideoSynopticView", "Shared/PluginStripDropDelegate", "Timeline/TimelineView"] {
+            let text = (try? String(contentsOf: here.appendingPathComponent("objekat/\(file).swift"), encoding: .utf8)) ?? ""
+            let parts = text.components(separatedBy: ".refuse(\"").dropFirst()
+            check(!parts.isEmpty, "refusals read in \(file)")
+            for reason in parts.map({ $0.components(separatedBy: "\")")[0] }) {
+                check(PluginDropRefusal.keys[reason] != nil || PluginDropRefusal.silent.contains(reason), "« \(reason) » has its line")
+            }
+        }
 
         // The payload round-trips and is NOT a plugin payload (the doors that take plugins ignore it).
         struct PluginLike: Codable { let sourceObjectID: UUID; let pluginID: UUID }

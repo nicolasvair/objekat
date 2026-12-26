@@ -105,18 +105,46 @@ enum SendDrop {
     }
 }
 
-// A PLUGIN let go on a send's box (INC 3). What it does is the plugin resolver's business
-// (@see EditViewModel.pluginDropOutcome: move / copy, the refusals); what the band says of a REFUSAL
-// is here, pure: the two reasons a hand can meet on a box each have their line.
-enum SendBoxPluginRefusal {
-    /// The catalogue key of the line for a refusal reason of the resolver; nil = no line (the cursor
-    /// alone refuses, as everywhere else for a plugin).
+// A PLUGIN that cannot go where the hand holds it. The refusal is the resolver's business
+// (@see EditViewModel.pluginDropOutcome, whose reasons are English, for the API); what the hand is TOLD is here,
+// pure: one line per reason. Shown by the orange line of the band while the card is held.
+enum PluginDropRefusal {
+    static let keys: [String: String] = [
+        "send_chain_leaves_only": "hud.pluginDrop.send.leavesOnly",
+        "chainFull": "hud.pluginDrop.send.full",
+        "an instrument only goes to an object's instrument slot": "hud.pluginDrop.refused.instrumentPlace",
+        "the target has no instrument slot": "hud.pluginDrop.refused.instrumentPlace",
+        "an audio input takes no instrument": "hud.pluginDrop.refused.audioInput",
+        "the instrument slot takes an instrument": "hud.pluginDrop.refused.notInstrument",
+        "an FX link does not go on an input": "hud.pluginDrop.refused.linkOnInput",
+        "a block travels alone": "hud.pluginDrop.refused.linkAlone",
+        "a bin does not hold a bin": "hud.pluginDrop.refused.linkInLink",
+        "this host already holds the FX link": "hud.pluginDrop.refused.linkAlready",
+        "the target already holds this FX link": "hud.pluginDrop.refused.linkAlready",
+        "an FX link's plugin does not move to a send (⌥ copies it)": "hud.pluginDrop.refused.linkedToSend",
+        "an FX link's plugin does not move to another host (⌥ copies it)": "hud.pluginDrop.refused.linkedToHost",
+        "a drag cannot mix an FX link's plugins with plain ones": "hud.pluginDrop.refused.mixed",
+        "the plugins belong to different FX links": "hud.pluginDrop.refused.mixed",
+        "a plugin does not move from one FX link to another": "hud.pluginDrop.refused.linkToLink",
+        "a linked plugin, or one already in a block, cannot join an FX link": "hud.pluginDrop.refused.linkedIntoLink",
+        "an input's chain does not change during a recording": "hud.pluginDrop.refused.recording",
+        "this strip takes no drop now": "hud.pluginDrop.refused.recording",
+        "this input is not on the card now": "hud.pluginDrop.refused.inputMissing",
+        "this MIDI input is not here now": "hud.pluginDrop.refused.inputMissing",
+        "an image effect stays on its object": "hud.pluginDrop.refused.image",
+    ]
+    /// Nothing to explain: the card is back where it came from, over no place at all, or what was being dragged
+    /// is gone. The cursor alone says so.
+    static let silent: Set<String> = [
+        "dropped on itself", "source and target are the same object", "source and target are the same host",
+        "no such place in the chain", "no object under the cursor", "unknown target host", "unknown source host",
+        "unknown plugin", "unknown block at the drop site", "the FX link is no longer in the registry",
+    ]
+
+    /// The catalogue key of the line for a refusal, or the reason itself when it is already a sentence for the
+    /// eye (the rule on instruments and groups); nil = no line.
     static func titleKey(reason: String) -> String? {
-        switch reason {
-        case "send_chain_leaves_only": return "hud.pluginDrop.send.leavesOnly"
-        case "chainFull":              return "hud.pluginDrop.send.full"
-        default:                       return nil
-        }
+        silent.contains(reason) ? nil : keys[reason] ?? reason
     }
 }
 

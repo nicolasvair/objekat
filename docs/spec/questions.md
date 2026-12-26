@@ -9,7 +9,6 @@
 | E-MIX-18 | I-MIX-31, M-MIX-14, S-MIX-12, S-MIX-13 | Un envoi pris avant le volume ne suit ni volume ni pan ; pas de bouton. « Avant volume » est un point de prise à part, à retirer. |
 | E-MIX-19 | S-MIX-16 | Volume, pan, fenêtre et fondus d'un groupe n'agissent pas sur les envois de ses enfants. |
 | E-CRB-01 | I-CRB-01 | La ligne de vitesse s'appelle « vitesse » dans toutes les langues (`ParamRef.shortLabel`). |
-| E-CRB-02 | I-CRB-16 | Un crossfade impossible ou à sa limite ne dit pas pourquoi : l'aperçu s'arrête ou n'apparaît pas. Raisons déjà connues du code (`SeamRefusal`) : plus de matière cachée, objet en boucle, son contre image, zone trop large. |
 | E-VID-01 | S-VID-05 | L'export compose bien toutes les images ; la fenêtre d'export dit encore « image de la première vidéo ». |
 | E-VID-02 | I-VID-08 | Aucun choix : taille et cadence de la première image du projet, même hors de la plage (`videoExportFrame`). |
 | E-VID-03 | M-VID-08, I-VID-09 | Le groupe devient un simple son, sans prévenir ; l'image ne revient qu'en rouvrant le consolidé (`consolidate(groupID:)`). Rien n'écrit encore de ProRes. |
@@ -34,7 +33,6 @@
 | E-EDI-07 | S-EDI-08 | Couper pendant la lecture laisse un bloc audio de silence sur l'objet coupé (commentaire de `cutAsked`, jamais mesuré ici). Travail délicat dans le moteur. |
 | E-GRP-06 | M-GRP-10 | La boucle exclut l'inversion et la courbe de vitesse (`canLoop`, `canAutomateSpeed`). Inverser un clip en boucle l'éteint sans le dire et garde la longueur, donc une partie peut être silencieuse. Pas prioritaire. |
 | E-GRP-07 | M-GRP-08 | Couper un groupe en boucle, ou en retirer la tête, réordonne le contenu du morceau de droite depuis son bord (`loopedGroupRightHalf`, `LoopRetrim.rotation`). Remplace la décision du 15 décembre 2026. |
-| E-TIM-01 | I-TIM-05 | Quatre refus muets : poser un infini sur une ligne refusée ; C+⏎ quand le curseur ne traverse aucun objet visé (`splitAtCaret`) ; déposer un plugin là où il ne va pas, sauf sur un envoi ; étirer un fondu entre un son et une image. Vérifié pour la timeline et le dépôt de plugins, pas pour toute l'app. |
 | E-TIM-02 | I-TIM-26 | Bords, marqueurs et point d'insertion attirent à 8 px et passent tous avant la grille (`ObjectMoveSnap`) ; les bords des enfants d'un groupe ouvert n'attirent pas (`snapTargets`). |
 | E-TIM-03 | I-TIM-29 | Sur un groupe, un clip audio ou un aux, le double-clic n'agit que sur la moitié basse (`handleLaneClick`). |
 | E-TIM-04 | I-TIM-38 | Si le curseur est hors de l'écran, le zoom en largeur se centre sur le milieu de l'écran (`openHorizontalZoomSession`). |

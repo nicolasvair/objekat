@@ -225,8 +225,10 @@ extension EditViewModel {
     /// A cut from the keyboard — "C then ⏎". A time SELECTION laid down takes precedence: it is cut at its
     /// two bounds (see `splitAtTimeSelectionBounds`). Otherwise the cut is at the CARET (the black cursor),
     /// aimed at the object selection, failing that at the caret's lane.
-    func splitAtCaret() {
-        if timeSelection != nil { splitAtTimeSelectionBounds(); return }
+    /// Refuses, and says so, when nothing is there to cut (false).
+    @discardableResult
+    func splitAtCaret() -> Bool {
+        if timeSelection != nil { return splitAtTimeSelectionBounds() }
         let t = cursorPosition
         let crossing = laneEntries.filter {
             !$0.item.isInfiniteBus
@@ -241,17 +243,19 @@ extension EditViewModel {
         } else {
             targets = []
         }
-        guard !targets.isEmpty else { return }
+        guard !targets.isEmpty else { refuse(L("cut.refused.nothingAtCaret")); return false }
         cut(ids: targets.map(\.item.id), atTime: t, keeping: nil, windowOnly: true)
+        return true
     }
 
     /// Cuts at BOTH bounds of the time selection: entry AND exit. What is inside the selection
     /// becomes an object in its own right (and comes out selected, ready to be moved, deleted,
     /// grouped); what overruns stays either side. A single undo for both cuts.
-    func splitAtTimeSelectionBounds() {
-        guard let sel = timeSelection else { return }
+    @discardableResult
+    func splitAtTimeSelectionBounds() -> Bool {
+        guard let sel = timeSelection else { return false }
         let t1 = sel.timeRange.lowerBound, t2 = sel.timeRange.upperBound
-        guard t2 > t1 + 0.001 else { return }
+        guard t2 > t1 + 0.001 else { return false }
         engine?.beginPlaybackEdit()           // @see cut(ids:atTime:keeping:)
         defer { engine?.endPlaybackEdit() }
         pushUndo()
@@ -269,12 +273,13 @@ extension EditViewModel {
                 if _splitInternal(id: id, atTime: t, windowOnly: true) != nil { didSplit = true }
             }
         }
-        guard didSplit else { dropUndoPoint(); return }
+        guard didSplit else { dropUndoPoint(); refuse(L("cut.refused.nothingAtBounds")); return false }
         selectedIDs = Set(laneEntries
             .filter { sel.lanes.contains($0.displayLane) }
             .filter { $0.absStart > t1 - 0.001 && $0.absStart + $0.item.duration < t2 + 0.001 }
             .map(\.item.id))
         isDirty = true
+        return true
     }
 
     // MARK: - Cutting a detached sub-tree (the content of a group being split)

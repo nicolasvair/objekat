@@ -427,7 +427,7 @@ struct SendTapDotView: View {
 /// A plugin drag over a send's column. Like `PluginDropDelegate`, it asks the resolver about the drag in
 /// flight on every movement (the cursor, the band, the preview); unlike it, WHERE in the column the hand is
 /// decides the insertion point, read from the pure layout (@see SendCardPlacement.insertIndex). Two refusals
-/// speak on the band — a non-plain plugin, a full chain (@see SendBoxPluginRefusal) — and so does a send
+/// speak on the band — a non-plain plugin, a full chain (@see PluginDropRefusal) — and so does a send
 /// card, which a send never takes.
 struct SendColumnDropDelegate: DropDelegate {
     let placement: SynopticLayout.SendCardPlacement
@@ -464,7 +464,7 @@ struct SendColumnDropDelegate: DropDelegate {
         switch o {
         case .refuse(let why):
             dropIndex.wrappedValue = nil
-            if let key = SendBoxPluginRefusal.titleKey(reason: why) {
+            if let key = PluginDropRefusal.titleKey(reason: why) {
                 PluginDropHint.shared.present(hintKey, context: .refusal(key))
             } else {
                 PluginDropHint.shared.leave(hintKey)

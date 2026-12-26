@@ -8,7 +8,7 @@ Modèle : [../modele/edition.md](../modele/edition.md) · Courbes et fondus : [c
 - **I-TIM-02** ⌘ tenu ou lâché pendant un glisser prend effet dès que la souris bouge.
 - **I-TIM-03** Ce qu'on voit et ce qu'on attrape est la même géométrie : une poignée affichée est toujours saisissable.
 - **I-TIM-04** Une valeur posée à la main est arrondie à son cran ; l'aimant du temps ne joue pas sur les valeurs.
-- **I-TIM-05** Un geste refusé ne fait rien à moitié, et dit pourquoi (I-SYS-25). **[écart E-TIM-01]**
+- **I-TIM-05** Un geste refusé ne fait rien à moitié, et dit pourquoi (I-SYS-25).
 
 ## Cliquer et sélectionner
 

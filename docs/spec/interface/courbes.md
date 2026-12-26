@@ -25,4 +25,4 @@ Modèle : [../modele/courbes.md](../modele/courbes.md) · Son : [../moteur/courb
 
 - **I-CRB-14** Tirer un fondu par-dessus l'objet voisin ouvre un crossfade ; ses bords et son corps se saisissent.
 - **I-CRB-15** Un clic sur son corps le sélectionne. ⌫ ou un double-clic le ferme : les deux bords reviennent au milieu de la zone, sans fondu. La matière rognée reste cachée.
-- **I-CRB-16** Si le crossfade ne peut pas s'ouvrir ou s'élargir, la raison se voit pendant le geste, sur une ligne orange près du pointeur. **[écart E-CRB-02]**
+- **I-CRB-16** Si le crossfade ne peut pas s'ouvrir ou s'élargir, la raison se voit pendant le geste, sur une ligne orange près du pointeur.

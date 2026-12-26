@@ -169,5 +169,40 @@ def speed_carries_the_matter(t):
     t.check("a crop in between is what counts", state()[0] == 1.5, state())
 
 
+@section("I-TIM-05")
+def refusals_speak(t):
+    c = t.open(); src = t.sine()
+    a = add(c, src, duration=2.0); b = add(c, src, start=5.0, duration=2.0)
+    said = lambda e: e and e.code == "invalid_state"
+    c("selection.set", ids=[a]); c("caret.set", lane=0, time=3.0)
+    t.check("C + ⏎ in the void refuses", said(c.fails("object.split_at_caret")) and len(rows(c)) == 2, rows(c).keys())
+    c("caret.set", lane=0, time=1.0); c("selection.set", ids=[a]); c("object.split_at_caret")
+    t.check("…on an object it cuts", len(rows(c)) == 3, rows(c).keys()); c("edit.undo")
+    c("timesel.set", start=3.0, end=4.0, lanes=[0])
+    t.check("…at the edges of an empty zone it refuses", said(c.fails("object.split_at_caret")) and len(rows(c)) == 2)
+
+
+@section("I-CRB-16")
+def crossfade_says_why(t):
+    c = t.open(); src = t.sine(seconds=4.0)
+    reach = lambda i, side="out": c("debug.fade_edge_reach", ids=[i], side=side)
+    whole = add(c, src, duration=4.0); far = add(c, src, start=4.0, duration=4.0)
+    r = reach(whole); t.check("two whole files: nothing hidden on either side", r["room"] < 1e-6 and r["stop"] == "noMaterial", r)
+    a = add(c, src, lane=2, duration=1.0); b = add(c, src, lane=2, start=1.0, duration=1.0)
+    r = reach(a); t.check("two short objects: too wide", 0.9 < r["room"] < 1.0 and r["stop"] == "tooWide", r)
+    c("crossfade.open", left=a, right=b, width=0.5)
+    pull = lambda dx, part="sideEnd": c("debug.crossfade_drag", lefts=[a], rights=[b], part=part, dx=dx)["refusal"]
+    t.check("a zone that widens says nothing", pull([0.05]) is None); c("edit.undo")
+    t.check("a zone at its widest says why", pull([0.1, 3.0]) == "tooWide"); c("edit.undo")
+    t.check("…and falls silent when the hand comes back", pull([3.0, 0.05]) is None); c("edit.undo")
+    c("object.set_loop", id=add(c, src, lane=4, duration=1.0), enabled=False)
+    k = add(c, src, lane=4, start=1.0, duration=1.0); g = c("group.create", ids=[k])["id"]
+    c("object.set_loop", id=g, enabled=True)
+    n = [i for i, o in rows(c).items() if o["lane"] == 4 and i != g][0]
+    r = reach(n); t.check("a looping object is a wall, and says so", r["room"] < 1e-6 and r["stop"] == "porthole", r)
+    lone = add(c, src, lane=6, duration=1.0); r = reach(lone)
+    t.check("an edge with no neighbour is no crossfade", r["stop"] is None and abs(r["room"] - 3.0) < 1e-3, r)
+
+
 if __name__ == "__main__":
     main(__doc__)

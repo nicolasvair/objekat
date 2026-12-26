@@ -1116,6 +1116,9 @@ struct TimelineView: View {
                     .zIndex(2.7)
                 }
 
+                crossfadeRefusalLine
+                    .zIndex(3)
+
                 // The row an infinite bus is being carried to used to be drawn HERE, as an empty
                 // rectangle, while the band itself stayed behind at its own row. It is the band
                 // that travels now — the gesture reads like every other move of the canvas
@@ -4288,16 +4291,6 @@ struct TimelineView: View {
                     Text(L("hud.crossfade.title"))
                         .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(Color.accentColor)
-                } else if fd.seamNeighbours[fd.grabbedID] != nil,
-                          fd.edgeRoom <= EditViewModel.seamEpsilon,
-                          fd.finalFade <= EditViewModel.seamEpsilon {
-                    // The edge touches a neighbour, so pulling further would open a crossfade —
-                    // and there is nothing behind either edge to open it with. Left mute, the
-                    // gesture would look broken; it is the seam that is empty.
-                    Text(verbatim: "·").foregroundStyle(.secondary)
-                    Text(L("hud.crossfade.seamEmpty"))
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(.orange)
                 }
                 Text(verbatim: "·")
                     .foregroundStyle(.secondary)
@@ -4315,6 +4308,24 @@ struct TimelineView: View {
                 .strokeBorder(Color.accentColor.opacity(0.4), lineWidth: 1))
             .padding(.bottom, 12)
             .allowsHitTesting(false)
+        }
+    }
+
+    /// Why a crossfade does not open, or goes no wider, while the hand is pulling it: an orange line by the pointer
+    /// (I-CRB-16). In the canvas, so it follows the hand without covering what it holds.
+    @ViewBuilder
+    var crossfadeRefusalLine: some View {
+        if let (why, at) = fadeDrag.flatMap({ fd in fd.refusal.map { ($0, fd.pointer) } })
+            ?? crossfadeDrag.flatMap({ cd in cd.refusal.map { ($0, cd.pointer) } }), let key = why.titleKey {
+            Text(L(key))
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(Color.orange)
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 5))
+                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.orange.opacity(0.4), lineWidth: 1))
+                .fixedSize()
+                .offset(x: at.x + 14, y: at.y + 18)
+                .allowsHitTesting(false)
         }
     }
 
@@ -4377,7 +4388,7 @@ struct TimelineView: View {
             .padding(.bottom, 12)
             .allowsHitTesting(false)
         } else if let s = PluginDropHint.shared.state, case .refusal(let key) = s.context {
-            // A plugin a send's box refuses: why (the same orange line as a refused send).
+            // A plugin that cannot go there: why (the same orange line as a refused send).
             HStack(spacing: 7) {
                 Image(systemName: "nosign")
                     .font(.system(size: 10, weight: .semibold))

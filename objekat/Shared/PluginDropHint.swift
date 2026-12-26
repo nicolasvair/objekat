@@ -33,8 +33,8 @@ final class PluginDropHint {
     ///    why it cannot (@see SendDrop). No modifier: one send per pair, so no copy.
     ///  • `.sendChain` — a plugin going onto, or coming from, a SEND's box (INC 3): nothing = move,
     ///    ⌥ = copy.
-    ///  • `.refusal(key)` — a plugin a send's box refuses, with the catalogue key of the reason
-    ///    (@see SendBoxPluginRefusal). The only plugin refusal that speaks: elsewhere the cursor alone does.
+    ///  • `.refusal(key)` — a plugin that cannot go there, with the catalogue key of the reason
+    ///    (@see PluginDropRefusal).
     enum Context: Hashable { case host, intoBin, outOfBin, blockMove, sendChain, refusal(String), send(SendDropBanner) }
 
     struct State: Equatable {
