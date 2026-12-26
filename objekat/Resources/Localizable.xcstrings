@@ -19069,6 +19069,29 @@
         }
       }
     },
+    "midi.expression.velocity": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Velocity"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Velocidad"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vélocité"
+          }
+        }
+      }
+    },
     "midi.expression.volume": {
       "extractionState": "manual",
       "localizations": {

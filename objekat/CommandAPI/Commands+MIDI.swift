@@ -180,12 +180,12 @@ extension CommandRegistry {
                  summary: "The expressions of a MIDI clip: `[{kind, points: [[beat, value], …]}]` — beats from the clip's "
                         + "start (negative = behind a trimmed edge), a value holds until the next point. `kind`: bend "
                         + "(0…16383, 8192 = centre), pressure, cc<n>, poly<pitch> (0…127). `shown` = the one the piano roll "
-                        + "shows under its notes, null = none.",
+                        + "shows under its notes (`velocity` = the notes' velocities), null = none.",
                  params: [ParamSpec("id", "uuid", "Target MIDI clip.")]) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let clip = try CommandAdapters.requireMIDI(try p.uuid("id"), in: vm)
             return .object(["id": .string(clip.id.uuidString),
-                            "shown": .stringOrNull(vm.shownMidiExpression(of: clip)?.code),
+                            "shown": .stringOrNull(vm.showsMidiVelocities(of: clip) ? EditViewModel.velocityBandCode : vm.shownMidiExpression(of: clip)?.code),
                             "expressions": .array(clip.midiExpressions.map(CommandAdapters.expressionPayload))])
         }
 

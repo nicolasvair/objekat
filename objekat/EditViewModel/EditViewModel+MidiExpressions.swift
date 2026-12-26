@@ -30,6 +30,23 @@ extension EditViewModel {
         return MidiExpressionKind(code: choice)
     }
 
+    /// The band shows the notes' velocities (@see MidiVelocityBandView) and not an expression.
+    static let velocityBandCode = "velocity"
+    func showsMidiVelocities(of clip: SoundObject) -> Bool { midiExpressionShownByClip[clip.id] == Self.velocityBandCode }
+
+    func showMidiVelocities(inClip id: UUID) {
+        midiExpressionShownByClip[id] = Self.velocityBandCode
+        midiExpressionRange = nil
+    }
+
+    /// Lays the velocities of these notes, live (no undo point: the gesture has pushed its own).
+    func setMidiVelocities(_ velocities: [UUID: Int], inClip id: UUID) {
+        guard !velocities.isEmpty else { return }
+        updateMidiNotes(inObject: id) { notes in
+            for i in notes.indices { if let v = velocities[notes[i].id] { notes[i].velocity = v } }
+        }
+    }
+
     /// Chooses the kind shown (nil = hides the band).
     func showMidiExpression(_ kind: MidiExpressionKind?, inClip id: UUID) {
         midiExpressionShownByClip[id] = kind?.code ?? ""
