@@ -375,6 +375,15 @@ extension CommandRegistry {
         #if DEBUG
         // MARK: debug (spike, @see plan_titlebar_audio_device.md §4a)
 
+        register("debug.export_keeps_solo",
+                 summary: "A file ignores the solo. `on: true` makes this instance's exports keep it: what a solo "
+                        + "makes HEARD can then be read back from a file. Tests only.",
+                 params: [ParamSpec("on", "bool", "")]) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            vm.exportsKeepSolo = try p.bool("on")
+            return .object(["on": .bool(vm.exportsKeepSolo)])
+        }
+
         register("debug.main_menu",
                  summary: """
                  DEBUG. The menu bar as AppKit holds it: each top-level menu with its entries \

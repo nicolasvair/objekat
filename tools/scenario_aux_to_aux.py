@@ -976,6 +976,7 @@ SECTIONS = [("AA1", section_AA1), ("AA2", section_AA2), ("AA3", section_AA3), ("
             ("AA13", section_AA13), ("AA14", section_AA14)]
 
 with ObjekatClient(SOCK) as c:
+    c.send("debug.export_keeps_solo", {"on": True})   # a file ignores the solo (S-EXP-04): this is how it is heard
     B.require_audio(c)
     T.rust = c.on_rust()
     fixtures()

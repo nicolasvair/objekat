@@ -448,6 +448,7 @@ def main():
     os.makedirs(work)
     c = ObjekatClient(sock, timeout=900)
     c.connect()
+    c.send("debug.export_keeps_solo", {"on": True})   # a file ignores the solo (S-EXP-04): this is how it is heard
     result = {"label": opt.get("--label", "run"), "when": time.strftime("%Y-%m-%d %H:%M:%S"),
               "rebuilds": {}, "perf": {}}
     phase_oracle_undo(c, work, result)

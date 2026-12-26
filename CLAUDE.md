@@ -122,6 +122,7 @@ These mistakes are SILENT on a recent Mac. Run `tools/check_macos12_compat.sh` b
 - A render starts by clearing its destination: Tracktion appends otherwise.
 - A render clone is made from the TREE: a live link held outside it (trims, a send's gate and envelope) must be put
   in the export's snapshot (`OBJExportSnapshot`) and laid again on the clone, or the export silently loses it.
+- A file ignores the solo: a scenario that reads the solo back from an export asks for `debug.export_keeps_solo`.
 
 ## Model rules
 
@@ -207,6 +208,4 @@ AppKit traps:
   heard" paragraphs and, up to September 2026, the private memory note `validations-en-attente`.
 - The history's `[[name]]` links are private memory notes, not files of this repository.
 - `ContainerClipNode` cuts the AUDIO at its bounds, not the MIDI: listen before fixing.
-- A direct export (`background: false`) renders the live Edit in `sincMedium`; only a render on a copy gets
-  `sincBest`.
 - A `.wfc` is named by the file's basename: two sources of the same name invalidate each other's cache.

@@ -349,6 +349,7 @@ def section_S7(c):
 
 fixtures()
 with ObjekatClient(SOCK) as c:
+    c.send("debug.export_keeps_solo", {"on": True})   # a file ignores the solo (S-EXP-04): this is how it is heard
     B.require_audio(c)
     c.send("app.set_dialog_policy", {"policy": "assume_yes"})
     for sec, fn in (("S1", section_S1), ("S2", section_S2), ("S3", section_S3), ("S4", section_S4),

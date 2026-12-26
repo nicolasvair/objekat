@@ -4607,6 +4607,7 @@ def section_P3(c):
 
 fixtures()
 with ObjekatClient(SOCK) as c:
+    c.send("debug.export_keeps_solo", {"on": True})   # a file ignores the solo (S-EXP-04): this is how it is heard
     B.require_audio(c)
     T.rust = c.on_rust()
     c.send("app.set_dialog_policy", {"policy": "assume_yes"})

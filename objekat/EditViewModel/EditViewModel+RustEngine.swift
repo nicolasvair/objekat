@@ -43,9 +43,14 @@ extension EditViewModel {
 
     /// The document as it is HEARD: a solo is a listening state, never written in the model, and the Rust engine knows
     /// the document only. The rule stays the one of `AudibilitySnapshot`; here it is laid on a copy.
-    private func underListening(_ asked: ProjectDocument) -> ProjectDocument {
+    /// `inFile`: an export, which ignores the solo (S-EXP-04).
+    private func underListening(_ asked: ProjectDocument, inFile: Bool = false) -> ProjectDocument {
         let doc = withoutLetGoFiles(withoutRefusedRoutes(asked))
-        guard audibility.soloActive else { return doc }        // the plain mutes: the engine reads them itself
+        var inFile = inFile
+        #if DEBUG
+        if exportsKeepSolo { inFile = false }
+        #endif
+        guard audibility.soloActive, !inFile else { return doc }        // the plain mutes: the engine reads them itself
         func walk(_ list: [SoundObject], ancestors: [SoundObject]) -> [SoundObject] {
             list.map { o in
                 var r = o
@@ -142,7 +147,7 @@ extension EditViewModel {
             // Nothing of the bus it goes through: the Main alone, bare.
             doc.stems = [Stem(id: mainStemID, name: "Main", colorIndex: 0, format: .stereo)]
         } else {
-            doc = underListening(doc)
+            doc = underListening(doc, inFile: true)
         }
         folder.pointee = (projectURL?.deletingLastPathComponent().path ?? NSTemporaryDirectory()) as NSString
         return { try? JSONEncoder().encode(doc) }

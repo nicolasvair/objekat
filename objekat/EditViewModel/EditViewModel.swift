@@ -606,6 +606,12 @@ final class EditViewModel {
     /// The cached set of the objects currently audible (leaves + ancestor groups) — drives the
     /// dimming. Rebuilt by `refreshSolo` (EditViewModel+Solo) at every change of solo.
     var soloAudibleObjectIDs: Set<UUID> = []
+    /// Up while an export reads the project: its file ignores the solo. @see liftSoloForExport
+    @PerceptionIgnored var soloLiftedForExport = false
+    #if DEBUG
+    /// Tests only (`debug.export_keeps_solo`): what the solo makes heard is read back from a file.
+    @PerceptionIgnored var exportsKeepSolo = false
+    #endif
     /// The listening state frozen into values (solo + bus mutes), the single source of the silence rule.
     /// Rebuilt by `refreshAudibility` (EditViewModel+Audibility); readable from a context
     /// not MainActor-isolated, which a call to the view model would not be.

@@ -280,23 +280,26 @@ static te::ResamplingQuality objDefaultResamplingQuality() {
     return te::ResamplingQuality::sincMedium;
 }
 
-// Passe tous les clips audio d'un CLONE DE RENDU en `sincBest`, groupes compris. Ne jamais
-// l'appeler sur l'Edit vivant : le graphe d'écoute s'en trouverait reconstruit et plus lourd.
-static void objUpgradeResamplingForRender(te::ClipOwner& owner) {
+// Passe tous les clips audio d'un Edit À RENDRE en `sincBest`, groupes compris. Sur l'Edit vivant,
+// seulement pour la durée d'un rendu DIRECT (transport arrêté), qui rend ensuite la qualité d'écoute :
+// le graphe d'écoute en serait plus lourd. @see -endDirectRender
+static void objSetResampling(te::ClipOwner& owner, te::ResamplingQuality quality) {
     for (auto* c : owner.getClips()) {
         if (!c) continue;
         if (auto* wc = dynamic_cast<te::WaveAudioClip*>(c))
-            wc->setResamplingQuality(te::ResamplingQuality::sincBest);
+            wc->setResamplingQuality(quality);
         if (auto* sub = dynamic_cast<te::ClipOwner*>(c))
-            objUpgradeResamplingForRender(*sub);
+            objSetResampling(*sub, quality);
     }
 }
 
-static void objUpgradeResamplingForRender(te::Edit& clone) {
-    for (auto* t : te::getAllTracks(clone))
+static void objSetResampling(te::Edit& edit, te::ResamplingQuality quality) {
+    for (auto* t : te::getAllTracks(edit))
         if (auto* owner = dynamic_cast<te::ClipOwner*>(t))
-            objUpgradeResamplingForRender(*owner);
+            objSetResampling(*owner, quality);
 }
+
+static void objUpgradeResamplingForRender(te::Edit& edit) { objSetResampling(edit, te::ResamplingQuality::sincBest); }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // RÉGLAGES MULTI-CŒUR (plan multi-cœur, étape 1). Tous commutables PAR VARIABLE D'ENVIRONNEMENT
@@ -1963,6 +1966,10 @@ struct OBJExportSnapshot {
                    direct:(BOOL)direct
                    tStart:(double)tStart
                completion:(void(^)(BOOL ok, NSString* _Nullable errorMessage))completion;
+// The part of the freeze the solo is written in: the copy of the tree and the sends' links, read with the solo lifted.
+- (void)copyTreeWithoutSoloInto:(OBJExportSnapshot&)snap;
+// Gives a direct render's live Edit back to the listening: its resampling, its solo.
+- (void)endDirectRender;
 - (std::map<te::EditItemID, OBJTrimGains>)liveTrimTable;
 - (void)installTrimProbes:(const std::map<te::EditItemID, OBJTrimGains>&)table onClone:(te::Edit&)clone;
 - (std::map<te::EditItemID, OBJSendLink>)liveSendTable;
@@ -2236,6 +2243,8 @@ struct OBJExportSnapshot {
     // -setWetOnlyObjectIDs:): their window-fade's dry gate is shut and their post-fader sends sit
     // before it. A listening state written by the app, never an edit.
     std::unordered_set<std::string>                           _wetOnlyKeys;
+    // The MIDI clips' mutes asked for while an export copies the tree without the solo. @see -copyTreeWithoutSoloInto:
+    std::map<te::EditItemID, bool>                            _midiMutesOfCopy;
     // objectID → ObjChannelMode, en TÊTE de la plugin-list d'un clip stéréo. Absent tant que le
     // mode vaut LR : le plugin n'existe que quand il a quelque chose à faire.
     // @see updateChannelMode:forID:
@@ -4085,7 +4094,8 @@ static void configureFreshClip(const te::WaveAudioClip::Ptr& clip, const te::Cli
 - (void)setMidiClipMuted:(BOOL)muted forID:(NSString*)uuid {
     auto it = _midiClipMap.find(std::string([uuid UTF8String]));
     if (it == _midiClipMap.end()) return;
-    it->second->setMuted(muted ? true : false);
+    if (objListeningIsHeld.load(std::memory_order_relaxed)) _midiMutesOfCopy[it->second->itemID] = muted;
+    else it->second->setMuted(muted ? true : false);
 }
 
 - (BOOL)isMidiClipMutedForID:(NSString*)uuid {
@@ -5984,7 +5994,7 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
     const double tScope = juce::Time::getMillisecondCounterHiRes();
     snap->scopeMs = tScope - tFlush;
 
-    snap->state = _edit->state.createCopy();
+    [self copyTreeWithoutSoloInto:*snap];
     [self stripHiddenTracksFromRenderCopy:snap->state];
     {   // Source ARA : les retouches vivent dans l'instance, pas dans l'arbre (@see objStampARAArchives).
         // Un clip ARA écarté est hors plage (donc muet) : repassé en lecture fichier, sans Melodyne.
@@ -5998,13 +6008,48 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
     // Ce que l'arbre ne porte pas : les trims des plugins et les liens des envois. Lus ICI, une fois : le
     // clone ne lit plus rien du vivant (@see liveTrimTable, liveSendTable).
     snap->trims = [self liveTrimTable];
-    snap->sends = [self liveSendTable];
     snap->copyMs = juce::Time::getMillisecondCounterHiRes() - tScope;
     NSLog(@"[PERF] export : gel — flush %d/%d plugin(s) %.0f ms | filtre %zu plage(s) %.0f ms | copie d'arbre %.0f ms "
           @"| %zu trim(s)",
           snap->flushedCount, snap->livePluginCount, snap->flushMs, ranges.size(), snap->scopeMs, snap->copyMs,
           snap->trims.size());
     return snap;
+}
+
+- (void)copyTreeWithoutSoloInto:(OBJExportSnapshot&)snap {
+    if (_onExportLiftsSolo) {
+        // The project may be playing: what is heard stays as it is while the tree goes without its solo.
+        for (auto& [key, p] : _windowFadeMap)
+            if (auto* w = dynamic_cast<te::ObjWindowFadePlugin*>(p.get())) w->rememberShape();
+        for (auto& [key, p] : _bridgeSendMap)
+            if (auto* s = dynamic_cast<te::ObjBridgeSendPlugin*>(p.get())) s->rememberGate();
+        _midiMutesOfCopy.clear();
+        objListeningIsHeld.store(true, std::memory_order_release);
+        _onExportLiftsSolo(YES);
+    }
+    snap.state = _edit->state.createCopy();
+    snap.sends = [self liveSendTable];
+    if (_onExportLiftsSolo) {
+        // A MIDI clip's own mute is read by its node as it plays: it was written aside, and goes to the copy alone.
+        std::map<te::EditItemID, bool> mutes;
+        mutes.swap(_midiMutesOfCopy);
+        std::function<void(juce::ValueTree&)> lay = [&](juce::ValueTree& t) {
+            if (!mutes.empty() && t.hasType(te::IDs::MIDICLIP))
+                if (auto it = mutes.find(te::EditItemID::fromID(t)); it != mutes.end())
+                    t.setProperty(te::IDs::mute, it->second, nullptr);
+            for (auto child : t) lay(child);
+        };
+        if (!mutes.empty()) lay(snap.state);
+        _onExportLiftsSolo(NO);
+        _midiMutesOfCopy.clear();
+        objListeningIsHeld.store(false, std::memory_order_release);
+    }
+}
+
+- (void)endDirectRender {
+    if (!_edit) return;
+    objSetResampling(*_edit, objDefaultResamplingQuality());
+    if (_onExportLiftsSolo) _onExportLiftsSolo(NO);
 }
 
 - (std::unique_ptr<te::Edit>)cloneForExport:(const OBJExportSnapshot&)snap rangeIndex:(size_t)rangeIndex {
@@ -6034,7 +6079,7 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
     else
         NSLog(@"[PERF] export : pas de filtre IN-OUT (aucun clip)");
     if (!clone) return nullptr;
-    objUpgradeResamplingForRender(*clone);   // sincBest sur la copie ; le rendu DIRECT garde sincMedium
+    objUpgradeResamplingForRender(*clone);
 
     [self forcePluginStatesForRenderClone:*clone];
     [self installTrimProbes:snap.trims onClone:*clone];
@@ -6086,6 +6131,9 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
         // (Edit::ScopedRenderStatus) — la lecture est rendue au projet dans le completion.
         _edit->getTransport().stop(false, false);
         te::Renderer::turnOffAllPlugins(*_edit);
+        // The file's quality and the file's mix, until the render ends (@see -endDirectRender).
+        objUpgradeResamplingForRender(*_edit);
+        if (_onExportLiftsSolo) _onExportLiftsSolo(YES);
         NSLog(@"[PERF] export direct : transport arrêté et plugins déinitialisés en %.0f ms "
               @"(pas de clone, pas d'instanciation)",
               juce::Time::getMillisecondCounterHiRes() - tStart);
@@ -6114,7 +6162,7 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
     // render_utils::createRenderTask, `allowedTracks = tracksToDo.isZero() ? nullptr : …`).
     r.destFile           = juce::File(juce::String::fromUTF8([filePath UTF8String]));
     if (!objClearRenderDestination(r.destFile)) {
-        if (direct && _edit) _edit->getTransport().ensureContextAllocated();   // rendu direct : transport déjà arrêté
+        if (direct && _edit) { [self endDirectRender]; _edit->getTransport().ensureContextAllocated(); }   // rendu direct : transport déjà arrêté
         if (completion) completion(NO, @"Le fichier de destination existe et ne peut pas être remplacé.");
         return;
     }
@@ -6159,7 +6207,7 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
         if (weakSelf->_exportJobID == jobID) weakSelf->_exportJobID.clear();
         // En direct, le transport a déjà été arrêté et les plugins déinitialisés : on remet le
         // projet en état de jouer avant de rendre la main sur l'échec.
-        if (direct && weakSelf->_edit) weakSelf->_edit->getTransport().ensureContextAllocated();
+        if (direct && weakSelf->_edit) { [weakSelf endDirectRender]; weakSelf->_edit->getTransport().ensureContextAllocated(); }
         NSString* k = [NSString stringWithUTF8String:jobID.c_str()];
         void (^cb)(BOOL, NSString*) = [[weakSelf->_exportCompletions[k] retain] autorelease];
         [weakSelf->_exportCompletions removeObjectForKey:k];
@@ -6193,6 +6241,7 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
                 // que la réallocation les reprépare aux réglages de la carte son.
                 if (direct && weakSelf->_edit) {
                     te::Renderer::turnOffAllPlugins(*weakSelf->_edit);
+                    [weakSelf endDirectRender];
                     weakSelf->_edit->getTransport().ensureContextAllocated();
                 }
                 NSString* k = [NSString stringWithUTF8String:jobID.c_str()];

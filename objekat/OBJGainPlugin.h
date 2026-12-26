@@ -16,6 +16,7 @@
 #pragma once
 
 #include <tracktion_engine/tracktion_engine.h>
+#include "OBJListeningHold.h"
 
 namespace tracktion { inline namespace engine {
 
@@ -262,6 +263,8 @@ private:
 
     void updateTargets (bool updateMonoGain)
     {
+        if (objListeningIsHeld.load (std::memory_order_acquire)) return;   // the targets already asked for stay
+
         const float dB = gainParam->getCurrentValue();
         const float g  = dB <= -96.0f ? 0.0f : dbToGain (dB);
 

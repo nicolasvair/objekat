@@ -12,11 +12,16 @@ extension EditViewModel {
     /// `VideoPreviewController`, never by reading the view-model from the render thread.
     var videoObjectIndex: VideoObjectIndex {
         if let c = videoObjectIndexCache { return c }
+        let built = makeVideoObjectIndex(audibility)
+        videoObjectIndexCache = built
+        return built
+    }
+
+    private func makeVideoObjectIndex(_ audibility: AudibilitySnapshot) -> VideoObjectIndex {
         var built = VideoObjectIndex(items: items, audibility: audibility)
         built.tempo = tempo
         built.beatsPerBar = timeSigNumerator
         if let size = firstPicture(in: built)?.pixelSize { built.frame = CGSize(width: size.width, height: size.height) }
-        videoObjectIndexCache = built
         return built
     }
 }
@@ -39,7 +44,7 @@ extension EditViewModel {
 
     /// nil when the project shows nothing: no video export then.
     var videoExportFrame: VideoExportFrame? {
-        let index = videoObjectIndex
+        let index = audibility.soloActive ? makeVideoObjectIndex(audibilityOfFile) : videoObjectIndex   // no solo in a file (S-EXP-04)
         guard !index.isEmpty else { return nil }
         let fps = firstPicture(in: index)?.nominalFPS ?? 0
         return VideoExportFrame(index: index, width: Int(index.frame.width), height: Int(index.frame.height),

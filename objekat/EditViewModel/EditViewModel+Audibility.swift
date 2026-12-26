@@ -169,7 +169,9 @@ extension EditViewModel {
     /// Idempotent. The snapshot holds only what cannot be read from the object — a clip's mute,
     /// for its part, is always fresh, hence the small number of invalidation points.
     func refreshAudibility() {
-        let roots = soloRootIDs
+        // A file ignores the solo (S-EXP-04): lifted for the time an export reads the project.
+        let soloOn = hasAnySolo && !soloLiftedForExport
+        let roots = soloOn ? soloRootIDs : []
         var ancestors: Set<UUID> = []
         for id in roots {
             var anc = parentGroup(for: id)
@@ -186,8 +188,8 @@ extension EditViewModel {
         let wet = wetListening(roots: roots)
         audibility = AudibilitySnapshot(
             soloRoots:         roots,
-            soloActive:        hasAnySolo,
-            soloAudible:       soloAudibleObjectIDs,
+            soloActive:        soloOn,
+            soloAudible:       soloOn ? soloAudibleObjectIDs : [],
             mutedStemIDs:      Set(stems.filter { $0.muted && $0.id != mainStemID }.map(\.id)),
             soloRootAncestors: ancestors,
             wetAuxes:          wet.auxes,
@@ -216,6 +218,19 @@ extension EditViewModel {
         if !opening.isEmpty { resyncSoloOpenedWindows(opening) }
     }
 
+    /// The engine is about to read the project for a FILE (`true`), or has done so. @see OBJEngineCore.onExportLiftsSolo
+    func liftSoloForExport(_ lifted: Bool) {
+        #if DEBUG
+        if exportsKeepSolo { return }
+        #endif
+        guard lifted != soloLiftedForExport else { return }
+        soloLiftedForExport = lifted
+        if hasAnySolo { refreshAudibility() }
+    }
+
+    /// The composition of a file: the mutes and nothing else.
+    var audibilityOfFile: AudibilitySnapshot { AudibilitySnapshot(mutedStemIDs: audibility.mutedStemIDs) }
+
     // MARK: A direct solo opens the windows on its way (@see the header of this file)
 
     /// True if a direct solo is holding `obj`'s window OPEN on the engine side right now: a group
@@ -232,7 +247,7 @@ extension EditViewModel {
     /// quietly closing it again. An infinite object is open anyway and answers false here: it
     /// needs nothing from the solo.
     func soloOpensWindow(of obj: SoundObject) -> Bool {
-        guard hasAnySolo, !obj.isInfinite else { return false }
+        guard audibility.soloActive, !obj.isInfinite else { return false }
         switch obj.kind {
         case .group:
             return audibility.soloRootAncestors.contains(obj.id) && !obj.loopEnabled

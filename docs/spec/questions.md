@@ -76,8 +76,6 @@
 | E-AUD-03 | M-AUD-02 | La taille de bloc posée par l'API est retrouvée au lancement suivant (`audio.set_buffer_size`, `Settings.xml`). |
 | E-AUD-04 | M-AUD-05 | ⌘Z remet le tempo et les objets, pas la boucle (`tempo`, `isRestoringTransport`). |
 | E-AUD-06 | M-AUD-08, M-AUD-09, I-AUD-09 | Rien n'est verrouillable : tous les choix sont ceux de la machine. |
-| E-EXP-01 | S-EXP-03 | En direct, la qualité est un cran en dessous. |
-| E-EXP-02 | S-EXP-04 | Le solo en cours s'entend dans le fichier. |
 | E-EXP-03 | I-EXP-10 | Un son déjà introuvable au lancement est remplacé par du silence, sans rien dire. Seule la file refuse un fichier disparu après l'ajout (`checkExportSources`). |
 | E-EXP-04 | I-EXP-11 | « Fermer » marche pendant un export direct, et le projet redevient alors modifiable : aucun verrou général trouvé (`ExportPanelView`, `exportBlocksBridgeSync`). |
 | E-EXP-05 | M-EXP-13 | Le second fichier est renommé « (2) », dans la file comme entre régions (`ExportQueue`, `RegionExportNaming`). |

@@ -377,6 +377,11 @@
                   completion:(void(^)(BOOL ok, NSString* _Nullable errorMessage))completion
                   NS_SWIFT_UI_ACTOR;
 
+// A FILE IGNORES THE SOLO (docs/spec, S-EXP-04), and the solo is written in the live tree: the engine asks the app to
+// lift it (YES) right before it reads that tree for an export, and to put it back (NO) right after — in the same stretch
+// of the main thread for a copy, at the end of the render for a direct one. Never called for a bake or an object alone.
+@property (nonatomic, copy, nullable) void (^onExportLiftsSolo)(BOOL lifted);
+
 // MARK: Export — copies figées (file d'exports)
 //
 // Le rendu SUR COPIE se fait en trois temps (geler, cloner, rendre) ; ces appels exposent le premier

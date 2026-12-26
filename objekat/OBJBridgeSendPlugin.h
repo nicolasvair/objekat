@@ -129,6 +129,9 @@ public:
     void setGated (bool g) noexcept                         { gated.store (g, std::memory_order_relaxed); }
     bool isGated() const noexcept                           { return gated.load (std::memory_order_relaxed); }
 
+    /// Main thread, before the listening is held: the gate to go on playing. @see OBJListeningHold.h
+    void rememberGate() noexcept                            { rememberedGate.store (isGated(), std::memory_order_relaxed); }
+
     //==============================================================================
     // The send's PLUGINS (INC 3, docs/plan_sends_rework.md §D.2.A): a mini-chain processed on the
     // send's copy, between the tap and the envelope (then the level). It is ONE PluginList over a
@@ -283,7 +286,7 @@ private:
     /// True from `initialise` to the first block: the smoothing then takes the CURVE's value at the start instant.
     bool snapOnFirstBlock = false;
     std::unique_ptr<PluginList> chainList;      // a view on the <BRANCH> child, null without one
-    std::atomic<bool> gated { false };
+    std::atomic<bool> gated { false }, rememberedGate { false };
     int tapPosition = postFader;       // message thread only
     ObjWindowFadePlugin::Ptr envelope, retired;                 // message thread only
     std::atomic<ObjWindowFadePlugin*> envelopeRaw { nullptr };  // the audio thread's mirror
@@ -322,7 +325,7 @@ private:
 
     float currentGain() const
     {
-        if (gated.load (std::memory_order_relaxed))
+        if ((objListeningIsHeld.load (std::memory_order_acquire) ? rememberedGate : gated).load (std::memory_order_relaxed))
             return 0.0f;
 
         const float dB = levelParam->getCurrentValue();
