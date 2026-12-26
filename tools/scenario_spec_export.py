@@ -5,6 +5,7 @@
 
   S-EXP-03  a direct export resamples as well as one on a copy
   S-EXP-04  the solo has no effect on the file, sound and picture; the mutes count; the solo is still on afterwards
+  M-EXP-14  the whole project goes to the end of its last object, then until its tails have died out
 """
 import json, os, threading, time
 from spec_scenario_common import *
@@ -204,6 +205,43 @@ def no_region_on_an_object(t):
     t.check("an old file's object regions come back as markers, where they began", n[0] == 2
             and [(k["time"], k["duration"], k["name"]) for k in ks] == [(0.5, 0, "couplet"), (1.0, 0, "")], (n, ks))
     t.check("…the band's region keeps its length", [k["duration"] for l in c("marker_lane.list")["lanes"] for k in l["markers"]] == [2.0], c("marker_lane.list"))
+
+
+@section("M-EXP-14")
+def whole_project_lets_tails_finish(t):
+    c = t.open(); main = c("stem.list")["main"]
+    def whole(name, **more):
+        p = t.path(name + ".wav")
+        c.job(c("export.run", **dict({"range": "project", "format": "wav", "sample_rate": SR, "dithering": False, "path": p}, **more)))
+        x = B.read_wav(p); return x, len(x[0]) / SR
+    add(c, t.sine(seconds=2.0))
+    x, n = whole("dry")
+    t.check("no tail: the file stops with the last object", n == 2.0, n)
+    x, n = whole("dither16", dithering=True, bit_depth=16)
+    t.check("…a 16-bit dither is not a tail", n == 2.0, n)
+    aux = c("aux.create", start=1.0, end=7.0, lane=4)["id"]; c("object.set_infinite", id=aux, on=True); c.idle()
+    x, n = whole("infinite")
+    t.check("the window an infinite bus keeps does not count", n == 2.0, n)
+    d = c("plugin.add", host=main, identifier="delay")["plugin"]["id"]; c.idle()
+    copy, n = whole("copy", background=True)
+    last = max(i for i, v in enumerate(copy[0]) if abs(v) >= 3.17e-5) / SR
+    t.check("a delay on the Main: the file holds its echoes", 2.3 < n < 12 and B.rms(copy[0], 2.0, 2.3) > 1e-3, n)
+    t.check("…and stops where they fall under -90 dBFS", abs(n - last) < 0.002, (n, last))
+    direct, m = whole("direct", background=False)
+    t.check("the same file from a direct export", m == n and louder(copy, direct) < 1e-6, (m, n))
+    span = c.export(t.path("span.wav"), end=2.0)
+    t.check("a span asked for keeps its length", len(span[0]) == 2 * SR, len(span[0]))
+    c("export.queue.add", path=t.path("queue.wav"), range="project", format="wav", sample_rate=SR, dithering=False)
+    c("export.queue.wait"); q = B.read_wav(t.path("queue.wav"))
+    t.check("…and from the queue", len(q[0]) == len(copy[0]) and louder(copy, q) < 1e-6, (len(q[0]), len(copy[0])))
+    c.job(c("export.run", range="project", format="flac", path=t.path("a.flac"), sample_rate=SR))
+    wf = c("export.preview")
+    t.check("the status tells the file's length", abs(wf["rendered_duration"] - n) < 0.01, wf)
+    ks = c("plugin.get_params", plugin=d)["params"]
+    fb = [k for k in ks if "feedback" in (k.get("name", "") + str(k.get("param_id", ""))).lower()]
+    c("plugin.set_param", plugin=d, index=fb[0]["index"], value=1.0); c.idle()
+    x, n = whole("endless")
+    t.check("a tail that never dies is cut after 10 s", n == 12.0, (n, fb))
 
 
 if __name__ == "__main__":

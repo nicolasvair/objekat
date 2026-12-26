@@ -73,8 +73,14 @@ extension EditViewModel {
 
     /// The end of the content: the last instant when something sounds at the top level. The children
     /// of a group that would overrun its window are already silent — this really is the AUDIBLE span.
+    /// An infinite bus has no end of its own (M-EXP-14): only the objects an infinite group holds count.
     var projectContentEnd: Double {
-        items.map { $0.startTime + $0.duration }.max() ?? 0
+        func end(_ o: SoundObject) -> Double {
+            guard o.isInfiniteBus else { return o.startTime + o.duration }
+            guard case .group(let children, _) = o.kind else { return 0 }
+            return children.map(end).max() ?? 0
+        }
+        return items.map(end).max() ?? 0
     }
 
     /// A render launched BY HAND from the window is under way (direct, in the background, or a regions
@@ -458,6 +464,9 @@ extension EditViewModel {
             videoFrame = frame
         }
 
+        // A whole project goes on past its last object, and is cut afterwards where the tails end.
+        let rendered = settings.letsTailsFinish ? range.lowerBound...(range.upperBound + ExportTail.longest) : range
+
         let fm = FileManager.default
         var isDir: ObjCBool = false
         guard fm.fileExists(atPath: settings.folder.path, isDirectory: &isDir), isDir.boolValue,
@@ -519,7 +528,8 @@ extension EditViewModel {
         exportLoudness.removeAll()
         exportJob = ExportJob(phase: .preparing, progress: 0,
                               destination: destination, previewSource: renderTarget,
-                              renderedDuration: range.upperBound - range.lowerBound,
+                              renderedDuration: rendered.upperBound - rendered.lowerBound,
+                              askedDuration: rendered.upperBound - rendered.lowerBound,
                               settings: settings,
                               projectName: fromSnapshot ? source.projectName : projectName,
                               renderedRange: range,
@@ -551,7 +561,7 @@ extension EditViewModel {
         let queueColumnJustOpened = fromQueue && exportPanelPresented && exportQueue.items.count == 1
         let launchDelay = (panelClosingNow || queueColumnJustOpened) ? 0.4 : 0.08
         DispatchQueue.main.asyncAfter(deadline: .now() + launchDelay) { [weak self] in
-            self?.beginExportRender(source: source, range: range, settings: settings,
+            self?.beginExportRender(source: source, range: rendered, contentEnd: range.upperBound, settings: settings,
                                     renderTarget: renderTarget, destination: destination,
                                     renderBitDepth: renderBitDepth, video: videoFrame)
         }
@@ -559,7 +569,8 @@ extension EditViewModel {
 
     /// The deferred half of `runExport`: hands the render to the engine, one frame after the "Preparing"
     /// phase was drawn. Its own method, because a render of the queue may have to wait a little more.
-    private func beginExportRender(source: ExportRenderSource, range: ClosedRange<Double>,
+    /// `contentEnd` = where the last object ends; only a whole project renders further than that.
+    private func beginExportRender(source: ExportRenderSource, range: ClosedRange<Double>, contentEnd: Double,
                                    settings: ExportSettings, renderTarget: URL, destination: URL,
                                    renderBitDepth: Int, video: VideoExportFrame? = nil) {
         guard let engine = self.engine, self.exportJob?.phase == .preparing else { return }
@@ -576,24 +587,15 @@ extension EditViewModel {
         if source.isSnapshot,
            self.isLoadingProject || CommandContext.shared.workspace?.isSwitching == true {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
-                self?.beginExportRender(source: source, range: range, settings: settings,
+                self?.beginExportRender(source: source, range: range, contentEnd: contentEnd, settings: settings,
                                         renderTarget: renderTarget, destination: destination,
                                         renderBitDepth: renderBitDepth, video: video)
             }
             return
         }
-        let finish: (Bool, String?) -> Void = { [weak self] ok, errorMessage in
+        // The mix is on the disk, cut where the tails end if it had to be: the format's own work follows.
+        let place: (ClosedRange<Double>) -> Void = { [weak self] range in
             guard let self else { return }
-            self.stopExportProgressPolling()
-            // One last reading: the poll runs at 10 Hz and the render's last buckets land
-            // between two beats. Without this the waveform would stop a hair short of its end.
-            self.readExportPeaks()
-            self.readExportLoudness()
-            guard ok else {
-                try? FileManager.default.removeItem(at: renderTarget)
-                self.finishExportWithFailure(errorMessage ?? L("export.error.renderFailed"))
-                return
-            }
             switch settings.format {
             case .wav:
                 self.placeExportResult(from: renderTarget, to: destination)
@@ -613,6 +615,41 @@ extension EditViewModel {
                 }
                 self.encodeExportToVideo(renderedWave: renderTarget, destination: destination,
                                          frame: video, range: range)
+            }
+        }
+        let finish: (Bool, String?) -> Void = { [weak self] ok, errorMessage in
+            guard let self else { return }
+            self.stopExportProgressPolling()
+            // One last reading: the poll runs at 10 Hz and the render's last buckets land
+            // between two beats. Without this the waveform would stop a hair short of its end.
+            self.readExportPeaks()
+            self.readExportLoudness()
+            guard ok else {
+                try? FileManager.default.removeItem(at: renderTarget)
+                self.finishExportWithFailure(errorMessage ?? L("export.error.renderFailed"))
+                return
+            }
+            guard settings.letsTailsFinish else { place(range); return }
+            Task { @MainActor [weak self] in
+                let content = contentEnd - range.lowerBound
+                let cut = await Task.detached(priority: .userInitiated) {
+                    Result { try ExportTail.cut(renderTarget, contentEnd: content) }
+                }.value
+                guard let self else { return }
+                switch cut {
+                case .success(let length) where self.exportCancelFlag?.isCancelled != true:
+                    self.exportJob?.renderedDuration = length
+                    self.readExportPeaks()
+                    self.exportLoudness.removeAll()
+                    self.readExportLoudness()
+                    place(range.lowerBound...(range.lowerBound + length))
+                case .success:
+                    try? FileManager.default.removeItem(at: renderTarget)
+                    self.finishExportWithFailure("Cancelled")
+                case .failure(let error):
+                    try? FileManager.default.removeItem(at: renderTarget)
+                    self.finishExportWithFailure(L("export.error.move", error.localizedDescription))
+                }
             }
         }
         if case .snapshot(let id, _, let rangeIndex) = source {
@@ -973,6 +1010,11 @@ extension EditViewModel {
         guard count > 0 else { return }
         var values = [Float](repeating: 0, count: count)
         _ = values.withUnsafeMutableBytes { data.copyBytes(to: $0) }
+        // The tap's buckets divide what was ASKED; the drawing stands for the file, shorter once its tail is cut.
+        if let job = exportJob, job.renderedDuration < job.askedDuration {
+            let kept = max(1, min(count / 2, Int((Double(count / 2) * job.renderedDuration / job.askedDuration).rounded(.up))))
+            values = (0..<count).map { values[($0 / 2) * kept / (count / 2) * 2 + $0 % 2] }
+        }
         exportPeaks = values
     }
 
@@ -991,9 +1033,15 @@ extension EditViewModel {
         guard let engine,
               let data = engine.exportLoudnessBlocks(from: exportLoudness.blockCount),
               data.count >= 2 * MemoryLayout<Double>.size else { return }
-        let count = data.count / (2 * MemoryLayout<Double>.size)
+        var count = data.count / (2 * MemoryLayout<Double>.size)
         var values = [Double](repeating: 0, count: count * 2)
         _ = values.withUnsafeMutableBytes { data.copyBytes(to: $0, count: count * 2 * MemoryLayout<Double>.size) }
+        // Nothing of a tail that was cut off is measured.
+        if let job = exportJob, job.renderedDuration < job.askedDuration {
+            let kept = Int((job.renderedDuration / LoudnessAnalysis.subblockSeconds + 1e-6).rounded(.down))
+            count = min(count, kept - exportLoudness.blockCount)
+            guard count > 0 else { return }
+        }
         // Built aside and stored once: one change notification per poll, not one per sub-block.
         var analysis = exportLoudness
         for i in 0..<count { analysis.append(energy: values[i * 2], truePeak: Float(values[i * 2 + 1])) }

@@ -76,7 +76,6 @@
 | E-AUD-03 | M-AUD-02 | La taille de bloc posée par l'API est retrouvée au lancement suivant (`audio.set_buffer_size`, `Settings.xml`). |
 | E-AUD-04 | M-AUD-05 | ⌘Z remet le tempo et les objets, pas la boucle (`tempo`, `isRestoringTransport`). |
 | E-AUD-06 | M-AUD-08, M-AUD-09, I-AUD-09 | Rien n'est verrouillable : tous les choix sont ceux de la machine. |
-| E-EXP-06 | M-EXP-14 | L'export s'arrête net à la fin du dernier objet, et la fenêtre enregistrée d'un bus infini compte (`projectContentEnd`). |
 | E-SYS-01 | I-SYS-42 | À retirer du clic droit d'un objet : « Infini » (E-GRP-08), « Créer un FX link », « Chercher dans le dossier » et « Volume non connecté », ces deux derniers restant dans la liste des sons (`objectMenuEntries`, `addRelinkItems`). |
 | E-SYS-02 | I-SYS-24 | « Consolider N objets séparément » et « en N exemplaires liés » disparaissent quand ils sont impossibles, par exemple dans un projet non enregistré (`consolidateEachEntry`, `consolidateLinkedEntry`). |
 | E-SYS-03 | I-SYS-27 | La recherche de plugins ne montre ni nom ni nombre (`isScanning`). La préparation d'un export ne s'annule pas. |
@@ -140,6 +139,5 @@ Voulu, à étudier avant de décider :
 - M-AUD-04 : débrancher une vraie carte de sortie pendant la lecture ; le son doit continuer sur une autre carte.
 - S-AUD-06 : mesurer les verrous courts du moteur (`contextLock`, échange du graphe) pendant une lecture chargée.
 - S-EXP-01, 02, 05, 06 : relancer `scenario_render_latency_start.py` et `scenario_loudness.py` ; vérifier l'écrêtage à 0 dBFS sur un fichier relu.
-- E-EXP-04 : essayer de modifier un objet après avoir fermé la fenêtre pendant un export direct.
 - S-VID-01, S-VID-02 : essayer sur une vraie machine, image et son ensemble, puis avec une machine trop chargée.
 - S-VID-05 : relancer `scenario_video_export.py` et comparer l'aperçu et le fichier à l'œil.

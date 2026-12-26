@@ -181,9 +181,11 @@ extension EditViewModel {
             guard let range = exportTimeRange(for: s) else {
                 return .failure(s.rangeMode == .inOut ? .emptyRange(inOut: true) : .noObjects)
             }
+            s.spanIsWholeProject = s.letsTailsFinish
             s.explicitRange = range
             s.resolvesNameAtLaunch = false
-            ranges = [[NSNumber(value: range.lowerBound), NSNumber(value: range.upperBound)]]
+            ranges = [[NSNumber(value: range.lowerBound),
+                       NSNumber(value: range.upperBound + (s.spanIsWholeProject ? ExportTail.longest : 0))]]
             files = [s.destinationURL]
         }
         s.regionIDs = nil

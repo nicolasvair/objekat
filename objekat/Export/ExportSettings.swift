@@ -106,6 +106,11 @@ struct ExportSettings: Equatable {
     /// export a range WITHOUT moving the user's markers: a script has no business leaving traces
     /// in the project to render a file. @see EditViewModel.exportTimeRange
     var explicitRange: ClosedRange<Double>? = nil
+    /// Set with `explicitRange` when that span is a whole project frozen by the queue: the file still goes on until
+    /// the tails have died out.
+    var spanIsWholeProject: Bool = false
+    /// The file lets the tails finish after the last object (M-EXP-14, @see ExportTail).
+    var letsTailsFinish: Bool { spanIsWholeProject || (rangeMode == .wholeProject && explicitRange == nil) }
     /// `regions` scope only: the regions to render, imposed — the API's way, which must not touch
     /// the ticks the panel keeps. nil = the panel's own selection. @see EditViewModel+ExportRegions
     var regionIDs: [UUID]? = nil
@@ -198,6 +203,8 @@ struct ExportJob: Equatable {
     /// the panel's IN/OUT fields go on being editable under a running export, and the waveform's
     /// width must stand for what is BEING rendered, not for what would be rendered now.
     var renderedDuration: Double = 0
+    /// What the engine was asked to render: `renderedDuration`, until a whole project is cut where its tails end.
+    var askedDuration: Double = 0
     var settings: ExportSettings
     /// The name of the project this render was LAUNCHED from. A render on a copy outlives the tab
     /// it started in — the hand can go and work in another one — so the strip and `export.status`

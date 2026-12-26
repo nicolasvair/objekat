@@ -801,6 +801,10 @@ carried by the session:
 Removing the modals and nothing more would be replacing a freeze with a silence: every dialogue settled
 automatically is **journalled** and re-readable through `app.dialogs`.
 
+**A whole-project export lets the tails finish** (M-EXP-14): `range: "project"` goes from 0 to the end of the last
+object — an infinite bus does not count, the objects in an infinite group do — then until every channel has stayed
+under -90 dBFS for half a second, 10 s at most. `start` / `end` and the IN/OUT range keep their exact length.
+
 **A direct export locks the project** (M-EXP-04): while it runs, a command that would change the project, and
 `export.panel {open:false}`, answer `invalid_state`.
 
