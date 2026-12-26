@@ -5,13 +5,13 @@ Modèle : [../modele/audio.md](../modele/audio.md) · Son : [../moteur/audio.md]
 ## Transport
 
 - **I-AUD-01** Espace : lecture ; à l'arrêt, la tête revient au curseur. ⌥ espace : pause et reprise sur place.
-- **I-AUD-02** ↩ revient à zéro.
-- **I-AUD-03** L active la boucle ; ⌘L la pose sur la sélection et l'active. On la trace et la déplace dans la règle.
-- **I-AUD-04** Le tempo se règle à la molette ou au clavier : 1, ⇧ 0,1, ⌘ 10.
-- **I-AUD-05** Le temps s'affiche en secondes ou en mesures.
+- **I-AUD-02** ↩ ou Home arrête la lecture et remet la tête et le curseur à zéro.
+- **I-AUD-03** L allume ou éteint la boucle ; en l'allumant, il la pose sur la sélection s'il y en a une. ⌘L la pose sur la sélection et l'allume. Dans la règle, on tire ses deux bords.
+- **I-AUD-04** Le tempo se règle au clavier (↑ ↓ : 1, ⇧ 0,1, ⌘ 10, ou en tapant la valeur), en glissant sur le nombre ou à la molette dessus. Glisser et molette vont lentement et donnent des nombres entiers ; ⇧ donne les dixièmes. **[écart E-AUD-01]**
+- **I-AUD-05** La règle montre les secondes, ou les mesures en grille de mesures (secondes en gris). Le compteur à côté de Lecture reste en minutes et secondes.
 
 ## Cartes
 
-- **I-AUD-06** Le menu audio choisit sortie, entrée, fréquence, taille de bloc, et les paires de sortie.
+- **I-AUD-06** Le menu audio choisit sortie, entrée, fréquence et taille de bloc. Le son sort toujours par la paire 1-2 de la carte.
 - **I-AUD-07** L'entrée est par défaut « Même carte que la sortie ».
-- **I-AUD-08** Un problème de carte se lit dans la barre de titre : absente, fréquence refusée, entrées fermées.
+- **I-AUD-08** La barre de titre dit quand la carte est absente ou arrêtée. Une fréquence changée d'office, une entrée refusée ou un son coupé par surcharge met une pastille orange sur le bouton du menu audio ; un clic ouvre le menu, qui donne le détail. **[écart E-AUD-02]**

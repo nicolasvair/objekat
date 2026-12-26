@@ -71,6 +71,11 @@
 | E-MID-04 | M-MID-11 | La chaîne est aussi copiée sur un groupe existant entièrement vide (`RecordDropInheritance.copiesChain`). |
 | E-MID-05 | S-MID-01 | La résonance d'un instrument continue après la fin du clip, 3 s ou plus (`midiTailForKey`). `scenario_midi_release_tail.py` vérifie ce comportement et sera à changer. |
 | E-MID-06 | S-MID-04 | La correction ne regarde pas par où l'on s'écoute. À étudier : écoute par l'entrée, écoute par le groupe (latence de ses plugins et du reste du projet), en audio et en MIDI. |
+| E-AUD-01 | I-AUD-04 | Clavier seulement : ni glisser ni molette sur le tempo (`TransportView`). |
+| E-AUD-02 | I-AUD-08, S-AUD-06 | Fréquence changée et entrée refusée se lisent dans le menu, mais rien ne le signale sur le bouton (`AudioSettingsMenu`). La surcharge n'est dite nulle part. |
+| E-AUD-03 | M-AUD-02 | La taille de bloc posée par l'API est retrouvée au lancement suivant (`audio.set_buffer_size`, `Settings.xml`). |
+| E-AUD-04 | M-AUD-05 | ⌘Z remet le tempo et les objets, pas la boucle (`tempo`, `isRestoringTransport`). |
+| E-AUD-05 | M-AUD-07 | Changer la sortie, la fréquence ou la taille de bloc arrête la prise, qui est gardée ; seule l'entrée est refusée (`setOutputDevice`, `setSampleRate`, `setBufferSize`). |
 | E-EXP-01 | S-EXP-03 | En direct, la qualité est un cran en dessous. |
 | E-EXP-02 | S-EXP-04 | Le solo en cours s'entend dans le fichier. |
 | E-APP-01 | M-APP-06 | Un pan hors limites est ramené sans que la réponse le signale. Les autres valeurs restent à vérifier. |
@@ -99,6 +104,7 @@ Voulu, à étudier avant de décider :
 - Effets image ajoutés par une extension. Piste : un programme graphique (shader) fourni par l'extension.
 - Images dans les stems : un stem pourrait recevoir des images en plus du son, pour exporter la vidéo par couches (change M-MIX-07). Pas prioritaire.
 - Changer la durée d'un son sans changer sa hauteur (S-EDI-05). Le moteur actuel n'a aucune bibliothèque pour cela ; il en faudrait une compatible AGPLv3.
+- Verrouiller par projet la carte son, la fréquence ou la latence (change M-AUD-01).
 
 ## Vérifications à faire
 
@@ -130,3 +136,5 @@ Voulu, à étudier avant de décider :
 - S-LIE-05 : écouter un clip Melodyne, en lecture puis exporté.
 - `scenario_mono_remove.py`, partie F, échoue : elle attend qu'une réverbe insérée en mono rende la suite stéréo, ce que la règle M-LIE-08 ne fait plus. Test sans doute périmé.
 - Les tests Swift `fxlink_divergence` et `manual_link_migration` ne compilent plus.
+- M-AUD-04 : débrancher une vraie carte de sortie pendant la lecture ; le son doit continuer sur une autre carte.
+- S-AUD-06 : mesurer les verrous courts du moteur (`contextLock`, échange du graphe) pendant une lecture chargée.
