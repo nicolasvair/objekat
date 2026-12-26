@@ -87,6 +87,10 @@
 | E-EXP-05 | M-EXP-13 | Le second fichier est renommé « (2) », dans la file comme entre régions (`ExportQueue`, `RegionExportNaming`). |
 | E-EXP-06 | M-EXP-14 | L'export s'arrête net à la fin du dernier objet, et la fenêtre enregistrée d'un bus infini compte (`projectContentEnd`). |
 | E-EXP-07 | M-EXP-09 | L'API accepte une région sur un objet (`object.*_marker`, `duration`) ; une coupe la divise alors en deux (`splitInTime`). |
+| E-SYS-01 | I-SYS-42 | À retirer du clic droit d'un objet : « Infini » (E-GRP-08), « Créer un FX link », « Chercher dans le dossier » et « Volume non connecté », ces deux derniers restant dans la liste des sons (`objectMenuEntries`, `addRelinkItems`). |
+| E-SYS-02 | I-SYS-24 | « Consolider N objets séparément » et « en N exemplaires liés » disparaissent quand ils sont impossibles, par exemple dans un projet non enregistré (`consolidateEachEntry`, `consolidateLinkedEntry`). |
+| E-SYS-03 | I-SYS-27 | La recherche de plugins ne montre ni nom ni nombre (`isScanning`). La préparation d'un export ne s'annule pas. |
+| E-SYS-04 | I-SYS-30 | Les fenêtres des scripts reviennent toujours à leur place de départ (`ExtensionPanelWindows`, `ExtensionCanvasWindows`). |
 | E-APP-01 | M-APP-06 | Un pan hors limites est ramené sans que la réponse le signale. Les autres valeurs restent à vérifier. |
 | E-APP-02 | M-APP-10 | Fenêtre ouverte, la question peut s'afficher et bloquer le script. Sans fenêtre, la réponse est « oui, continuer » : un projet modifié n'est pas enregistré. |
 | E-APP-03 | M-APP-05 | L'API est éteinte par défaut, avec une case dans les réglages. E-APP-04 est à corriger avant ; mesurer aussi le coût au repos. |

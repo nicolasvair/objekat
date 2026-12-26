@@ -19,6 +19,7 @@ Déjà écrites ailleurs et valables partout : gestes communs (I-TIM-01 à 05), 
 - **I-SYS-08** Glisser vers le haut augmente une valeur, vers le bas la diminue. ↑ et ↓ aussi.
 - **I-SYS-09** ⌥ donne la variante du geste : copier quand on déplace, refermer le trou quand on coupe ou efface, courber quand on règle une courbe.
 - **I-SYS-10** Clic droit : les actions possibles sur ce qui est sous le pointeur, ou sur la sélection s'il en fait partie. Rien ne se modifie avant un choix.
+- **I-SYS-42** Clic droit sur un objet : dissoudre le groupe, grouper, réunir ; consolider (un, plusieurs séparément, ou en exemplaires liés), dé-consolider ; couleur ; extensions. Sur la moitié haute du bloc : créer un marqueur d'objet. Sur une zone de temps, s'ajoutent : encapsuler dans un groupe, créer un clip aux, un clip MIDI, un commentaire. Rien d'autre. **[écart E-SYS-01]**
 - **I-SYS-11** ⌫ efface ce qui est sélectionné ; sur une valeur, la remet au neutre.
 - **I-SYS-12** Échap annule le geste, le choix ou la fenêtre en cours, un niveau à la fois. Exception : sur la timeline, s'il n'y a rien à annuler, il ramène d'un coup à l'état de repos (I-TIM-13).
 - **I-SYS-13** Un geste sur un élément sélectionné vaut pour toute la sélection. Sur un élément hors sélection, il ne vaut que pour lui.
@@ -37,22 +38,22 @@ L'application est toujours sombre. Une couleur a un seul sens ; elle est toujour
 - **I-SYS-41** Cyan : une plage de temps.
 - **I-SYS-21** Couleurs d'identité (stem, objet, plugin, bac FX link) : trois palettes distinctes, choisies par l'utilisateur, sans autre sens que « c'est le même ».
 
-Exceptions : l'échelle des VU (I-MIX-11), les canaux rouge, vert, bleu des réglages d'image, la pastille « + » verte d'une copie (convention du Mac).
+Exceptions : l'échelle des VU (I-MIX-11), les courbes de sonie avec leur légende, les traits dessinés par une extension, les canaux rouge, vert, bleu des réglages d'image, la pastille « + » verte d'une copie (convention du Mac).
 
 ## États
 
 - **I-SYS-22** Survolé : léger éclaircissement, curseur adapté, et ce que fera le clic. Rien ne se déplace.
 - **I-SYS-23** Éteint, muet ou indisponible : l'élément reste à sa place, à 50 % d'opacité. Exceptions sur la timeline : un objet muet est gris, sans transparence ; un objet exclu par un solo ou par le filtre de texte est à 25 %.
-- **I-SYS-24** Une action impossible reste visible, grisée, avec sa raison ; elle ne disparaît pas.
+- **I-SYS-24** Une action impossible reste visible, grisée, avec sa raison. Elle n'est absente que si elle n'a aucun sens pour ce type d'objet. **[écart E-SYS-02]**
 - **I-SYS-25** Un geste refusé montre sa raison près du pointeur, avec un bip.
 - **I-SYS-26** Un mode qui change le sens des clics se voit en permanence, et Échap en sort.
-- **I-SYS-27** Au-delà d'une seconde, une attente montre sa progression ; si elle peut être abandonnée, une croix.
+- **I-SYS-27** Au-delà d'une seconde, une attente montre sa progression, ou un rond qui tourne si sa durée est inconnue ; si elle peut être abandonnée, une croix. **[écart E-SYS-03]**
 
 ## Composants
 
 - **I-SYS-28** Une valeur se règle dans la même case partout : glisser, flèches, chiffres, double-clic, ⌫. Un curseur coulissant suit les mêmes règles.
 - **I-SYS-29** Une fenêtre surgissante reste liée à l'élément qui l'a ouverte. Un clic dehors ou Échap la ferme, sans rien perdre.
-- **I-SYS-30** Une fenêtre séparée sert à ce qu'on garde ouvert en travaillant. Elle retrouve sa place.
+- **I-SYS-30** Une fenêtre séparée sert à ce qu'on garde ouvert en travaillant. Elle retrouve sa place, celle d'un script comprise. **[écart E-SYS-04]**
 - **I-SYS-31** Une alerte bloquante sert seulement à une question ou à un échec qu'on ne peut pas ignorer. Un geste refusé donne un petit message près du pointeur, qui s'efface seul.
 - **I-SYS-32** Une icône a un seul sens. Un bouton sans texte a une aide au survol, avec son raccourci.
 

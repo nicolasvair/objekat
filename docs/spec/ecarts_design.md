@@ -4,8 +4,9 @@ Règles : [systeme.md](interface/systeme.md). Les écarts relevés le 24 décemb
 
 ## Restent
 
+Les écarts décidés le 26 décembre 2026 (E-SYS-01 à E-SYS-04) sont dans [questions.md](questions.md).
+
 - Petite poubelle sur une pastille de couleur du Finder : taille 7, la pastille fait 9 points.
-- Courbe de sonie et repères de l'export et des fenêtres d'extension : traits jaunes.
 - Melodyne qui ne démarre pas, erreur interne d'enregistrement : encore une alerte, c'est un échec et non un refus.
 
 ## À regarder à l'écran
@@ -15,5 +16,5 @@ Règles : [systeme.md](interface/systeme.md). Les écarts relevés le 24 décemb
 
 ## Pas vérifié
 
-- Les commandes impossibles cachées au lieu d'être grisées (I-SYS-24).
-- Les attentes sans progression (I-SYS-27), l'équilibre visuel, la lisibilité.
+- L'équilibre visuel, la lisibilité.
+- Les commandes cachées au lieu d'être grisées ailleurs que dans le clic droit d'un objet (I-SYS-24).
