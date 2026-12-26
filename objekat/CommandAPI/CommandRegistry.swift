@@ -325,10 +325,7 @@ final class CommandRegistry {
     func execute(name: String, params: CommandParams) async throws -> JSONValue {
         let vm = CommandContext.shared.viewModel
         vm?.groupInstrumentRefusal = nil
-        func refusalError(_ reason: GroupInstrumentRefusal) -> CommandError {
-            CommandError(code: .invalid_state, message: "refused by an instrument group: \(reason.rawValue)",
-                         details: .object(["reason": .string(reason.rawValue)]))
-        }
+        let refusalError = Self.refusalError
         func questionError(_ q: (title: String, hint: String)) -> CommandError {
             CommandError(code: .invalid_state, message: "this command needs an answer, nothing was done: \(q.hint)",
                          details: .object(["question": .string(q.title)]))
@@ -376,6 +373,12 @@ final class CommandRegistry {
         }
         journalOutcome("ok")
         return result
+    }
+
+    static func refusalError(_ reason: GroupInstrumentRefusal) -> CommandError {
+        let message = reason == .infiniteRow ? "the row of an infinite bus takes nothing else"
+                                             : "refused by an instrument group: \(reason.rawValue)"
+        return CommandError(code: .invalid_state, message: message, details: .object(["reason": .string(reason.rawValue)]))
     }
 
     /// The journal's own readers (`diag.status`, `diag.tail`) are not journaled: polling them

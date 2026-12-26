@@ -23,7 +23,7 @@ Interface : [../interface/groupes.md](../interface/groupes.md) · Son : [../mote
 
 - **M-GRP-12** Seuls un aux et un groupe de premier niveau peuvent être infinis. Un infini n'a ni début ni fin, donc pas de boucle : le devenir éteint la boucle, qui ne revient pas toute seule ensuite.
 - **M-GRP-13** La fenêtre qu'il avait est gardée, cachée, et ne sert à rien tant qu'il est infini : ni passage, ni chevauchement.
-- **M-GRP-14** Sa ligne n'accueille rien d'autre : y poser un objet est refusé. **[écart E-GRP-09]**
+- **M-GRP-14** Sa ligne n'accueille rien d'autre : y poser un objet est refusé.
 - **M-GRP-15** Copier une zone ne copie jamais un infini.
 
 ## Consolidé

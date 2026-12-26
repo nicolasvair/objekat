@@ -2629,10 +2629,8 @@ extension TimelineView {
 
     /// Carrying an infinite bus onto another row (@see InfiniteBusDragState).
     ///
-    /// Nothing is applied until the hand lets go, unlike the band's marks: a row change here can
-    /// SWAP two buses, and a swap replayed on every frame would have the pair flickering past each
-    /// other all the way down the timeline. So the gesture previews and the drop commits — one
-    /// undo point, pushed only for a move that really happens.
+    /// Nothing is applied until the hand lets go, unlike the band's marks: the gesture previews and
+    /// the drop commits — one undo point, pushed only for a move that really happens.
     func handleInfiniteBusDrag(_ value: CanvasDrag, phase: DragPhase) {
         guard var state = infiniteBusDrag else { return }
         let dl = Int((Double(value.translation.height) / laneStep).rounded())
@@ -2643,7 +2641,11 @@ extension TimelineView {
 
         guard phase == .ended else { infiniteBusDrag = state; return }
         infiniteBusDrag = nil
-        guard state.travelled, state.accepted else { return }
+        guard state.travelled else { return }
+        guard state.accepted else {
+            if state.baseTravel != 0 { viewModel.refuse(L("infinite.row.taken")) }
+            return
+        }
         viewModel.pushUndo()
         let done = state.isAltCopy
             ? viewModel.copyInfiniteBlock(ids: state.ids, by: travel.base, notes: state.notes)

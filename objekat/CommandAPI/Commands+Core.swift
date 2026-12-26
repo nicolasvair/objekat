@@ -720,6 +720,9 @@ extension CommandRegistry {
                 throw CommandError(code: .invalid_state, message: "refused by an instrument group",
                                    details: .object(["reason": .string(vm.takeGroupInstrumentRefusal()?.rawValue ?? "")]))
             }
+            if intoGroup == nil, vm.refusesInfiniteRow([vm.baseLaneForDisplay(object.lane)]) {
+                throw CommandRegistry.refusalError(vm.takeGroupInstrumentRefusal() ?? .infiniteRow)
+            }
             let placed: SoundObject
             if let groupID {
                 vm.addChild(object, toGroupID: groupID)
@@ -759,9 +762,9 @@ extension CommandRegistry {
         register("object.move",
                  summary: "Moves an object: a new lane and/or a new start. An INFINITE BUS has "
                         + "neither start nor end, so only its lane moves, and it moves by the "
-                        + "band's own rule: an empty row takes it, a row holding one other "
-                        + "infinite bus SWAPS with it, and any other occupied row refuses it "
-                        + "(invalid_state) — the same answer the drag gives. A ROOT object cannot start "
+                        + "band's own rule: an empty row takes it, an occupied one refuses it, even by another "
+                        + "infinite bus (invalid_state) — the same answer the drag gives. Nor can anything else be "
+                        + "set down on the row of an infinite bus. A ROOT object cannot start "
                         + "before 0 (clamped); a CHILD of a group can — the wall at 0 is the group's.",
                  params: [ParamSpec("id", "uuid", "Object to move."),
                           ParamSpec("lane", "int", required: false, "New lane."),
@@ -804,6 +807,10 @@ extension CommandRegistry {
                 return .object(["id": .string(id.uuidString),
                                 "lane": .int(landed),
                                 "start": .number(vm.find(id: id)?.startTime ?? current.startTime)])
+            }
+            if let lane, max(0, lane) != current.lane, vm.items.contains(where: { $0.id == id }),
+               vm.refusesInfiniteRow([lane]) {
+                throw CommandRegistry.refusalError(vm.takeGroupInstrumentRefusal() ?? .infiniteRow)
             }
             // The crossfade FOLLOWS, exactly as it does under the hand: the zone is the span the
             // two share, and moving one of them changes that span and nothing else. This command

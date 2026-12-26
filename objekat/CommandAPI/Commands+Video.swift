@@ -50,7 +50,7 @@ extension CommandRegistry {
             } catch let e as VideoImportError {
                 let code: CommandError.Code
                 switch e {
-                case .cancelled, .projectChanged, .needsSave, .instrumentGroup: code = .invalid_state
+                case .cancelled, .projectChanged, .needsSave, .instrumentGroup, .infiniteRow: code = .invalid_state
                 case .refused, .audioOnly: code = .bad_params
                 case .extractionFailed: code = .engine_error
                 }

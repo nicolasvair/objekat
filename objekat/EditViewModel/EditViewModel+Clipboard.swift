@@ -391,7 +391,7 @@ extension EditViewModel {
 
         // An instrument group takes no audio, no aux, no second instrument (E5): the whole paste is refused, whole.
         // (A comment is no sound: it is not asked about.)
-        if refusesAdding(targets: targets.map { ($0.copy, $0.groupID) }) { return }
+        if refusesAdding(targets: targets.map { t in var o = t.copy; o.lane = t.lane; return (o, t.groupID) }) { return }
 
         // The comments' places, read on the display as it is NOW — before the objects below move the rows.
         let notePlan = planCommentPaste(cb.comments, dt: pasteDt, laneShift: laneShift,
@@ -1231,7 +1231,7 @@ extension EditViewModel {
             obj.lane = max(0, anchor.lane + dl)
             return obj
         }
-        if refusesPlacing(carried, snapshot: snapshot, excludingGroups: excluded) { return }
+        if refusesPlacing(carried, snapshot: snapshot, excludingGroups: excluded, leaving: Set(anchors.keys)) { return }
 
         // A translate lifts each object out and puts it back somewhere else — another
         // lane, inside a group, out of one. Every one of those ENDS a crossfade, and
@@ -1264,7 +1264,6 @@ extension EditViewModel {
             }
 
             for obj in placed { resolveOverlaps(for: obj.id) }
-            if dl != 0 { giveInfiniteBusesOwnRow(metBy: Set(placed.map(\.id))) }
             applyCommentCarry(noteCarry, dt: dt, copying: false)
             selectedIDs = Set(placed.map(\.id))
             isDirty = true

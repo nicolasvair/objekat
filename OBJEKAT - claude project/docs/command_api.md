@@ -2067,12 +2067,12 @@ only thing a move can mean for it is a change of ROW. `object.move` with a `lane
 it answers by the band's own rule rather than writing the lane as given:
 
 - an **empty** row takes it;
-- a row holding **one other infinite bus and nothing else** SWAPS with it — the two full-width
-  bands trade rows, which is what reordering a stack of buses needs and what would otherwise
-  require a free row to shuffle through;
-- any other occupied row **refuses** it (`invalid_state`), and nothing moves at all. A bus set down
-  on a clip would cover it whole, which is exactly what `moveInfiniteBusToOwnLane` exists to avoid
-  when one is created.
+- an occupied row **refuses** it (`invalid_state`, `details.reason = "infiniteRow"`), even when what it holds
+  is another infinite bus, and nothing moves at all.
+
+The other way round, the row of an infinite bus takes nothing else: a drop, a paste, an import, a creation or an
+`object.add` / `object.move` that would put a finite object there is refused whole, with the same reason. Only a COPY
+of an infinite bus asks for nothing: it gets a row of its own, just below.
 
 Asking for the row it already sits on is a no-op and answers its current lane. A `start` sent
 ALONGSIDE a `lane` is left alone — a band has nowhere to start — while a `start` on its own still

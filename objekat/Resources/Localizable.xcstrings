@@ -12675,6 +12675,29 @@
         }
       }
     },
+    "infinite.row.taken": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An infinite bus has its row to itself: choose an empty row."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un infinito tiene su propia fila: elija una fila vacía."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un infini a sa ligne à lui : choisissez une ligne vide."
+          }
+        }
+      }
+    },
     "inputCard.lost.info": {
       "extractionState": "manual",
       "localizations": {

@@ -119,8 +119,32 @@ def dissolving_keeps_what_was_heard(t):
     edges = [int(x * SR) for x in (1.0, 3.0, 4.5)]
     worst = max(abs(x - y) for p, q in zip(before, after) for i, (x, y) in enumerate(zip(p, q)) if all(abs(i - e) > 300 for e in edges))
     t.check("the file sounds the same", worst < 1e-4, worst)
-    c("edit.undo"); c.idle()
+    c("edit.undo"); c.idle(); c("group.expand", id=g, expanded=True)
     t.check("⌘Z gives everything back", k in rows(c) and spans(c, a, b) == [(0, 3), (3, 6)], rows(c))
+
+
+@section("M-GRP-14")
+def an_infinite_has_its_row(t):
+    c = t.open(); src = t.sine()
+    k = add(c, src, start=1.0); x = c("aux.create", start=0.0, end=2.0, lane=1)["id"]; y = c("aux.create", start=0.0, end=2.0, lane=3)["id"]
+    for i in (x, y): c("object.set_infinite", id=i, on=True)
+    before = {i: (o["lane"], o["start"]) for i, o in rows(c).items()}
+    def refused(name, cmd, **kw):
+        e = c.fails(cmd, **kw); now = {i: (o["lane"], o["start"]) for i, o in rows(c).items()}
+        t.check(name + ": refused, nothing moved", e and "infinite" in str(e) and now == before, (e, now))
+    refused("an infinite onto another", "object.move", id=x, lane=3)
+    refused("an infinite onto a clip", "object.move", id=x, lane=0)
+    refused("a clip onto an infinite", "object.move", id=k, lane=1)
+    refused("a drop", "debug.move_drop", id=k, dt=0.0, dl=1)
+    refused("an ⌥ copy", "debug.move_drop", id=k, dt=0.0, dl=1, alt=True)
+    refused("a new file", "object.add", path=src, lane=1, start=5.0)
+    refused("a new aux", "aux.create", start=5.0, end=6.0, lane=3)
+    refused("a new MIDI clip", "midi.create_clip", start=5.0, end=6.0, lane=1)
+    c("selection.set", ids=[k]); c("clipboard.copy"); c("caret.set", lane=1, time=6.0)
+    refused("a paste", "clipboard.paste")
+    c("object.move", id=x, lane=5)
+    t.check("an empty row takes it", rows(c)[x]["lane"] == 5, rows(c)[x])
+    c("object.move", id=k, lane=1); t.check("…and the one it left is free again", rows(c)[k]["lane"] == 1, rows(c)[k])
 
 
 if __name__ == "__main__":

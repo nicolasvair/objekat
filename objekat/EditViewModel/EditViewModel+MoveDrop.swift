@@ -91,6 +91,8 @@ extension EditViewModel {
         if case .reparent(let targetGroup, _) = decision, refusesAdding(ids: ids, toGroup: targetGroup) {
             return .cancel
         }
+        if plan == nil, refusesInfiniteRows(decision, ids: ids, anchors: anchors, grabbed: grabbedAnchor.lane,
+                                            isAltCopy: isAltCopy) { return .cancel }
         // Nothing is touched before the guards: a `cancel`, or a decision that needs a source
         // group the objects do not have, leaves no undo point behind.
         switch decision {
@@ -214,7 +216,7 @@ extension EditViewModel {
                                               lane: max(0, anchor.lane + dActual)))
                 }
                 for obj in copies { add(obj) }
-                // An infinite bus copied along, or met by a copy: never two things on its row.
+                // An infinite bus copied along: never two things on its row.
                 settleCopiedRows(copies.map(\.id))
                 // Every kind, as `altEjectFromGroup` and the paste do: a pose OVERWRITES wherever it
                 // lands. Filtered to clips, an ⌥-copied GROUP was laid over its neighbour of the same
@@ -234,10 +236,31 @@ extension EditViewModel {
                     }
                 }
                 for id in anchors.keys { resolveOverlaps(for: id) }
-                if dActual != 0 || plan != nil { giveInfiniteBusesOwnRow(metBy: ids) }
             }
         }
         return decision
+    }
+
+    /// Would this drop put two things on the row of an infinite bus (M-GRP-14, I-GRP-08)? Refused whole, and said.
+    /// An infinite one being copied is not asked: its copy takes a row of its own (@see settleCopiedRows).
+    private func refusesInfiniteRows(_ decision: MoveDropResolution.Decision, ids: Set<UUID>,
+                                     anchors: [UUID: (start: Double, lane: Int)], grabbed: Int, isAltCopy: Bool) -> Bool {
+        let lane: Int
+        switch decision {
+        case .root(let l), .eject(let l): lane = l
+        default: return false
+        }
+        if case .root = decision, lane == grabbed, !isAltCopy { return false }   // in time only: the rows do not change
+        let staying = isAltCopy ? [] : ids
+        let buses = ids.filter { find(id: $0)?.isInfiniteBus == true }
+        if !isAltCopy, !buses.isEmpty {
+            let held = Set(items.filter { !ids.contains($0.id) }.map(\.lane))
+            if buses.contains(where: { held.contains(max(0, (anchors[$0]?.lane ?? 0) + lane - grabbed)) }) {
+                return refuseGroupInstrument(.infiniteRow)
+            }
+        }
+        return refusesInfiniteRow(anchors.filter { !buses.contains($0.key) }.map { $0.value.lane + lane - grabbed },
+                                  leaving: staying)
     }
 
     /// What `commitSelectionMove` did.

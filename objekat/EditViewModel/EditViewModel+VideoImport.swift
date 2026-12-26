@@ -32,6 +32,8 @@ enum VideoImportError: Error {
     case needsSave
     /// The target group carries an instrument and takes no audio.
     case instrumentGroup
+    /// The target row is an infinite bus's (M-GRP-14).
+    case infiniteRow
     /// Nothing was imported because it was cancelled.
     case cancelled
     /// The document changed (another project opened, a tab switched) while the audio was extracted.
@@ -62,6 +64,7 @@ enum VideoImportError: Error {
         case .audioOnly: return L("video.import.refused.audioOnly")
         case .needsSave: return L("video.import.needsSave.info")
         case .instrumentGroup: return L("video.import.refused.instrumentGroup")
+        case .infiniteRow: return L("infinite.row.taken")
         case .cancelled: return L("video.import.cancelled")
         case .projectChanged: return L("video.import.projectChanged")
         case .extractionFailed(let name, let track, let codec, let reason):
@@ -82,6 +85,7 @@ enum VideoImportError: Error {
         case .audioOnly: return "audio_only"
         case .needsSave: return "needs_save"
         case .instrumentGroup: return "instrument_group"
+        case .infiniteRow: return "infinite_row"
         case .cancelled: return "cancelled"
         case .projectChanged: return "project_changed"
         case .extractionFailed: return "extraction_failed"
@@ -226,7 +230,7 @@ extension EditViewModel {
                                     kind: .clip(filePath: url.path, sourceOffset: 0, fileDuration: info.movieDuration,
                                                 speedRatio: 1, isReversed: false))
             if refusesAdding([probe], toGroup: gid) { throw VideoImportError.instrumentGroup }
-        }
+        } else if refusesInfiniteRow([baseLaneForDisplay(lane)]) { throw VideoImportError.infiniteRow }
         if cancel.isCancelled { throw VideoImportError.cancelled }
 
         // 1. Extract every audio track, off the model, into a staging folder of the project.

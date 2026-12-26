@@ -36,6 +36,8 @@ enum GroupInstrumentRefusal: String, CaseIterable, Equatable {
     case audioInput
     /// An instrument put on a group that already sits under an instrument group.
     case insideInstrumentGroup
+    /// Not an instrument's rule, but it is asked at the same doors: the row of an infinite bus takes nothing (M-GRP-14).
+    case infiniteRow
 }
 
 enum GroupInstrumentRule {

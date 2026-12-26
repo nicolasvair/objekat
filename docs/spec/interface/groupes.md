@@ -17,7 +17,7 @@ Modèle : [../modele/groupes.md](../modele/groupes.md) · Son : [../moteur/group
 ## Infini
 
 - **I-GRP-07** « Infini » se coche dans le synoptique d'un aux ou d'un groupe, et seulement là. Il prend une ligne à lui, d'un bout à l'autre.
-- **I-GRP-08** Il ne se déplace que verticalement, vers une ligne vide ; une ligne occupée, même par un autre infini, le refuse. **[écart E-GRP-09]** Sa copie prend une nouvelle ligne juste dessous.
+- **I-GRP-08** Il ne se déplace que verticalement, vers une ligne vide ; une ligne occupée, même par un autre infini, le refuse. Sa copie prend une nouvelle ligne juste dessous.
 - **I-GRP-09** Sur une sélection mixte, la commande rend tout infini.
 
 ## Consolidé

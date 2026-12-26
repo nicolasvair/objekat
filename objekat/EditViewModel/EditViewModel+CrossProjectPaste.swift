@@ -54,7 +54,7 @@ extension EditViewModel {
 
         // An instrument group takes no audio, no aux, no second instrument (E5): the whole paste is refused, whole,
         // before anything is registered on this side.
-        if refusesAdding(targets: targets.map { ($0.copy, $0.groupID) }) { return }
+        if refusesAdding(targets: targets.map { t in var o = t.copy; o.lane = t.lane; return (o, t.groupID) }) { return }
 
         // The free comments land like the objects do (`pastePlacement`: the open group under the
         // anchor row takes them, else the timeline) — their place is read on the display as it is
