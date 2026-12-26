@@ -45,5 +45,25 @@ def shortest_remnant(t):
     t.check("the same inside a group", b in rows(c) and k in rows(c), rows(c).keys())
 
 
+@section("M-EDI-18")
+def loop_follows_time(t):
+    c = t.open(); src = t.sine()
+    add(c, src); add(c, src, start=6.0)
+    def loop():
+        s = c("transport.state"); return s["loop_enabled"], s.get("loop_region")
+    c("debug.transport_loop", start=5.0, end=7.0); before = loop()
+    c("timesel.set", start=2.0, end=3.0, from_ruler=True); c("timesel.ripple_delete")
+    t.check("a second removed before the loop slides it back", loop() == (True, [4.0, 6.0]), loop())
+    c("edit.undo"); t.check("⌘Z gives it back", loop() == before, loop())
+    c("edit.redo"); t.check("« redo » moves it again", loop() == (True, [4.0, 6.0]), loop()); c("edit.undo")
+    c("timesel.set", start=6.0, end=8.0, from_ruler=True); c("timesel.ripple_delete")
+    t.check("the part removed inside it shortens it", loop() == (True, [5.0, 6.0]), loop())
+    c("edit.undo"); c("timesel.set", start=4.5, end=7.5, from_ruler=True); c("timesel.ripple_delete")
+    t.check("everything it surrounds removed, it goes off", loop()[0] is False, loop())
+    c("edit.undo"); t.check("⌘Z turns it on again", loop() == before, loop())
+    c("timesel.set", start=2.0, end=3.0, lanes=[0]); c("timesel.ripple_delete")
+    t.check("a zone traced in the timeline leaves it alone", loop() == before, loop())
+
+
 if __name__ == "__main__":
     main(__doc__)

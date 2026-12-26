@@ -442,14 +442,26 @@ extension EditViewModel {
     }
 
     /// The playback loop's share: it slides when it starts at or after `lo`, and is LENGTHENED when
-    /// it contains `lo` (the passage it names has grown). Returns true if it changed. The loop is
-    /// not in the undo snapshot — this is the one part of the gesture ⌘Z does not give back.
+    /// it contains `lo` (the passage it names has grown). Returns true if it changed.
     @discardableResult
     func insertLoopRegion(at lo: Double, length: Double) -> Bool {
         guard length > 0.001, let r = loopRegion else { return false }
         let moved = r.insertingTime(at: lo, length: length)
         guard moved != r else { return false }
+        noteLoopInUndo()
         loopRegion = moved
+        return true
+    }
+
+    /// The same under a removal of [lo, hi]. Everything it surrounds taken out, it goes off.
+    @discardableResult
+    func rippleLoopRegion(removing lo: Double, _ hi: Double) -> Bool {
+        guard hi - lo > 0.001, let r = loopRegion else { return false }
+        let left = r.removingTime(from: lo, to: hi)
+        guard left != r else { return false }
+        noteLoopInUndo()
+        if left == nil { loopModeEnabled = false }
+        loopRegion = left
         return true
     }
 }

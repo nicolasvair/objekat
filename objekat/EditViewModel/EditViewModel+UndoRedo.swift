@@ -18,6 +18,7 @@ extension EditViewModel {
         // What the cut after this point did to the mappings travels with the pair of states (@see EditSnapshot.mappingCuts):
         // the redo step will find it on the snapshot the live state leaves behind.
         live.mappingCuts = snapshot.mappingCuts
+        if snapshot.loop != nil { live.loop = loopState }
         redoStack.append(live)
         applySnapshot(snapshot, live: live)
         if !snapshot.mappingCuts.isEmpty { applyMappingCutEffects(snapshot.mappingCuts, reverse: true) }
@@ -33,6 +34,7 @@ extension EditViewModel {
         }
         Diag.log(.undo, "redo (pile \(undoStack.count) → \(undoStack.count + 1), redo \(redoStack.count))")
         live.mappingCuts = snapshot.mappingCuts
+        if snapshot.loop != nil { live.loop = loopState }
         undoStack.append(live)
         applySnapshot(snapshot, live: live)
         if !snapshot.mappingCuts.isEmpty { applyMappingCutEffects(snapshot.mappingCuts, reverse: false) }
@@ -46,6 +48,14 @@ extension EditViewModel {
     func dropUndoPoint() {
         guard let point = undoStack.popLast() else { return }
         if redoStack.isEmpty { redoStack = point.heldRedo }
+    }
+
+    private var loopState: LoopState { LoopState(region: loopRegion, enabled: loopModeEnabled) }
+
+    /// Before the gesture under way moves the loop: ⌘Z will give it back.
+    func noteLoopInUndo() {
+        guard let last = undoStack.indices.last, undoStack[last].loop == nil else { return }
+        undoStack[last].loop = loopState
     }
 
     /// For a door that asks `canUndo` / `canRedo` before it acts.
@@ -229,6 +239,7 @@ extension EditViewModel {
         if let n = snapshot.timeSigNumerator { timeSigNumerator = n }
         if let d = snapshot.timeSigDenominator { timeSigDenominator = d }
         isRestoringTransport = false
+        if let loop = snapshot.loop { loopRegion = loop.region; loopModeEnabled = loop.enabled }
 
         // A tempo change remaps the positions on the engine side without going through the model:
         // nothing is "untouched" there any more, so everything is pushed again.

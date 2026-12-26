@@ -240,6 +240,9 @@ struct EditSnapshot {
     // step finds it). Empty for every other gesture, hence for almost every snapshot. It is NOT part of what `isPatchable`
     // compares (that is the objects alone): an undo is never turned into a rebuild by it.
     var mappingCuts: [MappingCutEffect] = []
+    // The playback loop is outside the history (M-AUD-06), unless the gesture after this point carried it along with
+    // time or with the tempo: then the point holds it as it was.
+    var loop: LoopState? = nil
     // The redo steps this point set aside when it was taken: given back if its gesture changes nothing (M-EDI-26).
     var heldRedo: [EditSnapshot] = []
 
@@ -249,7 +252,13 @@ struct EditSnapshot {
             && tempo == other.tempo && timeSigNumerator == other.timeSigNumerator && timeSigDenominator == other.timeSigDenominator
             && markerLanes == other.markerLanes && comments == other.comments && fxLinks == other.fxLinks
             && inputChains == other.inputChains && mappingCuts.isEmpty && other.mappingCuts.isEmpty
+            && loop == nil && other.loop == nil
     }
+}
+
+struct LoopState: Equatable {
+    var region: ClosedRange<Double>?
+    var enabled: Bool
 }
 
 // MARK: - Common types

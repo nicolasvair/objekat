@@ -284,6 +284,9 @@ extension EditViewModel {
     func truncateUndoStack(to depth: Int, foldingInto: Bool = true) -> [MappingCutEffect] {
         guard depth < undoStack.count else { return [] }
         let dropped = undoStack[depth...].flatMap(\.mappingCuts)
+        if foldingInto, depth > 0, undoStack[depth - 1].loop == nil {
+            undoStack[depth - 1].loop = undoStack[depth...].lazy.compactMap(\.loop).first
+        }
         undoStack.removeSubrange(depth...)
         if foldingInto, !dropped.isEmpty, let last = undoStack.indices.last {
             undoStack[last].mappingCuts += dropped

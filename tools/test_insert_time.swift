@@ -81,6 +81,12 @@ enum InsertTimeTest {
     check("span containing lo is lengthened", (1.0...4.0).insertingTime(at: 2, length: 10) == 1...14)
     check("span starting at lo slides whole", (2.0...4.0).insertingTime(at: 2, length: 10) == 12...14)
     check("span after slides whole", (3.0...4.0).insertingTime(at: 2, length: 10) == 13...14)
+    check("span: removal after it changes nothing", (1.0...2.0).removingTime(from: 2, to: 5) == 1...2)
+    check("span: removal before it slides it", (6.0...8.0).removingTime(from: 2, to: 5) == 3...5)
+    check("span: removal inside it shortens it", (1.0...8.0).removingTime(from: 2, to: 5) == 1...5)
+    check("span: removal over its head", (3.0...8.0).removingTime(from: 2, to: 5) == 2...5)
+    check("span: removal over its tail", (1.0...4.0).removingTime(from: 2, to: 5) == 1...2)
+    check("span: removal over the whole of it", (2.0...5.0).removingTime(from: 2, to: 5) == nil)
     check("span: zero length is the identity", (1.0...4.0).insertingTime(at: 2, length: 0) == 1...4)
 
     // MARK: automation

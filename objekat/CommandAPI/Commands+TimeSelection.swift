@@ -555,8 +555,8 @@ extension CommandRegistry {
                         + "on the SELECTED lanes only, bounded by the container (a group ripples alone, "
                         + "the outside does not move; the container's window shrinks only if every one "
                         + "of its lanes was selected). A selection traced in the RULER "
-                        + "(`timesel.set from_ruler`) also ripples the marker band: marks after the "
-                        + "range slide back, points inside it go, regions lose the overlap "
+                        + "(`timesel.set from_ruler`) also ripples the marker band and the playback loop: marks after "
+                        + "the range slide back, points inside it go, regions and the loop lose the overlap "
                         + "(`markers_follow`). An object that mappings are aimed at and the passage cuts in two asks, or takes `mapping_on_cut`.",
                  params: [CommandRegistry.mappingOnCutSpec, CommandRegistry.joinGroupsSpec],
                  undo: .handled) { p in
