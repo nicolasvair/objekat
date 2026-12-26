@@ -256,7 +256,9 @@ extension CommandRegistry {
             let id = try p.uuid("id")
             let auxID = try p.uuid("aux")
             try CommandAdapters.checkSendPair(id, auxID, in: vm)
-            vm.setSendLevel(from: id, to: auxID, levelDb: Float(try p.double("db")))
+            let db = try p.double("db")
+            vm.setSendLevel(from: id, to: auxID, levelDb: Float(db))
+            CommandQuestion.noteLimit("db", asked: db, kept: Double(vm.sendLevel(from: id, to: auxID)))
             return .object(["id": .string(id.uuidString),
                             "aux": .string(auxID.uuidString),
                             "level_db": .number(Double(vm.sendLevel(from: id, to: auxID))),

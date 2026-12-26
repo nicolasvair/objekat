@@ -5,8 +5,8 @@ the project file does with them. Nothing here listens to a device or drives a ta
 
   C1  `mapping.add` of a CC on a volume, a note on a mute, a key on an action, a CC on a plugin parameter, a CC on a
       send and a CC on a bus plugin; the defaults are the plan's (volume -96…0 dB, send -60…0 dB, mode toggle for a button)
-  C2  what `add` refuses: `continuous` for a note, an unknown action, an object that is not there, an end outside the
-      target's limits, a switch with a travel
+  C2  what `add` refuses: `continuous` for a note, an unknown action, an object that is not there, a switch with a
+      travel; an end outside the target's limits is brought back to them
   C3  `update` (mode, ends, target moved) and `remove`; a CC moved onto a switch stops being continuous
   C4  an undo of something else leaves the mappings alone; the project IS marked modified
   C5  `project.save_as` writes format 42, a `controlMappings` array, and NOT the defaults
@@ -166,8 +166,10 @@ def run(c):
           refused(c, "mapping.add", source=cc(30),
                   target={"type": "param", "object_id": "11111111-1111-1111-1111-111111111111",
                           "param": "volume"}) == "not_found")
-    check("C2 a volume end outside -96…+40 is refused",
-          refused(c, "mapping.add", source=cc(30), target=vol_target, min=-120) == "bad_params")
+    r = c.send("mapping.add", {"source": cc(30), "target": vol_target, "min": -120})
+    check("C2 a volume end outside -96…+40 is brought back to it, and said so (M-APP-06)",
+          r.get("limited") == {"min": -96} and r["mapping"]["min"] == -96, r)
+    c.send("edit.undo")
     check("C2 an end for a switch (no travel) is refused",
           refused(c, "mapping.add", source={"type": "key", "keyCode": 1},
                   target={"type": "objectSwitch", "object_id": b, "kind": "mute"}, max=1) == "bad_params")

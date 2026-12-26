@@ -995,7 +995,9 @@ extension CommandRegistry {
                 throw CommandError(code: .not_found,
                                    message: "unknown parameter \(index) (\(params.count) available)")
             }
-            let value = Float(try p.double("value")).clamped(to: target.min...target.max)
+            let asked = try p.double("value")
+            let value = Float(asked).clamped(to: target.min...target.max)
+            CommandQuestion.noteLimit("value", asked: asked, kept: Double(value), tolerance: 1e-4)
             // A GAIN STAGE's parameters are the hand's (its card): one undo point per write, as the
             // card's drag takes one (@see EditViewModel.setGainStage). Any other plugin: unchanged.
             let isStage = vm.gainStageEntry(pluginID) != nil

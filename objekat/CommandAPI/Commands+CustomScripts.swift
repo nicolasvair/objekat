@@ -236,7 +236,9 @@ extension CommandRegistry {
             let s = try session(p)
             let vm = try CommandContext.shared.requireViewModel()
             let name = try p.string("control")
-            let value = max(0, min(1, try p.double("value")))
+            let asked = try p.double("value")
+            let value = max(0, min(1, asked))
+            CommandQuestion.noteLimit("value", asked: asked, kept: value)
             guard let source = vm.customScriptBindings[s.folder]?.controls[name] else {
                 return .object(["delivered": .bool(false), "reason": "unbound"])
             }

@@ -165,6 +165,10 @@ extension CommandRegistry {
                 }
             }
             if case .send(let auxID) = param { vm.syncSendEngine(objectID: obj.id, auxID: auxID) }
+            let kept = vm.automationPoints(obj.id, param)
+            if kept.count == pts.count {
+                CommandQuestion.noteLimited("points", count: zip(pts, kept).filter { abs($0.v - $1.v) > 1e-4 || abs($0.c - $1.c) > 1e-4 }.count)
+            }
             return self.automationLaneJSON(vm, objectID: obj.id, param: param)
         }
 
@@ -267,6 +271,9 @@ extension CommandRegistry {
                 guard pts.indices.contains(index) else { return }
                 pts[index].t = t
                 if let v { pts[index].v = Float(v) }
+            }
+            if vm.automationPoints(obj.id, param).indices.contains(index) {
+                CommandQuestion.noteLimit("v", asked: v, kept: Double(vm.automationPoints(obj.id, param)[index].v), tolerance: 1e-4)
             }
             if try p.bool("end", or: false) { vm.endSpeedGesture() }
             return self.automationLaneJSON(vm, objectID: obj.id, param: param)

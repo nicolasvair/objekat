@@ -63,6 +63,10 @@ extension CommandRegistry {
             guard let added = vm.find(id: id)?.midiNotes.first(where: { !before.contains($0.id) }) else {
                 throw CommandError(code: .invalid_state, message: "note not added")
             }
+            CommandQuestion.noteLimit("pitch", asked: try p.optionalInt("pitch").map(Double.init), kept: Double(added.pitch))
+            CommandQuestion.noteLimit("start_beat", asked: try p.optionalDouble("start_beat"), kept: added.startBeat)
+            CommandQuestion.noteLimit("length_beats", asked: try p.optionalDouble("length_beats"), kept: added.lengthBeats)
+            CommandQuestion.noteLimit("velocity", asked: try p.optionalInt("velocity").map(Double.init), kept: Double(added.velocity))
             return .object(["id": .string(id.uuidString), "note": CommandAdapters.notePayload(added)])
         }
 
@@ -120,6 +124,10 @@ extension CommandRegistry {
             guard let after = vm.find(id: id)?.midiNotes.first(where: { $0.id == noteID }) else {
                 throw CommandError(code: .not_found, message: "note lost")
             }
+            CommandQuestion.noteLimit("pitch", asked: pitch.map(Double.init), kept: Double(after.pitch))
+            CommandQuestion.noteLimit("start_beat", asked: startBeat, kept: after.startBeat)
+            CommandQuestion.noteLimit("length_beats", asked: lengthBeats, kept: after.lengthBeats)
+            CommandQuestion.noteLimit("velocity", asked: velocity.map(Double.init), kept: Double(after.velocity))
             return .object(["id": .string(id.uuidString), "note": CommandAdapters.notePayload(after)])
         }
 
@@ -200,12 +208,15 @@ extension CommandRegistry {
             let id = try p.uuid("id")
             _ = try CommandAdapters.requireMIDI(id, in: vm)
             let kind = try expressionKind(p)
+            var brought = 0
             let points = try (p.raw["points"]?.arrayValue ?? []).map { e -> MidiExpressionPoint in
                 guard let a = e.arrayValue, a.count == 2, let b = a[0].doubleValue, let v = a[1].doubleValue, b.isFinite, v.isFinite else {
                     throw CommandError(code: .bad_params, message: "each point is [beat, value]")
                 }
+                if !(Double(kind.range.lowerBound)...Double(kind.range.upperBound)).contains(v) { brought += 1 }
                 return .init(beat: b, value: Int(v.clamped(to: 0...16383)))
             }
+            CommandQuestion.noteLimited("points", count: brought)
             vm.pushUndo()
             vm.setMidiExpressionPoints(points, kind: kind, inClip: id)
             return .object(["id": .string(id.uuidString),

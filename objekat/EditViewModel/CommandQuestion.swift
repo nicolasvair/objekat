@@ -15,6 +15,21 @@ final class CommandQuestion {
 
     init(params: [String: JSONValue]) { self.params = params }
 
+    /// The values brought back to their limit, by the name of their parameter (M-APP-06): what was KEPT, or, for a list of
+    /// points, how many were. @see `noteLimit`
+    private(set) var limited: [String: JSONValue] = [:]
+
+    /// `kept` is what the project holds after the write; `tolerance`, what the storage rounds.
+    static func noteLimit(_ name: String, asked: Double?, kept: Double?, tolerance: Double = 0) {
+        guard let asked, let kept, abs(asked - kept) > tolerance + 1e-5 * max(1, abs(kept)) else { return }
+        current?.limited[name] = .number(kept)
+    }
+
+    /// `count`: how many of a list's values were brought back.
+    static func noteLimited(_ name: String, count: Int) {
+        if count > 0 { current?.limited[name] = .int(count) }
+    }
+
     func leaveUnanswered(_ title: String, hint: String?) {
         if unanswered == nil { unanswered = (title, hint ?? "set app.set_dialog_policy first") }
     }

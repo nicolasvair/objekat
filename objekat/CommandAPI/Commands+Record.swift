@@ -267,15 +267,17 @@ extension CommandRegistry {
                           ParamSpec("db", "number", "The level in dB.")],
                  undo: .none) { p in
             let vm = try CommandContext.shared.requireViewModel()
+            let db = try p.double("db")
+            CommandQuestion.noteLimit("db", asked: db, kept: db.clamped(to: Double(GainStageValues.gainRange.lowerBound)...Double(GainStageValues.gainRange.upperBound)))
             if let midi = try p.optionalString("midi") {
                 let device = try Self.requireMidiDevice(midi, in: vm)
-                if let why = vm.setMidiInputMonitorGain(device, db: try p.double("db")) {
+                if let why = vm.setMidiInputMonitorGain(device, db: db) {
                     throw CommandError(code: .invalid_state, message: why)
                 }
                 return Self.midiInputsPayload(vm)
             }
             let ref = try Self.inputRef(p)
-            if let why = vm.setInputMonitorGain(ref, db: try p.double("db")) {
+            if let why = vm.setInputMonitorGain(ref, db: db) {
                 throw CommandError(code: .invalid_state, message: why)
             }
             return Self.inputListPayload(try CommandContext.shared.requireEngine())

@@ -153,6 +153,8 @@ extension CommandRegistry {
             guard let object = vm.find(id: id) else {
                 throw CommandError(code: .not_found, message: "object lost")
             }
+            CommandQuestion.noteLimit("in", asked: fadeIn, kept: object.fadeIn)
+            CommandQuestion.noteLimit("out", asked: fadeOut, kept: object.fadeOut)
             return .object(["id": .string(id.uuidString),
                             "fade_in": .number(object.fadeIn),
                             "fade_out": .number(object.fadeOut),
@@ -230,13 +232,15 @@ extension CommandRegistry {
             guard let object = vm.find(id: id), object.isClip else {
                 throw CommandError(code: .not_found, message: "unknown audio clip: \(id.uuidString)")
             }
-            if let refusal = vm.updateSpeed(id: id, ratio: try p.double("ratio")) {
+            let ratio = try p.double("ratio")
+            if let refusal = vm.updateSpeed(id: id, ratio: ratio) {
                 throw CommandError(code: .invalid_state, message: refusal.reason,
                                    details: .object(["reason": .string(refusal.rawValue)]))
             }
             guard let after = vm.find(id: id) else {
                 throw CommandError(code: .not_found, message: "object lost")
             }
+            CommandQuestion.noteLimit("ratio", asked: ratio, kept: after.speedRatio)
             return .object(["id": .string(id.uuidString),
                             "speed": .number(after.speedRatio),
                             // The length is trimmed by whatever follows on the lane: returning it saves
@@ -351,7 +355,9 @@ extension CommandRegistry {
                                     "Target objects; default = current selection.")],
                  undo: .bus) { p in
             let vm = try CommandContext.shared.requireViewModel()
-            let pan = Float(try p.double("pan")).clamped(to: -1...1)
+            let asked = try p.double("pan")
+            let pan = Float(asked).clamped(to: -1...1)
+            CommandQuestion.noteLimit("pan", asked: asked, kept: Double(pan))
             let ids = try CommandAdapters.targetIDs(p, in: vm)
             vm.batchItemsMutation { for id in ids { vm.updatePan(id: id, pan: pan) } }
             return .object(["count": .int(ids.count), "pan": .number(Double(pan))])
@@ -517,6 +523,7 @@ extension CommandRegistry {
             vm.withCrossfadeRefit(around: [id]) {
                 vm.updateDuration(id: id, duration: duration)
             }
+            CommandQuestion.noteLimit("duration", asked: duration, kept: vm.find(id: id)?.duration)
             return .object(["id": .string(id.uuidString),
                             "duration": .number(vm.find(id: id)?.duration ?? duration)])
         }
@@ -536,7 +543,8 @@ extension CommandRegistry {
                 throw CommandError(code: .not_found, message: "unknown object: \(id.uuidString)")
             }
             // The floor at 0, at any depth (@see ZeroFloor.trimmedStart, R7).
-            let start = ZeroFloor.trimmedStart(from: current.startTime, to: try p.double("start"))
+            let askedStart = try p.double("start")
+            let start = ZeroFloor.trimmedStart(from: current.startTime, to: askedStart)
             let duration = try p.double("duration")
             guard duration > 0 else {
                 throw CommandError(code: .bad_params, message: "length is zero or negative")
@@ -547,6 +555,8 @@ extension CommandRegistry {
             guard let after = vm.find(id: id) else {
                 throw CommandError(code: .not_found, message: "object lost")
             }
+            CommandQuestion.noteLimit("start", asked: askedStart, kept: after.startTime)
+            CommandQuestion.noteLimit("duration", asked: duration, kept: after.duration)
             return .object(["id": .string(id.uuidString),
                             "start": .number(after.startTime),
                             "duration": .number(after.duration)])
@@ -562,7 +572,9 @@ extension CommandRegistry {
             guard let object = vm.find(id: id), object.isClip else {
                 throw CommandError(code: .not_found, message: "unknown audio clip: \(id.uuidString)")
             }
-            vm.setSourceOffset(id: id, to: try p.double("offset"))
+            let offset = try p.double("offset")
+            vm.setSourceOffset(id: id, to: offset)
+            CommandQuestion.noteLimit("offset", asked: offset, kept: vm.find(id: id)?.sourceOffset)
             return .object(["id": .string(id.uuidString),
                             "source_offset": .number(vm.find(id: id)?.sourceOffset ?? 0)])
         }

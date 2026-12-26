@@ -28,7 +28,6 @@
 | E-AUD-06 | M-AUD-08, M-AUD-09, I-AUD-09 | Rien n'est verrouillable : tous les choix sont ceux de la machine. |
 | E-SYS-03 | I-SYS-27 | La recherche de plugins ne montre ni nom ni nombre (`isScanning`). La préparation d'un export ne s'annule pas. |
 | E-SYS-04 | I-SYS-30 | Les fenêtres des scripts reviennent toujours à leur place de départ (`ExtensionPanelWindows`, `ExtensionCanvasWindows`). |
-| E-APP-01 | M-APP-06 | Un pan hors limites est ramené sans que la réponse le signale. Les autres valeurs restent à vérifier. |
 | E-CTL-04 | M-CTL-15 | Une extension peut ajouter une entrée de menu ou ouvrir une fenêtre le temps d'un travail ; ni outil, ni panneau permanent. |
 | E-CTL-05 | M-CTL-16 | Rien dans un projet ne dépend encore d'une extension : à prévoir avec E-CTL-04. |
 

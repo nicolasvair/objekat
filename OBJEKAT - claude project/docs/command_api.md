@@ -58,12 +58,16 @@ a human and may be rewritten).
 | code | meaning |
 |---|---|
 | `unknown_command` | the name does not exist in the registry |
-| `bad_params` | a parameter is missing, mistyped, or out of range |
+| `bad_params` | a parameter is missing, mistyped, or not one of the choices |
 | `not_found` | the object, stem, plugin or job named does not exist |
 | `invalid_state` | the app is not in a state that allows the operation |
 | `engine_error` | the audio engine refused or failed |
 | `timeout` | the wait expired (`wait_idle`, `job.wait`) |
 | `internal_error` | an untyped error reported by an adapter |
+
+**A value beyond its limits is brought back to them, not refused, and the answer says so**: its `result` then carries
+`limited`, `{parameter: the value kept}` (for a list of points, how many were brought back). No `limited` = everything was
+taken as given. A gain rounded to the tenth of a dB is not a limit.
 
 ---
 
@@ -148,6 +152,9 @@ work: `plugin.scan`, `consolidate.make`, `consolidate.edit_commit`.
 ```
 
 `job.status`, `job.list` complete the set.
+
+`plugin.scan`'s result: `plugin_count`, `scanned` (how many were read), `progress` (`told`: how many times the browser's bar was
+told where the scan is, `ordered`: never backwards, `last_name`).
 
 **How far a consolidated render has got.** While a bake runs, `consolidate.state` answers
 `renders`: one entry per render in flight, `{"kind": "bake", "object": …, "progress": …}` for a
@@ -1114,8 +1121,8 @@ common on/off still bypasses it with the rest of the bin — and no editor windo
   ATTACHED block the stage joins the bin's definition and every member gets a linked instance — the answer
   then names the `definition`; in a DETACHED block it stays in that copy), `{send: aux}` (the mini-chain of
   `host`'s send towards `aux`). `index`: the view's index in that series (send markers do not count at the
-  root; default the end). Refused: a value out of range (`bad_params`, `gain_out_of_range` /
-  `pan_out_of_range`), an unknown series (`not_found`), a full chain (`invalid_state`, `chainFull`). One undo
+  root; default the end). A gain or a pan out of range is brought back
+  to it (`limited`). Refused: an unknown series (`not_found`), a full chain (`invalid_state`, `chainFull`). One undo
   point. Answers `{host, plugin}` (+ `definition`).
 - `plugin.gain_stage {plugin}` → `{plugin, host, face, gain_db, pan, muted}`, read from the live instance.
 
@@ -2300,7 +2307,7 @@ build loses nothing here.
 | Command | What it does |
 |---|---|
 | `mapping.list` | `source?` (`midi` / `key` / `all`), `active_only?` (only the mappings whose target is active at the head), `t?` (read the activity at this instant) → `mappings`, `count`, `total`, in the order they were made. Each: `id`, `source`, `target`, `mode`, `effective_mode`, `takeover`, `invert`, `min`, `max` (the FILE's, `null` = the target's default), `range` (`{min, max}` really used, in the target's units; `null` for a switch or an action), `display` (the same travel as the window's Expert columns show it — `{min, max, invert}` with `min ≤ max`, a stored `min > max` read as a ticked `invert`; `null` for a switch or an action), `modes` (the modes the window offers this pair, in order: `continuous` only for a CC on a parameter, nothing for an action), `feedback`, `target_found` (a MODEL question: the object, the bus, the plugin are in the project), `active_now`, `device_present` (the device is plugged in; a key always is), `source_label` / `target_label` (what the window shows), `conflict` (`{kind: app \| system \| reserved, label, shortcut_id}` for a key mapping whose key the app, the system or the Computer Keyboard has taken — inert, `active_now` false; `null` otherwise) |
-| `mapping.add` | `source`, `target`, `mode?`, `takeover?`, `invert?`, `min?`, `max?`, `feedback?` → `mapping`, `count`. The target must exist (`not_found`). Refused (`bad_params`): `continuous` for anything but a CC on a parameter; an end outside the target's limits; an end for a target with no travel; an unknown source type or action. A **key** the app, its menu or the system already uses is refused (`invalid_state`, `details.taken_by` = `{id, label, kind}`), and so is a bare letter of the Computer Keyboard input (`details.reserved`) — see « The user's keys » |
+| `mapping.add` | `source`, `target`, `mode?`, `takeover?`, `invert?`, `min?`, `max?`, `feedback?` → `mapping`, `count`. The target must exist (`not_found`). Refused (`bad_params`): `continuous` for anything but a CC on a parameter; an end for a target with no travel; an unknown source type or action. A **key** the app, its menu or the system already uses is refused (`invalid_state`, `details.taken_by` = `{id, label, kind}`), and so is a bare letter of the Computer Keyboard input (`details.reserved`) — see « The user's keys » |
 | `mapping.update` | `id` + any of the fields of `add` (`min` / `max` `null` = back to the default) → `mapping`. A source or target change that leaves a `continuous` mapping on a pair that cannot be continuous, with no `mode` given, makes it `toggle`. Same refusals as `add` (the taken-key refusal only when `source` is given: a mapping loaded on a taken key can still have its mode or its ends edited); `not_found` for an unknown `id`. An edit of `min` / `max` moves the target AT ONCE to where the controller stands on the new travel (one undo point per gesture); nothing moves for a controller whose position is not known yet, a target that is not active under the head, a button, or during a render |
 | `mapping.remove` | `id` → `removed`, `count`; `not_found` for an unknown `id` |
 | `mapping.midi_filter` | `learning?` (bool), `reset_counters?` (bool) → the state of the engine's MIDI filter: `installed`, `learning`, `devices` (`[{id, cc, notes}]`: how many CC and note sources are mapped per device id — what the engine was last told), `held_notes` (`[{id, held}]`: note-ons let through whose note-off has not come), counters `consumed`, `passed`, `ignored`, `dropped`, `coalesced`, `delivered`, `queued`, and `bus_published`, `bus_subscribers`. `learning` is the consume-everything switch (session-only, never saved; a project load drops it) — the learning commands of a later increment will own it |

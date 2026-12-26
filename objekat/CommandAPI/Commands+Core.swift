@@ -452,6 +452,7 @@ extension CommandRegistry {
             }
             let before = vm.tempo
             vm.applyTempo(bpm)
+            CommandQuestion.noteLimit("bpm", asked: bpm, kept: vm.tempo, tolerance: 0.01)
             return .object(["tempo": .number(vm.tempo),
                             "previous": .number(before),
                             "changed": .bool(vm.tempo != before),
@@ -579,6 +580,7 @@ extension CommandRegistry {
             // has no reason to exist any more: it was there to ask the view to do that work, and
             // the work is no longer the view's.
             session.seek(to: seconds)
+            CommandQuestion.noteLimit("seconds", asked: seconds, kept: session.playheadPosition, tolerance: 0.01)
             return .object(["position": .number(session.playheadPosition)])
         }
 
@@ -880,6 +882,7 @@ extension CommandRegistry {
                     for id in ids { vm.updateVolume(id: id, volume: db) }
                     vm.isDirty = true
                 }
+                for id in ids { CommandQuestion.noteLimit("db", asked: Double(db), kept: vm.find(id: id).map { Double($0.volume) }, tolerance: 0.051) }
             }
             // Built in a loop (and not with `Dictionary(uniqueKeysWithValues:)`): a list of ids
             // holding a duplicate would crash the unique-keys initialiser.

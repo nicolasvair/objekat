@@ -372,6 +372,10 @@ final class CommandRegistry {
             throw refusalError(reason)
         }
         journalOutcome("ok")
+        if !question.limited.isEmpty, case .object(var answer) = result {
+            answer["limited"] = .object(question.limited)
+            return .object(answer)
+        }
         return result
     }
 

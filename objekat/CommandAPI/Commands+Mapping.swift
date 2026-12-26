@@ -188,20 +188,19 @@ extension CommandRegistry {
     }
 
     /// The rules a stored mapping obeys, whoever wrote it: the mode must be one the pair can have, and the ends
-    /// must belong to a target that has a travel, inside the travel's limits.
-    private static func validate(_ m: ControlMapping) throws {
+    /// must belong to a target that has a travel; beyond its limits they are brought back to them, and the answer says so.
+    private static func validate(_ m: inout ControlMapping) throws {
         if m.mode == .continuous, !ControlMapping.allowsContinuous(source: m.source, target: m.target) {
             throw badParams("mode 'continuous' is only for a CC on a parameter — a note, a key, a switch or an action "
                           + "is a button (toggle or momentary)")
         }
-        for (key, value) in [("min", m.minValue), ("max", m.maxValue)] {
-            guard let value else { continue }
+        for (key, end) in [("min", \ControlMapping.minValue), ("max", \ControlMapping.maxValue)] {
+            guard let value = m[keyPath: end] else { continue }
             guard let limits = ControlTargetLaw.limits(for: m.target) else {
                 throw badParams("'\(key)' makes no sense for this target: it has no travel")
             }
-            guard limits.contains(value) else {
-                throw badParams("'\(key)' \(value) is outside this target's limits \(limits.lowerBound)…\(limits.upperBound)")
-            }
+            m[keyPath: end] = value.clamped(to: limits)
+            CommandQuestion.noteLimit(key, asked: Double(value), kept: Double(value.clamped(to: limits)))
         }
     }
 
@@ -478,7 +477,7 @@ extension CommandRegistry {
             if let v = p.raw["min"] { m.minValue = try Self.parseBound(v, "min") }
             if let v = p.raw["max"] { m.maxValue = try Self.parseBound(v, "max") }
             if p.raw["feedback"] != nil { m.feedback = try p.bool("feedback") }
-            try Self.validate(m)
+            try Self.validate(&m)
             if case .key(let chord) = m.source { try Self.refuseTakenKey(chord, in: vm) }
             vm.addControlMapping(m)
             return .object(["mapping": Self.controlMappingJSON(m, in: vm), "count": .int(vm.controlMappings.count)])
@@ -528,7 +527,7 @@ extension CommandRegistry {
                 if p.raw["min"] == nil { m.minValue = nil }
                 if p.raw["max"] == nil { m.maxValue = nil }
             }
-            try Self.validate(m)
+            try Self.validate(&m)
             // Only a source the caller wrote is checked: a mapping already in conflict (a file edited by hand, a key the app
             // took since) stays updatable for its other fields.
             if p.raw["source"] != nil, case .key(let chord) = m.source { try Self.refuseTakenKey(chord, in: vm) }
