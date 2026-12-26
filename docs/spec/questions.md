@@ -82,7 +82,7 @@
 | E-AUD-03 | M-AUD-02 | La taille de bloc posée par l'API est retrouvée au lancement suivant (`audio.set_buffer_size`, `Settings.xml`). |
 | E-AUD-04 | M-AUD-05 | ⌘Z remet le tempo et les objets, pas la boucle (`tempo`, `isRestoringTransport`). |
 | E-AUD-05 | M-AUD-07 | Changer la sortie, la fréquence ou la taille de bloc arrête la prise, qui est gardée ; seule l'entrée est refusée (`setOutputDevice`, `setSampleRate`, `setBufferSize`). |
-| E-AUD-06 | M-AUD-08, I-AUD-09 | Rien n'est verrouillable : tous les choix sont ceux de la machine. |
+| E-AUD-06 | M-AUD-08, M-AUD-09, I-AUD-09 | Rien n'est verrouillable : tous les choix sont ceux de la machine. |
 | E-EXP-01 | S-EXP-03 | En direct, la qualité est un cran en dessous. |
 | E-EXP-02 | S-EXP-04 | Le solo en cours s'entend dans le fichier. |
 | E-EXP-03 | I-EXP-10 | Un son déjà introuvable au lancement est remplacé par du silence, sans rien dire. Seule la file refuse un fichier disparu après l'ajout (`checkExportSources`). |
@@ -110,7 +110,7 @@ Détail, avec les endroits du code : [ecarts_design.md](ecarts_design.md).
 
 ## Questions : à trancher
 
-- **Q-AUD-01** (M-AUD-08) Deux onglets ouverts verrouillent des cartes ou des fréquences différentes : change-t-on de carte en changeant d'onglet ? Et que fait le son de l'onglet quitté ?
+Aucune pour le moment.
 
 ## Mis de côté
 
