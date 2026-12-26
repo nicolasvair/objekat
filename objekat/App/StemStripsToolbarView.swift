@@ -617,7 +617,7 @@ struct StemVuDot: View {
 }
 
 // MARK: - Right-click on a stem strip: a dedicated palette (`ObjekatPalette.stems`,
-// 16 hues), distinct from the clips' palette. It changes the bus's own IDENTITY colour
+// nine hues and a free one), distinct from the clips' palette. It changes the bus's own IDENTITY colour
 // (its dot plus the clips' stem band); the clips keep their mode (the stem's colour OR a
 // custom one) and update themselves through `stemColor(for:)`. A transparent NSView overlay
 // laid over the SwiftUI button: it only catches the right click (hitTest returns nil
@@ -673,12 +673,16 @@ private struct StemColorMenuOverlay: NSViewRepresentable {
                 menu.addItem(deleteItem)
                 menu.addItem(.separator())
             }
-            let current = viewModel.stems.first(where: { $0.id == stemID })?.colorIndex
+            // The nine of the palette, the stem's own free colour if it wears one, then the "+" of the objects.
+            let stem = viewModel.stems.first(where: { $0.id == stemID })
+            let current = stem.map { $0.colorHex ?? ObjekatPalette.stemHex($0.colorIndex) }
+            let recolor = { (hex: Int) in _ = Task { @MainActor in viewModel.recolorStem(id: stemID, hex: hex) } }
             let swatchItem = NSMenuItem()
-            swatchItem.view = ColorSwatchGridView(currentColorIndex: current,
-                                                  palette: ObjekatPalette.stems, columns: 5) { picked in
-                Task { @MainActor in viewModel.recolorStem(id: stemID, colorIndex: picked) }
-            }
+            swatchItem.view = ColorSwatchGridView(
+                objectColor: current.map { .hex($0) },
+                palette: ObjekatPalette.stemsHex + (stem?.colorHex.map { [$0] } ?? []), columns: 5,
+                onPick: recolor, onRemove: nil,
+                onPlus: { HueGridView.popUpLater(at: NSEvent.mouseLocation, onPick: recolor) })
             menu.addItem(swatchItem)
             return menu
         }

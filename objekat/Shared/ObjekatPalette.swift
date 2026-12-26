@@ -43,9 +43,8 @@ enum ObjekatPalette {
         0x50A600,   // 4 green
         0x0093B5,   // 5 cyan
         0xEB0E00,   // 6 red
-        0x009873,   // 7 emerald
-        0xC200E3,   // 8 magenta
-        0xE27000    // 9 amber
+        0xC200E3,   // 7 magenta
+        0xE27000    // 8 amber
     ]
 
     static let stems: [Color] = stemsHex.map { color(rgb: $0) }
@@ -72,7 +71,7 @@ enum ObjekatPalette {
         0x50A600: (0.369, 0.655, 0.000),
         0x0093B5: (0.000, 0.578, 0.752),
         0xEB0E00: (0.881, 0.074, 0.000),
-        0x009873: (0.000, 0.612, 0.442),
+        0x009873: (0.000, 0.612, 0.442),        // the emerald: out of the palette, still worn by old stems (@see StemFormat57)
         0xC200E3: (0.711, 0.000, 0.886),
         0xE27000: (0.860, 0.439, 0.000),
         // the object base colours (`ObjectColorChoice.baseHex`; black, grey and white need nothing)
@@ -131,9 +130,10 @@ enum ObjekatPalette {
     }
     static func pluginCategory(_ i: Int) -> Color { color(rgb: pluginCategoryHex(i)) }
 
-    static let stemNames: [String] = ["blue", "purple", "pink", "yellow", "green", "cyan", "red", "emerald", "magenta", "amber"]
+    static let stemNames: [String] = ["blue", "purple", "pink", "yellow", "green", "cyan", "red", "magenta", "amber"]
 
     static func stem(_ i: Int) -> Color   { stems[((i % stems.count) + stems.count) % stems.count] }
+    static func stemHex(_ i: Int) -> Int { stemsHex[((i % stemsHex.count) + stemsHex.count) % stemsHex.count] }
     static func object(_ i: Int) -> Color { objects[((i % objects.count) + objects.count) % objects.count] }
     static func objectHex(_ i: Int) -> Int { objectsHex[((i % objectsHex.count) + objectsHex.count) % objectsHex.count] }
     /// An opaque colour from 0xRRGGBB (an object's free colour, `SoundObject.colorHex`): its Display P3

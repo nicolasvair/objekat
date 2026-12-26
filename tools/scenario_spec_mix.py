@@ -122,6 +122,23 @@ def solo_of_what_is_gone(t):
     c("edit.undo"); c.idle(); t.check("undo brings the stem and its solo back", c("solo.get")["stems"] == [st], c("solo.get"))
 
 
+@section("I-MIX-05")
+def stem_colours(t):
+    c = t.open(); ids = [c("stem.list")["main"]] + [c("stem.add", name="S%d" % i, color_index=i % 9)["id"] for i in range(1, 4)]
+    look = lambda: [(s["color_index"], s["color_hex"]) for s in c("stem.list")["stems"]]
+    t.check("nine tints", c.fails("stem.recolor", id=ids[1], color_index=9).code == "bad_params" and c("stem.recolor", id=ids[1], color_index=8)["color_index"] == 8)
+    r = c("stem.recolor", id=ids[1], color_hex="#123456"); t.check("a free colour", r["color_hex"] == "#123456", r)
+    c("edit.undo"); t.check("…one undo step", look()[1] == (8, None), look())
+    r = c("stem.recolor", id=ids[1], color_hex="#C200E3"); t.check("a colour of the palette is the palette's", (r["color_index"], r["color_hex"]) == (7, None), r)
+    t.check("a colour that is none is refused", c.fails("stem.recolor", id=ids[1], color_hex="blue").code == "bad_params")
+    p = t.path("p", "p.objekat"); saved(c, p)
+    def old(d):
+        d["version"] = 56
+        for s, k in zip(d["stems"], (0, 7, 8, 9)): s["colorIndex"] = k
+    rewrite(p, old); c("project.open", path=p); c.idle(); t.check("an old project: the emerald is free, magenta and amber follow", look() == [(0, None), (0, "#009873"), (7, None), (8, None)], look())
+    saved(c, p); c("project.open", path=p); c.idle(); t.check("…once", look() == [(0, None), (0, "#009873"), (7, None), (8, None)], look())
+
+
 @section("I-MIX-15")
 def refused_and_held(t):
     c = t.open(); a, b = add(c, t.sine("a.wav")), add(c, t.sine("b.wav", hz=330), lane=1); main = c("stem.list")["main"]

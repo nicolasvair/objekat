@@ -9,7 +9,6 @@
 | E-MIX-06 | I-MIX-39 | La fenêtre d'un instrument n'a pas de barre sidechain. |
 | E-MIX-07 | M-MIX-19, M-MIX-20 | Les boucles sont jugées entre groupes entiers : deux groupes qui s'envoient l'un à l'autre, ou un aux qui envoie vers un aux contenu dans un groupe de son niveau, sont refusés même sans vraie boucle. |
 | E-MIX-08 | M-MIX-25 | Consolider avec un envoi pris avant le volume est refusé, sans question. |
-| E-MIX-10 | I-MIX-05 | Dix couleurs, pas de « + ». Retirer l'émeraude, la plus proche des autres (cyan, vert) ; un stem qui la porte la garde comme couleur libre (`ObjekatPalette.stemsHex`). |
 | E-MIX-14 | M-MIX-10 | La forme d'onde suit la valeur fixe du volume et du gain, pas leur courbe (`GainStageDisplay`). |
 | E-MIX-15 | M-MIX-21 | Une boucle fermée par un déplacement fait taire un des liens, selon l'ordre du projet, sans rien dire (`BridgeScope.accepted`). |
 | E-MIX-16 | M-MIX-22 | Un envoi devenu impossible se tait sans message, et revient seul (`sendRouteStatus`). |

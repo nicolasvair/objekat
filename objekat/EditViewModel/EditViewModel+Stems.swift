@@ -140,10 +140,18 @@ extension EditViewModel {
     /// Does NOT touch the clips' custom colours: those left on "the stem's colour"
     /// (`colorIndex == nil`) repaint by themselves, and clips with a custom colour see only
     /// their stem band (the top 10%) update — it is all reactive through `stemColor(for:)`.
-    func recolorStem(id: UUID, colorIndex: Int) {
+    /// `hex`: a FREE colour (0xRRGGBB); one of the palette's is taken as the palette's.
+    func recolorStem(id: UUID, hex: Int) {
+        if let k = ObjekatPalette.stemsHex.firstIndex(of: hex & 0xFFFFFF) { recolorStem(id: id, colorIndex: k) }
+        else { recolorStem(id: id, colorIndex: nil, hex: hex & 0xFFFFFF) }
+    }
+    func recolorStem(id: UUID, colorIndex: Int) { recolorStem(id: id, colorIndex: colorIndex, hex: nil) }
+
+    private func recolorStem(id: UUID, colorIndex: Int?, hex: Int?) {
         guard let i = stems.firstIndex(where: { $0.id == id }) else { return }
         pushUndo()
-        stems[i].colorIndex = colorIndex
+        if let colorIndex { stems[i].colorIndex = colorIndex }
+        stems[i].colorHex = hex
         isDirty = true
     }
 

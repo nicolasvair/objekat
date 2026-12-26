@@ -1713,7 +1713,7 @@ final class MenuActionProxy: NSObject {
 /// A grid of swatches inside a menu. Two modes:
 ///
 /// • the PALETTE mode — a fixed list of colours (`ObjectColorPalette` by default: 8 columns for the
-///   16 hues of the markers' and comments' menus, the 10 stems', the plugin browser's) and the
+///   16 hues of the markers' and comments' menus, the nine stems', the plugin browser's) and the
 ///   index picked comes back;
 /// • the OBJECT mode (`init(objectColor:palette:…)`) — an object's colour: the app's editable
 ///   palette (@see `UserObjectColors`), then a "+" LAST (wrapping to the next row when the row is
@@ -1745,6 +1745,7 @@ final class ColorSwatchGridView: NSView {
     private var currentHex: Int?
     private var onRemove: ((Int) -> [Int])?
     private var onPickHex: ((Int) -> Void)?
+    private var columns = ObjectColorChoice.columns
     private var plusToolTip: NSView.ToolTipTag?
     private var swatchToolTips: [NSView.ToolTipTag] = []
     /// Object mode only: the colour cell under the pointer. While ⌥ is held, its WHOLE disc turns into a
@@ -1759,7 +1760,7 @@ final class ColorSwatchGridView: NSView {
 
     /// Palette mode. `palette` defaults to the 16-hue palette (`ObjectColorPalette`). `columns`
     /// defaults to 8, so 2 rows for those 16 hues; to be adjusted for a palette of another size
-    /// (the 10 stem hues, say, see StemStripsToolbarView).
+    /// (a marker row's, say).
     init(currentColorIndex: Int?,
          palette: [Color] = ObjectColorPalette.palette,
          columns: Int = 8,
@@ -1781,9 +1782,9 @@ final class ColorSwatchGridView: NSView {
     /// returns the palette as it stands afterwards; `onPlus` is called when the "+" is clicked, after
     /// this menu has been asked to close (the caller opens the second menu — @see `HueGridView.popUp`).
     init(objectColor current: ObjectColorValue?,
-         palette: [Int],
+         palette: [Int], columns: Int = ObjectColorChoice.columns,
          onPick: @escaping (Int) -> Void,
-         onRemove: @escaping (Int) -> [Int],
+         onRemove: ((Int) -> [Int])?,
          onPlus: @escaping () -> Void) {
         self.cells = []
         self.ringedCell = nil
@@ -1792,6 +1793,7 @@ final class ColorSwatchGridView: NSView {
         super.init(frame: .zero)
         if case .hex(let h)? = current { currentHex = h }
         onPickHex = onPick
+        self.columns = columns
         self.onRemove = onRemove
         rebuildObjectCells(palette: palette)
     }
@@ -1799,7 +1801,7 @@ final class ColorSwatchGridView: NSView {
     /// Lays the object-mode cells out again from `palette` (at creation, and after a removal): the
     /// cells, the ring, the frame (the menu follows its item's view size), the "+"'s tooltip.
     private func rebuildObjectCells(palette: [Int]) {
-        let layout = ObjectColorChoice.swatchLayout(base: palette, custom: [])
+        let layout = ObjectColorChoice.swatchLayout(base: palette, custom: [], columns: columns)
         cells = layout.cells.map { cell in
             switch cell.kind {
             case .color(let rgb):
@@ -1818,7 +1820,7 @@ final class ColorSwatchGridView: NSView {
         // The "+" explains itself, and each colour says how it can be removed.
         if let tag = plusToolTip { removeToolTip(tag) }
         swatchToolTips.forEach(removeToolTip)
-        swatchToolTips = cells.filter { $0.fill != nil }.map { addToolTip(rect(of: $0), owner: self, userData: nil) }
+        swatchToolTips = !canRemove ? [] : cells.filter { $0.fill != nil }.map { addToolTip(rect(of: $0), owner: self, userData: nil) }
         let plus = layout.plusCell
         let o = geometry.origin(column: plus.column, row: plus.row)
         plusToolTip = addToolTip(NSRect(x: o.x, y: o.y, width: geometry.swatch, height: geometry.swatch),

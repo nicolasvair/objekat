@@ -37,6 +37,8 @@ struct Stem: Identifiable, Codable, Equatable {
     let id: UUID
     var name: String
     var colorIndex: Int
+    /// A FREE colour, 0xRRGGBB: it wins over `colorIndex`. nil = the palette's.
+    var colorHex: Int? = nil
     var format: StemFormat
     /// The bus level in dB (mixer). Optional = backwards compatibility with earlier projects (nil ⇒ 0 dB).
     var gainDb: Float? = nil
@@ -62,7 +64,7 @@ struct Stem: Identifiable, Codable, Equatable {
     /// The bus's identity colour: taken from the palette dedicated to stems
     /// (`ObjekatPalette.stems`), distinct from the palette of custom object colours — a stem and a
     /// recoloured object are never confused.
-    var color: Color { ObjekatPalette.stem(colorIndex) }
+    var color: Color { colorHex.map(ObjekatPalette.color(rgb:)) ?? ObjekatPalette.stem(colorIndex) }
 
     /// The same meaning as `SoundObject.needsChainCompile`: the bus's FX chain has to be compiled
     /// if it carries plugins.
@@ -71,8 +73,8 @@ struct Stem: Identifiable, Codable, Equatable {
     init(id: UUID, name: String, colorIndex: Int, format: StemFormat,
          gainDb: Float? = nil, plugins: [ObjectPlugin] = [],
          routeToMain: Bool = true, muted: Bool = false) {
-        self.id = id; self.name = name; self.colorIndex = colorIndex; self.format = format
-        self.gainDb = gainDb; self.plugins = plugins
+        self.id = id; self.name = name; self.colorIndex = colorIndex; self.colorHex = colorHex; self.format = format
+        self.plugins = plugins
         self.routeToMain = routeToMain; self.muted = muted
     }
 

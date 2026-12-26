@@ -8,7 +8,7 @@ Modèle : [../modele/mixage.md](../modele/mixage.md) · Son : [../moteur/mixage.
 - **I-MIX-02** Clic sur une bande : ouvre la vue du signal du stem, avec sa case « vers le Main » (absente pour le Main).
 - **I-MIX-03** « + » crée un stem, sans ouvrir sa vue.
 - **I-MIX-04** Glisser une bande la réordonne. Le Main ne bouge pas et rien ne passe devant lui.
-- **I-MIX-05** Clic droit : renommer, supprimer, couleur (9, et « + » pour une couleur libre, comme sur les objets). Le Main n'a que la couleur. Supprimer demande confirmation et dit ce qui est perdu. **[écart E-MIX-10]**
+- **I-MIX-05** Clic droit : renommer, supprimer, couleur (9, et « + » pour une couleur libre, comme sur les objets). Le Main n'a que la couleur. Supprimer demande confirmation et dit ce qui est perdu.
 - **I-MIX-06** ⌘R renomme quand la vue du stem est ouverte. Échap annule, quitter le champ valide.
 - **I-MIX-07** Déposer un plugin sur une bande l'ajoute au stem : il est déplacé, ou copié avec ⌥.
 - **I-MIX-08** Fenêtre étroite : le numéro et le VU restent toujours. Le nom se raccourcit à quatre lettres, puis trois, et ne disparaît que si ça ne suffit pas ; la barre défile alors.
