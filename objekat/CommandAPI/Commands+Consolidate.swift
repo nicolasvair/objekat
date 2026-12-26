@@ -302,7 +302,13 @@ extension CommandRegistry {
         register("consolidate.unmake",
                  summary: "Detaches an instance: it becomes an ordinary object again, with its "
                         + "content restored, and stops following the definition.",
-                 params: [ParamSpec("placement", "uuid", "Instance to detach.")],
+                 params: [ParamSpec("placement", "uuid", "Instance to detach."),
+                          ParamSpec("normal_speed", "bool", required: false,
+                                    "Required (true) for an instance whose speed was changed: its content comes "
+                                  + "back at normal speed, hence at another pitch."),
+                          ParamSpec("missing_plugins", "bool", required: false,
+                                    "Required (true) when plugins of the content are not on this machine: closing "
+                                  + "the edit renders the sound without them.")],
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let placementID = try p.uuid("placement")
@@ -311,7 +317,13 @@ extension CommandRegistry {
                                    message: "unknown instance: \(placementID.uuidString)")
             }
             if let why = vm.sessionRefusal(.deconsolidate, ids: [placementID]) { throw CommandError(code: .invalid_state, message: why) }
-            vm.deconsolidate(placementID: placementID)
+            let accepted = try p.bool("normal_speed", or: false)
+            guard accepted || !vm.detachingChangesPitch(placement) else {
+                throw CommandError(code: .invalid_state,
+                                   message: "the instance's speed was changed: its content would come back at normal "
+                                          + "speed — pass normal_speed: true to accept it")
+            }
+            vm.deconsolidate(placementID: placementID, acceptingNormalSpeed: accepted)
             return .object(["placement": .string(placementID.uuidString),
                             "still_linked": .bool(vm.find(id: placementID)?.isConsolidateInstance ?? false)])
         }

@@ -2946,6 +2946,75 @@
         }
       }
     },
+    "consolidate.detachSpeed.confirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unconsolidate"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desconsolidar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dé-consolider"
+          }
+        }
+      }
+    },
+    "consolidate.detachSpeed.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The speed of “%@” was changed. Its content will come back at normal speed, so at another pitch."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La velocidad de «%@» se cambió. Su contenido volverá a velocidad normal, es decir, con otra altura."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La vitesse de « %@ » a été changée. Son contenu reviendra à vitesse normale, donc à une autre hauteur."
+          }
+        }
+      }
+    },
+    "consolidate.detachSpeed.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unconsolidate at normal speed?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Desconsolidar a velocidad normal?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dé-consolider à vitesse normale ?"
+          }
+        }
+      }
+    },
     "consolidate.error.closeFailed.title": {
       "extractionState": "manual",
       "localizations": {

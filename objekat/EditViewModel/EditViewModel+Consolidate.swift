@@ -1961,7 +1961,8 @@ extension EditViewModel {
     ///
     /// Limit: the content plays at speed 1 under G, whose window is scaled by the instance's speed (as
     /// for a session).
-    func deconsolidate(placementID: UUID) {
+    /// `acceptingNormalSpeed`: the answer to the question an instance played at another speed raises (M-GRP-25).
+    func deconsolidate(placementID: UUID, acceptingNormalSpeed: Bool = false) {
         guard let engine, let placement = find(id: placementID), placement.isConsolidateInstance,
               let defID = placement.consolidateID, let def = consolidateDefinitions[defID],
               case .clip = placement.kind else { return }
@@ -1993,6 +1994,10 @@ extension EditViewModel {
         // plugins this machine has not got are off (see confirmMissingPluginsBeforeOpening).
         guard confirmMissingPluginsBeforeOpening(
             content, what: L("consolidate.missingPlugins.what", placement.displayName)) else { return }
+        guard acceptingNormalSpeed || !detachingChangesPitch(placement)
+                || confirm(L("consolidate.detachSpeed.title"),
+                           L("consolidate.detachSpeed.info", placement.displayName),
+                           yes: L("consolidate.detachSpeed.confirm"), no: L("common.cancel")) else { return }
 
         pushUndo()
         // The instance as it is now, the states of its plugins and of the plugins its sends carry live.

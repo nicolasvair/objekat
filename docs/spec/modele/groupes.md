@@ -37,7 +37,7 @@ Interface : [../interface/groupes.md](../interface/groupes.md) · Son : [../mote
 - **M-GRP-22** Abandonner rend exactement l'état d'avant l'ouverture.
 - **M-GRP-23** Consolider demande un projet enregistré : le son va dans `samples/consolidate/`.
 - **M-GRP-24** Modifier ou supprimer le contenu pendant le rendu arrête ce rendu.
-- **M-GRP-25** Dé-consolider un exemplaire dont la vitesse a changé rend le contenu à vitesse normale, donc à une autre hauteur : l'application prévient et demande avant. **[écart E-GRP-02]**
+- **M-GRP-25** Dé-consolider un exemplaire dont la vitesse a changé rend le contenu à vitesse normale, donc à une autre hauteur : l'application prévient et demande avant.
 - **M-GRP-26** Consolider garde la matière située avant zéro.
 
 ## Vitesse
