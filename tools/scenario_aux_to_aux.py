@@ -149,8 +149,19 @@ def grp(c, ids):
     return c.send("group.create", {"ids": ids})["id"]
 
 
-def lay_send(c, x, a, db):
-    c.send("send.set_level", {"id": x, "aux": a, "db": db})
+def lay_send(c, x, a, db, **more):
+    c.send("send.set_level", {"id": x, "aux": a, "db": db, **more})
+
+
+def refused_and_off(c, x, a, why):
+    """A send that cannot run is never "on but silent" (M-MIX-22): off, with its reason, and it is not turned on again."""
+    e = send_entry(c, x, a)
+    ok = e is not None and e["status"] == "refused" and e["refusal"] == why and e["enabled"] is False and not e.get("routed")
+    try:
+        c.send("send.enable", {"id": x, "aux": a, "enabled": True})
+        return False, "turned on again"
+    except Exception as err:
+        return ok and why in str(err), (e, str(err))
 
 
 def enable(c, x, a, on):
@@ -382,24 +393,22 @@ def section_AA4(c):
     x, (a, b, cc) = chain(c, "AA4", n=3)
     refused("AA4: send.create B -> A is refused cycle", lambda: c.send("send.create", {"id": b, "aux": a}), "cycle")
     check("AA4: send.candidates of B says cycle for A", candidates(c, b).get(a) == "cycle", candidates(c, b))
-    lay_send(c, b, a, -6.0)                    # forced through the machine's door: kept, refused
-    e = send_entry(c, b, a)
-    check("AA4: the forced entry is kept, refused cycle, not routed",
-          e is not None and e["status"] == "refused" and e["refusal"] == "cycle" and e["routed"] is False, e)
-    both = render(c, "AA4_both.wav")
-    enable(c, b, a, False)
     only = render(c, "AA4_only.wav")
+    refused("AA4: forced through the machine's door, it asks", lambda: lay_send(c, b, a, -6.0), "cut_routes")
+    check("AA4: ... and nothing was done", send_entry(c, b, a) is None, send_entry(c, b, a))
+    lay_send(c, b, a, -6.0, cut_routes=True)
+    check("AA4: accepted, the entry is kept, off, refused cycle, not routed", *refused_and_off(c, b, a, "cycle"))
+    both = render(c, "AA4_both.wav")
     check("AA4: the refused send adds nothing (export identical without it)", maxabs(sub(both, only)) == 0.0, maxabs(sub(both, only)))
     c.send("send.remove", {"id": b, "aux": a})
     # a loop of three: A -> B (laid), B -> C, then C -> A
     lay_send(c, b, cc, -6.0)
     refused("AA4: send.create C -> A (A -> B -> C -> A) is refused cycle", lambda: c.send("send.create", {"id": cc, "aux": a}), "cycle")
     check("AA4: send.candidates of C says cycle for A", candidates(c, cc).get(a) == "cycle", candidates(c, cc))
-    lay_send(c, cc, a, -6.0)
-    e = send_entry(c, cc, a)
-    check("AA4: the forced loop of three is refused cycle", e is not None and e["status"] == "refused" and e["refusal"] == "cycle", e)
-    silent("AA4 the loop of three: the refused send adds nothing",
-           sub(render(c, "AA4_3_on.wav"), (enable(c, cc, a, False), render(c, "AA4_3_off.wav"))[1]))
+    off = render(c, "AA4_3_off.wav")
+    lay_send(c, cc, a, -6.0, cut_routes=True)
+    check("AA4: the forced loop of three is off, refused cycle", *refused_and_off(c, cc, a, "cycle"))
+    silent("AA4 the loop of three: the refused send adds nothing", sub(render(c, "AA4_3_on.wav"), off))
 
 
 # --------------------------------------------------------------------------------------------------
@@ -452,10 +461,10 @@ def section_AA5(c):
     lay_send(c, x, a, -6.0)
     refused("AA5c: send.create A -> B (B in a group) is refused auxDescends", lambda: c.send("send.create", {"id": a, "aux": b}), "auxDescends")
     check("AA5c: send.candidates says auxDescends", candidates(c, a).get(b) == "auxDescends", candidates(c, a))
-    lay_send(c, a, b, -6.0)
-    e = send_entry(c, a, b)
-    check("AA5c: the forced entry is refused auxDescends", e is not None and e["status"] == "refused" and e["refusal"] == "auxDescends", e)
-    silent("AA5c the refused send", sub(render(c, "AA5c_on.wav"), (enable(c, a, b, False), render(c, "AA5c_off.wav"))[1]))
+    off = render(c, "AA5c_off.wav")
+    lay_send(c, a, b, -6.0, cut_routes=True)
+    check("AA5c: the forced entry is off, refused auxDescends", *refused_and_off(c, a, b, "auxDescends"))
+    silent("AA5c the refused send", sub(render(c, "AA5c_on.wav"), off))
     # (d) A in a group, B in another one
     fresh(c, "AA5d")
     x = obj(c, "imp.wav", 0)
@@ -508,11 +517,13 @@ def section_AA6(c):
     check_wet(c, "AA6b A (stem) -> B (Main)", a, b, -12.0)
     x, (a, b) = chain(c, "AA6c")
     s = c.send("stem.add", {"name": "S"})["id"]
-    c.send("stem.assign", {"stem": s, "ids": [b]})
+    refused("AA6c: a move that loses the send asks", lambda: c.send("stem.assign", {"stem": s, "ids": [b]}), "cut_routes")
+    c.send("stem.assign", {"stem": s, "ids": [b], "cut_routes": True})
     check("AA6c: send.candidates says outOfStem (A at the Main, B in a stem)", candidates(c, a).get(b) == "outOfStem", candidates(c, a))
-    e = send_entry(c, a, b)
-    check("AA6c: the forced entry is refused outOfStem", e is not None and e["status"] == "refused" and e["refusal"] == "outOfStem", e)
-    silent("AA6c the refused send", sub(render(c, "AA6c_on.wav"), (enable(c, a, b, False), render(c, "AA6c_off.wav"))[1]))
+    check("AA6c: the entry is off, refused outOfStem", *refused_and_off(c, a, b, "outOfStem"))
+    on = render(c, "AA6c_on.wav")
+    c.send("send.remove", {"id": a, "aux": b})
+    silent("AA6c the refused send", sub(on, render(c, "AA6c_off.wav")))
 
 
 # --------------------------------------------------------------------------------------------------

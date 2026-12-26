@@ -299,7 +299,7 @@ extension CommandRegistry {
         }
 
         register("send.enable",
-                 summary: "Turns a send on or off (without losing its level).",
+                 summary: "Turns a send on or off (without losing its level). One that cannot run is not turned on.",
                  params: [ParamSpec("id", "uuid", "Sending object."),
                           ParamSpec("aux", "uuid", "Receiving aux."),
                           ParamSpec("enabled", "bool", "true = send active.")],
@@ -308,7 +308,11 @@ extension CommandRegistry {
             let id = try p.uuid("id")
             let auxID = try p.uuid("aux")
             try CommandAdapters.checkSendPair(id, auxID, in: vm)
-            vm.setSendEnabled(from: id, to: auxID, enabled: try p.bool("enabled"))
+            let on = try p.bool("enabled")
+            if on, !vm.isSendEnabled(from: id, to: auxID), let why = vm.sendCreationRefusal(from: id, to: auxID) {
+                throw CommandError(code: .invalid_state, message: "send refused: \(why.rawValue)")
+            }
+            vm.setSendEnabled(from: id, to: auxID, enabled: on)
             return .object(["id": .string(id.uuidString),
                             "aux": .string(auxID.uuidString),
                             "enabled": .bool(vm.isSendEnabled(from: id, to: auxID)),

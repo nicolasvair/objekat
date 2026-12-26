@@ -263,6 +263,7 @@ extension EditViewModel {
             for sender in refill { compileRack(objectID: sender) }
         }
         if bornAgain && pushingAutomation { pushAllAutomation() }
+        settleRoutesAfterGesture()
     }
 
     /// The sends that are NOT alive but carry plugins, and that the static scope allows — in tree
@@ -399,8 +400,12 @@ extension EditViewModel {
             if let engine, !engine.pluginCanSidechain(plugin.uuidString) { throw BridgeSidechainError.cannotSidechain }
         }
 
-        let key = source.map { SidechainSource(sourceID: $0) }
         pushUndo()
+        writeSidechain(source.map { SidechainSource(sourceID: $0) }, on: plugin, host: host)
+    }
+
+    /// The write alone: no question, no undo point (@see setSidechain, settleRoutes).
+    func writeSidechain(_ key: SidechainSource?, on plugin: UUID, host: UUID) {
 
         if let def = fxDefinition(ofInstance: plugin, on: host), let li = fxLinkIndex(def.linkID),
            fxLinks[li].definitionLeaves.contains(where: { $0.id == def.definitionID }) {

@@ -6,8 +6,6 @@
 |---|---|---|
 | E-MIX-04 | S-MIX-30 | La fin d'un groupe est coupée de la latence de ses plugins. Corrigé sur `fix/fin-groupe-envoi-courbe`, pas mergé. |
 | E-MIX-07 | M-MIX-19, M-MIX-20 | Les boucles sont jugées entre groupes entiers : deux groupes qui s'envoient l'un à l'autre, ou un aux qui envoie vers un aux contenu dans un groupe de son niveau, sont refusés même sans vraie boucle. |
-| E-MIX-15 | M-MIX-21 | Une boucle fermée par un déplacement fait taire un des liens, selon l'ordre du projet, sans rien dire (`BridgeScope.accepted`). |
-| E-MIX-16 | M-MIX-22 | Un envoi devenu impossible se tait sans message, et revient seul (`sendRouteStatus`). |
 | E-MIX-18 | I-MIX-31, M-MIX-14, S-MIX-12, S-MIX-13 | Un envoi pris avant le volume ne suit ni volume ni pan ; pas de bouton. « Avant volume » est un point de prise à part, à retirer. |
 | E-MIX-19 | S-MIX-16 | Volume, pan, fenêtre et fondus d'un groupe n'agissent pas sur les envois de ses enfants. |
 | E-CRB-01 | I-CRB-01 | La ligne de vitesse s'appelle « vitesse » dans toutes les langues (`ParamRef.shortLabel`). |

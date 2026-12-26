@@ -53,6 +53,7 @@ final class EditViewModel {
                 return
             }
             itemsWriteCount &+= 1
+            if isRestoringTransport { settledRoutes = nil }
             if !bakeLaunchModelPrints.isEmpty { scheduleBakeContentWatch() }
             // Lazy and unconditional (batch or not): rebuilt by the next reader, never stale.
             crossfadePartnersCache = nil
@@ -572,6 +573,12 @@ final class EditViewModel {
     /// An aux went from the engine: the next bridge sync sweeps the sends that named it (@see pruneOrphanSends).
     @PerceptionIgnored var sendPrunePending = false
     @PerceptionIgnored var bridgeSyncScheduled = false
+    /// @see EditViewModel+RouteSettling. nil = the project was just read or undone: taken as it is.
+    @PerceptionIgnored var settledRoutes: SettledRoutes? = nil
+    @PerceptionIgnored var isSettlingRoutes = false
+    @PerceptionIgnored var routeSettlingScheduled = false
+    /// Commands that may write the model, running now: each settles the routes itself, at its end.
+    @PerceptionIgnored var commandsEditing = 0
     /// The engine holds taps OR sends laid by a previous sync: a sync with no route must still run
     /// once, to take them away.
     @PerceptionIgnored var bridgeEngineHasTaps = false

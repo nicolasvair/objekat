@@ -346,7 +346,15 @@ final class CommandRegistry {
         let question = CommandQuestion(params: params.raw)
         do {
             result = try await CommandQuestion.$current.withValue(question) {
-                try await executeCommand(name: name, params: params)
+                // The routes this command makes impossible, or closes in a loop, are its own question (`cut_routes`).
+                guard let vm, !suppressUndo, commands[aliases[name] ?? name]?.undo != UndoPolicy.none || name == "batch" else {
+                    return try await executeCommand(name: name, params: params)
+                }
+                vm.commandsEditing += 1
+                defer { vm.commandsEditing -= 1 }
+                let result = try await executeCommand(name: name, params: params)
+                vm.settleRoutes()
+                return result
             }
         }
         catch {

@@ -399,7 +399,10 @@ struct SendMarker: Codable, Equatable {
 struct AuxSend: Codable, Equatable, Identifiable {
     var auxID: UUID
     var levelDb: Float = 0.0
-    var enabled: Bool = true
+    var enabled: Bool = true { didSet { if enabled { refusal = nil } } }
+    /// Why a gesture put it off (a `BridgeScope.Refusal`; format 57, @see EditViewModel+RouteSettling): it stays off until
+    /// somebody turns it on. Encoded only when there is one.
+    var refusal: String? = nil
     /// Where the signal is taken when the chain holds no marker for this send. Encoded ONLY when it is
     /// not `.postFader`: a session of format 21 re-encodes without the key.
     var tap: SendTapPoint = .postFader
@@ -428,13 +431,14 @@ struct AuxSend: Codable, Equatable, Identifiable {
 
     // Backwards-compatible decoding: `enabled` absent (old projects) ⇒ true; `tap` absent (or a value
     // this build does not know) ⇒ post-fader; `plugins` absent (every session before format 23) ⇒ none.
-    enum CodingKeys: String, CodingKey { case auxID, levelDb, enabled, tap, plugins }
+    enum CodingKeys: String, CodingKey { case auxID, levelDb, enabled, tap, plugins, refusal }
     init(from decoder: Decoder) throws {
         let c   = try decoder.container(keyedBy: CodingKeys.self)
         auxID   = try c.decode(UUID.self, forKey: .auxID)
         levelDb = try c.decodeIfPresent(Float.self, forKey: .levelDb) ?? 0.0
         enabled = try c.decodeIfPresent(Bool.self,  forKey: .enabled) ?? true
         tap     = ((try? c.decodeIfPresent(SendTapPoint.self, forKey: .tap)) ?? nil) ?? .postFader
+        refusal = enabled ? nil : (try? c.decodeIfPresent(String.self, forKey: .refusal)) ?? nil
         let read = try c.decodeIfPresent([ObjectPlugin].self, forKey: .plugins) ?? []
         plugins  = SendChain.sanitised(read)
         if plugins.count != read.count {
@@ -447,6 +451,7 @@ struct AuxSend: Codable, Equatable, Identifiable {
         try c.encode(auxID, forKey: .auxID)
         try c.encode(levelDb, forKey: .levelDb)
         try c.encode(enabled, forKey: .enabled)
+        try c.encodeIfPresent(refusal, forKey: .refusal)
         if tap != .postFader { try c.encode(tap, forKey: .tap) }
         if !plugins.isEmpty { try c.encode(plugins, forKey: .plugins) }
     }

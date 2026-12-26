@@ -148,6 +148,54 @@ def consolidating_asks(t):
     t.check("accepted: consolidated", bool(c("object.get", id=g).get("definition")), c("object.get", id=g))
 
 
+@section("M-MIX-21")
+def a_gesture_closes_a_loop(t):
+    c = t.open(); a, b = (add(c, t.sine("%s.wav" % n), lane=l) for n, l in (("a", 0), ("b", 4)))
+    x1, x2 = (c("aux.create", start=0, end=2, lane=l)["id"] for l in (8, 9)); sends = lambda i: c("send.list", id=i)["sends"]
+    keyed = lambda i: [p.get("sidechain") for p in c("plugin.list", host=i)["plugins"] if p.get("sidechain")]
+    c("send.create", id=x2, aux=x1); c("send.set_level", id=x2, aux=x1, db=0); c.idle(); t.check("one way: it sends", sends(x2)[0]["routed"])
+    e = c.fails("send.set_level", id=x1, aux=x2, db=0); t.check("a command that closes a loop is refused, and says how to accept", e and "cut_routes" in str(e), e)
+    t.check("…nothing written", sends(x1) == [], sends(x1))
+    c("send.set_level", id=x1, aux=x2, db=0, cut_routes=True); s = sends(x1)[0]
+    t.check("accepted: the link that closes it is off, with its reason", not s["enabled"] and s["refusal"] == "cycle" and not s["routed"], s)
+    t.check("…the other stays", sends(x2)[0]["routed"]); c("edit.undo"); t.check("one undo step", sends(x1) == [], sends(x1))
+    # A key and a send together: b keys the bus x1 is in, then b goes in the group a aux feeds
+    q = c("plugin.add", host=b, identifier="compressor", format="TracktionInternal")["plugin"]["id"]
+    c("plugin.set_sidechain", host=b, plugin=q, source=a); g = c("group.create", ids=[b])["id"]; c("send.create", id=b, aux=x1); c("send.set_level", id=b, aux=x1, db=0); c.idle()
+    t.check("a keys b, b feeds the aux: no loop", keyed(b) and sends(b)[0]["routed"], (keyed(b), sends(b)))
+    ids = lambda: sorted(o["id"] for o in c("object.list")["objects"]); was = ids(); h = c.fails("group.create", ids=[a, x1]); t.check("grouping the key with the aux it ends in: refused", h and "cut_routes" in str(h), h)
+    t.check("…nothing grouped", ids() == was)
+    k = c("group.create", ids=[a, x1], cut_routes=True)["id"]; c.idle()
+    t.check("accepted: one of the two links is cut, the other lives", bool(keyed(b)) != bool(sends(b)[0]["routed"]), (keyed(b), sends(b)))
+    c("edit.undo"); c.idle(); t.check("one undo step gives the group and the link back", keyed(b) and sends(b)[0]["routed"], (keyed(b), sends(b)))
+
+
+@section("M-MIX-22")
+def a_send_made_impossible(t):
+    c = t.open(); s1, s2 = c("stem.add", name="un")["id"], c("stem.add", name="deux")["id"]; a = add(c, t.sine("a.wav"))
+    x = c("aux.create", start=0, end=2, lane=4)["id"]; c("stem.assign", ids=[a, x], stem=s1); c("send.create", id=a, aux=x); c("send.set_level", id=a, aux=x, db=-3); c.idle()
+    one = lambda: c("send.list", id=a)["sends"][0]; ref, _ = c.export(t.path("0.wav")); t.check("it sends", one()["routed"], one())
+    e = c.fails("stem.assign", ids=[a], stem=s2); t.check("a move out of reach is refused, and names the object and the aux", e and "cut_routes" in str(e), e)
+    t.check("…nothing moved", c("object.get", id=a)["stem"] == s1 and one()["routed"], c("object.get", id=a))
+    said = c("app.dialogs")["dialogs"][-1]; t.check("…the question names both", c("object.get", id=a)["name"] in said["info"] and c("object.get", id=x)["name"] in said["info"], said)
+    c("stem.assign", ids=[a], stem=s2, cut_routes=True); s = one()
+    t.check("accepted: the send stays, off, its level and its reason kept", not s["enabled"] and s["refusal"] == "outOfStem" and s["level_db"] == -3, s)
+    out, _ = c.export(t.path("1.wav")); t.check("…silent", louder([ref], [out]) > 0.01)
+    p = t.path("p", "p.objekat"); d = saved(c, p); raw = [o for o in objects(d) if o.get("sends")][0]["sends"][0]; t.check("…written in the project", raw.get("refusal") == "outOfStem", raw)
+    c("stem.assign", ids=[a], stem=s1); c.idle(); t.check("back within reach: still off, never on by itself", not one()["enabled"] and not one()["routed"], one())
+    c("send.enable", id=a, aux=x, enabled=True); c.idle(); t.check("turned on by hand: it sends, no reason any more", one()["routed"] and one()["refusal"] is None, one())
+    back, _ = c.export(t.path("2.wav")); t.check("…as before", louder([ref], [back]) < 0.001, louder([ref], [back]))
+    c("stem.assign", ids=[a], stem=s2, cut_routes=True); c("edit.undo"); t.check("one undo step gives the move AND the send back", c("object.get", id=a)["stem"] == s1 and one()["routed"], one())
+    c("edit.redo"); t.check("…redone: both", c("object.get", id=a)["stem"] == s2 and one()["refusal"] == "outOfStem", one()); c("edit.undo")
+    saved(c, p); t.stop(c)
+    def old(d):
+        d["version"] = 56
+        for o in objects(d):
+            if o.get("sends"): o["stemID"] = s2
+    rewrite(p, old); c = t.open(); c("project.open", path=p); c.idle()
+    s = c("send.list", id=a)["sends"][0]; t.check("an old project with a send on but silent: off, with its reason", not s["enabled"] and s["refusal"] == "outOfStem", s)
+
+
 @section("I-MIX-39")
 def an_instrument_takes_a_key(t):
     c = t.open(); k = c("midi.create_clip", start=0.0, end=3.0, lane=2)["id"]; a = add(c, t.sine("a.wav", seconds=3)); found = None

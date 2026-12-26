@@ -183,10 +183,12 @@ def lay_send(c, x, aux, db):
 def measure(c, label, x, aux, db, t1=3.0, tag=""):
     """Wet by difference. Returns (dry, wet) and asserts determinism, alignment and level."""
     on = render(c, "%s%s_on.wav" % (label, tag), 0.0, t1)
+    was_on = send_entry(c, x, aux)["enabled"]          # a refused send is off already, and stays so
     c.send("send.enable", {"id": x, "aux": aux, "enabled": False})
     off = render(c, "%s%s_off.wav" % (label, tag), 0.0, t1)
     off2 = render(c, "%s%s_off2.wav" % (label, tag), 0.0, t1)
-    c.send("send.enable", {"id": x, "aux": aux, "enabled": True})
+    if was_on:
+        c.send("send.enable", {"id": x, "aux": aux, "enabled": True})
     check(label + ": two identical exports subtract to zero", maxabs(sub(off, off2)) == 0.0, maxabs(sub(off, off2)))
     wet = sub(on, off)
     return off, wet
@@ -551,10 +553,10 @@ def section_E(c):
     cands = {e["aux"]: e["refusal"] for e in c.send("send.candidates", {"id": x})["candidates"]}
     check("E: x -> aux of X is allowed", cands.get(ax) is None, cands)
     check("E: x -> aux of Y says outOfStem", cands.get(ay) == "outOfStem", cands)
-    # forced through the machine's door: the entry is kept, the plan refuses it
+    # forced through the machine's door: the entry is kept, OFF, with its reason (M-MIX-22)
     lay_send(c, x, ay, -6.0)
     e = send_entry(c, x, ay)
-    check("E: the forced entry is kept", e is not None and e["enabled"] is True, e)
+    check("E: the forced entry is kept, off", e is not None and e["enabled"] is False, e)
     check("E: ... and refused outOfStem (routed false)", e is not None and e["status"] == "refused"
           and e["refusal"] == "outOfStem" and e["routed"] is False, e)
     # (the other sender is muted each time: two impulses at the same sample would add up in the dry)
@@ -624,7 +626,7 @@ def section_F(c):
     level_and_index("F2 first send unchanged", none, wet1, -6.0)
     cands = {e["aux"]: e["refusal"] for e in c.send("send.candidates", {"id": x2})["candidates"]}
     c.send("send.enable", {"id": x1, "aux": a2, "enabled": True})
-    c.send("send.enable", {"id": x2, "aux": a1, "enabled": True})
+    refused("F2: turning on the send that closes the loop", lambda: c.send("send.enable", {"id": x2, "aux": a1, "enabled": True}), word="cycle")
     cands = {e["aux"]: e["refusal"] for e in c.send("send.candidates", {"id": x2})["candidates"]}
     check("F2: send.candidates says cycle for the loop", cands.get(a1) == "cycle", cands)
 
@@ -967,7 +969,10 @@ def section_K(c):
     lay_send(c, x, a, -6.0)
     dry, wet = measure(c, "K0", x, a, -6.0)
     level_and_index("K0 both in X", dry, wet, -6.0)
-    c.send("stem.assign", {"stem": sy, "ids": [x]})
+    c.send("app.set_dialog_policy", {"policy": "ask"})
+    refused("K1: the move that loses the send asks", lambda: c.send("stem.assign", {"stem": sy, "ids": [x]}), word="cut_routes")
+    c.send("stem.assign", {"stem": sy, "ids": [x], "cut_routes": True})
+    c.send("app.set_dialog_policy", {"policy": "assume_yes"})
     wait(c)
     e = send_entry(c, x, a)
     check("K1: sender moved to Y: refused outOfStem", e is not None and e["refusal"] == "outOfStem", e)
@@ -975,6 +980,9 @@ def section_K(c):
     silent("K1", wet)
     c.send("stem.assign", {"stem": sx, "ids": [x]})
     wait(c)
+    e = send_entry(c, x, a)
+    check("K2: back in X, the send stays off: nothing comes back alone", e is not None and e["enabled"] is False, e)
+    c.send("send.enable", {"id": x, "aux": a, "enabled": True})
     dry, wet = measure(c, "K2", x, a, -6.0)
     level_and_index("K2 back in X: identical", dry, wet, -6.0)
     c.send("stem.assign", {"stem": main, "ids": [a]})
@@ -1121,7 +1129,7 @@ def section_P(c):
                 ch.setdefault("sends", []).append({"auxID": ghost, "levelDb": -6.0, "enabled": True})
                 ch.setdefault("automation", []).append({"param": {"type": "send", "auxID": ghost},
                                                         "points": [{"t": 0.0, "v": -6.0, "c": 0}]})
-    d["version"] = 20
+    d["version"] = 25
     json.dump(d, open(path, "w"), indent=1)
     c.send("project.open", {"path": path})
     wait(c)
@@ -2147,6 +2155,7 @@ def section_Y2(c):
 
     # --- the hand's path, headless: nobody can answer, so it is a refusal, journalled
     c.send("app.dialogs", {"clear": True})
+    c.send("app.set_dialog_policy", {"policy": "ask"})
     c.send("selection.set", {"ids": [x]})
     try:
         c.send("selection.context_action", {"action": "consolidate_clip", "id": x})
@@ -2154,6 +2163,7 @@ def section_Y2(c):
     except ObjekatError as e:
         check("Y2 hand path (no interface): the command says that an answer is missing", e.code == "invalid_state" and "mid_chain_sends" in e.message, e)
     wait(c)
+    c.send("app.set_dialog_policy", {"policy": "assume_yes"})
     dl = c.send("app.dialogs", {})
     mine = [d for d in dl.get("dialogs", []) if d.get("answer") == "refused"]
     check("Y2 hand path (no interface): the question is journalled as refused", len(mine) == 1, dl)
@@ -2459,7 +2469,7 @@ def section_U2(c):
 
 # --------------------------------------------------------------------------------------------------
 # Z2 — save and reopen: the position, the marker and the wet come back
-# PF — files that are not what the app wrote: format 21, and a format-22 file that breaks the marker rules
+# PF — files that are not what the app wrote: format 21, and a format-25 file that breaks the marker rules
 # --------------------------------------------------------------------------------------------------
 
 def find_obj(items, oid):
@@ -2552,7 +2562,7 @@ def section_Z2(c):
 
 
 def section_PF(c):
-    print("\n--- PF  a format-21 file opens as post-fader; a format-22 file that breaks the marker rules is repaired")
+    print("\n--- PF  a format-25 file opens as post-fader; a format-25 file that breaks the marker rules is repaired")
     if REF:
         print("       (skipped in --ref)")
         return
@@ -2572,7 +2582,7 @@ def section_PF(c):
     blob = json.dumps(d["items"])      # not the _readme, which names both keys in prose
     check("PF1: the post-fader file this build writes holds neither a marker nor a tap (it IS a plain shape)",
           "sendMarker" not in blob and '"tap"' not in blob, "")
-    d["version"] = 21
+    d["version"] = 25
     json.dump(d, open(path, "w"), indent=1)
     c.send("project.open", {"path": path})
     wait(c)
@@ -2971,7 +2981,7 @@ def in_engine(c, pid):
         return False
 
 
-def refused(label, fn, code="invalid_state", reason=None):
+def refused(label, fn, code="invalid_state", reason=None, word=None):
     try:
         r = fn()
         check(label + ": refused", False, "accepted: %s" % (r,))
@@ -3410,7 +3420,7 @@ def section_Z3(c):
     check("Z3 reopen: the lowpass's state is read back (9000 Hz)", abs(v - 9000.0) < 1.0, v)
     audits3(c, "Z3 reopen")
 
-    # ---- a format-22 project (no send plugin anywhere) reopened and re-saved: items identical
+    # ---- a format-25 project (no send plugin anywhere) reopened and re-saved: items identical
     x, a = cast_siblings(c, "Z3b")
     a2 = c.send("aux.create", {"start": 0.0, "end": 3.0, "lane": 7})["id"]
     a3 = c.send("aux.create", {"start": 0.0, "end": 3.0, "lane": 9})["id"]
@@ -3426,7 +3436,7 @@ def section_Z3(c):
     items0 = json.dumps(d["items"], sort_keys=True)
     check("Z3b: a project without send plugins writes no `plugins` key on any send", '"plugins": [{' not in json.dumps(find_obj(d["items"], x)["sends"]),
           find_obj(d["items"], x)["sends"])
-    d["version"] = 22
+    d["version"] = 25
     json.dump(d, open(path, "w"), indent=1)
     c.send("project.open", {"path": path})
     wait(c)
@@ -3434,7 +3444,7 @@ def section_Z3(c):
     audit(c, "Z3b reopened as 25")
     c.send("project.save")
     d2 = json.load(open(path))
-    check("Z3b: the format-22 file is re-saved as 24 with `items` identical",
+    check("Z3b: the format-25 file is re-saved with `items` identical",
           (d2.get("version") or 0) >= 41 and json.dumps(d2["items"], sort_keys=True) == items0, d2.get("version"))
 
     # ---- a hand-written 23 file: a bin, a marker and a LINKED leaf inside a send's plugins

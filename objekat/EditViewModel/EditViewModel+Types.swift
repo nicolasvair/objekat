@@ -300,7 +300,7 @@ enum SendStatus: Equatable {
 
 /// What a route of the bridge's topology is made of — a key of a plugin's sidechain input, or a send.
 /// `routeOwners[i]` names the owner of `routes[i]`.
-enum BridgeRouteOwner: Equatable {
+enum BridgeRouteOwner: Hashable {
     case plugin(host: UUID, plugin: UUID)
     case send(sender: UUID, aux: UUID)
 

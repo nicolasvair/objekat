@@ -30,8 +30,8 @@ Interface : [../interface/mixage.md](../interface/mixage.md) · Son : [../moteur
 - **M-MIX-18** Un envoi est refusé vers : soi-même, un objet qui n'est pas un aux, un aux d'un autre stem, un aux contenu dans l'objet qui envoie, ou s'il ferme une boucle. Un stem et le Main n'envoient pas.
 - **M-MIX-19** Un aux envoie comme un autre objet : seule une vraie boucle le refuse. **[écart E-MIX-07]**
 - **M-MIX-20** Une boucle, c'est du son qui revient à son point de départ. Deux groupes peuvent s'envoyer l'un à l'autre si aucun son ne tourne en rond. **[écart E-MIX-07]**
-- **M-MIX-21** Un geste qui fermerait une boucle demande : couper l'envoi ou la clé en cause, ou annuler le geste. Envois et clés comptent ensemble. L'API refuse par défaut. **[écart E-MIX-15]**
-- **M-MIX-22** Un geste qui rend un envoi impossible demande avant, en nommant l'objet et l'aux : continuer ou annuler. L'envoi reste alors dans le projet, éteint, avec sa raison ; il ne se rallume jamais seul. **[écart E-MIX-16]**
+- **M-MIX-21** Un geste qui fermerait une boucle demande : couper l'envoi ou la clé en cause, ou annuler le geste. Envois et clés comptent ensemble. L'API refuse par défaut.
+- **M-MIX-22** Un geste qui rend un envoi impossible demande avant, en nommant l'objet et l'aux : continuer ou annuler. L'envoi reste alors dans le projet, éteint, avec sa raison ; il ne se rallume jamais seul.
 - **M-MIX-23** Supprimer un aux supprime les envois vers lui et leurs courbes, dans la même annulation.
 - **M-MIX-24** Couper un aux duplique vers les deux moitiés les envois qu'il reçoit : niveau, point de prise, plugins, courbes.
 - **M-MIX-25** Consolider un objet dont un envoi ne suit pas le volume pose la même question que M-MIX-26.
