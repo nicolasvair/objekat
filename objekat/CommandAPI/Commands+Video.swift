@@ -104,7 +104,7 @@ extension CommandRegistry {
 
         register("video.layers",
                  summary: "The pictures visible at a timeline instant, BOTTOM first (the order they are composed in), "
-                        + "at most two, the front-most last. Each carries the object, its file, the instant of the "
+                        + "the front-most last, however many. Each carries the object, its file, the instant of the "
                         + "FILE it shows and the rate it advances at. A group drawn by a Hydra card is ONE layer "
                         + "(group: true, its own 'layers' inside). The very resolver the preview and "
                         + "video.render_frame use. No window, no player: usable headless.",
@@ -138,7 +138,7 @@ extension CommandRegistry {
                         + "(resolver, exact frames, CoreImage composer): black background, each layer fitted and "
                         + "centred, bottom to top. Usable headless — it opens no window and touches neither the "
                         + "preview's players nor the clock. With no picture at that instant the frame is black "
-                        + "(layers: 0). The size defaults to that of the front-most picture's file.",
+                        + "(layers: 0). 'decoded' leaves out what an opaque picture hides altogether. The size defaults to that of the front-most picture's file.",
                  params: [ParamSpec("time", "number", "Timeline seconds."),
                           ParamSpec("path", "string", "Where to write the PNG."),
                           ParamSpec("width", "int", required: false, "Pixels (default: the picture's)."),

@@ -48,7 +48,7 @@
 //         ../objekat/SoundObject/CrossProjectImport.swift \
 //         ../objekat/SoundObject/FXLink.swift \
 //         ../objekat/SoundObject/FadeCurve.swift \
-//         ../objekat/SoundObject/GainStage.swift \
+//         ../objekat/SoundObject/GainStage.swift ../objekat/SoundObject/DrawnGain.swift \
 //         ../objekat/SoundObject/LegacyGainMigration.swift \
 //         ../objekat/SoundObject/Marker.swift \
 //         ../objekat/SoundObject/MidiExpressions.swift ../objekat/SoundObject/MidiSequenceWindow.swift \

@@ -231,6 +231,8 @@ nonisolated enum VideoExportRenderer {
     final class SourceReader {
         let path: String
         let orientation: CGImagePropertyOrientation
+        /// What the file hides behind it.
+        let cover: VideoCover.Source?
         private let asset: AVURLAsset
         private let track: AVAssetTrack
         private var reader: AVAssetReader?
@@ -238,7 +240,9 @@ nonisolated enum VideoExportRenderer {
         private var current: (buffer: CVPixelBuffer, pts: Double)?
         private var next: (buffer: CVPixelBuffer, pts: Double)?
 
-        private init(path: String, asset: AVURLAsset, track: AVAssetTrack, orientation: CGImagePropertyOrientation) {
+        private init(path: String, asset: AVURLAsset, track: AVAssetTrack, orientation: CGImagePropertyOrientation,
+                     cover: VideoCover.Source?) {
+            self.cover = cover
             self.path = path; self.asset = asset; self.track = track; self.orientation = orientation
         }
 
@@ -248,7 +252,8 @@ nonisolated enum VideoExportRenderer {
             guard let track = try? await asset.loadTracks(withMediaType: .video).first else { return nil }
             var o = CGImagePropertyOrientation.up
             if let t = try? await track.load(.preferredTransform) { o = VideoPlayerSlot.orientation(of: t) }
-            return SourceReader(path: path, asset: asset, track: track, orientation: o)
+            return SourceReader(path: path, asset: asset, track: track, orientation: o,
+                                cover: await VideoPlayerSlot.coverSource(of: track))
         }
 
         /// The frame shown at source instant `s`: the last one whose timestamp is ≤ `s` (the first one

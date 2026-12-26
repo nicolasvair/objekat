@@ -37,7 +37,7 @@
 //         ../objekat/Shared/ObjekatPalette.swift \
 //         ../objekat/Shared/ObjectColorChoice.swift \
 //         ../objekat/Shared/Localization.swift \
-//         ../objekat/SoundObject/GainStage.swift \
+//         ../objekat/SoundObject/GainStage.swift ../objekat/SoundObject/DrawnGain.swift \
 //         ../objekat/SoundObject/LegacyGainMigration.swift \
 //         ../objekat/EditViewModel/EditViewModel+Types.swift \
 //         ../objekat/Export/ExportProjectPrefs.swift \

@@ -2767,7 +2767,7 @@ The rest of the family reads the picture back, and none of it needs a window:
   tracks), `audio_only`, or `refused` with the same `reason` codes `video.import` gives (`unsupported_container`,
   `unreadable`, `undecodable_codec`, `empty_picture`).
 - `video.layers {t}` answers which pictures are visible at timeline second `t` (default: the displayed position),
-  BOTTOM first, the front-most last, at most two. Each: `object_id`, `file`, `source_time` (the instant of the
+  BOTTOM first, the front-most last, however many (S-VID-03). Each: `object_id`, `file`, `source_time` (the instant of the
   FILE shown), `rate` (the object's speed), `reversed`, `fps`, `opacity` (0…1: the product of the fades from the
   root to the picture, see below). It is the pure resolver the preview and `video.render_frame` call
   (`Shared/VideoTimeMap.swift`): a group's window cuts, a group's and an object's loop fold, speed and offset

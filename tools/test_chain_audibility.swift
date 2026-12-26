@@ -25,7 +25,7 @@
 //         ../objekat/SoundObject/FXLink.swift \
 //         ../objekat/SoundObject/SendPosition.swift \
 //         ../objekat/SoundObject/SendMarkerAudit.swift \
-//         ../objekat/SoundObject/GainStage.swift \
+//         ../objekat/SoundObject/GainStage.swift ../objekat/SoundObject/DrawnGain.swift \
 //         ../objekat/SoundObject/ChainAudibility.swift \
 //         ../objekat/SoundObject/LegacyGainMigration.swift \
 //         ../objekat/Shared/ObjekatPalette.swift \

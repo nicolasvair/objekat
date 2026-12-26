@@ -4,7 +4,7 @@
 // extracted one shows here with no screen.
 //
 //     swiftc -parse-as-library \
-//         ../objekat/SoundObject/FadeCurve.swift ../objekat/Shared/WaveformShaping.swift \
+//         ../objekat/SoundObject/FadeCurve.swift ../objekat/Shared/WaveformShaping.swift ../objekat/SoundObject/DrawnGain.swift \
 //         ../objekat/Shared/LoopRetrim.swift ../objekat/Timeline/BlockPreviewGeometry.swift \
 //         test_block_preview_geometry.swift -o /tmp/bpg && /tmp/bpg
 //

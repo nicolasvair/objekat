@@ -10,7 +10,11 @@
 //
 // From `tools/`:
 //
-//     swiftc -parse-as-library ../objekat/Video/VideoComposer.swift test_video_composer_orientation.swift \
+//     swiftc -parse-as-library -swift-version 5 \
+//         ../objekat/Video/Video{PlayerEngine,Composer,EffectsRender,Datamosh,ExportRenderer,LUTStore}.swift ../objekat/Video/Hydra{Script,Render}.swift \
+//         ../objekat/Shared/{VideoTimeMap,VideoHydra,VideoCurves,WaveformShaping,SeriesLocation}.swift \
+//         ../objekat/SoundObject/{FadeCurve,DrawnGain,Automation,AutomationCurveMath,AutomationCurveShape,SpeedWarp}.swift \
+//         shim_send_range.swift shim_video_clock.swift test_video_composer_orientation.swift \
 //         -o /tmp/vorient && /tmp/vorient
 //
 // Exit: 0 if every assertion passes, 1 otherwise.

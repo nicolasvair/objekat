@@ -4,7 +4,7 @@ Modèle : [../modele/video.md](../modele/video.md)
 
 - **S-VID-01** L'image suit le son : c'est l'horloge audio qui commande.
 - **S-VID-02** Si la machine ne suit pas, on saute des images, jamais du son.
-- **S-VID-03** Images superposées : celle du dessus recouvre l'autre, sans limite de nombre. Une image entièrement cachée n'est pas calculée. Un groupe qui porte un Hydra compte pour une seule, à la ligne du groupe. **[écart E-VID-05]**
+- **S-VID-03** Images superposées : celle du dessus recouvre l'autre, sans limite de nombre. Une image entièrement cachée n'est pas calculée. Un groupe qui porte un Hydra compte pour une seule, à la ligne du groupe.
 - **S-VID-04** Un fondu d'image va vers le noir, ou vers l'image du dessous.
 - **S-VID-05** L'export vidéo donne la même image que l'aperçu, effets et superposition compris (formats : M-EXP-01). **[écart E-VID-01]**
 - **S-VID-06** Un groupe muet ou hors de sa fenêtre cache aussi ses images.

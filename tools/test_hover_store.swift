@@ -46,7 +46,7 @@
 //         ../objekat/Inspector/Synoptic/SynopticGraph.swift \
 //         ../objekat/Export/ExportNameTemplate.swift \
 //         ../objekat/EditViewModel/ProjectPaths.swift \
-//         ../objekat/SoundObject/GainStage.swift \
+//         ../objekat/SoundObject/GainStage.swift ../objekat/SoundObject/DrawnGain.swift \
 //         ../objekat/App/LaunchArguments.swift \
 //         ../objekat/Export/RegionExportNaming.swift \
 //         ../objekat/SoundObject/ConsolidateFolders.swift \

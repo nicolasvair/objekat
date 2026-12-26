@@ -55,7 +55,7 @@
 //         ../objekat/Shared/EditorWindowLock.swift \
 //         ../objekat/Shared/VideoCurves.swift \
 //         ../objekat/Shared/VideoHydra.swift \
-//         ../objekat/Shared/WaveformShaping.swift \
+//         ../objekat/Shared/WaveformShaping.swift ../objekat/SoundObject/DrawnGain.swift \
 //         ../objekat/Inspector/Synoptic/SynopticBranchRun.swift \
 //         ../objekat/Shared/SeriesLocation.swift \
 //         ../objekat/ControlMapping/OSCSettings.swift \

@@ -60,7 +60,7 @@
 //         ../objekat/Shared/ExtensionCanvasMemory.swift \
 //         ../objekat/SoundObject/PluginIDUniqueness.swift \
 //         ../objekat/Shared/VideoHydra.swift ../objekat/Shared/VideoCurves.swift ../objekat/Shared/VideoTimeMap.swift \
-//         ../objekat/Shared/WaveformShaping.swift \
+//         ../objekat/Shared/WaveformShaping.swift ../objekat/SoundObject/DrawnGain.swift \
 //         ../objekat/ControlMapping/ControlEvent.swift \
 //         ../objekat/ControlMapping/ControlExpert.swift \
 //         ../objekat/ControlMapping/MappingCutPlanner.swift \

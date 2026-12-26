@@ -55,11 +55,13 @@
 //         ../objekat/Shared/ClipEditZone.swift \
 //         ../objekat/Shared/Compat/CompatPolicy.swift \
 //         ../objekat/Shared/VideoHydra.swift ../objekat/Shared/VideoCurves.swift ../objekat/Shared/VideoTimeMap.swift \
-//         ../objekat/Shared/WaveformShaping.swift \
+//         ../objekat/Shared/WaveformShaping.swift ../objekat/SoundObject/DrawnGain.swift \
 //         ../objekat/Shared/AudibilitySnapshot.swift \
 //         ../objekat/Video/VideoObjectIndex+Items.swift \
 //         ../objekat/Shared/LeftPanelLayout.swift \
 //         ../objekat/ControlMapping/MappingCutPlanner.swift \
+//         ../objekat/SoundObject/HeldLength.swift \
+//         ../objekat/ControlMapping/OSCSettings.swift \
 //         test_video_model.swift -o /tmp/vmodel && /tmp/vmodel
 //
 // Exit: 0 if every assertion passes, 1 otherwise.
@@ -304,11 +306,11 @@ enum VideoModelTest {
         check("silence: a direct solo below a muted group reopens the group's window", !r.g1 && !r.p1)
 
         // Format and notice
-        check("session format is 39", SessionSchema.formatVersion == 39)
+        check("session format is 57", SessionSchema.formatVersion == 57)
         check("the notice documents the `video` key",
               SessionSchema.note.contains { $0.hasPrefix("video (format 39)") }
               && SessionSchema.note.joined().contains("samples/video/"))
-        check("the notice names the current format", SessionSchema.note[0].contains("format 40"))
+        check("the notice names the current format", SessionSchema.note[0].contains("format 57"))
 
         // Folders
         check("samples/video is a project audio sub-folder", ConsolidateFolders.audioSubfolders.contains("samples/video"))

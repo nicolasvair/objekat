@@ -34,7 +34,7 @@
 //         ../objekat/SoundObject/SendMarkerAudit.swift \
 //         ../objekat/Shared/ObjekatPalette.swift \
 //         ../objekat/Shared/Localization.swift \
-//         ../objekat/SoundObject/GainStage.swift \
+//         ../objekat/SoundObject/GainStage.swift ../objekat/SoundObject/DrawnGain.swift \
 //         ../objekat/SoundObject/LegacyGainMigration.swift \
 //         ../objekat/ControlMapping/ControlMapping.swift \
 //         ../objekat/ControlMapping/MappableAction.swift \
