@@ -75,10 +75,13 @@ extension EditViewModel {
         var ids = cuttableIDs(requestedIDs)
         if windowOnly { ids = droppingDescendants(ids) }
         guard !ids.isEmpty else { return [] }
-        return mappingCutGesture(bothSurvive: keeping == nil ? cutSplitCandidates(ids: ids, atTime: splitTime) : [],
-                                 override: mappingOnCut) {
-            cutAsked(ids: ids, atTime: splitTime, keeping: keeping, windowOnly: windowOnly)
-        } ?? []
+        let divided = keeping == nil ? cutSplitCandidates(ids: ids, atTime: splitTime) : []
+        return copyingPlugins(of: divided.compactMap { find(id: $0) }) {
+            mappingCutGesture(bothSurvive: divided, override: mappingOnCut) {
+                settleCopiedPlugins()
+                    ? cutAsked(ids: ids, atTime: splitTime, keeping: keeping, windowOnly: windowOnly) : []
+            } ?? []
+        }
     }
 
     /// `cut(ids:atTime:keeping:windowOnly:)` once the question to the mappings is settled.
@@ -256,6 +259,17 @@ extension EditViewModel {
         guard let sel = timeSelection else { return false }
         let t1 = sel.timeRange.lowerBound, t2 = sel.timeRange.upperBound
         guard t2 > t1 + 0.001 else { return false }
+        let crossing = laneEntries.filter { e in
+            sel.lanes.contains(e.displayLane) && !e.item.isInfiniteBus
+                && [t1, t2].contains { e.absStart < $0 - 0.001 && e.absStart + e.item.duration > $0 + 0.001 }
+        }
+        return copyingPlugins(of: crossing.map(\.item)) {
+            settleCopiedPlugins() && splitAtBounds(of: sel)
+        }
+    }
+
+    private func splitAtBounds(of sel: TimeSelection) -> Bool {
+        let t1 = sel.timeRange.lowerBound, t2 = sel.timeRange.upperBound
         engine?.beginPlaybackEdit()           // @see cut(ids:atTime:keeping:)
         defer { engine?.endPlaybackEdit() }
         pushUndo()

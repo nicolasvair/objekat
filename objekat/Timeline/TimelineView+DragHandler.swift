@@ -1429,8 +1429,13 @@ extension TimelineView {
                 if state.isAltCopy, let frags = state.altFragmentObjects {
                     // Translate-alt fragments: an absolute startTime, lane = the display lane
                     // → placement through placeClip (top-level OR the target expanded group).
-                    viewModel.selectedIDs = viewModel.placeTranslatedFragments(
-                        frags, dt: dt, dl: dl, comments: state.carriedComments)
+                    if let placed = viewModel.placeTranslatedFragments(
+                        frags, dt: dt, dl: dl, comments: state.carriedComments) {
+                        viewModel.selectedIDs = placed
+                    } else {
+                        viewModel.dropUndoPoint()        // cancelled: the zone goes back where it was
+                        viewModel.timeSelection = state.timeSelectionAnchor
+                    }
                 } else if !state.isAltCopy {
                     viewModel.moveTranslatedItems(state.anchors, dt: dt, dl: dl,
                                                   comments: state.carriedComments)
@@ -2607,6 +2612,9 @@ extension TimelineView {
             if state.baseTravel != 0 { viewModel.refuse(L("infinite.row.taken")) }
             return
         }
+        let block = state.isAltCopy ? state.ids.compactMap { viewModel.find(id: $0) } : []
+        viewModel.copyingPlugins(of: block) {
+        guard viewModel.settleCopiedPlugins() else { return }
         viewModel.pushUndo()
         let done = state.isAltCopy
             ? viewModel.copyInfiniteBlock(ids: state.ids, by: travel.base, notes: state.notes)
@@ -2614,6 +2622,7 @@ extension TimelineView {
         // Refused after all (the model is the authority, not the preview): the point just pushed
         // would be an undo that undoes nothing.
         if !done { viewModel.dropUndoPoint() }
+        }
     }
 
     /// Move or ⌥ copy, and whether the row under the hand takes it: the two do not refuse the same rows.

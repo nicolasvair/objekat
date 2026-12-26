@@ -35,6 +35,13 @@ extension EditViewModel {
                         insertionRow: Int? = nil,
                         carried: [TimelineComment] = []) -> MoveDropResolution.Decision {
         guard rawAnchors[grabbedID] != nil else { return .cancel }
+        if isAltCopy, copiedPluginsGesture == nil {
+            return copyingPlugins(of: ids.compactMap { find(id: $0) }) {
+                commitMoveDrop(ids: ids, anchors: rawAnchors, grabbedID: grabbedID, grabbedDisplayLane: grabbedDisplayLane,
+                               sourceGroupID: sourceGroupID, isAltCopy: true, dt: rawDt, dl: dl,
+                               insertionRow: insertionRow, carried: carried)
+            }
+        }
         // The floor at t = 0, for every moved object at any depth (@see ZeroFloor). The drag has
         // already applied it — with its own memory of what reached 0 on the way — and this
         // stateless form is weaker than that, so it changes nothing there; it is what holds the
@@ -119,6 +126,7 @@ extension EditViewModel {
             .filter { !ids.contains($0) }
             .reduce(into: [:]) { out, id in if let o = find(id: id) { out[id] = (o.startTime, o.duration) } }
         lastDropRefusedBySession = false
+        guard settleCopiedPlugins() else { return .cancel }
         pushUndo()
         defer {
             let hurt = scaffoldBefore.contains { id, span in

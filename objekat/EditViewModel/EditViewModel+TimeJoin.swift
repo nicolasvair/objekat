@@ -97,9 +97,11 @@ extension EditViewModel {
         let cancel = alert.addButton(withTitle: L("common.cancel"))
         cancel.keyEquivalent = "\u{1b}"
         Diag.log(.dlg, "question affichée : \(Diag.truncated(title, 80)) — \(Diag.truncated(info, 200))")
+        let plugins = copiedPluginsAccessory()
+        alert.accessoryView = plugins?.view
         switch alert.runModal() {
-        case .alertFirstButtonReturn:  Diag.log(.dlg, "réponse : réunir"); return true
-        case .alertSecondButtonReturn: Diag.log(.dlg, "réponse : garder coupés"); return false
+        case .alertFirstButtonReturn:  Diag.log(.dlg, "réponse : réunir"); plugins?.accept(); return true
+        case .alertSecondButtonReturn: Diag.log(.dlg, "réponse : garder coupés"); plugins?.accept(); return false
         default:                       Diag.log(.dlg, "réponse : annuler"); return nil
         }
     }

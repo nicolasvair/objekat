@@ -102,5 +102,53 @@ def a_stereo_plugin_on_a_mono_sound(t):
     t.check("…at its level", abs(d - l) < 0.5 and d > -40, (d, l))
 
 
+@section("M-LIE-04")
+def link_copy_or_nothing(t):
+    c = t.open(); src = t.sine(seconds=4.0); LP = "AudioUnit:Effects/" + APPLE_AU[0]
+
+    def fresh(at):
+        a = add(c, src, start=at); c("plugin.add", host=a, identifier=LP); c.idle(0.5); return a
+    doc = lambda n: saved(c, t.path("p", n, n + ".objekat.json"))
+    def of(d, i): return next(o for o in objects(d) if o["id"].lower() == i.lower())
+    kinds = lambda o: ["link" if p.get("fxBlock") else "plugin" for p in o.get("plugins", [])]
+
+    def outcome(name, gesture, start):
+        """`gesture(a, params)` answers the copy's id."""
+        for k, (choice, want) in enumerate((("link", (["link"], ["link"])), (None, (["link"], ["link"])),
+                                            ("copy", (["plugin"], ["plugin"])), ("none", (["plugin"], [])))):
+            a = fresh(start + 20 * k); copy = gesture(a, {"copied_plugins": choice} if choice else {}, start + 20 * k); c.idle()
+            d = doc("%s%d" % (name, k)); got = (kinds(of(d, a)), kinds(of(d, copy)))
+            t.check("%s, %s" % (name, choice or "no answer: it links"), got == want, got)
+            if choice == "copy":
+                ids = [p["id"] for i in (a, copy) for p in of(d, i)["plugins"]]
+                t.check("…two plugins of their own, same settings", len(set(ids)) == 2
+                        and of(d, a)["plugins"][0].get("stateXML") and of(d, copy)["plugins"][0].get("stateXML"), ids)
+            c("edit.undo"); t.check("…⌘Z takes it back", kinds(of(doc("%s%du" % (name, k)), a)) == ["plugin"])
+
+    def cut(a, p, at):
+        return next(i for i in c("object.split_at", ids=[a], seconds=at + 2, **p)["ids"] if i != a)
+    def dup(a, p, at): return c("object.duplicate", ids=[a], **p)["ids"][0]
+    def paste(a, p, at):
+        c("selection.set", ids=[a]); c("clipboard.copy"); c("caret.set", lane=0, time=at + 8); return c("clipboard.paste", **p)["ids"][0]
+    def zone(a, p, at):
+        lane = next(o for o in c("object.list")["objects"] if o["id"] == a)["lane"]
+        c("timesel.set", start=at + 1, end=at + 3, lanes=[lane]); c("timesel.copy"); c("timesel.clear")
+        c("caret.set", lane=0, time=at + 8); r = c("clipboard.paste", **p)["ids"][0]; c("timesel.clear"); return r
+    def drag(a, p, at): c("debug.move_drop", id=a, dt=8.0, dl=0, alt=True, **p); return c("selection.get")["ids"][0]
+    outcome("cut", cut, 0); outcome("duplicate", dup, 100); outcome("paste", paste, 200)
+    outcome("zone", zone, 300); outcome("drag", drag, 400)
+
+    t.check("another word is refused", c.fails("object.duplicate", ids=[fresh(500)], copied_plugins="maybe") is not None)
+    a = fresh(520); b = c("object.duplicate", ids=[a])["ids"][0]; c.idle()
+    keep = c("object.duplicate", ids=[b], copied_plugins="copy")["ids"][0]; c.idle(); d = doc("shared")
+    links = {(p.get("fxBlock") or {}).get("linkID") for i in (a, b, keep) for p in of(d, i)["plugins"]}
+    t.check("« copy » leaves an FX link shared", len(links) == 1 and None not in links, links)
+    bare = c("object.duplicate", ids=[b], copied_plugins="none")["ids"][0]; c.idle()
+    t.check("« nothing » drops the FX link too", kinds(of(doc("bare"), bare)) == [])
+    g = fresh(560); s = c("plugin.add_gain_stage", host=g, face="gain")["plugin"]["id"]
+    n = c("object.duplicate", ids=[g], copied_plugins="none")["ids"][0]; c.idle(); left = of(doc("stage"), n)["plugins"]
+    t.check("« nothing » keeps the gain stages", len(left) == 1 and left[0]["id"].lower() != s.lower(), left)
+
+
 if __name__ == "__main__":
     main(__doc__)

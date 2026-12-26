@@ -355,6 +355,10 @@ extension EditViewModel {
     /// Returns false (and says why, no undo step) when there is nothing to do or the scope refuses.
     @discardableResult
     func duplicateTimeSelectionInserting(joinGroups: Bool? = nil) -> Bool {
+        copyingPlugins(of: duplicatedObjects()) { duplicateZoneInserting(joinGroups: joinGroups) }
+    }
+
+    private func duplicateZoneInserting(joinGroups: Bool?) -> Bool {
         guard let sel = timeSelection else { return false }
         let lo = sel.timeRange.lowerBound, hi = sel.timeRange.upperBound
         let length = hi - lo
@@ -366,7 +370,7 @@ extension EditViewModel {
         guard let join = settleJoinGroups(candidates: joinCandidates(at: hi, container: container,
                                                                      rows: rippleRows(forLanes: sel.lanes),
                                                                      zoneStart: lo),
-                                          override: joinGroups) else { return false }
+                                          override: joinGroups), settleCopiedPlugins() else { return false }
         func select(_ range: ClosedRange<Double>) {
             let s = TimeSelection(timeRange: range, lanes: sel.lanes)
             if fromRuler { setTimeSelectionFromRuler(s) } else { timeSelection = s }
@@ -377,7 +381,7 @@ extension EditViewModel {
         let opened: Bool = singleUndoStep {
             // 1. The blank, right behind the zone (nothing after it: no blank, the copy still lands).
             select(hi...(hi + length))
-            let report = insertTimeAtTimeSelection(joinGroups: join, zoneStart: lo)
+            let report = linkingCopies { insertTimeAtTimeSelection(joinGroups: join, zoneStart: lo) }
             let joined = report?.outcome.joined ?? []
             // 2. The zone into it — the joined groups give no copy of themselves, their own content
             //    of the zone is copied inside them.
@@ -411,6 +415,10 @@ extension EditViewModel {
     @discardableResult
     func duplicateSelectedInserting(joinGroups: Bool? = nil) -> Bool {
         guard timeSelection == nil else { return duplicateTimeSelectionInserting(joinGroups: joinGroups) }
+        return copyingPlugins(of: duplicatedObjects()) { duplicateObjectsInserting(joinGroups: joinGroups) }
+    }
+
+    private func duplicateObjectsInserting(joinGroups: Bool?) -> Bool {
         let entries = laneEntries.filter { effectiveSelectedIDs.contains($0.item.id) && !$0.item.isInfiniteBus
                                            && !sessionContentRootIDs.contains($0.item.id) }
         let notes = selectedFreeCommentsForCopy(copiedObjectIDs: Set(entries.map(\.item.id)))
@@ -427,13 +435,13 @@ extension EditViewModel {
         if insertTimeRefused(container: container) { return false }
         guard let join = settleJoinGroups(candidates: joinCandidates(at: hi, container: container,
                                                                      rows: rippleRows(forLanes: lanes)),
-                                          override: joinGroups) else { return false }
+                                          override: joinGroups), settleCopiedPlugins() else { return false }
         let selected = Set(entries.map(\.item.id)), marks = selectedAnnotations
         engine?.beginPlaybackEdit()
         defer { engine?.endPlaybackEdit() }
         singleUndoStep {
             timeSelection = TimeSelection(timeRange: hi...(hi + (hi - lo)), lanes: lanes)
-            insertTimeAtTimeSelection(joinGroups: join, roomAtEnd: true)
+            linkingCopies { _ = insertTimeAtTimeSelection(joinGroups: join, roomAtEnd: true) }
             timeSelection = nil
             selectedIDs = selected
             selectedAnnotations = marks

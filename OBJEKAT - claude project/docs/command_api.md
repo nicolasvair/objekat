@@ -812,7 +812,8 @@ under -90 dBFS for half a second, 10 s at most. `start` / `end` and the IN/OUT r
 does not answer for you either, window or not: it is refused (`invalid_state`, "this command needs an answer, nothing was
 done: …"), changes nothing, and names the parameter to pass (`details.question` holds the question). The parameters:
 `discard`, `overwrite`, `allow_missing` (a sound of the exported range not found), `cut_routes` (any command whose effect closes a loop of sends or keys, or puts the aux of a live send out of reach: true cuts the link at fault, otherwise nothing is done), `stem` (`group.create`, `timesel.group`), `missing_plugins`, `normal_speed` (`consolidate.unmake`),
-`mode`, `join_groups`, `mapping_on_cut`, `mid_chain_sends`, `repair_plugin_ids`. `assume_yes` / `assume_no` still answer for a
+`mode`, `join_groups`, `mapping_on_cut`, `mid_chain_sends`, `repair_plugin_ids`. One exception: `copied_plugins` (`link`, `copy` or
+`none`, on `object.duplicate`, `object.split_at`, `object.split_at_caret`, `clipboard.paste`, `timesel.duplicate_time`) links without an answer. `assume_yes` / `assume_no` still answer for a
 whole script.
 
 One case is worth knowing: on the "project modified" guard, `assume_yes` means

@@ -616,8 +616,9 @@ extension CommandRegistry {
                         + "(or `ids`) are duplicated and what follows them on their rows is pushed. "
                         + "`invalid_state` if there is nothing selected, if it is refused or if nothing changed.",
                  params: [ParamSpec("ids", "array<uuid>", required: false, "Objects to duplicate instead of the zone."),
-                          CommandRegistry.joinGroupsSpec],
+                          CommandRegistry.joinGroupsSpec, CommandRegistry.copiedPluginsSpec],
                  undo: .handled) { p in
+            try CommandRegistry.checkCopiedPlugins(p)
             let vm = try CommandContext.shared.requireViewModel()
             if p.raw["ids"] != nil {
                 vm.timeSelection = nil
@@ -740,7 +741,9 @@ extension CommandRegistry {
 
         register("clipboard.paste",
                  summary: "Pastes the clipboard: at the time selection if there is one, at the playhead otherwise.",
-                 undo: .bus) { _ in
+                 params: [CommandRegistry.copiedPluginsSpec],
+                 undo: .bus) { p in
+            try CommandRegistry.checkCopiedPlugins(p)
             let vm = try CommandContext.shared.requireViewModel()
             guard vm.clipboard != nil || vm.crossProjectPastePendingHook?() == true else {
                 throw CommandError(code: .invalid_state, message: "clipboard empty")

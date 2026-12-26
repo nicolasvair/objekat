@@ -51,6 +51,12 @@ final class ObjekatPreferences {
     }
     private static let mappingPanelHeightKey = "pref.mappingPanelHeight"
 
+    /// What a copy does with its plugins, once the hand said « don't ask again » (I-LIE-10). nil = ask.
+    var copiedPlugins: CopiedPluginsChoice? {
+        didSet { UserDefaults.standard.set(copiedPlugins?.rawValue, forKey: Self.copiedPluginsKey) }
+    }
+    private static let copiedPluginsKey = "pref.copiedPlugins"
+
     private static let soundLibraryFolderKey = "pref.soundLibraryFolder"
     /// The old name. To be removed when nobody comes from a version that wrote it any more.
     private static let legacySoundLibraryFolderKey = "pref.sonoth\u{00E8}queFolder"
@@ -72,6 +78,7 @@ final class ObjekatPreferences {
         leftPanelWidth = UserDefaults.standard.object(forKey: Self.leftPanelWidthKey) as? Double
         mappingDocked = UserDefaults.standard.object(forKey: Self.mappingDockedKey) as? Bool ?? true
         mappingPanelHeight = UserDefaults.standard.object(forKey: Self.mappingPanelHeightKey) as? Double
+        copiedPlugins = UserDefaults.standard.string(forKey: Self.copiedPluginsKey).flatMap(CopiedPluginsChoice.init)
         previewVolume = (UserDefaults.standard.object(forKey: Self.previewVolumeKey) as? Double)
             .map { min(max($0, 0), 1) } ?? 1
         soundLibraryFolder = UserDefaults.standard.string(forKey: Self.soundLibraryFolderKey)

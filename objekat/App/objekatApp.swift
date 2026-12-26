@@ -418,6 +418,12 @@ struct ObjekatMenus {
         // ⌃⌥⌘I et non ⌃⌥⌘P : le moniteur de touches du timeline avale la lettre P (outil Pan, sans
         // garde de modificateurs) avant que les équivalents de menu la voient ; « i » est libre.
         CommandGroup(after: .appSettings) {
+            Picker(L("copiedPlugins.menu"), selection: Binding(
+                get: { ObjekatPreferences.shared.copiedPlugins },
+                set: { ObjekatPreferences.shared.copiedPlugins = $0 })) {
+                Text(L("copiedPlugins.ask")).tag(CopiedPluginsChoice?.none)
+                ForEach(CopiedPluginsChoice.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
+            }
             Menu(L("diag.menu.title")) {
                 Toggle(L("diag.menu.log"), isOn: Binding(
                     get: { ObjekatPreferences.shared.diagnosticLog },

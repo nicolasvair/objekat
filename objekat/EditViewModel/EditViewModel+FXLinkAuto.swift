@@ -137,6 +137,13 @@ extension EditViewModel {
     func copiedRun(_ run: [ObjectPlugin], of object: SoundObject,
                    state: (ObjectPlugin) -> String?) -> ObjectPlugin {
         let top = run.map(\.id)
+        // A fragment (@see `fragmentsKeepPlugins`) holds the original's plugins under an id of its own: the bin is made
+        // with the original, if it is still there.
+        var object = object
+        if find(id: object.id) == nil, let leaf = Self.flattenLeaves(run).first,
+           let ref = allPluginRefs().first(where: { $0.plugin.id == leaf.id }), let original = find(id: ref.objectID) {
+            object = original
+        }
         // Read once per plugin: the live state comes off the engine.
         let states = Dictionary(Self.flattenLeaves(run).map { ($0.id, state($0)) },
                                 uniquingKeysWith: { a, _ in a })

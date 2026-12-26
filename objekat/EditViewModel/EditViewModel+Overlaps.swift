@@ -17,7 +17,10 @@ extension EditViewModel {
 
     /// Resolves the overlaps for an item (clip or group), top-level or a child of
     /// a group at any depth.
-    func resolveOverlaps(for id: UUID) {
+    /// An object cut in two by the one laid over it LINKS its pieces, whatever the gesture chose for its copies.
+    func resolveOverlaps(for id: UUID) { linkingCopies { resolveOverlap(of: id) } }
+
+    private func resolveOverlap(of id: UUID) {
         if let new = items.first(where: { $0.id == id }) {
             _resolveTopLevel(new: new)
             return

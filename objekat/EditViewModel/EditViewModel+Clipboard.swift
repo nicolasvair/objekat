@@ -346,6 +346,14 @@ extension EditViewModel {
         // declining) is UNCHANGED below.
         if crossProjectPasteHook?() == true { return }
         guard let cb = clipboard, !cb.clips.isEmpty || !cb.comments.isEmpty else { return }
+        copyingPlugins(of: cb.clips) {
+            guard settleCopiedPlugins() else { return }
+            pasteSettled(cb)
+        }
+    }
+
+    /// `paste()` once the plugins' question is answered.
+    private func pasteSettled(_ cb: ClipboardContent) {
         restoreTrashedFiles(forItems: cb.clips)   // @see EditViewModel+DiskCleanup
         let snapshot = laneEntries
 
@@ -450,9 +458,12 @@ extension EditViewModel {
     /// (@see timeSelectionComments).
     /// `skipping`: groups that give NO fragment (nor their content): a duplicate that joins them
     /// copies inside them instead (@see EditViewModel+TimeJoin). They count as captured.
+    /// `forLater`: the fragments are copied again when they are laid (@see `fragmentsKeepPlugins`).
     func makeTimeSelectionFragmentsCapturing(lo: Double, hi: Double, lanes: Set<Int>,
-                                             skipping: Set<UUID> = [])
+                                             skipping: Set<UUID> = [], forLater: Bool = false)
         -> (fragments: [SoundObject], captured: Set<UUID>) {
+        fragmentsKeepPlugins = forLater
+        defer { fragmentsKeepPlugins = false }
         var capturedGroupIDs: Set<UUID> = []
         var fragments: [SoundObject] = []
 
@@ -628,7 +639,7 @@ extension EditViewModel {
         sendClipboardIsLive = false     // a newer copy: ⌘V no longer means the sends
         let lo = sel.timeRange.lowerBound
         let hi = sel.timeRange.upperBound
-        let (fragments, captured) = makeTimeSelectionFragmentsCapturing(lo: lo, hi: hi, lanes: sel.lanes)
+        let (fragments, captured) = makeTimeSelectionFragmentsCapturing(lo: lo, hi: hi, lanes: sel.lanes, forLater: true)
         // The zone's FREE comments travel in the clipboard beside the fragments (the ones a taken
         // group carries are in its fragment): a zone over notes alone is a copy like any other.
         let notes = Self.clipboardComments(
@@ -1272,8 +1283,16 @@ extension EditViewModel {
 
     /// Places the fragments of an alt-translate of a time selection (a copy):
     /// a shift of (dt, dl display lanes) then routing through placeClip (top-level or a group).
+    /// nil = the plugins' question was cancelled: nothing laid.
     func placeTranslatedFragments(_ frags: [SoundObject], dt rawDt: Double, dl: Int,
-                                  comments notes: [TimelineComment] = []) -> Set<UUID> {
+                                  comments notes: [TimelineComment] = []) -> Set<UUID>? {
+        copyingPlugins(of: frags) {
+            settleCopiedPlugins() ? placeSettledFragments(frags, dt: rawDt, dl: dl, comments: notes) : nil
+        }
+    }
+
+    private func placeSettledFragments(_ frags: [SoundObject], dt rawDt: Double, dl: Int,
+                                       comments notes: [TimelineComment]) -> Set<UUID> {
         // The one floor of every move (@see ZeroFloor); the drag has applied it already.
         let dt = ZeroFloor.clampedDelta(startsAt: frags.map(\.startTime) + notes.map(\.startTime),
                                         proposedDelta: rawDt)
@@ -1294,6 +1313,23 @@ extension EditViewModel {
 
     /// `joinedGroups`: over a time selection, groups left out of the copy (@see duplicateTimeSelectionInserting).
     func duplicateSelected(joinedGroups: Set<UUID> = []) {
+        copyingPlugins(of: duplicatedObjects()) {
+            if settleCopiedPlugins() { duplicateSettled(joinedGroups: joinedGroups) }
+        }
+    }
+
+    /// What `duplicateSelected` is about to copy, for the plugins' question.
+    func duplicatedObjects() -> [SoundObject] {
+        guard let sel = timeSelection else {
+            return laneEntries.filter { effectiveSelectedIDs.contains($0.item.id) }.map(\.item)
+        }
+        return laneEntries.filter {
+            sel.lanes.contains($0.displayLane) && $0.absStart < sel.timeRange.upperBound
+                && $0.absStart + $0.item.duration > sel.timeRange.lowerBound
+        }.map(\.item)
+    }
+
+    private func duplicateSettled(joinedGroups: Set<UUID>) {
         if let sel = timeSelection {
             // ── The time-selection branch ─────────────────────────────────────────
             let lo  = sel.timeRange.lowerBound

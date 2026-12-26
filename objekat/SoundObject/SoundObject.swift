@@ -1570,7 +1570,12 @@ struct SoundObject: Identifiable, Codable, Equatable {
     /// the ids. A copy that keeps its plugins as they are yields the identity.
     static func pluginIDRemap(from old: [ObjectPlugin], to new: [ObjectPlugin]) -> [UUID: UUID] {
         let a = pluginLeaves(old), b = pluginLeaves(new)
-        guard a.count == b.count else { return [:] }   // different structures: we invent nothing
+        guard a.count == b.count else {
+            // A copy made without its plugins keeps its gain stages (@see CopiedPluginsChoice.none), and their curves.
+            let stages = old.filter(\.isGainStage)
+            guard stages.count == b.count, b.allSatisfy(\.isGainStage) else { return [:] }   // else we invent nothing
+            return Dictionary(uniqueKeysWithValues: zip(stages.map(\.id), b.map(\.id)))
+        }
         return Dictionary(uniqueKeysWithValues: zip(a.map(\.id), b.map(\.id)))
     }
 

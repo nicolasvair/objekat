@@ -304,6 +304,20 @@ extension CommandRegistry {
       + "Absent = the session's policy (`mapping.set_cut_policy`, default 'left' — the interface would ask). A cut that keeps "
       + "one side asks nothing: the mappings follow the survivor. The answer says what was done (`mapping_*`).")
 
+    /// What becomes of the plugins of the copies a command makes (@see EditViewModel+CopiedPlugins, which reads it).
+    static let copiedPluginsSpec = ParamSpec(
+        "copied_plugins", "string", required: false,
+        "What the copies do with the PLUGINS: 'link' (an FX link shared with the original), 'copy' (their own, with the "
+      + "same settings; an FX link already there stays shared) or 'none' (no plugin, no FX link; the gain stages stay). "
+      + "Absent = 'link' — the interface would ask.")
+
+    static func checkCopiedPlugins(_ p: CommandParams) throws {
+        guard p.raw["copied_plugins"] != nil else { return }
+        guard CopiedPluginsChoice(rawValue: try p.string("copied_plugins")) != nil else {
+            throw badParams("'copied_plugins': link, copy or none was expected")
+        }
+    }
+
     /// "Réunir" (@see EditViewModel+TimeJoin): join the groups a zone gesture would cut, or keep them cut.
     static let joinGroupsSpec = ParamSpec(
         "join_groups", "bool", required: false,

@@ -170,6 +170,8 @@ extension EditViewModel {
         let cancel = alert.addButton(withTitle: L("common.cancel"))
         cancel.keyEquivalent = "\u{1b}"
         Diag.log(.dlg, "question affichée : \(Diag.truncated(title, 80)) — \(Diag.truncated(info, 200))")
+        let plugins = copiedPluginsAccessory()
+        alert.accessoryView = plugins?.view
         let response = alert.runModal()
         let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
         guard order.indices.contains(index) else {
@@ -177,6 +179,7 @@ extension EditViewModel {
             return nil
         }
         Diag.log(.dlg, "réponse : \(order[index].rawValue)")
+        plugins?.accept()
         return order[index]
     }
 

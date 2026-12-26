@@ -387,6 +387,11 @@ final class EditViewModel {
     /// What `copiedPlugins` promised for the plain plugins of an object it copied: to be adopted into
     /// their bin by the end of the gesture (@see EditViewModel+FXLinkAuto). Transient, never saved.
     @PerceptionIgnored var fxPendingSources: [UUID: [FXPendingSource]] = [:]
+    /// What the running gesture does with the plugins of its copies (@see EditViewModel+CopiedPlugins). nil = links.
+    @PerceptionIgnored var copiedPluginsGesture: CopiedPluginsGesture? = nil
+    /// Fragments are being made for later (the clipboard, a zone taken with ⌥): their plugins keep the ids of the
+    /// original's, and it is the paste, or the release, that copies them.
+    @PerceptionIgnored var fragmentsKeepPlugins = false
     /// The definitions whose AUTOMATIC re-bake (a transitive cascade after a dependency has
     /// changed) is UNDER WAY in the background. Drives a "recomputing" indicator on their
     /// instances, replacing the manual "Refresh" action. See

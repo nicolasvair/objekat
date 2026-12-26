@@ -896,8 +896,10 @@ extension CommandRegistry {
                  summary: "Duplicates the given objects (default: the current selection, which may "
                         + "hold comments — alone, or together with objects, as ⌘D does). Answers "
                         + "`comment_ids` beside the objects.",
-                 params: [ParamSpec("ids", "array<uuid>", required: false, "Objects to duplicate.")],
+                 params: [ParamSpec("ids", "array<uuid>", required: false, "Objects to duplicate."),
+                          CommandRegistry.copiedPluginsSpec],
                  undo: .bus) { p in
+            try CommandRegistry.checkCopiedPlugins(p)
             let vm = try CommandContext.shared.requireViewModel()
             if p.raw["ids"] != nil {
                 vm.selectIDs(Set(try CommandAdapters.existingIDs(try p.uuids("ids"), in: vm)))
@@ -916,7 +918,9 @@ extension CommandRegistry {
                  summary: "The Cut tool's Return (C + ⏎): cuts at the two edges of the time selection when there is "
                         + "one, else at the caret, the selected objects or failing that those of the caret's row. "
                         + "Refused when nothing there can be cut.",
-                 undo: .handled) { _ in
+                 params: [CommandRegistry.copiedPluginsSpec],
+                 undo: .handled) { p in
+            try CommandRegistry.checkCopiedPlugins(p)
             let vm = try CommandContext.shared.requireViewModel()
             guard vm.splitAtCaret() else {
                 throw CommandError(code: .invalid_state, message: "no object to cut at the caret or at the edges of the time selection")
@@ -937,7 +941,7 @@ extension CommandRegistry {
                                   + "cut, its children stay whole in each half (the right half "
                                   + "gets independent copies). Default false = the deep cut that "
                                   + "distributes the children, as before."),
-                          CommandRegistry.mappingOnCutSpec],
+                          CommandRegistry.mappingOnCutSpec, CommandRegistry.copiedPluginsSpec],
                  // `cut` already pushes its undo (and removes it if it cut nothing).
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
@@ -967,6 +971,7 @@ extension CommandRegistry {
             // field, for a caller that wants to verify the rule itself with no screen.
             let windowOnly = try p.bool("window_only", or: false)
             let onCut = try CommandRegistry.mappingOnCut(from: p)
+            try CommandRegistry.checkCopiedPlugins(p)
             let pieces = vm.cut(ids: ids, atTime: t, keeping: keeping, windowOnly: windowOnly, mappingOnCut: onCut)
             var answer: [String: JSONValue] = ["ids": .array(pieces.map { .string($0.uuidString) }),
                                                "count": .int(pieces.count),

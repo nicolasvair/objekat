@@ -1107,6 +1107,7 @@ extension EditViewModel {
     /// frozen at copy/cut time through `withCapturedPluginStates`).
     /// Without this, `syncPlugins` recreates the plugins at their default values.
     ///
+    /// The gesture's answer decides (@see EditViewModel+CopiedPlugins): linked, copied apart, or none.
     /// LINKED BY DEFAULT through an FX link: a run of plain plugins is copied into a bin shared
     /// with the source (@see copiedRun). Plugins that cannot join one stay independent.
     func copiedPlugins(of object: SoundObject) -> [ObjectPlugin] {
@@ -1184,7 +1185,18 @@ extension EditViewModel {
             }
             return out
         }
-        let copied = copySeries(object.plugins, topLevel: true)
+        let choice = copiedPluginsGesture?.choice ?? .link
+        let copied: [ObjectPlugin]
+        if fragmentsKeepPlugins {
+            copied = ObjectPlugin.mappingAllEntries(object.plugins) { p in
+                var q = p
+                if !p.isContainer { q.stateXML = liveState(p) }
+                return q
+            }
+        } else {
+            copied = copySeries(choice == .none ? Self.chainWithoutPlugins(object.plugins) : object.plugins,
+                                topLevel: choice == .link)
+        }
         if !capturedStates.isEmpty {
             update(id: object.id) { obj in
                 for (id, xml) in capturedStates { obj.plugins = Self.settingStateXML(id, xml, in: obj.plugins) }
