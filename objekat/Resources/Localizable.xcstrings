@@ -30385,6 +30385,29 @@
         }
       }
     },
+    "synoptic.videoFile": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "video file"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "archivo de vídeo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "fichier vidéo"
+          }
+        }
+      }
+    },
     "synoptic.wavBPM": {
       "extractionState": "manual",
       "localizations": {

@@ -9,7 +9,6 @@
 | E-MIX-18 | I-MIX-31, M-MIX-14, S-MIX-12, S-MIX-13 | Un envoi pris avant le volume ne suit ni volume ni pan ; pas de bouton. « Avant volume » est un point de prise à part, à retirer. |
 | E-MIX-19 | S-MIX-16 | Volume, pan, fenêtre et fondus d'un groupe n'agissent pas sur les envois de ses enfants. |
 | E-VID-03 | M-VID-08, I-VID-09 | Le groupe devient un simple son, sans prévenir ; l'image ne revient qu'en rouvrant le consolidé (`consolidate(groupID:)`). Rien n'écrit encore de ProRes. |
-| E-VID-06 | I-VID-10 | Le synoptique d'une image ne montre que ses effets (`VideoSynopticView`) ; vitesse, inversion et boucle existent dans le modèle et le rendu. |
 | E-VID-07 | M-VID-09, I-VID-11 | L'effet Transformation et ses poignées n'existent pas ; une image est toujours ajustée au cadre et centrée (`VideoComposer.fitted`). |
 | E-VID-09 | M-EXP-05 | La file refuse une vidéo (`export.queue.error.video`) ; son image est lue dans le projet ouvert (`videoExportFrame`). |
 | E-PRJ-04 | M-PRJ-13 | Un objet Melodyne ou un consolidé reste muet jusqu'à la réouverture du projet ; les vidéos ne sont pas gérées (`EditViewModel+VolumeEject`). |

@@ -115,6 +115,7 @@ struct SynopticBoundView: View {
         // choice nor an ARA source (`canChooseChannelMode` and the ARA door refuse an instance, and its
         // `araSource` is nil), so the zone shows neither; the content pill hangs above the frame.
         let isInstance = obj?.isConsolidateInstance ?? false
+        let time = SynopticTimeCommands(viewModel: viewModel, objectID: objectID)
         let audioFile: SynopticAudioFile? = (obj?.isClip ?? false)
             ? obj.map { SynopticAudioFile(speedRatio: $0.speedRatio, baseBPM: $0.baseBPM, isReversed: $0.isReversed, isLooping: $0.loopEnabled,
                                                        speedAutomated: $0.hasSpeedCurve,
@@ -402,16 +403,10 @@ struct SynopticBoundView: View {
                 // Mounts an input's chain for the edit if need be; one undo point.
                 viewModel.acceptPluginDrop(p, on: objectID, modifiers: flags)
             },
-            onSetSpeed: { viewModel.updateSpeed(id: objectID, ratio: $0) },
-            onSetBaseBPM: { bpm in viewModel.edit { viewModel.updateBaseBPM(id: objectID, bpm: bpm) } },
-            onToggleReverse: {
-                let rev = !(obj?.isReversed ?? false)
-                viewModel.edit { viewModel.updateReversed(id: objectID, reversed: rev) }
-            },
-            onToggleLoop: {
-                let loop = !(obj?.loopEnabled ?? false)
-                viewModel.edit { viewModel.updateLoopEnabled(id: objectID, enabled: loop) }
-            },
+            onSetSpeed: time.onSetSpeed,
+            onSetBaseBPM: time.onSetBaseBPM,
+            onToggleReverse: time.onToggleReverse,
+            onToggleLoop: time.onToggleLoop,
             onSetSourceChannels: { viewModel.setChannelMode(id: objectID, mode: Self.channelMode($0)) },
             onBeginSpeedEdit: { viewModel.pushUndo() },
             // Touching a control: it names the 'future automation' row, without changing anything. (The

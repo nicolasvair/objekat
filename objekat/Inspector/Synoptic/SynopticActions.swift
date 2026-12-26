@@ -319,6 +319,8 @@ struct SynopticAudioFile: Equatable {
     /// Non-nil ⇒ the object carries an ARA source: its card hangs under the zone, and the time
     /// controls (speed, reverse, loop) are locked — an ARA source needs speed 1, forward, no loop.
     var ara: SynopticARA? = nil
+    /// The matter is a picture: the same settings, under its own name.
+    var isPicture: Bool = false
 }
 
 /// A setting of the 'audio file' zone that the FOLDED zone hides and that is not neutral: the folded row

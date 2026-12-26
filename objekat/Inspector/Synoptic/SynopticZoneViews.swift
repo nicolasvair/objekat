@@ -411,7 +411,7 @@ struct AudioFileZoneView: View {
 
     private var titleRow: some View {
         HStack(spacing: 4) {
-            Text(L("synoptic.audioFile"))
+            Text(L(file.isPicture ? "synoptic.videoFile" : "synoptic.audioFile"))
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)

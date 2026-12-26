@@ -68,10 +68,17 @@ struct VideoSynopticView: View {
             return order.filter { selection.contains($0) }
         }
         let targets: (UUID) -> Set<UUID> = { fx in selection.contains(fx) ? selection : [fx] }
+        // The picture's own file: speed, reversal and loop, by the same commands as a sound's. A group has none.
+        let file = vm.find(id: id).flatMap { o in
+            o.isPicture ? SynopticAudioFile(speedRatio: o.speedRatio, baseBPM: o.baseBPM, isReversed: o.isReversed,
+                                            isLooping: o.loopEnabled, isPicture: true) : nil
+        }
+        let time = SynopticTimeCommands(viewModel: vm, objectID: id)
         return SynopticView(
             root: root, selection: Binding(get: { selection }, set: { selection = $0 }), selectedInstrumentID: $selectedInstrumentID,
             scrolls: false,
             embeddedViewport: embeddedViewport,
+            audioFile: file,
             actions: SynopticActions(
                 onOpenEditor: { fx in VideoEffectEditorWindow.show(viewModel: vm, objectID: id, effectID: fx) },
                 onToggleBypass: { fx in vm.toggleVideoEffects(targets(fx), of: id) },
@@ -130,7 +137,12 @@ struct VideoSynopticView: View {
                 onSetVoiceMute: { blockID, vi, muted in
                     vm.edit { vm.setVideoVoiceMute(id, blockID: blockID, voiceIndex: vi, muted: muted) }
                 },
-                onBeginGainEdit: { vm.pushUndo() }))
+                onBeginGainEdit: { vm.pushUndo() },
+                onSetSpeed: time.onSetSpeed,
+                onSetBaseBPM: time.onSetBaseBPM,
+                onToggleReverse: time.onToggleReverse,
+                onToggleLoop: time.onToggleLoop,
+                onBeginSpeedEdit: { vm.pushUndo() }))
     }
 
     /// What a release would do: a move (⌥: a copy) within this object's chain, refused otherwise.
@@ -188,6 +200,26 @@ struct VideoEffectInsertion: Identifiable {
     let location: SeriesLocation
     let index: Int
     var id: String { "\(location.key)#\(index)" }
+}
+
+// MARK: - The time of a file
+
+/// What the file's zone sets on a clip, a sound or a picture: speed, base tempo, reversal, loop.
+@MainActor
+struct SynopticTimeCommands {
+    let viewModel: EditViewModel
+    let objectID: UUID
+
+    var onSetSpeed: (Double) -> Void { { viewModel.updateSpeed(id: objectID, ratio: $0) } }
+    var onSetBaseBPM: (Double?) -> Void { { bpm in viewModel.edit { viewModel.updateBaseBPM(id: objectID, bpm: bpm) } } }
+    var onToggleReverse: () -> Void { {
+        let on = !(viewModel.find(id: objectID)?.isReversed ?? false)
+        viewModel.edit { viewModel.updateReversed(id: objectID, reversed: on) }
+    } }
+    var onToggleLoop: () -> Void { {
+        let on = !(viewModel.find(id: objectID)?.loopEnabled ?? false)
+        viewModel.edit { viewModel.updateLoopEnabled(id: objectID, enabled: on) }
+    } }
 }
 
 // MARK: - The effect's settings
