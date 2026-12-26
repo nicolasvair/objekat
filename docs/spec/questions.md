@@ -29,6 +29,10 @@
 | E-CRB-02 | I-CRB-16 | Un crossfade impossible ou à sa limite ne dit pas pourquoi : l'aperçu s'arrête ou n'apparaît pas. Raisons déjà connues du code (`SeamRefusal`) : plus de matière cachée, objet en boucle, son contre image, zone trop large. |
 | E-PRJ-01 | M-PRJ-08 | Les formats jusqu'à 24 sont encore convertis à l'ouverture. |
 | E-VID-01 | S-VID-05 | L'export compose bien toutes les images ; la fenêtre d'export dit encore « image de la première vidéo ». |
+| E-VID-02 | I-VID-08 | Aucun choix : taille et cadence de la première image du projet, même hors de la plage (`videoExportFrame`). |
+| E-VID-03 | M-VID-08, I-VID-09 | Le groupe devient un simple son, sans prévenir ; l'image ne revient qu'en rouvrant le consolidé (`consolidate(groupID:)`). Rien n'écrit encore de ProRes. |
+| E-VID-04 | M-VID-03 | FLAC et ALAC passent toujours en 16 bits, un PCM 32 bits entier en 24. Un flux qui ne commence pas à zéro est converti au lieu d'être gardé et décalé (`VideoAudioRule`). |
+| E-VID-05 | S-VID-03 | Deux images au plus, les plus hautes ; les autres sont ignorées (`VideoResolver.maxLayers`). |
 | E-PLG-01 | M-PLG-12 | Ouvrir le projet retire le plugin, après un message ; enregistrer ensuite le perd, avec ses courbes, ses liens et sa sidechain. |
 | E-PLG-02 | I-PLG-08 | Seul le nom d'une carte se glisse et se double-clique : les marges et la ligne du VU n'y répondent pas (`SynopticCardViews`). |
 | E-PLG-03 | I-PLG-09 | Un dépôt de plugin refusé se voit au curseur seulement ; la raison n'est donnée qu'à l'API (`EditViewModel+PluginDrop`). |
@@ -110,6 +114,7 @@ Voulu, à étudier avant de décider :
 - Images dans les stems : un stem pourrait recevoir des images en plus du son, pour exporter la vidéo par couches (change M-MIX-07). Pas prioritaire.
 - Changer la durée d'un son sans changer sa hauteur (S-EDI-05). Le moteur actuel n'a aucune bibliothèque pour cela ; il en faudrait une compatible AGPLv3.
 - Verrouiller par projet la carte son, la fréquence ou la latence (change M-AUD-01).
+- Taille et cadence de l'image réglées par projet, comme pour l'audio, avec un choix « auto » selon les fichiers utilisés (I-VID-08).
 - Une touche qui pose un marqueur au curseur, ou à la tête de lecture pendant l'écoute (I-EXP-08). Touche à choisir.
 
 ## Vérifications à faire
@@ -146,3 +151,5 @@ Voulu, à étudier avant de décider :
 - S-AUD-06 : mesurer les verrous courts du moteur (`contextLock`, échange du graphe) pendant une lecture chargée.
 - S-EXP-01, 02, 05, 06 : relancer `scenario_render_latency_start.py` et `scenario_loudness.py` ; vérifier l'écrêtage à 0 dBFS sur un fichier relu.
 - E-EXP-04 : essayer de modifier un objet après avoir fermé la fenêtre pendant un export direct.
+- S-VID-01, S-VID-02 : essayer sur une vraie machine, image et son ensemble, puis avec une machine trop chargée.
+- S-VID-05 : relancer `scenario_video_export.py` et comparer l'aperçu et le fichier à l'œil.
