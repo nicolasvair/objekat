@@ -6,7 +6,7 @@ Interface : [../interface/mixage.md](../interface/mixage.md) · Son : [../moteur
 
 - **M-MIX-01** Un stem porte : nom, couleur, format, plugins, sortie vers le Main (oui par défaut), mute.
 - **M-MIX-02** Le Main est le premier stem. On ne peut ni le supprimer, ni le déplacer, ni le muter ; il s'affiche toujours « Main ».
-- **M-MIX-03** Un nom par défaut « Stem N » suit le rang du stem. Un nom tapé ne change jamais tout seul.
+- **M-MIX-03** Un nom par défaut « Stem N » suit le rang du stem. Un nom tapé ne change jamais tout seul, sauf s'il a lui-même la forme « Stem N ».
 - **M-MIX-04** Le bac FX link d'un stem suit son nom par défaut, sauf s'il est nommé à la main. **[écart E-MIX-02]**
 - **M-MIX-05** Supprimer un stem envoie ses objets au Main ; ses plugins sont perdus.
 - **M-MIX-06** Seul un objet de premier niveau choisit son stem. Un enfant suit son groupe, en entrant comme en sortant.
@@ -16,26 +16,26 @@ Interface : [../interface/mixage.md](../interface/mixage.md) · Son : [../moteur
 
 - **M-MIX-08** Volume d'un objet : -96 à +40 dB, -96 étant le silence. Pan : -1 à +1.
 - **M-MIX-09** Un étage de gain (gain ±24 dB, pan, mute) se place dans la chaîne comme un plugin : automatisable et liable, sans fenêtre.
-- **M-MIX-10** Un étage de gain de la chaîne principale change la forme d'onde dessinée ; dans une branche parallèle ou un envoi, non. Son pan et son mute ne la changent pas.
+- **M-MIX-10** Un étage de gain de la chaîne principale change la forme d'onde dessinée ; dans une branche parallèle ou un envoi, non. Son pan et son mute ne la changent pas. Volume ou gain sous courbe : la forme d'onde suit la courbe. **[écart E-MIX-14]**
 - **M-MIX-11** Un stem est un canal d'export : il n'a pas de volume, le Main non plus. Pour changer son niveau, on pose un étage de gain dans sa chaîne. **[écart E-MIX-05]**
 
 ## Envois
 
 - **M-MIX-12** L'envoi appartient à l'objet qui envoie. Un seul envoi par couple objet et aux.
 - **M-MIX-13** Un envoi porte : niveau (-60, soit -∞, à +6 dB), marche/arrêt, point de prise, plugins.
-- **M-MIX-14** Points de prise : entrée, un point de la chaîne, avant volume, après volume (défaut).
+- **M-MIX-14** Points de prise : entrée, un point de la chaîne, fin de la chaîne (défaut). Où qu'il soit pris, un envoi suit par défaut le volume et le pan ; un bouton de l'envoi permet de couper ce suivi. Un ancien projet garde son son : ses envois pris avant le volume s'ouvrent sans suivi. **[écart E-MIX-18]**
 - **M-MIX-15** Un nouvel envoi est à -∞ et en marche. Le monter l'allume, le descendre à -∞ l'éteint ; l'arrêter garde son niveau.
 - **M-MIX-16** Une courbe sur le niveau remplace le réglage à la main. L'arrêt l'emporte sur la courbe.
 - **M-MIX-17** Un objet atteint les aux de son stem et ceux du Main, à toute profondeur de groupe.
 - **M-MIX-18** Un envoi est refusé vers : soi-même, un objet qui n'est pas un aux, un aux d'un autre stem, un aux contenu dans l'objet qui envoie, ou s'il ferme une boucle. Un stem et le Main n'envoient pas.
 - **M-MIX-19** Un aux envoie comme un autre objet : seule une vraie boucle le refuse. **[écart E-MIX-07]**
 - **M-MIX-20** Une boucle, c'est du son qui revient à son point de départ. Deux groupes peuvent s'envoyer l'un à l'autre si aucun son ne tourne en rond. **[écart E-MIX-07]**
-- **M-MIX-21** En cas de boucle, le premier lien dans l'ordre du projet gagne. Envois et clés comptent ensemble.
-- **M-MIX-22** Un envoi devenu impossible reste dans le projet, muet, avec sa raison ; il revient seul quand il redevient possible.
+- **M-MIX-21** Un geste qui fermerait une boucle demande : couper l'envoi ou la clé en cause, ou annuler le geste. Envois et clés comptent ensemble. L'API refuse par défaut. **[écart E-MIX-15]**
+- **M-MIX-22** Un geste qui rend un envoi impossible demande avant, en nommant l'objet et l'aux : continuer ou annuler. L'envoi reste alors dans le projet, éteint, avec sa raison ; il ne se rallume jamais seul. **[écart E-MIX-16]**
 - **M-MIX-23** Supprimer un aux supprime les envois vers lui et leurs courbes, dans la même annulation.
 - **M-MIX-24** Couper un aux duplique vers les deux moitiés les envois qu'il reçoit : niveau, point de prise, plugins, courbes.
-- **M-MIX-25** Consolider un objet qui a un envoi avant volume pose la même question que M-MIX-26. **[écart E-MIX-08]**
-- **M-MIX-26** Consolider un objet qui envoie depuis l'entrée ou la chaîne demande : passer après volume, supprimer, ou annuler. L'API refuse par défaut.
+- **M-MIX-25** Consolider un objet dont un envoi ne suit pas le volume pose la même question que M-MIX-26. **[écart E-MIX-08]**
+- **M-MIX-26** Consolider un objet qui envoie depuis l'entrée ou la chaîne demande : passer en fin de chaîne avec suivi, supprimer, ou annuler. Pour un groupe, la question liste aussi les envois d'enfants qui seraient perdus. **[écart E-MIX-17]** L'API refuse par défaut.
 
 ## Sidechain
 

@@ -11,8 +11,20 @@
 | E-MIX-05 | M-MIX-11, S-MIX-04 | Un gain de stem et de Main existe encore : enregistré, sonore, réglable par l'API (`stem.set_gain`). À retirer ; un projet qui en a un devra garder son niveau, par un étage de gain. |
 | E-MIX-06 | I-MIX-39 | La fenêtre d'un instrument n'a pas de barre sidechain. |
 | E-MIX-07 | M-MIX-19, M-MIX-20 | Les boucles sont jugées entre groupes entiers : deux groupes qui s'envoient l'un à l'autre, ou un aux qui envoie vers un aux contenu dans un groupe de son niveau, sont refusés même sans vraie boucle. |
-| E-MIX-08 | M-MIX-25 | Consolider avec un envoi avant volume est refusé, sans question. |
+| E-MIX-08 | M-MIX-25 | Consolider avec un envoi pris avant le volume est refusé, sans question. |
 | E-MIX-09 | S-MIX-26 | La clé prise sur l'enfant d'un groupe muet passe encore. |
+| E-MIX-10 | I-MIX-05 | Dix couleurs, pas de « + ». Retirer l'émeraude, la plus proche des autres (cyan, vert) ; un stem qui la porte la garde comme couleur libre (`ObjekatPalette.stemsHex`). |
+| E-MIX-11 | I-MIX-11 | Les VU des plugins et des entrées ont d'autres seuils : vert jusqu'à -18, jaune jusqu'à -6, orange jusqu'à 0, rouge au-delà (`VUScale`). |
+| E-MIX-12 | I-MIX-15 | N+⏎ sur un enfant de groupe et 1+M sur le Main ne font rien et ne disent rien (`assignStem`, `TimelineKeyHandler`). |
+| E-MIX-13 | I-MIX-15 | S+N reste après avoir relâché S, comme N+S. |
+| E-MIX-14 | M-MIX-10 | La forme d'onde suit la valeur fixe du volume et du gain, pas leur courbe (`GainStageDisplay`). |
+| E-MIX-15 | M-MIX-21 | Une boucle fermée par un déplacement fait taire un des liens, selon l'ordre du projet, sans rien dire (`BridgeScope.accepted`). |
+| E-MIX-16 | M-MIX-22 | Un envoi devenu impossible se tait sans message, et revient seul (`sendRouteStatus`). |
+| E-MIX-17 | M-MIX-26 | Consolider un groupe perd sans rien dire les envois de ses enfants vers l'extérieur (`SendBakePolicy.concerned`). |
+| E-MIX-18 | I-MIX-31, M-MIX-14, S-MIX-12, S-MIX-13 | Un envoi pris avant le volume ne suit ni volume ni pan ; pas de bouton. « Avant volume » est un point de prise à part, à retirer. |
+| E-MIX-19 | S-MIX-16 | Volume, pan, fenêtre et fondus d'un groupe n'agissent pas sur les envois de ses enfants. |
+| E-MIX-20 | S-MIX-08 | Rouvrir après un mute ou un solo prend 50 ms (`OBJGainPlugin`), et les envois se coupent et rouvrent en 50 ms (`OBJBridgeSendPlugin`). |
+| E-MIX-21 | S-MIX-25 | Une source exclue par un solo ne pilote plus la sidechain. |
 | E-PRJ-01 | M-PRJ-08 | Les formats jusqu'à 24 sont encore convertis à l'ouverture. |
 | E-VID-01 | S-VID-05 | L'export compose bien toutes les images ; la fenêtre d'export dit encore « image de la première vidéo ». |
 | E-PLG-01 | M-PLG-12 | Ouvrir le projet retire le plugin, après un message ; enregistrer ensuite le perd. |
@@ -77,6 +89,7 @@ Voulu, à étudier avant de décider :
 
 - Effets audio ajoutés par une extension. Un programme à part est trop lent pour le son ; pistes : un petit langage audio exécuté par Objekat, ou un assemblage des plugins internes.
 - Effets image ajoutés par une extension. Piste : un programme graphique (shader) fourni par l'extension.
+- Images dans les stems : un stem pourrait recevoir des images en plus du son, pour exporter la vidéo par couches (change M-MIX-07). Pas prioritaire.
 - Changer la durée d'un son sans changer sa hauteur (S-EDI-05). Le moteur actuel n'a aucune bibliothèque pour cela ; il en faudrait une compatible AGPLv3.
 
 ## Vérifications à faire
@@ -95,3 +108,4 @@ Voulu, à étudier avant de décider :
 - M-MID-07 et M-MID-11 : les tests Swift `group_instrument_rule` et `record_drop_inheritance` ne compilent plus (fichiers manquants dans leur ligne `swiftc`).
 - S-MID-04 : mesurer le calage d'une prise sur une vraie carte, dans les deux cas d'écoute (E-MID-06).
 - M-MID-21 : débrancher une vraie carte pendant une prise ; et si l'app plante, dire si le fichier de la prise est lisible.
+- M-MIX-10, 14, 26 : les tests Swift `send_chain`, `send_position`, `send_bake_policy`, `channel_picks`, `chain_audibility` et `gain_stage_display` ne compilent plus (fichiers manquants dans leur ligne `swiftc`).
