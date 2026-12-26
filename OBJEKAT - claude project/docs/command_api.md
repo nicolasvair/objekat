@@ -12,10 +12,15 @@ layer running alongside the model — every command calls the method the corresp
 button already calls. That is the condition for it never to lie: there are not two
 paths that could diverge.
 
-**Enabling it**: Settings ▸ "Enable the command API" (unchecked by default), or `--api` at
-launch (which does not touch the persisted setting — that is the form a harness uses).
+**Enabling it**: nothing to do in the windowed app, which always listens.
+A `--headless` launch asks for it with `--api`.
 
 **Socket**: `~/Library/Application Support/Objekat/objekat.sock`, or `--socket=<path>`.
+
+**Several apps open**: each has its own socket and never touches another's. The first one has the usual address; the
+next ones take `objekat-<pid>.sock` in the same folder. A script launched from an app receives that app's address
+(`OBJEKAT_SOCKET`). From outside, `tools/objekat_cli.py --list` lists the open apps with their project and socket. An
+explicit `--socket=` already in use is refused.
 
 > ⚠️ **Two limits that cost dear if ignored.**
 > 1. Arguments with a value are written **`--key=value`**, never `--key value`: `NSUserDefaults`
@@ -821,7 +826,7 @@ objekat.app/Contents/MacOS/objekat --headless --api --socket=/tmp/o.sock
 | argument | effect |
 |---|---|
 | `--headless` | no window |
-| `--api` | starts the command server |
+| `--api` | starts the command server in `--headless` (the windowed app always starts it) |
 | `--socket=<path>` | an explicit socket (several instances side by side) |
 | `--project=<path>` | opens a project on startup |
 | `--exec=<script.jsonl>` | replays a JSON-lines scenario (`#` for a comment, `{DIR}` = the script's folder) |

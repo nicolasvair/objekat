@@ -8449,19 +8449,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "the command API is off (Settings ▸ Command API)"
+            "value": "the command API could not start"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "la API de comandos no está activada (Ajustes ▸ API de comandos)"
+            "value": "la API de comandos no se ha podido iniciar"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "l'API de commandes n'est pas activée (Réglages ▸ API de commandes)"
+            "value": "l'API de commandes n'a pas pu démarrer"
           }
         }
       }
@@ -20468,98 +20468,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Près"
-          }
-        }
-      }
-    },
-    "prefs.api.description": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Opens a UNIX socket taking JSON-lines commands (scripts, automated tests). Nothing listens while the box is unchecked."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Abre un socket UNIX que acepta comandos en JSON-lines (scripts, pruebas automatizadas). Nada escucha mientras la casilla esté desmarcada."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ouvre une socket UNIX acceptant des commandes en JSON-lines (scripts, tests automatisés). Rien n'écoute tant que la case est décochée."
-          }
-        }
-      }
-    },
-    "prefs.api.enable": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enable the command API"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Activar la API de comandos"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Activer l'API de commandes"
-          }
-        }
-      }
-    },
-    "prefs.api.listening": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Listening on %@"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Escuchando en %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "À l'écoute sur %@"
-          }
-        }
-      }
-    },
-    "prefs.api.section": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Command API"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "API de comandos"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "API de commandes"
           }
         }
       }
