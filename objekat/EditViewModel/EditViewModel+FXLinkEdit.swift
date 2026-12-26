@@ -283,13 +283,23 @@ extension EditViewModel {
     /// Called INSIDE a rename that has already pushed its undo point: one gesture, one ⌘Z. A bin the
     /// user named, one without a source, and one whose source is elsewhere are left alone. In the
     /// registry's order, so that two bins of one source come out "Kik" and "Kik 2", never swapped.
-    func followRename(of sourceIDs: Set<UUID>, to newName: String) {
-        let base = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !base.isEmpty else { return }
+    func followRename(of sourceIDs: Set<UUID>, to newName: String) { followRenames(sourceIDs.map { ($0, newName) }) }
+
+    /// Several sources at once (stems renumbered): two bins that EXCHANGE their names must not see each other's old one
+    /// as taken, so all that follow give their name up first.
+    func followRenames(_ renamed: [(id: UUID, name: String)]) {
+        func follows(_ link: FXLink) -> String? {
+            guard !link.userNamed, let s = link.nameSourceID else { return nil }
+            return renamed.first { $0.id == s && !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }?.name
+        }
+        let before = Dictionary(uniqueKeysWithValues: fxLinks.filter { follows($0) != nil }.map { ($0.id, $0.name) })
+        guard !before.isEmpty else { return }
+        for i in fxLinks.indices where before[fxLinks[i].id] != nil { fxLinks[i].name = "" }
         for i in fxLinks.indices {
-            guard !fxLinks[i].userNamed, let s = fxLinks[i].nameSourceID, sourceIDs.contains(s) else { continue }
-            let name = Self.uniqueName(base, avoiding: fxLinkNamesInUse(excluding: fxLinks[i].id, base: base))
-            if fxLinks[i].name != name { fxLinks[i].name = name; isDirty = true }
+            guard let old = before[fxLinks[i].id], let name = follows(fxLinks[i]) else { continue }
+            let base = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            fxLinks[i].name = Self.uniqueName(base, avoiding: fxLinkNamesInUse(excluding: fxLinks[i].id, base: base))
+            if fxLinks[i].name != old { isDirty = true }
         }
     }
 

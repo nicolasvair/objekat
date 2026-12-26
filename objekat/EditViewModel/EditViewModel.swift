@@ -595,6 +595,8 @@ final class EditViewModel {
     var soloedStemIDs: Set<UUID> = []
     /// The roots of the TEMPORARY solo, tied to the "s" key being HELD; nil otherwise.
     var tempSoloRoots: Set<UUID>? = nil
+    /// The stems of that temporary layer (S held, then N): lifted with it.
+    var tempSoloStemIDs: Set<UUID> = []
     /// True while the temporary solo is armed: drives its HUD, which invites you to release "s" to
     /// go back to normal listening. Invariant: `tempSoloRoots != nil ⟺ heldSoloActive` — the two
     /// are set and cleared together, everywhere (@see EditViewModel+Solo's header comment).

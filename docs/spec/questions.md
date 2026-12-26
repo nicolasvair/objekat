@@ -4,8 +4,6 @@
 
 | N° | Règle | Ce que fait le code |
 |---|---|---|
-| E-MIX-01 | M-MIX-34 | Supprimer le dernier objet ou stem en solo laisse un solo vide : tout devient muet. |
-| E-MIX-02 | M-MIX-04 | Un stem renuméroté ne renomme pas son bac FX link. |
 | E-MIX-04 | S-MIX-30 | La fin d'un groupe est coupée de la latence de ses plugins. Corrigé sur `fix/fin-groupe-envoi-courbe`, pas mergé. |
 | E-MIX-05 | M-MIX-11, S-MIX-04 | Un gain de stem et de Main existe encore : enregistré, sonore, réglable par l'API (`stem.set_gain`). À retirer ; un projet qui en a un devra garder son niveau, par un étage de gain. |
 | E-MIX-06 | I-MIX-39 | La fenêtre d'un instrument n'a pas de barre sidechain. |
@@ -14,8 +12,6 @@
 | E-MIX-09 | S-MIX-26 | La clé prise sur l'enfant d'un groupe muet passe encore. |
 | E-MIX-10 | I-MIX-05 | Dix couleurs, pas de « + ». Retirer l'émeraude, la plus proche des autres (cyan, vert) ; un stem qui la porte la garde comme couleur libre (`ObjekatPalette.stemsHex`). |
 | E-MIX-11 | I-MIX-11 | Les VU des plugins et des entrées ont d'autres seuils : vert jusqu'à -18, jaune jusqu'à -6, orange jusqu'à 0, rouge au-delà (`VUScale`). |
-| E-MIX-12 | I-MIX-15 | N+⏎ sur un enfant de groupe et 1+M sur le Main ne font rien et ne disent rien (`assignStem`, `TimelineKeyHandler`). |
-| E-MIX-13 | I-MIX-15 | S+N reste après avoir relâché S, comme N+S. |
 | E-MIX-14 | M-MIX-10 | La forme d'onde suit la valeur fixe du volume et du gain, pas leur courbe (`GainStageDisplay`). |
 | E-MIX-15 | M-MIX-21 | Une boucle fermée par un déplacement fait taire un des liens, selon l'ordre du projet, sans rien dire (`BridgeScope.accepted`). |
 | E-MIX-16 | M-MIX-22 | Un envoi devenu impossible se tait sans message, et revient seul (`sendRouteStatus`). |

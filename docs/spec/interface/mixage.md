@@ -24,7 +24,7 @@ Modèle : [../modele/mixage.md](../modele/mixage.md) · Son : [../moteur/mixage.
 ## Touches
 
 - **I-MIX-14** Chiffre N tenu (1 = Main) : outil Stem, le temps de la touche.
-- **I-MIX-15** N+⏎ met la sélection dans le stem N. N+M mute le stem N (sauf le Main). Mettre un enfant de groupe dans un stem, ou muter le Main, est refusé et dit pourquoi. **[écart E-MIX-12]** N+S bascule le solo du stem N et le garde ; S+N ne le tient que le temps de S. **[écart E-MIX-13]**
+- **I-MIX-15** N+⏎ met la sélection dans le stem N. N+M mute le stem N (sauf le Main). Mettre un enfant de groupe dans un stem, ou muter le Main, est refusé et dit pourquoi. N+S bascule le solo du stem N et le garde ; S+N ne le tient que le temps de S.
 - **I-MIX-16** Outil Volume : M, ou un clic sur la zone mute d'un objet, mute la sélection. Avec un autre outil, M ne mute pas.
 - **I-MIX-17** Sélection en partie muette : M mute tout. Un second M rouvre tout.
 

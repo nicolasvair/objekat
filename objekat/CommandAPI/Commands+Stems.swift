@@ -124,6 +124,9 @@ extension CommandRegistry {
             guard !ids.isEmpty else {
                 throw CommandError(code: .invalid_state, message: "no target object")
             }
+            if let why = vm.stemRefusal(for: Set(ids)) {
+                throw CommandError(code: .invalid_state, message: "nothing assigned: \(why)")
+            }
             for id in ids { vm.assignStem(objectID: id, stemID: stemID) }
             return .object(["stem": .string(stemID.uuidString), "count": .int(ids.count)])
         }
@@ -152,6 +155,7 @@ extension CommandRegistry {
                 throw CommandError(code: .not_found, message: "unknown stem: \(id.uuidString)")
             }
             let wanted = try p.bool("muted", or: !current.muted)
+            if wanted, id == vm.mainStemID { throw CommandError(code: .invalid_state, message: "the Main cannot be muted") }
             if current.muted != wanted { vm.toggleStemMute(id) }
             return .object(["id": .string(id.uuidString),
                             "muted": .bool(vm.stems.first { $0.id == id }?.muted ?? false)])

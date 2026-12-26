@@ -87,6 +87,62 @@ def key_cast(t, c):
     return y, k, q
 
 
+@section("M-MIX-04")
+def bin_follows_the_stem(t):
+    c = t.open(); a, b, d = (c("stem.add", name="Stem %d" % n)["id"] for n in (2, 3, 4))
+    def bin_of(stem, **more):
+        p = c("plugin.add", host=stem, identifier="4bandEq")["plugin"]["id"]
+        return c("fxlink.create", host=stem, plugins=[p], **more)["id"]
+    fa, fb, fd = bin_of(a), bin_of(b), bin_of(d, name="My bin")
+    names = lambda: [next((l["name"] for l in c("fxlink.list")["links"] if l["id"] == f), None) for f in (fa, fb, fd)]
+    t.check("a bin takes its stem's name", names() == ["Stem 2", "Stem 3", "My bin"], names())
+    c("stem.move", id=b, index=1)
+    t.check("two stems exchanged: their bins exchange their names", names() == ["Stem 3", "Stem 2", "My bin"], names())
+    c("edit.undo"); t.check("…in one undo step", names() == ["Stem 2", "Stem 3", "My bin"], names())
+    c("app.set_dialog_policy", policy="assume_yes"); c("stem.remove", id=a)
+    t.check("a stem deleted: the next one's bin follows, a named one never does", names()[1:] == ["Stem 2", "My bin"], names())
+
+
+@section("M-MIX-34")
+def solo_of_what_is_gone(t):
+    c = t.open(); a, b = add(c, t.sine("a.wav")), add(c, t.sine("b.wav", hz=330), lane=1)
+    audible = lambda: sorted(c("solo.get")["audible"])
+    c("solo.set", ids=[a]); c.idle(); t.check("a solo", c("solo.get")["active"] and b not in audible(), c("solo.get"))
+    c("object.remove", ids=[a]); c.idle(); s = c("solo.get")
+    t.check("the soloed object deleted: no solo any more", not s["active"] and s["confirmed"] == [], s)
+    main = c("stem.list")["main"]; level = level_played(c, main)
+    t.check("…and the rest is heard", abs(level + 12) < 1, level)
+    c("edit.undo"); c.idle(); s = c("solo.get")
+    t.check("undo brings the object and its solo back", s["active"] and s["confirmed"] == [a], s)
+    c("solo.clear"); st = c("stem.add", name="S")["id"]; c("stem.assign", stem=st, ids=[a]); c("solo.stem", id=st); c.idle()
+    t.check("a stem soloed", c("solo.get")["stems"] == [st], c("solo.get"))
+    c("app.set_dialog_policy", policy="assume_yes"); c("stem.remove", id=st); c.idle(); s = c("solo.get")
+    t.check("the stem deleted: no solo any more", not s["active"] and s["stems"] == [], s)
+    level = level_played(c, main); t.check("…and everything is heard", level > -8, level)
+    c("edit.undo"); c.idle(); t.check("undo brings the stem and its solo back", c("solo.get")["stems"] == [st], c("solo.get"))
+
+
+@section("I-MIX-15")
+def refused_and_held(t):
+    c = t.open(); a, b = add(c, t.sine("a.wav")), add(c, t.sine("b.wav", hz=330), lane=1); main = c("stem.list")["main"]
+    st = c("stem.add", name="S")["id"]; g = c("group.create", ids=[a])["id"]
+    e = c.fails("stem.assign", stem=st, ids=[a])
+    t.check("the child of a group goes into no stem, and why", e and e.code == "invalid_state" and "group" in e.message, e)
+    e = c.fails("stem.assign", stem=st, ids=[a, b])
+    t.check("…nothing moves when one of them cannot", e and c("object.get", id=b).get("stem") != st, c("object.get", id=b))
+    e = c.fails("stem.mute", id=main, muted=True)
+    t.check("the Main cannot be muted, and why", e and e.code == "invalid_state", e)
+    t.check("…nothing changed", not next(s for s in c("stem.list")["stems"] if s["is_main"])["muted"])
+    c("stem.assign", stem=st, ids=[g])
+    c("solo.hold"); c("solo.stem", id=st); s = c("solo.get")
+    t.check("S held, then N: the stem is heard", s["active"] and s["temporary_stems"] == [st] and s["stems"] == [], s)
+    t.check("…alone", a in s["audible"] and b not in s["audible"], s)
+    s = c("solo.release"); t.check("S released: the listening is back", not s["active"], s)
+    c("solo.stem", id=st); s = c("solo.get"); t.check("N held, then S: the solo stays", s["active"] and s["stems"] == [st], s)
+    c("solo.hold"); c("solo.release"); t.check("…through a hold of S", c("solo.get")["stems"] == [st])
+    c("solo.stem", id=st); t.check("…until it is made again", not c("solo.get")["active"])
+
+
 @section("S-MIX-27")
 def file_is_the_playback(t):
     c = t.open(); main = c("stem.list")["main"]

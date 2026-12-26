@@ -4850,10 +4850,10 @@ struct TimelineView: View {
     private var heldSoloHUD: some View {
         if viewModel.soloKeyHeld || viewModel.heldSoloActive {
             let roots = viewModel.heldSoloActive ? (viewModel.tempSoloRoots ?? []) : []
-            let n = roots.count
+            let n = roots.count + viewModel.tempSoloStemIDs.count
             // The same collective convention as the ⏎ key: everything one is hearing is already
             // committed → the gesture UNcommits it. The button announces that rather than lie about its effect.
-            let undo = n > 0 && roots.allSatisfy { viewModel.soloedIDs.contains($0) }
+            let undo = n > 0 && roots.isSubset(of: viewModel.soloedIDs) && viewModel.tempSoloStemIDs.isSubset(of: viewModel.soloedStemIDs)
             HStack(spacing: 7) {
                 Image(systemName: "headphones").font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Color.accentColor)
@@ -4891,8 +4891,8 @@ struct TimelineView: View {
     @ViewBuilder
     private var soloHUD: some View {
         if viewModel.soloActive {
-            let objCount  = viewModel.soloedIDs.count
-            let stemCount = viewModel.soloedStemIDs.count
+            let objCount  = viewModel.soloedObjectCount
+            let stemCount = viewModel.soloedStemCount
             let parts: [String] = [
                 objCount  > 0 ? Ln("hud.solo.objectCount", objCount, objCount) : nil,
                 stemCount > 0 ? Ln("hud.solo.stemCount", stemCount, stemCount) : nil,

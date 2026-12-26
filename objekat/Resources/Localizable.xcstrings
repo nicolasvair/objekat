@@ -22519,6 +22519,75 @@
         }
       }
     },
+    "refusal.stem.child": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An object in a group follows its group's stem."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un objeto dentro de un grupo sigue el stem de su grupo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un objet dans un groupe suit le stem de son groupe."
+          }
+        }
+      }
+    },
+    "refusal.stem.muteMain": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Main cannot be muted."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El Main no se puede silenciar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le Main ne se mute pas."
+          }
+        }
+      }
+    },
+    "refusal.stem.picture": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A picture has no stem."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una imagen no tiene stem."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une image n'a pas de stem."
+          }
+        }
+      }
+    },
     "refusal.title": {
       "extractionState": "manual",
       "localizations": {

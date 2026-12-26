@@ -7,7 +7,7 @@ Interface : [../interface/mixage.md](../interface/mixage.md) · Son : [../moteur
 - **M-MIX-01** Un stem porte : nom, couleur, format, plugins, sortie vers le Main (oui par défaut), mute.
 - **M-MIX-02** Le Main est le premier stem. On ne peut ni le supprimer, ni le déplacer, ni le muter ; il s'affiche toujours « Main ».
 - **M-MIX-03** Un nom par défaut « Stem N » suit le rang du stem. Un nom tapé ne change jamais tout seul, sauf s'il a lui-même la forme « Stem N ».
-- **M-MIX-04** Le bac FX link d'un stem suit son nom par défaut, sauf s'il est nommé à la main. **[écart E-MIX-02]**
+- **M-MIX-04** Le bac FX link d'un stem suit son nom par défaut, sauf s'il est nommé à la main.
 - **M-MIX-05** Supprimer un stem envoie ses objets au Main ; ses plugins sont perdus.
 - **M-MIX-06** Seul un objet de premier niveau choisit son stem. Un enfant suit son groupe, en entrant comme en sortant.
 - **M-MIX-07** Une image n'a ni stem ni envoi.
@@ -49,7 +49,7 @@ Interface : [../interface/mixage.md](../interface/mixage.md) · Son : [../moteur
 - **M-MIX-31** Un solo fait entendre l'objet, ce qu'il contient, ses groupes, et les aux qu'il alimente, de proche en proche.
 - **M-MIX-32** Un aux en solo direct fait entendre ce qu'on lui envoie, pas le son direct des objets qui l'alimentent. Un objet muet reste muet.
 - **M-MIX-33** Couper un objet en solo laisse ses morceaux en solo.
-- **M-MIX-34** Supprimer le dernier objet en solo rend l'écoute normale ; annuler ramène l'objet et son solo. **[écart E-MIX-01]**
+- **M-MIX-34** Supprimer le dernier objet en solo rend l'écoute normale ; annuler ramène l'objet et son solo.
 
 ## Enregistrement et annulation
 

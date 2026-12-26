@@ -2730,6 +2730,9 @@ listening; taking the **last** one out keeps the mode on with an empty layer (`t
 `active: true`), so nothing is heard until the next click or the release. `solo.click` without a
 hold answers `invalid_state`. A script that holds must release (or `solo.clear`).
 
+`solo.stem {id}` is a click on a stem's S, on its badge while "s" is held, or "s" + its digit: it follows the hold like an
+object's click. `temporary_stems` are the stems of the temporary layer (`null` when "s" is not held).
+
 `opened_windows` is the half of the rule no fader shows. A group's window cuts its content, and a
 child can hang past it (a window is a frame over absolute positions, not a crop of the children).
 A **direct** solo — the object itself among the roots — is heard whatever stands in its way: the

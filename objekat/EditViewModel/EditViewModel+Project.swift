@@ -765,6 +765,7 @@ extension EditViewModel {
         soloedIDs = []
         soloedStemIDs = []
         tempSoloRoots = nil
+        tempSoloStemIDs = []
         heldSoloActive = false
         soloKeyHeld = false
         soloAudibleObjectIDs = []

@@ -875,13 +875,13 @@ extension TimelineView {
                       let n = Self.stemDigit(forKeyCode: event.keyCode)
                 else { return event }
                 guard n <= vm.stems.count else { return nil }   // no stem N → we swallow it (no beep)
-                // 's' held → it toggles stem N's solo (combinable: s+2+3+4). It takes priority over
+                // 's' held → stem N is heard too, for as long as 's' is held (combinable: s+2+3+4). It takes priority over
                 // stem assignment while 's' is down. The stem is ADDED to what is currently heard
                 // (the temporary layer included): nothing has to be cleared any more.
                 if chord.keyCode != nil {
                     if !event.isARepeat {
                         let stemID = vm.stems[n - 1].id
-                        DispatchQueue.main.async { vm.toggleStemSolo(stemID) }
+                        DispatchQueue.main.async { vm.toggleHeldStemSolo(stemID) }
                     }
                     return nil
                 }
@@ -1097,8 +1097,8 @@ extension TimelineView {
                 case "s":
                     // 'S' is no longer a tool shortcut: the Aux tool moved to 'A'.
                     if flags.contains(.command) { break }   // Cmd+S = Save (the menu)
-                    // A stem digit N already held → N + S toggles stem N's solo (the same call as
-                    // s + N, the other way round) and arms NOTHING else: no solo chord, no
+                    // A stem digit N already held → N + S toggles stem N's CONFIRMED solo
+                    // (s + N only holds it while 's' is down) and arms NOTHING else: no solo chord, no
                     // temporary solo (`beginHeldSolo`), no click-to-listen mode. The 's' keyUp then
                     // finds no chord to lift.
                     if let held = chord.digit, held.n <= vm.stems.count {
@@ -1122,10 +1122,10 @@ extension TimelineView {
                     return nil
                 case "m":
                     if !flags.contains(.command) {
-                        // A stem digit held (or locked) → 'N + M' mutes that bus (not the Main).
+                        // A stem digit held (or locked) → 'N + M' mutes that bus (the Main refuses, and says so).
                         // It takes priority over the Volume tool's item mute.
                         if vm.activeTool == .toolStemAssign, let n = vm.stemAssignIndex,
-                           n >= 1, n <= vm.stems.count, vm.stems[n - 1].id != vm.mainStemID {
+                           n >= 1, n <= vm.stems.count {
                             let stemID = vm.stems[n - 1].id
                             DispatchQueue.main.async { vm.toggleStemMute(stemID) }
                             return nil

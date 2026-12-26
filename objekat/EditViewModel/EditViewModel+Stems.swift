@@ -195,6 +195,20 @@ extension EditViewModel {
     func assignStemSelected(stemID: UUID) {
         guard !selectedIDs.isEmpty else { return }
         for id in selectedIDs { assignStem(objectID: id, stemID: stemID) }
+        if let why = stemRefusal(for: selectedIDs) { refuse(why) }
+    }
+
+    /// Why some of `ids` cannot choose a stem (nil = they all can): a picture has none, a child leaves through its
+    /// group (M-MIX-06, M-MIX-07) — unless that group is taken along.
+    func stemRefusal(for ids: Set<UUID>) -> String? {
+        let objects = ids.compactMap { find(id: $0) }
+        if objects.contains(where: { o in
+            var up = parentGroup(for: o.id)
+            guard up != nil else { return false }
+            while let g = up { if ids.contains(g.id) { return false }; up = parentGroup(for: g.id) }
+            return true
+        }) { return L("refusal.stem.child") }
+        return objects.contains(where: \.isPicture) ? L("refusal.stem.picture") : nil
     }
 
     // MARK: - Reordering the bar
@@ -223,10 +237,12 @@ extension EditViewModel {
     /// "Stem <new number>". A name the user typed is never touched. The Main is out of scope.
     /// No undo push of its own: always called inside a mutation that has already pushed one.
     func renumberDefaultStemNames() {
+        var renamed: [(id: UUID, name: String)] = []
         for i in stems.indices.dropFirst() where Self.isDefaultStemName(stems[i].name) {
             let name = "Stem \(i + 1)"
-            if stems[i].name != name { stems[i].name = name }
+            if stems[i].name != name { stems[i].name = name; renamed.append((stems[i].id, name)) }
         }
+        followRenames(renamed)                    // the FX link bins made from these stems (M-MIX-04)
     }
 
     static func isDefaultStemName(_ name: String) -> Bool {
@@ -299,8 +315,8 @@ extension EditViewModel {
     /// Toggles a stem's mute (all of its objects at once). The Main cannot be muted. The items
     /// assigned to the stem are dimmed in the timeline (see isMutedInMix).
     func toggleStemMute(_ stemID: UUID) {
-        guard stemID != mainStemID,
-              let i = stems.firstIndex(where: { $0.id == stemID }) else { return }
+        guard stemID != mainStemID else { refuse(L("refusal.stem.muteMain")); return }
+        guard let i = stems.firstIndex(where: { $0.id == stemID }) else { return }
         pushUndo()
         stems[i].muted.toggle()
         refreshAudibility()
