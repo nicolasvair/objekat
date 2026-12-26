@@ -169,8 +169,11 @@ final class ExtensionCanvasWindows: NSObject, NSWindowDelegate {
             guard let store, let c = store.canvases[id] else { return }
             if c.transport.playing { try? store.stop(id) } else { try? store.play(id) }
         }
-        // Beside the project window rather than over its middle, as the script panel is.
-        if let main = NSApp.windows.first(where: { $0.styleMask.contains(.titled) && !($0 is NSPanel) && $0.isVisible }) {
+        // Where it was left the last time, as the script panel is; else beside the project window rather than over its middle.
+        if let place = WindowPlace.restored(saved: WindowPlace.remembered("canvas", w.title), size: w.frame.size,
+                                            minimum: w.minSize, resizable: true, screens: NSScreen.screens.map(\.visibleFrame)) {
+            w.setFrame(place, display: false)
+        } else if let main = NSApp.windows.first(where: { $0.styleMask.contains(.titled) && !($0 is NSPanel) && $0.isVisible }) {
             w.setFrameOrigin(NSPoint(x: main.frame.midX - frame.width / 2,
                                      y: main.frame.maxY - frame.height - 60))
         } else {
@@ -213,6 +216,15 @@ final class ExtensionCanvasWindows: NSObject, NSWindowDelegate {
             default: then(.cancel)
             }
         }
+    }
+
+    // The place it is left at, for the next time this script opens it. A drag tells many times: the settings coalesce them.
+    func windowDidMove(_ notification: Notification) { rememberPlace(notification) }
+    func windowDidResize(_ notification: Notification) { rememberPlace(notification) }
+    private func rememberPlace(_ notification: Notification) {
+        guard let w = notification.object as? NSPanel, let id = objc_getAssociatedObject(w, &Self.idKey) as? UUID,
+              windows[id] === w else { return }
+        WindowPlace.remember(w.frame, "canvas", w.title)
     }
 
     /// The ✕ of the title bar is a Cancel — the script is told, and cleans up.

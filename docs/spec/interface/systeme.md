@@ -53,7 +53,7 @@ Exceptions : l'échelle des VU (I-MIX-11), les courbes de sonie avec leur légen
 
 - **I-SYS-28** Une valeur se règle dans la même case partout : glisser, flèches, chiffres, double-clic, ⌫. Un curseur coulissant suit les mêmes règles.
 - **I-SYS-29** Une fenêtre surgissante reste liée à l'élément qui l'a ouverte. Un clic dehors ou Échap la ferme, sans rien perdre.
-- **I-SYS-30** Une fenêtre séparée sert à ce qu'on garde ouvert en travaillant. Elle retrouve sa place, celle d'un script comprise. **[écart E-SYS-04]**
+- **I-SYS-30** Une fenêtre séparée sert à ce qu'on garde ouvert en travaillant. Elle retrouve sa place, celle d'un script comprise.
 - **I-SYS-31** Une alerte bloquante sert seulement à une question ou à un échec qu'on ne peut pas ignorer. Un geste refusé donne un petit message près du pointeur, qui s'efface seul.
 - **I-SYS-32** Une icône a un seul sens. Un bouton sans texte a une aide au survol, avec son raccourci.
 

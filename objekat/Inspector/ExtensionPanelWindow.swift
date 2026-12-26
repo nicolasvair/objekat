@@ -49,9 +49,12 @@ final class ExtensionPanelWindows: NSObject, NSWindowDelegate {
         w.hidesOnDeactivate = true
         w.isReleasedWhenClosed = false
         w.delegate = self
-        // Beside the project window rather than over its middle: a hand adjusting a threshold is
-        // looking at the timeline.
-        if let main = NSApp.windows.first(where: { $0.styleMask.contains(.titled) && !($0 is NSPanel) && $0.isVisible }) {
+        // Where it was left the last time (I-SYS-30); else beside the project window rather than over its middle: a hand
+        // adjusting a threshold is looking at the timeline.
+        if let place = WindowPlace.restored(saved: WindowPlace.remembered("panel", w.title), size: w.frame.size,
+                                            resizable: false, screens: NSScreen.screens.map(\.visibleFrame)) {
+            w.setFrame(place, display: false)
+        } else if let main = NSApp.windows.first(where: { $0.styleMask.contains(.titled) && !($0 is NSPanel) && $0.isVisible }) {
             w.setFrameOrigin(NSPoint(x: main.frame.maxX - frame.width - 24,
                                      y: main.frame.maxY - frame.height - 80))
         } else {
@@ -87,6 +90,15 @@ final class ExtensionPanelWindows: NSObject, NSWindowDelegate {
         closing.insert(id)
         w.close()
         closing.remove(id)
+    }
+
+    // The place it is left at, for the next time this script opens it. A drag tells many times: the settings coalesce them.
+    func windowDidMove(_ notification: Notification) { rememberPlace(notification) }
+
+    private func rememberPlace(_ notification: Notification) {
+        guard let w = notification.object as? NSPanel, let id = objc_getAssociatedObject(w, &Self.idKey) as? UUID,
+              windows[id] === w else { return }
+        WindowPlace.remember(w.frame, "panel", w.title)
     }
 
     /// The ✕ of the title bar is a Cancel — the script is told, and cleans up.
