@@ -1375,7 +1375,9 @@ final class EditViewModel {
     func applyTempo(_ bpm: Double, continuing: Bool = false) {
         let clamped = TempoText.rounded(max(20, min(300, bpm)))
         guard clamped != tempo else { return }
-        pushUndo()
+        if !continuing { pushUndo() }
+        // The loop follows the tempo in bars: ⌘Z gives it back with the rest (M-AUD-05).
+        if gridMode == .bpm { noteLoopInUndo() }
         tempo = clamped
     }
 

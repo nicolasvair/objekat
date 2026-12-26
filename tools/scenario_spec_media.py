@@ -46,5 +46,19 @@ def seconds_do_not_move(t):
     t.check("…at the same seconds, for as long", all(abs(p - q) < 3 or max(p, q) < -60 for p, q in zip(a, b)), (a, b))
 
 
+@section("M-AUD-05")
+def undo_brings_the_loop_back(t):
+    c = t.open(); src = t.sine(); a = add(c, src, start=2.0)
+    c("project.set_grid_mode", mode="bpm"); c("project.set_tempo", bpm=120)
+    c("debug.transport_loop", start=2.0, end=4.0)
+    loop = lambda: c("transport.state").get("loop_region")
+    c("project.set_tempo", bpm=60)
+    t.check("the loop follows the tempo in bars", loop() == [4.0, 8.0] and get(c, a)["start"] == 4.0, loop())
+    c("edit.undo"); t.check("⌘Z gives it back with the objects", loop() == [2.0, 4.0] and get(c, a)["start"] == 2.0, loop())
+    c("edit.redo"); t.check("« redo » moves it again", loop() == [4.0, 8.0], loop()); c("edit.undo")
+    c("project.set_grid_mode", mode="time"); c("project.set_tempo", bpm=60)
+    t.check("in seconds it does not move", loop() == [2.0, 4.0], loop())
+
+
 if __name__ == "__main__":
     main(__doc__)
