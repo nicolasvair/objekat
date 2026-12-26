@@ -1371,7 +1371,8 @@ final class EditViewModel {
     /// tempo, since `pushUndo` precedes the write) and marks the project modified. Every
     /// UI entry point (the BPM field, the ↑/↓ arrows) goes through here; writing to
     /// `tempo` directly stays reserved for loading and for restoring a snapshot.
-    func applyTempo(_ bpm: Double) {
+    /// `continuing`: the next value of a gesture that already laid its undo point (@see TempoScrub).
+    func applyTempo(_ bpm: Double, continuing: Bool = false) {
         let clamped = TempoText.rounded(max(20, min(300, bpm)))
         guard clamped != tempo else { return }
         pushUndo()
@@ -1405,8 +1406,7 @@ final class EditViewModel {
             let remap = gridMode == .bpm
             engine?.setTempo(tempo, remap: remap)
             guard remap else {
-                // Time mode: the positions do not move, but the musical (MIDI) content does.
-                rescaleMidiClipDurations(ratio: oldValue / tempo)
+                recountMidiBeats(by: tempo / oldValue)
                 return
             }
             let ratio = oldValue / tempo
@@ -3174,40 +3174,38 @@ final class EditViewModel {
         }
     }
 
-    /// Time mode: the tempo changes WITH NO remap — nothing moves in seconds. Except that a MIDI clip
-    /// has musical content (notes in beats, on the engine side as on the model side): at the new tempo
-    /// they play faster or slower. Without this pass, the block would keep its
-    /// earlier width while its notes shifted, and the clip's gate would cut what
-    /// overruns. So the length in seconds follows the tempo in BOTH grid modes; only
-    /// the starting position stays frozen in Time mode.
-    func rescaleMidiClipDurations(ratio: Double) {
+    /// Time mode: the tempo changes and NOTHING moves in seconds (M-MID-02). A MIDI clip's content is counted in
+    /// beats, on the engine side as on the model side: it is counted again at the new tempo, so that every note
+    /// keeps its second. The clip, its length, its loop and its curves are in seconds and stay as they are.
+    ///
+    /// A loop take stops looking at its shared capture, which the other takes and the undo still read at the
+    /// earlier tempo: it keeps all of it, masked on either side of its window (@see absorbingMidiSequence).
+    func recountMidiBeats(by ratio: Double) {
         guard ratio.isFinite, ratio > 0, ratio != 1 else { return }
         var touched: [SoundObject] = []
-        func rescale(in arr: inout [SoundObject]) {
+        func recount(in arr: inout [SoundObject]) {
             for i in arr.indices {
                 switch arr[i].kind {
                 case .midiClip:
-                    arr[i].duration = max(0.01, arr[i].duration * ratio)
-                    // Its loop bounds are seconds LOCAL to the block, over notes in beats: they stretch
-                    // with it (the engine's loop, in beats, did not move).
-                    arr[i].scaleLoopRange(by: ratio)
-                    arr[i].scaleCurvesAndMarkers(by: ratio)
+                    arr[i] = absorbingMidiSequence(arr[i])
+                    arr[i].scaleMidiBeats(by: ratio)
                     touched.append(arr[i])
                 case .group(var children, let isExpanded):
-                    rescale(in: &children)
+                    recount(in: &children)
                     arr[i].kind = .group(children: children, isExpanded: isExpanded)
                 case .clip, .aux:
                     break
                 }
             }
         }
-        batchItemsMutation { rescale(in: &items) }
-        // The position + gate (ObjWindowFade) of the MIDI clip, in seconds: to be pushed to the engine.
+        batchItemsMutation { recount(in: &items) }
+        // The engine holds the notes in beats and the clip's own window with them: both are laid again.
         for obj in touched {
+            syncMidiNotes(obj)
+            syncMidiLoop(obj)
             engine?.updatePosition(obj.startTime, duration: obj.duration,
                                    sourceOffset: 0, loopEnabled: false,
                                    loopRangeStart: 0, loopRangeEnd: 0, forID: obj.id.uuidString)
-            pushAutomation(obj)   // the points were stretched with the notes
         }
     }
 }

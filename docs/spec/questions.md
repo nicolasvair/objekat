@@ -33,7 +33,6 @@
 | E-GRP-06 | M-GRP-10 | La boucle exclut l'inversion et la courbe de vitesse (`canLoop`, `canAutomateSpeed`). Inverser un clip en boucle l'éteint sans le dire et garde la longueur, donc une partie peut être silencieuse. Pas prioritaire. |
 | E-GRP-07 | M-GRP-08 | Couper un groupe en boucle, ou en retirer la tête, réordonne le contenu du morceau de droite depuis son bord (`loopedGroupRightHalf`, `LoopRetrim.rotation`). Remplace la décision du 15 décembre 2026. |
 | E-MID-01 | I-MID-02 | La vélocité ne se règle que par ⌘ + glisser sur la note ; la bande du bas (`MidiExpressionBand`) ne montre que les expressions. |
-| E-MID-02 | M-MID-02 | En grille de secondes, changer le tempo étire les notes et la durée des clips MIDI (`rescaleMidiClipDurations`). |
 | E-MID-06 | S-MID-04 | La correction ne regarde pas par où l'on s'écoute. À étudier : écoute par l'entrée, écoute par le groupe (latence de ses plugins et du reste du projet), en audio et en MIDI. |
 | E-AUD-01 | I-AUD-04 | Clavier seulement : ni glisser ni molette sur le tempo (`TransportView`). |
 | E-AUD-02 | I-AUD-08, S-AUD-06 | Fréquence changée et entrée refusée se lisent dans le menu, mais rien ne le signale sur le bouton (`AudioSettingsMenu`). La surcharge n'est dite nulle part. |

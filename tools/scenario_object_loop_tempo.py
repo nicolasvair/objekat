@@ -5,8 +5,8 @@
     objekat.app/Contents/MacOS/objekat --headless --api --no-audio --no-recent --socket=/tmp/o.sock
     ./scenario_object_loop_tempo.py /tmp/o.sock
 
-@see EditViewModel.resyncPositionsFromTracktion / rescaleMidiClipDurations: the bounds name a place in
-MUSICAL content, so a looping GROUP (grid mode BPM) and a MIDI CLIP (both modes) have them multiplied by
+@see EditViewModel.resyncPositionsFromTracktion: in grid mode BPM the bounds name a place in
+MUSICAL content, so a looping GROUP and a MIDI CLIP have them multiplied by
 the same ratio as their duration; without it the period handed to the engine stayed the old one on a
 stretched content. A looping AUDIO clip reads seconds of the file: its bounds never move.
 
@@ -15,7 +15,7 @@ stretched content. A looping AUDIO clip reads seconds of the file: its bounds ne
   G2  back to 120: the exact state; and an undo of the tempo change gives it back too
   G3  mode TIME: tempo 100 moves nothing of a group
   M1  MIDI clip looping, mode BPM: duration AND bounds x1.2 (the same number of cycles)
-  M2  MIDI clip looping, mode TIME: the clip follows the tempo (duration, bounds), its start stays
+  M2  MIDI clip looping, mode TIME: nothing moves
   A1  audio clip looping, mode BPM: only the START moves (bounds, offset kept)
   A2  audio clip looping, mode TIME: nothing moves
 
@@ -150,8 +150,9 @@ with ObjekatClient(SOCK) as c:
               m0["loop"] is True and near(m0["duration"], 4.0) and near(m0["loop_end"] - m0["loop_start"], 2.0), str(m0))
         cmd("project.set_tempo", bpm=100)
         m1 = snap(m)
-        check("M (%s) duration x1.2 (musical content follows)" % mode, near(m1["duration"], 4.0 * R), str(m1))
-        check("M (%s) bounds x1.2" % mode, near(m1["loop_end"] - m1["loop_start"], 2.0 * R), str(m1))
+        k = R if mode == "bpm" else 1.0      # in seconds nothing moves (M-MID-02)
+        check("M (%s) duration x%.1f" % (mode, k), near(m1["duration"], 4.0 * k), str(m1))
+        check("M (%s) bounds x%.1f" % (mode, k), near(m1["loop_end"] - m1["loop_start"], 2.0 * k), str(m1))
         check("M (%s) same number of cycles" % mode, near(cycles(m1), cycles(m0), 1e-3), "%s %s" % (cycles(m1), cycles(m0)))
         check("M (%s) start %s" % (mode, "x1.2" if mode == "bpm" else "kept"),
               near(m1["start"], 2.0 * R if mode == "bpm" else 2.0), str(m1))

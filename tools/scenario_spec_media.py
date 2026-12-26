@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""The rules of docs/spec on MIDI, the audio card, plugins and links, one section per rule.
+
+    ./scenario_spec_media.py --app=/path/to/objekat.app [--jobs=3] [SECTION ...]
+"""
+from spec_scenario_common import *
+
+
+def dls(c): return next(p for p in c("plugin.list_available", instruments_only=True)["plugins"] if p["name"] == "DLSMusicDevice")
+
+
+def get(c, i): return c("object.get", id=i)
+
+
+def level(x, at, width=0.05):
+    a = x[0][int(at * SR):int((at + width) * SR)]
+    return 20 * math.log10(max(1e-9, math.sqrt(sum(v * v for v in a) / max(1, len(a)))))
+
+
+@section("M-MID-02")
+def seconds_do_not_move(t):
+    def fixture(c):
+        c("project.set_grid_mode", mode="time"); c("project.set_tempo", bpm=120)
+        m = c("midi.create_clip", start=1.0, end=5.0, lane=0)["id"]
+        for beat, pitch in ((0, 60), (4, 67)): c("midi.add_note", id=m, pitch=pitch, start_beat=beat, length_beats=1)
+        d = dls(c); c("instrument.set", id=m, identifier=d["identifier"], format=d["format"]); c.idle()
+        return m
+    c = t.open(); m = fixture(c); c("midi.set_expression", id=m, kind="cc7", points=[[0, 100], [2, 90]])
+    before = get(c, m); notes = c("midi.list_notes", id=m)["notes"]
+    c("project.set_tempo", bpm=60)
+    after = get(c, m); now = c("midi.list_notes", id=m)["notes"]
+    t.check("the clip keeps its start and its length", (after["start"], after["duration"]) == (before["start"], before["duration"]), after)
+    t.check("the notes are counted again, half as many beats", [(n["start_beat"], n["length_beats"]) for n in now] == [(0, 0.5), (2, 0.5)], now)
+    e = c("midi.expressions", id=m)
+    t.check("the expressions too", [p for l in e["expressions"] for p in l["points"]][1][0] == 1, e)
+    c("edit.undo"); t.check("⌘Z gives the beats back", c("midi.list_notes", id=m)["notes"] == notes, notes)
+
+    def heard(tempo):                                       # one instance per render: an instrument keeps its voices
+        x = t.open(); fixture(x)
+        if tempo: x("project.set_tempo", bpm=tempo)
+        return x.export(t.path("t%s.wav" % tempo), 0.0, 6.0)
+    ref, slow = heard(None), heard(75)
+    at = [0.5, 1.1, 1.3, 2.5, 3.1, 3.3, 5.5]
+    a, b = [level(ref, s) for s in at], [level(slow, s) for s in at]
+    t.check("the notes are heard", a[1] > -50 and a[4] > -50 and a[0] < -80, a)
+    t.check("…at the same seconds, for as long", all(abs(p - q) < 3 or max(p, q) < -60 for p, q in zip(a, b)), (a, b))
+
+
+if __name__ == "__main__":
+    main(__doc__)

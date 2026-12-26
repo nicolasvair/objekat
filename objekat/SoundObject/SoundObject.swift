@@ -776,12 +776,25 @@ struct SoundObject: Identifiable, Codable, Equatable {
     }
 
     /// Stretches the loop's IN/OUT bounds (local seconds) by `ratio` — a tempo remap stretches the
-    /// musical content they point into (@see EditViewModel.resyncPositionsFromTracktion,
-    /// rescaleMidiClipDurations). Bounds never set stay unset.
+    /// musical content they point into (@see EditViewModel.resyncPositionsFromTracktion).
+    /// Bounds never set stay unset.
     mutating func scaleLoopRange(by ratio: Double) {
         guard ratio.isFinite, ratio > 0, ratio != 1 else { return }
         if let s = loopRangeStart { loopRangeStart = s * ratio }
         if let e = loopRangeEnd { loopRangeEnd = e * ratio }
+    }
+
+    /// The musical times of a MIDI clip counted again, the seconds they stand for not moving
+    /// (@see EditViewModel.recountMidiBeats). Masked notes and expressions follow like the others.
+    mutating func scaleMidiBeats(by ratio: Double) {
+        guard case .midiClip(var notes, let length) = kind else { return }
+        for i in notes.indices { notes[i].startBeat *= ratio; notes[i].lengthBeats *= ratio }
+        kind = .midiClip(notes: notes, lengthBeats: length * ratio)
+        midiExpressions = midiExpressions.map { lane in
+            var l = lane
+            for i in l.points.indices { l.points[i].beat *= ratio }
+            return l
+        }
     }
 
     /// The inverse of `loopMarkerLocalRange` — the identity since storage IS local, kept as a single

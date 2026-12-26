@@ -425,7 +425,7 @@ extension CommandRegistry {
                         + "clamped to [20, 300] and rounded as the field rounds it, UNDOABLE (one step, "
                         + "none when the value does not change). In 'bpm' grid mode (@see "
                         + "project.set_grid_mode) the positions are stretched by the ratio; in 'time' "
-                        + "mode nothing moves in seconds, only the musical (MIDI) content follows. "
+                        + "mode nothing moves in seconds, the notes included. "
                         + "Answers the tempo that was applied and the grid mode.",
                  params: [ParamSpec("bpm", "number", "The new tempo, in beats per minute.")],
                  // `applyTempo` lays its own undo point, before the write.

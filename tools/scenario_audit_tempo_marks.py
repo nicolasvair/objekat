@@ -5,8 +5,8 @@
     objekat.app/Contents/MacOS/objekat --headless --api --no-audio --no-recent --socket=/tmp/o.sock
     ./scenario_audit_tempo_marks.py /tmp/o.sock
 
-  T  tempo 120 -> 100: the points and marks of a MIDI clip stretch with its notes (both grid modes), those
-     of a group and of an aux in mode BPM only, those of an audio clip never; ⌘Z and the way back are exact
+  T  tempo 120 -> 100: the points and marks of a MIDI clip stretch with its notes, like those
+     of a group and of an aux, in mode BPM only; those of an audio clip never; ⌘Z and the way back are exact
   I  infinite bus: its marks stay in place through on/off, are reachable outside the hidden window,
      and follow insert / delete time together with its curve; one undo
 
@@ -57,7 +57,7 @@ with ObjekatClient(sys.argv[1]) as c:
         i = midi(); g = cmd("group.create", ids=[i])["id"]; cmd("group.expand", id=g, expanded=True)
         return i
     for mode in ("bpm", "time"):
-        for name, make, stretches in (("midi", midi, True), ("midi in a group", nested, True), ("audio", audio, False),
+        for name, make, stretches in (("midi", midi, mode == "bpm"), ("midi in a group", nested, mode == "bpm"), ("audio", audio, False),
                                       ("group", group, mode == "bpm"), ("aux", aux, mode == "bpm")):
             fresh(mode); i = make(); dress(i)
             check("T fixture %s (%s)" % (name, mode), near(curve(i), C0) and near(marks(i), M0), (curve(i), marks(i)))
