@@ -7,15 +7,15 @@ Interface : [../interface/liens.md](../interface/liens.md) · Son : [../moteur/l
 - **M-LIE-01** Un FX link est un bac de plugins partagé : une définition, et un bloc dans la chaîne de chaque objet. Un groupe, un aux, un stem et le Main peuvent aussi en porter un.
 - **M-LIE-02** Un bac peut contenir des branches. Il ne peut pas contenir un autre bac.
 - **M-LIE-03** Sont communs : la liste, l'ordre, les réglages, les interrupteurs, y compris celui du bac entier : l'éteindre l'éteint partout. Un bac détaché a le sien.
-- **M-LIE-04** Couper, dupliquer, ⌥ glisser ou coller un objet met ses plugins dans un bac commun à l'original et à la copie. *(à confirmer)*
+- **M-LIE-04** Quand on coupe, duplique, ⌥ glisse ou colle un objet qui a des plugins, le choix (I-LIE-10) décide. Lier : un bac commun à l'original et à la copie. Copier : des plugins séparés, avec les mêmes réglages. Rien : la copie n'a pas de plugins. **[écart E-LIE-04]**
 - **M-LIE-05** Le bac porte le nom de l'objet d'origine et le suit, sauf s'il a été nommé à la main.
 - **M-LIE-06** Un plugin seul ne se lie pas : le bac est le seul lien.
 - **M-LIE-07** Deux exemplaires qui ne disent plus la même chose sont signalés à l'ouverture du projet : réparer, copier un rapport ou laisser. Rien n'est réparé sans accord, et ⌘Z annule.
 
 ## Canaux
 
-- **M-LIE-08** La largeur d'un plugin (mono ou stéréo) est décidée à l'insertion, d'après ce qui entre. Elle ne change jamais seule ; un désaccord est signalé. *(à confirmer)*
-- **M-LIE-09** Un seul choix de canal par câble. Si deux se retrouvent sur le même, celui d'amont gagne. *(à confirmer)*
+- **M-LIE-08** Un plugin s'insère en stéréo, même sur un son mono. On peut le passer en mono à la main ; un plugin qui n'existe qu'en mono reste mono. Sa largeur ne change jamais seule. **[écart E-LIE-05]**
+- **M-LIE-09** Un seul choix de canal par câble ; il vaut pour tout ce qui suit. Si on retire le plugin qui séparait deux câbles ayant chacun un choix, le premier des deux reste. Exception : le choix placé juste avant un plugin mono part avec ce plugin.
 
 ## Melodyne
 
