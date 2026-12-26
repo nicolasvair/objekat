@@ -275,7 +275,7 @@ def forge_old_format(folder):
         if p.endswith("legacy.json"):
             # …and the format number the old build wrote.
             # (whatever the current format is: a literal `16` went stale at every bump.)
-            t = re.sub(r'"version" : \d+', '"version" : 15', t, count=1)
+            t = re.sub(r'"version" : \d+', '"version" : 25', t, count=1)
         with open(p, "w", encoding="utf-8") as fh:
             fh.write(t)
 
@@ -309,7 +309,7 @@ try:
           len(waves(OBJ)) == 3 and len(sidecars(OBJ)) == 3, ls(OBJ))
     check("A: samples/consolidate/ does not exist", not os.path.exists(CONS))
     legacy_doc = read_json(ids["manifest"])
-    check("A: the manifest is the old format (version 15)", legacy_doc.get("version") == 15,
+    check("A: the manifest is the old format (version 25, the oldest still opened)", legacy_doc.get("version") == 25,
           legacy_doc.get("version"))
     b_def = [d for d in legacy_doc["objectDefinitions"] if d["id"] == ids["b"]][0]
     check("A: B depends on A (nesting)",

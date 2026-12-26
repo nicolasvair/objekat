@@ -3,9 +3,22 @@
 
     ./scenario_spec_mix.py --app=/path/to/objekat.app [--jobs=3] [SECTION ...]
 
+  M-MIX-04  a stem's FX link bin follows its default name when it is renumbered
+  M-MIX-11  a stem has no level, the Main neither; an old project keeps its own in a gain stage
+  M-MIX-25  consolidating asks about every send the bake breaks, a pre-fader one and the children's included (M-MIX-26)
+  M-MIX-21  a gesture that closes a loop asks which link to cut; a command is refused, or cuts with `cut_routes`
+  M-MIX-22  a gesture that makes a send impossible asks; accepted, the send stays, off, with its reason, for good
+  I-MIX-39  an instrument with a sidechain input takes a key like an effect (skipped when this machine has none)
+  M-MIX-34  deleting the last soloed object, or stem, gives the listening back; undo brings the solo back
+  I-MIX-05  nine stem colours and a free one; an old project keeps the colour it had
+  I-MIX-15  a gesture that cannot be made says why; S+N lasts as long as S
+  S-MIX-08  a mute and a solo cut and reopen in 5 ms, sends included (the output RECORDED through the card's loopback)
+  S-MIX-25  a source a solo excludes still drives the sidechain, unheard
+  S-MIX-26  a key taken on the child of a muted group is cut
   S-MIX-27  the file sounds like the playback: sends, keys and gain stages included
 """
-import json, os, time
+import array, json, math, os, struct, time
+import json
 from spec_scenario_common import *
 import bridge_scenario_common as B
 
@@ -18,6 +31,60 @@ def level_played(c, stem, at=1.0, span=0.8):
     while time.time() < end: got.append(c("stem.level", id=stem)["level"]); time.sleep(0.03)
     c("transport.stop"); time.sleep(0.2)
     return max(got) * 60 - 60
+
+
+def as_heard(c, end, *gestures):
+    """The output itself, RECORDED through the card's loopback from 0 to `end` while each (instant, gesture) is made:
+    the samples and their rate."""
+    c("input.enable"); c("audio.virtual.set_input", channel=0, signal="loopback")
+    c("timesel.set", start=0, end=end + 1, lanes=[30])
+    z = c("rec.drop", first=0, count=1, lane=30, time=1.0)["group"]; c("timesel.clear"); c("rec.arm", group=z, on=True)
+    c("transport.seek", seconds=0); c.idle(); c("rec.start")
+    def until(t):
+        limit = time.time() + 30
+        while c("transport.state")["position"] < t and time.time() < limit: time.sleep(0.01)
+    for t, f in gestures: until(t); f()
+    until(end); take = c("rec.stop")["last_takes"][0]["path"]; c("edit.undo")
+    raw = open(take, "rb").read(); f, d = raw.index(b"fmt ") + 8, raw.index(b"data")          # a take is a 32-bit float file
+    n, sr, bits = struct.unpack("<HI", raw[f + 2:f + 8]) + struct.unpack("<H", raw[f + 14:f + 16])
+    if bits != 32: raise RuntimeError("a take of %d bits" % bits)
+    x = array.array("f"); size = struct.unpack("<I", raw[d + 4:d + 8])[0]; x.frombytes(raw[d + 8:d + 8 + size // 4 * 4])
+    return x[::n].tolist(), sr
+
+
+def ramps(x, sr, hz=1000.0):
+    """The passages between silence and the steady level, in ms: [(cut | open, how long from 90 % to 10 % or back)]."""
+    n = int(sr / hz); env = [math.sqrt(2 * sum(v * v for v in x[i:i + n]) / n) for i in range(0, len(x) - n, n // 4)]
+    top = sorted(env)[int(len(env) * 0.9)]; out, last, hi = [], None, None
+    for i, e in enumerate(env):
+        now = "up" if e > 0.9 * top else "down" if e < 0.1 * top else None
+        if now is None: continue
+        if hi is not None and now != hi: out.append(("open" if now == "up" else "cut", (i - last) * (n // 4) * 1000.0 / sr))
+        hi, last = now, i
+    return out
+
+
+def ducked(x, sr=SR, hz=220.0):
+    """How far a sine sinks inside the bursts of the key (`B.make_bursts`), in dB: negative when the key is heard by it."""
+    at = lambda spans: sum(tone(x, sr, a, b, hz) for a, b in spans) / len(spans)
+    return B.db(at([(1.1, 1.45), (2.6, 2.95)])) - B.db(at([(0.4, 0.8), (1.8, 2.3)]))
+
+
+def tone(x, sr, a, b, hz):
+    s = x[int(a * sr):int(b * sr)]; w = 2 * math.pi * hz / sr
+    return math.hypot(sum(v * math.cos(w * i) for i, v in enumerate(s)), sum(v * math.sin(w * i) for i, v in enumerate(s))) * math.sqrt(2) / len(s)
+
+
+def key_cast(t, c):
+    """A sine squeezed by a compressor that listens to bursts: (sine, bursts, compressor), the key laid."""
+    bursts = t.path("bursts.wav"); B.make_bursts(bursts)
+    y, k = add(c, t.sine("y.wav")), add(c, bursts, lane=2)
+    q = c("plugin.add", host=y, identifier="compressor", format="TracktionInternal")["plugin"]["id"]
+    for p in c("plugin.get_params", plugin=q)["params"]:
+        want = {"Threshold": 0.4, "Ratio": p["min"], "Sidechain gain": 12.0}.get(p["name"])
+        if want is not None: c("plugin.set_param", plugin=q, index=p["index"], value=want)
+    c("plugin.set_sidechain", host=y, plugin=q, source=k); c.idle()
+    return y, k, q
 
 
 @section("S-MIX-27")

@@ -69,7 +69,8 @@ def no_solo_in_file(t):
 @section("S-EXP-04 picture and MIDI")
 def no_solo_in_picture(t):
     from video_scenario_common import make_fixtures, read_png
-    fx = make_fixtures(os.environ.get("OBJ_VIDEO_FX") or t.path("fx"))   # a folder of fixtures already made saves a minute; c = t.open(); saved(c, t.path("p", "s.objekat"))
+    fx = make_fixtures(os.environ.get("OBJ_VIDEO_FX") or t.path("fx"))   # a folder of fixtures already made saves a minute
+    c = t.open(); saved(c, t.path("p", "s.objekat"))
     pic = c("video.import", path=os.path.join(fx, "aac_mp4.mp4"), start=0.0, lane=0); c.idle()
     a = add(c, t.sine(), lane=6)
     def seen(name):

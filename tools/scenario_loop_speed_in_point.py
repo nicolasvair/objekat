@@ -44,7 +44,7 @@ os.makedirs(KEEP, exist_ok=True)
 SR = 48000
 FILE_SECONDS = 10.0
 TOL = 1.5 / SR      # seconds of source
-SEAM = 0.004        # seconds of timeline: a point this close to a fold is not asserted
+SEAM = 0.006        # seconds of timeline: a point this close to a fold is not asserted (the best resampler, a file's, rings ~5 ms at half speed)
 SPEEDS = (0.5, 0.8, 1.0, 1.22, 1.5, 2.0)
 DUR = 2.5
 fails = []
@@ -211,7 +211,7 @@ with ObjekatClient(SOCK) as c:
         # ---- the reported case, by correlation with the source ----
         clear()
         a = looping_clip(NOISE, 0.0, 1.5, 0.0, 0.2, 0.8)
-        x, _ = mix("noise", 0.0, 0.5)
+        x, _ = mix("noise_mix", 0.0, 0.5)
         at_source_rate = np.interp(np.arange(int(0.45 * 1.5 * SR)) / 1.5, np.arange(len(x)), x)
         cc = np.fft.irfft(np.fft.rfft(noise, 2 * N) * np.conj(np.fft.rfft(at_source_rate, 2 * N)))
         found = int(np.argmax(cc[:N])) / SR

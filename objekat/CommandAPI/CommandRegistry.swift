@@ -399,8 +399,9 @@ final class CommandRegistry {
             throw CommandError(code: .invalid_state, message: "project loading")
         }
 
-        // A direct export reads the live project: what would change it is refused (M-EXP-04).
-        if command.undo != .none, CommandContext.shared.viewModel?.directExportIsRunning == true {
+        // A direct export reads the live project: what would change it is refused (M-EXP-04). A
+        // controller's message is not refused: during a render it is heard and drives nothing.
+        if command.undo != .none, resolvedName != "mapping.inject", CommandContext.shared.viewModel?.directExportIsRunning == true {
             throw CommandError(code: .invalid_state,
                                message: "a direct export is running: the project is locked until it ends (or `export.cancel`)")
         }
