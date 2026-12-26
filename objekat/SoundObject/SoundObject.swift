@@ -528,7 +528,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
     /// non-neutral one into a gain stage at load and zeroes it (plan_synoptic_rework D1).
     var legacyChainInGainDb: Float = 0
     var legacyChainOutGainDb: Float = 0
-    // The gain the DRAWN waveform follows (the fader + the serial gain stages): `waveformDisplayGainDb(offBins:)`,
+    // The gain the DRAWN waveform follows (the fader + the serial gain stages): `drawnGain(offBins:)`,
     // in GainStage.swift (@see GainStageDisplay).
     var label: String?
     /// A custom colour (an index into `ObjectColorPalette.palette`), independent of the stem —

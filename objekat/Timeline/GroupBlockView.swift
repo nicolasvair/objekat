@@ -146,7 +146,7 @@ struct GroupBlockView: View {
         return GroupWaveformDrawing.rootModifier(
             for: group, absStart: effectiveStartTime, duration: effDur,
             fadeIn: effectiveFadeIn, fadeOut: effectiveFadeOut,
-            curveIn: effectiveFadeInCurve, curveOut: effectiveFadeOutCurve,
+            curveIn: effectiveFadeInCurve, curveOut: effectiveFadeOutCurve, trimmed: previewTrimDX / pixelsPerSecond,
             offBins: offBins)
     }
 

@@ -2978,7 +2978,7 @@ struct TimelineView: View {
             viewportWidth: cullViewportWidth,
             liveScroll: liveScroll,
             waveformDisplayDB: waveformDisplayDB,
-            waveformGainDb: object.waveformDisplayGainDb(offBins: viewModel.offFXLinkIDs),
+            waveformGain: object.drawnGain(offBins: viewModel.offFXLinkIDs),
             displayLane: dLane,
             stemColor: viewModel.stemColor(for: object.id),
             isMutedInMix:     viewModel.isShownMuted(object),
@@ -3810,6 +3810,7 @@ struct TimelineView: View {
                         continue
                     }
                     guard w >= 3 else { continue }
+                    let drawnGain = item.drawnGain(offBins: offBins).from(blockLook.trimDX / pixelsPerSecond)
 
                     if isDim(item) {
                         // Filtered: an individual opacity → drawn directly.
@@ -3821,7 +3822,7 @@ struct TimelineView: View {
                             scrollOffsetX: cullScrollX, viewportWidth: cullViewportWidth, xPos: x,
                             stemColor: stem, isSelected: selected,
                             clipDuration: blockLook.duration, speedRatio: item.speedRatio,
-                            isReversed: item.isReversed, speedWarp: item.speedCurveWarp, volumeDb: item.waveformDisplayGainDb(offBins: offBins),
+                            isReversed: item.isReversed, speedWarp: item.speedCurveWarp, gain: drawnGain,
                             fadeIn: blockLook.fadeIn, fadeOut: blockLook.fadeOut,
                             curveIn: blockLook.curveIn, curveOut: blockLook.curveOut,
                             isMuted: isMutedItem(item), waveformDisplayDB: waveformDisplayDB,
@@ -3843,7 +3844,7 @@ struct TimelineView: View {
                         sourceOffset: blockLook.sourceOffset, pixelsPerSecond: pixelsPerSecond,
                         scrollOffsetX: cullScrollX, viewportWidth: cullViewportWidth,
                         clipDuration: blockLook.duration, speedRatio: item.speedRatio,
-                        isReversed: item.isReversed, speedWarp: item.speedCurveWarp, volumeDb: item.waveformDisplayGainDb(offBins: offBins),
+                        isReversed: item.isReversed, speedWarp: item.speedCurveWarp, gain: drawnGain,
                         fadeIn: blockLook.fadeIn, fadeOut: blockLook.fadeOut,
                         curveIn: blockLook.curveIn, curveOut: blockLook.curveOut,
                         waveformDisplayDB: waveformDisplayDB, loopRange: blockLook.loopRange,
@@ -3858,7 +3859,7 @@ struct TimelineView: View {
                             scrollOffsetX: cullScrollX, viewportWidth: cullViewportWidth, xPos: x,
                             stemColor: stem, isSelected: selected,
                             clipDuration: blockLook.duration, speedRatio: item.speedRatio,
-                            isReversed: item.isReversed, speedWarp: item.speedCurveWarp, volumeDb: item.waveformDisplayGainDb(offBins: offBins),
+                            isReversed: item.isReversed, speedWarp: item.speedCurveWarp, gain: drawnGain,
                             fadeIn: blockLook.fadeIn, fadeOut: blockLook.fadeOut,
                             curveIn: blockLook.curveIn, curveOut: blockLook.curveOut,
                             isMuted: isMutedItem(item), waveformDisplayDB: waveformDisplayDB,

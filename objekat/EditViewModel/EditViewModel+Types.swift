@@ -469,3 +469,11 @@ struct LaneEntry: Identifiable {
         LaneClip.unmasked(x: x, clipLo: clipLo, clipHi: clipHi, pixelsPerSecond: pps)
     }
 }
+
+/// A solo, as the Rust engine reads it: its presence says the mutes and the sends of the document are already composed.
+struct RustListening: Codable {
+    /// Heard only through what they send to a soloed aux: their direct output is cut, after their every tap.
+    var wetOnly: [UUID]
+    /// Their key is cut: a group above them is muted, not merely left out by the solo.
+    var shutKeys: [UUID]
+}

@@ -52,6 +52,18 @@
 //         ../objekat/EditViewModel/ProjectPaths.swift \
 //         ../objekat/Export/RegionExportNaming.swift \
 //         ../objekat/SoundObject/ConsolidateFolders.swift \
+//         ../objekat/Shared/VideoTimeMap.swift \
+//         ../objekat/Video/VideoEffectChain.swift \
+//         ../objekat/SoundObject/SoundObject+Speed.swift \
+//         ../objekat/SoundObject/SpeedWarp.swift \
+//         ../objekat/ControlMapping/CustomScriptBinding.swift \
+//         ../objekat/Shared/EditorWindowLock.swift \
+//         ../objekat/Shared/VideoCurves.swift \
+//         ../objekat/Shared/VideoHydra.swift \
+//         ../objekat/Shared/WaveformShaping.swift \
+//         ../objekat/Inspector/Synoptic/SynopticBranchRun.swift \
+//         ../objekat/Shared/SeriesLocation.swift \
+//         ../objekat/ControlMapping/OSCSettings.swift \
 //         test_gain_stage_display.swift \
 //         -o /tmp/gsd && /tmp/gsd
 //
@@ -101,7 +113,10 @@ enum GainStageDisplayTest {
                                     speedRatio: 1, isReversed: false))
         }
         let none: Set<UUID> = []
-        func shown(_ o: SoundObject, _ off: Set<UUID> = []) -> Float { o.waveformDisplayGainDb(offBins: off) }
+        func shown(_ o: SoundObject, _ off: Set<UUID> = []) -> Float {
+            let g = o.drawnGain(offBins: off).at(0)
+            return g == 0 ? -96 : Float(20 * log10(g))
+        }
 
         // MARK: the fader alone, and the root series
         do {
@@ -133,7 +148,7 @@ enum GainStageDisplayTest {
             check("a fader at -96 stays -96 whatever the stages add",
                   near(shown(clip(volume: -96, plugins: [stage(24), stage(24)])), -96))
             check("stages can bring a fader to silence or below (the drawing reads 0)",
-                  shown(clip(volume: -60, plugins: [stage(-24), stage(-24)])) <= -96)
+                  shown(clip(volume: -60, plugins: [stage(-24), stage(-24)])) <= -95.99)
             check("+dB above 0 is passed through as is (the drawing's clamp decides)",
                   near(shown(clip(volume: 6, plugins: [stage(24)])), 30))
         }
@@ -162,12 +177,31 @@ enum GainStageDisplayTest {
             check("a detached bin with no local rules counts as on", near(shown(detNil, none), -5))
         }
 
-        // MARK: the pure function on raw arrays
+        // MARK: curves (M-MIX-10): the drawing follows them, in the object's own time
         do {
-            check("serialStagesGainDb on an empty chain is 0",
-                  near(GainStageDisplay.serialStagesGainDb([], offBins: none), 0))
-            check("effectiveDisplayGainDb = volume + stages",
-                  near(GainStageDisplay.effectiveDisplayGainDb(volume: -4, plugins: [stage(-2)], offBins: none), -6))
+            func curved(_ param: ParamRef, _ points: [(Double, Float)], _ o: SoundObject) -> SoundObject {
+                var o = o
+                o.automation.append(AutomationLane(param: param, points: points.map { AutomationPoint(t: $0.0, v: $0.1) }))
+                return o
+            }
+            func dB(_ o: SoundObject, at t: Double, from: Double = 0) -> Float { Float(20 * log10(o.drawnGain(offBins: none).from(from).at(t))) }
+            let v = curved(.volume, [(3, -20), (1, 0)], clip(volume: -40, plugins: [stage(-2)]))
+            check("a volume curve replaces the fader's value", near(dB(v, at: 0), -2) && near(dB(v, at: 1), -2) && near(dB(v, at: 2), -12)
+                  && near(dB(v, at: 3), -22) && near(dB(v, at: 9), -22), "\(dB(v, at: 2))")
+            check("cropped from the left by 1 s: the curve stays on the matter", near(dB(v, at: 1, from: 1), -12))
+            check("a curve down to -96 is silence", curved(.volume, [(0, -96)], clip()).drawnGain(offBins: none).at(1) == 0)
+            let s = stage(12), other = stage(-3)
+            let g = curved(.plugin(pluginKey: s.id, paramID: "gain"),
+                           [(0, GainStageValues.normalizedGain(-24)), (2, GainStageValues.normalizedGain(24))], clip(volume: -6, plugins: [s, other]))
+            check("a stage's curve replaces its value, the rest adds up", near(dB(g, at: 0), -33, 1e-3) && near(dB(g, at: 1), -9, 1e-3) && near(dB(g, at: 2), 15, 1e-3))
+            let pan = curved(.plugin(pluginKey: s.id, paramID: "pan"), [(0, 0), (2, 1)], curved(.pan, [(0, -1)], clip(plugins: [s])))
+            check("the pan's and the mute's curves change nothing", near(dB(pan, at: 2), 12))
+            let deep = stage(6)
+            let branch = curved(.plugin(pluginKey: deep.id, paramID: "gain"), [(0, 0)], clip(plugins: [rack([[deep], []])]))
+            check("a stage's curve in a parallel branch changes nothing", near(dB(branch, at: 0), 0))
+            check("no curve: nothing to read per pixel", clip(volume: -3, plugins: [stage(1)]).drawnGain(offBins: none).curves.isEmpty)
+            let dense = curved(.volume, (0..<500).map { (Double($0) / 100, -Float($0 % 7)) }, clip())
+            check("each point is met where it stands", (0..<500).allSatisfy { near(dB(dense, at: Double($0) / 100), -Float($0 % 7), 1e-3) })
         }
 
         // MARK: the mirror: withGainStageStoredValues

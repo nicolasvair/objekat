@@ -22,8 +22,8 @@ struct SoundBlockView: View {
     var liveScroll: LiveScroll? = nil
     let waveformDisplayDB: Double
     /// The gain (dB) the drawn waveform follows: the fader + the serial gain stages (@see
-    /// SoundObject.waveformDisplayGainDb(offBins:)), resolved by the caller — which knows the FX links.
-    let waveformGainDb: Float
+    /// SoundObject.drawnGain(offBins:)), resolved by the caller — which knows the FX links.
+    let waveformGain: DrawnGain
     let displayLane: Int
     let stemColor: Color
     /// True if the object is muted in the mix — its own mute, or its stem's — unless a direct solo.
@@ -220,7 +220,7 @@ struct SoundBlockView: View {
                     speedRatio: object.speedRatio,
                     isReversed: object.isReversed,
                     speedWarp: object.speedCurveWarp,
-                    volumeDb: waveformGainDb,
+                    gain: waveformGain.from(previewTrimDX / pixelsPerSecond),
                     fadeIn: effectiveFadeIn,
                     fadeOut: effectiveFadeOut,
                     curveIn: effectiveFadeInCurve,

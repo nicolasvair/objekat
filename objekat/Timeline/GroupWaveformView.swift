@@ -56,13 +56,14 @@ enum GroupWaveformDrawing {
     fileprivate static let maxLoopRepeats = 2000
 
     /// A descendant's own modifier: its fader + its serial gain stages, and its fades (@see
-    /// SoundObject.waveformDisplayGainDb(offBins:)). Composed as a product down the nesting.
-    private static func modifier(for o: SoundObject, offBins: Set<UUID>) -> WaveformShaping.Modifier {
+    /// SoundObject.drawnGain(offBins:)). Composed as a product down the nesting. `shift`: the repeats of
+    /// the loops ABOVE it, which replay its fades and its curves; its own loop does not (its chain comes after).
+    private static func modifier(for o: SoundObject, shift: Double, offBins: Set<UUID>) -> WaveformShaping.Modifier {
         WaveformShaping.Modifier(
-            absStart: o.startTime, duration: o.duration,
+            absStart: o.startTime + shift, duration: o.duration,
             fadeIn: o.fadeIn, fadeOut: o.fadeOut,
             curveIn: o.fadeInCurve, curveOut: o.fadeOutCurve,
-            gain: WaveformShaping.linearGain(dB: o.waveformDisplayGainDb(offBins: offBins)))
+            gain: o.drawnGain(offBins: offBins))
     }
 
     /// A ceiling on expanded instances, all depths together: two nested loops multiply their
@@ -125,14 +126,14 @@ enum GroupWaveformDrawing {
             case .clip:
                 // A picture goes in too: its path is a movie, so it draws no sound, but its THUMBNAILS
                 // (the band above the composite, @see `draw`).
-                out.append(ClipInstance(clip: o, mods: mods + [modifier(for: o, offBins: offBins)],
+                out.append(ClipInstance(clip: o, mods: mods + [modifier(for: o, shift: shift, offBins: offBins)],
                                         shift: shift, winLo: lo, winHi: hi))
             case .midiClip:
                 midi.append(MidiInstance(clip: o, shift: shift, winLo: lo, winHi: hi))
             case .aux:
                 continue   // an aux (receive only)
             case .group(let sub, _):
-                let subMods = mods + [modifier(for: o, offBins: offBins)]
+                let subMods = mods + [modifier(for: o, shift: shift, offBins: offBins)]
                 guard let r = o.loopMarkerLocalRange, r.end - r.start > 0.02 else {
                     expand(sub, groupStartTime: groupStartTime, shift: shift, win: (lo, hi),
                            mods: subMods, visible: visible, offBins: offBins, into: &out, midi: &midi)
@@ -339,9 +340,7 @@ enum GroupWaveformDrawing {
                 // child's, a picture of no channel anybody hears. The clip's own block is where
                 // its two lanes are read (@see WaveformDrawing.appendLanesFill).
                 let e = source.mergedEnvelope(fileA: a, fileB: childWarp != nil ? fileTime(i + 1) : a + srcStep)
-                // The ORIGINAL position (before the repeat offset) for the fades: the repeated
-                // pattern replays the same gain envelope, not a fade reset on it.
-                let t = groupStartTime + Double(i) / pixelsPerSecond - shift
+                let t = groupStartTime + Double(i) / pixelsPerSecond
                 let m = WaveformShaping.combinedMultiplier(mods, atAbsTime: t)
                 return (Double(e.lo) * m, Double(e.hi) * m)
             }
@@ -456,15 +455,15 @@ enum GroupWaveformDrawing {
 
     /// The group's own amplitude modifier (gain / fades), applied to the WHOLE composite. Built
     /// from EFFECTIVE values — the caller hands the previewed ones during a drag, the model's own
-    /// otherwise — and shared by the rich view and the Canvas (@see `GroupBlockView.rootMod`).
+    /// otherwise — `trimmed` seconds being what a crop under way takes off its left — and shared by the rich view and the Canvas (@see `GroupBlockView.rootMod`).
     static func rootModifier(for group: SoundObject, absStart: Double, duration: Double,
                              fadeIn: Double, fadeOut: Double,
-                             curveIn: FadeCurve, curveOut: FadeCurve,
+                             curveIn: FadeCurve, curveOut: FadeCurve, trimmed: Double,
                              offBins: Set<UUID>) -> WaveformShaping.Modifier {
         WaveformShaping.Modifier(
             absStart: absStart, duration: duration,
             fadeIn: fadeIn, fadeOut: fadeOut,
             curveIn: curveIn, curveOut: curveOut,
-            gain: WaveformShaping.linearGain(dB: group.waveformDisplayGainDb(offBins: offBins)))
+            gain: group.drawnGain(offBins: offBins).from(trimmed))
     }
 }

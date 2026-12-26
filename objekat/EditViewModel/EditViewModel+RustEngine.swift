@@ -30,12 +30,6 @@ private final class RustDocumentFeed: @unchecked Sendable {
     }
 }
 
-/// A solo, as the Rust engine reads it: its presence says the mutes and the sends of the document are already composed.
-struct RustListening: Codable {
-    /// Heard only through what they send to a soloed aux: their direct output is cut, after their every tap.
-    var wetOnly: [UUID]
-}
-
 extension EditViewModel {
 
     /// A document on its way to the Rust engine: what it plays is still the previous one (`wait_idle`).

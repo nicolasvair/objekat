@@ -245,7 +245,7 @@ enum WaveformDrawing {
         scrollOffsetX: CGFloat, viewportWidth: CGFloat,
         clipDuration: Double, speedRatio: Double, isReversed: Bool,
         speedWarp: SpeedWarp? = nil,
-        volumeDb: Float, fadeIn: Double, fadeOut: Double,
+        gain: DrawnGain, fadeIn: Double, fadeOut: Double,
         curveIn: FadeCurve = .linear, curveOut: FadeCurve = .linear,
         waveformDisplayDB: Double,
         loopRange: (start: Double, end: Double)? = nil,
@@ -257,11 +257,10 @@ enum WaveformDrawing {
                                           pixelsPerSecond: pixelsPerSecond, window: nil,
                                           channelMode: channelMode) else { return true }
 
-        let gainLin = WaveformShaping.linearGain(dB: volumeDb)
         let displayGain = WaveformShaping.linearGain(dB: Float(waveformDisplayDB))
         let h = size.height
         func mul(_ i: Int) -> Double {
-            gainLin * WaveformShaping.fadeEnvelope(localTime: Double(i) / pixelsPerSecond,
+            gain.at(Double(i) / pixelsPerSecond) * WaveformShaping.fadeEnvelope(localTime: Double(i) / pixelsPerSecond,
                                                    duration: clipDuration, fadeIn: fadeIn, fadeOut: fadeOut,
                                                    curveIn: curveIn, curveOut: curveOut)
         }
@@ -365,7 +364,7 @@ enum WaveformDrawing {
         speedRatio: Double,
         isReversed: Bool,
         speedWarp: SpeedWarp? = nil,
-        volumeDb: Float,
+        gain: DrawnGain,
         fadeIn: Double,
         fadeOut: Double,
         curveIn: FadeCurve = .linear,
@@ -377,7 +376,6 @@ enum WaveformDrawing {
     ) {
         guard (waveformCache.duration(for: filePath) ?? 0) > 0 else { return }
 
-        let gainLin = WaveformShaping.linearGain(dB: volumeDb)
         let displayGain = WaveformShaping.linearGain(dB: Float(waveformDisplayDB))
 
         let h = size.height
@@ -387,7 +385,7 @@ enum WaveformDrawing {
             : stemColor.opacity(isSelected ? 1.0 : 0.95)
 
         func mulT(_ localT: Double) -> Double {
-            gainLin * WaveformShaping.fadeEnvelope(
+            gain.at(localT) * WaveformShaping.fadeEnvelope(
                 localTime: localT, duration: clipDuration, fadeIn: fadeIn, fadeOut: fadeOut,
                 curveIn: curveIn, curveOut: curveOut)
         }
