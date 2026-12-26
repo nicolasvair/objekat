@@ -124,6 +124,14 @@ extension EditViewModel {
     /// The same convention as s+⏎ on a single object: un-holding removes it from the temporary layer TOO, otherwise
     /// the click would have no audible effect for as long as "s" stayed held down.
     func toggleSoloHold(objectID id: UUID) {
+        // Mapping mode: the button designates its function and toggles nothing, like the mute's.
+        if controlLearn.active { learnTouched(.objectSwitch(objectID: id, kind: .solo)); return }
+        setSoloHold(objectID: id, !soloedIDs.contains(id))
+    }
+
+    /// The same, the state named instead of flipped: the door of a controller and of the API.
+    func setSoloHold(objectID id: UUID, _ on: Bool) {
+        guard soloedIDs.contains(id) != on else { return }
         if soloedIDs.contains(id) {
             soloedIDs.remove(id)
             if var temp = tempSoloRoots, temp.contains(id) {

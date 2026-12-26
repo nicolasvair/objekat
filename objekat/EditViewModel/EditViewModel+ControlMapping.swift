@@ -236,6 +236,8 @@ private struct PlannedControlWrite {
     let value: Float
     /// It would change the target (a write that lands where the target already stands is not an edit).
     let changes: Bool
+    /// It edits the project: an undo point, a modified project. A solo is a state of listening: neither.
+    var edits = true
     let apply: () -> Void
 }
 
@@ -354,6 +356,7 @@ extension EditViewModel {
         case .objectSwitch(let id, let kind):
             switch kind {
             case .mute: return find(id: id).map { $0.isMuted ? 1 : 0 }
+            case .solo: return find(id: id).map { soloedIDs.contains($0.id) ? 1 : 0 }
             }
         case .action:
             return nil
@@ -533,6 +536,11 @@ extension EditViewModel {
                 return (PlannedControlWrite(write: w, value: on ? 1 : 0, changes: o.isMuted != on) { [self] in
                     setMute(id: id, on)
                 }, "")
+            case .solo:
+                return (PlannedControlWrite(write: w, value: on ? 1 : 0, changes: soloedIDs.contains(id) != on,
+                                            edits: false) { [self] in
+                    setSoloHold(objectID: id, on)
+                }, "")
             }
         default:
             return (nil, "mismatch")
@@ -569,7 +577,7 @@ extension EditViewModel {
         let changing = planned.filter(\.changes)
         if !changing.isEmpty {
             let now = ProcessInfo.processInfo.systemUptime
-            let pressed = changing.contains { $0.write.isButton && !$0.write.isRelease }
+            let pressed = changing.contains { $0.edits && $0.write.isButton && !$0.write.isRelease }
             let sweeping = changing.contains { !$0.write.isButton }
             let opens = pressed || (sweeping
                 && rt.undo.opensPoint(key: key, now: now, pushCount: undoPushCount, depth: undoStack.count))
@@ -582,9 +590,9 @@ extension EditViewModel {
                     noteControlWrite(to: p.write.target)
                 }
             }
-            isDirty = true
+            if changing.contains(where: \.edits) { isDirty = true }
             rt.writesApplied += changing.count
-            if changing.contains(where: { !$0.write.isRelease }) {
+            if changing.contains(where: { $0.edits && !$0.write.isRelease }) {
                 rt.undo.wrote(key: key, now: now, pushCount: undoPushCount, depth: undoStack.count)
             }
             if indexWasFresh {

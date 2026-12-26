@@ -153,6 +153,7 @@ enum ControlMappingCodableTest {
                 ("param plugin", .param(objectID: objectID, ref: .plugin(pluginKey: pluginKey, paramID: "freq1"))),
                 ("stemPlugin", .stemPlugin(stemID: stemID, pluginKey: pluginKey, paramID: "gain")),
                 ("objectSwitch mute", .objectSwitch(objectID: objectID, kind: .mute)),
+                ("objectSwitch solo", .objectSwitch(objectID: objectID, kind: .solo)),
                 ("action", .action(.transportPlayStop)),
             ]
             for (name, t) in targets { check("target: \(name) round trip", roundTrip(t)) }

@@ -16,7 +16,7 @@ import Foundation
 ///  - a TARGET is spelled the way the rest of the command API spells things (snake_case ids, a `param` as
 ///    `"volume"` / `"pan"` / `"send:<aux>"` / `"plugin:<key>:<paramID>"`): `{type: "param", object_id, param}`,
 ///    `{type: "stemPlugin", stem_id, plugin_key, param_id}` (`stem_id: "main"` is the Main),
-///    `{type: "objectSwitch", object_id, kind: "mute"}`, `{type: "action", action}`.
+///    `{type: "objectSwitch", object_id, kind: "mute"|"solo"}`, `{type: "action", action}`.
 /// `mapping.list` answers in those same two shapes, so what it returns round-trips through `add`.
 extension CommandRegistry {
 
@@ -133,7 +133,7 @@ extension CommandRegistry {
             target = .stemPlugin(stemID: stemID, pluginKey: try uuid("plugin_key"), paramID: paramID)
         case "objectSwitch":
             guard let kind = o["kind"]?.stringValue.flatMap(SwitchKind.init(rawValue:)) else {
-                throw badParams("target: 'kind' must be \"mute\"")
+                throw badParams("target: 'kind' must be \"mute\" or \"solo\"")
             }
             target = .objectSwitch(objectID: try uuid("object_id"), kind: kind)
         case "action":
@@ -447,7 +447,7 @@ extension CommandRegistry {
                  number 0-127} | {type: "midiNote", device, channel, note} | {type: "key", keyCode, modifiers?: [alt|cmd|ctrl|\
                  shift], display?}. `target` — {type: "param", object_id, param: "volume"|"pan"|"send:<aux>"|"plugin:<key>:\
                  <paramID>"} | {type: "stemPlugin", stem_id (or "main"), plugin_key, param_id} | {type: "objectSwitch", \
-                 object_id, kind: "mute"} | {type: "action", action: <id of the catalogue: transport.playStop, transport.play, \
+                 object_id, kind: "mute"|"solo"} | {type: "action", action: <id of the catalogue: transport.playStop, transport.play, \
                  transport.stop, transport.pause, transport.record, transport.loop, transport.toStart, nav.nextMarker, \
                  nav.prevMarker, nav.zoomIn, nav.zoomOut, nav.scrollLeft, nav.scrollRight>}. The target must exist \
                  (`not_found` otherwise). `mode` defaults to continuous for a CC on a parameter and to toggle for anything else; \

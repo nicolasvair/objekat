@@ -2291,7 +2291,7 @@ handed back to `mapping.add`: `{type: "midiCC", device: {id, name?}, channel: 1â
 (`keyCode` is the PHYSICAL key; `display` is a label for the human and plays no part in what the mapping is). A **target** is
 spelled the way the rest of this API spells things: `{type: "param", object_id, param}` with `param` as in `automation.*`
 (`"volume"`, `"pan"`, `"send:<aux uuid>"`, `"plugin:<plugin uuid>:<paramID>"`), `{type: "stemPlugin", stem_id, plugin_key,
-param_id}` (`stem_id: "main"` is the Main bus), `{type: "objectSwitch", object_id, kind: "mute"}`,
+param_id}` (`stem_id: "main"` is the Main bus), `{type: "objectSwitch", object_id, kind: "mute"|"solo"}` (a solo is a state of listening: no undo point, the project is not modified),
 `{type: "action", action}`. The actions are `transport.playStop`, `.play`, `.stop`, `.pause`, `.record`, `.loop`,
 `.toStart`, and `nav.nextMarker`, `.prevMarker`, `.zoomIn`, `.zoomOut`, `.scrollLeft`, `.scrollRight`. An action id the build does not
 know is refused by `add`, but one read from a file is KEPT verbatim and inert (`target.known: false`), so a file from a later

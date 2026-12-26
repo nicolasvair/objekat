@@ -454,6 +454,7 @@ struct SynopticBoundView: View {
             mappingTarget: { ref in viewModel.controlTarget(host: objectID, ref) },
             mappingReceivedSend: { senderID in .param(objectID: senderID, ref: .send(auxID: objectID)) },
             mappingMute: .objectSwitch(objectID: objectID, kind: .mute),
+            mappingSolo: .objectSwitch(objectID: objectID, kind: .solo),
             onBeginSendEdit: { viewModel.pushUndo() },
             onRemoveSend: { auxID in viewModel.edit { viewModel.removeSend(from: objectID, to: auxID) } },
             onMoveSend: { auxID, slot in

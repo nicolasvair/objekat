@@ -421,7 +421,7 @@ enum SessionSchema {
         "  target — { type: \"param\", objectID, param } (param is a ParamRef, as in `automation[].param`: volume, pan, a",
         "  send, a plugin parameter of THAT object), or { type: \"stemPlugin\", stemID, pluginKey, paramID } (a parameter",
         "  of a plugin of a bus — a stem or the Main, which is the first stem — gain stages included), or",
-        "  { type: \"objectSwitch\", objectID, kind: \"mute\" }, or { type: \"action\", action } (a stable id of a closed",
+        "  { type: \"objectSwitch\", objectID, kind: \"mute\" | \"solo\" }, or { type: \"action\", action } (a stable id of a closed",
         "  catalogue: transport.playStop, transport.play, transport.stop, transport.pause, transport.record,",
         "  transport.loop, transport.toStart, nav.nextMarker, nav.prevMarker, nav.zoomIn, nav.zoomOut, nav.scrollLeft,",
         "  nav.scrollRight). An id this build does not know is kept as it is and inert.",

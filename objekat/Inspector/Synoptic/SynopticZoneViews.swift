@@ -678,6 +678,7 @@ struct ClipMixZoneView: View {
                     muteButton
                         .mappingTarget([actions.mappingMute])
                     soloButton
+                        .mappingTarget([actions.mappingSolo])
                 }
             }
             .padding(.horizontal, 10)

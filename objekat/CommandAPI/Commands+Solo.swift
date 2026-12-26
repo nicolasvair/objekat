@@ -58,9 +58,7 @@ extension CommandRegistry {
             // Through the button's own door, one object at a time, and only for an object whose
             // CONFIRMED state differs — the temporary layer ("s" held) is not this family's to
             // touch; `solo.clear` is what empties it.
-            for id in targets where vm.soloedIDs.contains(id) != on {
-                vm.toggleSoloHold(objectID: id)
-            }
+            for id in targets { vm.setSoloHold(objectID: id, on) }
             return self.soloJSON(vm)
         }
 

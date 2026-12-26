@@ -153,6 +153,7 @@ struct SynopticActions {
     var mappingTarget: ((ParamRef) -> ControlTarget?)? = nil
     var mappingReceivedSend: ((UUID) -> ControlTarget?)? = nil
     var mappingMute: ControlTarget? = nil
+    var mappingSolo: ControlTarget? = nil
     var onBeginSendEdit: (() -> Void)? = nil
     /// A send card's ✕ / menu "Delete": removes the send of that aux (its marker goes with it).
     var onRemoveSend: ((UUID) -> Void)? = nil
