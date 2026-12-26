@@ -366,7 +366,7 @@ extension EditViewModel {
     /// nothing then either, and the model is not stable).
     func routeControlEvent(_ event: ControlEvent) {
         guard !isLoadingProject else { return }
-        // A render (export, direct or in the background; bake; consolidation): the controllers drive NOTHING. The filter has
+        // A render that reads the live project (direct export, bake, consolidation): the controllers drive NOTHING. The filter has
         // consumed the message already (it reaches no instrument), and here it goes no further: no write, no hold, no undo
         // point, no action, no learning. @see `isRenderingForControllers`
         if isRenderingForControllers {
@@ -416,11 +416,11 @@ extension EditViewModel {
         _ = applyControlWrites([write], key: key)
     }
 
-    /// A render is under way: an export (a direct one, one in the background, a batch of regions), a bake, a consolidation or
-    /// the cascade of re-bakes. The controllers are inert for as long as it lasts (decided: « it must never act during an
-    /// export »; bakes and consolidations by consistency). Read live, from the flags the tab switch already reads.
+    /// A render that READS THE LIVE PROJECT is under way: a direct export (a batch of regions included), the copy an export in
+    /// the background is being made from, a bake, a consolidation or the cascade of re-bakes. The controllers are inert for as
+    /// long as it lasts. An export in the background owns its copy: it blocks nothing, in any tab (M-CTL-14).
     var isRenderingForControllers: Bool {
-        exportJob?.isRunning == true || exportBatch?.isActive == true
+        directExportIsRunning || exportJob?.pinsActiveDocument == true
             || !bakingIDs.isEmpty || !recomputingConsolidateIDs.isEmpty || isCascadingRebake
     }
 

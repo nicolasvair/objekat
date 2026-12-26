@@ -2373,11 +2373,12 @@ no graph rebuild on a knob move, nothing the UI does not already do.
   curve is pushed again (a recompilation drops it). `mapping.overrides` lists the holds, `mapping.debug.param_value` reads the
   engine's side. **Renders.** An export ALWAYS renders the
   automation: every hold is lifted at the START of an export (direct, in the background, each region of a batch), exactly as the
-  next start of rolling would, and is not given back at the end. And for the WHOLE length of a render — an export (direct or in
-  the background, a regions batch included), a bake, a consolidation, the cascade of re-bakes — the controllers drive nothing: the
+  next start of rolling would, and is not given back at the end. And for the WHOLE length of a render that reads the live project — a direct export
+  (a regions batch included), a bake, a consolidation, the cascade of re-bakes, the copy an export in the background is made
+  from — the controllers drive nothing (an export in the background, once its copy is made, blocks them in no tab): the
   filter has consumed the message (it reaches no instrument), the router never sees it, so no write, no hold, no undo point, no
   action, no learning capture; the event's outcomes read `ignored_render` (`ran: false`, one per mapping of the source) and
-  `mapping.overrides` counts them (`ignored_render`; `rendering` says whether a render is under way). The router's takeover
+  `mapping.overrides` counts them (`ignored_render`; `rendering` says whether such a render is under way). The router's takeover
   state is left as it was. A render starts on the curve's value at its start time: the object's gain plugin (`ObjGainPlugin`)
   re-seeds its smoothing at the first block it processes after `initialise`, when the parameter already holds the curve's
   value — it used to glide for ~50 ms from the static value a controller had left.

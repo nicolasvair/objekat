@@ -31,7 +31,6 @@
 | E-APP-01 | M-APP-06 | Un pan hors limites est ramené sans que la réponse le signale. Les autres valeurs restent à vérifier. |
 | E-CTL-01 | M-CTL-01 | ⌘Z ne touche pas aux liens, sauf à ce qu'une coupe leur a fait. |
 | E-CTL-02 | M-CTL-02 | Le solo ne peut pas être relié à un contrôleur. |
-| E-CTL-03 | M-CTL-14 | Tout export, même en arrière-plan, bloque les contrôleurs dans tous les onglets (`isRenderingForControllers`). |
 | E-CTL-04 | M-CTL-15 | Une extension peut ajouter une entrée de menu ou ouvrir une fenêtre le temps d'un travail ; ni outil, ni panneau permanent. |
 | E-CTL-05 | M-CTL-16 | Rien dans un projet ne dépend encore d'une extension : à prévoir avec E-CTL-04. |
 | E-CTL-06 | I-CTL-04 | La reprise est affichée même sans le mode Expert (`MidiMappingView`). |

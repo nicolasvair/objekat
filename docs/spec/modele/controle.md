@@ -15,7 +15,7 @@ Interface : [../interface/controle.md](../interface/controle.md)
 - **M-CTL-09** Ce qu'un contrôleur change s'annule, un geste par pas.
 - **M-CTL-10** Un appareil absent garde ses liens ; ils reprennent quand il revient.
 - **M-CTL-17** L'OSC passe par le réseau. Il est éteint par défaut ; le réglage est dans le projet, et ouvrir un projet qui l'utilise l'allume. Un message OSC ne fait que ce que les liens et les scripts permettent.
-- **M-CTL-14** Un contrôleur ne change jamais un export en cours. Un export en arrière-plan ne bloque les contrôleurs dans aucun onglet ; un export direct et une consolidation les bloquent. **[écart E-CTL-03]**
+- **M-CTL-14** Un contrôleur ne change jamais un export en cours. Un export en arrière-plan ne bloque les contrôleurs dans aucun onglet ; un export direct et une consolidation les bloquent.
 
 ## Scripts et extensions
 

@@ -515,9 +515,9 @@ extension EditViewModel {
         // the engine is about to do.
         if !settings.renderInBackground && !fromSnapshot { pendingPlaybackStop = true }
         // An export always renders the automation: every hold a controller had over a curve is lifted HERE, exactly as the next
-        // start of rolling would (plan 2.9), and not given back at the end. The controllers are inert for the whole render
-        // (`isRenderingForControllers`), so nothing can raise a hold again while it runs. A direct render reads the LIVE Edit,
-        // where the curve's bypass flag would otherwise still be up. (A frozen copy was cleaned of it at the freeze, and the
+        // start of rolling would (plan 2.9), and not given back at the end. The controllers are inert for the whole of a direct
+        // render, and until a background one has its copy (`isRenderingForControllers`): nothing raises a hold in what is rendered.
+        // A direct render reads the LIVE Edit, where the curve's bypass flag would otherwise still be up. (A frozen copy was cleaned of it at the freeze, and the
         // holds of the project in front are none of its business.)
         if !fromSnapshot { releaseControlAutomationOverrides() }
         exportCancelFlag = ExportCancelFlag()
