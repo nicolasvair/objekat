@@ -33,6 +33,9 @@
 | E-PLG-02 | I-PLG-08 | Seul le nom d'une carte se glisse et se double-clique : les marges et la ligne du VU n'y répondent pas (`SynopticCardViews`). |
 | E-PLG-03 | I-PLG-09 | Un dépôt de plugin refusé se voit au curseur seulement ; la raison n'est donnée qu'à l'API (`EditViewModel+PluginDrop`). |
 | E-PLG-04 | I-PLG-13 | Pas d'interrupteur dans la fenêtre du plugin. |
+| E-LIE-01 | I-LIE-04 | Le clic droit sur l'en-tête propose Détacher / Rattacher : à retirer (`SynopticFXBlockViews.menuItems`). |
+| E-LIE-02 | M-LIE-10 | Melodyne est accepté sur un clip qui a une courbe de vitesse (`ARAEligibility.refusal` ne lit que la vitesse fixe), et l'API accepte une courbe sur un clip Melodyne. |
+| E-LIE-03 | I-LIE-09 | Boucler un groupe qui contient un clip Melodyne, ou changer la vitesse ou le sens d'une sélection qui en contient un, ne fait rien sans le dire (`SynopticBoundView`, `ObjectInspectorView`). |
 | E-PRJ-02 | M-PRJ-09 | Il s'ouvre sans rien dire, et l'enregistrer peut perdre ce que l'application ne connaît pas. |
 | E-PRJ-04 | M-PRJ-13 | Un objet Melodyne ou un consolidé reste muet jusqu'à la réouverture du projet ; les vidéos ne sont pas gérées (`EditViewModel+VolumeEject`). |
 | E-PRJ-06 | M-PRJ-17, M-PRJ-20 | Changer d'onglet est aussi refusé pendant un rendu de consolidé, l'édition d'un consolidé et un import vidéo (`tabSwitchBlocker`). |
@@ -121,3 +124,9 @@ Voulu, à étudier avant de décider :
 - Plugins isolés : provoquer des plantages non identifiés avant de décider (voir la fin de `moteur/plugins.md`).
 - `scenario_fx_tool.py` et `scenario_plugin_expert.py` échouent sur des commandes ou des champs qui n'existent plus ; le second cherche aussi le plugin d'un objet dupliqué hors du FX link où il est désormais ; `test_gain_reduction_reading.swift` teste un fichier supprimé.
 - Les tests Swift `fx_strip_layout`, `plugin_id_uniqueness`, `legacy_gain_migration` et `input_chains_codable` ne compilent plus.
+- M-LIE-04 (à confirmer) : décider si dupliquer, ⌥ glisser et coller doivent vraiment lier les plugins, comme la coupe. L'utilisateur n'en est plus sûr.
+- I-LIE-07, M-LIE-08, M-LIE-09, S-LIE-03, S-LIE-04 (à confirmer) : essayer et écouter les canaux et la largeur des plugins, puis confirmer les règles.
+- I-LIE-03 : regarder à l'écran le repère des objets qui partagent un bac.
+- S-LIE-05 : écouter un clip Melodyne, en lecture puis exporté.
+- `scenario_mono_remove.py`, partie F, échoue : elle attend qu'une réverbe insérée en mono rende la suite stéréo, ce que la règle M-LIE-08 ne fait plus. Test sans doute périmé.
+- Les tests Swift `fxlink_divergence` et `manual_link_migration` ne compilent plus.

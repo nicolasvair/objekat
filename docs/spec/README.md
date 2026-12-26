@@ -18,6 +18,7 @@ Une règle n'est écrite qu'à un endroit ; les autres parties y renvoient par s
 - Numéro stable, jamais réutilisé : `I-MIX-01` (interface), `M-MIX-01` (modèle), `S-MIX-01` (son, partie moteur).
 - Sans marque, la règle décrit le code actuel et rien ne la conteste.
 - **[écart E-MIX-01]** : le voulu est décidé, le code ne le fait pas encore.
+- *(à confirmer)* : écrit tel que le code fait aujourd'hui ; l'utilisateur veut l'essayer avant de trancher.
 - **[question Q-MIX-01]** : le voulu n'est pas décidé ; la ligne décrit le code actuel.
 - Écarts et questions sont réunis dans [questions.md](questions.md). Une question tranchée devient une règle ou un écart, et quitte la liste.
 
