@@ -1970,7 +1970,6 @@ final class EditViewModel {
             for m in e.item.markers where !excluding.contains(m.id)
                                        && e.item.showsMarker(at: m.time) {
                 out.append(e.absStart + m.time)
-                if m.isRegion { out.append(e.absStart + m.endTime) }
             }
         }
         // The edges of the comments ON SCREEN (Q-I5): a comment is a box of the timeline like an

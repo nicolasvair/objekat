@@ -569,7 +569,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
     /// at both tangled together. Pure UI (no engine effect) but persisted so as to reopen the
     /// project in the same state.
     var automationOpen: Bool = false
-    /// THIS object's markers — named points, and named spans when `duration > 0` (@see Marker).
+    /// THIS object's markers — points, never regions: a region only exists in the marker band (M-EXP-09).
     /// Their times are RELATIVE to the start of the object, exactly like an automation point and
     /// for the same reason: moving the object, changing its lane or trimming its right edge then
     /// costs nothing. The gestures that DO move the origin of that frame, or the material itself
@@ -1674,7 +1674,9 @@ struct SoundObject: Identifiable, Codable, Equatable {
         loopEnabled    = try c.decodeIfPresent(Bool.self, forKey: .loopEnabled) ?? false
         loopRangeStart = try c.decodeIfPresent(Double.self, forKey: .loopRangeStart)
         loopRangeEnd   = try c.decodeIfPresent(Double.self, forKey: .loopRangeEnd)
-        markers        = try c.decodeIfPresent([Marker].self, forKey: .markers) ?? []
+        // A region an older file gave to an object becomes the marker of its start (M-EXP-09).
+        markers        = (try c.decodeIfPresent([Marker].self, forKey: .markers) ?? [])
+            .map { var m = $0; m.duration = 0; return m }
         comments       = try c.decodeIfPresent([TimelineComment].self, forKey: .comments) ?? []
         fileSize       = try c.decodeIfPresent(Int64.self, forKey: .fileSize)
         // A value this build does not know (written by a later one) reads as LR rather than

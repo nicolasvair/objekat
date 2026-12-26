@@ -17,6 +17,6 @@ Interface : [../interface/export.md](../interface/export.md) · Son : [../moteur
 
 ## Marqueurs
 
-- **M-EXP-09** Une région dure au moins une seconde. Elle n'existe que dans la bande : un objet ne porte que des marqueurs. **[écart E-EXP-07]**
+- **M-EXP-09** Une région dure au moins une seconde. Elle n'existe que dans la bande : un objet ne porte que des marqueurs.
 - **M-EXP-10** Un marqueur de la bande suit la couleur de sa ligne, sauf couleur choisie.
 - **M-EXP-11** Les marqueurs d'un objet suivent sa matière : coupe, rognage, vitesse, inversion.

@@ -77,7 +77,6 @@
 | E-AUD-04 | M-AUD-05 | ⌘Z remet le tempo et les objets, pas la boucle (`tempo`, `isRestoringTransport`). |
 | E-AUD-06 | M-AUD-08, M-AUD-09, I-AUD-09 | Rien n'est verrouillable : tous les choix sont ceux de la machine. |
 | E-EXP-06 | M-EXP-14 | L'export s'arrête net à la fin du dernier objet, et la fenêtre enregistrée d'un bus infini compte (`projectContentEnd`). |
-| E-EXP-07 | M-EXP-09 | L'API accepte une région sur un objet (`object.*_marker`, `duration`) ; une coupe la divise alors en deux (`splitInTime`). |
 | E-SYS-01 | I-SYS-42 | À retirer du clic droit d'un objet : « Infini » (E-GRP-08), « Créer un FX link », « Chercher dans le dossier » et « Volume non connecté », ces deux derniers restant dans la liste des sons (`objectMenuEntries`, `addRelinkItems`). |
 | E-SYS-02 | I-SYS-24 | « Consolider N objets séparément » et « en N exemplaires liés » disparaissent quand ils sont impossibles, par exemple dans un projet non enregistré (`consolidateEachEntry`, `consolidateLinkedEntry`). |
 | E-SYS-03 | I-SYS-27 | La recherche de plugins ne montre ni nom ni nombre (`isScanning`). La préparation d'un export ne s'annule pas. |

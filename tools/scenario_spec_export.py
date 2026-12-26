@@ -180,5 +180,31 @@ def one_export_per_file(t):
     t.check("…and takes them with the number in the name", len(os.listdir(t.path("reg"))) == 2, (j, os.listdir(t.path("reg"))))
 
 
+@section("M-EXP-09")
+def no_region_on_an_object(t):
+    c = t.open(); a = add(c, t.sine()); m = c("object.add_marker", object=a, rel=0.5, name="couplet")["marker"]
+    b = add(c, t.sine("b.wav"), lane=2); g = c("group.create", ids=[b])["id"]; c("object.add_marker", object=b, rel=1.0)
+    lane = c("marker_lane.create")["lane"]; r = c("marker.add", lane=lane, at=0.0, duration=2.0, name="region")["marker"]
+    t.check("adding or moving one with a duration is refused", c.fails("object.add_marker", object=a, rel=1.0, duration=2.0)
+            and c.fails("object.move_marker", object=a, marker=m, rel=1.0, duration=2.0))
+    p = t.path("p", "old.objekat"); saved(c, p); t.stop(c)
+    n = [0]
+    def old(doc):                                            # what an older version wrote
+        def walk(x):
+            if isinstance(x, dict):
+                if x.get("kind") and x.get("markers"):
+                    for k in x["markers"]: k["duration"] = 1.5; n[0] += 1
+                for v in x.values(): walk(v)
+            elif isinstance(x, list):
+                for v in x: walk(v)
+        walk(doc)
+    rewrite(p, old)
+    c = t.open(); c("project.open", path=p); c.idle()
+    ks = c("object.list_markers", object=a)["markers"] + c("object.list_markers", object=b)["markers"]
+    t.check("an old file's object regions come back as markers, where they began", n[0] == 2
+            and [(k["time"], k["duration"], k["name"]) for k in ks] == [(0.5, 0, "couplet"), (1.0, 0, "")], (n, ks))
+    t.check("…the band's region keeps its length", [k["duration"] for l in c("marker_lane.list")["lanes"] for k in l["markers"]] == [2.0], c("marker_lane.list"))
+
+
 if __name__ == "__main__":
     main(__doc__)

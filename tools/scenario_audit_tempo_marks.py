@@ -40,11 +40,11 @@ with ObjekatClient(sys.argv[1]) as c:
     def dress(i):
         cmd("automation.set_points", id=i, param="volume", points=[{"t": t, "v": v} for t, v in ((0, 0), (1, -10), (3, 0))])
         cmd("object.add_marker", object=i, rel=1.0, name="p")
-        cmd("object.add_marker", object=i, rel=2.0, duration=1.5, name="r")
+        cmd("object.add_marker", object=i, rel=2.0, name="r")
     def fresh(mode):
         cmd("project.new"); cmd("project.set_grid_mode", mode="time"); cmd("project.set_tempo", bpm=120)
         cmd("project.set_grid_mode", mode=mode)
-    C0, M0 = [0, 1, 3], [1, 0, 2, 1.5]
+    C0, M0 = [0, 1, 3], [1, 0, 2, 0]
     x12 = lambda l: [v * R for v in l]
 
     def midi():

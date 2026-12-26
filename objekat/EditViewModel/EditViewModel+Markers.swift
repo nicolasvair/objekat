@@ -239,22 +239,19 @@ extension EditViewModel {
     /// `startTime` is relative to its container: taking it as it is would put every marker of a
     /// nested object at the wrong place, and only inside groups.
     @discardableResult
-    func addObjectMarker(objectID: UUID, atAbsoluteTime time: Double,
-                         duration: Double = 0, name: String = "") -> UUID? {
+    func addObjectMarker(objectID: UUID, atAbsoluteTime time: Double, name: String = "") -> UUID? {
         guard let object = find(id: objectID) else { return nil }
         let origin = absoluteStart(of: objectID) ?? object.startTime
-        return addObjectMarker(objectID: objectID, atRelativeTime: time - origin,
-                               duration: duration, name: name)
+        return addObjectMarker(objectID: objectID, atRelativeTime: time - origin, name: name)
     }
 
     /// The same, in the object's own frame — what the command API speaks, since a script that has
     /// just read `markers` gets those times back.
     @discardableResult
-    func addObjectMarker(objectID: UUID, atRelativeTime t: Double,
-                         duration: Double = 0, name: String = "") -> UUID? {
+    func addObjectMarker(objectID: UUID, atRelativeTime t: Double, name: String = "") -> UUID? {
         guard find(id: objectID) != nil else { return nil }
         pushUndo()
-        let m = Marker(time: t, duration: Marker.clampedRegionDuration(duration), name: name)
+        let m = Marker(time: t, name: name)      // a point: a region only exists in the band (M-EXP-09)
         update(id: objectID) { $0.markers.append(m) }
         isDirty = true
         return m.id
@@ -294,14 +291,13 @@ extension EditViewModel {
     /// window would stop being drawn under the hand that was moving it.
     @discardableResult
     func moveObjectMarker(objectID: UUID, markerID: UUID, toRelativeTime t: Double,
-                          duration: Double? = nil, pushesUndo: Bool = true) -> Bool {
+                          pushesUndo: Bool = true) -> Bool {
         guard let object = find(id: objectID),
               object.markers.contains(where: { $0.id == markerID }) else { return false }
         if pushesUndo { pushUndo() }
         update(id: objectID) { obj in
             guard let i = obj.markers.firstIndex(where: { $0.id == markerID }) else { return }
             obj.markers[i].time = t
-            if let d = duration { obj.markers[i].duration = Marker.clampedRegionDuration(d) }
         }
         isDirty = true
         return true
