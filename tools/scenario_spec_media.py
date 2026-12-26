@@ -72,5 +72,21 @@ def tempo_dragged(t):
     d1 = depth(); c("debug.tempo_scrub", travel=[2, 0]); t.check("a gesture that changes nothing is no step", depth() == d1, depth())
 
 
+@section("I-AUD-08")
+def the_audio_button_says_so(t):
+    c = t.open(); add(c, t.sine(seconds=20.0)); said = lambda: c("audio.status")["notices"]
+    t.check("nothing to say, no dot", said() == {"badge": False, "cuts": 0, "current": []}, said())
+    c("transport.play"); time.sleep(1.0)
+    t.check("nor while an ordinary project plays", said()["badge"] is False, said())
+    c("debug.audio_load_limit", limit=1e-9); time.sleep(0.5); c("debug.audio_load_limit", limit=0.98); time.sleep(0.3)
+    n = said(); t.check("the sound cut by an overload lights it", n["badge"] and n["cuts"] > 0 and n["current"] == ["overload"], n)
+    c("debug.audio_menu", open=True); t.check("the menu opened puts it out and still says it", said()["badge"] is False and said()["cuts"] > 0, said())
+    c("debug.audio_menu", open=False); t.check("closed, it is told", said() == {"badge": False, "cuts": 0, "current": []}, said())
+    a = c("transport.state")["position"]; time.sleep(0.5)
+    t.check("the sound goes on after", c("transport.state")["position"] > a)
+    t.check("an input refused lights it too", c.fails("audio.set_input_device", uid="no-such-card") and said()["current"] == ["input"] and said()["badge"], said())
+    c("audio.set_input_device"); t.check("until one is accepted", said()["current"] == [], said())
+
+
 if __name__ == "__main__":
     main(__doc__)

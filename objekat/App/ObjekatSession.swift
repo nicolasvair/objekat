@@ -218,6 +218,7 @@ final class ObjekatSession {
     /// One tick: advances the playhead and arms the Tracktion loop when the playhead enters the
     /// region.
     func tickPlayhead() {
+        AudioDeviceStatus.shared.readOverloads()
         guard isPlaying else { return }
         playheadPosition = engine.currentPlaybackPosition()
         // An automated parameter moves on its own during playback: the inspector has to show that,

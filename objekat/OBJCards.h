@@ -192,6 +192,12 @@
     return 0;
 }
 
+/// The load above which the sound is cut. For a test: 0.98 otherwise.
+- (void)setOverloadLimit:(double)limit {
+    objoverload::limit() = limit;
+    [self applyOverloadLimit];
+}
+
 - (void)setBufferSize:(NSInteger)frames {
     NSLog(@"[OBJ] setBufferSize: %ld", (long)frames);
     BOOL wasPlaying = [self isCurrentlyPlaying];

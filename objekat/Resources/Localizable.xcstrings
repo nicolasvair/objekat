@@ -485,6 +485,29 @@
         }
       }
     },
+    "audio.menu.overload": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sound cut for a moment: the computer is overloaded. A larger buffer helps."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sonido cortado un instante: el ordenador está sobrecargado. Un búfer más grande lo alivia."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son coupé un instant : l’ordinateur est surchargé. Un tampon plus grand le soulage."
+          }
+        }
+      }
+    },
     "audio.menu.sampleRate": {
       "extractionState": "manual",
       "localizations": {

@@ -25,6 +25,7 @@
 #include "OBJBridgeSendPlugin.h"
 #include "OBJKeyProbePlugin.h"
 #include "OBJGainTesterPlugin.h"
+#include "OBJOverloadWatch.h"
 #include "OBJAudioProbe.h"
 #include "OBJPluginProbe.h"     // trims + gain match around a plugin (engine patch 0045)
 #include "Shared/OBJDiagLog.h"      // le journal de diagnostic (C pur) : le logger JUCE y verse tout, catégorie TE
@@ -2518,6 +2519,7 @@ static BOOL gOBJAudioDisabled = NO;
 }
 
 + (BOOL)isVirtualAudio { return objvirtual::state().active; }
++ (NSUInteger)overloadCutCount { return (NSUInteger) objoverload::cuts().load(std::memory_order_relaxed); }
 + (void)noteCardChosenByScript:(BOOL)byScript bufferOnly:(BOOL)bufferOnly {
     // Another card brings its own buffer: a script's card makes both a script's, a hand's card says nothing of the buffer.
     if (bufferOnly || byScript) OBJPropertyStorage::bufferByScript() = byScript;
@@ -2656,6 +2658,8 @@ static BOOL gOBJAudioDisabled = NO;
             auto probe = std::make_unique<OBJAudioProbe>(_engine->getDeviceManager());
             _audioProbe = probe.get();
             _engine->getDeviceManager().setGlobalOutputAudioProcessor(std::move(probe));
+        } else {
+            _engine->getDeviceManager().setGlobalOutputAudioProcessor(std::make_unique<OBJOverloadWatch>(_engine->getDeviceManager()));
         }
         _renderCompletions = [NSMutableDictionary dictionary];
         _exportCompletions = [NSMutableDictionary dictionary];
@@ -2955,6 +2959,7 @@ static double objVideoOutputLatencySeconds(juce::AudioDeviceManager& jdm) {
 
 // MARK: Sonde multi-cœur (plan multi-cœur, étape 0)
 
+- (void)applyOverloadLimit { _engine->getDeviceManager().setCpuLimitBeforeMuting(objoverload::limit().load()); }
 - (NSInteger)audioXRunCount {
     if (_engine == nullptr || gOBJAudioDisabled) return -1;
     auto& jdm = _engine->getDeviceManager().deviceManager;

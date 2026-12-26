@@ -20,6 +20,7 @@ namespace oprust {
 #include "../OBJEngineShared.h"
 #include "../OBJRenderTap.h"
 #include "../OBJVirtualAudioDevice.h"
+#include "../Shared/OBJOverload.h"
 #include "../OBJCardHelpers.h"
 #include "../Shared/OBJInputLayout.h"
 #include <set>
@@ -63,15 +64,18 @@ struct OBJRustCardWatcher : juce::ChangeListener { std::function<void()> said; v
 
 /// The card hands its blocks to whichever player is in place. `player` changes only while the card does not call.
 struct OBJRustCardCallback : juce::AudioIODeviceCallback {
-    std::shared_ptr<Player> player; std::vector<float> spare; std::function<void()> changed; std::vector<int> active;      // active : the card's channel of each input handed over
+    std::shared_ptr<Player> player; std::vector<float> spare; std::function<void()> changed; juce::AudioDeviceManager* cards = nullptr; double usage = 0; std::vector<int> active;      // active : the card's channel of each input handed over
     void audioDeviceIOCallbackWithContext(const float* const* in, int numIn, float* const* out, int numOut, int n,
                                           const juce::AudioIODeviceCallbackContext&) override {
         if ((size_t) n * 2 > spare.size()) { for (int c = 0; c < numOut; ++c) if (out[c]) juce::FloatVectorOperations::clear(out[c], n); return; }
         float* l = numOut > 0 && out[0] ? out[0] : spare.data();
         float* r = numOut > 1 && out[1] ? out[1] : spare.data() + n;
         const float* at[Player::kIn] = {}; for (size_t i = 0; i < active.size() && (int) i < numIn; ++i) if (active[i] < Player::kIn) at[active[i]] = in[i];
-        if (player) player->callback(at, l, r, n); else { juce::FloatVectorOperations::clear(l, n); juce::FloatVectorOperations::clear(r, n); }
+        // The computer cannot keep up: this block is given up (S-AUD-06), and the next one tried again.
+        const bool cut = usage > objoverload::limit().load(std::memory_order_relaxed);
+        if (player && !cut) player->callback(at, l, r, n); else { juce::FloatVectorOperations::clear(l, n); juce::FloatVectorOperations::clear(r, n); }
         for (int c = 2; c < numOut; ++c) if (out[c]) juce::FloatVectorOperations::clear(out[c], n);
+        if (cut) { objoverload::blockCut(); usage = std::min(0.9, usage * 0.99); } else if (cards) usage = cards->getCpuUsage();
     }
     void audioDeviceAboutToStart(juce::AudioIODevice* d) override { spare.assign((size_t) std::max(8192, d->getCurrentBufferSizeSamples()) * 2, 0.0f); active.clear(); const auto a = d->getActiveInputChannels(); for (int c = a.findNextSetBit(0); c >= 0; c = a.findNextSetBit(c + 1)) active.push_back(c); if (changed) changed(); }
     void audioDeviceStopped() override {}
@@ -152,7 +156,7 @@ static BOOL gOBJAudioDisabled = NO;
     juce::addDefaultFormatsToManager(_formats);
     if (NSString* xml = [[NSUserDefaults standardUserDefaults] stringForKey:kOBJPluginCacheKey]) if (auto x = juce::parseXML(rustJ(xml))) _known.recreateFromXml(*x);
     _rack = std::make_unique<oprust::Rack>(_formats, _known); _bay = std::make_unique<oprust::Bay>(_formats, &oprust::gTransport, 48000.0, 512, false, [r = _rack.get()] { return r->serials++; }); _taps = std::make_unique<OBJRustTaps>();
-    _cards = std::make_unique<juce::AudioDeviceManager>();
+    _cards = std::make_unique<juce::AudioDeviceManager>(); _card.cards = _cards.get();
     _noCard = gOBJAudioDisabled = LaunchHasFlag(@"--no-audio"); if (_noCard) objvirtual::state().active = false;
     // The virtual card BEFORE the first use of the manager: JUCE then never creates the system's (@see OBJEngineCore -init).
     if (objvirtual::state().active) {
@@ -324,6 +328,7 @@ static BOOL LaunchHasFlag(NSString* f) { return [[[NSProcessInfo processInfo] ar
 // MARK: The card
 
 - (juce::AudioDeviceManager&)cards { return *_cards; }
+- (void)applyOverloadLimit {}      // read by the callback itself
 
 #include "../OBJCards.h"
 

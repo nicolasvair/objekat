@@ -26,6 +26,8 @@ struct AudioMenuState: Equatable {
     var currentInput: String? = nil
     /// One sentence under the input rows: the microphone is switching, or opening failed. Nil says nothing.
     var inputNote: String? = nil
+    /// One sentence under the buffers: the sound was cut, the computer being overloaded.
+    var overloadNote: String? = nil
     /// Why nothing can be changed for now (a recording is running, M-AUD-07): every row is greyed with it.
     var lockedReason: String? = nil
 }
@@ -114,14 +116,16 @@ enum AudioMenuModel {
 
         let buffers = usefulBufferSizes(state.bufferSizes, current: state.currentBufferSize)
         if !buffers.isEmpty {
+            let choices = buffers.map {
+                TreePickerNode(id: bufferID($0), name: formatBuffer($0, sampleRate: state.currentSampleRate),
+                               checked: $0 == state.currentBufferSize)
+            }
             branches.append(.branch(
                 "branch.buffer", labels.buffer,
                 detail: state.currentBufferSize > 0
                     ? formatBuffer(state.currentBufferSize, sampleRate: state.currentSampleRate) : nil,
-                children: buffers.map {
-                    TreePickerNode(id: bufferID($0), name: formatBuffer($0, sampleRate: state.currentSampleRate),
-                                   checked: $0 == state.currentBufferSize)
-                }))
+                startsOpen: state.overloadNote != nil,
+                children: choices + (state.overloadNote.map { [.note("buffer.note", $0)] } ?? [])))
         }
         if let reason = state.lockedReason {
             for b in branches.indices {

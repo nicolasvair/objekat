@@ -127,7 +127,9 @@ extension CommandRegistry {
             var uid: String? = nil
             if let v = p.raw["uid"], case .null = v { uid = nil } else if p.raw["uid"] != nil { uid = try p.string("uid") }
             let before = AudioDeviceStatus.shared.generation
-            if let why = engine.setInputDevice(uid) {
+            let refusal = engine.setInputDevice(uid)
+            AudioDeviceStatus.shared.inputAttempt(refusal)
+            if let why = refusal {
                 throw CommandError(code: .invalid_state, message: why)
             }
             AudioDeviceStatus.shared.refresh()
@@ -216,6 +218,26 @@ extension CommandRegistry {
             return JSONValue.fromFoundation(engine.virtualAudioStatus())
         }
 
+        #if DEBUG
+        register("debug.audio_load_limit",
+                 summary: "DEBUG. The load above which the engine cuts the sound (0.98 without this): a tiny one cuts it for "
+                        + "good, what an overloaded computer does. Only under `--virtual-audio`.",
+                 params: [ParamSpec("limit", "number", "Share of a block's duration.")],
+                 undo: .none) { p in
+            guard OBJEngineCore.isVirtualAudio() else {
+                throw CommandError(code: .invalid_state, message: "the virtual card is not active (launch with --virtual-audio)")
+            }
+            try CommandContext.shared.requireEngine().setOverloadLimit(try p.double("limit"))
+            return .object([:])
+        }
+
+        register("debug.audio_menu", summary: "DEBUG. The audio menu opened (or closed) as its button does, for what it has to say.",
+                 params: [ParamSpec("open", "bool", "Open or close.")], undo: .none) { p in
+            if try p.bool("open") { AudioDeviceStatus.shared.menuIsOpen() } else { AudioDeviceStatus.shared.menuDidClose() }
+            return Self.audioStatusPayload()
+        }
+        #endif
+
         register("audio.debug.broadcast_change",
                  summary: """
                  TEST: makes the audio device manager broadcast a change that changes nothing (what CoreAudio \
@@ -260,6 +282,8 @@ extension CommandRegistry {
             "inputs_state": .string(s.inputsState.apiName),
             "inputs_message": .stringOrNull(s.inputsMessage),
             "running": .bool(s.running),
+            "notices": .object(["badge": .bool(status.notices.showsBadge), "cuts": .int(status.notices.cuts),
+                                "current": .array(status.notices.current.map(\.apiName).sorted().map { .string($0) })]),
             "rate_decision": .string(s.rateDecision.apiName),
             "device_rate_before": .number(s.deviceRateBeforeDecision),
             "text": .string(status.text),

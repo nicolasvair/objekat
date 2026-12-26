@@ -37,6 +37,8 @@
 /// virtual card does is ever written to Settings.xml.
 + (void)setVirtualAudio:(BOOL)on spec:(NSString* _Nullable)spec;
 + (BOOL)isVirtualAudio;
+/// Blocks of sound cut since the launch because the computer could not keep up (@see Shared/OBJOverload.h).
++ (NSUInteger)overloadCutCount;
 /// Who chooses the card or the buffer about to be set: a script's choice is applied and never remembered (M-AUD-02).
 + (void)noteCardChosenByScript:(BOOL)byScript bufferOnly:(BOOL)bufferOnly;
 
@@ -1123,6 +1125,7 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 - (NSArray<NSNumber*>*)availableBufferSizes;       // frames
 - (NSInteger)currentBufferSize;                    // frames (0 si aucun device)
 - (void)setBufferSize:(NSInteger)frames;
+- (void)setOverloadLimit:(double)limit;            // a test's: the load above which the sound is cut (0.98)
 
 // Le device de sortie RÉELLEMENT en usage — jamais la config demandée, jamais le choix persisté.
 // @see OBJAudioDeviceSnapshot. Thread principal.

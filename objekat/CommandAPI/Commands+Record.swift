@@ -33,7 +33,9 @@ extension CommandRegistry {
                                    message: "no audio device is open (--no-audio, or the open failed)")
             }
             let before = status.generation
-            if let why = engine.openAudioInputs() {
+            let refusal = engine.openAudioInputs()
+            AudioDeviceStatus.shared.inputAttempt(refusal)
+            if let why = refusal {
                 // The inputs are a separate device (AirPods): a state of the card, refused before
                 // anything was touched — the output keeps playing as it was.
                 if why == OBJInputsSeparateDeviceReason {
