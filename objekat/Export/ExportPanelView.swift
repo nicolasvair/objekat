@@ -299,7 +299,7 @@ struct ExportPanelView: View {
             let result = await viewModel.addToExportQueue(s, persistingPreferences: true)
             pendingQueueReveal = false
             // A refusal is told, as the API tells it; a "no" to the overwrite question is an answer.
-            if case .failure(let refusal) = result, refusal != .overwriteDeclined {
+            if case .failure(let refusal) = result, refusal != .overwriteDeclined, refusal != .missingDeclined {
                 viewModel.exportAlert(refusal.title, refusal.info)
             }
         }

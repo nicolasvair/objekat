@@ -83,6 +83,8 @@ enum ExportQueueRefusal: Error, Equatable {
     case noRegions
     /// The overwrite question was answered no.
     case overwriteDeclined
+    /// Sounds cannot be found, and the hand chose not to export without them.
+    case missingDeclined
     case freezeFailed
     /// A video export composes the live project's picture: a frozen copy carries none, so it is never queued.
     case video
@@ -106,7 +108,7 @@ enum ExportQueueRefusal: Error, Equatable {
         case .noObjects: return L("export.error.noObjects.info")
         case .folder(let name): return L("export.error.folder.info", name)
         case .noRegions: return L("export.error.noRegions.info")
-        case .overwriteDeclined: return L("common.cancel")
+        case .overwriteDeclined, .missingDeclined: return L("common.cancel")
         case .video: return L("export.queue.error.video")
         }
     }
@@ -191,6 +193,10 @@ extension EditViewModel {
             } else {
                 s.name = files[0].deletingPathExtension().lastPathComponent
             }
+        }
+
+        guard confirmExportWithoutMissingSounds(in: ranges.map { $0[0].doubleValue...$0[1].doubleValue }) else {
+            return .failure(.missingDeclined)
         }
 
         // One question for the whole element, about what is on the disk NOW.

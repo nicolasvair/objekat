@@ -32,6 +32,7 @@ extension CommandRegistry {
                         + "ONE element with one file per region. Await the end with `export.queue.wait`.",
                  params: [ParamSpec("overwrite", "bool", required: false,
                                     "Required (true) when the file already exists; without it nothing is written."),
+                          ParamSpec("allow_missing", "bool", required: false, "As `export.run`."),
                           ParamSpec("path", "string", required: false,
                                     "Destination file. Default: <project folder>/<project name>."),
                           ParamSpec("format", "string", required: false, "mp3 (default), wav or flac."),
@@ -238,6 +239,9 @@ extension CommandAdapters {
         case .overwriteDeclined:
             return CommandError(code: .engine_error,
                                 message: "not added: the overwrite was declined — see `app.dialogs`")
+        case .missingDeclined:
+            return CommandError(code: .invalid_state,
+                                message: "not added: sounds of the range cannot be found — see `app.dialogs`")
         case .freezeFailed:
             return CommandError(code: .engine_error, message: "the engine could not freeze the project (see the log)")
         case .video:

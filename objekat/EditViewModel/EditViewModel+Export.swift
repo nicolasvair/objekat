@@ -389,8 +389,8 @@ extension EditViewModel {
     ///   remembers. False for an export driven by the API: a script rendering a check MP3
     ///   has no business changing what the window will offer next. The API already READS no
     ///   preference; it would be inconsistent for it to WRITE one.
-    ///   - confirmedOverwrite: the overwrite question has already been asked — a regions batch asks
-    ///     ONCE for all its files, not once per region.
+    ///   - confirmedOverwrite: the questions (overwrite, sounds not found) have already been asked — a regions
+    ///     batch asks ONCE for all its files, not once per region.
     ///   - source: where the render takes the project from. `.live` is the project in front, cloned (or
     ///     rendered) now; `.snapshot` is a copy FROZEN earlier, by the export queue (@see
     ///     EditViewModel+ExportQueue) or at the launch of a regions batch in the background (@see
@@ -452,6 +452,8 @@ extension EditViewModel {
             refuse(L("export.error.folder.title"), L("export.error.folder.info", settings.folder.lastPathComponent))
             return
         }
+
+        if !fromSnapshot, !confirmedOverwrite, !confirmExportWithoutMissingSounds(in: [range]) { return }
 
         let destination = settings.destinationURL
         if !confirmedOverwrite, fm.fileExists(atPath: destination.path), !confirmOverwrite(destination) { return }
@@ -1011,6 +1013,15 @@ extension EditViewModel {
         confirm(L("export.overwrite.title", url.lastPathComponent),
                 L("export.overwrite.info", url.deletingLastPathComponent().lastPathComponent),
                 yes: L("export.overwrite.replace"), no: L("common.cancel"), api: "overwrite")
+    }
+
+    /// Sounds of the exported ranges cannot be found: said before starting, and the hand decides (I-EXP-10).
+    func confirmExportWithoutMissingSounds(in ranges: [ClosedRange<Double>]) -> Bool {
+        let names = missingSoundNames(in: ranges)
+        guard !names.isEmpty else { return true }
+        let shown = names.prefix(8).joined(separator: "\n") + (names.count > 8 ? "\n…" : "")
+        return confirm(Ln("export.missing.title", names.count, names.count), L("export.missing.info", shown),
+                       yes: L("export.missing.anyway"), no: L("common.cancel"), api: "allow_missing")
     }
 
     /// The same reason as `confirmOverwrite`: the message must survive the absence of a window.

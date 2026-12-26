@@ -101,5 +101,38 @@ def no_solo_in_picture(t):
     t.check("the notes of both clips are in the file", B.rms(full[0], 1.05, 1.6) > 1e-3 and louder(full, one) < 1e-3, louder(full, one))
 
 
+@section("I-EXP-10")
+def missing_sound(t):
+    c = t.open(); saved(c, t.path("p", "s.objekat"))
+    a = add(c, t.sine("here.wav")); gone = t.sine("gone.wav", hz=330)
+    b = add(c, gone, start=4.0, lane=2)
+    child = add(c, gone, start=8.0, lane=4); g = c("group.create", ids=[child])["id"]
+    c("object.trim", id=g, start=8.0, duration=1.0); c.idle()
+    project = t.path("p", "s.objekat"); saved(c, project); t.stop(c)
+    os.remove(gone); c = t.open(); c("project.open", path=project); c.idle(0.6)
+    def run(name, start, end, **more):
+        return dict(path=t.path(name), format="wav", sample_rate=SR, dithering=False, start=start, end=end, **more)
+    for bg in (True, False):
+        t.check("a missing sound in the range: refused, nothing written (%s)" % ("copy" if bg else "direct"),
+                c.fails("export.run", **run("m.wav", 3.0, 5.0, background=bg)) and not os.path.exists(t.path("m.wav")))
+    t.check("…in a group too", c.fails("export.run", **run("m.wav", 8.0, 9.0)))
+    t.check("…and by the queue", c.fails("export.queue.add", **run("m.wav", 3.0, 5.0))
+            and c("export.queue.list")["items"] == [])
+    r = c.job(c("export.run", **run("out.wav", 0.0, 2.0)))
+    t.check("outside the range: no question", r.get("state") == "done", r)
+    r = c.job(c("export.run", **run("hidden.wav", 9.5, 10.5)))
+    t.check("hidden by the group's window: no question", r.get("state") == "done", r)
+    r = c.job(c("export.run", **run("yes.wav", 3.0, 5.0, allow_missing=True)))
+    t.check("allow_missing exports, that sound silent", r.get("state") == "done" and B.rms(B.read_wav(t.path("yes.wav"))[0], 1.1, 1.9) < 1e-5, r)
+    c("export.queue.add", **run("yesq.wav", 3.0, 5.0, allow_missing=True)); w = c("export.queue.wait")
+    t.check("the queue renders it as well", os.path.exists(t.path("yesq.wav")), w)
+    # A regions export asks once, before anything.
+    lane = c("marker_lane.create")["lane"]
+    c("marker.add", lane=lane, at=0.0, duration=1.5, name="ok"); c("marker.add", lane=lane, at=4.0, duration=1.5, name="trou")
+    os.makedirs(t.path("reg"))
+    t.check("regions: refused before the first file", c.fails("export.run", range="regions", folder=t.path("reg"), format="wav")
+            and os.listdir(t.path("reg")) == [])
+
+
 if __name__ == "__main__":
     main(__doc__)

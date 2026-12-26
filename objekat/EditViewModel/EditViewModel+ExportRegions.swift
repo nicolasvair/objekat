@@ -248,6 +248,8 @@ extension EditViewModel {
             return
         }
 
+        guard confirmExportWithoutMissingSounds(in: targets.map { $0.start...$0.end }) else { return }
+
         var batch = ExportBatch(targets: targets, settings: settings)
         let existing = targets.filter { fm.fileExists(atPath: batch.url(for: $0).path) }.count
         if existing > 0 {
