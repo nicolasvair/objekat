@@ -25,6 +25,8 @@
 | E-MIX-19 | S-MIX-16 | Volume, pan, fenêtre et fondus d'un groupe n'agissent pas sur les envois de ses enfants. |
 | E-MIX-20 | S-MIX-08 | Rouvrir après un mute ou un solo prend 50 ms (`OBJGainPlugin`), et les envois se coupent et rouvrent en 50 ms (`OBJBridgeSendPlugin`). |
 | E-MIX-21 | S-MIX-25 | Une source exclue par un solo ne pilote plus la sidechain. |
+| E-CRB-01 | I-CRB-01 | La ligne de vitesse s'appelle « vitesse » dans toutes les langues (`ParamRef.shortLabel`). |
+| E-CRB-02 | I-CRB-16 | Un crossfade impossible ou à sa limite ne dit pas pourquoi : l'aperçu s'arrête ou n'apparaît pas. Raisons déjà connues du code (`SeamRefusal`) : plus de matière cachée, objet en boucle, son contre image, zone trop large. |
 | E-PRJ-01 | M-PRJ-08 | Les formats jusqu'à 24 sont encore convertis à l'ouverture. |
 | E-VID-01 | S-VID-05 | L'export compose bien toutes les images ; la fenêtre d'export dit encore « image de la première vidéo ». |
 | E-PLG-01 | M-PLG-12 | Ouvrir le projet retire le plugin, après un message ; enregistrer ensuite le perd. |
@@ -109,3 +111,4 @@ Voulu, à étudier avant de décider :
 - S-MID-04 : mesurer le calage d'une prise sur une vraie carte, dans les deux cas d'écoute (E-MID-06).
 - M-MID-21 : débrancher une vraie carte pendant une prise ; et si l'app plante, dire si le fichier de la prise est lisible.
 - M-MIX-10, 14, 26 : les tests Swift `send_chain`, `send_position`, `send_bake_policy`, `channel_picks`, `chain_audibility` et `gain_stage_display` ne compilent plus (fichiers manquants dans leur ligne `swiftc`).
+- S-CRB-02 : démarrer la lecture au milieu d'une courbe donne tout de suite la bonne valeur. Aucun test trouvé.
