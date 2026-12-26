@@ -399,6 +399,12 @@ final class CommandRegistry {
             throw CommandError(code: .invalid_state, message: "project loading")
         }
 
+        // A direct export reads the live project: what would change it is refused (M-EXP-04).
+        if command.undo != .none, CommandContext.shared.viewModel?.directExportIsRunning == true {
+            throw CommandError(code: .invalid_state,
+                               message: "a direct export is running: the project is locked until it ends (or `export.cancel`)")
+        }
+
         switch command.undo {
         case .none, .handled:
             do { return try await command.handler(params) }

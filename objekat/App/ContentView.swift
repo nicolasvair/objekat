@@ -149,7 +149,7 @@ struct ContentView: View {
         // An explicit binding: `viewModel` is a computed shorthand on the session here, and you
         // cannot project a `$` from it.
         .sheet(isPresented: Binding(get: { exportPanelPresented },
-                                    set: { session.viewModel.exportPanelPresented = $0 })) { WithPerceptionTracking {
+                                    set: { if !$0 { session.viewModel.closeExportPanel() } })) { WithPerceptionTracking {
             ExportPanelView(viewModel: session.viewModel, parentSize: contentSize)
         } }
         // An export rendering directly suspends playback on the engine side: the SESSION's transport

@@ -246,12 +246,7 @@ extension EditViewModel {
     /// Edit from end to end, and the freeze would flush and copy it under its feet; a render on a copy owns
     /// its own Edit and is no obstacle.
     private func exportQueueAddRefusal() -> ExportQueueRefusal? {
-        if let job = exportJob, job.isRunning, !job.rendersFromSnapshot, !job.settings.renderInBackground {
-            return .directRunning
-        }
-        if let batch = exportBatch, batch.isActive, !batch.source.isSnapshot, !batch.settings.renderInBackground {
-            return .directRunning
-        }
+        if directExportIsRunning { return .directRunning }
         if isLoadingProject || CommandContext.shared.workspace?.isSwitching == true { return .busy }
         return nil
     }

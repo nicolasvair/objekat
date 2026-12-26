@@ -193,6 +193,7 @@ struct ExportPanelView: View {
         // The sheet widens at once, with no animation: the freeze that follows takes the main thread,
         // and a window caught half-way would stay half-way for as long as it lasts.
         .animation(nil, value: showsQueue)
+        .interactiveDismissDisabled(viewModel.directExportIsRunning)
         .onAppear(perform: syncTimeFields)
         .onChangeCompat(of: viewModel.loopRegion) { _, _ in syncTimeFields() }
         .onChangeCompat(of: liveJob?.isRunning) { _, _ in syncTimeFields() }
@@ -257,9 +258,11 @@ struct ExportPanelView: View {
                 .lineLimit(1)
             Spacer()
 
-            // Closing does NOT cancel a render: it goes on and the strip takes it over.
-            Button(L("common.close")) { viewModel.exportPanelPresented = false }
+            // Closing does NOT cancel a render on a copy: it goes on and the strip takes it over. A DIRECT
+            // one reads the live project: the window holds it until the end, or until Cancel (I-EXP-11).
+            Button(L("common.close")) { viewModel.closeExportPanel() }
                 .keyboardShortcut(.cancelAction)
+                .disabled(viewModel.directExportIsRunning)
 
             Button(L("export.queue.add")) { addToQueue() }
                 .disabled(!buttons.addEnabled)

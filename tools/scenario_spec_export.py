@@ -134,5 +134,27 @@ def missing_sound(t):
             and os.listdir(t.path("reg")) == [])
 
 
+@section("I-EXP-11")
+def direct_holds_the_window(t):
+    c = t.open(); a = add(c, t.sine(seconds=60.0)); lane = c("marker_lane.create")["lane"]
+    def launch(name, bg):
+        c("export.panel", open=True)
+        return c("export.run", path=t.path(name), format="wav", sample_rate=96000, dithering=False, start=0.0, end=900.0, background=bg)
+    j = launch("d.wav", False)
+    t.check("a direct export keeps its window open", c("export.status")["panel_open"])
+    t.check("closing it is refused", c.fails("export.panel", open=False) and c("export.status")["panel_open"])
+    before = c("object.list")
+    t.check("the project is locked", c.fails("object.move", id=a, start=3.0) and c.fails("marker.add", lane=lane, at=1.0)
+            and c("object.list") == before)
+    still = c("export.status")["running"]
+    c("export.cancel"); c.job(j)
+    t.check("(the render was still running all along)", still)
+    t.check("cancelled: the window closes and the project answers", not c("export.panel", open=False)["open"]
+            and c("object.move", id=a, start=3.0) is not None and c("object.list") != before)
+    j = launch("b.wav", True)
+    t.check("on a copy the project stays free", c("object.move", id=a, start=5.0) is not None)
+    c("export.cancel"); c.job(j)
+
+
 if __name__ == "__main__":
     main(__doc__)

@@ -86,6 +86,19 @@ extension EditViewModel {
         return false
     }
 
+    /// An export reads the live project from end to end (a render "direct", regions included): the project is
+    /// locked meanwhile, and the export window stays (M-EXP-04, I-EXP-11).
+    var directExportIsRunning: Bool {
+        if let job = exportJob, job.isRunning, !job.rendersFromSnapshot, !job.settings.renderInBackground { return true }
+        if let batch = exportBatch, batch.isActive, !batch.source.isSnapshot, !batch.settings.renderInBackground { return true }
+        return false
+    }
+
+    /// Closes the export window, unless a direct export holds it.
+    func closeExportPanel() {
+        if !directExportIsRunning { exportPanelPresented = false }
+    }
+
     func openExportPanel() {
         // A render of one's own is under way: the window goes back onto IT, there is no new export to
         // start from fresh settings (and no alert: a menu item that answers "already running" when

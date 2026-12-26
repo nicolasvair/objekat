@@ -179,7 +179,11 @@ extension CommandRegistry {
                 // rather than opening on fresh settings and refusing with "already running".
                 if vm.exportJob?.isRunning == true { vm.reopenExportPanel() } else { vm.openExportPanel() }
             } else {
-                vm.exportPanelPresented = false
+                guard !vm.exportPanelPresented || !vm.directExportIsRunning else {
+                    throw CommandError(code: .invalid_state,
+                                       message: "a direct export is running: its window stays until the end or `export.cancel`")
+                }
+                vm.closeExportPanel()
             }
             return .object(["open": .bool(vm.exportPanelPresented)])
         }

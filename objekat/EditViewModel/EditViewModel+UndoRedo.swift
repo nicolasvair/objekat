@@ -5,6 +5,7 @@ extension EditViewModel {
     // MARK: - Undo / Redo
 
     func undo() {
+        guard !directExportIsRunning else { return }      // the project is locked (M-EXP-04)
         guard let snapshot = undoStack.popLast() else {
             Diag.log(.undo, "undo ignoré (pile vide)")
             return
@@ -22,6 +23,7 @@ extension EditViewModel {
     }
 
     func redo() {
+        guard !directExportIsRunning else { return }
         guard let snapshot = redoStack.popLast() else {
             Diag.log(.undo, "redo ignoré (pile vide)")
             return

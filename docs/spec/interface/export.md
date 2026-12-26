@@ -11,7 +11,7 @@ Modèle : [../modele/export.md](../modele/export.md) · Son : [../moteur/export.
 - **I-EXP-05** Pendant le rendu : progression, forme d'onde, niveau sonore, et écoute de ce qui est déjà fait.
 - **I-EXP-06** La file se réordonne, se met en pause, et montre ce qui a échoué.
 - **I-EXP-10** Si un son de la plage exportée est introuvable, on le dit avant de commencer et on demande s'il faut exporter quand même.
-- **I-EXP-11** Pendant un export direct, la fenêtre reste ouverte jusqu'à la fin ou l'annulation. **[écart E-EXP-04]**
+- **I-EXP-11** Pendant un export direct, la fenêtre reste ouverte jusqu'à la fin ou l'annulation.
 
 ## Marqueurs
 
