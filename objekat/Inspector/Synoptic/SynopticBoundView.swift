@@ -83,10 +83,14 @@ struct SynopticBoundView: View {
         // a bus has neither a MIDI clip nor an instrument → isMIDI=false, midiInstrument=nil.
         let obj = viewModel.find(id: objectID)
         let model = viewModel.chainPlugins(objectID) ?? []
-        let (root, locations) = SynopticMapping.build(model, objectID: objectID,
-                                                       fxLinkInfo: { viewModel.synopticFXInfo($0) })
+        let (present, locations) = SynopticMapping.build(model, objectID: objectID,
+                                                          fxLinkInfo: { viewModel.synopticFXInfo($0) })
+        // The plugins this machine has not got: their cards are off and say why (M-PLG-12).
+        let absent = viewModel.absentPluginIDs
+        let root = absent.isEmpty ? present : present.markingAbsent(absent, reason: L("plugins.absent.reason"))
 
         let instLeaves = viewModel.chainInstruments(objectID).map { SynopticMapping.leaf($0) }
+            .map { absent.contains($0.id) ? $0.asAbsent(L("plugins.absent.reason")) : $0 }
         // The instrument slot at the chain's head: a MIDI clip's, and now a GROUP's (a consolidated instance has none).
         // A group where no instrument can go keeps the slot, greyed, with the reason in its tooltip.
         // A MIDI input's chain (the Inputs panel) has it too: the instrument, then the FX behind it.

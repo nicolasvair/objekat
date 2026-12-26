@@ -24,4 +24,4 @@ Interface : [../interface/plugins.md](../interface/plugins.md) · Son : [../mote
 
 ## Plugin manquant
 
-- **M-PLG-12** Un plugin absent de la machine reste à sa place, éteint, avec ses réglages, ses courbes, ses liens et sa sidechain. Enregistrer le garde ; il revient quand le plugin est réinstallé. **[écart E-PLG-01]**
+- **M-PLG-12** Un plugin absent de la machine reste à sa place, éteint, avec ses réglages, ses courbes, ses liens et sa sidechain. Enregistrer le garde ; il revient quand le plugin est réinstallé.

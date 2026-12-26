@@ -458,9 +458,10 @@ extension EditViewModel {
             // its own fade-out completes; the fallback below covers headless / no-window / a load
             // too fast to ever show an overlay, so the report is never silently lost.
             pendingMissingPluginsReport = missing
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                self?.flushPendingMissingPluginsReportIfAny()
-            }
+        }
+        let token = projectLoadToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            self?.settleAbsentPlugins(load: token)
         }
     }
 

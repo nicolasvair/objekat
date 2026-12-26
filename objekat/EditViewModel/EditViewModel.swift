@@ -2137,6 +2137,10 @@ final class EditViewModel {
     /// from a View struct would be frozen. Set by `PluginBrowserView` (appear / disappear).
     @PerceptionIgnored var pluginBrowserOpen: Bool = false
 
+    /// The plugins of the model the engine has no instance of, because this machine has not got them. They stay in
+    /// the project, off, with everything they carry (M-PLG-12). Derived at each compile, never written.
+    var absentPluginIDs: Set<UUID> = []
+
     /// An accumulator of the plugins that could not be found during a LOAD (a project or an object).
     /// `compileRack` drops into it the name of the plugins the engine could not resolve for as long as it is
     /// non-nil; `applyProjectDocument` arms it at the start and shows a summary at the end. Outside

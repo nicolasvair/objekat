@@ -19506,6 +19506,29 @@
         }
       }
     },
+    "plugins.absent.reason": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This plugin isn't installed on this computer. Its settings stay in the project; it will come back once installed."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este plugin no está instalado en este ordenador. Sus ajustes se quedan en el proyecto; volverá cuando se instale."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce plugin n'est pas installé sur cet ordinateur. Ses réglages restent dans le projet ; il reviendra une fois installé."
+          }
+        }
+      }
+    },
     "plugins.ara.help": {
       "extractionState": "manual",
       "localizations": {
@@ -19696,19 +19719,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ uses plugins that aren't installed on this computer:\n\n%2$@\n\nIf you open it, you'll hear the sound WITHOUT those effects (raw audio): they will be removed from the content, and saving it that way would lose them for good."
+            "value": "%1$@ uses plugins that aren't installed on this computer:\n\n%2$@\n\nIf you open it, you'll hear the sound WITHOUT those effects. Their settings stay in the content, but closing it after a change renders the sound again without them."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ usa plugins que no están instalados en este ordenador:\n\n%2$@\n\nSi lo abres, oirás el sonido SIN esos efectos (audio en bruto): serán retirados del contenido, y guardarlo así los perdería definitivamente."
+            "value": "%1$@ usa plugins que no están instalados en este ordenador:\n\n%2$@\n\nSi lo abres, oirás el sonido SIN esos efectos. Sus ajustes se quedan en el contenido, pero cerrarlo después de un cambio vuelve a calcular el sonido sin ellos."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ utilise des plugins qui ne sont pas installés sur cet ordinateur :\n\n%2$@\n\nSi vous l'ouvrez, vous entendrez le son SANS ces effets (audio brut) : ils seront retirés du contenu, et les enregistrer ainsi les perdrait définitivement."
+            "value": "%1$@ utilise des plugins qui ne sont pas installés sur cet ordinateur :\n\n%2$@\n\nSi vous l'ouvrez, vous entendrez le son SANS ces effets. Leurs réglages restent dans le contenu, mais le refermer après une modification refait le son sans eux."
           }
         }
       }
@@ -19719,19 +19742,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The project “%1$@” uses plugins that aren't installed on this computer. They were removed from the objects concerned; the rest of the project opens normally.\n\n%2$@"
+            "value": "The project “%1$@” uses plugins that aren't installed on this computer. They stay in place, off, with their settings, and will come back once installed.\n\n%2$@"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "El proyecto «%1$@» usa plugins que no están instalados en este ordenador. Han sido retirados de los objetos afectados; el resto del proyecto se abre con normalidad.\n\n%2$@"
+            "value": "El proyecto «%1$@» usa plugins que no están instalados en este ordenador. Se quedan en su sitio, apagados, con sus ajustes, y volverán cuando se instalen.\n\n%2$@"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le projet « %1$@ » utilise des plugins qui ne sont pas installés sur cet ordinateur. Ils ont été retirés des objets concernés ; le reste du projet s'ouvre normalement.\n\n%2$@"
+            "value": "Le projet « %1$@ » utilise des plugins qui ne sont pas installés sur cet ordinateur. Ils restent à leur place, éteints, avec leurs réglages, et reviendront une fois installés.\n\n%2$@"
           }
         }
       }

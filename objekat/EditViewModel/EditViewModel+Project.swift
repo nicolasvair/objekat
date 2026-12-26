@@ -862,7 +862,7 @@ extension EditViewModel {
             var p = plug
             if plug.isContainer {
                 p = plug.mappingChildSeries { capturingPluginStates($0) }
-            } else {
+            } else if !absentPluginIDs.contains(plug.id) {   // absent: what the file said stays (M-PLG-12)
                 pluginStateCaptureCount += 1
                 // The undo snapshot reads through the engine's cache (@see currentSnapshot);
                 // every other capture (save, copy, consolidation) reads the plugin itself.
@@ -924,8 +924,7 @@ extension EditViewModel {
     }
 
     /// Shows a confirmation listing the plugins the engine could not load during
-    /// the opening (the user has not installed them). They have already been removed from the objects
-    /// concerned by `compileRack` — the rest of the project opens normally.
+    /// the opening (the user has not installed them). They stay in the project, off (M-PLG-12).
     func reportMissingPlugins(_ names: Set<String>) {
         let sorted = names.sorted()
         // Deferred: lets the project's window refresh before the modal (loading is often

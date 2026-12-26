@@ -1972,8 +1972,8 @@ extension EditViewModel {
         let content = refreshConsolidateReferences(
             in: deepFreshCopy(SoundObject.contentRoot(fromSidecar: original, def: def)))
 
-        // The same warning as at opening for editing: detaching materialises the content, hence
-        // loses the plugins this machine has not got (see confirmMissingPluginsBeforeOpening).
+        // The same warning as at opening for editing: detaching materialises the content, where the
+        // plugins this machine has not got are off (see confirmMissingPluginsBeforeOpening).
         guard confirmMissingPluginsBeforeOpening(
             content, what: L("consolidate.missingPlugins.what", placement.displayName)) else { return }
 

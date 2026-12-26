@@ -137,6 +137,28 @@ struct SynopticFXLink: Equatable {
     var stateKey: UUID { linkID ?? blockID }
 }
 
+extension SynopticPlugin {
+    /// The card of a plugin this machine has not got (M-PLG-12): off, with its reason above it.
+    func asAbsent(_ reason: String) -> SynopticPlugin {
+        var p = self
+        p.isEnabled = false; p.vu = 0; p.warning = reason
+        return p
+    }
+}
+
+extension SynopticNode {
+    /// The same tree, the cards of the plugins in `ids` drawn absent.
+    func markingAbsent(_ ids: Set<UUID>, reason: String) -> SynopticNode {
+        var n = self
+        switch kind {
+        case .plugin(let p):         if ids.contains(p.id) { n.kind = .plugin(p.asAbsent(reason)) }
+        case .series(let kids):      n.kind = .series(kids.map { $0.markingAbsent(ids, reason: reason) })
+        case .parallel(let voices):  n.kind = .parallel(voices.map { $0.markingAbsent(ids, reason: reason) })
+        }
+        return n
+    }
+}
+
 struct SynopticNode: Identifiable, Equatable {
     let id: UUID
     var kind: Kind

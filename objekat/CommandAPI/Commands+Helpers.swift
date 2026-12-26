@@ -357,6 +357,8 @@ extension CommandAdapters {
             "linked": .bool(plugin.isLinked),
             "color_index": .int(plugin.colorIndex),
         ]
+        // Not installed on this machine: in the project with all its settings, off (M-PLG-12).
+        if CommandContext.shared.viewModel?.absentPluginIDs.contains(plugin.id) == true { payload["absent"] = .bool(true) }
         // A parallel block is not a plugin: saying so keeps a script from trying to read its
         // parameters (it has no engine instance of its own).
         if let rack = plugin.rack {
