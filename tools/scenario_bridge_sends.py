@@ -4346,7 +4346,8 @@ def section_B3(c):
     db0, _ = wet3(c, "B3grp_before", a)
     near("B3 group: before the bake: the child's wet", db0, -12.0)
     ids0 = {o_["id"] for o_ in c.send("object.list", {})["objects"]}
-    r = step("B3 group: the group is consolidated", lambda: y2_consolidate(c, g))
+    r = step("B3 group: the group is consolidated (its child's send, lost while it is baked, is accepted)",
+             lambda: y2_consolidate(c, g, mid_chain_sends="fold"))
     objs = c.send("object.list", {})["objects"]
     pl = g if any(o_["id"] == g for o_ in objs) else y2_placement(c, ids0)
     m = audits3(c, "B3 group baked")
