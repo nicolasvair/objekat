@@ -66,9 +66,16 @@ nonisolated struct VideoGroupWindow: Equatable, Sendable {
     var effects: [VideoEffect] = []
     /// The automation curves of those effects' parameters, in the group's own time (@see VideoEffectCurve).
     var effectCurves: [VideoEffectCurve] = []
+    /// The group holds a picture, at any depth.
+    var holdsPicture = false
     /// A Hydra card at work in the chain makes ONE image of the group: its content is laid together, then the
-    /// whole chain is applied once (@see VideoPictureEntry.isStage). Without one each picture gets the chain.
-    var isStage: Bool { !effects.isEmpty && !VideoHydra.cards(effects).isEmpty }
+    /// whole chain is applied once (@see VideoPictureEntry.isStage). So does a Transform, of a group that shows
+    /// something: it moves the group, not each of its pictures about its own centre. Otherwise each picture
+    /// gets the chain.
+    var isStage: Bool {
+        !effects.isEmpty && (!VideoHydra.cards(effects).isEmpty
+            || holdsPicture && VideoEffect.leaves(effects).contains { $0.kind == .transform && $0.isActive })
+    }
 
     init(id: UUID? = nil, lane: Int, start: Double, duration: Double, isInfinite: Bool = false,
          loop: VideoLoopRange? = nil, isMuted: Bool = false,
@@ -689,7 +696,7 @@ nonisolated enum VideoResolver {
 
 nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifiable {
     nonisolated enum Kind: String, Codable, CaseIterable, Sendable {
-        case glitch, blur, color, pixelate, threshold, mirror, grain, curves, lut, vignette, datamosh, hydra
+        case glitch, blur, color, pixelate, threshold, mirror, grain, curves, lut, vignette, transform, datamosh, hydra
 
         /// The localisation key of its name.
         var labelKey: String { "video.fx.\(rawValue)" }
@@ -715,6 +722,8 @@ nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifi
             case .lut:       return [p("amount", 1)]
             // `light` is centred where it does nothing: below, the corners go black; above, white.
             case .vignette:  return [p("light", 0.2), p("size", 0.4), p("softness", 0.5), p("blur", 0)]
+            // Every middle does nothing (@see VideoTransform, which says what they mean).
+            case .transform: return VideoTransform.keys.map { p($0, 0.5) }
             // `amount` is what the picture KEEPS (1 = never renewed), `motion` is neutral at its centre.
             case .datamosh:  return [p("amount", 0.7), p("motion", 0.5), p("trail", 0.2), p("blocks", 0.3),
                                      p("noise", 0.15)]
@@ -742,6 +751,8 @@ nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifi
     var moshReset: VideoMosh.Reset? = nil
     /// The « Hydra » effect's code and knobs (format 56).
     var hydra: VideoHydra? = nil
+    /// The « Transform » effect's padlock (format 57). Non-nil = closed: the height is the width times this.
+    var proportions: Double? = nil
 
     init(id: UUID = UUID(), kind: Kind, isEnabled: Bool = true, values: [String: Double] = [:],
          rack: VideoEffectRack? = nil, curves: VideoCurveSet? = nil, lut: VideoLUTRef? = nil) {
@@ -753,13 +764,22 @@ nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifi
     /// built-in look (an empty LUT card would do nothing and say nothing), curves on the straight lines.
     static func fresh(_ kind: Kind) -> VideoEffect {
         VideoEffect(kind: kind, lut: kind == .lut ? .look(VideoLUTLook.allCases[0]) : nil)
-            .with { if kind == .hydra { $0.hydra = .empty } }
+            .with {
+                if kind == .hydra { $0.hydra = .empty }
+                if kind == .transform { $0.proportions = 1 }
+            }
     }
 
     private func with(_ change: (inout VideoEffect) -> Void) -> VideoEffect { var e = self; change(&e); return e }
 
     /// The knobs of THIS effect: those of its kind, or those its Hydra code declares (their key is then their name).
     var params: [VideoEffectParam] {
+        if kind == .transform, proportions != nil {
+            // One zoom for both dimensions.
+            return kind.params.filter { $0.key != "height" }.map {
+                $0.key == "width" ? VideoEffectParam(key: $0.key, labelKey: "video.fx.transform.zoom", defaultValue: $0.defaultValue) : $0
+            }
+        }
         guard let hydra, kind == .hydra else { return kind.params }
         return hydra.sliders.map { VideoEffectParam(key: $0.name, labelKey: $0.name, defaultValue: $0.normalizedDefault, isNamed: true) }
             + (hydra.canMix ? [VideoEffectParam(key: VideoHydra.mixKey, labelKey: "video.fx.hydra.mix", defaultValue: 1)] : [])
@@ -767,6 +787,7 @@ nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifi
 
     func value(_ key: String) -> Double {
         if let v = values[key] { return v }
+        if kind == .transform { return 0.5 }
         return params.first { $0.key == key }?.defaultValue ?? 0
     }
 
@@ -807,6 +828,9 @@ nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifi
             return value("amount") > 0.001 && !(lut?.isEmpty ?? true)
         case .vignette:
             return value("size") > 0.001 && (abs(value("light") - 0.5) > 0.001 || value("blur") > 0.001)
+        // Even where it does nothing: a curve passing there must not change the frame the next effects work in.
+        case .transform:
+            return true
         case .hydra:
             return !(hydra?.drawn ?? "").isEmpty
         default:

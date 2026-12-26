@@ -84,7 +84,13 @@ extension VideoObjectIndex {
                                  fadeInCurve: o.fadeInCurve, fadeOutCurve: o.fadeOutCurve)
         w.effects = o.videoEffects
         w.effectCurves = videoEffectCurves(of: o)
+        if !w.effects.isEmpty { w.holdsPicture = holdsPicture(o) }
         return w
+    }
+
+    private static func holdsPicture(_ o: SoundObject) -> Bool {
+        if case .group(let children, _) = o.kind { return children.contains(where: holdsPicture) }
+        return o.isPicture
     }
 
     /// True when the index holds one of these objects, as a picture or as a group above a picture: the

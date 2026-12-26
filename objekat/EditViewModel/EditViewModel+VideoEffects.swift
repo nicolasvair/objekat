@@ -131,6 +131,37 @@ extension EditViewModel {
 
     func beginVideoEffectEdit() { pushUndo() }
 
+    /// The settings of a « Transform » that differ from `old`, those a curve drives left alone. No undo point:
+    /// the handles push one at the start of their pull.
+    func setVideoTransform(_ effectID: UUID, of id: UUID, _ new: VideoTransform, from old: VideoTransform) {
+        guard let e = videoEffect(effectID, of: id), e.kind == .transform else { return }
+        for (key, value) in Self.settings(new, isLocked: e.proportions != nil)
+        where !isVideoEffectParamAutomated(effectID, key: key, of: id) && abs(e.value(key) - value) > 1e-9 {
+            setVideoEffectValue(effectID, of: id, key: key, value: value)
+        }
+    }
+
+    /// The end of a pull: what it moved is what the automation band offers next; one that moved nothing leaves
+    /// no undo point.
+    func endVideoTransformEdit(_ effectID: UUID, of id: UUID, from old: VideoTransform) {
+        guard let e = videoEffect(effectID, of: id) else { return }
+        let was = Dictionary(uniqueKeysWithValues: Self.settings(old, isLocked: e.proportions != nil))
+        let moved = was.keys.sorted().filter { abs((was[$0] ?? 0) - e.value($0)) > 1e-9 && !isVideoEffectParamAutomated(effectID, key: $0, of: id) }
+        for key in moved { recordAutomationTouch(id, .videoEffect(effectID: effectID, key: key)) }
+        settleIdleUndoPoints()
+    }
+
+    private static func settings(_ t: VideoTransform, isLocked: Bool) -> [(String, Double)] {
+        [("width", VideoTransform.value(zoom: t.width)), ("x", VideoTransform.value(offset: t.x)),
+         ("y", VideoTransform.value(offset: t.y)), ("angle", VideoTransform.value(degrees: t.angle))]
+            + (isLocked ? [] : [("height", VideoTransform.value(zoom: t.height))])
+    }
+
+    /// The padlock of a « Transform »: closing it keeps the proportions as they are. One undo when it changes.
+    func setVideoTransformLocked(_ effectID: UUID, of id: UUID, _ on: Bool) {
+        applyVideoEffects(id, VideoEffectChain.mappingEntry(effectID, in: videoEffects(of: id)) { $0.transformLocked(on) })
+    }
+
     /// Sets the points of one curve of a « Curves » effect. No undo point: the editor pushes one at the
     /// start of its gesture (`beginVideoEffectEdit`), as a slider does.
     func setVideoEffectCurve(_ effectID: UUID, of id: UUID, channel: VideoCurveSet.Channel,

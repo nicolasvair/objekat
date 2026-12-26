@@ -2792,6 +2792,12 @@ The rest of the family reads the picture back, and none of it needs a window:
   frames, sRGB). The default size is the front-most picture's. With no picture at that instant the frame is
   black (`layers: 0`); `decoded` below `layers` means a file could not be decoded. It uses short-lived players
   of its own, so it never disturbs the preview.
+- **The Transform effect** (session format 57, `docs/spec/modele/video.md` M-VID-09): `video.effect.add {id, kind:
+  "transform", transform?}` and `video.effect.set {id, effect, transform}`, in real units: `zoom` or `width` and `height`
+  (1 = 100 %, 0 to 8), `x` and `y` (frames of the picture, right and up, -2 to 2), `angle` (degrees, clockwise, -360 to
+  360), `locked` (the padlock: the height follows the width, in the proportions it had). `video.effect.list` answers the
+  same object. `values` and the automation (`video:<effect>:width|height|x|y|angle`) keep the 0…1 of every image effect,
+  0.5 doing nothing. A height given opens the padlock. On a group it moves the whole as ONE image.
 - **The Hydra effect** (session format 56, `docs/spec/modele/video.md`): `video.effect.add {id, kind: "hydra", code?}` and
   `video.effect.set {id, effect, code}` lay a Hydra code on a picture or a group; `code` on another kind is refused. The card in
   `video.effect.list` answers `code`, `sliders` (`name`, `value`, `min`, `max`, `step`: one per `slider("name", value, min, max, step?)`

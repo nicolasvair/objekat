@@ -1,5 +1,5 @@
 // The video resolver (plan-video §4.3): "at timeline time t, which pictures, and which instant of
-// its file?" — asserted with no screen, no engine and no model. `Shared/VideoTimeMap.swift` is a pure
+// its file?" — asserted with no screen, no engine and no model. `Shared/VideoTimeMap.swift `Shared/VideoTransform.swift` is a pure
 // function over a small index, which is why it can be compiled and run alone.
 //
 // What it pins: a group's WINDOW (nested ones included), the LOOP fold of a group (IN negative too,
@@ -14,7 +14,7 @@
 // From `tools/`:
 //
 //     swiftc -parse-as-library \
-//         ../objekat/Shared/VideoHydra.swift ../objekat/Shared/VideoCurves.swift ../objekat/Shared/VideoTimeMap.swift ../objekat/Shared/WaveformShaping.swift ../objekat/SoundObject/DrawnGain.swift \
+//         ../objekat/Shared/VideoHydra.swift ../objekat/Shared/VideoCurves.swift ../objekat/Shared/VideoTimeMap.swift ../objekat/Shared/VideoTransform.swift ../objekat/Shared/WaveformShaping.swift ../objekat/SoundObject/DrawnGain.swift \
 //         ../objekat/SoundObject/FadeCurve.swift ../objekat/SoundObject/SpeedWarp.swift \
 //         ../objekat/SoundObject/Automation.swift ../objekat/SoundObject/AutomationCurveMath.swift \
 //         ../objekat/SoundObject/AutomationCurveShape.swift shim_send_range.swift \

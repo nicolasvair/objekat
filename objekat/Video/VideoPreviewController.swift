@@ -21,7 +21,7 @@ import QuartzCore
 @MainActor
 final class VideoPreviewController {
 
-    private unowned let session: ObjekatSession
+    unowned let session: ObjekatSession
 
     let clock: VideoClock
     let engine = VideoPlayerEngine()

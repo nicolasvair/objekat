@@ -47,7 +47,7 @@
 //         ../objekat/EditViewModel/ProjectPaths.swift \
 //         ../objekat/Export/RegionExportNaming.swift \
 //         ../objekat/SoundObject/ConsolidateFolders.swift \
-//         ../objekat/Shared/VideoTimeMap.swift \
+//         ../objekat/Shared/VideoTimeMap.swift ../objekat/Shared/VideoTransform.swift \
 //         ../objekat/SoundObject/SoundObject+Speed.swift \
 //         ../objekat/Video/VideoEffectChain.swift \
 //         ../objekat/SoundObject/SpeedWarp.swift \

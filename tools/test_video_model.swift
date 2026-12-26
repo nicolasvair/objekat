@@ -54,7 +54,7 @@
 //         ../objekat/Shared/LoopRetrim.swift \
 //         ../objekat/Shared/ClipEditZone.swift \
 //         ../objekat/Shared/Compat/CompatPolicy.swift \
-//         ../objekat/Shared/VideoHydra.swift ../objekat/Shared/VideoCurves.swift ../objekat/Shared/VideoTimeMap.swift \
+//         ../objekat/Shared/VideoHydra.swift ../objekat/Shared/VideoCurves.swift ../objekat/Shared/VideoTimeMap.swift ../objekat/Shared/VideoTransform.swift \
 //         ../objekat/Shared/WaveformShaping.swift ../objekat/SoundObject/DrawnGain.swift \
 //         ../objekat/Shared/AudibilitySnapshot.swift \
 //         ../objekat/Video/VideoObjectIndex+Items.swift \

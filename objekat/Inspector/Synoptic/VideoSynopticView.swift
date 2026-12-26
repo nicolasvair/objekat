@@ -228,10 +228,16 @@ struct SynopticTimeCommands {
 @MainActor
 enum VideoEffectEditorWindow {
     private static var panels: [UUID: NSPanel] = [:]
+    /// The Transforms among them, the last one shown at the end: the preview carries its handles.
+    private static var transforms: [(object: UUID, effect: UUID)] = [] {
+        didSet { VideoPreviewWindow.shared.syncHandles() }
+    }
+    static var openTransform: (object: UUID, effect: UUID)? { transforms.last }
 
     static func show(viewModel: EditViewModel, objectID: UUID, effectID: UUID, isNew: Bool = false) {
-        if let p = panels[effectID] { p.makeKeyAndOrderFront(nil); return }
         guard let effect = viewModel.videoEffect(effectID, of: objectID), !effect.isContainer else { return }
+        if effect.kind == .transform { transforms = transforms.filter { $0.effect != effectID } + [(objectID, effectID)] }
+        if let p = panels[effectID] { p.makeKeyAndOrderFront(nil); return }
         let height: CGFloat = effect.kind == .curves ? 420 : effect.kind == .lut ? 130 : effect.kind == .datamosh ? 230 : 200
         let hydra = effect.kind == .hydra
         let panel = NSPanel(contentRect: hydra ? NSRect(x: 0, y: 0, width: 460, height: 360)
@@ -253,7 +259,10 @@ enum VideoEffectEditorWindow {
                              ?? viewModel.editorBirthOrigin(effectID, size: panel.frame.size))
         NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: panel,
                                                queue: .main) { _ in
-            MainActor.assumeIsolated { _ = panels.removeValue(forKey: effectID) }
+            MainActor.assumeIsolated {
+                _ = panels.removeValue(forKey: effectID)
+                transforms.removeAll { $0.effect == effectID }
+            }
         }
         panels[effectID] = panel
         panel.makeKeyAndOrderFront(nil)
@@ -300,7 +309,16 @@ private struct VideoEffectEditorView: View {
                 }
                 ForEach(effect.params, id: \.key) { p in
                     VideoEffectParamRow(viewModel: viewModel, objectID: objectID, effect: effect, param: p,
-                                        shown: "\(Int((effect.value(p.key) * 100).rounded()))")
+                                        shown: effect.kind == .transform ? VideoTransform.text(p.key, effect.value(p.key))
+                                            : "\(Int((effect.value(p.key) * 100).rounded()))")
+                }
+                if effect.kind == .transform {
+                    let isLocked = effect.proportions != nil
+                    Button { viewModel.setVideoTransformLocked(effectID, of: objectID, !isLocked) } label: {
+                        Label { Text(L("video.fx.transform.lock")) } icon: { Image(systemName: isLocked ? "lock" : "lock.open") }
+                    }
+                    .buttonStyle(.plain)
+                    .help(L(isLocked ? "video.fx.transform.lock.help.on" : "video.fx.transform.lock.help.off"))
                 }
                 if effect.kind == .datamosh {
                     let reset = effect.moshReset ?? .never

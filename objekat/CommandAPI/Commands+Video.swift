@@ -332,6 +332,11 @@ extension CommandRegistry {
                         o["error"] = .object(["message": .string(f.message), "line": f.line.map { .int($0) } ?? .null])
                     }
                 }
+                if e.kind == .transform {
+                    let t = VideoTransform(e)
+                    o["transform"] = .object(["width": .number(t.width), "height": .number(t.height), "x": .number(t.x),
+                                              "y": .number(t.y), "angle": .number(t.angle), "locked": .bool(e.proportions != nil)])
+                }
                 if e.kind == .datamosh { o["reset"] = .string((e.moshReset ?? .never).rawValue) }
                 return .object(o)
             })
@@ -403,6 +408,45 @@ extension CommandRegistry {
             }
         }
 
+        /// `transform` of a script, in real units (@see VideoTransform). A height given by itself, here or in
+        /// `values`, opens the padlock.
+        func applyTransform(_ vm: EditViewModel, _ id: UUID, _ fx: UUID, _ raw: JSONValue?) throws {
+            guard let o = raw?.objectValue else { return }
+            guard vm.videoEffect(fx, of: id)?.kind == .transform else {
+                throw CommandError(code: .bad_params, message: "transform: only a transform effect has one")
+            }
+            if let odd = o.keys.sorted().first(where: { !(VideoTransform.keys + ["zoom", "locked"]).contains($0) }) {
+                throw CommandError(code: .bad_params, message: "transform: no '\(odd)'")
+            }
+            func lock(_ on: Bool?) {
+                guard let on else { return }
+                vm.updateVideoEffects(id) { $0 = VideoEffectChain.mappingEntry(fx, in: $0) { $0.transformLocked(on) } }
+            }
+            var given = o
+            if let z = given.removeValue(forKey: "zoom") {
+                guard o["width"] == nil, o["height"] == nil else {
+                    throw CommandError(code: .bad_params, message: "transform: zoom, or width and height")
+                }
+                given["width"] = z
+                given["height"] = z
+            }
+            let locked = given["locked"]?.boolValue ?? (o["zoom"] != nil ? true : nil)
+            if given["height"] != nil { openPadlock(vm, id, fx) } else { lock(locked) }
+            for key in VideoTransform.keys {
+                guard let v = given[key] else { continue }
+                guard let real = v.doubleValue, real.isFinite else {
+                    throw CommandError(code: .bad_params, message: "transform.\(key): a number")
+                }
+                let value = VideoTransform.value(key, real: real)
+                CommandQuestion.noteLimit(key, asked: real, kept: VideoTransform.real(key, value), tolerance: 1e-6)
+                vm.setVideoEffectValue(fx, of: id, key: key, value: value)
+            }
+            lock(locked)
+        }
+        func openPadlock(_ vm: EditViewModel, _ id: UUID, _ fx: UUID) {
+            vm.updateVideoEffects(id) { $0 = VideoEffectChain.mappingEntry(fx, in: $0) { $0.transformLocked(false) } }
+        }
+
         /// `code` of a script: a Hydra card's code. A code that does not work is kept, and answered with its
         /// error; the last one that worked goes on being drawn.
         func applyCode(_ vm: EditViewModel, _ id: UUID, _ fx: UUID, _ raw: JSONValue?) throws {
@@ -439,6 +483,7 @@ extension CommandRegistry {
                           ParamSpec("lut", "string", required: false, "LUT effect: as video.effect.set."),
                           ParamSpec("reset", "string", required: false, "Datamosh: as video.effect.set."),
                           ParamSpec("code", "string", required: false, "Hydra effect: as video.effect.set."),
+                          ParamSpec("transform", "object", required: false, "Transform effect: as video.effect.set."),
                           ParamSpec("model", "string", required: false,
                                     "Lays a Hydra model (an id of video.hydra.models): `kind` is then hydra.")],
                  undo: .handled) { p in
@@ -469,6 +514,7 @@ extension CommandRegistry {
             }
             // The code first: the values are those of the parameters it declares.
             try applyCode(vm, id, fx, p.raw["code"])
+            if p.raw["values"]?.objectValue?["height"] != nil { openPadlock(vm, id, fx) }
             for (k, v) in p.raw["values"]?.objectValue ?? [:] {
                 guard let d = v.doubleValue else { continue }
                 vm.setVideoEffectValue(fx, of: id, key: k, value: d)
@@ -476,6 +522,7 @@ extension CommandRegistry {
             try applyCurves(vm, id, fx, p.raw["curves"])
             try applyLUT(vm, id, fx, p.raw["lut"])
             try applyMoshReset(vm, id, fx, p.raw["reset"])
+            try applyTransform(vm, id, fx, p.raw["transform"])
             return .object(["effect": .string(fx.uuidString), "effects": effectsJSON(vm.videoEffects(of: id))])
         }
 
@@ -533,6 +580,10 @@ extension CommandRegistry {
                                     "LUT effect: a built-in look (video.effect.luts) or an absolute .cube path."),
                           ParamSpec("reset", "string", required: false,
                                     "Datamosh: when the clean picture comes back — never, cut, beat, bar, bars4."),
+                          ParamSpec("transform", "object", required: false,
+                                    "Transform effect, in real units: { zoom | width, height (1 = 100 %, 0…8), x, y (frames of the "
+                                    + "picture, right and up, −2…2), angle (degrees, clockwise, −360…360), locked (the padlock: "
+                                    + "height follows width) }. Beyond: brought back, and said in `limited`."),
                           ParamSpec("code", "string", required: false,
                                     "Hydra effect: its code (hydra.ojack.xyz). s0 is the entering picture; slider(name, value, "
                                     + "min, max) declares a parameter, set by `values` under its name (0…1 of its range). "
@@ -551,6 +602,7 @@ extension CommandRegistry {
             let e = try requireEffect(vm, id, fx)
             // The code first: the values are those of the parameters it declares.
             try applyCode(vm, id, fx, p.raw["code"])
+            if p.raw["values"]?.objectValue?["height"] != nil { openPadlock(vm, id, fx) }
             for (k, v) in p.raw["values"]?.objectValue ?? [:] {
                 guard let d = v.doubleValue else { continue }
                 vm.setVideoEffectValue(fx, of: id, key: k, value: d)
@@ -558,6 +610,7 @@ extension CommandRegistry {
             try applyCurves(vm, id, fx, p.raw["curves"])
             try applyLUT(vm, id, fx, p.raw["lut"])
             try applyMoshReset(vm, id, fx, p.raw["reset"])
+            try applyTransform(vm, id, fx, p.raw["transform"])
             if let m = p.raw["mix"]?.stringValue {
                 guard let mix = VideoHydra.Mix(rawValue: m), vm.videoEffect(fx, of: id)?.hydra?.canMix == true else {
                     throw CommandError(code: .bad_params, message: "mix: blend, add, mult, diff or modulate, on a Hydra source")

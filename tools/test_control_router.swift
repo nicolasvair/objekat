@@ -59,7 +59,7 @@
 //         ../objekat/Shared/BridgeScope.swift \
 //         ../objekat/Shared/ExtensionCanvasMemory.swift \
 //         ../objekat/SoundObject/PluginIDUniqueness.swift \
-//         ../objekat/Shared/VideoHydra.swift ../objekat/Shared/VideoCurves.swift ../objekat/Shared/VideoTimeMap.swift \
+//         ../objekat/Shared/VideoHydra.swift ../objekat/Shared/VideoCurves.swift ../objekat/Shared/VideoTimeMap.swift ../objekat/Shared/VideoTransform.swift \
 //         ../objekat/Shared/WaveformShaping.swift ../objekat/SoundObject/DrawnGain.swift \
 //         ../objekat/ControlMapping/ControlEvent.swift \
 //         ../objekat/ControlMapping/ControlExpert.swift \

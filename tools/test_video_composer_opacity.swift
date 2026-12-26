@@ -16,14 +16,14 @@
 //
 //     swiftc -parse-as-library -swift-version 5 \
 //         ../objekat/Video/Video{PlayerEngine,Composer,EffectsRender,Datamosh,ExportRenderer,LUTStore}.swift ../objekat/Video/Hydra{Script,Render}.swift \
-//         ../objekat/Shared/{VideoTimeMap,VideoHydra,VideoCurves,WaveformShaping,SeriesLocation}.swift \
+//         ../objekat/Shared/{VideoTimeMap,VideoTransform,VideoHydra,VideoCurves,WaveformShaping,SeriesLocation}.swift \
 //         ../objekat/SoundObject/{FadeCurve,DrawnGain,Automation,AutomationCurveMath,AutomationCurveShape,SpeedWarp}.swift \
 //         shim_send_range.swift shim_video_clock.swift test_video_composer_opacity.swift \
 //         -o /tmp/vcomp && /tmp/vcomp
 //     # and under Rosetta:
 //     swiftc -target x86_64-apple-macos12.0 -parse-as-library -swift-version 5 \
 //         ../objekat/Video/Video{PlayerEngine,Composer,EffectsRender,Datamosh,ExportRenderer,LUTStore}.swift ../objekat/Video/Hydra{Script,Render}.swift \
-//         ../objekat/Shared/{VideoTimeMap,VideoHydra,VideoCurves,WaveformShaping,SeriesLocation}.swift \
+//         ../objekat/Shared/{VideoTimeMap,VideoTransform,VideoHydra,VideoCurves,WaveformShaping,SeriesLocation}.swift \
 //         ../objekat/SoundObject/{FadeCurve,DrawnGain,Automation,AutomationCurveMath,AutomationCurveShape,SpeedWarp}.swift \
 //         shim_send_range.swift shim_video_clock.swift test_video_composer_opacity.swift -o /tmp/vcomp86 && arch -x86_64 /tmp/vcomp86
 //

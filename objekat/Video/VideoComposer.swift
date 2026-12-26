@@ -36,9 +36,9 @@ nonisolated final class VideoComposer: @unchecked Sendable {
         var buffer: CVPixelBuffer?
         var orientation: CGImagePropertyOrientation
         var opacity: Double
-        /// The image effects, applied to the layer once fitted in the canvas, before its opacity
-        /// (@see VideoEffectsRender). nil = shown dry.
-        var process: (@Sendable (CIImage) -> CIImage)? = nil
+        /// The image effects, applied to the layer once fitted in the canvas (given with it), before its
+        /// opacity (@see VideoEffectsRender). nil = shown dry.
+        var process: (@Sendable (CIImage, CGRect) -> CIImage)? = nil
         /// What a group that is one image holds, BOTTOM first, laid over nothing in a `frame` (@see VideoLayer).
         var content: [Input] = []
         var frame = VideoObjectIndex.defaultFrame
@@ -103,8 +103,7 @@ nonisolated final class VideoComposer: @unchecked Sendable {
             img = content
         }
         if let process = input.process {
-            let frame = img.extent
-            img = process(img).cropped(to: frame)
+            img = process(img, CGRect(origin: .zero, size: size))
         }
         img = img.matchedFromWorkingSpace(to: colorSpace) ?? img
         if opacity < 0.999 {
