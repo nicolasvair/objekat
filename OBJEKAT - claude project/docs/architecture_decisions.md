@@ -759,16 +759,10 @@ names the concerned sends; the hand gets an alert (Fold to post-fader / Delete /
 `mid_chain_sends` parameter (`refuse` by default). Fold and delete are an undo point of their own, taken before the
 first mutation. Post-fader sends are not concerned.
 
-**Exception, decided 10 October 2026 ("for the moment"): a PRE-FADER send forbids the bake.** The bake renders the
-object's fader into the wave, so the level of a pre-fader send's wet changes after consolidating (measured: -21 ->
--41 dB with the fader at -20 dB; cause not investigated). Until that is settled, consolidating or baking an object
-that carries one is refused outright: the hand gets an alert with a single OK that names the object, the aux and
-"before the fader"; the API gets `invalid_state` (message `pre_fader_send...`, details listing the sends) whatever
-`mid_chain_sends` is. It comes before the question about the other sends (an object with both is refused), and it
-covers the same paths as the question (clip, group, multiple selection, linked instances). Same scope as the
-question: the object itself, not the children of a group, and a placement that is already an instance never blocks.
-`SendBakePolicy.preFaderBlockers` names the sends; the refusal is in `EditViewModel+SendBake` and
-`Commands+Consolidate`.
+Since E-MIX-08 / E-MIX-17 (December 2026) a PRE-FADER send is concerned like the others (the bake renders the fader into
+the wave, the send would no longer hear the same level); it used to forbid the bake. For a GROUP the question also lists
+what its children send to an aux outside it: those sends are LOST with the children, whatever the choice, so going on is
+accepting it. An instance is not baked: nothing is concerned.
 
 ### Decision: every outgoing send is a card in the signal view, in a side column
 

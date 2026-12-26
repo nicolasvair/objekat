@@ -4,11 +4,6 @@ import AppKit
 // Q-U6). The rule and the model transformation are `SendBakePolicy` (pure); this is the view-model's
 // side: the question, the write, the engine.
 //
-// A PRE-FADER send is not a question but a refusal (decided 10 October 2026, "for the moment"): the bake
-// renders the object's fader into the wave and the send would no longer hear the same level. The
-// operation does not start, an alert says why (one OK button), and it comes BEFORE the question about
-// the other sends: an object that has both is refused.
-//
 // Hooked at the ENTRY of every operation that bakes an object: `consolidate(groupID:)`,
 // `consolidateClip`, `consolidateEachInSelection`, `consolidateSelectionAsLinkedInstances`.
 // It runs BEFORE the first mutation of the operation, so a "Cancel" leaves the project untouched, and
@@ -16,19 +11,11 @@ import AppKit
 
 extension EditViewModel {
 
-    /// The concerned sends of these objects (top level of each: the children of a baked group are
-    /// baked inside, with their own sends — unchanged from INC 1).
+    /// What baking these objects breaks: their own sends, and those of a group's children that go outside it.
     func midChainSends(of ids: [UUID]) -> [SendBakePolicy.Concerned] {
         var seen = Set<UUID>()
         let objects = ids.filter { seen.insert($0).inserted }.compactMap { find(id: $0) }
         return SendBakePolicy.concerned(in: objects)
-    }
-
-    /// The pre-fader sends of these objects, which forbid their bake (same scope as `midChainSends`).
-    func preFaderBlockers(of ids: [UUID]) -> [SendBakePolicy.Concerned] {
-        var seen = Set<UUID>()
-        let objects = ids.filter { seen.insert($0).inserted }.compactMap { find(id: $0) }
-        return SendBakePolicy.preFaderBlockers(in: objects)
     }
 
     /// Settles the concerned sends of `ids` before they are baked. True if the operation may go on:
@@ -44,12 +31,6 @@ extension EditViewModel {
     /// which is pushed when the render lands.
     @discardableResult
     func resolveMidChainSends(for ids: [UUID], choice: SendBakePolicy.Choice? = nil) -> Bool {
-        // A pre-fader send forbids the bake whatever the choice (the API refuses earlier, with details).
-        let blockers = preFaderBlockers(of: ids)
-        if !blockers.isEmpty {
-            refuseBakeForPreFaderSends(blockers, withAlert: choice == nil)
-            return false
-        }
         let concerned = midChainSends(of: ids)
         guard !concerned.isEmpty else { return true }
 
@@ -66,8 +47,10 @@ extension EditViewModel {
             return false
         }
 
+        let own = concerned.filter { !$0.isLost }
+        guard !own.isEmpty else { return true }        // only the children's: the bake takes them, nothing to rewrite
         pushUndo()
-        let owners = Array(Set(concerned.map(\.objectID)))
+        let owners = Array(Set(own.map(\.objectID)))
         for id in owners {
             let hadMarker = find(id: id).map { o in
                 ObjectPlugin.containsSendMarker(in: o.plugins) { _ in true }
@@ -75,42 +58,34 @@ extension EditViewModel {
             update(id: id) { $0 = SendBakePolicy.resolve($0, choice: decided) }
             if hadMarker { recompileForSendMarker(id) }
         }
-        for c in concerned { syncSendEngine(objectID: c.objectID, auxID: c.auxID) }
+        for c in own { syncSendEngine(objectID: c.objectID, auxID: c.auxID) }
         scheduleBridgeSync()
         isDirty = true
         return true
     }
 
-    /// The refusal: nothing is changed. The hand gets an alert with a single OK (journalled "reported"
-    /// under an automatic dialogue policy); an API caller has already been answered with an error.
-    private func refuseBakeForPreFaderSends(_ blockers: [SendBakePolicy.Concerned], withAlert: Bool) {
-        NSLog("[BAKE] refused: %d pre-fader send(s) (bake not possible for now)", blockers.count)
-        guard withAlert else { return }
-        let maxLines = 8
-        var lines = blockers.prefix(maxLines).map { b -> String in
-            let aux = find(id: b.auxID)?.displayName ?? "?"
-            return "\u{2022} " + L("sendBake.line", b.objectName, aux, L("sendBake.at.preFader"))
-        }
-        if blockers.count > maxLines { lines.append("\u{2026}") }
-        notify(L("sendBake.preFader.title"), L("sendBake.preFader.info", lines.joined(separator: "\n")))
-    }
-
     /// The hand's question. nil = cancel (or: nobody can answer).
     private func askMidChainSends(_ concerned: [SendBakePolicy.Concerned]) -> SendBakePolicy.Choice? {
-        let maxLines = 8
-        let lines = concerned.prefix(maxLines).map { c -> String in
-            let aux = find(id: c.auxID)?.displayName ?? "?"
-            let at: String
-            switch c.position {
-            case .input: at = L("sendBake.at.input")
-            default:     at = L("sendBake.at.chain")
+        func list(_ sends: [SendBakePolicy.Concerned]) -> String {
+            let maxLines = 8
+            var lines = sends.prefix(maxLines).map { c -> String in
+                let aux = find(id: c.auxID)?.displayName ?? "?"
+                let at: String
+                switch c.position {
+                case .input:     at = L("sendBake.at.input")
+                case .chain:     at = L("sendBake.at.chain")
+                case .preFader:  at = L("sendBake.at.preFader")
+                case .postFader: return "\u{2022} " + L("sendBake.line.plain", c.objectName, aux)
+                }
+                return "\u{2022} " + L("sendBake.line", c.objectName, aux, at)
             }
-            return "\u{2022} " + L("sendBake.line", c.objectName, aux, at)
+            if sends.count > maxLines { lines.append("\u{2026}") }
+            return lines.joined(separator: "\n")
         }
-        var shown = lines
-        if concerned.count > maxLines { shown.append("\u{2026}") }
-        let title = L("sendBake.title")
-        let info = L("sendBake.info", shown.joined(separator: "\n"))
+        let own = concerned.filter { !$0.isLost }, lost = concerned.filter(\.isLost)
+        let title = L(own.isEmpty ? "sendBake.lost.title" : "sendBake.title")
+        let info = [own.isEmpty ? nil : L("sendBake.info", list(own)), lost.isEmpty ? nil : L("sendBake.lost.info", list(lost))]
+            .compactMap { $0 }.joined(separator: "\n\n")
 
         if cannotAsk(title, info, hint: "pass mid_chain_sends: fold or remove") { return nil }
         guard dialogPolicy == .ask else {
@@ -121,13 +96,13 @@ extension EditViewModel {
         alert.messageText = title
         alert.informativeText = info
         alert.alertStyle = .warning
-        alert.addButton(withTitle: L("sendBake.fold"))
-        alert.addButton(withTitle: L("sendBake.remove"))
+        alert.addButton(withTitle: L(own.isEmpty ? "sendBake.lost.go" : "sendBake.fold"))
+        if !own.isEmpty { alert.addButton(withTitle: L("sendBake.remove")) }
         let cancel = alert.addButton(withTitle: L("common.cancel"))
         cancel.keyEquivalent = "\u{1b}"
         switch alert.runModal() {
         case .alertFirstButtonReturn:  return .fold
-        case .alertSecondButtonReturn: return .remove
+        case .alertSecondButtonReturn: return own.isEmpty ? nil : .remove
         default:                       return nil
         }
     }

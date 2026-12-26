@@ -76,14 +76,12 @@ extension CommandRegistry {
                           ParamSpec("also_link", "array<uuid>", required: false,
                                     "Other objects to replace with a linked instance."),
                           ParamSpec("mid_chain_sends", "string", required: false,
-                                    "What to do with the sends that tap INSIDE the chain being baked "
-                                  + "(`input` or `chain` position; `post_fader` is not concerned): "
-                                  + "`refuse` (default) fails with invalid_state and "
-                                  + "lists them, nothing changed; `fold` puts them back to post-fader; "
-                                  + "`remove` deletes them. Both other choices are one undo point of "
-                                  + "their own, taken before the bake. A `pre_fader` send is NOT a "
-                                  + "choice: whatever this parameter says, an object that carries one "
-                                  + "is refused (invalid_state, nothing changed), for now.")],
+                                    "What to do with the sends the bake breaks: the object's own that do not follow "
+                                  + "its fader (`input`, `chain`, `pre_fader`), and, for a group, those of its children "
+                                  + "towards an aux outside it (`lost`: they go with the child, whatever the choice). "
+                                  + "`refuse` (default) fails with invalid_state and lists them, nothing changed; "
+                                  + "`fold` puts the object's own back to post-fader; `remove` deletes them. Both "
+                                  + "are one undo point of their own, taken before the bake.")],
                  // The bake pushes its own undo when it commits (`finishConsolidate`).
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
@@ -116,31 +114,16 @@ extension CommandRegistry {
                 throw CommandError(code: .bad_params,
                                    message: "mid_chain_sends: refuse, fold or remove (got '\(policyName)')")
             }
-            // A pre-fader send forbids the bake whatever `mid_chain_sends` says (decided 10 Oct 2026,
-            // "for the moment"); it comes first when the object has both kinds.
-            let blockers = vm.preFaderBlockers(of: [id] + alsoLink)
-            if !blockers.isEmpty {
-                throw CommandError(
-                    code: .invalid_state,
-                    message: "pre_fader_send: consolidation is not possible for now, \(blockers.count) send(s) "
-                           + "tap before the fader (the bake renders the fader into the wave); move them to "
-                           + "post_fader or delete them first",
-                    details: .array(blockers.map { b in
-                        .object(["object": .string(b.objectID.uuidString),
-                                 "aux": .string(b.auxID.uuidString),
-                                 "position": .string(b.position.name)])
-                    }))
-            }
             let concerned = vm.midChainSends(of: [id] + alsoLink)
             if policy == .refuse, !concerned.isEmpty {
                 throw CommandError(
                     code: .invalid_state,
-                    message: "mid_chain_sends: \(concerned.count) send(s) tap inside the chain that the bake "
-                           + "would destroy; pass mid_chain_sends = fold or remove, or move them first",
+                    message: "mid_chain_sends: \(concerned.count) send(s) would not survive the bake (`lost`: a group's child "
+                           + "sending outside it); pass mid_chain_sends = fold or remove, or move them first",
                     details: .array(concerned.map { c in
                         .object(["object": .string(c.objectID.uuidString),
                                  "aux": .string(c.auxID.uuidString),
-                                 "position": .string(c.position.name)])
+                                 "position": .string(c.position.name), "lost": .bool(c.isLost)])
                     }))
             }
             let jobID = JobRegistry.shared.begin(command: "consolidate.make")

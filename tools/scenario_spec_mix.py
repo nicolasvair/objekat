@@ -125,6 +125,29 @@ def a_stem_has_no_level(t):
     c("stem.assign", stem=other, ids=[a]); x = top(c.export(t.path("mute.wav"), end=2)); t.check("a stem at -120 stays silent", x < -90, x)
 
 
+@section("M-MIX-25")
+def consolidating_asks(t):
+    c = t.open(); c("project.save_as", path=t.path("p", "p.objekat"))
+    a = add(c, t.sine("a.wav")); aux = c("aux.create", start=0.0, end=4.0, lane=6)["id"]; c("send.create", id=a, aux=aux, position="pre_fader")
+    sends = lambda i: [(s["aux"], s["position"]) for s in c("send.list", id=i)["sends"]]
+    e = c.fails("consolidate.make", id=a); rows = e.details if e else []
+    t.check("a pre-fader send: refused by default, and it is named", e and e.message.startswith("mid_chain_sends") and [(r["aux"], r["position"], r["lost"]) for r in rows] == [(aux, "pre_fader", False)], (e, rows))
+    c("app.dialogs", clear=True); c("selection.set", ids=[a]); e = c.fails("selection.context_action", action="consolidate_clip", id=a); c.idle()
+    d = c("app.dialogs")["dialogs"]; t.check("the hand: a question, that nobody answers", len(d) == 1 and d[0]["answer"] == "refused" and "before the fader" in d[0]["info"], d)
+    t.check("…nothing changed", sends(a) == [(aux, "pre_fader")] and not c("object.get", id=a).get("definition"))
+    c.job(c("consolidate.make", id=a, mid_chain_sends="fold")); c.idle()
+    t.check("fold: the instance sends after its fader", bool(c("object.get", id=a).get("definition")) and sends(a) == [(aux, "post_fader")], sends(a))
+    c("edit.undo"); c("edit.undo"); c.idle(); t.check("two undos: as before", sends(a) == [(aux, "pre_fader")], sends(a))
+    c("send.set_position", id=a, aux=aux, position="post_fader"); k = add(c, t.path("a.wav"), lane=1); inner = c("aux.create", start=0.0, end=4.0, lane=2)["id"]
+    g = c("group.create", ids=[a, k, inner])["id"]; c("send.create", id=k, aux=inner, position="post_fader"); c.idle()
+    e = c.fails("consolidate.make", id=g); rows = e.details if e else []
+    t.check("a group: the child's send that goes outside is listed, not the one that stays inside", [(r["object"], r["aux"], r["lost"]) for r in rows] == [(a, aux, True)], (e, rows))
+    c("app.dialogs", clear=True); c("selection.set", ids=[g]); e = c.fails("selection.context_action", action="consolidate_group", id=g); c.idle()
+    d = c("app.dialogs")["dialogs"]; t.check("the hand: told it will be lost", len(d) == 1 and d[0]["answer"] == "refused" and "lost" in d[0]["info"], d)
+    c.job(c("consolidate.make", id=g, mid_chain_sends="fold")); c.idle()
+    t.check("accepted: consolidated", bool(c("object.get", id=g).get("definition")), c("object.get", id=g))
+
+
 @section("M-MIX-34")
 def solo_of_what_is_gone(t):
     c = t.open(); a, b = add(c, t.sine("a.wav")), add(c, t.sine("b.wav", hz=330), lane=1)

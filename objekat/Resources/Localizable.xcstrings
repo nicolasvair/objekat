@@ -24336,48 +24336,94 @@
         }
       }
     },
-    "sendBake.preFader.info": {
+    "sendBake.line.plain": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Consolidation is not possible for now: the object has a pre-fader send.\n\n%@\n\nMove the send to post-fader or delete it, then try again."
+            "value": "%@ → %@"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "La consolidación no es posible por ahora: el objeto tiene un envío pre-fader.\n\n%@\n\nColocar el envío después del fader o eliminarlo, y volver a intentarlo."
+            "value": "%@ → %@"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "La consolidation n'est pas possible pour le moment : l'objet a un envoi pré-fader.\n\n%@\n\nReplacer cet envoi après le fader ou le supprimer, puis recommencer."
+            "value": "%@ → %@"
           }
         }
       }
     },
-    "sendBake.preFader.title": {
+    "sendBake.lost.go": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Consolidation not possible"
+            "value": "Consolidate anyway"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Consolidación no posible"
+            "value": "Consolidar de todos modos"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Consolidation impossible"
+            "value": "Consolider quand même"
+          }
+        }
+      }
+    },
+    "sendBake.lost.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These sends of the group's children go to an aux outside the group. Once consolidated, the group has no children left to carry them: they will be lost.\n\n%@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estos envíos de hijos del grupo van a un aux que no está en el grupo. Una vez consolidado, el grupo ya no tiene hijos que los lleven: se perderán.\n\n%@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ces envois d'enfants du groupe vont vers un aux qui n'est pas dans le groupe. Une fois consolidé, le groupe n'a plus d'enfants pour les porter : ils seront perdus.\n\n%@"
+          }
+        }
+      }
+    },
+    "sendBake.lost.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some sends will be lost"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se perderán envíos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Des envois seront perdus"
           }
         }
       }

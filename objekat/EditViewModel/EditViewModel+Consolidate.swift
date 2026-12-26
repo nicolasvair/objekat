@@ -727,16 +727,16 @@ extension EditViewModel {
                         L("consolidate.error.saveFirst.info"))
             return
         }
-        // Q-U6: ONE question for the whole selection, asked before the first render starts (the
-        // per-object hooks below then find nothing left to ask about).
+        // Q-U6: ONE question for the whole selection, asked before the first render starts (hence
+        // `.fold` below: what could be put right already is, only the lost sends of children remain).
         guard resolveMidChainSends(for: consolidateTargets()) else { return }
         for id in consolidateTargets() {
             // Re-resolved on each round: the previous round may have moved/wrapped the element.
             guard let o = find(id: id), !o.isConsolidateInstance, !isBaking(id) else { continue }
             if o.isGroup {
-                consolidate(groupID: id)
+                consolidate(groupID: id, midChainSends: .fold)
             } else if o.isClip || o.isMIDI {
-                consolidateClip(clipID: id)
+                consolidateClip(clipID: id, midChainSends: .fold)
             } else {
                 continue
             }

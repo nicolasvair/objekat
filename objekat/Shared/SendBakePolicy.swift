@@ -16,12 +16,11 @@ import Foundation
 //              lanes aimed at them)
 //     refuse   nothing is changed and the operation does not start (the default of the API)
 //
-// A send at `pre_fader` is NOT one of those: it is a BLOCKER (decided 10 October 2026, "for the moment").
-// The bake renders the object's fader into the wave, so a pre-fader send does not hear the same level
-// afterwards (measured: -21 -> -41 dB with the fader at -20 dB). Until that is settled, consolidating
-// or baking an object that carries one is REFUSED outright: no choice is offered, none of the three
-// above applies, and it wins over the concerned sends if the object has both. The refusal is the
-// view-model's / the API's; this file only names the sends that cause it (`preFaderBlockers`).
+// A send at `pre_fader` is concerned like them (M-MIX-25): the bake renders the object's fader into the wave, and the
+// send would no longer hear the same level.
+//
+// A GROUP also loses what its children send OUTSIDE it: inside the wave there is no child left to send. Nothing can be
+// folded there, so those sends are only LISTED (`isLost`): going on, whatever the choice, is accepting to lose them.
 //
 // PURE: no engine, no view-model. The view-model asks (`EditViewModel+SendBake`), then calls
 // `resolve` on the model BEFORE the existing bake path runs; that path is otherwise untouched.
@@ -42,46 +41,38 @@ enum SendBakePolicy {
         let objectName: String
         let auxID: UUID
         let position: SendPosition
+        /// The send of a child of the baked group towards an aux outside it: it goes with the child.
+        var isLost = false
     }
 
     /// True for the positions that tap upstream of the baked wave.
-    static func isConcerned(_ position: SendPosition) -> Bool {
-        switch position {
-        case .input, .chain:         return true
-        case .preFader, .postFader:  return false
-        }
-    }
+    static func isConcerned(_ position: SendPosition) -> Bool { position != .postFader }
 
-    /// True for the position that forbids the bake altogether (see the header).
-    static func blocksBake(_ position: SendPosition) -> Bool {
-        position == .preFader
-    }
-
-    /// The pre-fader sends of `object` ITSELF that forbid its bake. Like `concerned`, the children of
-    /// a group are not looked at (they are baked inside, as in INC 1). A placement that is already an
-    /// instance is not baked (every bake path skips it), so it never blocks.
-    static func preFaderBlockers(in object: SoundObject) -> [Concerned] {
-        guard !object.isAux, !object.isConsolidateInstance else { return [] }
-        return object.sends.compactMap { send in
-            guard let position = object.sendPosition(auxID: send.auxID), blocksBake(position) else { return nil }
-            return Concerned(objectID: object.id, objectName: object.displayName,
-                             auxID: send.auxID, position: position)
-        }
-    }
-
-    static func preFaderBlockers(in objects: [SoundObject]) -> [Concerned] {
-        objects.flatMap { preFaderBlockers(in: $0) }
-    }
-
-    /// The sends of `object` ITSELF (not of its children: those are baked inside, with their own aux
-    /// or lost with them, exactly as in INC 1) whose position is upstream of the bake.
+    /// What baking `object` breaks: its OWN sends taken upstream of the wave, then the sends of its children that go
+    /// outside it, whatever their position. A placement that is already an instance is not baked.
     static func concerned(in object: SoundObject) -> [Concerned] {
-        // An aux and the Main never send; a placement that is already an instance has no chain.
-        guard !object.isAux else { return [] }
-        return object.sends.compactMap { send in
+        guard !object.isAux, !object.isConsolidateInstance else { return [] }
+        let own = object.sends.compactMap { send -> Concerned? in
             guard let position = object.sendPosition(auxID: send.auxID), isConcerned(position) else { return nil }
-            return Concerned(objectID: object.id, objectName: object.displayName,
-                             auxID: send.auxID, position: position)
+            return Concerned(objectID: object.id, objectName: object.displayName, auxID: send.auxID, position: position)
+        }
+        guard case .group(let children, _) = object.kind else { return own }
+        let inside = ids(children)
+        func lost(_ o: SoundObject) -> [Concerned] {
+            let mine = o.sends.filter { !inside.contains($0.auxID) }.map {
+                Concerned(objectID: o.id, objectName: o.displayName, auxID: $0.auxID,
+                          position: o.sendPosition(auxID: $0.auxID) ?? .postFader, isLost: true)
+            }
+            guard case .group(let c, _) = o.kind else { return mine }
+            return mine + c.flatMap(lost)
+        }
+        return own + children.flatMap(lost)
+    }
+
+    private static func ids(_ objects: [SoundObject]) -> Set<UUID> {
+        objects.reduce(into: []) { all, o in
+            all.insert(o.id)
+            if case .group(let c, _) = o.kind { all.formUnion(ids(c)) }
         }
     }
 
@@ -89,10 +80,10 @@ enum SendBakePolicy {
         objects.flatMap { concerned(in: $0) }
     }
 
-    /// `object` once the choice is applied to its concerned sends. `refuse` changes nothing.
+    /// `object` once the choice is applied to its OWN concerned sends. `refuse` changes nothing.
     /// Sends that are not concerned are returned as they are.
     static func resolve(_ object: SoundObject, choice: Choice) -> SoundObject {
-        let targets = concerned(in: object).map(\.auxID)
+        let targets = concerned(in: object).filter { !$0.isLost }.map(\.auxID)
         guard choice != .refuse, !targets.isEmpty else { return object }
         var o = object
         switch choice {

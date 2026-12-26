@@ -34,8 +34,8 @@ Interface : [../interface/mixage.md](../interface/mixage.md) · Son : [../moteur
 - **M-MIX-22** Un geste qui rend un envoi impossible demande avant, en nommant l'objet et l'aux : continuer ou annuler. L'envoi reste alors dans le projet, éteint, avec sa raison ; il ne se rallume jamais seul. **[écart E-MIX-16]**
 - **M-MIX-23** Supprimer un aux supprime les envois vers lui et leurs courbes, dans la même annulation.
 - **M-MIX-24** Couper un aux duplique vers les deux moitiés les envois qu'il reçoit : niveau, point de prise, plugins, courbes.
-- **M-MIX-25** Consolider un objet dont un envoi ne suit pas le volume pose la même question que M-MIX-26. **[écart E-MIX-08]**
-- **M-MIX-26** Consolider un objet qui envoie depuis l'entrée ou la chaîne demande : passer en fin de chaîne avec suivi, supprimer, ou annuler. Pour un groupe, la question liste aussi les envois d'enfants qui seraient perdus. **[écart E-MIX-17]** L'API refuse par défaut.
+- **M-MIX-25** Consolider un objet dont un envoi ne suit pas le volume pose la même question que M-MIX-26.
+- **M-MIX-26** Consolider un objet qui envoie depuis l'entrée ou la chaîne demande : passer en fin de chaîne avec suivi, supprimer, ou annuler. Pour un groupe, la question liste aussi les envois d'enfants qui seraient perdus. L'API refuse par défaut.
 
 ## Sidechain
 

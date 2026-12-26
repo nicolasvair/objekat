@@ -977,8 +977,8 @@ def section_K(c):
     wait(c)
     dry, wet = measure(c, "K2", x, a, -6.0)
     level_and_index("K2 back in X: identical", dry, wet, -6.0)
-    c.send("stem.assign", {"stem": sy, "ids": [x]})
     c.send("stem.assign", {"stem": main, "ids": [a]})
+    c.send("stem.assign", {"stem": sy, "ids": [x]})
     wait(c)
     e = send_entry(c, x, a)
     check("K3: aux moved to the Main, sender in Y: reachable again", e is not None and e["status"] == "active", e)
@@ -2117,7 +2117,7 @@ def y2_placement(c, before_ids, x=None):
 
 
 def section_Y2(c):
-    print("\n--- Y2  consolidate: the sends that tap inside the chain (default refuse, fold, remove) and the pre-fader refusal")
+    print("\n--- Y2  consolidate: the sends that tap inside the chain (default refuse, fold, remove), a pre-fader one included")
     if REF:
         print("       (skipped in --ref)")
         return
@@ -2148,7 +2148,11 @@ def section_Y2(c):
     # --- the hand's path, headless: nobody can answer, so it is a refusal, journalled
     c.send("app.dialogs", {"clear": True})
     c.send("selection.set", {"ids": [x]})
-    c.send("selection.context_action", {"action": "consolidate_clip", "id": x})
+    try:
+        c.send("selection.context_action", {"action": "consolidate_clip", "id": x})
+        check("Y2 hand path (no interface): the command says that an answer is missing", False, "accepted")
+    except ObjekatError as e:
+        check("Y2 hand path (no interface): the command says that an answer is missing", e.code == "invalid_state" and "mid_chain_sends" in e.message, e)
     wait(c)
     dl = c.send("app.dialogs", {})
     mine = [d for d in dl.get("dialogs", []) if d.get("answer") == "refused"]
@@ -2210,76 +2214,50 @@ def section_Y2(c):
     except ObjekatError as e:
         check("Y2 input: refused by default", e.code == "invalid_state" and (e.details or [{}])[0].get("position") == "input", e)
 
-    # --- a pre-fader send is REFUSED (decided 10 October 2026, "for the moment"): no choice offered,
-    #     whatever mid_chain_sends says, with or without a fader on the clip; nothing changed, nothing baked
-    def refused_pre(label, x, a, **extra):
-        try:
-            c.send("consolidate.make", dict({"id": x}, **extra))
-            check("Y2 %s: refused" % label, False, "it was accepted")
-        except ObjekatError as e:
-            check("Y2 %s: invalid_state, message names pre_fader_send" % label,
-                  e.code == "invalid_state" and e.message.startswith("pre_fader_send"), "%s %s" % (e.code, e.message))
-            rows = e.details or []
-            check("Y2 %s: the error lists the send (object, aux, position)" % label,
-                  len(rows) == 1 and rows[0].get("aux") == a and rows[0].get("position") == "pre_fader", rows)
-
+    # --- a pre-fader send is concerned like the others (M-MIX-25): the bake holds the fader, it would no longer hear the same
     for tag, fader in (("pre", None), ("preF", -20.0)):
         x, a = y2_build(c, "Y2" + tag, {"position": "pre_fader"}, fader_db=fader)
         before = y2_fingerprint(c, x)
-        for label, extra in (("%s default" % tag, {}), ("%s mid_chain_sends=refuse" % tag, {"mid_chain_sends": "refuse"}),
-                             ("%s mid_chain_sends=fold" % tag, {"mid_chain_sends": "fold"}),
-                             ("%s mid_chain_sends=remove" % tag, {"mid_chain_sends": "remove"})):
-            refused_pre(label, x, a, **extra)
+        for extra in ({}, {"mid_chain_sends": "refuse"}):
+            try:
+                c.send("consolidate.make", dict({"id": x}, **extra))
+                check("Y2 %s %s: refused" % (tag, extra), False, "it was accepted")
+            except ObjekatError as e:
+                rows = e.details or []
+                check("Y2 %s %s: refused, the send listed" % (tag, extra), e.code == "invalid_state" and e.message.startswith("mid_chain_sends")
+                      and len(rows) == 1 and rows[0].get("aux") == a and rows[0].get("position") == "pre_fader" and rows[0].get("lost") is False, (e, rows))
         check("Y2 %s: the model is unchanged (fingerprint)" % tag, y2_fingerprint(c, x) == before)
-        check("Y2 %s: no render was started" % tag, c.send("consolidate.state").get("renders") == [],
-              c.send("consolidate.state"))
-        rows = c.send("send.list", {"id": x})["sends"]
-        check("Y2 %s: the send is still pre-fader" % tag, len(rows) == 1 and rows[0]["position"] == "pre_fader", rows)
+        ids0 = {o["id"] for o in c.send("object.list", {})["objects"]}
+        y2_consolidate(c, x, mid_chain_sends="fold")
+        pl = y2_placement(c, ids0, x)
+        rows = c.send("send.list", {"id": pl})["sends"] if pl else None
+        check("Y2 %s fold: the instance sends after its fader" % tag, rows and len(rows) == 1 and rows[0]["position"] == "post_fader", rows)
+        audit(c, "Y2 " + tag)
 
-    # --- the hand's path, headless: one message, journalled as reported, nothing changed
-    x, a = y2_build(c, "Y2preHand", {"position": "pre_fader"})
-    before = y2_fingerprint(c, x)
-    c.send("app.dialogs", {"clear": True})
-    c.send("selection.set", {"ids": [x]})
-    c.send("selection.context_action", {"action": "consolidate_clip", "id": x})
-    wait(c)
-    dl = c.send("app.dialogs", {})
-    mine = [d for d in dl.get("dialogs", []) if d.get("answer") == "reported"]
-    check("Y2 pre hand path: ONE message, journalled as reported (a single OK, no choice)",
-          len(mine) == 1 and len(dl.get("dialogs", [])) == 1, dl)
-    check("Y2 pre hand path: the message names the object's pre-fader send's aux (en)",
-          len(mine) == 1 and "pre-fader" in (mine[0].get("info") or "") and "before the fader" in (mine[0].get("info") or ""), mine)
-    check("Y2 pre hand path: the model is unchanged", y2_fingerprint(c, x) == before)
-    check("Y2 pre hand path: no render was started", c.send("consolidate.state").get("renders") == [])
-    audit(c, "Y2 pre")
-
-    # --- an object with BOTH a chain send and a pre-fader send: the pre-fader refusal wins
+    # --- an object with BOTH a chain send and a pre-fader send: one question for the two
     x, a = y2_build(c, "Y2both", chain)
     a2 = c.send("aux.create", {"start": 0.0, "end": 3.0, "lane": 9})["id"]
     c.send("send.create", {"id": x, "aux": a2, "position": "pre_fader"})
     settle(c)
-    before = y2_fingerprint(c, x)
-    for label, extra in (("both default", {}), ("both fold", {"mid_chain_sends": "fold"})):
-        try:
-            c.send("consolidate.make", dict({"id": x}, **extra))
-            check("Y2 %s: refused" % label, False, "it was accepted")
-        except ObjekatError as e:
-            rows = e.details or []
-            check("Y2 %s: the PRE-FADER refusal wins (message, one row = the pre-fader send)" % label,
-                  e.code == "invalid_state" and e.message.startswith("pre_fader_send")
-                  and len(rows) == 1 and rows[0].get("aux") == a2 and rows[0].get("position") == "pre_fader",
-                  "%s %s %s" % (e.code, e.message, rows))
-    check("Y2 both: nothing was folded (fingerprint)", y2_fingerprint(c, x) == before)
+    try:
+        c.send("consolidate.make", {"id": x})
+        check("Y2 both: refused", False, "it was accepted")
+    except ObjekatError as e:
+        check("Y2 both: the two are listed", {r.get("aux") for r in e.details or []} == {a, a2}, e.details)
     audit(c, "Y2 both")
 
-    # --- a group's OWN pre-fader send blocks the group, and the lone clip inside is not the group's concern
+    # --- a group: its own pre-fader send, and the child's send that leaves it (lost with the child, M-MIX-26)
     x, a = y2_build(c, "Y2grp", {"position": "post_fader"})
     g = grp(c, [x])
     c.send("send.create", {"id": g, "aux": a, "position": "pre_fader"})
     settle(c)
     before = y2_fingerprint(c, g)
-    refused_pre("group own", g, a)
-    check("Y2 group own: the model is unchanged (fingerprint)", y2_fingerprint(c, g) == before)
+    try:
+        c.send("consolidate.make", {"id": g})
+        check("Y2 group: refused", False, "it was accepted")
+    except ObjekatError as e:
+        check("Y2 group: its own send, then the child's, lost", [(r.get("object"), r.get("lost")) for r in e.details or []] == [(g, False), (x, True)], e.details)
+    check("Y2 group: the model is unchanged (fingerprint)", y2_fingerprint(c, g) == before)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -2579,7 +2557,7 @@ def section_PF(c):
         print("       (skipped in --ref)")
         return
     pipeline_offset_db(c)
-    # ---- (1) format 21: no tap, no marker
+    # ---- (1) format 25: no tap, no marker
     x, a = cast_siblings(c, "PF1")
     lay_trim_stages(c, x, -6.0, -3.0)
     c.send("object.set_gain", {"ids": [x], "db": -20.0})
@@ -2592,7 +2570,7 @@ def section_PF(c):
     path = out("PF1/project.objekat")
     d = json.load(open(path))
     blob = json.dumps(d["items"])      # not the _readme, which names both keys in prose
-    check("PF1: the post-fader file this build writes holds neither a marker nor a tap (it IS a format-21 shape)",
+    check("PF1: the post-fader file this build writes holds neither a marker nor a tap (it IS a plain shape)",
           "sendMarker" not in blob and '"tap"' not in blob, "")
     d["version"] = 21
     json.dump(d, open(path, "w"), indent=1)
@@ -2610,7 +2588,7 @@ def section_PF(c):
     check("PF1: saved as format 41 or later, and still without marker or tap", (d2.get("version") or 0) >= 41 and "sendMarker" not in blob2 and '"tap"' not in blob2,
           d2.get("version"))
 
-    # ---- (2) format 22 that breaks the rules: marker + tap, a duplicate marker, an orphan marker
+    # ---- (2) a file that breaks the rules: marker + tap, a duplicate marker, an orphan marker
     x, a = cast_siblings(c, "PF2")
     lay_trim_stages(c, x, -6.0, -3.0)
     c.send("send.create", {"id": x, "aux": a, "position": "chain", "index": 1})     # after the IN stage
@@ -3000,7 +2978,7 @@ def refused(label, fn, code="invalid_state", reason=None):
     except ObjekatError as e:
         why = (e.details or {}).get("reason") if isinstance(e.details, dict) else None
         check(label + ": refused (%s%s)" % (code, ", " + reason if reason else ""),
-              e.code == code and (reason is None or why == reason), "%s %s %s" % (e.code, e.message, e.details))
+              e.code == code and (reason is None or why == reason) and (word is None or word in e.message), "%s %s %s" % (e.code, e.message, e.details))
 
 
 # --------------------------------------------------------------------------------------------------
@@ -3453,7 +3431,7 @@ def section_Z3(c):
     c.send("project.open", {"path": path})
     wait(c)
     settle(c)
-    audit(c, "Z3b reopened as 22")
+    audit(c, "Z3b reopened as 25")
     c.send("project.save")
     d2 = json.load(open(path))
     check("Z3b: the format-22 file is re-saved as 24 with `items` identical",
@@ -4331,17 +4309,20 @@ def section_B3(c):
     db, _ = wet3(c, "B3remove_undone", a)
     near("B3 remove: undone: the wet", db, -12.0)
 
-    # --- pre-fader: refused, plugin or not
+    # --- pre-fader: concerned, and folding keeps its plugins
     x, a = y2_build(c, "B3pre", {"position": "pre_fader"})
     h, pid = add_on_send(c, "B3 pre", x, a, "gainTester", gain_db=-12.0)
     before = y2_fingerprint(c, x)
-    for extra in ({}, {"mid_chain_sends": "fold"}, {"mid_chain_sends": "remove"}):
-        try:
-            c.send("consolidate.make", dict({"id": x}, **extra))
-            check("B3 pre %s: refused" % extra, False, "accepted")
-        except ObjekatError as e:
-            check("B3 pre %s: refused pre_fader_send" % extra, e.code == "invalid_state" and e.message.startswith("pre_fader_send"), e)
+    try:
+        c.send("consolidate.make", {"id": x})
+        check("B3 pre: refused by default", False, "accepted")
+    except ObjekatError as e:
+        check("B3 pre: refused by default", e.code == "invalid_state" and e.message.startswith("mid_chain_sends"), e)
     check("B3 pre: nothing changed (fingerprint, the send's plugins included)", y2_fingerprint(c, x) == before)
+    y2_consolidate(c, x, mid_chain_sends="fold")
+    rows = c.send("send.list", {"id": x})["sends"]
+    check("B3 pre fold: post-fader, its plugin still there", len(rows) == 1 and rows[0]["position"] == "post_fader"
+          and [p["id"] for p in c.send("plugin.list", {"host": h})["plugins"]] == [pid], rows)
 
     # --- a group whose CHILD carries a mini-chain: baked, then un-baked
     fresh(c, "B3grp")
