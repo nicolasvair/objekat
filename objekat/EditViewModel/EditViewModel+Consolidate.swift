@@ -483,7 +483,8 @@ extension EditViewModel {
         // position 0 of the wave about to be written, which is the one of the wave it replaces —
         // the realignment of the instances is therefore the identity (δ = 0).
         let content = refreshConsolidateReferences(in: SoundObject.contentRoot(fromSidecar: original, def: def))
-        let restored = deepFreshCopy(content)
+        // Laid from zero on when it starts before (@see bakeShift): the wave is the same.
+        let restored = deepFreshCopy(Self.shiftingStarts(content, by: bakeShift(from: content.bakeSpan.start)))
 
         // Instantiates in the engine ALONE (not in `items`) and mutes so as to stay silent live.
         syncAdd(restored)
@@ -603,8 +604,7 @@ extension EditViewModel {
 
         bakingIDs.insert(groupID)
         watchBakeContent(groupID)   // a content edit stops the render at once
-        engine.renderGroup(toFileAsync: groupID.uuidString, filePath: wav.path,
-                           start: renderStart, end: renderEnd) { [weak self] ok in
+        let completion: (Bool) -> Void = { [weak self] ok in
             guard let self else { return }
             self.bakingIDs.remove(groupID)
             self.finishConsolidate(objectID: groupID, ok: ok, wav: wav, folder: folder,
@@ -612,6 +612,13 @@ extension EditViewModel {
                                             sourceOffset: sourceOffset,
                                             renderStart: renderStart, renderEnd: renderEnd,
                                             alsoLinkIDs: alsoLinkIDs, launchPrints: launchPrints)
+        }
+        if renderStart < 0, let live = find(id: groupID) {
+            renderShiftedCopy(of: live, liveID: groupID, asContent: false, to: wav,
+                              start: renderStart, end: renderEnd, completion: completion)
+        } else {
+            engine.renderGroup(toFileAsync: groupID.uuidString, filePath: wav.path,
+                               start: renderStart, end: renderEnd, completion: completion)
         }
     }
 
@@ -674,6 +681,11 @@ extension EditViewModel {
                                    defID: defID, original: content, sourceOffset: 0,
                                    renderStart: renderStart, renderEnd: renderEnd,
                                    alsoLinkIDs: alsoLinkIDs, launchPrints: launchPrints)
+        }
+        if renderStart < 0 {
+            renderShiftedCopy(of: content, liveID: clipID, asContent: true, to: wav,
+                              start: renderStart, end: renderEnd, completion: completion)
+            return
         }
         if OBJRustEngine.current() != nil { rustRenderContent[clipID] = content }
         engine.renderConsolidateContent(toFileAsync: clipID.uuidString, filePath: wav.path,
@@ -1178,6 +1190,11 @@ extension EditViewModel {
                                         nextRevision: nextRevision, oldWaveZero: oldWaveZero,
                                         renderStart: renderStart, renderEnd: renderEnd, variant: variant,
                                         remembered: remembered)
+        }
+        if renderStart < 0 {
+            renderShiftedCopy(of: content, liveID: placementID, asContent: true, to: wav,
+                              start: renderStart, end: renderEnd, completion: completion)
+            return
         }
         if OBJRustEngine.current() != nil { rustRenderContent[contentID] = content }
         engine.renderConsolidateContent(toFileAsync: contentID.uuidString, filePath: wav.path,

@@ -53,7 +53,6 @@
 | E-EDI-05 | I-EDI-09 | Sans zone, ⌥⌘D fait la même chose que ⌘D et recouvre la suite. |
 | E-EDI-06 | I-EDI-12 | Dans un consolidé ouvert, ⌘Z abandonne toute l'édition et le referme (`performUndoShortcut`), comme Échap. Travail délicat. |
 | E-EDI-07 | S-EDI-08 | Couper pendant la lecture laisse un bloc audio de silence sur l'objet coupé (commentaire de `cutAsked`, jamais mesuré ici). Travail délicat dans le moteur. |
-| E-GRP-01 | M-GRP-26 | Elle est remplacée par du silence. |
 | E-GRP-02 | M-GRP-25 | Il le fait sans prévenir. |
 | E-GRP-03 | I-GRP-01 | Le groupe se pose par-dessus l'objet resté entre les autres (`createGroup`, `makeSubgroup`). |
 | E-GRP-04 | I-GRP-01 | Un objet d'un groupe et un objet hors groupe : le premier est ignoré sans le dire. Deux objets de deux groupes : rien ne se passe (`createGroupFromSelection`). |

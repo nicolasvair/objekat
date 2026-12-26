@@ -121,7 +121,7 @@ extension EditViewModel {
             cancelledBakes[id] = tell
             NSLog("[OBJECT] consolidation of \(id): " + (tell ? "content edited" : "object gone")
                   + " during the render — render stopped")
-            engine?.cancelRender(forObject: id.uuidString)
+            engine?.cancelRender(forObject: (bakeRenderKeys[id] ?? id).uuidString)
         }
     }
 
