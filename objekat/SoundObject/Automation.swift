@@ -87,23 +87,6 @@ enum ParamRef: Codable, Equatable, Hashable {
         }
     }
 
-    /// The short name shown at the head of a row, WITHOUT resolving any external name: a send or
-    /// a plugin parameter only has a readable name if you ask the project (the aux's name, the
-    /// plugin's name). The full label is composed on the view-model's side
-    /// (@see EditViewModel.automationLabel).
-    var shortLabel: String {
-        switch self {
-        case .volume:       return "volume"
-        case .pan:          return "pan"
-        case .chainInGain:  return "trim in"
-        case .chainOutGain: return "trim out"
-        case .send:         return "envoi"
-        case .plugin:       return "plugin"
-        case .speed:        return "vitesse"
-        case .videoEffect:  return "image"
-        }
-    }
-
     /// The parameter's value range — the VERTICAL axis of its automation row. The bounds are the
     /// ones the inspector already imposes (fader: -96…40 dB, send: `sendMinDb`…`sendMaxDb`), so
     /// that a curve and the static setting talk about the same scale.

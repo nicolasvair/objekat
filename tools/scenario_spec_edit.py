@@ -220,5 +220,19 @@ def what_attracts(t):
     t.check("a group carried away is not pulled by its own children", near(land(g, 0.17), 5.0), land(g, 0.17))
 
 
+@section("I-CRB-01")
+def automation_rows_are_named(t):
+    import json, os, re
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "objekat")
+    code = open(os.path.join(root, "EditViewModel", "EditViewModel+Automation.swift"), encoding="utf-8").read()
+    body = code[code.index("func automationLabel("):]; body = body[:body.index("func automationReadout")]
+    strings = json.load(open(os.path.join(root, "Resources", "Localizable.xcstrings"), encoding="utf-8"))["strings"]
+    keys = re.findall(r'L\("([^"]+)"', body)
+    t.check("every row's name is in the three languages",
+            len(keys) >= 7 and all({"fr", "en", "es"} <= set(strings[k]["localizations"]) for k in keys), keys)
+    said = [strings["automation.label.speed"]["localizations"][l]["stringUnit"]["value"] for l in ("fr", "en", "es")]
+    t.check("the speed row changes with the language", len(set(said)) == 3, said)
+
+
 if __name__ == "__main__":
     main(__doc__)

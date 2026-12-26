@@ -4,7 +4,7 @@ Modèle : [../modele/courbes.md](../modele/courbes.md) · Son : [../moteur/courb
 
 ## Automations
 
-- **I-CRB-01** Les automations s'ouvrent en bande sous l'objet, une ligne par paramètre. **[écart E-CRB-01]**
+- **I-CRB-01** Les automations s'ouvrent en bande sous l'objet, une ligne par paramètre.
 - **I-CRB-02** Une ligne sans point montre le réglage de l'objet ; la glisser le change. Pour un paramètre de plugin, il faut d'abord poser un point.
 - **I-CRB-03** Double-clic : crée un point, ou supprime celui qui est sous le pointeur.
 - **I-CRB-04** Glisser un segment le monte ou le descend en entier. ⌥ glisser ou ⌥ molette le courbe ; ⌥ double-clic le redresse. Un segment plat ne se courbe pas. La molette seule sur une ligne la monte ou la descend. ⌘ inverse l'aimant à la grille.
