@@ -5086,19 +5086,18 @@ struct TimelineView: View {
             || now - vZoomLastEventTime < Self.zoomSessionIdleGap
     }
 
-    /// The horizontal zoom's fixed point: the BLACK CURSOR (the editing caret), which coincides
-    /// with the start of the time selection when there is one (every piece of code that lays a
-    /// selection calls `onMoveCursor` on its left bound). When it is off screen it cannot serve as
-    /// a visual reference — we then zoom on the centre of the window, which keeps what one is
-    /// looking at in view. That choice is only made when a session OPENS, never during it.
+    /// The horizontal zoom's fixed point: the BLACK CURSOR (the insertion point), which coincides with the start of
+    /// the time selection when there is one (every piece of code that lays a selection calls `onMoveCursor` on its
+    /// left bound). Chosen when a session OPENS, never during it (@see ZoomAnchor).
     private func openHorizontalZoomSession() {
-        let pps = pixelsPerSecond
-        let cursorX = CGFloat(currentSelectionCursor * pps)
-        let isCursorVisible = cursorX >= scrollOffsetX && cursorX <= scrollOffsetX + viewportWidth
-        hZoomAnchorTime = isCursorVisible
-            ? currentSelectionCursor
-            : Double((scrollOffsetX + viewportWidth / 2) / CGFloat(pps))
-        hZoomAnchorViewportX = CGFloat(hZoomAnchorTime * pps) - scrollOffsetX
+        let laid = viewModel.caretLane != nil || viewModel.timeSelection != nil || !viewModel.selectedIDs.isEmpty
+        let x = CGFloat(currentSelectionCursor * pixelsPerSecond) - scrollOffsetX
+        let onScreen = x >= 0 && x <= viewportWidth
+        let anchor = ZoomAnchor.horizontal(cursor: laid || onScreen ? currentSelectionCursor : nil,
+                                           pixelsPerSecond: pixelsPerSecond, scrollX: scrollOffsetX,
+                                           viewportWidth: viewportWidth)
+        hZoomAnchorTime = anchor.time
+        hZoomAnchorViewportX = anchor.viewportX
         hZoomLockedY = scrollOffsetY
     }
 

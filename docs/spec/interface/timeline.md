@@ -62,7 +62,7 @@ Modèle : [../modele/edition.md](../modele/edition.md) · Courbes et fondus : [c
 
 ## Zoom et navigation
 
-- **I-TIM-38** R et T dézooment et zooment dans le temps ; ⌥R et ⌥T en hauteur. ⌘ molette fait les deux, l'axe étant fixé au début du geste. En largeur, le zoom se centre sur le curseur, même hors de l'écran, à défaut au milieu de l'écran. **[écart E-TIM-04]** En hauteur, sur la sélection, à défaut le point d'insertion, à défaut le milieu.
+- **I-TIM-38** R et T dézooment et zooment dans le temps ; ⌥R et ⌥T en hauteur. ⌘ molette fait les deux, l'axe étant fixé au début du geste. En largeur, le zoom se centre sur le curseur, même hors de l'écran, à défaut au milieu de l'écran. En hauteur, sur la sélection, à défaut le point d'insertion, à défaut le milieu.
 - **I-TIM-39** Une grille par projet : secondes, ou mesures et temps.
 - **I-TIM-40** ⌥ clic dans la règle : la lecture saute à cet endroit.
 
