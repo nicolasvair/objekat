@@ -17,7 +17,6 @@
 | E-VID-07 | M-VID-09, I-VID-11 | L'effet Transformation et ses poignées n'existent pas ; une image est toujours ajustée au cadre et centrée (`VideoComposer.fitted`). |
 | E-VID-08 | M-EXP-01, I-VID-12 | MP4 en H.264 seulement, à débit fixe selon la taille et la cadence (`VideoExportRenderer`). Ni H.265, ni ProRes, ni choix de qualité ; la taille estimée est vide pour une vidéo (`ExportPanelView`). |
 | E-VID-09 | M-EXP-05 | La file refuse une vidéo (`export.queue.error.video`) ; son image est lue dans le projet ouvert (`videoExportFrame`). |
-| E-PLG-02 | I-PLG-08 | Seul le nom d'une carte se glisse et se double-clique : les marges et la ligne du VU n'y répondent pas (`SynopticCardViews`). |
 | E-PLG-04 | I-PLG-13 | Pas d'interrupteur dans la fenêtre du plugin. |
 | E-LIE-02 | M-LIE-10 | Melodyne est accepté sur un clip qui a une courbe de vitesse (`ARAEligibility.refusal` ne lit que la vitesse fixe), et l'API accepte une courbe sur un clip Melodyne. |
 | E-LIE-03 | I-LIE-09 | Boucler un groupe qui contient un clip Melodyne, ou changer la vitesse ou le sens d'une sélection qui en contient un, ne fait rien sans le dire (`SynopticBoundView`, `ObjectInspectorView`). |
