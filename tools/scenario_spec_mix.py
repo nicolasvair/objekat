@@ -103,6 +103,28 @@ def bin_follows_the_stem(t):
     t.check("a stem deleted: the next one's bin follows, a named one never does", names()[1:] == ["Stem 2", "My bin"], names())
 
 
+@section("M-MIX-11")
+def a_stem_has_no_level(t):
+    c = t.open(); st = c("stem.add", name="S")["id"]; other = c("stem.add", name="T")["id"]; main = c("stem.list")["main"]
+    a = add(c, t.sine("a.wav")); c("stem.assign", stem=st, ids=[a]); p = t.path("p", "p.objekat"); doc = saved(c, p)
+    e = c.fails("stem.set_gain", id=st, db=-6)
+    t.check("no gain to set, and what to do instead", e and e.code == "invalid_state" and "gain stage" in e.message, e)
+    t.check("nothing of it in the list nor in the file", "gain_db" not in c("stem.list")["stems"][0] and all("gainDb" not in s for s in doc["stems"]))
+    top = lambda x: B.db(max(abs(v) for v in x[0][SR // 2:])); flat = top(c.export(t.path("flat.wav"), end=2))
+    c("plugin.add_gain_stage", host=main, face="gain", gain_db=-3.0); x = top(c.export(t.path("stage.wav"), end=2))
+    t.check("a gain stage on the Main does it", abs(x - flat + 3) < 0.02, x - flat)
+    def old(d):                                                                      # what a session of format 56 holds
+        d["version"] = 56
+        for s, dB in zip(d["stems"], (-5.0, -30.0, -120.0)): s["gainDb"] = dB; s["plugins"] = []
+    rewrite(p, old); c("app.set_dialog_policy", policy="assume_no"); c("project.open", path=p); c.idle()
+    x = top(c.export(t.path("old.wav"), end=2)); t.check("an old project keeps its level (-30 on the stem, -5 on the Main)", abs(x - flat + 35) < 0.05, x - flat)
+    heard = level_played(c, main); t.check("…in playback too", abs(heard - (flat - 35)) < 0.4, (heard, flat - 35))
+    n = [len(c("plugin.list", host=h)["plugins"]) for h in (main, st, other)]; t.check("…by gain stages: one, two, one", n == [1, 2, 1], n)
+    d = saved(c, p); t.check("saved again: format 57, no gain left", d["version"] >= 57 and all("gainDb" not in s for s in d["stems"]), d["version"])
+    c("project.open", path=p); c.idle(); x = top(c.export(t.path("again.wav"), end=2)); t.check("…and it opens at the same level", abs(x - flat + 35) < 0.05, x - flat)
+    c("stem.assign", stem=other, ids=[a]); x = top(c.export(t.path("mute.wav"), end=2)); t.check("a stem at -120 stays silent", x < -90, x)
+
+
 @section("M-MIX-34")
 def solo_of_what_is_gone(t):
     c = t.open(); a, b = add(c, t.sine("a.wav")), add(c, t.sine("b.wav", hz=330), lane=1)

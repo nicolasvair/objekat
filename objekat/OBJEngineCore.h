@@ -152,13 +152,10 @@
        fromStemID:(NSString* _Nullable)oldStemID
          toStemID:(NSString* _Nullable)newStemID;
 
-// Mixer (increment 1) : VU + gain des stems et du master (sortie générale).
+// Mixer : VU des stems et du master (sortie générale). Un bus n'a pas de niveau à lui (M-MIX-11).
 // audioLevelForStem / audioLevelForMaster : niveau 0..1 (RMS -60..0 dB), à poller pour le VU.
-// setStemGain / setMasterGain : niveau de bus en dB (mastering = plugins sur le master).
 - (float)audioLevelForStem:(NSString*)stemID;
-- (void)setStemGain:(float)dB stemID:(NSString*)stemID;
 - (float)audioLevelForMaster;
-- (void)setMasterGain:(float)dB;
 
 // Routage du bus vers le Main (master). YES = sortie du FolderTrack vers le device par défaut
 // (sommé dans le Main, défaut) ; NO = sortie détachée (le bus ne contribue plus au Main ; son VU,

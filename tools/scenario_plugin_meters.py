@@ -136,7 +136,7 @@ def main():
         cmd("project.new")
         stems = cmd("stem.list")
         MAIN = stems["main"]
-        cmd("stem.set_gain", id=MAIN, db=-60)         # nearly silent in the room: the meters sit BEFORE it
+        cmd("plugin.add_gain_stage", host=MAIN, face="gain", gain_db=-12)     # quieter in the room: the meters sit BEFORE it
 
         # ---- the chain [Gain 0 -> Gain -20] ---------------------------------------------------------
         X = cmd("object.add", path=TONE, lane=0, start=0)["id"]

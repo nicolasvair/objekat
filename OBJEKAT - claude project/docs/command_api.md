@@ -2715,6 +2715,10 @@ The answer: `inserted` (seconds), `cut_count`, `shifted_count`, `markers_follow`
 `timesel.ripple_delete` now carries the comments the same way when the marks follow (one starting
 inside the removed span goes, one after it slides back).
 
+A **stem has no level** (nor the Main): `stem.set_gain` always answers `invalid_state` and names what to do instead, a
+gain stage in its chain (`plugin.add_gain_stage {host: <stem>, face: "gain", gain_db}`). `stem.recolor` takes `color_index`
+(0…8) or `color_hex` (`"#RRGGBB"`; one of the palette's is taken as the palette's); `stem.list` answers both.
+
 ### Solo, and the windows it holds open
 
 `solo.set` puts objects into the **confirmed** solo layer (`on: false` takes them out), exactly as

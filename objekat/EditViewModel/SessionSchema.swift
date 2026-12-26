@@ -18,7 +18,7 @@ enum SessionSchema {
 
     /// Version of the session format. THIS is where it gets bumped, along with the text that
     /// describes it.
-    static let formatVersion = 56
+    static let formatVersion = 57
 
     /// One entry per line: JSON has no multi-line string, and an array stays readable in the raw
     /// file where one long string full of `\n` does not.
@@ -118,8 +118,11 @@ enum SessionSchema {
         "volume — in dB (0 = neutral). pan — -1 (left) to +1 (right). isMuted — bool.",
         "",
         "stems — the output buses. An object leaves through the bus named by its stemID; stemID",
-        "  absent = the main bus.",
-        "sends — sends towards an aux object: { auxID, levelDb, enabled, tap? }. ONE per (object, aux). Since",
+        "  absent = the main bus. A stem has a colour (colorIndex, 0..8 in the app's palette; colorHex, 0xRRGGBB as an",
+        "  integer, wins over it), a chain, a mute and routeToMain — NO LEVEL, the Main neither: a gain stage at the end",
+        "  of its plugins gives it one. Up to format 56 a stem had a gainDb (opening the file turns it into that gain",
+        "  stage) and the palette had a tenth colour at index 7 (kept as a colorHex; 8 and 9 became 7 and 8).",
+        "sends — sends towards an aux object: { auxID, levelDb, enabled, tap?, refusal? }. ONE per (object, aux). Since",
         "  format 21 an object reaches ANY aux of its own stem or of the Main, in any group at any depth",
         "  (a send to an aux in another stem, to a non-aux, or that would make the aux's return run before",
         "  its own sender stays written and is silent: the app says why). A group's mute silences its",

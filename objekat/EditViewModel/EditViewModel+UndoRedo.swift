@@ -267,8 +267,7 @@ extension EditViewModel {
                 }
                 compileRack(objectID: stem.id)
             }
-            syncStemGains()     // bus gains restored in the model → pushed back to the engine
-            syncStemRouting()   // the same for the buses detached from the Main
+            syncStemRouting()   // the buses detached from the Main: pushed back to the engine
             refreshAudibility() // bus mutes restored → recomposes the silence of every object
         }
 

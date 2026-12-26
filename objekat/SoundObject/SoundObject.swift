@@ -40,8 +40,8 @@ struct Stem: Identifiable, Codable, Equatable {
     /// A FREE colour, 0xRRGGBB: it wins over `colorIndex`. nil = the palette's.
     var colorHex: Int? = nil
     var format: StemFormat
-    /// The bus level in dB (mixer). Optional = backwards compatibility with earlier projects (nil ⇒ 0 dB).
-    var gainDb: Float? = nil
+    /// DECODE-ONLY: the bus level in dB of a file written before format 57 (@see StemFormat57). A stem has no level.
+    var legacyGainDb: Float? = nil
 
     // The bus's FX chain (INC 2): the same fields as a SoundObject. The bus (the stem's FolderTrack,
     // or getMasterPluginList() for the Main) hosts a user rack through the same signal pipeline.
@@ -70,8 +70,8 @@ struct Stem: Identifiable, Codable, Equatable {
     /// if it carries plugins.
     var needsChainCompile: Bool { !plugins.isEmpty }
 
-    init(id: UUID, name: String, colorIndex: Int, format: StemFormat,
-         gainDb: Float? = nil, plugins: [ObjectPlugin] = [],
+    init(id: UUID, name: String, colorIndex: Int, colorHex: Int? = nil, format: StemFormat,
+         plugins: [ObjectPlugin] = [],
          routeToMain: Bool = true, muted: Bool = false) {
         self.id = id; self.name = name; self.colorIndex = colorIndex; self.colorHex = colorHex; self.format = format
         self.plugins = plugins
@@ -80,7 +80,7 @@ struct Stem: Identifiable, Codable, Equatable {
 
     // Backwards-compatible decoding: absent FX fields (projects earlier than INC 2) ⇒ neutral values.
     enum CodingKeys: String, CodingKey {
-        case id, name, colorIndex, format, gainDb, plugins, chainInGainDb, chainOutGainDb, routeToMain, muted
+        case id, name, colorIndex, colorHex, format, gainDb, plugins, chainInGainDb, chainOutGainDb, routeToMain, muted
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -88,21 +88,22 @@ struct Stem: Identifiable, Codable, Equatable {
         name          = try c.decode(String.self, forKey: .name)
         colorIndex    = try c.decode(Int.self, forKey: .colorIndex)
         format        = try c.decode(StemFormat.self, forKey: .format)
-        gainDb        = try c.decodeIfPresent(Float.self, forKey: .gainDb)
+        colorHex      = try c.decodeIfPresent(Int.self, forKey: .colorHex)
+        legacyGainDb  = try c.decodeIfPresent(Float.self, forKey: .gainDb)
         plugins       = try c.decodeIfPresent([ObjectPlugin].self, forKey: .plugins) ?? []
         legacyChainInGainDb  = try c.decodeIfPresent(Float.self, forKey: .chainInGainDb) ?? 0
         legacyChainOutGainDb = try c.decodeIfPresent(Float.self, forKey: .chainOutGainDb) ?? 0
         routeToMain   = try c.decodeIfPresent(Bool.self, forKey: .routeToMain) ?? true
         muted         = try c.decodeIfPresent(Bool.self, forKey: .muted) ?? false
     }
-    /// The legacy trims are never written (format 25: they are gain stages, @see LegacyGainMigration).
+    /// The legacy trims and the legacy gain are never written (they are gain stages, @see LegacyGainMigration, StemFormat57).
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(id, forKey: .id)
         try c.encode(name, forKey: .name)
         try c.encode(colorIndex, forKey: .colorIndex)
         try c.encode(format, forKey: .format)
-        try c.encodeIfPresent(gainDb, forKey: .gainDb)
+        try c.encodeIfPresent(colorHex, forKey: .colorHex)
         try c.encode(plugins, forKey: .plugins)
         try c.encode(routeToMain, forKey: .routeToMain)
         try c.encode(muted, forKey: .muted)

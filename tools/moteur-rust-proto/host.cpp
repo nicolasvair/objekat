@@ -518,7 +518,7 @@ static bool loadPlan (Plan& p, const juce::var& d, const juce::File& folder, boo
     p.tempo = num (d, "tempo", 120); auto& clock = *p.transport; clock.bpm = p.tempo; clock.sr = p.sr; clock.num = (int) num (d, "timeSigNumerator", 4); clock.den = std::max (1, (int) num (d, "timeSigDenominator", 4)); const auto stems = d["stems"]; int master = -1;
     auto stem = [&] (const juce::var& s, int parent) {
         OPNode n {}; n.kind = parent < 0 ? OP_MASTER : OP_STEM; n.parent = parent; n.speed = 1;
-        n.muted = (bool) s["muted"] ? 1 : p.detach && parent >= 0 && ! s["routeToMain"].isVoid() && ! (bool) s["routeToMain"] ? 2 : 0; n.gain_db = (float) num (s, "gainDb");
+        n.muted = (bool) s["muted"] ? 1 : p.wetOnly.contains (s["id"].toString()) || p.detach && parent >= 0 && ! s["routeToMain"].isVoid() && ! (bool) s["routeToMain"] ? 2 : 0;
         const int k = addNode (p, n); addPlugins (p, p.fx[(size_t) k], s["plugins"]); p.stems[s["id"].toString()] = k; p.names[(size_t) k] = "stem " + s["id"].toString(); return k;
     };
     pluginsOnObjects (d["items"], p.onObjects);

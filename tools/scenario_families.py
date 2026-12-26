@@ -942,7 +942,7 @@ with ObjekatClient(SOCK) as c:
     sid = s["id"]
     step("stem.list",         lambda: c.send("stem.list"))
     step("stem.assign",       lambda: c.send("stem.assign", {"stem": sid, "ids": [ida]}))
-    step("stem.set_gain",     lambda: c.send("stem.set_gain", {"id": sid, "db": -3}))
+    step("gain of a stem",    lambda: c.send("plugin.add_gain_stage", {"host": sid, "face": "gain", "gain_db": -3}))
     step("stem.mute",         lambda: c.send("stem.mute", {"id": sid, "muted": True}))
     step("stem.mute off",     lambda: c.send("stem.mute", {"id": sid, "muted": False}))
     step("stem.route_to_main", lambda: c.send("stem.route_to_main", {"id": sid, "on": False}))

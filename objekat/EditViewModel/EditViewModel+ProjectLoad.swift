@@ -212,7 +212,8 @@ extension EditViewModel {
                                        repairPluginIDs: Bool = false)
         -> (duplicates: [PluginIDUniqueness.DuplicateDetail], repaired: Int) {
         newerFormatVersion = doc.version > SessionSchema.formatVersion ? doc.version : nil
-        let docStems = doc.stems ?? []
+        var docStems = doc.stems ?? []
+        StemFormat57.migrate(&docStems, from: doc.version)
         let duplicates = PluginIDUniqueness.duplicateDetails(items: doc.items, stems: docStems,
                                                              fxLinks: doc.fxLinks ?? [])
         var fixed = Self.repairedForLoad(items: doc.items, stems: docStems,
@@ -421,7 +422,6 @@ extension EditViewModel {
 
     private func performStemsRouting() {
         resyncAllSends()
-        syncStemGains()
         syncStemPlugins()
         syncStemRouting()
         refreshAudibility()

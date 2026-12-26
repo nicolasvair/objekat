@@ -81,9 +81,8 @@ extension EditViewModel {
         return stems.first(where: { $0.id == sid }) ?? stems.first
     }
 
-    // A note on undo: the DISCRETE operations (creating/deleting/renaming/recolouring/detaching a
-    // stem) push an undo; setStemGain stays undo-free (a continuous setting during a
-    // drag, the same convention as updateVolume — the gesture's undo is pushed by the caller).
+    // Creating, deleting, renaming, recolouring, detaching a stem: each pushes its undo. A stem has no level of its own
+    // (M-MIX-11): a gain stage in its chain gives it one.
     @discardableResult
     func addStem(name: String, colorIndex: Int = 1, format: StemFormat = .stereo) -> UUID {
         pushUndo()
@@ -259,36 +258,13 @@ extension EditViewModel {
         return !digits.isEmpty && digits.allSatisfy(\.isASCII) && digits.allSatisfy(\.isNumber)
     }
 
-    // MARK: - Mixer (increment 1): the gain + meter of the stems and of the master
+    // MARK: - The meters of the stems and of the master
 
     /// The 0..1 (peak) level at the bus's output, to be polled for the meter. Main = the general output (master).
     func stemLevel(_ stemID: UUID) -> Float {
         guard let engine else { return 0 }
         if stemID == mainStemID { return engine.audioLevelForMaster() }
         return engine.audioLevel(forStem: stemID.uuidString)
-    }
-
-    /// The bus gain in dB (the model; nil ⇒ 0). Main = the master volume.
-    func stemGainDb(_ stemID: UUID) -> Float {
-        stems.first(where: { $0.id == stemID })?.gainDb ?? 0
-    }
-
-    /// Sets the bus gain live (engine) + persists it in the model.
-    func setStemGain(_ stemID: UUID, dB: Float) {
-        guard let i = stems.firstIndex(where: { $0.id == stemID }) else { return }
-        stems[i].gainDb = dB
-        if stemID == mainStemID { engine?.setMasterGain(dB) }
-        else { engine?.setStemGain(dB, stemID: stemID.uuidString) }
-        isDirty = true
-    }
-
-    /// Reapplies the remembered bus gains to the engine (to be called after loading a project).
-    func syncStemGains() {
-        for stem in stems {
-            let dB = stem.gainDb ?? 0
-            if stem.id == mainStemID { engine?.setMasterGain(dB) }
-            else { engine?.setStemGain(dB, stemID: stem.id.uuidString) }
-        }
     }
 
     /// The routing of a stem's output to the Main (master). false = a detached bus (no longer

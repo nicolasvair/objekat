@@ -3212,9 +3212,7 @@ static void objCensusContainer(te::ContainerClip& cc, int depth, OBJContainerCen
     auto editTree = te::createEmptyEdit(*_engine);
     // Not `te::loadEditFromState`: it builds its Edit::Options with the engine's DEFAULT master
     // volume, `defaultMasterVolumedB = -3 dB`, which lands on the master VolumeAndPanPlugin when
-    // the tree has none. The model's Main says 0 dB and nobody pushes it to the engine until a
-    // gesture (an undo, `setMasterGain`) does — so every export / playback of a fresh session
-    // came out 3 dB under the source, and 3 dB louder after the first undo. Same Options as
+    // the tree has none. The Main has no level (M-MIX-11): it must be 0 dB. Same Options as
     // `loadEditFromState` (@see tracktion_EditFileOperations.cpp), except that one value.
     {
         auto projectID = te::ProjectItemID::fromProperty(editTree, te::IDs::projectID);
@@ -7597,8 +7595,8 @@ static void objLayBridgeWires(te::Plugin& plugin) {
     folderTrack->setName("Stem " + shortID);
     _stemBusMap[sKey] = folderTrack.get();
 
-    // Mixer : ObjGain (niveau de bus) puis LevelMeter (VU sortie) en fin de chaîne du folder.
-    // Les FX user du bus viendront s'insérer DEVANT le gain (@see userInsertIndexForKey:).
+    // Un ObjGain NEUTRE (un bus n'a pas de niveau : c'est le repère de fin de ses plugins) puis le LevelMeter du VU,
+    // en fin de chaîne du folder. Les FX user du bus viendront s'insérer DEVANT (@see userInsertIndexForKey:).
     auto& pl = folderTrack->pluginList;
     if (auto g = pl.insertPlugin(te::ObjGainPlugin::create(), pl.size()))
         _stemGainMap[sKey] = g;
@@ -7668,12 +7666,6 @@ static void objLayBridgeWires(te::Plugin& plugin) {
     return std::max(0.0f, std::min(1.0f, (dB + 60.0f) / 60.0f));
 }
 
-- (void)setStemGain:(float)dB stemID:(NSString*)stemID {
-    auto it = _stemGainMap.find(std::string([stemID UTF8String]));
-    if (it == _stemGainMap.end()) return;
-    if (auto* g = dynamic_cast<te::ObjGainPlugin*>(it->second.get())) g->setGainDb(dB);
-}
-
 // Détache / rattache la sortie du bus au Main. Le FolderTrack submix route par défaut vers le
 // device de sortie (= sommé dans le master). routeToMain=NO → sortie sur un device ID vide :
 // plus aucun signal n'atteint le Main. Le VU du bus (LevelMeter en amont dans le folder) reste
@@ -7739,12 +7731,6 @@ static void objLayBridgeWires(te::Plugin& plugin) {
     float dB = std::max(_masterMeterClient->getAndClearAudioLevel(0).dB,
                         _masterMeterClient->getAndClearAudioLevel(1).dB);
     return std::max(0.0f, std::min(1.0f, (dB + 60.0f) / 60.0f));
-}
-
-- (void)setMasterGain:(float)dB {
-    if (!_edit) return;
-    if (auto vol = _edit->getMasterVolumePlugin())
-        vol->setVolumeDb(dB);
 }
 
 - (void)disbandStemBus:(NSString*)stemID memberIDs:(NSArray<NSString*>*)memberIDs {

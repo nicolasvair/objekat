@@ -17,7 +17,7 @@ Interface : [../interface/mixage.md](../interface/mixage.md) · Son : [../moteur
 - **M-MIX-08** Volume d'un objet : -96 à +40 dB, -96 étant le silence. Pan : -1 à +1.
 - **M-MIX-09** Un étage de gain (gain ±24 dB, pan, mute) se place dans la chaîne comme un plugin : automatisable et liable, sans fenêtre.
 - **M-MIX-10** Un étage de gain de la chaîne principale change la forme d'onde dessinée ; dans une branche parallèle ou un envoi, non. Son pan et son mute ne la changent pas. Volume ou gain sous courbe : la forme d'onde suit la courbe. **[écart E-MIX-14]**
-- **M-MIX-11** Un stem est un canal d'export : il n'a pas de volume, le Main non plus. Pour changer son niveau, on pose un étage de gain dans sa chaîne. **[écart E-MIX-05]**
+- **M-MIX-11** Un stem est un canal d'export : il n'a pas de volume, le Main non plus. Pour changer son niveau, on pose un étage de gain dans sa chaîne.
 
 ## Envois
 

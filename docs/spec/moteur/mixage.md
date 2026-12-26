@@ -7,7 +7,7 @@ Ce qu'on entend, quel que soit le moteur. Modèle : [../modele/mixage.md](../mod
 - **S-MIX-01** Objet : source, plugins, volume et pan, fenêtre et fondus, puis sa sortie.
 - **S-MIX-02** Groupe : somme de ses enfants, puis la même chaîne. Aux : somme de ses envois, puis la même chaîne.
 - **S-MIX-03** Un objet sort à un seul endroit : son groupe, sinon son stem.
-- **S-MIX-04** Stem : somme, plugins, VU, puis le Main. Main : somme, plugins, VU, puis la sortie. **[écart E-MIX-05]**
+- **S-MIX-04** Stem : somme, plugins, VU, puis le Main. Main : somme, plugins, VU, puis la sortie.
 - **S-MIX-05** Un stem détaché calcule toujours et son VU vit, mais rien n'arrive au Main. Ses objets alimentent quand même les aux du Main.
 - **S-MIX-06** La fenêtre coupe tout, queues d'effets comprises. Un bus qui doit résonner au-delà est déclaré infini.
 
