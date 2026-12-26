@@ -3970,13 +3970,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ningún custom script. Crea uno aquí o deja una carpeta en «Custom Scripts»."
+            "value": "Ningún custom script. Cree uno aquí o deje una carpeta en «Custom Scripts»."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aucun custom script. Crée-en un ici ou dépose un dossier dans « Custom Scripts »."
+            "value": "Aucun custom script. Créez-en un ici ou déposez un dossier dans « Custom Scripts »."
           }
         }
       }
@@ -4315,13 +4315,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "falló — desactiva / activa para relanzar"
+            "value": "falló — desactive / active para relanzar"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "planté — désactive / réactive pour relancer"
+            "value": "planté — désactivez / réactivez pour relancer"
           }
         }
       }
