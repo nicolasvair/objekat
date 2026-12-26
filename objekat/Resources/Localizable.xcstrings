@@ -7063,6 +7063,29 @@
         }
       }
     },
+    "export.format.mov": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ProRes %@ + 24-bit PCM"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ProRes %@ + PCM 24 bits"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ProRes %@ + PCM 24 bits"
+          }
+        }
+      }
+    },
     "export.format.mp3Stereo": {
       "extractionState": "manual",
       "localizations": {
@@ -7092,19 +7115,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "H.264 + AAC, picture of the first video"
+            "value": "%@ + AAC"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "H.264 + AAC, imagen del primer vídeo"
+            "value": "%@ + AAC"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "H.264 + AAC, image de la première vidéo"
+            "value": "%@ + AAC"
           }
         }
       }
@@ -8926,6 +8949,29 @@
         }
       }
     },
+    "export.size.gigabytes": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "≈ %.1f GB"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "≈ %.1f GB"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "≈ %.1f Go"
+          }
+        }
+      }
+    },
     "export.size.kilobytes": {
       "extractionState": "manual",
       "localizations": {
@@ -9198,6 +9244,236 @@
           "stringUnit": {
             "state": "translated",
             "value": "Unité de IN/OUT : secondes (m:ss,cc) ou bpm (mesure:temps:tick)"
+          }
+        }
+      }
+    },
+    "export.video.quality.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Picture quality: the higher it is, the bigger the file"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calidad de la imagen: cuanto más alta, más grande el archivo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qualité de l'image : plus elle est haute, plus le fichier est gros"
+          }
+        }
+      }
+    },
+    "export.video.quality.high": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "High"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alta"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Haute"
+          }
+        }
+      }
+    },
+    "export.video.quality.light": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Light"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ligera"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Légère"
+          }
+        }
+      }
+    },
+    "export.video.quality.normal": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Normal"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Normal"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Normale"
+          }
+        }
+      }
+    },
+    "export.video.rate": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ fps"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ fps"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ i/s"
+          }
+        }
+      }
+    },
+    "export.video.rate.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frames per second"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imágenes por segundo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nombre d'images par seconde"
+          }
+        }
+      }
+    },
+    "export.video.size.firstPicture": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As the first picture"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Como la primera imagen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comme la première image"
+          }
+        }
+      }
+    },
+    "export.video.size.firstPicture.value": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "First picture (%@)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Primera imagen (%@)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Première image (%@)"
+          }
+        }
+      }
+    },
+    "export.video.size.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Size of the video. A picture of another shape is fitted without distortion, with black around it."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tamaño del vídeo. Una imagen de otra forma se ajusta sin deformarse, con negro alrededor."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Taille de la vidéo. Une image d'une autre forme est ajustée sans déformation, avec du noir autour."
+          }
+        }
+      }
+    },
+    "export.video.size.other": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other size…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otro tamaño…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autre taille…"
           }
         }
       }

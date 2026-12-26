@@ -3371,11 +3371,15 @@ file in progress is a growing WAV, so `export.preview`'s `audible_seconds` grows
 listening works during the render); the WAV is then converted to FLAC, read back and compared sample for
 sample, and deleted — the same road as the MP3. `export.regions`' `format` accepts the same three.
 
-`format: "mp4"` exports a **video** (H.264 + AAC) when the project holds at least one picture object
-(`bad_params` otherwise). The frame (size, rate) is the FIRST imported video's. The engine renders the mix as a
+`format: "mp4"` or `"mov"` exports a **video** when the project shows a picture (`bad_params` otherwise). An mp4 is
+in H.264 or H.265 (`video_codec: "h264"|"h265"`) with AAC, at half, once or twice the usual bit rate
+(`video_quality: "light"|"normal"|"high"`); a mov is in ProRes (`prores: "lt"|"422"|"hq"`) with the mix in 24-bit
+PCM, sample for sample. `width` + `height` (16 to 8192, made even) and `fps` (1 to 120) set the frame, brought back
+beyond and said in `limited`; without them, those of the first picture of the RANGE. A picture of another shape is
+fitted, black around. The engine renders the mix as a
 WAV first (`phase` `rendering`), then `phase` `video` composes every frame through `video.layers` — the same
 resolver and the same composition as the preview and `video.render_frame`, so fades, mute and image effects
-come through — and writes it with the sound (`sample_rate` 44100 or 48000; AAC 256 kb/s stereo). Frame `n` shows
+come through — and writes it with the sound (`sample_rate` 44100 or 48000 in mp4; AAC 256 kb/s stereo). Frame `n` shows
 the timeline at `start + n / fps`. The pixels are encoded for a BT.709 file read with macOS's 1.961 gamma, so the
 file re-imported renders what `video.render_frame` renders. `export.cancel` stops it and deletes the partial
 file. Refused by the export queue (the frozen copy carries no picture).
@@ -3406,7 +3410,9 @@ concerns the first export — after that, the last format kept takes precedence.
 | Span: The whole project / IN–OUT / Regions | `range: "project"` (default) / `"inout"` / `"regions"` (`scope` is an alias) |
 | The IN and OUT fields | `start` / `end` |
 | The Time / BPM unit selector | the shape of `start` and `end` (see below) |
-| WAV / MP3 format | `format` |
+| Format | `format` |
+| Quality of a video | `video_codec`, `video_quality` (mp4), `prores` (mov) |
+| Size and rate of a video | `width`, `height`, `fps` |
 | Rate | `sample_rate` |
 | 16 / 24 bits | `bit_depth` (WAV) |
 | Dithering | `dithering` (WAV) |
@@ -3537,7 +3543,7 @@ nor written), so a scenario is reproducible; `-export.format wav` style command-
 | command | what it does |
 |---|---|
 | `export.prefs.get` | Read-only. `stored`: the project's own prefs as they stand in memory (`null` when none; snake_case fields `scope`, `deselected_regions`, `format`, `sample_rate`, `bit_depth`, `dithering`, `project_name_template`, `regions_name_template`, `folder`, `render_in_background`, `time_field_unit`; only the fields that are set). `effective`: the settings the window WOULD open on, computed without opening anything, plus `name` (the file name it would propose). |
-| `export.prefs.set {clear?, scope?, format?, sample_rate?, bit_depth?, dithering?, project_name_template?, regions_name_template?, folder?, render_in_background?, time_field_unit?}` | Writes those fields into the project's prefs (`clear: true` drops every stored field first); templates are canonicalised (`{projet}` → `{project}`). `scope` is `project`, `inout` or `regions`. `undo: none`, the project is not marked modified. Answers like `export.prefs.get`. |
+| `export.prefs.set {clear?, scope?, format?, sample_rate?, bit_depth?, dithering?, video_codec?, video_quality?, prores?, width?, height?, fps?, project_name_template?, regions_name_template?, folder?, render_in_background?, time_field_unit?}` | Writes those fields into the project's prefs (`clear: true` drops every stored field first); templates are canonicalised (`{projet}` → `{project}`). `scope` is `project`, `inout` or `regions`. `undo: none`, the project is not marked modified. Answers like `export.prefs.get`. |
 | `export.run {…, remember: true}` | Launches as the panel does: the settings become the window's next ones (the app's preferences AND the project's prefs), the project is not marked modified. Default `false`: a script's export writes no preference, as it always was. |
 
 The `job.wait` result of an `export.run` carries the same `batch` object. A script never opens a window

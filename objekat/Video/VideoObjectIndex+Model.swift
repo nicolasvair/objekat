@@ -26,29 +26,22 @@ extension EditViewModel {
     }
 }
 
-/// What a video export composes: the picture index frozen at the launch, and the frame of the file —
-/// the size and rate of the FIRST picture of the project; 1920 × 1080 at 30 when its images are only made by
-/// Hydra cards on groups.
-struct VideoExportFrame: Sendable {
-    var index: VideoObjectIndex
-    var width: Int
-    var height: Int
-    var fps: Double
-}
-
 extension EditViewModel {
 
     private func firstPicture(in index: VideoObjectIndex) -> VideoFacet? {
         index.entries.lazy.filter { !$0.isStage }.compactMap { self.find(id: $0.id)?.video }.first
     }
 
-    /// nil when the project shows nothing: no video export then.
-    var videoExportFrame: VideoExportFrame? {
+    /// The pictures as a file shows them; nil when the project shows nothing: no video export then.
+    var videoExportSource: VideoExportSource? {
         let index = audibility.soloActive ? makeVideoObjectIndex(audibilityOfFile) : videoObjectIndex   // no solo in a file (S-EXP-04)
         guard !index.isEmpty else { return nil }
-        let fps = firstPicture(in: index)?.nominalFPS ?? 0
-        return VideoExportFrame(index: index, width: Int(index.frame.width), height: Int(index.frame.height),
-                                fps: fps > 1 ? fps : 30)
+        var pictures: [UUID: VideoExportSource.Picture] = [:]
+        for e in index.entries where !e.isStage {
+            guard let v = find(id: e.id)?.video else { continue }
+            pictures[e.id] = .init(width: v.pixelSize.width, height: v.pixelSize.height, fps: v.nominalFPS)
+        }
+        return VideoExportSource(index: index, pictures: pictures)
     }
 
     /// True when the project shows an image: a picture object, or a group drawn by a Hydra card.

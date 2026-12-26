@@ -288,7 +288,7 @@ extension EditViewModel {
                 return
             }
             batch.source = .snapshot(id: id, projectName: projectName, rangeIndex: 0)
-            exportBatchVideoFrame = settings.format.isVideo ? videoExportFrame : nil
+            exportBatchVideo = settings.format.isVideo ? videoExportSource : nil
         }
         batch.launchToken = projectLoadToken
 
@@ -373,7 +373,7 @@ extension EditViewModel {
         // A copy frozen by the queue is the queue's to release (@see finishExportQueueItem).
         if batch.queueItemID == nil, case .snapshot(let id, _, _) = batch.source {
             engine?.releaseExportSnapshot(id)
-            exportBatchVideoFrame = nil
+            exportBatchVideo = nil
         }
         let folderName = batch.settings.folder.lastPathComponent
         let done = batch.doneCount, failed = batch.failedCount

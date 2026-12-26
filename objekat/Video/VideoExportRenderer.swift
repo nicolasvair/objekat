@@ -3,17 +3,17 @@ import AVFoundation
 import CoreImage
 import CoreVideo
 
-// MARK: - The video export (plan-video §7, V6): the rendered mix + the composed picture → MP4
+// MARK: - The video export (plan-video §7, V6): the rendered mix + the composed picture → MP4 or MOV
 //
 // Runs AFTER the audio render of an export (`EditViewModel.runExport`): the mix is already a wave on
 // disk, and this step walks the range frame by frame, composes each frame through THE picture graph of
 // the preview and of `video.render_frame` — `VideoResolver.layers(at:)` for what is visible (windows,
 // loops, fades, mute / solo), `VideoComposer` for the composition, `VideoEffectsRender.processor` for
-// the image effects — and writes H.264 + AAC with `AVAssetWriter`. AVFoundation only.
+// the image effects — and writes it with `AVAssetWriter`: H.264 or H.265 + AAC, or ProRes 422 + 24-bit PCM. AVFoundation only.
 //
 // Frame `n` shows the timeline instant `start + n / fps` (the frame index of an instant `t` is
-// `round((t − start) × fps)`), and is stamped `n / fps` in the file. The frame size and rate are those
-// of the first picture of the project (@see `EditViewModel.videoExportFrame`).
+// `round((t − start) × fps)`), and is stamped `n / fps` in the file. The frame size and rate are
+// the export window's (@see `VideoExportSource.frame`); a picture of another shape is fitted, black around.
 //
 // The sources are read with one `AVAssetReader` per picture object, forward: a request ahead of the
 // reader decodes up to it, a request behind it (a loop turning, a reversed picture) starts a new reader
@@ -27,9 +27,12 @@ nonisolated enum VideoExportRenderer {
         var width: Int
         var height: Int
         var fps: Double
-        /// The rendered mix (a wave): becomes the AAC track.
+        var encoding = VideoEncoding()
+        /// A MOV, in ProRes; else an MP4.
+        var isMovie = false
+        /// The rendered mix (a wave): becomes the sound of the file.
         var audio: URL
-        /// Where the MP4 is written (a working file: the caller puts it in place).
+        /// Where the file is written (a working file: the caller puts it in place).
         var destination: URL
     }
 
@@ -66,7 +69,7 @@ nonisolated enum VideoExportRenderer {
         return CMTime(value: 1, timescale: CMTimeScale(max(1, f.rounded())))
     }
 
-    /// Writes the MP4. Blocking work inside: call it from a detached task. `progress` gets 0…1 (the
+    /// Writes the file. Blocking work inside: call it from a detached task. `progress` gets 0…1 (the
     /// frames written), `isCancelled` is read every frame; a cancelled or failed export leaves no file.
     static func render(_ job: Job, progress: @escaping @Sendable (Double) -> Void,
                        isCancelled: @escaping @Sendable () -> Bool) async throws {
@@ -83,7 +86,7 @@ nonisolated enum VideoExportRenderer {
     private static func write(_ job: Job, progress: @escaping @Sendable (Double) -> Void,
                               isCancelled: @escaping @Sendable () -> Bool) async throws {
         guard let composer = VideoComposer() else { throw Failure.noMetal }
-        let w = max(16, job.width & ~1), h = max(16, job.height & ~1)   // H.264 wants even sides
+        let w = max(16, job.width & ~1), h = max(16, job.height & ~1)   // the encoders want even sides
         let size = CGSize(width: w, height: h)
         let frameDur = frameDuration(job.fps)
         let fps = Double(frameDur.timescale) / Double(frameDur.value)
@@ -91,25 +94,38 @@ nonisolated enum VideoExportRenderer {
         let frameCount = max(1, Int((duration * fps - 1e-6).rounded(.up)))
 
         let writer: AVAssetWriter
-        do { writer = try AVAssetWriter(outputURL: job.destination, fileType: .mp4) }
+        do { writer = try AVAssetWriter(outputURL: job.destination, fileType: job.isMovie ? .mov : .mp4) }
         catch { throw Failure.writer(error.localizedDescription) }
         writer.shouldOptimizeForNetworkUse = true
 
-        // Picture: H.264, BT.709, a bitrate that scales with the frame (≈ 7.5 Mbit/s at 1080p30).
-        let bitrate = max(2_000_000, Int(Double(w * h) * fps * 0.12))
-        let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: AVVideoCodecType.h264,
+        // Picture: BT.709. ProRes sets its own rate; the others are given one (≈ 7.5 Mbit/s in H.264 at 1080p30).
+        let codec: AVVideoCodecType
+        if job.isMovie {
+            switch job.encoding.proRes {
+            case .lt: codec = .proRes422LT
+            case .standard: codec = .proRes422
+            case .hq: codec = .proRes422HQ
+            }
+        } else {
+            codec = job.encoding.codec == .h265 ? .hevc : .h264
+        }
+        var pictureSettings: [String: Any] = [
+            AVVideoCodecKey: codec,
             AVVideoWidthKey: w,
             AVVideoHeightKey: h,
             AVVideoColorPropertiesKey: [
                 AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
                 AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
-                AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2],
-            AVVideoCompressionPropertiesKey: [
-                AVVideoAverageBitRateKey: bitrate,
-                AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
+                AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2]]
+        if !job.isMovie {
+            var compression: [String: Any] = [
+                AVVideoAverageBitRateKey: Int(job.encoding.pictureBitRate(inMovie: false, width: w, height: h, fps: fps)),
                 AVVideoExpectedSourceFrameRateKey: fps,
-                AVVideoMaxKeyFrameIntervalKey: max(1, Int((fps * 2).rounded()))]])
+                AVVideoMaxKeyFrameIntervalKey: max(1, Int((fps * 2).rounded()))]
+            if codec == .h264 { compression[AVVideoProfileLevelKey] = AVVideoProfileLevelH264HighAutoLevel }
+            pictureSettings[AVVideoCompressionPropertiesKey] = compression
+        }
+        let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: pictureSettings)
         videoInput.expectsMediaDataInRealTime = false
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: videoInput, sourcePixelBufferAttributes: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
@@ -120,7 +136,7 @@ nonisolated enum VideoExportRenderer {
         guard writer.canAdd(videoInput) else { throw Failure.writer("video input") }
         writer.add(videoInput)
 
-        // Sound: the rendered wave, read as float PCM, encoded AAC.
+        // Sound: the rendered wave. AAC is encoded from float; a movie takes the 24 bits as they were rendered.
         let audioAsset = AVURLAsset(url: job.audio)
         guard let audioTrack = try await audioAsset.loadTracks(withMediaType: .audio).first else {
             throw Failure.writer("no audio in the render")
@@ -134,7 +150,13 @@ nonisolated enum VideoExportRenderer {
         let audioReader: AVAssetReader
         do { audioReader = try AVAssetReader(asset: audioAsset) }
         catch { throw Failure.writer(error.localizedDescription) }
-        let audioOutput = AVAssetReaderTrackOutput(track: audioTrack, outputSettings: [
+        let pcm24: [String: Any] = [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVLinearPCMBitDepthKey: 24,
+            AVLinearPCMIsFloatKey: false,
+            AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsNonInterleaved: false]
+        let audioOutput = AVAssetReaderTrackOutput(track: audioTrack, outputSettings: job.isMovie ? pcm24 : [
             AVFormatIDKey: kAudioFormatLinearPCM,
             AVLinearPCMBitDepthKey: 32,
             AVLinearPCMIsFloatKey: true,
@@ -143,7 +165,8 @@ nonisolated enum VideoExportRenderer {
         audioOutput.alwaysCopiesSampleData = false
         guard audioReader.canAdd(audioOutput) else { throw Failure.writer("audio reader") }
         audioReader.add(audioOutput)
-        let audioInput = AVAssetWriterInput(mediaType: .audio, outputSettings: [
+        let audioInput = AVAssetWriterInput(mediaType: .audio, outputSettings: job.isMovie
+            ? pcm24.merging([AVSampleRateKey: sampleRate, AVNumberOfChannelsKey: channels]) { a, _ in a } : [
             AVFormatIDKey: kAudioFormatMPEG4AAC,
             AVSampleRateKey: sampleRate,
             AVNumberOfChannelsKey: channels,

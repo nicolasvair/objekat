@@ -28,10 +28,20 @@ extension CommandRegistry {
                                     "Destination file. The extension is imposed by the "
                                     + "format. Default: <project folder>/<project name>."),
                           ParamSpec("format", "string", required: false,
-                                    "mp3 (default), wav, flac or mp4. mp4 = H.264 + AAC: the mix AND the composed "
-                                    + "picture (the preview's graph: fades, mute, image effects), at the size and "
-                                    + "frame rate of the project's first picture; refused (bad_params) when the "
-                                    + "project holds no picture object; 44100 or 48000 Hz."),
+                                    "mp3 (default), wav, flac, mp4 or mov. mp4 = H.264 or H.265 + AAC (44100 or "
+                                    + "48000 Hz), mov = ProRes 422 + 24-bit PCM: the mix AND the composed picture "
+                                    + "(the preview's graph: fades, mute, image effects); refused (bad_params) "
+                                    + "when the project shows no picture."),
+                          ParamSpec("video_codec", "string", required: false, "h264 (default) or h265. mp4 only."),
+                          ParamSpec("video_quality", "string", required: false,
+                                    "light, normal (default) or high: half, once or twice the usual bit rate. mp4 only."),
+                          ParamSpec("prores", "string", required: false, "lt, 422 (default) or hq. mov only."),
+                          ParamSpec("width", "int", required: false,
+                                    "With `height`: the size of the picture, 16 to 8192, made even. Default: that of the "
+                                    + "first picture of the range; another shape is fitted, black around. mp4 and mov."),
+                          ParamSpec("height", "int", required: false, "See `width`."),
+                          ParamSpec("fps", "number", required: false,
+                                    "Frames per second, 1 to 120. Default: those of the first picture of the range. mp4 and mov."),
                           ParamSpec("sample_rate", "number", required: false,
                                     "44100 (default) or 48000; WAV and FLAC also take 88200 and 96000."),
                           ParamSpec("bit_depth", "int", required: false,
@@ -102,7 +112,7 @@ extension CommandRegistry {
             let settings = request.settings
             if settings.format.isVideo, !vm.canExportVideo {
                 throw CommandError(code: .bad_params,
-                                   message: "mp4 needs a picture object in the project (import a video first)")
+                                   message: "\(settings.format.rawValue) needs a picture object in the project (import a video first)")
             }
             let remember = request.remember
             let nameTemplate = request.nameTemplate
@@ -467,10 +477,17 @@ extension CommandRegistry {
                  params: [ParamSpec("clear", "bool", required: false,
                                     "true = drop every stored field before applying the others."),
                           ParamSpec("scope", "string", required: false, "project | inout | regions."),
-                          ParamSpec("format", "string", required: false, "mp3, wav or flac."),
+                          ParamSpec("format", "string", required: false, "mp3, wav, flac, mp4 or mov."),
                           ParamSpec("sample_rate", "number", required: false, "44100, 48000, 88200 or 96000."),
                           ParamSpec("bit_depth", "int", required: false, "16 or 24."),
                           ParamSpec("dithering", "bool", required: false, ""),
+                          ParamSpec("video_codec", "string", required: false, "h264 or h265."),
+                          ParamSpec("video_quality", "string", required: false, "light, normal or high."),
+                          ParamSpec("prores", "string", required: false, "lt, 422 or hq."),
+                          ParamSpec("width", "int", required: false,
+                                    "With `height`: the size of a video; 0 and 0 = that of the first picture."),
+                          ParamSpec("height", "int", required: false, "See `width`."),
+                          ParamSpec("fps", "number", required: false, "The rate of a video; 0 = that of the first picture."),
                           ParamSpec("project_name_template", "string", required: false,
                                     "The template of the single file (project and in-out scopes)."),
                           ParamSpec("regions_name_template", "string", required: false,
@@ -496,7 +513,7 @@ extension CommandRegistry {
             }
             if let v = try p.optionalString("format") {
                 guard ExportSettings.FileFormat(rawValue: v.lowercased()) != nil else {
-                    throw CommandError(code: .bad_params, message: "'format' expected: mp3, wav or flac")
+                    throw CommandError(code: .bad_params, message: "'format' expected: mp3, wav, flac, mp4 or mov")
                 }
                 prefs.format = v.lowercased()
             }
@@ -513,6 +530,28 @@ extension CommandRegistry {
                 prefs.bitDepth = v
             }
             if let v = try p.optionalBool("dithering") { prefs.dithering = v }
+            func choice<T: RawRepresentable & CaseIterable>(_ key: String, _ type: T.Type) throws -> String?
+            where T.RawValue == String {
+                guard let v = try p.optionalString(key)?.lowercased() else { return nil }
+                guard T(rawValue: v) != nil else {
+                    throw CommandError(code: .bad_params, message: "'\(key)' expected: "
+                                       + T.allCases.map(\.rawValue).joined(separator: ", "))
+                }
+                return v
+            }
+            if let v = try choice("video_codec", VideoEncoding.Codec.self) { prefs.videoCodec = v }
+            if let v = try choice("video_quality", VideoEncoding.Quality.self) { prefs.videoQuality = v }
+            if let v = try choice("prores", VideoEncoding.ProRes.self) { prefs.proRes = v }
+            let w = try p.optionalInt("width"), h = try p.optionalInt("height")
+            guard (w == nil) == (h == nil) else {
+                throw CommandError(code: .bad_params, message: "'width' and 'height' come as a pair")
+            }
+            if let w, let h {
+                let auto = w == 0 && h == 0
+                prefs.videoWidth = auto ? nil : VideoFrameChoice.side(w)
+                prefs.videoHeight = auto ? nil : VideoFrameChoice.side(h)
+            }
+            if let v = try p.optionalDouble("fps") { prefs.videoFPS = v == 0 ? nil : VideoFrameChoice.rate(v) }
             if let v = try p.optionalString("project_name_template") {
                 prefs.projectNameTemplate = ExportNameTemplate.canonicalized(v)
             }

@@ -66,6 +66,9 @@ extension EditViewModel {
     private static let exportSampleRateKey = "export.sampleRate"
     private static let exportBitDepthKey   = "export.bitDepth"
     private static let exportDitheringKey  = "export.dithering"
+    private static let exportVideoCodecKey = "export.videoCodec"
+    private static let exportVideoQualityKey = "export.videoQuality"
+    private static let exportProResKey     = "export.proRes"
     private static let exportTimeFieldKey  = "export.timeFieldMode"
     private static let exportBackgroundKey = "export.renderInBackground"
 
@@ -213,6 +216,18 @@ extension EditViewModel {
                               dithering: dithering,
                               folder: openingFolder(stored?.folder),
                               name: exportProjectNameForTemplate)
+        func choice<T: RawRepresentable>(_ value: String?, _ key: String, _ fallback: T) -> T where T.RawValue == String {
+            value.flatMap(T.init(rawValue:)) ?? (d.object(forKey: key) as? String).flatMap(T.init(rawValue:)) ?? fallback
+        }
+        settings.video = VideoEncoding(codec: choice(stored?.videoCodec, Self.exportVideoCodecKey, .h264),
+                                       quality: choice(stored?.videoQuality, Self.exportVideoQualityKey, .normal),
+                                       proRes: choice(stored?.proRes, Self.exportProResKey, .standard))
+        // Tied to the project's pictures: never taken from another project.
+        if let w = stored?.videoWidth, let h = stored?.videoHeight {
+            settings.videoFrame.width = VideoFrameChoice.side(w)
+            settings.videoFrame.height = VideoFrameChoice.side(h)
+        }
+        settings.videoFrame.fps = positive(stored?.videoFPS).map(VideoFrameChoice.rate)
         if let t = stored?.projectNameTemplate, !t.isEmpty { settings.projectNameTemplate = t }
         if let t = stored?.regionsNameTemplate, !t.isEmpty { settings.regionsNameTemplate = t }
         // The Name field opens on the project template resolved — `{project}`, the project's
@@ -301,6 +316,11 @@ extension EditViewModel {
         d.set(s.sampleRate, forKey: Self.exportSampleRateKey)
         d.set(s.bitDepth, forKey: Self.exportBitDepthKey)
         d.set(s.dithering, forKey: Self.exportDitheringKey)
+        if s.format.isVideo {
+            d.set(s.video.codec.rawValue, forKey: Self.exportVideoCodecKey)
+            d.set(s.video.quality.rawValue, forKey: Self.exportVideoQualityKey)
+            d.set(s.video.proRes.rawValue, forKey: Self.exportProResKey)
+        }
         d.set(s.timeFieldMode.rawValue, forKey: Self.exportTimeFieldKey)
         d.set(s.renderInBackground, forKey: Self.exportBackgroundKey)
 
@@ -310,6 +330,14 @@ extension EditViewModel {
         p.sampleRate = s.sampleRate
         p.bitDepth = s.bitDepth
         p.dithering = s.dithering
+        if s.format.isVideo {
+            p.videoCodec = s.video.codec.rawValue
+            p.videoQuality = s.video.quality.rawValue
+            p.proRes = s.video.proRes.rawValue
+            p.videoWidth = s.videoFrame.width
+            p.videoHeight = s.videoFrame.height
+            p.videoFPS = s.videoFrame.fps
+        }
         p.projectNameTemplate = ExportNameTemplate.canonicalized(s.projectNameTemplate)
         p.regionsNameTemplate = ExportNameTemplate.canonicalized(s.regionsNameTemplate)
         p.folder = s.folder.path
@@ -453,15 +481,15 @@ extension EditViewModel {
 
         // A video export reads the PICTURE of the live project, frozen here with the range. A copy frozen
         // earlier has no picture index of its own: a regions batch froze it beside the copy
-        // (`exportBatchVideoFrame`), the queue takes no video. A project with no picture has nothing to show.
+        // (`exportBatchVideo`), the queue takes no video. A project with no picture has nothing to show.
         var videoFrame: VideoExportFrame? = nil
         if settings.format.isVideo {
-            let frozen = fromQueue ? nil : (fromSnapshot ? exportBatchVideoFrame : videoExportFrame)
-            guard let frame = frozen else {
+            let frozen = fromQueue ? nil : (fromSnapshot ? exportBatchVideo : videoExportSource)
+            guard let pictures = frozen else {
                 refuse(L("export.error.noPicture.title"), L("export.error.noPicture.info"))
                 return
             }
-            videoFrame = frame
+            videoFrame = pictures.frame(for: range, choice: settings.videoFrame)
         }
 
         // A whole project goes on past its last object, and is cut afterwards where the tails end.
@@ -542,7 +570,7 @@ extension EditViewModel {
 
         // MP3 goes through a FLOATING-POINT wave (32 bits): it is an intermediate, no reason
         // to quantise it before encoding it.
-        let renderBitDepth = settings.format.isIntegerPCM ? settings.bitDepth : 32
+        let renderBitDepth = settings.format.isIntegerPCM ? (settings.format.bitDepths.contains(settings.bitDepth) ? settings.bitDepth : 24) : 32
 
         // WHY THIS DEFERRAL: in a render on a copy, `exportMixToFileAsync` only returns
         // after cloning the Edit, which INSTANTIATES every plugin in the project on the main
@@ -607,14 +635,14 @@ extension EditViewModel {
                 self.encodeExportToMp3(renderedWave: renderTarget,
                                        destination: destination,
                                        settings: settings)
-            case .mp4:
+            case .mp4, .mov:
                 guard let video else {
                     try? FileManager.default.removeItem(at: renderTarget)
                     self.finishExportWithFailure(L("export.error.noPicture.info"))
                     return
                 }
                 self.encodeExportToVideo(renderedWave: renderTarget, destination: destination,
-                                         frame: video, range: range)
+                                         frame: video, range: range, settings: settings)
             }
         }
         let finish: (Bool, String?) -> Void = { [weak self] ok, errorMessage in
@@ -772,16 +800,17 @@ extension EditViewModel {
 
     // MARK: - The video phase
 
-    /// The rendered mix + the composed picture → MP4 (@see VideoExportRenderer). The picture index was
+    /// The rendered mix + the composed picture → MP4 or MOV (@see VideoExportRenderer). The picture index was
     /// frozen at the launch: what is composed is the project as it was when the export started.
     private func encodeExportToVideo(renderedWave: URL, destination: URL, frame: VideoExportFrame,
-                                     range: ClosedRange<Double>) {
+                                     range: ClosedRange<Double>, settings: ExportSettings) {
         exportJob?.phase = .video
         exportJob?.progress = Self.renderShareOfVideoExport
-        let target = renderedWave.deletingPathExtension().appendingPathExtension("mp4")
+        let target = renderedWave.deletingPathExtension().appendingPathExtension(settings.format.fileExtension)
         let flag = exportCancelFlag ?? ExportCancelFlag()
         let job = VideoExportRenderer.Job(index: frame.index, range: range, width: frame.width,
                                           height: frame.height, fps: frame.fps,
+                                          encoding: settings.video, isMovie: settings.format == .mov,
                                           audio: renderedWave, destination: target)
         let share = Self.renderShareOfVideoExport
         let sink: @MainActor @Sendable (Double) -> Void = { [weak self] p in
@@ -818,7 +847,7 @@ extension EditViewModel {
     static func renderShare(of format: ExportSettings.FileFormat) -> Double {
         switch format {
         case .wav: return 1
-        case .mp4: return renderShareOfVideoExport
+        case .mp4, .mov: return renderShareOfVideoExport
         case .mp3, .flac: return renderShareOfEncodedExport
         }
     }

@@ -494,7 +494,45 @@ extension CommandAdapters {
         guard depth == 16 || depth == 24 else {
             throw CommandError(code: .bad_params, message: "expected bit depth: 16 or 24")
         }
-        settings.bitDepth = depth
+        settings.bitDepth = settings.format.isIntegerPCM && !settings.format.bitDepths.contains(depth) ? 24 : depth
+        try exportVideo(p, into: &settings)
+    }
+
+    /// The parameters of a video's picture: `video_codec` + `video_quality` (mp4), `prores` (mov), `width` +
+    /// `height`, `fps`. A size or a rate beyond the limits is brought back, and said (`limited`).
+    static func exportVideo(_ p: CommandParams, into settings: inout ExportSettings) throws {
+        func choice<T: RawRepresentable & CaseIterable>(_ key: String, _ fallback: T, for format: ExportSettings.FileFormat) throws -> T
+        where T.RawValue == String {
+            guard let raw = try p.optionalString(key) else { return fallback }
+            guard settings.format == format else {
+                throw CommandError(code: .bad_params, message: "'\(key)' only applies to \(format.rawValue)")
+            }
+            guard let v = T(rawValue: raw.lowercased()) else {
+                throw CommandError(code: .bad_params, message: "'\(key)' expected: "
+                                   + T.allCases.map(\.rawValue).joined(separator: ", "))
+            }
+            return v
+        }
+        settings.video.codec = try choice("video_codec", settings.video.codec, for: .mp4)
+        settings.video.quality = try choice("video_quality", settings.video.quality, for: .mp4)
+        settings.video.proRes = try choice("prores", settings.video.proRes, for: .mov)
+        let w = try p.optionalInt("width"), h = try p.optionalInt("height"), fps = try p.optionalDouble("fps")
+        if w != nil || h != nil || fps != nil, !settings.format.isVideo {
+            throw CommandError(code: .bad_params, message: "'width', 'height' and 'fps' only apply to mp4 and mov")
+        }
+        guard (w == nil) == (h == nil) else {
+            throw CommandError(code: .bad_params, message: "'width' and 'height' come as a pair")
+        }
+        if let w, let h {
+            settings.videoFrame.width = VideoFrameChoice.side(w)
+            settings.videoFrame.height = VideoFrameChoice.side(h)
+            CommandQuestion.noteLimit("width", asked: Double(w), kept: Double(VideoFrameChoice.side(w)))
+            CommandQuestion.noteLimit("height", asked: Double(h), kept: Double(VideoFrameChoice.side(h)))
+        }
+        if let fps {
+            settings.videoFrame.fps = VideoFrameChoice.rate(fps)
+            CommandQuestion.noteLimit("fps", asked: fps, kept: VideoFrameChoice.rate(fps))
+        }
     }
 
     /// An `ExportProjectPrefs` as the API shows it (snake_case, only the fields that are set).
@@ -506,6 +544,12 @@ extension CommandAdapters {
         if let v = p.sampleRate { o["sample_rate"] = .number(v) }
         if let v = p.bitDepth { o["bit_depth"] = .int(v) }
         if let v = p.dithering { o["dithering"] = .bool(v) }
+        if let v = p.videoCodec { o["video_codec"] = .string(v) }
+        if let v = p.videoQuality { o["video_quality"] = .string(v) }
+        if let v = p.proRes { o["prores"] = .string(v) }
+        if let v = p.videoWidth { o["width"] = .int(v) }
+        if let v = p.videoHeight { o["height"] = .int(v) }
+        if let v = p.videoFPS { o["fps"] = .number(v) }
         if let v = p.projectNameTemplate { o["project_name_template"] = .string(v) }
         if let v = p.regionsNameTemplate { o["regions_name_template"] = .string(v) }
         if let v = p.folder { o["folder"] = .string(v) }
@@ -520,6 +564,8 @@ extension CommandAdapters {
         let effective = ExportProjectPrefs(
             scope: e.rangeMode.rawValue, deselectedRegions: nil, format: e.format.rawValue,
             sampleRate: e.sampleRate, bitDepth: e.bitDepth, dithering: e.dithering,
+            videoCodec: e.video.codec.rawValue, videoQuality: e.video.quality.rawValue, proRes: e.video.proRes.rawValue,
+            videoWidth: e.videoFrame.width, videoHeight: e.videoFrame.height, videoFPS: e.videoFrame.fps,
             projectNameTemplate: e.projectNameTemplate, regionsNameTemplate: e.regionsNameTemplate,
             folder: e.folder.path, renderInBackground: e.renderInBackground,
             timeFieldUnit: e.timeFieldMode.rawValue)

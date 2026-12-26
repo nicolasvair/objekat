@@ -4,7 +4,7 @@ Interface : [../interface/export.md](../interface/export.md) · Son : [../moteur
 
 ## Export
 
-- **M-EXP-01** Formats, tous en stéréo : WAV et FLAC (16 ou 24 bits), MP3 (320 kbit/s constants), et, si le projet a une image, MP4 (H.264 ou H.265, son en AAC) ou MOV (ProRes 422, son en 24 bits non compressé). **[écart E-VID-08]**
+- **M-EXP-01** Formats, tous en stéréo : WAV et FLAC (16 ou 24 bits), MP3 (320 kbit/s constants), et, si le projet a une image, MP4 (H.264 ou H.265, son en AAC) ou MOV (ProRes 422, son en 24 bits non compressé).
 - **M-EXP-02** Fréquences : 44,1 à 96 kHz ; 44,1 ou 48 kHz pour MP3, MP4 et MOV. Le dither est à part de la profondeur.
 - **M-EXP-03** Par défaut : MP3 à 44,1 kHz, puis le dernier format utilisé.
 - **M-EXP-04** En arrière-plan, on exporte une copie figée au lancement ; le projet reste modifiable. En direct, il est verrouillé : la fenêtre d'export le bloque (I-EXP-11).
