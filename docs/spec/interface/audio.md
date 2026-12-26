@@ -15,3 +15,4 @@ Modèle : [../modele/audio.md](../modele/audio.md) · Son : [../moteur/audio.md]
 - **I-AUD-06** Le menu audio choisit sortie, entrée, fréquence et taille de bloc. Le son sort toujours par la paire 1-2 de la carte.
 - **I-AUD-07** L'entrée est par défaut « Même carte que la sortie ».
 - **I-AUD-08** La barre de titre dit quand la carte est absente ou arrêtée. Une fréquence changée d'office, une entrée refusée ou un son coupé par surcharge met une pastille orange sur le bouton du menu audio ; un clic ouvre le menu, qui donne le détail. **[écart E-AUD-02]**
+- **I-AUD-09** À droite de chaque réglage du menu audio, un cadenas le verrouille au projet (M-AUD-08). Ouvert, il est presque transparent et apparaît quand le pointeur approche ; fermé, il reste visible. Une info-bulle l'explique. **[écart E-AUD-06]**

@@ -33,6 +33,8 @@
 | E-VID-03 | M-VID-08, I-VID-09 | Le groupe devient un simple son, sans prévenir ; l'image ne revient qu'en rouvrant le consolidé (`consolidate(groupID:)`). Rien n'écrit encore de ProRes. |
 | E-VID-04 | M-VID-03 | FLAC et ALAC passent toujours en 16 bits, un PCM 32 bits entier en 24. Un flux qui ne commence pas à zéro est converti au lieu d'être gardé et décalé (`VideoAudioRule`). |
 | E-VID-05 | S-VID-03 | Deux images au plus, les plus hautes ; les autres sont ignorées (`VideoResolver.maxLayers`). |
+| E-VID-06 | I-VID-10 | Le synoptique d'une image ne montre que ses effets (`VideoSynopticView`) ; vitesse, inversion et boucle existent dans le modèle et le rendu. |
+| E-VID-07 | M-VID-09, I-VID-11 | L'effet Transformation et ses poignées n'existent pas ; une image est toujours ajustée au cadre et centrée (`VideoComposer.fitted`). |
 | E-PLG-01 | M-PLG-12 | Ouvrir le projet retire le plugin, après un message ; enregistrer ensuite le perd, avec ses courbes, ses liens et sa sidechain. |
 | E-PLG-02 | I-PLG-08 | Seul le nom d'une carte se glisse et se double-clique : les marges et la ligne du VU n'y répondent pas (`SynopticCardViews`). |
 | E-PLG-03 | I-PLG-09 | Un dépôt de plugin refusé se voit au curseur seulement ; la raison n'est donnée qu'à l'API (`EditViewModel+PluginDrop`). |
@@ -80,6 +82,7 @@
 | E-AUD-03 | M-AUD-02 | La taille de bloc posée par l'API est retrouvée au lancement suivant (`audio.set_buffer_size`, `Settings.xml`). |
 | E-AUD-04 | M-AUD-05 | ⌘Z remet le tempo et les objets, pas la boucle (`tempo`, `isRestoringTransport`). |
 | E-AUD-05 | M-AUD-07 | Changer la sortie, la fréquence ou la taille de bloc arrête la prise, qui est gardée ; seule l'entrée est refusée (`setOutputDevice`, `setSampleRate`, `setBufferSize`). |
+| E-AUD-06 | M-AUD-08, I-AUD-09 | Rien n'est verrouillable : tous les choix sont ceux de la machine. |
 | E-EXP-01 | S-EXP-03 | En direct, la qualité est un cran en dessous. |
 | E-EXP-02 | S-EXP-04 | Le solo en cours s'entend dans le fichier. |
 | E-EXP-03 | I-EXP-10 | Un son déjà introuvable au lancement est remplacé par du silence, sans rien dire. Seule la file refuse un fichier disparu après l'ajout (`checkExportSources`). |
@@ -107,7 +110,7 @@ Détail, avec les endroits du code : [ecarts_design.md](ecarts_design.md).
 
 ## Questions : à trancher
 
-Aucune pour le moment.
+- **Q-AUD-01** (M-AUD-08) Deux onglets ouverts verrouillent des cartes ou des fréquences différentes : change-t-on de carte en changeant d'onglet ? Et que fait le son de l'onglet quitté ?
 
 ## Mis de côté
 
@@ -117,7 +120,6 @@ Voulu, à étudier avant de décider :
 - Effets image ajoutés par une extension. Piste : un programme graphique (shader) fourni par l'extension.
 - Images dans les stems : un stem pourrait recevoir des images en plus du son, pour exporter la vidéo par couches (change M-MIX-07). Pas prioritaire.
 - Changer la durée d'un son sans changer sa hauteur (S-EDI-05). Le moteur actuel n'a aucune bibliothèque pour cela ; il en faudrait une compatible AGPLv3.
-- Verrouiller par projet la carte son, la fréquence ou la latence (change M-AUD-01).
 - Taille et cadence de l'image réglées par projet, comme pour l'audio, avec un choix « auto » selon les fichiers utilisés (I-VID-08).
 - Une touche qui pose un marqueur au curseur, ou à la tête de lecture pendant l'écoute (I-EXP-08). Touche à choisir.
 
