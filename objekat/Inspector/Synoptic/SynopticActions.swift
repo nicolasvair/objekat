@@ -454,6 +454,8 @@ struct SynopticContentPill: Equatable {
 /// `AudioFileZoneView` (@see [[loop-item-plan]]).
 struct SynopticLoop: Equatable {
     let isOn: Bool
+    /// A Melodyne clip inside: the loop cannot be turned on.
+    var heldByARA = false
 }
 
 /// The output of a group's CHILD: routed to its parent group (no direct stem assignment —
@@ -466,6 +468,14 @@ struct SynopticGroupRouting: Equatable {
 }
 
 extension View {
+    /// Greys out a time setting that Melodyne holds, and says why.
+    func heldByMelodyne(_ held: Bool) -> some View {
+        // The layer over it, and not the disabled control, answers the pointer: it is what carries the tooltip.
+        self.disabled(held)
+            .opacity(held ? 0.5 : 1)
+            .overlay { if held { Color.clear.contentShape(Rectangle()).help(L("synoptic.ara.timeLocked")) } }
+    }
+
     /// Greys out and neutralises a STATIC setting an automation curve has taken over.
     ///
     /// A decision from the automation work: no offset, no composition — as soon as a parameter

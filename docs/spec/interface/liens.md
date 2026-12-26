@@ -19,4 +19,4 @@ Modèle : [../modele/liens.md](../modele/liens.md) · Son : [../moteur/liens.md]
 ## Melodyne
 
 - **I-LIE-08** Melodyne s'ajoute comme source du clip, pas comme effet, et s'ouvre dans sa fenêtre. Son interrupteur fait rejouer le fichier d'origine sans perdre les retouches.
-- **I-LIE-09** Un réglage refusé à cause de Melodyne dit pourquoi : bouton grisé avec info-bulle, y compris la boucle d'un groupe qui contient un clip Melodyne ; ligne orange quand une partie seulement de la sélection change. **[écart E-LIE-03]**
+- **I-LIE-09** Un réglage refusé à cause de Melodyne dit pourquoi : bouton grisé avec info-bulle, y compris la boucle d'un groupe qui contient un clip Melodyne ; ligne orange quand une partie seulement de la sélection change.

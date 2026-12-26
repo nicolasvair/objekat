@@ -590,8 +590,7 @@ struct AudioFileZoneView: View {
                 .layoutPriority(1)
         }
         // An ARA source needs speed 1: the speed / semitone / bpm boxes only show it then.
-        .allowsHitTesting(file.ara == nil)
-        .opacity(file.ara == nil ? 1 : 0.5)
+        .heldByMelodyne(file.ara != nil)
     }
 
     private func syncBaseText() {
@@ -799,7 +798,9 @@ struct BusHeadZoneView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(L("synoptic.loop"))
+        .disabled(lp.heldByARA)
+        .opacity(lp.heldByARA ? 0.4 : 1)
+        .help(lp.heldByARA ? L("ara.refusal.groupLoop") : L("synoptic.loop"))
     }
 
     private func infiniteToggle(_ inf: SynopticInfinite) -> some View {

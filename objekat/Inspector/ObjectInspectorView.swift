@@ -296,6 +296,8 @@ struct ObjectInspectorView: View {
     // no file to speed up, reverse or give a tempo.
     private var multiAudioFileZone: some View {
         let sounds = selectedSounds
+        // Every one of them holds Melodyne: greyed. Part of them: the others change, and a line says so.
+        let allHeld = !sounds.isEmpty && sounds.allSatisfy { $0.araSource != nil }
         return zone {
             VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 4) {
@@ -304,6 +306,7 @@ struct ObjectInspectorView: View {
                     Spacer(minLength: 0)
                     pill(L("synoptic.reverse.label"), on: uniformReversed) {
                         let target = !(uniformReversed ?? false)
+                        viewModel.sayMelodyneHolds(among: sounds)
                         viewModel.edit {
                             for o in sounds where o.isReversed != target {
                                 viewModel.updateReversed(id: o.id, reversed: target)
@@ -312,6 +315,7 @@ struct ObjectInspectorView: View {
                     }
                     .help(uniformReversed == nil ? L("inspector.reverse.mixed")
                           : (uniformReversed! ? L("synoptic.reverse.on") : L("synoptic.reverse.off")))
+                    .heldByMelodyne(allHeld)
                 }
                 HStack(spacing: 6) {
                     DragValueBox(
@@ -329,7 +333,7 @@ struct ObjectInspectorView: View {
                                 for id in selectedClipIDs { viewModel.recordAutomationTouch(id, .speed) }
                             }
                         },
-                        onBegin: { viewModel.pushUndo() },
+                        onBegin: { viewModel.pushUndo(); viewModel.sayMelodyneHolds(among: sounds) },
                         onChange: { new in
                             applySpeedDeltaSemis(new - relSemis)
                             relSemis = new
@@ -337,6 +341,7 @@ struct ObjectInspectorView: View {
                         onReset: { resetSpeedSelected() }
                     )
                     .automationLocked(sounds.contains(where: \.hasSpeedCurve))
+                    .heldByMelodyne(allHeld)
                     DragValueBox(
                         value: relSemis,
                         format: { v in
@@ -353,7 +358,7 @@ struct ObjectInspectorView: View {
                                 for id in selectedClipIDs { viewModel.recordAutomationTouch(id, .speed) }
                             }
                         },
-                        onBegin: { viewModel.pushUndo() },
+                        onBegin: { viewModel.pushUndo(); viewModel.sayMelodyneHolds(among: sounds) },
                         onChange: { new in
                             applySpeedDeltaSemis(new - relSemis)
                             relSemis = new
@@ -361,12 +366,14 @@ struct ObjectInspectorView: View {
                         onReset: { resetSpeedSelected() }
                     )
                     .automationLocked(sounds.contains(where: \.hasSpeedCurve))
+                    .heldByMelodyne(allHeld)
                     Spacer(minLength: 0)
                     // A speed CURVE is the authority (@see ParamRef.speed): the static speed is not
                     // heard, so its boxes are locked with the automation glyph, the BPM with them.
                     multiBPMFields(sounds)
                         .disabled(sounds.contains(where: \.hasSpeedCurve))
                         .opacity(sounds.contains(where: \.hasSpeedCurve) ? 0.5 : 1)
+                        .heldByMelodyne(allHeld)
                 }
             }
         }
@@ -398,7 +405,7 @@ struct ObjectInspectorView: View {
                 fitsContent: true,
                 parse: { TempoText.parse($0) },
                 help: L("help.drag.bpm"),
-                onBegin: { viewModel.pushUndo(); multiTargetTouched = true },
+                onBegin: { viewModel.pushUndo(); multiTargetTouched = true; viewModel.sayMelodyneHolds(among: sounds) },
                 onChange: { new in
                     let target = TempoText.rounded(new)
                     for o in sounds { if let b = o.baseBPM, b > 0 { viewModel.updateSpeed(id: o.id, ratio: target / b) } }
@@ -748,6 +755,7 @@ struct ObjectInspectorView: View {
     }
 
     private func resetSpeedSelected() {
+        viewModel.sayMelodyneHolds(among: selectedSounds)
         viewModel.edit { for id in selectedClipIDs { viewModel.updateSpeed(id: id, ratio: 1.0) } }
         relSemis = 0; speedRelative = false
     }

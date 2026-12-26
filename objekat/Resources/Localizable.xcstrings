@@ -117,6 +117,29 @@
         }
       }
     },
+    "ara.refusal.groupLoop": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This group holds a Melodyne clip: it cannot loop."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este grupo contiene un clip Melodyne: no puede repetirse en bucle."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce groupe contient un clip Melodyne : il ne peut pas boucler."
+          }
+        }
+      }
+    },
     "ara.refusal.looped": {
       "extractionState": "manual",
       "localizations": {

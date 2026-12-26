@@ -230,7 +230,7 @@ struct SynopticBoundView: View {
         // Looping: a group (the chain head) or a MIDI clip (the MIDI zone) — audio has its own
         // badge in `audioFile`. No top-level restriction here, unlike `infinite`.
         let loop: SynopticLoop? = obj.flatMap { o in
-            !isInstance && (o.isGroup || o.isMIDI) && o.canLoop ? SynopticLoop(isOn: o.loopEnabled) : nil
+            !isInstance && (o.isGroup || o.isMIDI) && o.canLoop ? SynopticLoop(isOn: o.loopEnabled, heldByARA: !o.loopEnabled && ARAEligibility.refusalOfLoop(on: o) != nil) : nil
         }
 
         // A drop target's aim, as a place of THIS host's chain: the table of series ids is the one of the
