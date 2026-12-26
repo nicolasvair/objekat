@@ -16,7 +16,7 @@ Interface : [../interface/application.md](../interface/application.md) · Contra
 - **M-APP-07** Une commande qui ne change rien n'ajoute pas de pas d'annulation.
 - **M-APP-08** Réponses et codes d'erreur sont en anglais et ne changent pas de sens. Une chose renommée dans l'application l'est aussi dans l'API ; l'ancien nom de la commande répond encore, autant que possible.
 - **M-APP-09** L'API ne change jamais les réglages de la machine sans qu'on le demande.
-- **M-APP-10** Une question qu'on poserait à l'écran devient un paramètre ; sans lui, la commande refuse, ne change rien et dit quoi préciser. **[écart E-APP-02]**
+- **M-APP-10** Une question qu'on poserait à l'écran devient un paramètre ; sans lui, la commande refuse, ne change rien et dit quoi préciser. Exception : copier un objet qui a des plugins, où elle lie (I-LIE-10). **[écart E-APP-02]**
 - **M-APP-13** Chaque Objekat ouvert a sa propre adresse d'API et ne touche jamais à celle d'un autre. Le premier ouvert a l'adresse habituelle ; un script lancé depuis un Objekat parle à celui-là ; un script extérieur peut lister les Objekat ouverts, avec leur projet, et choisir. **[écart E-APP-04]**
 
 ## Sans interface

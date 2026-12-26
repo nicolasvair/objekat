@@ -77,7 +77,6 @@
 | E-MID-02 | M-MID-02 | En grille de secondes, changer le tempo étire les notes et la durée des clips MIDI (`rescaleMidiClipDurations`). |
 | E-MID-03 | I-MID-15 | Refus muets : ⌘⇧R sans zone armée ou projet non enregistré (`toggleRecording`), clic sur le [ o ] d'une entrée absente (`recordIconHit`), entrée posée où elle ne va pas (orange, sans raison). Aucun message trouvé si le disque se remplit. |
 | E-MID-04 | M-MID-11 | La chaîne est aussi copiée sur un groupe existant entièrement vide (`RecordDropInheritance.copiesChain`). |
-| E-MID-05 | S-MID-01 | La résonance d'un instrument continue après la fin du clip, 3 s ou plus (`midiTailForKey`). `scenario_midi_release_tail.py` vérifie ce comportement et sera à changer. |
 | E-MID-06 | S-MID-04 | La correction ne regarde pas par où l'on s'écoute. À étudier : écoute par l'entrée, écoute par le groupe (latence de ses plugins et du reste du projet), en audio et en MIDI. |
 | E-AUD-01 | I-AUD-04 | Clavier seulement : ni glisser ni molette sur le tempo (`TransportView`). |
 | E-AUD-02 | I-AUD-08, S-AUD-06 | Fréquence changée et entrée refusée se lisent dans le menu, mais rien ne le signale sur le bouton (`AudioSettingsMenu`). La surcharge n'est dite nulle part. |
@@ -112,7 +111,8 @@ Détail, avec les endroits du code : [ecarts_design.md](ecarts_design.md).
 
 ## Questions : à trancher
 
-Aucune pour le moment.
+- **Q-AUD-02** (I-AUD-06) Une taille de bloc pour la lecture et une plus petite pour l'écoute des entrées, réglable par entrée ? Et l'écoute à travers un groupe : latence de la lecture, ou rapide aussi ? Point de départ : `docs/prompt_monitoring_faible_latence.md`.
+- **Q-MID-01** (I-MID-08) Groupes d'entrées pour le multimicro : un groupe avec une zone par micro, ou un seul objet à plusieurs canaux ? Couper et déplacer valent-ils pour tous les micros ?
 
 ## Mis de côté
 

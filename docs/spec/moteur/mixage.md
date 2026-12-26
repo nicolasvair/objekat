@@ -25,7 +25,7 @@ Ce qu'on entend, quel que soit le moteur. Modèle : [../modele/mixage.md](../mod
 - **S-MIX-13** Volume et pan sont appliqués sur la copie, sauf si le suivi de l'envoi est coupé (M-MIX-14). **[écart E-MIX-18]**
 - **S-MIX-14** À -60 dB et en dessous, l'envoi est un zéro exact.
 - **S-MIX-15** La queue d'un effet d'envoi suit le fondu de l'objet et s'arrête avec lui.
-- **S-MIX-16** L'envoi d'un enfant vers un aux hors du groupe suit aussi le volume et le pan du groupe, et de tous les groupes au-dessus ; le même bouton coupe ce suivi. Fenêtre et fondus du groupe s'appliquent toujours. Les plugins du groupe n'agissent pas sur lui. **[écart E-MIX-19]**
+- **S-MIX-16** L'envoi d'un enfant vers un aux hors du groupe suit aussi le volume et le pan du groupe, et de tous les groupes au-dessus ; le même bouton coupe ce suivi. Fenêtre et fondus du groupe s'appliquent toujours. Les plugins du groupe n'agissent pas sur lui. Un ancien projet dont le son change ainsi le dit à l'ouverture, avec la liste des objets concernés. **[écart E-MIX-19]**
 - **S-MIX-17** Un envoi arrive calé avec le son direct, latences des plugins compensées.
 
 ## Mute et solo

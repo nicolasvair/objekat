@@ -2,7 +2,7 @@
 
 Modèle : [../modele/midi.md](../modele/midi.md)
 
-- **S-MID-01** À l'arrêt, à un saut ou à un bord de clip, aucune note ne reste tenue. Au bord d'un clip qui a son instrument, le son est coupé net, résonance comprise. **[écart E-MID-05]**
+- **S-MID-01** À l'arrêt, à un saut ou à un bord de clip, aucune note ne reste tenue. Les notes s'arrêtent au bord d'un clip, et l'instrument laisse sonner leur relâchement (S-CRB-03). Le bord d'un groupe, lui, coupe tout net, résonance comprise (S-MIX-06).
 - **S-MID-02** Démarrer au milieu d'une expression (pitch bend, contrôleur) envoie d'abord la valeur en cours.
 - **S-MID-03** Un clip vide sonne comme si l'instrument du groupe jouait ses notes ; son mute et son solo comptent, comme ceux des sous-groupes entre lui et l'instrument. Son volume, son pan, ses fondus et ses effets sont sans effet, comme le volume et les effets de ces sous-groupes.
 - **S-MID-04** Une prise est calée sur ce qu'on entendait en jouant : latences d'entrée et de sortie retirées. Vrai que l'on s'écoute par l'entrée ou par le groupe, dont les latences diffèrent. **[écart E-MID-06]**
