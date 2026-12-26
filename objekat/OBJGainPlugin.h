@@ -254,6 +254,8 @@ private:
     double currentSampleRate = 44100.0;
     /// La rampe courante est-elle la rampe de coupure ? Évite de reconfigurer à chaque bloc.
     bool   rampIsFast = false;
+    /// The level (before the pan) of the last block: leaving 0 is a reopening, not a fader's move.
+    float  lastGain = 1.0f;
     std::atomic<bool> sourceIsMono { false };   // relevé à l'initialise (voir applyToBuffer)
     /// Vrai de l'`initialise` au premier bloc traité : le lissage reprend alors la valeur de la COURBE à l'instant de départ.
     bool snapOnFirstBlock = false;
@@ -268,10 +270,13 @@ private:
         const float dB = gainParam->getCurrentValue();
         const float g  = dB <= -96.0f ? 0.0f : dbToGain (dB);
 
-        // Une coupure se lisse en quelques millisecondes, un mouvement de fader en cinquante.
+        // Une coupure se lisse en quelques millisecondes, sa réouverture aussi, un mouvement de fader en cinquante.
         // @see muteRampSeconds. On ne reconfigure que sur CHANGEMENT de régime : `reset` coûte
         // une division par voie, et surtout il faut y remettre la valeur courante (voir plus bas).
-        const bool wantFast = (g == 0.0f);
+        // The way back is as short as the cut (S-MIX-08): a level that leaves silence opens on the short ramp, and
+        // the regime is only decided again when the level moves, or the ramp would be stretched on its way.
+        const bool wantFast = g != lastGain ? (g == 0.0f || lastGain == 0.0f) : rampIsFast;
+        lastGain = g;
         if (wantFast != rampIsFast)
         {
             rampIsFast = wantFast;

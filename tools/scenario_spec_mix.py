@@ -143,6 +143,63 @@ def refused_and_held(t):
     c("solo.stem", id=st); t.check("…until it is made again", not c("solo.get")["active"])
 
 
+@section("S-MIX-08")
+def five_milliseconds(t):
+    c = t.open(); c("project.save_as", path=t.path("p", "p.objekat"))
+    a, b = add(c, t.sine("a.wav", seconds=8, hz=1000)), add(c, t.sine("b.wav", seconds=8, hz=1000, dbfs=-90), lane=1)
+    def both(name, off, on):
+        x, sr = as_heard(c, 2.6, (1.0, off), (1.7, on)); r = ramps(x[int(0.4 * sr):], sr)
+        t.check("%s: it cuts, then reopens" % name, [k for k, _ in r] == ["cut", "open"], r)
+        for k, ms in r: t.check("%s: %s in 5 ms" % (name, k), ms < 8, "%.1f ms" % ms); t.note("%s %s: %.2f ms" % (name, k, ms))
+    mute = lambda ids, on: lambda: c("object.set_mute", ids=ids, muted=on)
+    both("a muted object", mute([a], True), mute([a], False))
+    both("a solo elsewhere", lambda: c("solo.set", ids=[b]), lambda: c("solo.clear"))
+    st = c("stem.add", name="S")["id"]; c("stem.assign", stem=st, ids=[a])
+    both("a muted stem", lambda: c("stem.mute", id=st, muted=True), lambda: c("stem.mute", id=st, muted=False))
+    aux = c("aux.create", start=0.0, end=8.0, lane=6)["id"]                      # heard by its send alone
+    c("send.create", id=a, aux=aux, position="input"); c("send.set_level", id=a, aux=aux, db=0); g = c("group.create", ids=[a])["id"]; c("stem.assign", stem=st, ids=[g])
+    c("stem.route_to_main", id=st, on=False)
+    both("the send of the child of a muted group", mute([g], True), mute([g], False))
+    x, sr = as_heard(c, 2.6, (1.0, lambda: c("send.set_level", id=a, aux=aux, db=-40)), (1.7, lambda: c("send.set_level", id=a, aux=aux, db=0)))
+    r = ramps(x[int(0.4 * sr):], sr); t.check("a level's move still takes 50 ms", len(r) == 2 and all(25 < ms < 60 for _, ms in r), r)
+
+
+@section("S-MIX-25")
+def excluded_source_still_drives(t):
+    c = t.open(); c("project.save_as", path=t.path("p", "p.objekat")); c("debug.export_keeps_solo", on=True)
+    y, k, q = key_cast(t, c); n = [0]
+    def file():
+        n[0] += 1; return c.export(t.path("x%d.wav" % n[0]), end=3.4)[0]
+    free = file(); d0 = ducked(free); t.check("the key ducks the sine", d0 < -6, d0)
+    c("solo.set", ids=[y]); c.idle(); x = file()
+    t.check("the source excluded by a solo still ducks it", abs(ducked(x) - d0) < 0.5, (ducked(x), d0))
+    t.check("…without being heard", B.db(tone(x, SR, 1.1, 1.45, 1000)) < -80, B.db(tone(x, SR, 1.1, 1.45, 1000)))
+    x, sr = as_heard(c, 3.4); t.check("…in playback too", abs(ducked(x, sr) - d0) < 1 and B.db(tone(x, sr, 1.1, 1.45, 1000)) < -80,
+                                      (ducked(x, sr), B.db(tone(x, sr, 1.1, 1.45, 1000))))
+    c("object.set_mute", ids=[k], muted=True); x = file(); t.check("muted, it drives nothing", abs(ducked(x)) < 0.5, ducked(x))
+    c("object.set_mute", ids=[k], muted=False); st = c("stem.add", name="K")["id"]; c("stem.assign", stem=st, ids=[k]); x = file()
+    t.check("from a stem, excluded: it drives", abs(ducked(x) - d0) < 0.5, ducked(x))
+    c("stem.mute", id=st, muted=True); x = file(); t.check("its stem muted: nothing", abs(ducked(x)) < 0.5, ducked(x))
+    c("stem.mute", id=st, muted=False); c("plugin.set_sidechain", host=y, plugin=q, source=st); x = file()
+    t.check("the stem itself as the key, excluded: it drives", abs(ducked(x) - d0) < 0.5, ducked(x))
+    t.check("…unheard", B.db(tone(x, SR, 1.1, 1.45, 1000)) < -80, B.db(tone(x, SR, 1.1, 1.45, 1000)))
+    c("solo.clear"); x = file(); t.check("no solo any more: as before", louder([x], [free]) < 0.001, louder([x], [free]))
+
+
+@section("S-MIX-26")
+def key_of_a_muted_group(t):
+    c = t.open(); c("project.save_as", path=t.path("p", "p.objekat")); y, k, q = key_cast(t, c); n = [0]
+    def file(**more):
+        n[0] += 1; return c.export(t.path("x%d.wav" % n[0]), end=3.4, **more)[0]
+    g = c("group.create", ids=[k])["id"]; c.idle(); d0 = ducked(file()); t.check("a child's key ducks", d0 < -6, d0)
+    c("object.set_mute", ids=[g], muted=True); c.idle()
+    for bg in (False, True): x = file(background=bg); t.check("its group muted: no key any more (%s)" % ("copy" if bg else "direct"), abs(ducked(x)) < 0.5, ducked(x))
+    x, sr = as_heard(c, 3.4); t.check("…in playback too", abs(ducked(x, sr)) < 0.5, ducked(x, sr))
+    c("object.set_mute", ids=[g], muted=False); c.idle(); x = file(); t.check("unmuted: the key is back", abs(ducked(x) - d0) < 0.5, ducked(x))
+    h = c("group.create", ids=[g])["id"]; c("object.set_mute", ids=[h], muted=True); x = file()
+    t.check("a group of the group muted: none either", abs(ducked(x)) < 0.5, ducked(x))
+
+
 @section("S-MIX-27")
 def file_is_the_playback(t):
     c = t.open(); main = c("stem.list")["main"]

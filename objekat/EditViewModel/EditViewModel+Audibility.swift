@@ -140,6 +140,7 @@ extension EditViewModel {
         if obj.isGroup { pushNativeMidiMutes(inSubtreeOf: obj) }
         else { pushNativeMidiMute(of: obj) }
         // A group's silence acts downstream of its children's sends: their gates follow (§1.6).
+        if obj.isGroup { pushShutKeys() }
         if obj.isGroup { pushSendGates(inSubtreeOf: obj) }
         else if obj.sends.contains(where: { obj.sendPosition(auxID: $0.auxID) != .postFader }) {
             // A send that taps before the fader is not silenced by the fader this call just pushed (Q-U12).
@@ -294,6 +295,7 @@ extension EditViewModel {
         // The dry gates of the solo of an aux, the whole set (the engine diffs it, so this costs nothing
         // when it has not changed). After the faders: @see refreshAudibility for the order.
         engine.setWetOnlyObjectIDs(audibility.wetOnlySenders.map(\.uuidString))
+        pushShutKeys()
     }
 
     // MARK: Native mute of the empty MIDI clips (docs/plan_groupes_midi.md, E3)
@@ -365,44 +367,87 @@ extension EditViewModel {
     /// the wet zone, its direct output is cut, and the sends it keeps are those towards an aux of the
     /// chain. `auxes` therefore holds the soloed auxes AND the auxes that feed them (`wetAuxes`: the
     /// sends towards them are not gated).
+    ///
+    /// THE KEY SOURCES A SOLO LEAVES OUT join them (S-MIX-25): a compressor that is heard goes on ducking under the kick
+    /// the solo filtered out. Such a source is in the wet zone — it plays, whole, its own auxes and the keys it needs
+    /// itself included — and its direct output is cut, here behind its key's tap (`setWetOnlyObjectIDs:`). It may be a
+    /// STEM: its objects play into it, and the stem's own output is cut. A source already heard, even in part (one child of
+    /// the group is soloed), keys with what is heard of it.
     func wetListening(roots: Set<UUID>) -> (auxes: Set<UUID>, senders: Set<UUID>, zone: Set<UUID>) {
-        guard hasAnySolo, !roots.isEmpty else { return ([], [], []) }
+        guard hasAnySolo, !(roots.isEmpty && soloAudibleObjectIDs.isEmpty) else { return ([], [], []) }
         let flat = allObjectsFlat
         let soloed = Set(flat.lazy.filter { $0.isAux && roots.contains($0.id) }.map(\.id))
-        guard !soloed.isEmpty else { return ([], [], []) }
+        let keys = acceptedKeyRoutes
+        guard !(soloed.isEmpty && keys.isEmpty) else { return ([], [], []) }
 
         let audible = soloAudibleObjectIDs
         func feeds(_ o: SoundObject, _ targets: Set<UUID>) -> Bool {
             o.sends.contains(where: { $0.isRouted && targets.contains($0.auxID)
                                       && sendIsAcceptedByPlan(from: o.id, to: $0.auxID) })
         }
+        let parents = parentIDMap()
+        let stemIDs = Set(stems.map(\.id))
+        let audibleStems = Set(flat.lazy.filter { audible.contains($0.id) }.map { $0.stemID ?? self.mainStemID })
+
         // The UPSTREAM closure (an aux sends too, format 42): the auxes that are not heard already and that
         // feed a soloed aux, then those that feed them, and so on. They are the chain that ends in the
         // soloed aux, heard like a sender is: through what they send down the chain, and nothing else.
-        var fed = soloed
+        // A key source goes the same way: it brings the auxes it contains, which bring what feeds them.
+        var fed = soloed, keySources: Set<UUID> = [], keyStems: Set<UUID> = []
+        var candidates: Set<UUID> = [], zone: Set<UUID> = []
         var grew = true
         while grew {
             grew = false
-            for o in flat where o.isAux && !fed.contains(o.id) && !audible.contains(o.id) && feeds(o, fed) {
-                fed.insert(o.id)
-                grew = true
+            candidates = keySources
+            for o in flat where !audible.contains(o.id) && feeds(o, fed) {
+                candidates.insert(o.id)
+                if o.isAux, fed.insert(o.id).inserted { grew = true }
+            }
+            // Depth first, a parent before its children: one pass is enough.
+            zone = candidates
+            var ofKeySources = keySources
+            for o in flat {
+                let parent = parents[o.id]
+                if keyStems.contains(o.stemID ?? mainStemID) || parent.map(ofKeySources.contains) == true { ofKeySources.insert(o.id) }
+                if ofKeySources.contains(o.id) || parent.map(zone.contains) == true { zone.insert(o.id) }
+                if o.isAux, ofKeySources.contains(o.id), !audible.contains(o.id), fed.insert(o.id).inserted { grew = true }
+            }
+            for (host, source) in keys where stemIDs.contains(host) || audible.contains(host) || zone.contains(host) {
+                if stemIDs.contains(source) {
+                    if !audibleStems.contains(source), keyStems.insert(source).inserted { grew = true }
+                } else if !audible.contains(source), keySources.insert(source).inserted { grew = true }
             }
         }
-        let auxes = fed
-        var candidates: Set<UUID> = []
-        for o in flat where !audible.contains(o.id) && feeds(o, auxes) { candidates.insert(o.id) }
-        guard !candidates.isEmpty else { return (auxes, [], []) }
+        guard !(candidates.isEmpty && keyStems.isEmpty) else { return (fed, [], []) }
 
-        let parents = parentIDMap()
-        func ancestor(of id: UUID, in set: Set<UUID>) -> Bool {
-            var a = parents[id]
-            while let x = a { if set.contains(x) { return true }; a = parents[x] }
-            return false
+        let senders = candidates.filter { id in
+            var top = id, a = parents[id]
+            while let x = a { if candidates.contains(x) { return false }; top = x; a = parents[x] }
+            return keyStems.isEmpty || !keyStems.contains(find(id: top)?.stemID ?? mainStemID)
         }
-        let senders = candidates.filter { !ancestor(of: $0, in: candidates) }
-        var zone = senders
-        for o in flat where !zone.contains(o.id) && ancestor(of: o.id, in: senders) { zone.insert(o.id) }
-        return (auxes, senders, zone)
+        return (fed, senders.union(keyStems), zone)
+    }
+
+    /// The keys that are really laid: (host of the keyed plugin, source), as the last bridge sync decided them.
+    private var acceptedKeyRoutes: [(host: UUID, source: UUID)] {
+        guard let last = bridgeLastTopology else { return [] }
+        return last.routes.enumerated().compactMap { i, route in
+            guard case .sidechain = route.consumer, last.plan.refused[i] == nil else { return nil }
+            return (route.host, route.source)
+        }
+    }
+
+    /// The sources whose KEY is cut because a group above them is muted (S-MIX-26): that mute sits downstream of the tap,
+    /// as it does for a send. A group the solo merely leaves out cuts nothing.
+    var shutKeySources: Set<UUID> {
+        let sources = Set(acceptedKeyRoutes.map(\.source))
+        guard !sources.isEmpty else { return [] }
+        return sources.filter { ancestorChain(of: $0).contains(where: { audibility.isSilencedByMute($0) }) }
+    }
+
+    func pushShutKeys() {
+        guard let engine, bridgeEngineHasTaps else { return }
+        engine.setShutKeySourceIDs(shutKeySources.map(\.uuidString))
     }
 
     /// Every object in the project, flattened, groups included (`allClips` gives only the leaves).

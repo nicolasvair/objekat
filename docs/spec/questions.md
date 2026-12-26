@@ -9,7 +9,6 @@
 | E-MIX-06 | I-MIX-39 | La fenêtre d'un instrument n'a pas de barre sidechain. |
 | E-MIX-07 | M-MIX-19, M-MIX-20 | Les boucles sont jugées entre groupes entiers : deux groupes qui s'envoient l'un à l'autre, ou un aux qui envoie vers un aux contenu dans un groupe de son niveau, sont refusés même sans vraie boucle. |
 | E-MIX-08 | M-MIX-25 | Consolider avec un envoi pris avant le volume est refusé, sans question. |
-| E-MIX-09 | S-MIX-26 | La clé prise sur l'enfant d'un groupe muet passe encore. |
 | E-MIX-10 | I-MIX-05 | Dix couleurs, pas de « + ». Retirer l'émeraude, la plus proche des autres (cyan, vert) ; un stem qui la porte la garde comme couleur libre (`ObjekatPalette.stemsHex`). |
 | E-MIX-11 | I-MIX-11 | Les VU des plugins et des entrées ont d'autres seuils : vert jusqu'à -18, jaune jusqu'à -6, orange jusqu'à 0, rouge au-delà (`VUScale`). |
 | E-MIX-14 | M-MIX-10 | La forme d'onde suit la valeur fixe du volume et du gain, pas leur courbe (`GainStageDisplay`). |
@@ -18,8 +17,6 @@
 | E-MIX-17 | M-MIX-26 | Consolider un groupe perd sans rien dire les envois de ses enfants vers l'extérieur (`SendBakePolicy.concerned`). |
 | E-MIX-18 | I-MIX-31, M-MIX-14, S-MIX-12, S-MIX-13 | Un envoi pris avant le volume ne suit ni volume ni pan ; pas de bouton. « Avant volume » est un point de prise à part, à retirer. |
 | E-MIX-19 | S-MIX-16 | Volume, pan, fenêtre et fondus d'un groupe n'agissent pas sur les envois de ses enfants. |
-| E-MIX-20 | S-MIX-08 | Rouvrir après un mute ou un solo prend 50 ms (`OBJGainPlugin`), et les envois se coupent et rouvrent en 50 ms (`OBJBridgeSendPlugin`). |
-| E-MIX-21 | S-MIX-25 | Une source exclue par un solo ne pilote plus la sidechain. |
 | E-CRB-01 | I-CRB-01 | La ligne de vitesse s'appelle « vitesse » dans toutes les langues (`ParamRef.shortLabel`). |
 | E-CRB-02 | I-CRB-16 | Un crossfade impossible ou à sa limite ne dit pas pourquoi : l'aperçu s'arrête ou n'apparaît pas. Raisons déjà connues du code (`SeamRefusal`) : plus de matière cachée, objet en boucle, son contre image, zone trop large. |
 | E-VID-01 | S-VID-05 | L'export compose bien toutes les images ; la fenêtre d'export dit encore « image de la première vidéo ». |

@@ -2243,6 +2243,10 @@ struct OBJExportSnapshot {
     // -setWetOnlyObjectIDs:): their window-fade's dry gate is shut and their post-fader sends sit
     // before it. A listening state written by the app, never an edit.
     std::unordered_set<std::string>                           _wetOnlyKeys;
+    // The key sources whose key is cut although their own output is not (S-MIX-26), and the gate that sits
+    // right behind each tap (S-MIX-25). @see ObjListeningGatePlugin, -applyDryGateForKey:
+    std::unordered_set<std::string>                           _shutKeySources;
+    std::unordered_map<std::string, te::Plugin::Ptr>          _tapGateMap;
     // The MIDI clips' mutes asked for while an export copies the tree without the solo. @see -copyTreeWithoutSoloInto:
     std::map<te::EditItemID, bool>                            _midiMutesOfCopy;
     // objectID → ObjChannelMode, en TÊTE de la plugin-list d'un clip stéréo. Absent tant que le
@@ -2563,6 +2567,7 @@ static BOOL gOBJAudioDisabled = NO;
         // The audio bridge (patch 0037): the engine-only tap, and two MEASURING tools reachable only
         // through DEBUG commands. None is added to objBuiltInPlugins(): nothing new in the UI.
         _engine->getPluginManager().createBuiltInType<te::ObjBridgeTapPlugin>();
+        _engine->getPluginManager().createBuiltInType<te::ObjListeningGatePlugin>();
         // The bridge SEND (patch 0039): the tap that carries a send's level.
         _engine->getPluginManager().createBuiltInType<te::ObjBridgeSendPlugin>();
         _engine->getPluginManager().createBuiltInType<te::ObjKeyProbePlugin>();
@@ -3235,6 +3240,8 @@ static void objCensusContainer(te::ContainerClip& cc, int depth, OBJContainerCen
     _faderGainMap.clear();
     _windowFadeMap.clear();
     _wetOnlyKeys.clear();
+    _shutKeySources.clear();
+    _tapGateMap.clear();
     _channelModeMap.clear();
     _clipMap.clear();
     _midiClipMap.clear();
@@ -5569,7 +5576,8 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
                                  if (!pl) return;
                                  for (auto* p : *pl)
                                      if (dynamic_cast<te::ObjGainPlugin*>(p)
-                                         || dynamic_cast<te::ObjWindowFadePlugin*>(p))
+                                         || dynamic_cast<te::ObjWindowFadePlugin*>(p)
+                                         || dynamic_cast<te::ObjListeningGatePlugin*>(p))
                                          p->setEnabled(false);
                              };
 
@@ -6023,6 +6031,10 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
             if (auto* w = dynamic_cast<te::ObjWindowFadePlugin*>(p.get())) w->rememberShape();
         for (auto& [key, p] : _bridgeSendMap)
             if (auto* s = dynamic_cast<te::ObjBridgeSendPlugin*>(p.get())) s->rememberGate();
+        for (auto& [key, p] : _bridgeTapMap)
+            if (auto* t = dynamic_cast<te::ObjBridgeTapPlugin*>(p.get())) t->shutter.remember();
+        for (auto& [key, p] : _tapGateMap)
+            if (auto* g = dynamic_cast<te::ObjListeningGatePlugin*>(p.get())) g->shutter.remember();
         _midiMutesOfCopy.clear();
         objListeningIsHeld.store(true, std::memory_order_release);
         _onExportLiftsSolo(YES);
@@ -6632,13 +6644,19 @@ static NSString* objNS(const juce::String& s);   // defined with the other debug
         }
         _bridgeTapMap.erase(it);
     }
+    if (auto it = _tapGateMap.find(key); it != _tapGateMap.end()) {       // the gate of a tap that is gone
+        if (it->second) it->second->removeFromParent();
+        _tapGateMap.erase(it);
+    }
 
     // Adopt a tap already present in the chain but absent from the registry, never double it.
     for (auto* p : *pl) {
-        if (dynamic_cast<te::BridgeTapSource*>(p) != nullptr) {
+        if (dynamic_cast<te::ObjBridgeTapPlugin*>(p) != nullptr) {
             _bridgeTapMap[key] = te::Plugin::Ptr(p);
             if ((int) p->state.getProperty(te::objbridge_ids::rank, -1) != (int) rank)
                 p->state.setProperty(te::objbridge_ids::rank, (int) rank, nullptr);
+            for (auto* q : *pl) if (dynamic_cast<te::ObjListeningGatePlugin*>(q)) _tapGateMap[key] = te::Plugin::Ptr(q);
+            [self applyDryGateForKey:key];
             _bridgeDirty = true;
             return;
         }
@@ -6651,6 +6669,8 @@ static NSString* objNS(const juce::String& s);   // defined with the other debug
     tap->state.setProperty(te::objbridge_ids::rank, (int) rank, nullptr);
     tap->state.setProperty(te::objbridge_ids::source, juce::String(key), nullptr);
     _bridgeTapMap[key] = tap;
+    if (te::Plugin::Ptr gate = pl->insertPlugin(te::ObjListeningGatePlugin::create(), pl->size())) _tapGateMap[key] = gate;
+    [self applyDryGateForKey:key];
     _bridgeDirty = true;
 }
 
@@ -7144,10 +7164,32 @@ static void objLayBridgeWires(te::Plugin& plugin) {
     }
 }
 
+// Of a KEY SOURCE, the gate behind the tap cuts instead of the window's: the key goes on (S-MIX-25).
 - (void)applyDryGateForKey:(const std::string&)key {
+    const bool cut = _wetOnlyKeys.count(key) > 0;
+    te::ObjListeningGatePlugin* behind = nullptr;
+    if (auto it = _tapGateMap.find(key); it != _tapGateMap.end())
+        behind = dynamic_cast<te::ObjListeningGatePlugin*>(it->second.get());
+    if (behind) behind->shutter.set(cut);
     if (auto it = _windowFadeMap.find(key); it != _windowFadeMap.end())
         if (auto* wf = dynamic_cast<te::ObjWindowFadePlugin*>(it->second.get()))
-            wf->setDryGated(_wetOnlyKeys.count(key) > 0);
+            wf->setDryGated(cut && !behind);
+    if (auto it = _bridgeTapMap.find(key); it != _bridgeTapMap.end())
+        if (auto* tap = dynamic_cast<te::ObjBridgeTapPlugin*>(it->second.get()))
+            tap->shutter.set(_shutKeySources.count(key) > 0);
+}
+
+// The key sources whose KEY alone is cut, their own output being silenced further down (a muted group above them).
+// The whole set, every time.
+- (void)setShutKeySourceIDs:(NSArray<NSString*>*)ids {
+    if (!_edit || !ids) return;
+    std::unordered_set<std::string> wanted;
+    for (NSString* s in ids) wanted.insert(std::string([s UTF8String]));
+    if (wanted == _shutKeySources) return;
+    auto before = std::move(_shutKeySources);
+    _shutKeySources = std::move(wanted);
+    for (auto& k : before) if (!_shutKeySources.count(k)) [self applyDryGateForKey:k];
+    for (auto& k : _shutKeySources) if (!before.count(k)) [self applyDryGateForKey:k];
 }
 
 // The audibility gate of a send, hot: no rebuild, the plugin's smoother does the rest.
@@ -7233,7 +7275,13 @@ static void objLayBridgeWires(te::Plugin& plugin) {
     for (auto it = _bridgeTapMap.begin(); it != _bridgeTapMap.end(); ) {
         if (_bridgeTouchedTaps.count(it->first)) { ++it; continue; }
         if (it->second) it->second->removeFromParent();
+        const std::string key = it->first;
         it = _bridgeTapMap.erase(it);
+        if (auto g = _tapGateMap.find(key); g != _tapGateMap.end()) {
+            if (g->second) g->second->removeFromParent();
+            _tapGateMap.erase(g);
+        }
+        [self applyDryGateForKey:key];      // the window's own gate cuts again
         _bridgeDirty = true;
     }
 
@@ -9626,6 +9674,7 @@ static float objDbToLinear(double db) { return (float) std::pow(10.0, db / 20.0)
             // audio en lecture → l'inclure spammerait le preview en boucle.
             if (dynamic_cast<te::ObjGainPlugin*>(p)
                 || dynamic_cast<te::ObjWindowFadePlugin*>(p)
+                || dynamic_cast<te::ObjBridgeTapPlugin*>(p) || dynamic_cast<te::ObjListeningGatePlugin*>(p)
                 || dynamic_cast<te::LevelMeterPlugin*>(p))
                 continue;
             te::Plugin::Ptr ptr(p);

@@ -151,7 +151,7 @@ static Transport gTransport;
 struct Plan {
     Transport* transport = &gTransport;
     // Sous un solo, l'app a déjà composé qui se tait (« listening ») : les muets et les envois du document sont le dernier mot.
-    bool listened = false, detach = false; juce::StringArray wetOnly;      // detach : un stem détaché du Main ne s'y entend pas (en lecture ; un export le garde, comme sous Tracktion)
+    bool listened = false, detach = false; juce::StringArray wetOnly, shutKeys;      // detach : un stem détaché du Main ne s'y entend pas (en lecture ; un export le garde, comme sous Tracktion)
     const std::map<juce::String, juce::XmlElement>* living = nullptr;      // dans l'app : les états que les instances tiennent, à la place de ceux du document
     std::vector<OPNode> nodes; std::vector<OPSend> sends; std::vector<std::vector<FxDef>> fx;
     std::vector<PluginDef> plugins; std::vector<std::vector<int>> chains;
@@ -512,7 +512,7 @@ static void addItem (Plan& p, const juce::var& it, int parent, bool underHost = 
 }
 
 static bool loadPlan (Plan& p, const juce::var& d, const juce::File& folder, bool audio) {
-    p.folder = folder; p.loadAudio = audio; p.listened = d["listening"].isObject(); if (auto* w = d["listening"]["wetOnly"].getArray()) for (auto& x : *w) p.wetOnly.add (x.toString());
+    p.folder = folder; p.loadAudio = audio; p.listened = d["listening"].isObject(); if (auto* w = d["listening"]["wetOnly"].getArray()) for (auto& x : *w) p.wetOnly.add (x.toString()); if (auto* w = d["listening"]["shutKeys"].getArray()) for (auto& x : *w) p.shutKeys.add (x.toString());
     if (! d.isObject()) return false;
     for (int i = 0; i < d["fxLinks"].size(); ++i) p.links[d["fxLinks"][i]["id"].toString()] = d["fxLinks"][i];
     p.tempo = num (d, "tempo", 120); auto& clock = *p.transport; clock.bpm = p.tempo; clock.sr = p.sr; clock.num = (int) num (d, "timeSigNumerator", 4); clock.den = std::max (1, (int) num (d, "timeSigDenominator", 4)); const auto stems = d["stems"]; int master = -1;
@@ -563,7 +563,11 @@ static bool loadPlan (Plan& p, const juce::var& d, const juce::File& folder, boo
             const auto& id = p.keySources[(size_t) f.key - 1]; int from = -1; if (auto a = p.ids.find (id); a != p.ids.end()) from = a->second; else if (auto b = p.stems.find (id); b != p.stems.end()) from = b->second;
             const char* why = from < 0 ? "clé sans source" : p.nodes[(size_t) from].kind == OP_AUX || p.nodes[(size_t) from].kind == OP_MASTER ? "clé refusée" : reaches (host, from) ? "clé en boucle" : nullptr;
             if (why) { p.skipped[why]++; f.key = 0; continue; }
-            OPSend s {}; s.from = from; s.to = host; s.tap = OP_TAP_POST; s.key = f.key; p.sends.push_back (s);
+            OPSend s {}; s.from = from; s.to = host; s.tap = OP_TAP_POST; s.key = f.key;
+            // Un groupe muet au-dessus de la source coupe sa clé, pas un groupe que le solo laisse seulement de côté.
+            bool cut = p.shutKeys.contains (id); for (int g = p.nodes[(size_t) from].parent; g >= 0 && p.nodes[(size_t) g].kind == OP_GROUP; g = p.nodes[(size_t) g].parent) cut = cut || (! p.listened && p.nodes[(size_t) g].muted == 1);
+            if (cut) s.level_db = -100;
+            p.sends.push_back (s);
         }
     };
     for (size_t i = 0; i < p.fx.size(); ++i) keys ((int) i, p.fx[i]);

@@ -14,7 +14,7 @@ Ce qu'on entend, quel que soit le moteur. Modèle : [../modele/mixage.md](../mod
 ## Volume et pan
 
 - **S-MIX-07** -96 dB est un zéro exact.
-- **S-MIX-08** Un changement de volume est lissé sur 50 ms ; un mute ou un solo coupe et rouvre en 5 ms. **[écart E-MIX-20]** La lecture démarre directement à la bonne valeur, sans rampe.
+- **S-MIX-08** Un changement de volume est lissé sur 50 ms ; un mute ou un solo coupe et rouvre en 5 ms. La lecture démarre directement à la bonne valeur, sans rampe.
 - **S-MIX-09** Pan linéaire : au centre, 0 dB des deux côtés ; à fond, +6 dB d'un côté et zéro de l'autre.
 - **S-MIX-10** Un signal mono est copié à droite avant le pan. Au-delà de deux canaux, le pan n'agit pas.
 
@@ -40,8 +40,8 @@ Ce qu'on entend, quel que soit le moteur. Modèle : [../modele/mixage.md](../mod
 - **S-MIX-22** La clé est ce qu'on entend de la source : après volume, fenêtre et fondus.
 - **S-MIX-23** Elle est calée à l'échantillon avec le son du plugin.
 - **S-MIX-24** Entrée de clé mono : gauche plus droite. Stéréo : les deux canaux.
-- **S-MIX-25** Une source muette ou dans un stem muet ne pilote plus rien. Une source exclue par un solo pilote encore, sans s'entendre. **[écart E-MIX-21]**
-- **S-MIX-26** La clé prise sur l'enfant d'un groupe muet est coupée, comme dans un stem muet. **[écart E-MIX-09]**
+- **S-MIX-25** Une source muette ou dans un stem muet ne pilote plus rien. Une source exclue par un solo pilote encore, sans s'entendre.
+- **S-MIX-26** La clé prise sur l'enfant d'un groupe muet est coupée, comme dans un stem muet.
 
 ## Garanties
 

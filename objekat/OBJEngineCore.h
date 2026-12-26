@@ -248,7 +248,11 @@
 // tail of its chain (its window-fade's dry gate; the fader stays open, so its sends keep tapping it) and
 // its post-fader sends are laid before that gate. The whole set, every time (the engine diffs it); a
 // send that has to move costs one rebuild. @see EditViewModel+Audibility (`wetOnlySenders`)
+//
+// A key SOURCE left out by a solo is one of them too (S-MIX-25), and may be a STEM: the gate then sits behind its tap,
+// so that the key goes on. setShutKeySourceIDs: is the opposite — the key alone is cut (S-MIX-26: a muted group above).
 - (void)setWetOnlyObjectIDs:(NSArray<NSString*>* _Nonnull)ids;
+- (void)setShutKeySourceIDs:(NSArray<NSString*>* _Nonnull)ids;
 
 // MARK: - Bake — rendu offline
 // FORMAT DU FICHIER = EXTENSION de `filePath` : `.flac` → FLAC (entier 16 ou 24 bits, 24 par

@@ -67,7 +67,7 @@ extension EditViewModel {
         var heard = doc
         heard.items = walk(doc.items, ancestors: [])
         heard.stems = doc.stems?.map { var s = $0; if s.id != mainStemID { s.muted = false }; return s }   // laid on each object above
-        heard.listening = RustListening(wetOnly: Array(audibility.wetOnlySenders))
+        heard.listening = RustListening(wetOnly: Array(audibility.wetOnlySenders), shutKeys: Array(shutKeySources))
         return heard
     }
 

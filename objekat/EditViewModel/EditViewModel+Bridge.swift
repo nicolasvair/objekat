@@ -257,6 +257,7 @@ extension EditViewModel {
         bridgeEngineHasTaps = !plan.taps.isEmpty || !laid.isEmpty || laidCarriers > 0
         bridgeLaidSends = laid
         bridgeLastTopology = (topology.nodes, topology.routes, plan)
+        pushShutKeys()
         // Not during a load: the deferred queue compiles every chain itself, after this.
         if deferredChainCompiles == nil {
             for sender in refill { compileRack(objectID: sender) }

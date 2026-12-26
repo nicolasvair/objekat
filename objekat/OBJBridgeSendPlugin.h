@@ -125,7 +125,7 @@ public:
 
     /// The audibility gate (docs/plan_sends_rework.md §1.6): a send whose sender is silenced by a
     /// GROUP's mute — which acts downstream of the tap — must go quiet too. Read at the block, no
-    /// graph rebuild: the 50 ms smoother takes the level down, and back up on release.
+    /// graph rebuild: a 5 ms ramp takes the level down, and back up on release (S-MIX-08).
     void setGated (bool g) noexcept                         { gated.store (g, std::memory_order_relaxed); }
     bool isGated() const noexcept                           { return gated.load (std::memory_order_relaxed); }
 
@@ -218,7 +218,10 @@ public:
 
     void initialise (const PluginInitialisationInfo& info) override
     {
-        smoothedLevel.reset (info.sampleRate, 0.05);
+        currentSampleRate = info.sampleRate;
+        rampIsFast = false;
+        wasShut = isShut();
+        smoothedLevel.reset (currentSampleRate, levelRampSeconds);
         smoothedLevel.setCurrentAndTargetValue (currentGain());
         // That is the STATIC level: a level curve only reaches the parameter at the first block. A render (a direct export
         // re-initialises the live plugins) would glide ~50 ms from it to the curve. Landed again on the first block.
@@ -241,6 +244,7 @@ public:
         if (buffer == nullptr || fc.bufferNumSamples <= 0)
             return;
 
+        chooseRamp (currentGain());
         smoothedLevel.setTargetValue (currentGain());
 
         if (snapOnFirstBlock)
@@ -323,9 +327,36 @@ private:
         Plugin::valueTreeChildRemoved (parent, child, index);
     }
 
+    static constexpr double levelRampSeconds = 0.05, gateRampSeconds = 0.005;
+    double currentSampleRate = 44100.0;
+    bool rampIsFast = false, wasShut = false;       // audio thread only
+
+    bool isShut() const
+    {
+        return (objListeningIsHeld.load (std::memory_order_acquire) ? rememberedGate : gated).load (std::memory_order_relaxed);
+    }
+
+    /// A mute or a solo shuts and reopens the send in 5 ms, a level's move takes 50: decided when either happens, and
+    /// kept until the next, or a ramp would be stretched on its way. The current level never jumps.
+    void chooseRamp (float target)
+    {
+        const bool shut = isShut();
+        const bool fast = shut != wasShut || (rampIsFast && target == smoothedLevel.getTargetValue());
+        wasShut = shut;
+
+        if (fast == rampIsFast)
+            return;
+
+        rampIsFast = fast;
+        const float current = smoothedLevel.getCurrentValue(), aim = smoothedLevel.getTargetValue();
+        smoothedLevel.reset (currentSampleRate, fast ? gateRampSeconds : levelRampSeconds);
+        smoothedLevel.setCurrentAndTargetValue (current);
+        smoothedLevel.setTargetValue (aim);
+    }
+
     float currentGain() const
     {
-        if ((objListeningIsHeld.load (std::memory_order_acquire) ? rememberedGate : gated).load (std::memory_order_relaxed))
+        if (isShut())
             return 0.0f;
 
         const float dB = levelParam->getCurrentValue();
