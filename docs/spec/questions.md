@@ -6,7 +6,6 @@
 |---|---|---|
 | E-MIX-01 | M-MIX-34 | Supprimer le dernier objet ou stem en solo laisse un solo vide : tout devient muet. |
 | E-MIX-02 | M-MIX-04 | Un stem renuméroté ne renomme pas son bac FX link. |
-| E-MIX-03 | S-MIX-27 | Corrigé dans `main` (patch 0062 et étages de gain en branche parallèle), jamais écouté. |
 | E-MIX-04 | S-MIX-30 | La fin d'un groupe est coupée de la latence de ses plugins. Corrigé sur `fix/fin-groupe-envoi-courbe`, pas mergé. |
 | E-MIX-05 | M-MIX-11, S-MIX-04 | Un gain de stem et de Main existe encore : enregistré, sonore, réglable par l'API (`stem.set_gain`). À retirer ; un projet qui en a un devra garder son niveau, par un étage de gain. |
 | E-MIX-06 | I-MIX-39 | La fenêtre d'un instrument n'a pas de barre sidechain. |

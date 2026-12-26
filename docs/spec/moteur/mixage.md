@@ -47,7 +47,7 @@ Ce qu'on entend, quel que soit le moteur. Modèle : [../modele/mixage.md](../mod
 
 Ce sont des buts : S-MIX-28 et S-MIX-29 n'ont pas été contrôlés sur le moteur actuel pour cette spec.
 
-- **S-MIX-27** L'export donne le même son que la lecture, envois, clés et étages de gain compris. Seule exception : le solo (S-EXP-04). **[écart E-MIX-03]**
+- **S-MIX-27** L'export donne le même son que la lecture, envois, clés et étages de gain compris. Seule exception : le solo (S-EXP-04).
 - **S-MIX-28** Le résultat ne dépend pas de la taille de bloc audio.
 - **S-MIX-29** Un changement de réglage pendant la lecture ne fait ni clic ni trou.
 - **S-MIX-30** Un groupe rend son son jusqu'à sa fin, même quand ses plugins ont de la latence. **[écart E-MIX-04]**
