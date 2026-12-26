@@ -58,14 +58,13 @@ extension EditViewModel {
         isDirty = true
     }
 
-    /// True when the 'Infinite' entry of the object menu makes sense for ALL of `ids`: top-level auxes and
-    /// groups only — one clip, one consolidated instance or one child of a group among them, and it is not
-    /// offered. The stage of an open consolidated object is a group for the time of the edit only: left out.
+    /// True when infinite makes sense for ALL of `ids`: top-level auxes and groups only — no clip, no
+    /// consolidated instance, no child of a group among them. The stage of an open consolidated object is a group for the time of the edit only: left out.
     func canToggleInfinite(_ ids: Set<UUID>) -> Bool {
         !ids.isEmpty && ids.allSatisfy { canMakeInfinite($0) && !isSessionScaffold($0) }
     }
 
-    /// Turns infinite on / off for several objects in ONE undo point (the object menu). Nothing happens
+    /// Turns infinite on / off for several objects in ONE undo point. Nothing happens
     /// when one of them cannot (@see canToggleInfinite) or when they all are already as asked.
     func setObjectsInfinite(ids: Set<UUID>, on: Bool) {
         guard canToggleInfinite(ids) else { return }
@@ -293,9 +292,14 @@ extension EditViewModel {
         anchors.filter { find(id: $0.key)?.isInfiniteBus != true }.mapValues(\.start)
     }
 
-    /// Toggles infinite (context menu / inspector).
+    /// The box of the synoptic (I-GRP-07, the only door). Over a selection that can all be infinite, it answers for
+    /// the whole of it: a mixed one becomes all infinite (I-GRP-09).
     func toggleObjectInfinite(id: UUID) {
         guard let obj = find(id: id) else { return }
+        if selectedIDs.count > 1, selectedIDs.contains(id), canToggleInfinite(selectedIDs) {
+            setObjectsInfinite(ids: selectedIDs, on: !selectedIDs.allSatisfy { find(id: $0)?.isInfinite == true })
+            return
+        }
         setObjectInfinite(id: id, on: !obj.isInfinite)
     }
 

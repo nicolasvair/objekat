@@ -34,7 +34,6 @@
 | E-EDI-07 | S-EDI-08 | Couper pendant la lecture laisse un bloc audio de silence sur l'objet coupé (commentaire de `cutAsked`, jamais mesuré ici). Travail délicat dans le moteur. |
 | E-GRP-06 | M-GRP-10 | La boucle exclut l'inversion et la courbe de vitesse (`canLoop`, `canAutomateSpeed`). Inverser un clip en boucle l'éteint sans le dire et garde la longueur, donc une partie peut être silencieuse. Pas prioritaire. |
 | E-GRP-07 | M-GRP-08 | Couper un groupe en boucle, ou en retirer la tête, réordonne le contenu du morceau de droite depuis son bord (`loopedGroupRightHalf`, `LoopRetrim.rotation`). Remplace la décision du 15 décembre 2026. |
-| E-GRP-08 | I-GRP-07 | « Infini » est aussi au clic droit (`menu.context.infinite`). |
 | E-GRP-09 | I-GRP-08, M-GRP-14 | Posé sur la ligne d'un autre infini, il échange sa place avec lui ; un objet posé sur sa ligne y reste et c'est l'infini qui descend (`infiniteBlockLanding`, `giveInfiniteBusesOwnRow`). |
 | E-GRP-11 | M-GRP-27 | Le fondu garde sa durée en secondes ; il n'est raccourci que s'il ne tient plus (`applySpeed`). |
 | E-GRP-12 | M-GRP-28 | La longueur perdue contre l'objet suivant ne revient qu'avec ⌘Z ou en tirant le bord (`applySpeed`). |

@@ -2055,6 +2055,8 @@ the comments in the clipboard (written for Lot D, to be run on a Mac).
 
 ### An infinite bus changes row
 
+`object.toggle_infinite` clicks the synoptic's box, the one door of the interface: within a selection that can
+all be infinite it answers for the whole of it, and a mixed one becomes all infinite.
 `object.set_infinite` turns an aux's or a group's infinite on or off — top level only, a child of a
 group is refused (`invalid_state`) rather than answered with the interface's alert, an alert being a
 window. Turning it on gives the bus a row of ITS OWN, inserted just below, so the lane in the answer
@@ -2574,8 +2576,7 @@ selects. `apply: false` only asks. The menu itself is not reachable from here, b
 `entries` is read off `EditViewModel.objectMenuEntries(clicked:scope:)`, the very list the AppKit menu
 is built from. Each entry is `{action, title, enabled}` (`action` = the machine name: `disband_group`,
 `consolidate_group`, `consolidate_clip`, `consolidate_linked`, `consolidate_each`, `deconsolidate`,
-`group_selection`, `set_infinite` (+ `checked`; objects scope only, and only when EVERY object selected is a
-top-level aux or group), `create_aux`, `create_midi_clip`, `set_color` (+ `checked`, `color_index`),
+`group_selection`, `create_aux`, `create_midi_clip`, `set_color` (+ `checked`, `color_index`),
 `create_fx_link`, `run_script` (+ `plugin`, `entry`), `baking`).
 `tools/scenario_context_click.py` asserts the rest.
 

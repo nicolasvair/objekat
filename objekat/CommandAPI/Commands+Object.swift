@@ -448,6 +448,20 @@ extension CommandRegistry {
             return .object(out)
         }
 
+        register("object.toggle_infinite",
+                 summary: "Clicks the synoptic's « Infinite » box of an aux or a group. When it is part of a selection "
+                        + "that can all be infinite, the whole of it answers: a mixed one becomes all infinite.",
+                 params: [ParamSpec("id", "uuid", "The aux or group whose synoptic it is.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id")
+            guard vm.canMakeInfinite(id) else {
+                throw CommandError(code: .invalid_state, message: "only a top-level aux or group can be infinite")
+            }
+            vm.toggleObjectInfinite(id: id)
+            return .object(["id": .string(id.uuidString), "infinite": .bool(vm.find(id: id)?.isInfinite == true)])
+        }
+
         register("object.set_infinite",
                  summary: "Turns the INFINITE on or off for an aux or a group: a bus with no start "
                         + "and no end, running the length of the project. Top level only. Turning "

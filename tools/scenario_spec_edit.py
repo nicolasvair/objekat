@@ -36,13 +36,15 @@ def nothing_changed_nothing_lost(t):
 def shortest_remnant(t):
     c = t.open(); src = t.sine()
     a = add(c, src, duration=2.0); b = add(c, src, start=1.98, duration=1.0, lane=1)
-    c("object.move", id=b, lane=0)
+    c("debug.move_drop", id=b, dt=0.0, dl=-1)               # by hand: a drop overwrites
     t.check("20 ms left of a covered object stay", spans(c, a, b) == [(0.0, 1.98), (1.98, 2.98)], spans(c, a, b))
-    c("edit.undo"); c("object.move", id=b, start=0.006, lane=0)
+    c("edit.undo"); c("debug.move_drop", id=b, dt=0.006 - 1.98, dl=-1)
     t.check("6 ms do not", a not in rows(c), rows(c))
-    g = c("group.create", ids=[b])["id"]; k = add(c, src, group=g, lane=1, start=1.0, duration=1.0)
-    c("object.move", id=b, start=1.98); c("object.move", id=k, lane=rows(c)[b]["lane"])
-    t.check("the same inside a group", b in rows(c) and k in rows(c), rows(c).keys())
+    g = c("group.create", ids=[b])["id"]; k = add(c, src, group=g, lane=1, start=0.99, duration=1.0)
+    c("group.expand", id=g, expanded=True); c("debug.move_drop", id=k, dt=0.0, dl=-1)
+    t.check("the same inside a group: 984 ms left", spans(c, b) == [(0.006, 0.99)], spans(c, b))
+    c("edit.undo"); c("debug.move_drop", id=k, dt=0.012 - 0.99, dl=-1)
+    t.check("…and 6 ms do not stay", b not in rows(c) and k in rows(c), rows(c).keys())
 
 
 @section("M-EDI-18")
