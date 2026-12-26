@@ -16062,19 +16062,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shows each mapping's advanced settings: invert, min / max, mode (continuous, toggle, momentary), send back to the controller."
+            "value": "Shows the advanced settings of each mapping: invert, min / max, mode (continuous, toggle, momentary), takeover, send back to the controller."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Muestra los ajustes avanzados de cada mapeo: invertir, mín / máx, modo (continuo, alternar, momentáneo), devolver al controlador."
+            "value": "Muestra los ajustes avanzados de cada mapeo: invertir, mín / máx, modo (continuo, alternar, momentáneo), recuperación, devolver al controlador."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Affiche les réglages avancés de chaque mapping : inverser, min / max, mode (continu, bascule, momentané), renvoi au contrôleur."
+            "value": "Affiche les réglages avancés de chaque mapping : inverser, min / max, mode (continu, bascule, momentané), reprise, renvoi au contrôleur."
           }
         }
       }

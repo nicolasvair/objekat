@@ -8,8 +8,8 @@ import Combine
 // what mapping mode waits for, the ACTIONS one can designate (enabled in mapping mode only: a list of functions that are not on
 // screen anywhere else), and the list of the project's mappings.
 //
-// EXPERT (increment 7) adds four columns before the takeover — Invert, Min, Max (in the TARGET's units: dB for a fader or a send,
-// the plain number for a pan or a plugin parameter), Mode (continuous / toggle / momentary) — and, after it, « Send back », greyed
+// EXPERT (increment 7) adds the columns Invert, Min, Max (in the TARGET's units: dB for a fader or a send,
+// the plain number for a pan or a plugin parameter), Mode (continuous / toggle / momentary), Takeover, and « Send back », greyed
 // and marked « step 2 » (the box is saved with the mapping, nothing acts on it yet). Everything they set is the model's and the
 // router's own (@see `ControlExpert`, which keeps the half that has no view): editing one is outside the undo, like every
 // mapping. Min and Max are `DragValueBox`es — they take the keyboard through `KeyboardClaim` like every value box, so that a
@@ -44,7 +44,7 @@ struct MidiMappingView: View {
     private static let modeWidth: CGFloat = 108
     private static let feedbackWidth: CGFloat = 84
     private static func sourceWidth(_ expert: Bool) -> CGFloat { expert ? 170 : 230 }
-    private static func takeoverWidth(_ expert: Bool) -> CGFloat { expert ? 108 : 120 }
+    private static let takeoverWidth: CGFloat = 108
 
     var body: some View { WithPerceptionTracking { perceivedBody.environment(\.mappingContext, viewModel) } }
 
@@ -229,9 +229,7 @@ struct MidiMappingView: View {
                 Text(L("mapping.window.col.min")).frame(width: Self.boundWidth, alignment: .center)
                 Text(L("mapping.window.col.max")).frame(width: Self.boundWidth, alignment: .center)
                 Text(L("mapping.window.col.mode")).frame(width: Self.modeWidth, alignment: .leading)
-            }
-            Text(L("mapping.window.col.takeover")).frame(width: Self.takeoverWidth(expert), alignment: .leading)
-            if expert {
+                Text(L("mapping.window.col.takeover")).frame(width: Self.takeoverWidth, alignment: .leading)
                 Text(L("mapping.window.col.feedback"))
                     .frame(width: Self.feedbackWidth, alignment: .center)
             }
@@ -308,9 +306,7 @@ struct MidiMappingView: View {
                 boundCell(row, high: false).frame(width: Self.boundWidth)
                 boundCell(row, high: true).frame(width: Self.boundWidth)
                 modeCell(row).frame(width: Self.modeWidth, alignment: .leading)
-            }
-            takeoverCell(row).frame(width: Self.takeoverWidth(expert), alignment: .leading)
-            if expert {
+                takeoverCell(row).frame(width: Self.takeoverWidth, alignment: .leading)
                 // « Send back to the controller » (step 2): the target's value goes back to the control's LEDs.
                 feedbackCell(row).frame(width: Self.feedbackWidth)
             }
