@@ -17,7 +17,7 @@ Modèle : [../modele/mixage.md](../modele/mixage.md) · Son : [../moteur/mixage.
 
 ## VU
 
-- **I-MIX-11** Couleur selon le niveau : gris sous -40 dB, bleu vers -30, vert de -18 à -12, orange à -6, rouge à 0 dBFS. Les VU des plugins et des entrées changent de couleur aux mêmes niveaux : vert jusqu'à -12, orange vers -6, rouge à 0. **[écart E-MIX-11]**
+- **I-MIX-11** Couleur selon le niveau : gris sous -40 dB, bleu vers -30, vert de -18 à -12, orange à -6, rouge à 0 dBFS. Les VU des plugins et des entrées changent de couleur aux mêmes niveaux : vert jusqu'à -12, orange vers -6, rouge à 0.
 - **I-MIX-12** Montée immédiate, retour en une seconde environ.
 - **I-MIX-13** Voyant de saturation mémorisé dès 0 dBFS, seulement sur le Main et les stems détachés. Un clic l'éteint.
 
