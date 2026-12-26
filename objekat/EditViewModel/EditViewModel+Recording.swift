@@ -406,6 +406,7 @@ extension EditViewModel {
     /// goes with it (`newPass(keep: true)`), the others are forgotten. None of it reaches the recording.
     func recordingTick() {
         guard isRecording, let engine else { return }
+        if endRecordingIfDiskIsFull() { return }
         let head = engine.currentPlaybackPosition()
 
         var eventsByDevice: [String: [RecordLiveCapture.Event]] = [:]

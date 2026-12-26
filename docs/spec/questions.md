@@ -69,7 +69,6 @@
 | E-TIM-05 | I-TIM-48 | ⇧ ou ⌘ avec une flèche peut aller aux notes sélectionnées ou à l'outil Volume ou Pan au lieu de la case (`KeyboardClaim.owns`). |
 | E-MID-01 | I-MID-02 | La vélocité ne se règle que par ⌘ + glisser sur la note ; la bande du bas (`MidiExpressionBand`) ne montre que les expressions. |
 | E-MID-02 | M-MID-02 | En grille de secondes, changer le tempo étire les notes et la durée des clips MIDI (`rescaleMidiClipDurations`). |
-| E-MID-03 | I-MID-15 | Refus muets : ⌘⇧R sans zone armée ou projet non enregistré (`toggleRecording`), clic sur le [ o ] d'une entrée absente (`recordIconHit`), entrée posée où elle ne va pas (orange, sans raison). Aucun message trouvé si le disque se remplit. |
 | E-MID-04 | M-MID-11 | La chaîne est aussi copiée sur un groupe existant entièrement vide (`RecordDropInheritance.copiesChain`). |
 | E-MID-06 | S-MID-04 | La correction ne regarde pas par où l'on s'écoute. À étudier : écoute par l'entrée, écoute par le groupe (latence de ses plugins et du reste du projet), en audio et en MIDI. |
 | E-AUD-01 | I-AUD-04 | Clavier seulement : ni glisser ni molette sur le tempo (`TransportView`). |

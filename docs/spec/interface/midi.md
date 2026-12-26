@@ -24,4 +24,4 @@ Modèle : [../modele/midi.md](../modele/midi.md) · Son : [../moteur/midi.md](..
 - **I-MID-12** Le haut-parleur à côté fait entendre l'entrée à travers les plugins du groupe, quand la tête de lecture est dans le groupe (S-MID-07).
 - **I-MID-13** Le bouton Enregistrer est grisé si rien n'est armé, ou si le projet n'a jamais été enregistré et qu'une zone audio est armée. ⌘⇧R lance et arrête.
 - **I-MID-14** La prise se dessine pendant qu'elle s'enregistre.
-- **I-MID-15** Tout refus dit pourquoi : rien d'armé, projet non enregistré, entrée absente, entrée posée où elle ne va pas. Si le disque se remplit pendant la prise, l'app le dit et garde ce qui est enregistré. **[écart E-MID-03]**
+- **I-MID-15** Tout refus dit pourquoi : rien d'armé, projet non enregistré, entrée absente, entrée posée où elle ne va pas. Si le disque se remplit pendant la prise, l'app le dit et garde ce qui est enregistré.

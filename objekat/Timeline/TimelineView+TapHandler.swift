@@ -122,6 +122,10 @@ extension TimelineView {
                 return
             }
         } else {
+            // The click stays the block's; the reason is said beside it.
+            if viewModel.activeTool == .toolSelection, !isDoubleTap, absentRecordIconHit(at: point) {
+                viewModel.refuse(L("transport.record.failed.absentInput"))
+            }
             recordIconTapID = nil
         }
 

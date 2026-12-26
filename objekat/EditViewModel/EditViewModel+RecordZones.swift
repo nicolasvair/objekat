@@ -333,7 +333,8 @@ extension EditViewModel {
                                     visibleSpanSecs: visibleSpanSecs, pixelsPerSecond: pps)
         var groups = [UUID?](repeating: nil, count: plans.count)
         lastDropInheritance = [:]
-        guard !plans.isEmpty, !RecordZonePlanner.isRefused(plans) else { return (plans, groups) }
+        guard !plans.isEmpty else { return (plans, groups) }
+        if RecordZonePlanner.isRefused(plans) { refuseRecordDrop(plans); return (plans, groups) }
 
         // An instrument group takes no audio source (E5): the whole drop is refused, whole, before any undo point.
         for (i, plan) in plans.enumerated() {

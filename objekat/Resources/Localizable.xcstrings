@@ -21921,6 +21921,121 @@
         }
       }
     },
+    "recordDrop.refused.notRecordable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An infinite, looping or consolidated group cannot record."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un grupo infinito, en bucle o consolidado no puede grabar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un groupe infini, en boucle ou consolidé ne peut pas enregistrer."
+          }
+        }
+      }
+    },
+    "recordDrop.refused.onObject": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drop an input on a group or on an empty row."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una entrada se suelta sobre un grupo o una fila vacía."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une entrée se pose sur un groupe ou sur une ligne vide."
+          }
+        }
+      }
+    },
+    "recordDrop.refused.overlap": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An object already takes up the start of the selection."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un objeto ya ocupa el inicio de la selección."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un objet occupe déjà le début de la sélection."
+          }
+        }
+      }
+    },
+    "recordDrop.refused.parentNotRecordable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No recording inside an infinite, looping or consolidated group."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se puede grabar dentro de un grupo infinito, en bucle o consolidado."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas d'enregistrement dans un groupe infini, en boucle ou consolidé."
+          }
+        }
+      }
+    },
+    "recordDrop.refused.tooShort": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not enough room before the next object."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay suficiente espacio antes del objeto siguiente."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas assez de place avant l'objet suivant."
+          }
+        }
+      }
+    },
     "refusal.branch": {
       "extractionState": "manual",
       "localizations": {
@@ -29580,6 +29695,52 @@
         }
       }
     },
+    "transport.record.diskFull.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recording has stopped. What was recorded is kept."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La grabación se detuvo. Lo grabado se conserva."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'enregistrement s'est arrêté. Ce qui a été enregistré est gardé."
+          }
+        }
+      }
+    },
+    "transport.record.diskFull.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disk full"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disco lleno"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disque plein"
+          }
+        }
+      }
+    },
     "transport.record.failed": {
       "extractionState": "manual",
       "localizations": {
@@ -29603,6 +29764,29 @@
         }
       }
     },
+    "transport.record.failed.absentInput": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This zone's input is not there."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La entrada de esta zona no está."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'entrée de cette zone n'est pas là."
+          }
+        }
+      }
+    },
     "transport.record.failed.already": {
       "extractionState": "manual",
       "localizations": {
@@ -29622,6 +29806,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Un enregistrement est déjà en cours."
+          }
+        }
+      }
+    },
+    "transport.record.failed.diskFull": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The project's disk is full."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El disco del proyecto está lleno."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le disque du projet est plein."
           }
         }
       }

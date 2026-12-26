@@ -569,11 +569,7 @@ extension CommandRegistry {
             guard stall >= 0, stall <= 5000 else {
                 throw CommandError(code: .bad_params, message: "debug_stall_ms \(stall) outside 0...5000")
             }
-            guard vm.canRecord else {
-                throw CommandError(code: .invalid_state,
-                                   message: vm.armedRecordZones.isEmpty ? "no zone is armed"
-                                                                        : "the project has not been saved")
-            }
+            if let why = vm.recordBlocker { throw CommandError(code: .invalid_state, message: why) }
             if !session.isPlaying, let seconds = try p.optionalDouble("seconds") { session.seek(to: seconds) }
             vm.engine?.debugRecordStallMs = stall
             defer { vm.engine?.debugRecordStallMs = 0 }

@@ -102,6 +102,7 @@ final class ObjekatSession {
         viewModel.installARAHooks()
         viewModel.installMidiHooks()
         installControlHooks()
+        viewModel.onRecordDiskFull = { [weak self] in self?.stopRecordingOnly() }
         // An ARA plugin (Melodyne's own play button, a click in its ruler) asks the HOST to move the
         // transport: the session stays master. Loop requests are ignored in v1.
         engine.onARATransportRequest = { [weak self] kind, a, _ in
@@ -377,8 +378,7 @@ final class ObjekatSession {
     /// The record button and ⌘⇧R: ends a recording (playback goes on), or starts one when a zone is armed (and tells why not).
     func toggleRecording() {
         if viewModel.isRecording { stopRecordingOnly(); return }
-        guard viewModel.canRecord else { return }
-        if let why = startRecording() { viewModel.reportRecordingNotStarted(why) }
+        if let why = viewModel.recordBlocker ?? startRecording() { viewModel.reportRecordingNotStarted(why) }
     }
 
     /// ⌥space: suspends playback WITHOUT moving the playhead, and resumes exactly there. Touches
