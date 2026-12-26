@@ -47,7 +47,7 @@ Modèle : [../modele/edition.md](../modele/edition.md) · Courbes et fondus : [c
 
 ## Ouvrir
 
-- **I-TIM-29** Double-clic : ouvre ou ferme un groupe, un consolidé, un clip MIDI (piano-roll). Sur un clip audio ou un aux : ses automations. Il agit pareil sur les deux moitiés du bloc. **[écart E-TIM-03]**
+- **I-TIM-29** Double-clic : ouvre ou ferme un groupe, un consolidé, un clip MIDI (piano-roll). Sur un clip audio ou un aux : ses automations. Il agit pareil sur les deux moitiés du bloc.
 - **I-TIM-30** ⌥ double-clic : ouvre ou ferme les automations de n'importe quel objet.
 - **I-TIM-31** Contenu et automations se remplacent : un seul des deux est ouvert à la fois.
 - **I-TIM-32** Un seul groupe est ouvert par ligne d'un même conteneur : en ouvrir un ferme son voisin de ligne.
