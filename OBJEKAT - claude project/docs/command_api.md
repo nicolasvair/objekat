@@ -2281,8 +2281,8 @@ mapping stays in the file, inert, and works again if the target comes back (an u
 the consumption filter, the event bus and its tail (2, engine patch `0052`) — and APPLYING it: the router, the activity under
 the head, the takeover, the buttons, the actions and the undo (3, see « Applying a controller » below) — and the **Expert** settings (7: invert, min / max, the three modes, « send back »; see « Expert » below) — and the USER's KEYS (8: a key of the computer keyboard as a controller, the catalogue of what the app already uses; see « The user's keys » below).
 
-Mappings are OUTSIDE THE UNDO (a setting of the session, like the loop: ⌘Z neither creates nor undoes one) but they mark the
-project modified — with ONE exception, what a CUT did to them (« What a cut does to the mappings » below); they are saved in the project (**session format 40**, key `controlMappings`, absent when there is none, so a
+Making, changing or removing a mapping is ONE undo point (a bound swept by hand is one gesture), marks the project modified,
+and ⌘Z of anything else leaves the mappings alone, except what a CUT did to them (« What a cut does to the mappings » below); they are saved in the project (**session format 40**, key `controlMappings`, absent when there is none, so a
 format 39 file opens with none). Defaults are not written: a mapping that is a CC on a volume is `id` + `source` + `target`.
 
 Two spellings, on purpose. A **source** is spelled as the session file spells it, so what `mapping.list` returns can be
@@ -2360,7 +2360,7 @@ no graph rebuild on a knob move, nothing the UI does not already do.
   the **rising edge** acts, never the first message's absorption, no takeover. `toggle`: a switch flips; a continuous target alternates
   between its two ends. `momentary`: pressed = `max` (a switch: on), released = `min` (off) — and the RELEASE acts even if the target is
   no longer under the head (otherwise the object would stay muted for good). An action runs on the rising edge whatever its mode.
-- **Undo.** The controller's movements on targets are in the history; the mappings are not. A knob's sweep is ONE undo point (the wheel's
+- **Undo.** The controller's movements on targets are in the history. A knob's sweep is ONE undo point (the wheel's
   coalescing: 0.5 s of rest, per source; a point pushed by somebody else or a ⌘Z in between cuts it), a button press is a point of its
   own, a momentary release never is, an event that changes nothing opens none, several targets of one event share one point, and an
   action pushes none. The point is laid BEFORE the first modification (never pushed-then-popped).

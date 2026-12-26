@@ -75,7 +75,8 @@ struct MappingCutSurvivor: Equatable {
     var remap: [UUID: UUID] = [:]
 }
 
-/// What a cut did to the mappings, as a replayable value.
+/// What a gesture did to the mappings — a cut that re-aims them, or a hand that makes, changes or removes one — as a
+/// replayable value: the undo point taken before the gesture carries it (@see EditSnapshot.mappingCuts).
 struct MappingCutEffect: Equatable {
     struct Retarget: Equatable {
         var mapping: UUID
@@ -84,8 +85,8 @@ struct MappingCutEffect: Equatable {
     }
     struct Addition: Equatable {
         var mapping: ControlMapping
-        /// The mapping it was made from: the copy sits right after it in the list.
-        var after: UUID
+        /// The mapping it was made from: the copy sits right after it in the list. nil: a mapping of its own, at the end.
+        var after: UUID?
     }
     struct Removal: Equatable {
         var mapping: ControlMapping
@@ -93,16 +94,28 @@ struct MappingCutEffect: Equatable {
         var index: Int
     }
 
+    struct Change: Equatable {
+        var before: ControlMapping
+        var after: ControlMapping
+    }
+
     var retargeted: [Retarget] = []
+    var changed: [Change] = []
     var added: [Addition] = []
     var removed: [Removal] = []
     /// Mappings that could not follow the right piece (a plugin with no counterpart): they stayed on the left piece.
     var unresolved: [UUID] = []
 
-    var isEmpty: Bool { retargeted.isEmpty && added.isEmpty && removed.isEmpty }
+    var isEmpty: Bool { retargeted.isEmpty && changed.isEmpty && added.isEmpty && removed.isEmpty }
+
+    /// The mappings it names: the router forgets what it knew of them when the effect is laid or taken back.
+    var touched: Set<UUID> {
+        Set(retargeted.map(\.mapping) + changed.map(\.after.id) + added.map(\.mapping.id) + removed.map(\.mapping.id))
+    }
 
     mutating func merge(_ other: MappingCutEffect) {
         retargeted += other.retargeted
+        changed += other.changed
         added += other.added
         removed += other.removed
         unresolved += other.unresolved
@@ -116,6 +129,9 @@ struct MappingCutEffect: Equatable {
             for r in retargeted {
                 if let i = out.firstIndex(where: { $0.id == r.mapping }) { out[i].target = r.to }
             }
+            for c in changed {
+                if let i = out.firstIndex(where: { $0.id == c.after.id }) { out[i] = c.after }
+            }
             let gone = Set(removed.map(\.mapping.id))
             out.removeAll { gone.contains($0.id) }
             for a in added where !out.contains(where: { $0.id == a.mapping.id }) {
@@ -127,6 +143,9 @@ struct MappingCutEffect: Equatable {
             out.removeAll { made.contains($0.id) }
             for r in removed.sorted(by: { $0.index < $1.index }) where !out.contains(where: { $0.id == r.mapping.id }) {
                 out.insert(r.mapping, at: Swift.min(r.index, out.count))
+            }
+            for c in changed.reversed() {
+                if let i = out.firstIndex(where: { $0.id == c.before.id }) { out[i] = c.before }
             }
             for r in retargeted {
                 if let i = out.firstIndex(where: { $0.id == r.mapping }) { out[i].target = r.from }

@@ -6,7 +6,7 @@ import Foundation
 /// `mapping.list`, `add`, `update`, `remove`. Writing a mapping here changes the model and the file;
 /// no MIDI message reaches it yet (increment 2), nothing is applied to a target (increment 3).
 ///
-/// Mappings are OUTSIDE THE UNDO (`undo: .none`: a mapping is a setting of the session, like the loop) but they
+/// Making, changing or removing a mapping is one undo point (`undo: .handled`: the model lays it) and they
 /// mark the project modified.
 ///
 /// Two JSON shapes, on purpose, and worth knowing:
@@ -456,7 +456,7 @@ extension CommandRegistry {
                  as `invert`; a switch or an action has no travel to bound. A KEY the app, its menu or the system already uses is \
                  refused (`invalid_state`, `details.taken_by` {id, label, kind} — `mapping.shortcuts` lists them), and so is a bare \
                  letter of the Computer Keyboard input (`details.reserved`; the same letter with ⌘ ⌥ ⌃ or ⇧ is accepted if the app \
-                 does not use that combination). NOT checked: that a device is plugged in. Outside the undo; marks the project modified.
+                 does not use that combination). NOT checked: that a device is plugged in. One undo point; marks the project modified.
                  """,
                  params: [ParamSpec("source", "object", "The control (see the summary)."),
                           ParamSpec("target", "object", "What it drives (see the summary)."),
@@ -466,7 +466,7 @@ extension CommandRegistry {
                           ParamSpec("min", "number", required: false, "Value at the control's low end, in the target's units."),
                           ParamSpec("max", "number", required: false, "Value at the control's high end, in the target's units."),
                           ParamSpec("feedback", "bool", required: false, "Send the target's value back to the controller's LEDs, on the output of the device's name (default false; @see mapping.feedback).")],
-                 undo: .none) { p in
+                 undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let source = try Self.controlSource(from: p.raw["source"])
             let target = try Self.controlTarget(from: p.raw["target"], in: vm)
@@ -491,7 +491,7 @@ extension CommandRegistry {
                  `max` moves an active target at once to where the controller stands on the new travel (nothing if it never moved). A \
                  `source` or `target` change that leaves a `continuous` mapping a pair that cannot be continuous, with no `mode` \
                  given, makes it toggle. The same rules as `add` apply to the result (`bad_params`, `not_found`, and `invalid_state` for a key that is \
-                 taken — checked only when `source` is given). Outside the undo; marks the project modified when something changed.
+                 taken — checked only when `source` is given). One undo point, and the project marked modified, when something changed.
                  """,
                  params: [ParamSpec("id", "uuid", "The mapping."),
                           ParamSpec("source", "object", required: false, "A new control."),
@@ -502,7 +502,7 @@ extension CommandRegistry {
                           ParamSpec("min", "number", required: false, "In the target's units; null = default."),
                           ParamSpec("max", "number", required: false, "In the target's units; null = default."),
                           ParamSpec("feedback", "bool", required: false, "Send the value back to the controller.")],
-                 undo: .none) { p in
+                 undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let id = try p.uuid("id")
             guard var m = vm.controlMapping(id: id) else {
@@ -538,10 +538,10 @@ extension CommandRegistry {
         }
 
         register("mapping.remove",
-                 summary: "Removes a mapping (`id`). Answers `removed` (the id) and `count` (what is left). Outside the undo; "
+                 summary: "Removes a mapping (`id`). Answers `removed` (the id) and `count` (what is left). One undo point; "
                         + "marks the project modified.",
                  params: [ParamSpec("id", "uuid", "The mapping.")],
-                 undo: .none) { p in
+                 undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let id = try p.uuid("id")
             guard vm.removeControlMapping(id: id) != nil else {

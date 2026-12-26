@@ -271,11 +271,11 @@ extension EditViewModel {
 
     // MARK: Undo and redo
 
-    /// ⌘Z (`reverse`) and ⌘⇧Z of what a cut did to the mappings. Touches only the mappings the effects name.
+    /// ⌘Z (`reverse`) and ⌘⇧Z of what a gesture did to the mappings. Touches only the mappings the effects name.
     func applyMappingCutEffects(_ effects: [MappingCutEffect], reverse: Bool) {
         guard !effects.isEmpty else { return }
         let next = effects.applied(to: controlMappings, reverse: reverse)
-        let moved = Set(effects.flatMap { $0.retargeted.map(\.mapping) })
+        let moved = Set(effects.flatMap { $0.touched })
         if next != controlMappings { controlMappings = next }
         controlRuntime.router.forget(moved)
         isDirty = true

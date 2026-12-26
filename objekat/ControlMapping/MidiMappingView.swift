@@ -11,8 +11,8 @@ import Combine
 // EXPERT (increment 7) adds the columns Invert, Min, Max (in the TARGET's units: dB for a fader or a send,
 // the plain number for a pan or a plugin parameter), Mode (continuous / toggle / momentary), Takeover, and « Send back », greyed
 // and marked « step 2 » (the box is saved with the mapping, nothing acts on it yet). Everything they set is the model's and the
-// router's own (@see `ControlExpert`, which keeps the half that has no view): editing one is outside the undo, like every
-// mapping. Min and Max are `DragValueBox`es — they take the keyboard through `KeyboardClaim` like every value box, so that a
+// router's own (@see `ControlExpert`, which keeps the half that has no view): each edit is an undo point.
+// Min and Max are `DragValueBox`es — they take the keyboard through `KeyboardClaim` like every value box, so that a
 // digit typed into one is not the timeline's tool, nor ↑ / ↓ its arrows.
 //
 // THE LIST IS A SNAPSHOT. The rows (labels, activity at the head, device present) are computed by the view model into @State,

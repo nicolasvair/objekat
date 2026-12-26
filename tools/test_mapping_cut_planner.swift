@@ -231,6 +231,19 @@ enum MappingCutPlannerTest {
             check("replay: restored mappings are back at their indices", restored.prefix(all.count).map(\.id) == all.map(\.id))
         }
         do {
+            // What a hand does to one mapping: made, changed, removed.
+            let mine = ControlMapping(source: cc(9), target: .param(objectID: right, ref: .volume))
+            let made = MappingCutEffect(added: [.init(mapping: mine, after: nil)])
+            check("hand: a mapping made goes at the end, and back", made.applied(to: all, reverse: false) == all + [mine]
+                  && made.applied(to: all + [mine], reverse: true) == all)
+            var next = vol; next.invert = true
+            let change = MappingCutEffect(changed: [.init(before: vol, after: next)])
+            let out = change.applied(to: all, reverse: false)
+            check("hand: a change is laid in place, and taken back", out.first { $0.id == vol.id } == next
+                  && out.map(\.id) == all.map(\.id) && change.applied(to: out, reverse: true) == all)
+            check("hand: an effect names what it touched", change.touched == [vol.id] && made.touched == [mine.id] && !change.isEmpty)
+        }
+        do {
             // Two effects of one gesture (a multi-object cut) replay in order and back.
             let obj2 = UUID(), right2 = UUID()
             let m2 = ControlMapping(source: cc(11), target: .param(objectID: obj2, ref: .volume))
