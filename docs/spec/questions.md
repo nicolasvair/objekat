@@ -47,6 +47,10 @@
 | E-TIM-05 | I-TIM-48 | ⇧ ou ⌘ avec une flèche peut aller aux notes sélectionnées ou à l'outil Volume ou Pan au lieu de la case (`KeyboardClaim.owns`). |
 | E-MID-01 | I-MID-02 | La vélocité ne se règle que par ⌘ + glisser sur la note ; la bande du bas (`MidiExpressionBand`) ne montre que les expressions. |
 | E-MID-02 | M-MID-02 | En grille de secondes, changer le tempo étire les notes et la durée des clips MIDI (`rescaleMidiClipDurations`). |
+| E-MID-03 | I-MID-15 | Refus muets : ⌘⇧R sans zone armée ou projet non enregistré (`toggleRecording`), clic sur le [ o ] d'une entrée absente (`recordIconHit`), entrée posée où elle ne va pas (orange, sans raison). Aucun message trouvé si le disque se remplit. |
+| E-MID-04 | M-MID-11 | La chaîne est aussi copiée sur un groupe existant entièrement vide (`RecordDropInheritance.copiesChain`). |
+| E-MID-05 | S-MID-01 | La résonance d'un instrument continue après la fin du clip, 3 s ou plus (`midiTailForKey`). `scenario_midi_release_tail.py` vérifie ce comportement et sera à changer. |
+| E-MID-06 | S-MID-04 | La correction ne regarde pas par où l'on s'écoute. À étudier : écoute par l'entrée, écoute par le groupe (latence de ses plugins et du reste du projet), en audio et en MIDI. |
 | E-EXP-01 | S-EXP-03 | En direct, la qualité est un cran en dessous. |
 | E-EXP-02 | S-EXP-04 | Le solo en cours s'entend dans le fichier. |
 | E-APP-01 | M-APP-06 | Un pan hors limites est ramené sans que la réponse le signale. Les autres valeurs restent à vérifier. |
@@ -88,7 +92,6 @@ Voulu, à étudier avant de décider :
 - I-TIM-05 : relire les refus du reste de l'app (piano-roll, courbes, vidéo, entrées).
 - I-TIM-19, 33 à 37 : à regarder à l'écran (curseurs, formes d'onde, pastilles, nom, fichier introuvable).
 - I-EDI-12 : consolider une zone au milieu d'un clip se défait en 2 ⌘Z ; `scenario_zone_menu.py` en attend 3 et échoue. Dire si c'est le test ou l'app qui a raison.
-- Revue du MIDI : restent à soumettre I-MID-07 à 15, M-MID-05, M-MID-07 à 21 et tout S-MID.
-- I-MID-14 : `scenario_record_loop_midi.py` échoue sur 2 contrôles (bloc rouge et notes en direct pendant une boucle), lancé avec deux autres files ; à relancer seul.
-- I-MID-15 : aucun code trouvé qui signale un disque plein ou une écriture ratée pendant une prise ; à confirmer.
 - M-MID-07 et M-MID-11 : les tests Swift `group_instrument_rule` et `record_drop_inheritance` ne compilent plus (fichiers manquants dans leur ligne `swiftc`).
+- S-MID-04 : mesurer le calage d'une prise sur une vraie carte, dans les deux cas d'écoute (E-MID-06).
+- M-MID-21 : débrancher une vraie carte pendant une prise ; et si l'app plante, dire si le fichier de la prise est lisible.
