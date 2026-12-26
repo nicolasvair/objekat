@@ -40,6 +40,11 @@
 | E-GRP-10 | I-GRP-11 | Échap jette toutes les modifications sans demander (`cancelConsolidateEdit`). |
 | E-GRP-11 | M-GRP-27 | Le fondu garde sa durée en secondes ; il n'est raccourci que s'il ne tient plus (`applySpeed`). |
 | E-GRP-12 | M-GRP-28 | La longueur perdue contre l'objet suivant ne revient qu'avec ⌘Z ou en tirant le bord (`applySpeed`). |
+| E-TIM-01 | I-TIM-05 | Quatre refus muets : poser un infini sur une ligne refusée ; C+⏎ quand le curseur ne traverse aucun objet visé (`splitAtCaret`) ; déposer un plugin là où il ne va pas, sauf sur un envoi ; étirer un fondu entre un son et une image. Vérifié pour la timeline et le dépôt de plugins, pas pour toute l'app. |
+| E-TIM-02 | I-TIM-26 | Bords, marqueurs et point d'insertion attirent à 8 px et passent tous avant la grille (`ObjectMoveSnap`) ; les bords des enfants d'un groupe ouvert n'attirent pas (`snapTargets`). |
+| E-TIM-03 | I-TIM-29 | Sur un groupe, un clip audio ou un aux, le double-clic n'agit que sur la moitié basse (`handleLaneClick`). |
+| E-TIM-04 | I-TIM-38 | Si le curseur est hors de l'écran, le zoom en largeur se centre sur le milieu de l'écran (`openHorizontalZoomSession`). |
+| E-TIM-05 | I-TIM-48 | ⇧ ou ⌘ avec une flèche peut aller aux notes sélectionnées ou à l'outil Volume ou Pan au lieu de la case (`KeyboardClaim.owns`). |
 | E-EXP-01 | S-EXP-03 | En direct, la qualité est un cran en dessous. |
 | E-EXP-02 | S-EXP-04 | Le solo en cours s'entend dans le fichier. |
 | E-APP-01 | M-APP-06 | Un pan hors limites est ramené sans que la réponse le signale. Les autres valeurs restent à vérifier. |
@@ -78,3 +83,6 @@ Voulu, à étudier avant de décider :
 - S-EDI-04 et S-EDI-06 : relire tout le chemin d'un clip sans fichier et d'un clip inversé.
 - S-EDI-09 : une édition pendant la lecture n'ajoute rien aux objets non concernés.
 - S-EDI-10 : mesurer le processeur en Release avec 100 puis 1 000 objets, et autant de sons à la fois.
+- I-TIM-05 : relire les refus du reste de l'app (piano-roll, courbes, vidéo, entrées).
+- I-TIM-19, 33 à 37 : à regarder à l'écran (curseurs, formes d'onde, pastilles, nom, fichier introuvable).
+- I-EDI-12 : consolider une zone au milieu d'un clip se défait en 2 ⌘Z ; `scenario_zone_menu.py` en attend 3 et échoue. Dire si c'est le test ou l'app qui a raison.
