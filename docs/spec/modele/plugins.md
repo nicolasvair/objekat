@@ -7,7 +7,7 @@ Interface : [../interface/plugins.md](../interface/plugins.md) · Son : [../mote
 - **M-PLG-01** Une chaîne est une suite de plugins, d'étages de gain et de blocs parallèles. Une branche est une chaîne, avec son gain et son mute.
 - **M-PLG-02** Formats : Audio Unit et VST3, plus les effets internes.
 - **M-PLG-03** Un bloc réduit à une seule branche redevient une suite simple.
-- **M-PLG-04** Un instrument n'est pas dans la chaîne : il est la source d'un clip MIDI ou d'un groupe. Plusieurs instruments jouent ensemble.
+- **M-PLG-04** Un instrument n'est pas dans la chaîne : il est la source d'un clip MIDI ou d'un groupe. Plusieurs instruments se superposent : chaque note les joue tous et leurs sorties s'additionnent.
 
 ## Identité et réglages
 
@@ -19,9 +19,9 @@ Interface : [../interface/plugins.md](../interface/plugins.md) · Son : [../mote
 
 ## Presets
 
-- **M-PLG-10** Les presets d'Objekat sont rangés par plugin, communs à tous les projets.
+- **M-PLG-10** Les presets d'Objekat sont rangés par plugin, communs à tous les projets. Un preset ne contient pas l'entrée, la sortie ni la compensation. Les presets d'usine du plugin sont proposés à côté, en lecture seule.
 - **M-PLG-11** Un preset par défaut n'est posé que sur un plugin qu'on vient d'insérer, jamais sur une copie ni à l'ouverture.
 
 ## Plugin manquant
 
-- **M-PLG-12** Un plugin absent de la machine reste à sa place, éteint, avec ses réglages. Enregistrer le garde ; il revient quand le plugin est réinstallé. **[écart E-PLG-01]**
+- **M-PLG-12** Un plugin absent de la machine reste à sa place, éteint, avec ses réglages, ses courbes, ses liens et sa sidechain. Enregistrer le garde ; il revient quand le plugin est réinstallé. **[écart E-PLG-01]**
