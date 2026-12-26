@@ -153,6 +153,7 @@ extension EditViewModel {
     func addAutomationPoint(objectID: UUID, param: ParamRef,
                             t: Double, v: Float, c: Float = 0) -> Int? {
         var index: Int? = nil
+        if param == .speed, let why = araRefusalForSpeedCurve(id: objectID) { refuse(why.localizedInfo); return nil }
         pushUndo()
         let speedBefore = find(id: objectID)
         // The point selection goes: it is addressed by STORAGE INDEX, and appending shifts nothing

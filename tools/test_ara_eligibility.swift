@@ -84,6 +84,9 @@ func makeObject(_ d: [String: Any]) -> SoundObject {
                         consolidateID: (d["consolidated"] as? Bool ?? false) ? UUID() : nil,
                         loopEnabled: d["loop"] as? Bool ?? false, kind: kind)
     if d["source"] as? Bool ?? false { o.araSource = makeSource() }
+    if d["speedCurve"] as? Bool ?? false {
+        o.automation = [AutomationLane(param: .speed, points: [AutomationPoint(t: 0, v: 0, c: 0), AutomationPoint(t: 1, v: 5, c: 0)])]
+    }
     return o
 }
 

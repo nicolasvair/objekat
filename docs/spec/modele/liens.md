@@ -19,7 +19,7 @@ Interface : [../interface/liens.md](../interface/liens.md) · Son : [../moteur/l
 
 ## Melodyne
 
-- **M-LIE-10** Il demande un clip audio à vitesse 1, sans courbe de vitesse, sans boucle, sans inversion, hors consolidé et hors groupe bouclé. Ces réglages sont refusés tant qu'il est là. **[écart E-LIE-02]**
+- **M-LIE-10** Il demande un clip audio à vitesse 1, sans courbe de vitesse, sans boucle, sans inversion, hors consolidé et hors groupe bouclé. Ces réglages sont refusés tant qu'il est là.
 - **M-LIE-11** ⌘Z ne touche jamais à une retouche faite dans Melodyne. Annuler le retrait de Melodyne, ou la suppression de l'objet, rend les retouches.
 - **M-LIE-12** Les retouches sont enregistrées dans le projet. Si Melodyne manque, le clip joue son fichier d'origine et les retouches restent dans le projet.
 - **M-LIE-13** Couper, dupliquer ou coller donne à chaque morceau ses propres retouches, sans lien. Consolider les grave dans le son.

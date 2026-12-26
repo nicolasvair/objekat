@@ -401,6 +401,18 @@ extension EditViewModel {
         return abs(ratio - 1.0) > ARAEligibility.speedTolerance ? .speedNotOne : nil
     }
 
+    /// Why no speed curve may be laid on `id`, nil if one may. A curve already there (an old project) stays editable.
+    func araRefusalForSpeedCurve(id: UUID) -> ARARefusal? {
+        guard let o = find(id: id), o.araSource != nil, !o.hasSpeedCurve else { return nil }
+        return .speedCurve
+    }
+
+    /// A time setting laid on a selection only part of which can take it: the Melodyne clips keep theirs, and it is said.
+    func sayMelodyneHolds(among sounds: [SoundObject]) {
+        let held = sounds.filter { $0.araSource != nil }.count
+        if held > 0, held < sounds.count { refuse(L("ara.partial")) }
+    }
+
     func araRefusalForReverse(id: UUID, reversed: Bool) -> ARARefusal? {
         guard reversed, find(id: id)?.araSource != nil else { return nil }
         return .reversed
@@ -423,6 +435,7 @@ extension ARARefusal {
         case .consolidatedInstance: return L("ara.refusal.consolidatedInstance")
         case .alreadySource:        return L("ara.refusal.alreadySource")
         case .speedNotOne:          return L("ara.refusal.speedNotOne")
+        case .speedCurve:           return L("ara.refusal.speedCurve")
         case .reversed:             return L("ara.refusal.reversed")
         case .looped:               return L("ara.refusal.looped")
         case .ancestorLooped:       return L("ara.refusal.ancestorLooped")

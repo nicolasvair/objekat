@@ -850,12 +850,18 @@ try:
             lp = add_clip(SINE220, lane=8)
             send("object.set_loop", {"id": lp, "enabled": True})
             refused(lambda: add_ara(lp), "plugin.add Melodyne on a looping object", reason="looped")
+            cv = add_clip(SINE220, lane=9)
+            send("automation.set_points", {"id": cv, "param": "speed", "points": [{"t": 0.0, "v": 0.0}, {"t": 1.0, "v": 5.0}]})
+            refused(lambda: add_ara(cv), "plugin.add Melodyne on an object with a speed curve", reason="speedCurve")
             check("a refusal changes nothing in the model", not status(sp).get("has_source") and not status(rv).get("has_source"))
             add_ara(x)
             wait_ara(x)
             before = get(x)
             refused(lambda: send("object.set_speed", {"id": x, "ratio": 1.2}), "object.set_speed refused under a source", reason="speedNotOne")
             refused(lambda: send("object.set_reversed", {"id": x, "reversed": True}), "object.set_reversed refused", reason="reversed")
+            refused(lambda: send("automation.set_points", {"id": x, "param": "speed", "points": [{"t": 0.0, "v": 3.0}]}),
+                    "automation.set_points of the speed refused", reason="speedCurve")
+            check("no speed curve was laid", all(r.get("param") != "speed" for r in send("automation.list", {"id": x}).get("lanes", [])))
             refused(lambda: send("object.set_loop", {"id": x, "enabled": True}), "object.set_loop refused", reason="looped")
             after = get(x)
             check("the model is unchanged by the refusals",

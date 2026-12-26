@@ -2,6 +2,29 @@
   "sourceLanguage": "en",
   "strings": {
     "": {},
+    "ara.partial": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Melodyne keeps the speed, direction and loop of its clips: only the others change."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Melodyne conserva la velocidad, el sentido y el bucle de sus clips: solo cambian los demás."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Melodyne garde la vitesse, le sens et la boucle de ses clips : seuls les autres changent."
+          }
+        }
+      }
+    },
     "ara.refusal.alreadySource": {
       "extractionState": "manual",
       "localizations": {
@@ -205,6 +228,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Le plugin ARA n'a pas pu être mis en place sur cet objet. Réessayez. Si l'erreur revient, activez le journal de diagnostic (menu OBJEKAT ▸ Diagnostic)."
+          }
+        }
+      }
+    },
+    "ara.refusal.speedCurve": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An ARA source needs a constant speed of 1: it does not go with a speed curve."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una fuente ARA exige una velocidad constante de 1: no es compatible con una curva de velocidad."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une source ARA exige une vitesse constante de 1 : elle ne va pas avec une courbe de vitesse."
           }
         }
       }

@@ -152,6 +152,10 @@ extension CommandRegistry {
                 let c = e["c"]?.doubleValue ?? 0
                 pts.append(AutomationPoint(t: t, v: Float(v), c: Float(c)))
             }
+            if param == .speed, !pts.isEmpty, let why = vm.araRefusalForSpeedCurve(id: obj.id) {
+                throw CommandError(code: .invalid_state, message: why.reason,
+                                   details: .object(["reason": .string(why.rawValue)]))
+            }
             vm.clearAutomationPointSelection()
             vm.updateAutomationRows(objectID: obj.id, holdSpeedAtEnd: false) { lanes in
                 if let i = lanes.firstIndex(where: { $0.param == param }) {

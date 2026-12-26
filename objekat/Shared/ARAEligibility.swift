@@ -16,6 +16,7 @@ enum ARARefusal: String, Codable, Equatable, CaseIterable {
     case consolidatedInstance  // a consolidated instance reads a shared wave: its edits could not be its own
     case alreadySource         // one ARA source per object (Q3: one instance per object)
     case speedNotOne           // varispeed would move the notes Melodyne analysed
+    case speedCurve           // the same, all along the sound
     case reversed
     case looped                // Q5: loops are refused in v1
     case ancestorLooped        // ... and so is a group that loops its Melodyne children
@@ -44,6 +45,7 @@ enum ARARefusal: String, Codable, Equatable, CaseIterable {
         case .consolidatedInstance: return "a consolidated object cannot carry an ARA source"
         case .alreadySource:        return "this object already has an ARA source"
         case .speedNotOne:          return "an ARA source needs a speed of 1 (reset the speed first)"
+        case .speedCurve:           return "an ARA source needs a constant speed of 1: it does not go with a speed curve"
         case .reversed:             return "an ARA source cannot be used on a reversed object"
         case .looped:               return "an ARA source cannot be used on a looping object (loops are not supported yet)"
         case .ancestorLooped:       return "an ARA source cannot be used inside a looping group (loops are not supported yet)"
@@ -68,6 +70,7 @@ enum ARAEligibility {
         if object.isConsolidateInstance { return .consolidatedInstance }
         if object.araSource != nil { return .alreadySource }
         if abs(speed - 1.0) > speedTolerance { return .speedNotOne }
+        if object.hasSpeedCurve { return .speedCurve }
         if reversed { return .reversed }
         if object.loopEnabled { return .looped }
         if ancestors.contains(where: { $0.loopEnabled }) { return .ancestorLooped }

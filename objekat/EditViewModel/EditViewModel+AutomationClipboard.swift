@@ -143,7 +143,12 @@ extension EditViewModel {
                 ? (cursorPosition / g).rounded() * g : cursorPosition
         }()
 
-        let pairs = zip(cb.rows, t.rows).map { ($0, $1) }
+        // A speed curve does not go on a Melodyne clip: that row alone is left out.
+        let pairs = zip(cb.rows, t.rows).map { ($0, $1) }.filter { row, dst in
+            guard dst.param == .speed, let why = araRefusalForSpeedCurve(id: dst.objectID) else { return true }
+            refuse(why.localizedInfo)
+            return false
+        }
         guard !pairs.isEmpty else { return }
 
         pushUndo()
