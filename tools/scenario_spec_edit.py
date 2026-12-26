@@ -103,5 +103,23 @@ def a_group_covers_nothing(t):
     t.check("two children of two groups: refused too", e and "same group" in str(e) and len(rows(c)) == n, e)
 
 
+@section("I-GRP-03")
+def dissolving_keeps_what_was_heard(t):
+    c = t.open(); src = t.sine(seconds=6.0)
+    a = add(c, src, duration=3.0); b = add(c, src, start=3.0, duration=3.0); k = add(c, src, start=0.0, duration=0.5, lane=1)
+    g = c("group.create", ids=[a, b, k])["id"]
+    c("object.trim", id=g, start=1.0, duration=3.5); c.idle()
+    before = c.export(t.path("in.wav"), 0.0, 6.0)
+    n = c("group.disband", id=g)["released"]; c.idle()
+    t.check("children are cropped to the frame, the one outside is gone",
+            n == 2 and k not in rows(c) and spans(c, a, b) == [(1, 3), (3, 4.5)], (n, spans(c, a, b)))
+    after = c.export(t.path("out.wav"), 0.0, 6.0)
+    edges = [int(x * SR) for x in (1.0, 3.0, 4.5)]
+    worst = max(abs(x - y) for p, q in zip(before, after) for i, (x, y) in enumerate(zip(p, q)) if all(abs(i - e) > 300 for e in edges))
+    t.check("the file sounds the same", worst < 1e-4, worst)
+    c("edit.undo"); c.idle()
+    t.check("⌘Z gives everything back", k in rows(c) and spans(c, a, b) == [(0, 3), (3, 6)], rows(c))
+
+
 if __name__ == "__main__":
     main(__doc__)

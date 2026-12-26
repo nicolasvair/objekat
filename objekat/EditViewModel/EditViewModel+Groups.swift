@@ -596,13 +596,43 @@ extension EditViewModel {
 
     // MARK: - Dissolving a group
 
+    /// What the group's frame hid goes with it (I-GRP-03): its children keep the part that was heard, those wholly
+    /// outside are deleted. A LOOPING group shows its pattern once, between its IN and its OUT. An infinite one
+    /// frames nothing. Pushes no undo.
+    private func cropChildrenToWindow(of id: UUID) {
+        guard let group = find(id: id), !group.isInfiniteBus, case .group(let children, _) = group.kind else { return }
+        var lo = group.startTime, hi = lo + group.duration
+        if let (a, b) = group.loopMarkerLocalRange {
+            (lo, hi) = (max(lo, group.startTime + a), min(hi, group.startTime + b))
+        }
+        for child in children where !child.isInfiniteBus {
+            let s = child.startTime, e = s + child.duration
+            guard e > lo + SliverFloor.duration, s < hi - SliverFloor.duration else {
+                remove(id: child.id); forgetSolo([child.id]); continue
+            }
+            // Cropped as the hand crops: nothing is cut (M-GRP-02). Its fades lose what was hidden of them.
+            let from = max(s, lo), to = min(e, hi)
+            guard to - from < child.duration - SliverFloor.duration else { continue }
+            if from > s {
+                updateTrim(id: child.id, newStart: from, newDuration: to - from)
+            } else {
+                updateDuration(id: child.id, duration: to - from)
+            }
+            updateFadeIn(id: child.id, fadeIn: Self.fadeInAnchoredAtEnd(oldStart: s, oldFadeIn: child.fadeIn, newStart: from))
+            updateFadeOut(id: child.id, fadeOut: Self.fadeOutAnchoredAtStart(oldDuration: child.duration, oldFadeOut: child.fadeOut,
+                                                                              newDuration: to - s))
+        }
+    }
+
     func disbandGroup(id: UUID) {
         if refusedBySession(.ungroup, ids: [id]) { return }
         if isRecording, recordingZones.contains(where: { $0.id == id }) { refuseDeletingRecordingZone(); return }
-        guard let group = find(id: id),
-              case .group(let children, _) = group.kind else { return }
+        guard find(id: id)?.isGroup == true else { return }
         guard !isBaking(id) else { return }   // a bake under way: the sub-tree is locked
         pushUndo()
+        cropChildrenToWindow(of: id)
+        guard let group = find(id: id),
+              case .group(let children, _) = group.kind else { return }
 
         // The children's tracks PERSIST: disbandGroupFolder brings the direct members up
         // to the folder's parent (the enclosing folder, the stem, or the root) and deletes the folder.

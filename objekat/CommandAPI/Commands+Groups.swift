@@ -47,22 +47,26 @@ extension CommandRegistry {
         }
 
         register("group.disband",
-                 summary: "Ungroups: the children move up to the group's own level.",
+                 summary: "Ungroups: the children move up to the group's own level, cropped to its frame; those "
+                        + "wholly outside it are deleted. `released` = the direct children that remain.",
                  params: [ParamSpec("id", "uuid", "Group to ungroup.")],
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let id = try p.uuid("id")
-            guard let group = vm.find(id: id), case .group(let children, _) = group.kind else {
+            guard vm.find(id: id)?.isGroup == true else {
                 throw CommandError(code: .not_found, message: "unknown group: \(id.uuidString)")
             }
+            let siblings = { (vm.parentGroup(for: id).flatMap { p -> [SoundObject]? in
+                if case .group(let ch, _) = p.kind { return ch }; return nil
+            } ?? vm.items) }
             guard !vm.isBaking(id) else {
                 throw CommandError(code: .invalid_state,
                                    message: "a render is running on this group — wait for it (wait_idle)")
             }
             if let why = vm.sessionRefusal(.ungroup, ids: [id]) { throw CommandError(code: .invalid_state, message: why) }
-            let childCount = children.count
+            let before = siblings().count
             vm.disbandGroup(id: id)
-            return .object(["released": .int(childCount)])
+            return .object(["released": .int(siblings().count - before + 1)])
         }
 
         register("group.heal",
