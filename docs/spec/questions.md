@@ -78,6 +78,11 @@
 | E-AUD-05 | M-AUD-07 | Changer la sortie, la fréquence ou la taille de bloc arrête la prise, qui est gardée ; seule l'entrée est refusée (`setOutputDevice`, `setSampleRate`, `setBufferSize`). |
 | E-EXP-01 | S-EXP-03 | En direct, la qualité est un cran en dessous. |
 | E-EXP-02 | S-EXP-04 | Le solo en cours s'entend dans le fichier. |
+| E-EXP-03 | I-EXP-10 | Un son déjà introuvable au lancement est remplacé par du silence, sans rien dire. Seule la file refuse un fichier disparu après l'ajout (`checkExportSources`). |
+| E-EXP-04 | I-EXP-11 | « Fermer » marche pendant un export direct, et le projet redevient alors modifiable : aucun verrou général trouvé (`ExportPanelView`, `exportBlocksBridgeSync`). |
+| E-EXP-05 | M-EXP-13 | Le second fichier est renommé « (2) », dans la file comme entre régions (`ExportQueue`, `RegionExportNaming`). |
+| E-EXP-06 | M-EXP-14 | L'export s'arrête net à la fin du dernier objet, et la fenêtre enregistrée d'un bus infini compte (`projectContentEnd`). |
+| E-EXP-07 | M-EXP-09 | L'API accepte une région sur un objet (`object.*_marker`, `duration`) ; une coupe la divise alors en deux (`splitInTime`). |
 | E-APP-01 | M-APP-06 | Un pan hors limites est ramené sans que la réponse le signale. Les autres valeurs restent à vérifier. |
 | E-APP-02 | M-APP-10 | Fenêtre ouverte, la question peut s'afficher et bloquer le script. Sans fenêtre, la réponse est « oui, continuer » : un projet modifié n'est pas enregistré. |
 | E-APP-03 | M-APP-05 | L'API est éteinte par défaut, avec une case dans les réglages. E-APP-04 est à corriger avant ; mesurer aussi le coût au repos. |
@@ -105,6 +110,7 @@ Voulu, à étudier avant de décider :
 - Images dans les stems : un stem pourrait recevoir des images en plus du son, pour exporter la vidéo par couches (change M-MIX-07). Pas prioritaire.
 - Changer la durée d'un son sans changer sa hauteur (S-EDI-05). Le moteur actuel n'a aucune bibliothèque pour cela ; il en faudrait une compatible AGPLv3.
 - Verrouiller par projet la carte son, la fréquence ou la latence (change M-AUD-01).
+- Une touche qui pose un marqueur au curseur, ou à la tête de lecture pendant l'écoute (I-EXP-08). Touche à choisir.
 
 ## Vérifications à faire
 
@@ -138,3 +144,5 @@ Voulu, à étudier avant de décider :
 - Les tests Swift `fxlink_divergence` et `manual_link_migration` ne compilent plus.
 - M-AUD-04 : débrancher une vraie carte de sortie pendant la lecture ; le son doit continuer sur une autre carte.
 - S-AUD-06 : mesurer les verrous courts du moteur (`contextLock`, échange du graphe) pendant une lecture chargée.
+- S-EXP-01, 02, 05, 06 : relancer `scenario_render_latency_start.py` et `scenario_loudness.py` ; vérifier l'écrêtage à 0 dBFS sur un fichier relu.
+- E-EXP-04 : essayer de modifier un objet après avoir fermé la fenêtre pendant un export direct.
