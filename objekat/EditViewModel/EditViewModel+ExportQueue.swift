@@ -23,7 +23,7 @@ import AppKit
 // The decisions that shape the rest (the user's, in order of the plan):
 //   • before every freeze the engine is made to follow the model (`addToExportQueue`): a freeze that
 //     read a lagging engine would render what the project WAS a debounce ago;
-//   • a collision between two elements is renamed ` (2)`, ` (3)`… and announced, never refused;
+//   • an element aiming at the file of another one is refused (M-EXP-13);
 //   • an export launched OUTSIDE the queue while the queue is active is refused ("add it to the queue");
 //     with the queue paused it is allowed, and the queue waits for it;
 //   • a source file gone at the element's turn fails the element (`sourceMissing`); one that changed
@@ -65,7 +65,6 @@ struct ExportQueueAdded {
     var position: Int
     var project: String
     var files: [URL]
-    var renamed: [ExportQueue<ExportQueuePayload>.Renamed]
     var snapshotMs: Double
 }
 
@@ -86,6 +85,10 @@ enum ExportQueueRefusal: Error, Equatable {
     /// Sounds cannot be found, and the hand chose not to export without them.
     case missingDeclined
     case freezeFailed
+    /// Another export is going to write this file.
+    case sameFile(String)
+    /// Two regions of the element would write this one name.
+    case sameRegionName(String)
     /// A video export composes the live project's picture: a frozen copy carries none, so it is never queued.
     case video
 
@@ -95,6 +98,7 @@ enum ExportQueueRefusal: Error, Equatable {
         case .emptyRange, .noObjects: return L("export.error.emptyRange.title")
         case .folder: return L("export.error.folder.title")
         case .noRegions: return L("export.error.noRegions.title")
+        case .sameFile, .sameRegionName: return L("export.error.sameFile.title")
         default: return L("export.phase.failed")
         }
     }
@@ -110,6 +114,8 @@ enum ExportQueueRefusal: Error, Equatable {
         case .noRegions: return L("export.error.noRegions.info")
         case .overwriteDeclined, .missingDeclined: return L("common.cancel")
         case .video: return L("export.queue.error.video")
+        case .sameFile(let name): return L("export.error.sameFile.info", name)
+        case .sameRegionName(let name): return L("export.error.sameRegionName.info", name)
         }
     }
 }
@@ -182,17 +188,10 @@ extension EditViewModel {
         }
         s.regionIDs = nil
 
-        // Two elements must never write the same file: rename the later one, and say so.
-        let resolved = exportQueue.resolvingCollisions(files: files, alsoAgainst: exportDestinationsOutsideQueue())
-        if !resolved.renamed.isEmpty {
-            files = resolved.files
-            if isBatch {
-                for i in targets!.indices {
-                    targets![i].fileBase = files[i].deletingPathExtension().lastPathComponent
-                }
-            } else {
-                s.name = files[0].deletingPathExtension().lastPathComponent
-            }
+        // Two exports never write the same file.
+        if let targets, let name = exportRegionNameClash(targets) { return .failure(.sameRegionName(name)) }
+        if let taken = exportQueue.collisions(files: files, alsoAgainst: exportDestinationsOutsideQueue()).first {
+            return .failure(.sameFile(taken.lastPathComponent))
         }
 
         guard confirmExportWithoutMissingSounds(in: ranges.map { $0[0].doubleValue...$0[1].doubleValue }) else {
@@ -234,12 +233,12 @@ extension EditViewModel {
         let payload = ExportQueuePayload(settings: s, batchTargets: targets, snapshotID: snapshotID,
                                          projectName: projectName, sources: sources, snapshotMs: snapshotMs)
         let id = exportQueue.append(projectName: projectName, label: label, plannedFiles: files,
-                                    renamed: resolved.renamed, payload: payload)
+                                    payload: payload)
         exportQueueSummary = nil
         let position = exportQueue.position(of: id) ?? 0
         schedulePumpExportQueue()
         return .success(ExportQueueAdded(itemID: id, position: position, project: projectName, files: files,
-                                         renamed: resolved.renamed, snapshotMs: snapshotMs))
+                                         snapshotMs: snapshotMs))
     }
 
     /// What forbids a freeze right now. A DIRECT render (by hand, or a batch of direct renders) reads the live

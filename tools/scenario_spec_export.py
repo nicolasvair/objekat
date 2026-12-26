@@ -156,5 +156,29 @@ def direct_holds_the_window(t):
     c("export.cancel"); c.job(j)
 
 
+@section("M-EXP-13")
+def one_export_per_file(t):
+    c = t.open(); saved(c, t.path("p", "s.objekat")); a = add(c, t.sine())
+    w = dict(format="wav", sample_rate=SR, dithering=False, start=0.0, end=1.0)
+    c("export.queue.pause")
+    c("export.queue.add", path=t.path("Mix.wav"), **w)
+    t.check("a second element for the same file is refused, case aside",
+            c.fails("export.queue.add", path=t.path("mix.WAV"), **w) and len(c("export.queue.list")["items"]) == 1)
+    t.check("…a direct export beside the paused queue too", c.fails("export.run", path=t.path("Mix.wav"), **w) and not os.path.exists(t.path("Mix.wav")))
+    c("export.queue.add", path=t.path("Other.wav"), **w); c("export.queue.resume"); c("export.queue.wait")
+    t.check("both files are written", os.path.exists(t.path("Mix.wav")) and os.path.exists(t.path("Other.wav")))
+    c("export.queue.add", path=t.path("Mix.wav"), overwrite=True, **w); c("export.queue.wait")
+    lane = c("marker_lane.create")["lane"]
+    c("marker.add", lane=lane, at=0.0, duration=1.0, name="Verse"); v = c("marker.add", lane=lane, at=1.0, duration=1.0, name="verse")["marker"]
+    os.makedirs(t.path("reg")); r = dict(range="regions", folder=t.path("reg"), format="wav")
+    rows = c("export.regions", format="wav", folder=t.path("reg"))["regions"]
+    t.check("both regions are flagged, no name is changed", [x["file_name"] for x in rows] == ["Verse.wav", "verse.wav"]
+            and all("duplicate_name" in x["warnings"] for x in rows), rows)
+    t.check("a regions export refuses two equal names", c.fails("export.run", **r) and c.fails("export.queue.add", **r)
+            and os.listdir(t.path("reg")) == [])
+    j = c.job(c("export.run", name_template="{n:02} {region}", **r))
+    t.check("…and takes them with the number in the name", len(os.listdir(t.path("reg"))) == 2, (j, os.listdir(t.path("reg"))))
+
+
 if __name__ == "__main__":
     main(__doc__)

@@ -801,10 +801,13 @@ carried by the session:
 Removing the modals and nothing more would be replacing a freeze with a silence: every dialogue settled
 automatically is **journalled** and re-readable through `app.dialogs`.
 
+**A direct export locks the project** (M-EXP-04): while it runs, a command that would change the project, and
+`export.panel {open:false}`, answer `invalid_state`.
+
 **A question becomes a parameter** (M-APP-10). Under `ask`, a command that meets one does NOT open a window, and
 does not answer for you either, window or not: it is refused (`invalid_state`, "this command needs an answer, nothing was
 done: …"), changes nothing, and names the parameter to pass (`details.question` holds the question). The parameters:
-`discard`, `overwrite`, `stem` (`group.create`, `timesel.group`), `missing_plugins`, `normal_speed` (`consolidate.unmake`),
+`discard`, `overwrite`, `allow_missing` (a sound of the exported range not found), `stem` (`group.create`, `timesel.group`), `missing_plugins`, `normal_speed` (`consolidate.unmake`),
 `mode`, `join_groups`, `mapping_on_cut`, `mid_chain_sends`, `repair_plugin_ids`. `assume_yes` / `assume_no` still answer for a
 whole script.
 
@@ -3439,9 +3442,9 @@ added or removed while the window is open shows at once.
 The region's name, with `/` `:` `\`, control characters and leading dots stripped, trimmed, and cut to
 200 bytes (a character is never cut in two). An empty result falls back on `Region <n>` (localised; `n` is the region's
 place among ALL the project's regions, so it does not change when another one is ticked). Names that still
-collide take ` (2)`, ` (3)`… in start-time order; the comparison ignores case and Unicode form, because
-APFS does. Collisions are resolved among the **ticked** regions only — a file that will not be written
-cannot collide, so unticking the first "Verse" makes the second one "Verse". Warnings shown on a row (and
+collide are left as they are and the export is refused (`invalid_state`, M-EXP-13); the comparison ignores case and Unicode form, because
+APFS does. Collisions are looked for among the **ticked** regions only — a file that will not be written
+cannot collide, so unticking the first "Verse" frees the second. Warnings shown on a row (and
 returned as `warnings`): `empty_name`, `duplicate_name`, `file_exists` (a file of that name is already in
 the folder). The overwrite question is asked **once** for the whole batch (`dialog policy` applies as
 for any export), never once per region.
@@ -3488,7 +3491,7 @@ made only of spaces and `- _ – — . , ·`; two neighbouring ones become one (
 start or the end goes. So `{project} - {region}` gives `proj` outside the regions scope, and
 `{project}_{bits}_{rate}` gives `proj_44.1k` in MP3. A literal holding anything else, like `({region})`, is
 never touched. The result is sanitised for the file system (no `/ : \`, no leading dot, 200 bytes), and if nothing is left the default name is taken (the project's default export name, or
-« Region n »). Regions that still collide take ` (2)`, ` (3)`…, as ever.
+« Region n »). Regions that still collide are refused: add `{n:02}`.
 
 `name_template` and `path` both name the file: giving the two is `bad_params`. Without `name_template` the
 API names its files as it always did (the project's name; the regions' own names). The panel starts from
@@ -3676,8 +3679,8 @@ region. The queue is never saved with the project and does not resume at the nex
 
 | command | what it does |
 |---|---|
-| `export.queue.add {…}` | The parameters of `export.run` (same parsing), except `background` (only `true` is accepted) and `set_markers` (refused). Flushes the engine←model sync, freezes, and answers when the freeze is taken: `item_id`, `position` (0 = next), `project`, `files`, `renamed` (`[{from, to}]`: a file aimed at the name of another element or of a render in progress takes ` (2)`, ` (3)`…, never refused for that), `snapshot_ms`, plus `name_template` / `unknown_keys` as `export.run`. The overwrite question for existing files is asked ONCE, here (dialogue policy `app.set_dialog_policy`); declined → `engine_error`, nothing added. `invalid_state` while a DIRECT export is running, while a project loads or a tab switches, or when the range / folder / regions are unusable. |
-| `export.queue.list` | `paused`, `active`, `current`, `snapshot_count` (frozen copies the engine holds), `summary`, and `items`: `id`, `project`, `label`, `state` (pending / running / done / failed / cancelled), `message`, `warnings`, `progress`, `files` (`[{path, state, error?}]`), `renamed`, `batch` (`total` / `done` / `failed` / `cancelled`, regions only), `added_at` / `started_at` / `ended_at` (ISO 8601 or `null`). |
+| `export.queue.add {…}` | The parameters of `export.run` (same parsing), except `background` (only `true` is accepted) and `set_markers` (refused). Flushes the engine←model sync, freezes, and answers when the freeze is taken: `item_id`, `position` (0 = next), `project`, `files`, `snapshot_ms`, plus `name_template` / `unknown_keys` as `export.run`. The overwrite question for existing files is asked ONCE, here (dialogue policy `app.set_dialog_policy`); declined → `engine_error`, nothing added. `invalid_state` when a file is already another element's or a render's in progress, while a DIRECT export is running, while a project loads or a tab switches, or when the range / folder / regions are unusable. |
+| `export.queue.list` | `paused`, `active`, `current`, `snapshot_count` (frozen copies the engine holds), `summary`, and `items`: `id`, `project`, `label`, `state` (pending / running / done / failed / cancelled), `message`, `warnings`, `progress`, `files` (`[{path, state, error?}]`), `batch` (`total` / `done` / `failed` / `cancelled`, regions only), `added_at` / `started_at` / `ended_at` (ISO 8601 or `null`). |
 | `export.queue.remove {id}` | Removes a waiting or finished element (releases its frozen copy). `invalid_state` for the running one, `not_found` for an unknown id. |
 | `export.queue.clear {cancel_current?}` | Empties the queue; the running element goes on unless `cancel_current: true`. |
 | `export.queue.cancel_current` | Cancels the running element (it ends `cancelled`, its working file is removed, the queue goes on). `export.cancel` does the same. `invalid_state` when nothing runs. |

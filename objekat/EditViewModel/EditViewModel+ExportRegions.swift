@@ -65,7 +65,7 @@ struct ExportRegionGroup: Identifiable, Equatable {
 enum ExportRegionWarning: String {
     /// No usable name: the file takes the fallback ("Region 3").
     case emptyName = "empty_name"
-    /// The same file name as another ticked region: it carries a " (2)" suffix.
+    /// The same file name as another ticked region: the export is refused until one of them changes.
     case duplicateName = "duplicate_name"
     /// A file of that name is already in the folder and will be replaced.
     case fileExists = "file_exists"
@@ -77,7 +77,7 @@ extension EditViewModel {
 
     /// EVERY region of the project, in start-time order (a total order: start, then end, then the
     /// row's place, then the id — two regions at the same instant must not swap between two
-    /// recomputations, or a duplicate's " (2)" would wander from one to the other).
+    /// recomputations, or a region's number would wander from one to the other).
     var exportRegions: [ExportRegionEntry] {
         var raw: [(marker: Marker, lane: MarkerLane, laneIndex: Int)] = []
         for (li, lane) in markerLanes.enumerated() {
@@ -178,7 +178,7 @@ extension EditViewModel {
         for (id, a) in names {
             var w: [ExportRegionWarning] = []
             if a.usedFallback { w.append(.emptyName) }
-            if a.wasDeduplicated { w.append(.duplicateName) }
+            if a.collides { w.append(.duplicateName) }
             let url = settings.folder.appendingPathComponent(a.base)
                 .appendingPathExtension(settings.format.fileExtension)
             if fm.fileExists(atPath: url.path) { w.append(.fileExists) }
@@ -207,6 +207,12 @@ extension EditViewModel {
                                fileBase: names[e.id]?.base ?? "Region \(e.number)",
                                start: e.start, end: e.end)
         }
+    }
+
+    /// The name two of these regions would both write, or nil.
+    func exportRegionNameClash(_ targets: [ExportBatch.Target]) -> String? {
+        var seen = Set<String>()
+        return targets.first { !seen.insert(RegionExportNaming.collisionKey($0.fileBase)).inserted }?.fileBase
     }
 
     /// "Region 3 of 5 — Verse", or nil when no batch is under way.
@@ -245,6 +251,16 @@ extension EditViewModel {
               fm.isWritableFile(atPath: settings.folder.path) else {
             exportAlert(L("export.error.folder.title"),
                         L("export.error.folder.info", settings.folder.lastPathComponent))
+            return
+        }
+
+        if let name = exportRegionNameClash(targets) {
+            exportAlert(L("export.error.sameFile.title"), L("export.error.sameRegionName.info", name))
+            return
+        }
+        let planned = ExportBatch(targets: targets, settings: settings)
+        if let taken = exportQueue.collisions(files: targets.map { planned.url(for: $0) }).first {
+            exportAlert(L("export.error.sameFile.title"), L("export.error.sameFile.info", taken.lastPathComponent))
             return
         }
 

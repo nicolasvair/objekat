@@ -2,8 +2,8 @@
 //
 // `RegionExportNaming` depends on nothing (no view-model, no localisation: the fallback name is
 // handed in as a closure), which is why it is a unit of its own. What is pinned down below is what
-// a file system and a batch rely on: a name is always usable as a file name, two files of one batch
-// never share a name (case and Unicode form included — APFS ignores both), and the same regions
+// a file system and a batch rely on: a name is always usable as a file name, two regions giving one
+// name are both flagged (case and Unicode form included — APFS ignores both), and the same regions
 // always give the same files.
 //
 //     swiftc -parse-as-library \
@@ -68,22 +68,19 @@ struct TestRegionExportNaming {
     // ── Assigning ────────────────────────────────────────────────────────────────────────────────
     check("distinct names are left alone",
           bases(["Intro", "Verse", "Chorus"]) == ["Intro", "Verse", "Chorus"])
-    check("a duplicate takes (2), then (3), in the order given",
-          bases(["Verse", "Verse", "Verse"]) == ["Verse", "Verse (2)", "Verse (3)"],
-          bases(["Verse", "Verse", "Verse"]).joined(separator: "|"))
-    check("case makes no difference to a collision",
-          bases(["Verse", "verse"]) == ["Verse", "verse (2)"],
-          bases(["Verse", "verse"]).joined(separator: "|"))
+    func flags(_ names: [String]) -> [Bool] {
+        RegionExportNaming.assign(names: names, numbers: names.indices.map { $0 + 1 }, fallback: fallback).map(\.collides)
+    }
+    check("duplicates keep their name and are all flagged",
+          bases(["Verse", "Intro", "Verse"]) == ["Verse", "Intro", "Verse"]
+          && flags(["Verse", "Intro", "Verse"]) == [true, false, true])
+    check("case makes no difference to a collision", flags(["Verse", "verse"]) == [true, true])
     // "é" as one scalar and as e + combining acute are the same name to the file system.
     let composed = "caf\u{E9}", decomposed = "cafe\u{301}"
     let nfc = RegionExportNaming.assign(names: [composed, decomposed], numbers: [1, 2], fallback: fallback)
     check("Unicode forms make no difference to a collision",
-          nfc[1].wasDeduplicated && nfc[0].wasDeduplicated == false)
-    check("a name that already looks like a suffix does not collide with a generated one",
-          bases(["Verse", "Verse (2)", "Verse"]) == ["Verse", "Verse (2)", "Verse (3)"],
-          bases(["Verse", "Verse (2)", "Verse"]).joined(separator: "|"))
-    check("sanitising happens BEFORE the collision test",
-          bases(["a/b", "ab"]) == ["ab", "ab (2)"], bases(["a/b", "ab"]).joined(separator: "|"))
+          nfc[1].collides && nfc[0].collides)
+    check("sanitising happens BEFORE the collision test", flags(["a/b", "ab"]) == [true, true])
 
     // ── Fallback ─────────────────────────────────────────────────────────────────────────────────
     let fb = RegionExportNaming.assign(names: ["", "  ", "/:"], numbers: [4, 7, 9], fallback: fallback)
@@ -93,27 +90,27 @@ struct TestRegionExportNaming {
     check("a real name is not flagged as a fallback",
           RegionExportNaming.assign(names: ["Verse"], numbers: [1], fallback: fallback)[0].usedFallback == false)
     let clash = RegionExportNaming.assign(names: ["Region 2", ""], numbers: [1, 2], fallback: fallback)
-    check("a fallback can collide with a typed name and is then numbered",
-          clash.map(\.base) == ["Region 2", "Region 2 (2)"], clash.map(\.base).joined(separator: "|"))
-    check("the dedup flag is set on the renamed one only",
-          clash[0].wasDeduplicated == false && clash[1].wasDeduplicated == true)
+    check("a fallback can collide with a typed name",
+          clash.map(\.base) == ["Region 2", "Region 2"] && clash.allSatisfy(\.collides))
     check("a fallback closure that returns nothing still gives a name",
           RegionExportNaming.assign(names: [""], numbers: [3], fallback: { _ in "" })[0].base == "Region 3")
 
     // ── Reproducibility and uniqueness, over a sweep ─────────────────────────────────────────────
     let pool = ["", "A", "a", "A (2)", "B/C", "BC", "  ", "Z", "z (2)", "Z"]
-    var allUnique = true
+    var flaggedRight = true
     var stable = true
     for n in 0...pool.count {
         let names = Array(pool.prefix(n))
         let nums = Array(0..<n).map { $0 + 1 }
-        let first = RegionExportNaming.assign(names: names, numbers: nums, fallback: fallback).map(\.base)
+        let assigned = RegionExportNaming.assign(names: names, numbers: nums, fallback: fallback)
+        let first = assigned.map(\.base)
         let second = RegionExportNaming.assign(names: names, numbers: nums, fallback: fallback).map(\.base)
         if first != second { stable = false }
-        if Set(first.map(RegionExportNaming.collisionKey)).count != first.count { allUnique = false }
+        let keys = first.map(RegionExportNaming.collisionKey)
+        for (i, a) in assigned.enumerated() where a.collides != (keys.filter { $0 == keys[i] }.count > 1) { flaggedRight = false }
     }
     check("the same input gives the same files", stable)
-    check("no two files of a batch share a name, whatever the input", allUnique)
+    check("flagged = shared by another, whatever the input", flaggedRight)
     check("nothing in, nothing out", RegionExportNaming.assign(names: [], numbers: [], fallback: fallback).isEmpty)
 
     print("")

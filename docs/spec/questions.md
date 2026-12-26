@@ -76,7 +76,6 @@
 | E-AUD-03 | M-AUD-02 | La taille de bloc posée par l'API est retrouvée au lancement suivant (`audio.set_buffer_size`, `Settings.xml`). |
 | E-AUD-04 | M-AUD-05 | ⌘Z remet le tempo et les objets, pas la boucle (`tempo`, `isRestoringTransport`). |
 | E-AUD-06 | M-AUD-08, M-AUD-09, I-AUD-09 | Rien n'est verrouillable : tous les choix sont ceux de la machine. |
-| E-EXP-05 | M-EXP-13 | Le second fichier est renommé « (2) », dans la file comme entre régions (`ExportQueue`, `RegionExportNaming`). |
 | E-EXP-06 | M-EXP-14 | L'export s'arrête net à la fin du dernier objet, et la fenêtre enregistrée d'un bus infini compte (`projectContentEnd`). |
 | E-EXP-07 | M-EXP-09 | L'API accepte une région sur un objet (`object.*_marker`, `duration`) ; une coupe la divise alors en deux (`splitInTime`). |
 | E-SYS-01 | I-SYS-42 | À retirer du clic droit d'un objet : « Infini » (E-GRP-08), « Créer un FX link », « Chercher dans le dossier » et « Volume non connecté », ces deux derniers restant dans la liste des sons (`objectMenuEntries`, `addRelinkItems`). |

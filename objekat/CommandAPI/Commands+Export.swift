@@ -774,6 +774,11 @@ extension CommandAdapters {
                                           + "export.set_regions)")
             }
 
+            if let name = vm.exportRegionNameClash(targets) {
+                throw CommandError(code: .invalid_state,
+                                   message: "two regions would write the same file: \(name) (see `warnings` in export.regions)")
+            }
+
             return ExportRequest(settings: settings, remember: remember, nameTemplate: nameTemplate,
                                  isRegions: true, targets: targets)
         }

@@ -466,6 +466,12 @@ extension EditViewModel {
             return
         }
 
+        // A paused queue may hold an element for this very file.
+        if !fromSnapshot, !exportQueue.collisions(files: [settings.destinationURL]).isEmpty {
+            exportAlert(L("export.error.sameFile.title"),
+                        L("export.error.sameFile.info", settings.destinationURL.lastPathComponent))
+            return
+        }
         if !fromSnapshot, !confirmedOverwrite, !confirmExportWithoutMissingSounds(in: [range]) { return }
 
         let destination = settings.destinationURL

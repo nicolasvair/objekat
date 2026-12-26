@@ -24,9 +24,8 @@ extension CommandRegistry {
                         + "parameters of `export.run`, except `background` (an element is always rendered "
                         + "on its frozen copy: `false` is refused) and `set_markers` (refused). Answers "
                         + "when the freeze is taken: `item_id`, `position` (0 = next), `project`, `files` "
-                        + "(every file it will write), `renamed` ([{from, to}]: a file aimed at the same "
-                        + "name as another element's, or as a render in progress, takes ' (2)', ' (3)'…; "
-                        + "never refused for that), `snapshot_ms`. A file that already exists "
+                        + "(every file it will write), `snapshot_ms`. Refused (invalid_state) when a file is "
+                        + "already another element's or a render's in progress. A file that already exists "
                         + "needs `overwrite: true`; without it, "
                         + "nothing is added. Refused while a DIRECT export is running. A regions scope is "
                         + "ONE element with one file per region. Await the end with `export.queue.wait`.",
@@ -63,7 +62,6 @@ extension CommandRegistry {
                     "position": .int(added.position),
                     "project": .string(added.project),
                     "files": .array(added.files.map { .string($0.path) }),
-                    "renamed": .array(added.renamed.map { .object(["from": .string($0.from), "to": .string($0.to)]) }),
                     "snapshot_ms": .number(added.snapshotMs),
                 ]
                 if let t = request.nameTemplate {
@@ -81,7 +79,7 @@ extension CommandRegistry {
                         + "copies the engine holds: 0 when nothing waits or runs), `summary` (the failures "
                         + "told when the queue last emptied, or null) and `items` in order: `id`, "
                         + "`project`, `state` (pending|running|done|failed|cancelled), `message` (the "
-                        + "failure), `warnings`, `progress` (0…1), `files` ([{path, state}]), `renamed`, "
+                        + "failure), `warnings`, `progress` (0…1), `files` ([{path, state}]), "
                         + "`batch` (a regions element: total, done, failed, cancelled) and the dates "
                         + "`added_at`, `started_at`, `ended_at` (ISO 8601, null until they happen). "
                         + "Read-only.") { _ in
@@ -242,6 +240,10 @@ extension CommandAdapters {
         case .missingDeclined:
             return CommandError(code: .invalid_state,
                                 message: "not added: sounds of the range cannot be found — see `app.dialogs`")
+        case .sameFile(let name):
+            return CommandError(code: .invalid_state, message: "another export is already going to write \(name)")
+        case .sameRegionName(let name):
+            return CommandError(code: .invalid_state, message: "two regions would write the same file: \(name)")
         case .freezeFailed:
             return CommandError(code: .engine_error, message: "the engine could not freeze the project (see the log)")
         case .video:
@@ -326,7 +328,6 @@ extension CommandAdapters {
                 "warnings": .array(item.warnings.map { .string($0) }),
                 "progress": .number(progress),
                 "files": .array(files),
-                "renamed": .array(item.renamed.map { .object(["from": .string($0.from), "to": .string($0.to)]) }),
                 "batch": batch,
                 "added_at": isoDate(item.addedAt),
                 "started_at": isoDate(item.startedAt),

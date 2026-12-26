@@ -12,7 +12,7 @@ Interface : [../interface/export.md](../interface/export.md) · Son : [../moteur
 - **M-EXP-06** La file n'est pas gardée à la fermeture de l'application.
 - **M-EXP-07** Un export remplace le fichier, n'y ajoute jamais. Annulé, il ne laisse rien.
 - **M-EXP-08** Exporter ne change rien à ce qu'on entend. La portée IN–OUT est la boucle de lecture : la choisir sans boucle en crée une. Les derniers réglages d'export sont retenus.
-- **M-EXP-13** Deux exports ne peuvent pas viser le même fichier : la file refuse le second, et un export de régions refuse deux régions qui donneraient le même nom. **[écart E-EXP-05]**
+- **M-EXP-13** Deux exports ne peuvent pas viser le même fichier : la file refuse le second, et un export de régions refuse deux régions qui donneraient le même nom.
 - **M-EXP-14** « Projet entier » va de zéro à la fin du dernier objet, puis laisse finir les queues jusqu'au silence, 10 secondes au plus. Un bus infini ne compte pas dans la fin. **[écart E-EXP-06]**
 
 ## Marqueurs

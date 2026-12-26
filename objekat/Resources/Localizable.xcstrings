@@ -6396,6 +6396,75 @@
         }
       }
     },
+    "export.error.sameFile.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another export is already going to write “%@”. Choose another name."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otra exportación ya va a escribir «%@». Elija otro nombre."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un autre export doit déjà écrire « %@ ». Choisissez un autre nom."
+          }
+        }
+      }
+    },
+    "export.error.sameFile.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Two exports can't write the same file"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dos exportaciones no pueden escribir el mismo archivo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deux exports ne peuvent pas écrire le même fichier"
+          }
+        }
+      }
+    },
+    "export.error.sameRegionName.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Several ticked regions would write the file “%@”. Rename one, or add the number to the file names."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Varias regiones marcadas escribirían el archivo «%@». Cambie el nombre de una o añada el número al nombre de los archivos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plusieurs régions cochées donneraient le fichier « %@ ». Renommez-en une, ou ajoutez le numéro au nom des fichiers."
+          }
+        }
+      }
+    },
     "export.error.unreadableSource": {
       "extractionState": "manual",
       "localizations": {
@@ -8288,19 +8357,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Another exported region has the same name: a number is added to this file's name."
+            "value": "Another ticked region gives the same file name: the export will be refused."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Otra región exportada tiene el mismo nombre: se añade un número al nombre de este archivo."
+            "value": "Otra región marcada da el mismo nombre de archivo: la exportación se rechazará."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Une autre région exportée porte le même nom : un numéro est ajouté au nom de ce fichier."
+            "value": "Une autre région cochée donne le même nom de fichier : l’export sera refusé."
           }
         }
       }
