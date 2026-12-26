@@ -269,7 +269,7 @@ overlay existed.
 → {"path": "…", "name": "Project", "object_count": 42}
 ```
 
-`repair_plugin_ids: true` (default `false`) re-keys plugin ids that the file holds under several
+`repair_plugin_ids` (required for such a file: without it the opening is refused) `true` re-keys plugin ids that the file holds under several
 hosts — see "Duplicated plugin ids" below.
 
 Pass `"async": true` to get an immediate answer instead, and follow the load with
@@ -303,8 +303,7 @@ host to compile an id keeps the instance, the others play without it, and the op
 (plugin, host) are refused for a foreign host); `true` gives a fresh id to every later occurrence
 (the first keeps its id, the host's automation follows) and the project opens **modified**
 (`app.info` `dirty: true`; nothing is written until a save). The API NEVER raises the alert the
-interface shows (Repair / Copy report / Don't repair), with or without a window, so `app.dialogs`
-stays empty. There is no command to repair after the load: reopen with `repair_plugin_ids: true`.
+interface shows (Repair / Copy report / Don't repair), with or without a window. There is no command to repair after the load: reopen with `repair_plugin_ids: true`.
 `last_load` carries:
 
 - `repaired_plugin_ids`: the ids re-keyed (`0` for a sound file, or when not asked to repair);
@@ -804,6 +803,13 @@ carried by the session:
 
 Removing the modals and nothing more would be replacing a freeze with a silence: every dialogue settled
 automatically is **journalled** and re-readable through `app.dialogs`.
+
+**A question becomes a parameter** (M-APP-10). Under `ask`, a command that meets one does NOT open a window, and
+does not answer for you either, window or not: it is refused (`invalid_state`, "this command needs an answer, nothing was
+done: …"), changes nothing, and names the parameter to pass (`details.question` holds the question). The parameters:
+`discard`, `overwrite`, `stem` (`group.create`, `timesel.group`), `missing_plugins`, `normal_speed` (`consolidate.unmake`),
+`mode`, `join_groups`, `mapping_on_cut`, `mid_chain_sends`, `repair_plugin_ids`. `assume_yes` / `assume_no` still answer for a
+whole script.
 
 One case is worth knowing: on the "project modified" guard, `assume_yes` means
 **carry on without saving**, and not "save". A script that asks to continue wants

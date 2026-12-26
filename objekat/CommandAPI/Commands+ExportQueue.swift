@@ -26,11 +26,13 @@ extension CommandRegistry {
                         + "when the freeze is taken: `item_id`, `position` (0 = next), `project`, `files` "
                         + "(every file it will write), `renamed` ([{from, to}]: a file aimed at the same "
                         + "name as another element's, or as a render in progress, takes ' (2)', ' (3)'…; "
-                        + "never refused for that), `snapshot_ms`. The overwrite question, if a file "
-                        + "already exists, is asked ONCE here (policy `app.set_dialog_policy`); declined, "
+                        + "never refused for that), `snapshot_ms`. A file that already exists "
+                        + "needs `overwrite: true`; without it, "
                         + "nothing is added. Refused while a DIRECT export is running. A regions scope is "
                         + "ONE element with one file per region. Await the end with `export.queue.wait`.",
-                 params: [ParamSpec("path", "string", required: false,
+                 params: [ParamSpec("overwrite", "bool", required: false,
+                                    "Required (true) when the file already exists; without it nothing is written."),
+                          ParamSpec("path", "string", required: false,
                                     "Destination file. Default: <project folder>/<project name>."),
                           ParamSpec("format", "string", required: false, "mp3 (default), wav or flac."),
                           ParamSpec("sample_rate", "number", required: false, "As `export.run`."),

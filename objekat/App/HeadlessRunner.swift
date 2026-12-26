@@ -35,10 +35,8 @@ enum HeadlessRunner {
         }
         CustomScripts.shared.reload()
 
-        // With no window, nobody will click a modal: leaving it on `.ask` would freeze the process
-        // at the first warning. `assume_yes` moves things ALONG (which is the point of an automated
-        // launch) and the journal keeps what was reported — `app.dialogs` reads it back.
-        session.viewModel.dialogPolicy = .assumeYes
+        // With no window the policy stays `.ask`, and asks nobody: a warning is journalled (`app.dialogs`), a question
+        // refuses, and the command that raised it says which parameter to pass (@see CommandQuestion).
 
         if let path = args.projectPath {
             let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)

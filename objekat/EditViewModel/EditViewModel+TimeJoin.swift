@@ -81,7 +81,9 @@ extension EditViewModel {
         let title = L("timejoin.question.title")
         let names = candidates.compactMap { find(id: $0)?.displayName }
         let info = String(format: L("timejoin.question.info"), names.joined(separator: ", "))
-        guard dialogPolicy == .ask, hasInterface else {
+        if cannotAsk(title, info, hint: "pass join_groups: true or false", kind: "time_join",
+                     objects: candidates.map(\.uuidString)) { return nil }
+        guard dialogPolicy == .ask else {
             recordDialog(title, info, answer: "keep_cut", kind: "time_join",
                          objects: candidates.map(\.uuidString))
             return false

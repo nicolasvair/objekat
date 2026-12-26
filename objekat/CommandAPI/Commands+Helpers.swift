@@ -676,3 +676,21 @@ extension CommandAdapters {
         return value
     }
 }
+
+extension CommandRegistry {
+    /// The stem of a group made of objects that are on several stems (M-APP-10): the interface asks, a command is told.
+    static let newGroupStemParam = ParamSpec("stem", "uuid", required: false,
+        "The new group's stem. Required when the objects are on several stems; the error lists them.")
+
+    /// A file with plugin ids carried twice asks whether to repair them: a command must be told (M-APP-10).
+    @MainActor static func requirePluginIDAnswer(_ p: CommandParams, url: URL, in vm: EditViewModel) throws {
+        guard p.raw["repair_plugin_ids"] == nil, vm.dialogPolicy == .ask,
+              let doc = try? vm.decodeProjectDocument(at: url) else { return }
+        let count = PluginIDUniqueness.duplicateDetails(items: doc.items, stems: doc.stems ?? [],
+                                                        fxLinks: doc.fxLinks ?? []).count
+        guard count > 0 else { return }
+        throw CommandError(code: .invalid_state,
+                           message: "\(count) plugin id(s) of this file are carried twice: "
+                                  + "pass repair_plugin_ids: true (repair) or false (open it as it is)")
+    }
+}

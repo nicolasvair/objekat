@@ -78,10 +78,10 @@ extension CommandRegistry {
         register("app.set_dialog_policy",
                  summary: """
                  Chooses what the app does when it has to ask a question or report \
-                 something: 'ask' shows the modal (the default, the interface's own \
-                 behaviour), 'assume_yes' answers yes/continue, 'assume_no' answers \
-                 no/cancel. To be set at the head of a script: a modal waits for a click \
-                 nobody will make, and freezes the app.
+                 something: 'ask' (the default) shows the modal to a HAND; a command never shows \
+                 one, it answers invalid_state and says which parameter to pass. 'assume_yes' \
+                 answers yes/continue, 'assume_no' answers no/cancel, for every question that \
+                 follows.
                  """,
                  params: [ParamSpec("policy", "string",
                                     "ask | assume_yes | assume_no")]) { p in
@@ -158,9 +158,9 @@ extension CommandRegistry {
                                     "true = return immediately (default false: wait for completion)."),
                           ParamSpec("repair_plugin_ids", "bool", required: false,
                                     "true = give a fresh id to every plugin id carried by more than "
-                                    + "one entry, at load (the project then opens modified). Default "
+                                    + "one entry, at load (the project then opens modified). "
                                     + "false: the duplicates are left as they are and reported by "
-                                    + "project.load_status. Never an alert, with or without an interface.")]) { p in
+                                    + "project.load_status. Required for a file that has some.")]) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let path = try p.string("path")
             let pluginIDRepair: PluginIDRepairChoice = try p.bool("repair_plugin_ids", or: false) ? .repair : .keep
@@ -168,6 +168,7 @@ extension CommandRegistry {
                 throw CommandError(code: .not_found, message: "file not found: \(path)")
             }
             let url = URL(fileURLWithPath: path)
+            try Self.requirePluginIDAnswer(p, url: url, in: vm)
             guard !vm.exportPinsActiveDocument else {
                 throw CommandError(code: .invalid_state,
                                    message: "a direct export is running (or preparing), a recording, or a consolidated object render: "

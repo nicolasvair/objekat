@@ -19,7 +19,9 @@ extension CommandRegistry {
         register("export.run",
                  summary: "Renders the mix to a file (asynchronous). Returns a job_id. "
                         + "Defaults: MP3, 44100 Hz, the whole project, in the project folder.",
-                 params: [ParamSpec("path", "string", required: false,
+                 params: [ParamSpec("overwrite", "bool", required: false,
+                                    "Required (true) when the file already exists; without it nothing is written."),
+                          ParamSpec("path", "string", required: false,
                                     "Destination file. The extension is imposed by the "
                                     + "format. Default: <project folder>/<project name>."),
                           ParamSpec("format", "string", required: false,

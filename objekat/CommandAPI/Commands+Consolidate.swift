@@ -206,7 +206,10 @@ extension CommandRegistry {
                  summary: "Opens an instance for editing: the instance becomes a STAGE (a group holding its "
                         + "own FX, mix, window and sends) with ONE child, the content root, and the other "
                         + "instances become its live mirror (see consolidate.state content_root_id).",
-                 params: [ParamSpec("placement", "uuid", "Instance to open.")],
+                 params: [ParamSpec("placement", "uuid", "Instance to open."),
+                          ParamSpec("missing_plugins", "bool", required: false,
+                                    "Required (true) when plugins of the content are not on this machine: closing "
+                                  + "the edit renders the sound without them.")],
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let placementID = try p.uuid("placement")

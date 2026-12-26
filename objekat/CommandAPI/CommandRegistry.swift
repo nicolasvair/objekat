@@ -329,6 +329,10 @@ final class CommandRegistry {
             CommandError(code: .invalid_state, message: "refused by an instrument group: \(reason.rawValue)",
                          details: .object(["reason": .string(reason.rawValue)]))
         }
+        func questionError(_ q: (title: String, hint: String)) -> CommandError {
+            CommandError(code: .invalid_state, message: "this command needs an answer, nothing was done: \(q.hint)",
+                         details: .object(["question": .string(q.title)]))
+        }
         // Diagnostic journal: the line goes out BEFORE the command runs (a command that crashes
         // the app must be the last line of the journal), the outcome after.
         let journaled = Diag.isEnabled && Self.isJournaled(name)
@@ -339,14 +343,24 @@ final class CommandRegistry {
             Diag.log(.api, "\(name) → \(outcome()) \(String(format: "%.1f", (CFAbsoluteTimeGetCurrent() - started) * 1000)) ms")
         }
         let result: JSONValue
-        do { result = try await executeCommand(name: name, params: params) }
+        let question = CommandQuestion(params: params.raw)
+        do {
+            result = try await CommandQuestion.$current.withValue(question) {
+                try await executeCommand(name: name, params: params)
+            }
+        }
         catch {
             journalOutcome("erreur " + Diag.shortenIDs(Diag.truncated(
                 (error as? CommandError).map { "\($0.code.rawValue) : \($0.message)" } ?? "\(error)", 300)))
             // A door that refused did nothing, and a handler that expected its effect may complain about it
             // (`instrument.set` finding no instrument): the refusal is the answer, not the complaint.
             if let reason = vm?.takeGroupInstrumentRefusal() { throw refusalError(reason) }
+            if let q = question.takeUnanswered() { throw questionError(q) }
             throw error
+        }
+        if let q = question.takeUnanswered() {
+            journalOutcome("refus : question sans réponse")
+            throw questionError(q)
         }
         if let reason = vm?.takeGroupInstrumentRefusal() {
             journalOutcome("refus groupe instrument (\(reason.rawValue))")

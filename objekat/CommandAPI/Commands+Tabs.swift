@@ -149,7 +149,7 @@ extension CommandRegistry {
                                   + "unsaved changes (default false: refused if it has any)."),
                           ParamSpec("repair_plugin_ids", "bool", required: false,
                                     "true = give a fresh id to every duplicated plugin id at load "
-                                    + "(the project then opens modified). Default false.")],
+                                    + "(the project then opens modified). Required for such a file: without it, refused.")],
                  undo: .none) { p in
             let workspace = try self.requireWorkspace()
             let path = try p.string("path")
@@ -157,6 +157,7 @@ extension CommandRegistry {
                 throw CommandError(code: .not_found, message: "file not found: \(path)")
             }
             let url = URL(fileURLWithPath: path)
+            try Self.requirePluginIDAnswer(p, url: url, in: try CommandContext.shared.requireViewModel())
             let repair = try p.bool("repair_plugin_ids", or: false)
             let discard = try p.bool("discard", or: false)
             switch await workspace.open(url: url, inNewTab: true,

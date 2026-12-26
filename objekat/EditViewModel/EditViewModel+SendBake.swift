@@ -112,7 +112,8 @@ extension EditViewModel {
         let title = L("sendBake.title")
         let info = L("sendBake.info", shown.joined(separator: "\n"))
 
-        guard dialogPolicy == .ask, hasInterface else {
+        if cannotAsk(title, info, hint: "pass mid_chain_sends: fold or remove") { return nil }
+        guard dialogPolicy == .ask else {
             recordDialog(title, info, answer: "refused")
             return nil
         }

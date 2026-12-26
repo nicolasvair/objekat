@@ -628,6 +628,7 @@ extension CommandRegistry {
 
         register("timesel.group",
                  summary: "Groups the content of the time selection (objects that straddle it are cut).",
+                 params: [Self.newGroupStemParam],
                  undo: .handled) { _ in
             let vm = try CommandContext.shared.requireViewModel()
             guard let selection = vm.timeSelection else {

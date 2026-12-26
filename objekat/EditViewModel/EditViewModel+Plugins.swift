@@ -35,7 +35,7 @@ extension EditViewModel {
                        L("plugins.missing.onBake.info", what,
                          missing.map { "• \($0)" }.joined(separator: "\n")),
                        yes: L("plugins.missing.openAnyway"),
-                       no: L("common.cancel"))
+                       no: L("common.cancel"), api: "missing_plugins")
     }
 
     /// Convenience: a single content.

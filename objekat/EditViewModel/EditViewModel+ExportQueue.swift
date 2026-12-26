@@ -200,7 +200,7 @@ extension EditViewModel {
             if isBatch {
                 ok = confirm(Ln("export.regions.overwrite.title", existing.count, existing.count),
                              L("export.regions.overwrite.info", s.folder.lastPathComponent),
-                             yes: L("export.overwrite.replace"), no: L("common.cancel"))
+                             yes: L("export.overwrite.replace"), no: L("common.cancel"), api: "overwrite")
             } else {
                 ok = confirmOverwrite(files[0])
             }

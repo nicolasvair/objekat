@@ -1010,7 +1010,7 @@ extension EditViewModel {
     func confirmOverwrite(_ url: URL) -> Bool {
         confirm(L("export.overwrite.title", url.lastPathComponent),
                 L("export.overwrite.info", url.deletingLastPathComponent().lastPathComponent),
-                yes: L("export.overwrite.replace"), no: L("common.cancel"))
+                yes: L("export.overwrite.replace"), no: L("common.cancel"), api: "overwrite")
     }
 
     /// The same reason as `confirmOverwrite`: the message must survive the absence of a window.

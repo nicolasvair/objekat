@@ -73,7 +73,7 @@ extension EditViewModel {
     /// Both automatic policies behave the same — there is no choice to make, only a message not
     /// to lose.
     func notify(_ title: String, _ info: String, style: NSAlert.Style = .warning) {
-        guard dialogPolicy == .ask else {
+        guard dialogPolicy == .ask, hasInterface, CommandQuestion.current == nil else {
             recordDialog(title, info, answer: "reported")
             return
         }
@@ -91,7 +91,7 @@ extension EditViewModel {
     /// A gesture refused by the hand: the reason by the pointer, with a beep (@see RefusalBubble). An alert is for a
     /// question or a failure, never for this. An automatic policy, or an app with no window, journals it like `notify`.
     func refuse(_ reason: String, title: String? = nil) {
-        guard dialogPolicy == .ask, hasInterface else {
+        guard dialogPolicy == .ask, hasInterface, CommandQuestion.current == nil else {
             recordDialog(title ?? L("refusal.title"), reason, answer: "reported")
             return
         }
@@ -101,12 +101,16 @@ extension EditViewModel {
 
     // MARK: - Ask (yes / no)
 
-    /// A binary question. `yes` is the left-hand button (the one `assumeYes` picks).
+    /// A binary question. `yes` is the left-hand button (the one `assumeYes` picks). `api`: the parameter by which a
+    /// command answers it (true = yes); without it, a command is refused (@see CommandQuestion).
     func confirm(_ title: String,
                  _ info: String,
                  yes: String,
                  no: String,
-                 style: NSAlert.Style = .warning) -> Bool {
+                 style: NSAlert.Style = .warning,
+                 api: String? = nil) -> Bool {
+        if let answer = commandAnswer(api) { return answer }
+        if cannotAsk(title, info, hint: api.map { "pass \($0): true to accept" }) { return false }
         switch dialogPolicy {
         // The journal records a STABLE token and not the button's title: the titles are
         // localised, and `app.dialogs` is a machine contract — a script must not have to know
@@ -151,6 +155,7 @@ extension EditViewModel {
                           infoKey: String = "dialog.dirty.info") -> DirtyDecision {
         let title = L(titleKey)
         let info = L(infoKey, name)
+        if cannotAsk(title, info, hint: "save the project first, or pass discard: true") { return .cancel }
         switch dialogPolicy {
         case .assumeYes:
             recordDialog(title, info, answer: "don't save")
@@ -210,7 +215,7 @@ extension EditViewModel {
         let title = L("pluginIDs.duplicate.title")
         let info = L("pluginIDs.duplicate.info", projectName, shown.joined(separator: "\n"))
 
-        guard dialogPolicy == .ask, hasInterface else {
+        guard dialogPolicy == .ask, hasInterface, CommandQuestion.current == nil else {
             recordDialog(title, info, answer: "not repaired")
             return false
         }
@@ -250,6 +255,7 @@ extension EditViewModel {
     func askConsolidateClose(name: String, others: Int) -> (mode: ConsolidateCloseMode, remember: Bool)? {
         let title = L("consolidate.close.title", name)
         let info = Ln("consolidate.close.info", others, others)
+        if cannotAsk(title, info, hint: "pass mode: propagate or variant") { return nil }
         switch dialogPolicy {
         case .assumeYes:
             recordDialog(title, info, answer: "everywhere")
@@ -258,10 +264,6 @@ extension EditViewModel {
             recordDialog(title, info, answer: "cancel")
             return nil
         case .ask:
-            guard hasInterface else {
-                recordDialog(title, info, answer: "cancel")
-                return nil
-            }
             let alert = NSAlert()
             alert.messageText = title
             alert.informativeText = info
@@ -292,8 +294,10 @@ extension EditViewModel {
                 _ info: String,
                 options: [String],
                 confirmTitle: String,
-                cancelTitle: String = L("common.cancel")) -> Int? {
+                cancelTitle: String = L("common.cancel"),
+                hint: String? = nil) -> Int? {
         guard !options.isEmpty else { return nil }
+        if cannotAsk(title, info, hint: hint) { return nil }
         switch dialogPolicy {
         case .assumeYes:
             recordDialog(title, info, answer: options[0])

@@ -36,11 +36,16 @@ extension EditViewModel {
 
         // The order of the titles IS that of `choices`: the automatic policy takes the
         // first, hence the stem at the head of the toolbar (Main if it is concerned).
+        if let raw = CommandQuestion.current?.params["stem"], case .string(let s) = raw, let id = UUID(uuidString: s),
+           choices.contains(where: { $0.id == id }) { return .stem(id == mainStemID ? nil : id) }
         let titles = choices.map { $0.id == mainStemID ? L("stem.main.name") : $0.name }
         guard let index = choose(L("stem.choose.title"),
                                  L("stem.choose.info"),
                                  options: titles,
-                                 confirmTitle: L("stem.choose.confirm"))
+                                 confirmTitle: L("stem.choose.confirm"),
+                                 hint: "the objects are on several stems: pass stem, one of "
+                                     + choices.map { "\($0.id.uuidString) (\($0.id == mainStemID ? "Main" : $0.name))" }
+                                       .joined(separator: ", "))
         else { return .cancelled }
 
         let picked = choices[index]

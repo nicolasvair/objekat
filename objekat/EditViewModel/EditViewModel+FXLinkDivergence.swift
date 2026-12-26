@@ -101,7 +101,7 @@ extension EditViewModel {
         let title = L("fxLinkDivergence.title")
         let info = L("fxLinkDivergence.info", projectName, shown.joined(separator: "\n"))
 
-        guard dialogPolicy == .ask, hasInterface else {
+        guard dialogPolicy == .ask, hasInterface, CommandQuestion.current == nil else {
             recordDialog(title, info, answer: "not repaired")
             return nil
         }

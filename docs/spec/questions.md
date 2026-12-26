@@ -98,7 +98,6 @@
 | E-SYS-03 | I-SYS-27 | La recherche de plugins ne montre ni nom ni nombre (`isScanning`). La préparation d'un export ne s'annule pas. |
 | E-SYS-04 | I-SYS-30 | Les fenêtres des scripts reviennent toujours à leur place de départ (`ExtensionPanelWindows`, `ExtensionCanvasWindows`). |
 | E-APP-01 | M-APP-06 | Un pan hors limites est ramené sans que la réponse le signale. Les autres valeurs restent à vérifier. |
-| E-APP-02 | M-APP-10 | Fenêtre ouverte, la question peut s'afficher et bloquer le script. Sans fenêtre, la réponse est « oui, continuer » : un projet modifié n'est pas enregistré. |
 | E-CTL-01 | M-CTL-01 | ⌘Z ne touche pas aux liens, sauf à ce qu'une coupe leur a fait. |
 | E-CTL-02 | M-CTL-02 | Le solo ne peut pas être relié à un contrôleur. |
 | E-CTL-03 | M-CTL-14 | Tout export, même en arrière-plan, bloque les contrôleurs dans tous les onglets (`isRenderingForControllers`). |

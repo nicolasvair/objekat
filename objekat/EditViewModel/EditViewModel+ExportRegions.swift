@@ -253,7 +253,7 @@ extension EditViewModel {
         if existing > 0 {
             let ok = confirm(Ln("export.regions.overwrite.title", existing, existing),
                              L("export.regions.overwrite.info", settings.folder.lastPathComponent),
-                             yes: L("export.overwrite.replace"), no: L("common.cancel"))
+                             yes: L("export.overwrite.replace"), no: L("common.cancel"), api: "overwrite")
             if !ok { return }
         }
 

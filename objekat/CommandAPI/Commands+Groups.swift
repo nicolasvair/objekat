@@ -14,7 +14,8 @@ extension CommandRegistry {
                  summary: "Groups objects (default: the current selection). A subgroup if every "
                         + "member shares the same parent, a root group otherwise.",
                  params: [ParamSpec("ids", "array<uuid>", required: false,
-                                    "Objects to group; default = current selection.")],
+                                    "Objects to group; default = current selection."),
+                          Self.newGroupStemParam],
                  // `createGroupFromSelection` delegates to `createGroup`, which pushes its own undo.
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()

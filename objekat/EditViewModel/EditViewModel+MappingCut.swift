@@ -91,7 +91,9 @@ extension EditViewModel {
         if let override { rt.lastCutOutcome.choice = override; return override }
         if case .fixed(let c) = rt.cutPolicy { rt.lastCutOutcome.choice = c; return c }
         let (title, info) = mappingCutQuestionText(affected: affected, objects: objects)
-        guard dialogPolicy == .ask, hasInterface else {
+        if cannotAsk(title, info, hint: "pass mapping_on_cut, or set mapping.set_cut_policy", kind: "mapping_cut",
+                     objects: objects.map(\.uuidString).sorted(), mappings: affected.map(\.id.uuidString)) { return nil }
+        guard dialogPolicy == .ask else {
             // Nobody to ask: the question is KEPT (a script can see it would have been put) and answered by the model's own
             // behaviour, which is the policy's default. A `left` is not a decision made in silence — it is what is written.
             recordDialog(title, info, answer: MappingCutChoice.left.rawValue, kind: "mapping_cut",
