@@ -15,7 +15,7 @@ Modèle : [../modele/plugins.md](../modele/plugins.md) · Son : [../moteur/plugi
 
 - **I-PLG-07** Clic sélectionne une carte, ⌘ clic en ajoute, double-clic ouvre ou ferme la fenêtre du plugin. Sur une carte d'une sélection multiple, il ouvre toutes leurs fenêtres, en mosaïque.
 - **I-PLG-08** Glisser une carte la déplace, ⌥ la copie : dans la chaîne, sur un autre objet, sur un stem. Toute la carte se glisse et se double-clique, sauf l'interrupteur et la croix. **[écart E-PLG-02]**
-- **I-PLG-09** Avant de lâcher, on voit ce qui va se passer ; un dépôt impossible est annoncé par le curseur, et une ligne orange dit pourquoi. **[écart E-PLG-03]**
+- **I-PLG-09** Avant de lâcher, on voit ce qui va se passer ; un dépôt impossible est annoncé par le curseur, et une ligne orange dit pourquoi.
 - **I-PLG-10** Tant que des cartes sont sélectionnées, ⌫, ⌘C, ⌘V et ⌘D agissent sur elles. Un clic dans le vide du synoptique les prend aussi : on peut coller dans une chaîne vide, et ⌫ n'y efface jamais l'objet. Un clic dans la timeline rend ces touches aux objets.
 - **I-PLG-11** L'interrupteur de plusieurs cartes : si une seule est allumée, il les éteint toutes.
 

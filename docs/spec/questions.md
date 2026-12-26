@@ -18,7 +18,6 @@
 | E-VID-08 | M-EXP-01, I-VID-12 | MP4 en H.264 seulement, à débit fixe selon la taille et la cadence (`VideoExportRenderer`). Ni H.265, ni ProRes, ni choix de qualité ; la taille estimée est vide pour une vidéo (`ExportPanelView`). |
 | E-VID-09 | M-EXP-05 | La file refuse une vidéo (`export.queue.error.video`) ; son image est lue dans le projet ouvert (`videoExportFrame`). |
 | E-PLG-02 | I-PLG-08 | Seul le nom d'une carte se glisse et se double-clique : les marges et la ligne du VU n'y répondent pas (`SynopticCardViews`). |
-| E-PLG-03 | I-PLG-09 | Un dépôt de plugin refusé se voit au curseur seulement ; la raison n'est donnée qu'à l'API (`EditViewModel+PluginDrop`). |
 | E-PLG-04 | I-PLG-13 | Pas d'interrupteur dans la fenêtre du plugin. |
 | E-LIE-01 | I-LIE-04 | Le clic droit sur l'en-tête propose Détacher / Rattacher : à retirer (`SynopticFXBlockViews.menuItems`). |
 | E-LIE-02 | M-LIE-10 | Melodyne est accepté sur un clip qui a une courbe de vitesse (`ARAEligibility.refusal` ne lit que la vitesse fixe), et l'API accepte une courbe sur un clip Melodyne. |
