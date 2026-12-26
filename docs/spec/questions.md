@@ -19,7 +19,6 @@
 | E-VID-09 | M-EXP-05 | La file refuse une vidéo (`export.queue.error.video`) ; son image est lue dans le projet ouvert (`videoExportFrame`). |
 | E-PLG-02 | I-PLG-08 | Seul le nom d'une carte se glisse et se double-clique : les marges et la ligne du VU n'y répondent pas (`SynopticCardViews`). |
 | E-PLG-04 | I-PLG-13 | Pas d'interrupteur dans la fenêtre du plugin. |
-| E-LIE-01 | I-LIE-04 | Le clic droit sur l'en-tête propose Détacher / Rattacher : à retirer (`SynopticFXBlockViews.menuItems`). |
 | E-LIE-02 | M-LIE-10 | Melodyne est accepté sur un clip qui a une courbe de vitesse (`ARAEligibility.refusal` ne lit que la vitesse fixe), et l'API accepte une courbe sur un clip Melodyne. |
 | E-LIE-03 | I-LIE-09 | Boucler un groupe qui contient un clip Melodyne, ou changer la vitesse ou le sens d'une sélection qui en contient un, ne fait rien sans le dire (`SynopticBoundView`, `ObjectInspectorView`). |
 | E-LIE-04 | M-LIE-04, I-LIE-10 | Les quatre gestes lient toujours, sans question ni réglage (`copiedPlugins(of:)`). |

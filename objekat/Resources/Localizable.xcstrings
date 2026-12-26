@@ -10674,29 +10674,6 @@
         }
       }
     },
-    "fxlink.menu.detach": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Detach from this FX link"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Desvincular de este FX link"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Détacher de ce FX link"
-          }
-        }
-      }
-    },
     "fxlink.menu.fold": {
       "extractionState": "manual",
       "localizations": {
@@ -10762,29 +10739,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Couleur suivante"
-          }
-        }
-      }
-    },
-    "fxlink.menu.reattach": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reattach to the FX link"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Volver a vincular al FX link"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rattacher au FX link"
           }
         }
       }

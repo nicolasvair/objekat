@@ -229,9 +229,6 @@ struct FXBlockHeaderView: View {
         Button(L("fxlink.menu.rename")) { beginRename() }
         Button(link.isFolded ? L("fxlink.menu.unfold") : L("fxlink.menu.fold")) { toggleFold() }
         Button(L("fxlink.menu.next_color")) { actions.onFXCycleColor?(link.blockID) }
-        Button(link.isDetached ? L("fxlink.menu.reattach") : L("fxlink.menu.detach")) {
-            actions.onFXToggleDetach?(link.blockID)
-        }
         Divider()
         Button(L("fxlink.menu.release")) { actions.onFXRelease?(link.blockID) }
         Button(L("fxlink.menu.remove")) { actions.onFXRemove?(link.blockID) }
