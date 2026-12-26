@@ -934,8 +934,7 @@ after its fader and its window, like a send): a muted source stops keying. Desig
 | `plugin.editor_locks` | the LOCKED editor windows (format 52): `{locks: [{editor, kind, host, x, y, open}]}` — `editor` = plugin, ARA source plugin or image effect id, `x`/`y` = top-left corner (macOS screen coordinates), `open` = reopens with the project. Reads only |
 | `plugin.editor_lock` | `editor` + `locked` (+ `x`, `y`, needed when no window is open; `open`, default true). Opens no window, outside the undo. Answers like `plugin.editor_locks` |
 
-Instruments (a MIDI object's virtual instrument) are not supported yet by `plugin.sidechain_sources` /
-`plugin.set_sidechain`: only the leaf plugins of a chain (`plugin.list`'s `plugins`).
+An instrument takes a key like any plugin, when it has a sidechain input (`can_sidechain`).
 
 Refusal reasons: `unknownSource` (a deleted source: the key stays written and silent, and comes back
 active if the deletion is undone), `unknownHost`, `selfSource`, `ancestorSource` (the source contains

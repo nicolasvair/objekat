@@ -151,7 +151,7 @@ extension CommandRegistry {
             let engine = try CommandContext.shared.requireEngine()
             let host = try p.uuid("host")
             let pluginID = try p.uuid("plugin")
-            let plugin = try CommandAdapters.requirePlugin(pluginID, on: host, in: vm)
+            let plugin = try CommandAdapters.requireKeyable(pluginID, on: host, in: vm)
             var allowed: [JSONValue] = [], refused: [JSONValue] = []
             for c in vm.sidechainCandidates(host: host, plugin: pluginID) {
                 var entry: [String: JSONValue] = ["id": .string(c.id.uuidString),
@@ -174,17 +174,16 @@ extension CommandRegistry {
                  the host (`ancestorSource`), is the host (`selfSource`), would close a loop (`cycle`), is an \
                  aux or the Main, or does not exist. `invalid_state`: the live plugin has no sidechain \
                  input (or is still loading). One undo step; undoing it does not rebuild the object. \
-                 Answers `{ok, active, reason}`. Instruments are not supported yet (only leaf plugins \
-                 of a chain).
+                 Answers `{ok, active, reason}`.
                  """,
                  params: [ParamSpec("host", "uuid", "Object or stem carrying the plugin."),
-                          ParamSpec("plugin", "uuid", "Leaf plugin of the chain (instruments: not yet)."),
+                          ParamSpec("plugin", "uuid", "Leaf plugin of the chain, or an instrument of the host."),
                           ParamSpec("source", "uuid", required: false, "The keying object or stem; null clears.")],
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let host = try p.uuid("host")
             let pluginID = try p.uuid("plugin")
-            try CommandAdapters.requirePlugin(pluginID, on: host, in: vm)
+            _ = try CommandAdapters.requireKeyable(pluginID, on: host, in: vm)
             var source: UUID? = nil
             if let raw = p.raw["source"], raw != .null { source = try p.uuid("source") }
             do {

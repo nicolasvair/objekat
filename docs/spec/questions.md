@@ -5,7 +5,6 @@
 | N° | Règle | Ce que fait le code |
 |---|---|---|
 | E-MIX-04 | S-MIX-30 | La fin d'un groupe est coupée de la latence de ses plugins. Corrigé sur `fix/fin-groupe-envoi-courbe`, pas mergé. |
-| E-MIX-06 | I-MIX-39 | La fenêtre d'un instrument n'a pas de barre sidechain. |
 | E-MIX-07 | M-MIX-19, M-MIX-20 | Les boucles sont jugées entre groupes entiers : deux groupes qui s'envoient l'un à l'autre, ou un aux qui envoie vers un aux contenu dans un groupe de son niveau, sont refusés même sans vraie boucle. |
 | E-MIX-15 | M-MIX-21 | Une boucle fermée par un déplacement fait taire un des liens, selon l'ordre du projet, sans rien dire (`BridgeScope.accepted`). |
 | E-MIX-16 | M-MIX-22 | Un envoi devenu impossible se tait sans message, et revient seul (`sendRouteStatus`). |

@@ -263,7 +263,7 @@ static void addPlugins (Plan& p, std::vector<FxDef>& out, const juce::var& list,
         if (! xml) xml = juce::parseXML (q["stateXML"].toString());
         auto a = [&] (const char* n, double d) { return (float) (xml ? xml->getDoubleAttribute (n, d) : d); };
         const float in = (float) num (q, "inputTrimDb"), end = (float) (num (q, "outputTrimDb") + num (q, "compensationDb"));
-        const auto source = instrument ? juce::String() : q["sidechain"]["sourceID"].toString();
+        const auto source = q["sidechain"]["sourceID"].toString();
         auto key = [&] { if (source.isEmpty()) return 0; p.keySources.push_back (source); return (int) p.keySources.size(); };
         if (const auto fmt = q["formatName"].toString(); fmt == "AudioUnit" || fmt == "VST3" || Effect::kind (id)) {
             const auto* inside = fmt == "AudioUnit" || fmt == "VST3" ? nullptr : Effect::kind (id);

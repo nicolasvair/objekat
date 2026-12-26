@@ -708,7 +708,8 @@ impl Shared {
                     a.fill(0.0);
                     b.fill(0.0);
                     let ch = [a.as_mut_ptr(), b.as_mut_ptr()];
-                    (self.process)(self.ctx, *id, ch.as_ptr(), std::ptr::null(), n as i32, notes.as_ptr(), notes.len() as i32, k.as_ptr(), m as i32, at.t, at.playing as i32);
+                    let key = side.map(|s| [s[0].as_ptr(), s[1].as_ptr()]);
+                    (self.process)(self.ctx, *id, ch.as_ptr(), key.as_ref().map_or(std::ptr::null(), |k| k.as_ptr()), n as i32, notes.as_ptr(), notes.len() as i32, k.as_ptr(), m as i32, at.t, at.playing as i32);
                     dsp::tame(a);
                     dsp::tame(b);
                     add(l, a);

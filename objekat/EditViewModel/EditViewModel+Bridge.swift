@@ -491,7 +491,7 @@ extension EditViewModel {
 
     /// One line about a plugin's key — "Key: Kick", or "Key inactive: loop" — nil when it has none.
     func sidechainBadge(plugin: UUID, host: UUID) -> SidechainBadge? {
-        guard let leaf = Self.flattenLeaves(chainPlugins(host) ?? []).first(where: { $0.id == plugin }),
+        guard let leaf = keyableLeaves(host).first(where: { $0.id == plugin }),
               let key = leaf.sidechain else { return nil }
         let name: String
         if let s = stems.first(where: { $0.id == key.sourceID }) { name = s.id == mainStemID ? L("stem.main.name") : s.name }

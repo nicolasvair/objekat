@@ -212,7 +212,7 @@
 
 - (BOOL)pluginCanSidechain:(NSString*)key {
     auto* h = [self held:key]; if (!h) return NO; if (h->internal) return h->identifier == "compressor" || h->identifier == "objKeyProbe";
-    return h->p && !h->instrument && (h->p->getTotalNumInputChannels() > 2 || h->p->getTotalNumInputChannels() > h->p->getTotalNumOutputChannels());
+    return h->p && (h->p->getTotalNumInputChannels() > 2 || h->p->getTotalNumInputChannels() > h->p->getTotalNumOutputChannels());
 }
 /// What a pair becomes around a one-input plugin, read in what PLAYS. In: a side or the sum (a cable's own choice before it leaves nothing
 /// to do). Out: one channel given back on both.

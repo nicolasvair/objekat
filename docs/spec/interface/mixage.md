@@ -57,7 +57,7 @@ Modèle : [../modele/mixage.md](../modele/mixage.md) · Son : [../moteur/mixage.
 - **I-MIX-36** Barre en bas de la fenêtre du plugin : un viseur pour désigner un objet sur la timeline, et un menu (aucune, stems, objets simultanés).
 - **I-MIX-37** Viseur : Échap ou un clic dans le vide annule. Une source refusée dit pourquoi et le viseur reste armé.
 - **I-MIX-38** Clé inactive : en orange, avec sa raison.
-- **I-MIX-39** Un instrument qui a une entrée sidechain a la même barre qu'un effet. **[écart E-MIX-06]**
+- **I-MIX-39** Un instrument qui a une entrée sidechain a la même barre qu'un effet.
 
 ## Volume et pan
 

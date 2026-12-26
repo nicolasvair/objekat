@@ -148,6 +148,25 @@ def consolidating_asks(t):
     t.check("accepted: consolidated", bool(c("object.get", id=g).get("definition")), c("object.get", id=g))
 
 
+@section("I-MIX-39")
+def an_instrument_takes_a_key(t):
+    c = t.open(); k = c("midi.create_clip", start=0.0, end=3.0, lane=2)["id"]; a = add(c, t.sine("a.wav", seconds=3)); found = None
+    c("midi.add_note", id=k, pitch=60, start_beat=0, length_beats=4)
+    for name in ("Twin 3", "Twin 2"):                                             # the known ones; no Apple instrument has such an input
+        if any(p["name"] == name and p["format"] == "AudioUnit" and p["is_instrument"] for p in c("plugin.list_available")["plugins"]):
+            p = c("instrument.set", id=k, name=name, format="AudioUnit")["instrument"]["id"]; c.idle()
+            if c("plugin.sidechain_sources", host=k, plugin=p)["can_sidechain"]: found = p; break
+    if not found: t.note("no instrument with a sidechain input here: nothing checked"); return
+    s = [x["id"] for x in c("plugin.sidechain_sources", host=k, plugin=found)["sources"]]
+    t.check("the audio object is offered", a in s, s)
+    r = c("plugin.set_sidechain", host=k, plugin=found, source=a); t.check("the key is taken, and live", r["active"] and r["reason"] is None, r); c.idle()
+    wired = [x for x in c("debug.bridge_report")["engine"]["readers"] if x.get("plugin", "").lower() == found.lower()]
+    t.check("the engine reads it", len(wired) == 1, wired)
+    c("edit.undo"); c.idle(); t.check("one undo step", not c("object.get", id=k)["instruments"][0].get("sidechain")); c("edit.redo"); c.idle()
+    p = t.path("p", "p.objekat"); d = saved(c, p); t.check("saved with the instrument", '"sourceID"' in json.dumps(d["items"]) or '"sidechain"' in json.dumps(d["items"]))
+    x, _ = c.export(t.path("k.wav"), end=3); t.check("the synth still plays in a file", max(abs(v) for v in x) > 1e-3, max(abs(v) for v in x))
+
+
 @section("M-MIX-34")
 def solo_of_what_is_gone(t):
     c = t.open(); a, b = add(c, t.sine("a.wav")), add(c, t.sine("b.wav", hz=330), lane=1)

@@ -153,6 +153,12 @@ extension CommandAdapters {
         return plugin
     }
 
+    /// What can receive a key: a plugin of the host's chain, or one of its instruments.
+    static func requireKeyable(_ pluginID: UUID, on hostID: UUID, in vm: EditViewModel) throws -> ObjectPlugin {
+        if let instrument = vm.chainInstruments(hostID).first(where: { $0.id == pluginID }) { return instrument }
+        return try requirePlugin(pluginID, on: hostID, in: vm)
+    }
+
     /// A SEND's mini-chain as a host (INC 3): plain plugins only, up to its own limit, never linked.
     /// Throws `invalid_state` with the machine's reason (`send_chain_leaves_only`, `chainFull`,
     /// `send_plugins_never_linked`) when `hostID` names a send's mini-chain and the gesture cannot
