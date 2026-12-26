@@ -191,6 +191,22 @@ struct OBJPropertyStorage : public te::PropertyStorage {
         te::PropertyStorage::setProperty(setting, value);
     }
 
+    /// The card and the buffer now open were chosen by a SCRIPT: the file keeps what the hand last chose in the menu
+    /// (M-AUD-02). Main thread.
+    static bool& outputByScript() { static bool on = false; return on; }
+    static bool& bufferByScript() { static bool on = false; return on; }
+
+    void keepWhatTheHandChose(juce::XmlElement& xml) {
+        if (!outputByScript() && !bufferByScript()) return;
+        const auto kept = te::PropertyStorage::getXmlProperty(te::SettingID::audio_device_setup);
+        auto keep = [&](const char* name) {
+            if (kept != nullptr && kept->hasAttribute(name)) xml.setAttribute(name, kept->getStringAttribute(name));
+            else xml.removeAttribute(name);
+        };
+        if (outputByScript()) for (auto* name : { "deviceType", "audioOutputDeviceName", "audioDeviceOutChans" }) keep(name);
+        if (bufferByScript()) keep("audioDeviceBufferSize");
+    }
+
     /// The setup without its INPUT side (@see the rules above).
     static void stripInputs(juce::XmlElement& xml) {
         // An old-style single `audioDeviceName` names output AND input: keep it as the output.
@@ -230,6 +246,7 @@ struct OBJPropertyStorage : public te::PropertyStorage {
                 else copy.setAttribute("audioOutputDeviceName", juce::String(real));
                 copy.removeAttribute("audioDeviceOutChans");
             }
+            keepWhatTheHandChose(copy);
             te::PropertyStorage::setXmlProperty(setting, copy);
             return;
         }
@@ -2501,6 +2518,11 @@ static BOOL gOBJAudioDisabled = NO;
 }
 
 + (BOOL)isVirtualAudio { return objvirtual::state().active; }
++ (void)noteCardChosenByScript:(BOOL)byScript bufferOnly:(BOOL)bufferOnly {
+    // Another card brings its own buffer: a script's card makes both a script's, a hand's card says nothing of the buffer.
+    if (bufferOnly || byScript) OBJPropertyStorage::bufferByScript() = byScript;
+    if (!bufferOnly) OBJPropertyStorage::outputByScript() = byScript;
+}
 
 + (void)setVirtualMidi:(BOOL)on { OBJPropertyStorage::virtualMidiOn() = on; }
 + (BOOL)isVirtualMidi { return OBJPropertyStorage::virtualMidiOn(); }

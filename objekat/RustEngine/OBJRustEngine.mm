@@ -172,6 +172,11 @@ static BOOL gOBJAudioDisabled = NO;
         // The system's default output, at ITS rate. Nothing is ever written to Settings.xml from here.
         const juce::String err = _cards->initialiseWithDefaultDevices(0, 2);
         if (err.isNotEmpty()) NSLog(@"[RUST] carte refusée : %s", err.toRawUTF8());
+        // The buffer the hand last chose in the menu (@see AudioOutputDevice.bufferSize).
+        if (const int frames = (int) [[NSUserDefaults standardUserDefaults] integerForKey:@"pref.bufferSize"]; frames > 0 && !objvirtual::state().active) {
+            auto setup = _cards->getAudioDeviceSetup();
+            if (setup.bufferSize != frames) { setup.bufferSize = frames; _cards->setAudioDeviceSetup(setup, true); }
+        }
         _cards->addAudioCallback(&_card);
         [self applySampleRatePolicy];
     }

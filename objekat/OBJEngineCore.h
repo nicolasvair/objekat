@@ -37,6 +37,8 @@
 /// virtual card does is ever written to Settings.xml.
 + (void)setVirtualAudio:(BOOL)on spec:(NSString* _Nullable)spec;
 + (BOOL)isVirtualAudio;
+/// Who chooses the card or the buffer about to be set: a script's choice is applied and never remembered (M-AUD-02).
++ (void)noteCardChosenByScript:(BOOL)byScript bufferOnly:(BOOL)bufferOnly;
 
 /// `--virtual-midi`: adds ONE in-process MIDI input, "OBJ Virtual MIDI", that `-sendVirtualMidiEvents:` feeds,
 /// so MIDI recording can be tested with no hardware. Same rule as above — set before the first construction.

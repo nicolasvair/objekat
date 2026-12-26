@@ -40,7 +40,7 @@ extension CommandRegistry {
         // The card, its rate and its buffer stay as they are during a recording (M-AUD-07).
         register("audio.set_buffer_size",
                  summary: "Sets the CURRENT device's buffer size (latency). Touches the real " +
-                          "hardware and rewrites ~/Library/objekat/Settings.xml.",
+                          "hardware. Not remembered: the next launch takes the size last chosen in the menu.",
                  params: [ParamSpec("frames", "int", "One of `audio.devices.buffer_sizes`.")],
                  undo: .none) { p in
             let engine = try CommandContext.shared.requireEngine()
@@ -53,6 +53,7 @@ extension CommandRegistry {
             }
             let before = AudioDeviceStatus.shared.generation
             try Self.requireCardFree()
+            OBJEngineCore.noteCardChosen(byScript: true, bufferOnly: true)
             engine.setBufferSize(frames)
             let settled = await Self.awaitDeviceSettled(from: before)
             return Self.audioStatusPayload(settled: settled)
@@ -60,8 +61,7 @@ extension CommandRegistry {
 
         register("audio.set_sample_rate",
                  summary: "Sets the CURRENT device's nominal sample rate — for the WHOLE " +
-                          "system (CoreAudio), not only for OBJEKAT. Touches the real hardware " +
-                          "and rewrites ~/Library/objekat/Settings.xml.",
+                          "system (CoreAudio), not only for OBJEKAT. Touches the real hardware.",
                  params: [ParamSpec("hz", "number", "One of `audio.devices.sample_rates`.")],
                  undo: .none) { p in
             let engine = try CommandContext.shared.requireEngine()
@@ -79,8 +79,8 @@ extension CommandRegistry {
         }
 
         register("audio.set_device",
-                 summary: "Switches the output device. Touches the real hardware and rewrites " +
-                          "~/Library/objekat/Settings.xml. The new card keeps the sample rate it " +
+                 summary: "Switches the output device. Touches the real hardware. Not " +
+                          "remembered, like every choice of a script. The new card keeps the sample rate it " +
                           "already runs at (`rate_decision: adopt`); only a rate unusable for " +
                           "OBJEKAT (outside 22.05-192 kHz, or not offered by the card) is " +
                           "changed (`fallback`, `device_rate_before` says what it was).",
@@ -94,6 +94,7 @@ extension CommandRegistry {
             }
             let before = AudioDeviceStatus.shared.generation
             try Self.requireCardFree()
+            OBJEngineCore.noteCardChosen(byScript: true, bufferOnly: false)
             engine.setOutputDevice(name)
             let settled = await Self.awaitDeviceSettled(from: before)
             return Self.audioStatusPayload(settled: settled)

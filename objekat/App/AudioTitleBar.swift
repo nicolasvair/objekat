@@ -128,6 +128,7 @@ struct AudioSettingsMenu: View {
         switch AudioMenuModel.action(forID: id) {
         case .output(let name):
             // `--virtual-audio` is a test fixture: it must not become the remembered choice.
+            OBJEngineCore.noteCardChosen(byScript: false, bufferOnly: false)
             if !OBJEngineCore.isVirtualAudio() {
                 AudioOutputDevice.shared.name = name   // publishes and persists (previews aligned)
             }
@@ -143,6 +144,8 @@ struct AudioSettingsMenu: View {
         case .sampleRate(let hz):
             viewModel.engine?.setSampleRate(hz)
         case .buffer(let frames):
+            OBJEngineCore.noteCardChosen(byScript: false, bufferOnly: true)
+            if !OBJEngineCore.isVirtualAudio() { AudioOutputDevice.shared.rememberBufferSize(frames) }
             viewModel.engine?.setBufferSize(frames)
         case nil:
             break
