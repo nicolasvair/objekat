@@ -2,6 +2,9 @@ import Foundation
 
 extension EditViewModel {
 
+    /// What an object covered by another leaves: a piece shorter than this is deleted (M-EDI-10).
+    static let shortestRemnant = 0.01
+
     // MARK: - Overwrite (resolving overlaps)
 
     /// The operation to apply to an overlapped group (the same rules as clips).
@@ -134,7 +137,7 @@ extension EditViewModel {
         guard !new.isInfiniteBus else { return }
         let ns = new.startTime
         let ne = ns + new.duration
-        let minDur = 0.05
+        let minDur = Self.shortestRemnant
 
         struct Trim { let id: UUID; let startTime: Double
                       let window: (sourceOffset: Double, loopStart: Double?, loopEnd: Double?)
@@ -253,7 +256,7 @@ extension EditViewModel {
                                children: [SoundObject], parent: SoundObject) {
         let ns = child.startTime
         let ne = ns + child.duration
-        let minDur = 0.05
+        let minDur = Self.shortestRemnant
 
         struct Trim { let old: SoundObject; let startTime: Double
                       let window: (sourceOffset: Double, loopStart: Double?, loopEnd: Double?)

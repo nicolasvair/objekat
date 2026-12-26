@@ -29,7 +29,6 @@
 | E-LIE-05 | M-LIE-08 | La largeur suit ce qui entre : sur un son mono, un plugin externe s'insère en mono (`decideWidthAtInsertion`). |
 | E-PRJ-04 | M-PRJ-13 | Un objet Melodyne ou un consolidé reste muet jusqu'à la réouverture du projet ; les vidéos ne sont pas gérées (`EditViewModel+VolumeEject`). |
 | E-PRJ-06 | M-PRJ-17, M-PRJ-20 | Changer d'onglet est aussi refusé pendant un rendu de consolidé, l'édition d'un consolidé et un import vidéo (`tabSwitchBlocker`). |
-| E-EDI-01 | M-EDI-10 | Le seuil est de 50 ms (`EditViewModel+Overlaps`, `minDur`) ; le crossfade reprend le même. |
 | E-EDI-02 | M-EDI-18 | La boucle suit à l'insertion, pas à la suppression. |
 | E-EDI-04 | M-EDI-30 | Un réglage dans un plugin externe ne crée pas de pas : ⌘Z l'annule avec le geste d'avant. Limite : certains changements ne sont pas annoncés à Objekat. |
 | E-EDI-05 | I-EDI-09 | Sans zone, ⌥⌘D fait la même chose que ⌘D et recouvre la suite. |

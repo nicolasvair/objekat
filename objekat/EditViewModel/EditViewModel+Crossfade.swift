@@ -49,7 +49,7 @@ extension EditViewModel {
 
     /// The shortest object the overwrite policy will leave standing (@see EditViewModel+Overlaps).
     /// A crossfade uses the same floor: it must not produce what an overwrite would have deleted.
-    private static let crossfadeMinDuration: Double = 0.05
+    private static let crossfadeMinDuration: Double = shortestRemnant
 
     // MARK: - Reading the geometry
 

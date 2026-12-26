@@ -32,5 +32,18 @@ def nothing_changed_nothing_lost(t):
     t.check("a gesture that changes something empties « redo »", spans(c, a)[0][0] == 2.0, spans(c, a))
 
 
+@section("M-EDI-10")
+def shortest_remnant(t):
+    c = t.open(); src = t.sine()
+    a = add(c, src, duration=2.0); b = add(c, src, start=1.98, duration=1.0, lane=1)
+    c("object.move", id=b, lane=0)
+    t.check("20 ms left of a covered object stay", spans(c, a, b) == [(0.0, 1.98), (1.98, 2.98)], spans(c, a, b))
+    c("edit.undo"); c("object.move", id=b, start=0.006, lane=0)
+    t.check("6 ms do not", a not in rows(c), rows(c))
+    g = c("group.create", ids=[b])["id"]; k = add(c, src, group=g, lane=1, start=1.0, duration=1.0)
+    c("object.move", id=b, start=1.98); c("object.move", id=k, lane=rows(c)[b]["lane"])
+    t.check("the same inside a group", b in rows(c) and k in rows(c), rows(c).keys())
+
+
 if __name__ == "__main__":
     main(__doc__)
