@@ -65,7 +65,8 @@ extension EditViewModel {
     /// short form (the API wants the figures).
     func rippleInsertTime(at lo: Double, length: Double, container: UUID?,
                           rows: Set<RippleRow>, skipTimelineComments: Bool = false,
-                          joinGroups: Bool = false, zoneStart: Double? = nil) -> InsertTimeOutcome {
+                          joinGroups: Bool = false, zoneStart: Double? = nil,
+                          roomAtEnd: Bool = false) -> InsertTimeOutcome {
         var outcome = InsertTimeOutcome()
         guard length > 0.001 else { return outcome }
         if insertTimeRefused(container: container) { return outcome }
@@ -140,7 +141,7 @@ extension EditViewModel {
 
         // A duplicated zone that ends WITH the container: nothing stands after it to slide, but the copy
         // needs the room all the same (@see blankOpensInside).
-        if let container, coversScope, zoneStart != nil, let g = find(id: container), !g.isInfiniteBus,
+        if let container, coversScope, zoneStart != nil || roomAtEnd, let g = find(id: container), !g.isInfiniteBus,
            abs(g.startTime + g.duration - lo) <= Self.joinEps { outcome.grown = true }
 
         // Nothing moved, nothing was cut, no curve took a blank: no edit, so the container's window
@@ -288,9 +289,11 @@ extension EditViewModel {
     /// Returns what was done, `nil` if nothing was (then no undo step was kept).
     /// `joinGroups`: join the groups the blank would cut (@see EditViewModel+TimeJoin); nil = ask
     /// when there is one. `zoneStart`: the blank serves the duplication of the zone that starts there
-    /// and ends where the blank opens (@see blankOpensInside).
+    /// and ends where the blank opens (@see blankOpensInside). `roomAtEnd`: something will be laid in the
+    /// blank, so a container that ends there grows.
     @discardableResult
-    func insertTimeAtTimeSelection(joinGroups: Bool? = nil, zoneStart: Double? = nil) -> InsertTimeReport? {
+    func insertTimeAtTimeSelection(joinGroups: Bool? = nil, zoneStart: Double? = nil,
+                                   roomAtEnd: Bool = false) -> InsertTimeReport? {
         guard let sel = timeSelection else { return nil }
         let lo = sel.timeRange.lowerBound
         let length = sel.timeRange.upperBound - lo
@@ -312,7 +315,7 @@ extension EditViewModel {
         pushUndo()
         let outcome = rippleInsertTime(at: lo, length: length, container: container, rows: rows,
                                        skipTimelineComments: marksFollow, joinGroups: join,
-                                       zoneStart: zoneStart)
+                                       zoneStart: zoneStart, roomAtEnd: roomAtEnd)
         var marksMoved = false
         if marksFollow {
             let band  = insertMarkerLanes(at: lo, length: length)
@@ -398,6 +401,44 @@ extension EditViewModel {
         }
         // The copy stays selected — the ruler's if the zone was (⌘D left a plain one).
         select(hi...(hi + length))
+        isDirty = true
+        return true
+    }
+
+    /// ⌥⌘D without a zone (I-EDI-09): ⌘D of the selected objects and comments, what follows them on their rows
+    /// pushed further by their length instead of being covered. An infinite bus has no length: left out, or
+    /// plainly copied when nothing else is selected. One undo step.
+    @discardableResult
+    func duplicateSelectedInserting(joinGroups: Bool? = nil) -> Bool {
+        guard timeSelection == nil else { return duplicateTimeSelectionInserting(joinGroups: joinGroups) }
+        let entries = laneEntries.filter { effectiveSelectedIDs.contains($0.item.id) && !$0.item.isInfiniteBus
+                                           && !sessionContentRootIDs.contains($0.item.id) }
+        let notes = selectedFreeCommentsForCopy(copiedObjectIDs: Set(entries.map(\.item.id)))
+        guard !entries.isEmpty || !notes.isEmpty else {
+            guard !selectedIDs.isEmpty else { return false }
+            edit { duplicateSelected() }
+            return true
+        }
+        let lo = (entries.map(\.absStart) + notes.map(\.startTime)).min()!
+        let hi = (entries.map { $0.absStart + $0.item.duration } + notes.map(\.endTime)).max()!
+        let lanes = Set(entries.map(\.displayLane) + notes.map(\.lane))
+        guard hi - lo > 0.001 else { return false }
+        let container = rippleContainerID(forLanes: lanes)
+        if insertTimeRefused(container: container) { return false }
+        guard let join = settleJoinGroups(candidates: joinCandidates(at: hi, container: container,
+                                                                     rows: rippleRows(forLanes: lanes)),
+                                          override: joinGroups) else { return false }
+        let selected = Set(entries.map(\.item.id)), marks = selectedAnnotations
+        engine?.beginPlaybackEdit()
+        defer { engine?.endPlaybackEdit() }
+        singleUndoStep {
+            timeSelection = TimeSelection(timeRange: hi...(hi + (hi - lo)), lanes: lanes)
+            insertTimeAtTimeSelection(joinGroups: join, roomAtEnd: true)
+            timeSelection = nil
+            selectedIDs = selected
+            selectedAnnotations = marks
+            duplicateSelected()
+        }
         isDirty = true
         return true
     }

@@ -933,10 +933,12 @@ extension TimelineView {
                     return nil
                 case "d":
                     // ⌥⌘D over a time selection: the zone doubled, what follows pushed further
-                    // (@see duplicateTimeSelectionInserting). Without a zone, ⌥ is ignored: ⌘D.
-                    if flags.contains(.command), flags.contains(.option), vm.timeSelection != nil,
-                       !vm.pluginSurfaceHasKeyboard, !vm.sendSurfaceHasKeyboard {
-                        DispatchQueue.main.async { vm.duplicateTimeSelectionInserting() }  // internal undo step
+                    // (@see duplicateTimeSelectionInserting). Without a zone, the selected objects the same way.
+                    // Where ⌘D serves something else (cards, notes, expressions), ⌥ is ignored.
+                    if flags.contains(.command), flags.contains(.option), !vm.pluginSurfaceHasKeyboard,
+                       !vm.sendSurfaceHasKeyboard,
+                       vm.timeSelection != nil || (vm.liveMidiExpressionRange == nil && vm.selectedMidiNoteIDs.isEmpty) {
+                        DispatchQueue.main.async { vm.duplicateSelectedInserting() }  // internal undo step
                         return nil
                     }
                     if flags.contains(.command) {

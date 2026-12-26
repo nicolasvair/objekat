@@ -65,5 +65,22 @@ def loop_follows_time(t):
     t.check("a zone traced in the timeline leaves it alone", loop() == before, loop())
 
 
+@section("I-EDI-09")
+def duplicate_pushing(t):
+    c = t.open(); src = t.sine()
+    a = add(c, src, duration=1.0); b = add(c, src, start=1.0, duration=1.0); d = add(c, src, lane=1, start=0.5, duration=3.0)
+    n = c("timesel.duplicate_time", ids=[a])["ids"][0]
+    t.check("the copy follows its object, the next one is pushed", spans(c, a, n, b) == [(0, 1), (1, 2), (2, 3)], spans(c, a, n, b))
+    t.check("the other rows do not move", spans(c, d) == [(0.5, 3.5)], spans(c, d))
+    c("edit.undo")
+    t.check("one step", n not in rows(c) and spans(c, a, b) == [(0, 1), (1, 2)], rows(c).keys())
+    g = c("group.create", ids=[a, b])["id"]; c("group.expand", id=g, expanded=True)
+    n = c("timesel.duplicate_time", ids=[b])["ids"][0]
+    t.check("the last of a group: the group grows", spans(c, n, g) == [(2, 3), (0, 3)], spans(c, n, g))
+    e = add(c, src, start=3.0, duration=1.0, lane=rows(c)[g]["lane"])
+    n = c("timesel.duplicate_time", ids=[g])["ids"]
+    t.check("a whole group", len(n) == 1 and spans(c, g, n[0], e) == [(0, 3), (3, 6), (6, 7)], spans(c, g, n[0], e))
+
+
 if __name__ == "__main__":
     main(__doc__)

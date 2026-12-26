@@ -612,13 +612,22 @@ extension CommandRegistry {
                  summary: "Duplicate time (⌥⌘D): the zone is copied right after itself and "
                         + "everything after it is pushed further by its length — insert time at the "
                         + "zone's end, then ⌘D into the blank, one undo step. The copy is left "
-                        + "selected (the ruler's if the zone was). `invalid_state` if there is no "
-                        + "selection, if it is refused or if nothing changed.",
-                 params: [CommandRegistry.joinGroupsSpec],
+                        + "selected (the ruler's if the zone was). Without a zone, the selected objects "
+                        + "(or `ids`) are duplicated and what follows them on their rows is pushed. "
+                        + "`invalid_state` if there is nothing selected, if it is refused or if nothing changed.",
+                 params: [ParamSpec("ids", "array<uuid>", required: false, "Objects to duplicate instead of the zone."),
+                          CommandRegistry.joinGroupsSpec],
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
+            if p.raw["ids"] != nil {
+                vm.timeSelection = nil
+                vm.selectIDs(Set(try CommandAdapters.existingIDs(try p.uuids("ids"), in: vm)))
+            }
             guard let sel = vm.timeSelection else {
-                throw CommandError(code: .invalid_state, message: "no time selection")
+                guard vm.duplicateSelectedInserting(joinGroups: try CommandRegistry.joinGroups(from: p)) else {
+                    throw CommandError(code: .invalid_state, message: "nothing to duplicate")
+                }
+                return .object(["ids": .array(vm.selectedIDs.map { .string($0.uuidString) })])
             }
             guard vm.duplicateTimeSelectionInserting(joinGroups: try CommandRegistry.joinGroups(from: p)) else {
                 throw CommandError(code: .invalid_state, message: "nothing to duplicate")
