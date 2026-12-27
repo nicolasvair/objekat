@@ -1819,6 +1819,75 @@
         }
       }
     },
+    "cheatsheet.edit.arrows": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "change row, raise or lower a value or a note"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "cambiar de fila, subir o bajar un valor o una nota"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "changer de ligne, monter ou descendre une valeur ou une note"
+          }
+        }
+      }
+    },
+    "cheatsheet.edit.escape": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "deselect, cancel, leave the solo, then close the plugins"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "deseleccionar, cancelar, salir del solo y luego cerrar los plugins"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "désélectionner, annuler, sortir du solo, puis fermer les plugins"
+          }
+        }
+      }
+    },
+    "cheatsheet.edit.lockTool": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "keep the tool without holding the key"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mantener la herramienta sin pulsar la tecla"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "garder l'outil sans tenir la touche"
+          }
+        }
+      }
+    },
     "cheatsheet.fade.sCurve": {
       "extractionState": "manual",
       "localizations": {
@@ -1934,29 +2003,6 @@
         }
       }
     },
-    "cheatsheet.fx.toggle": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Turns the plugin on / off"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Activa / desactiva el plugin"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Active / coupe le plugin"
-          }
-        }
-      }
-    },
     "cheatsheet.group": {
       "extractionState": "manual",
       "localizations": {
@@ -1999,29 +2045,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "inverse « snap sur grille temporelle »"
-          }
-        }
-      }
-    },
-    "cheatsheet.keys.clickPower": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "click ⏻"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "clic en ⏻"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "clic sur ⏻"
           }
         }
       }
@@ -2275,6 +2298,52 @@
           "stringUnit": {
             "state": "translated",
             "value": "⇧ (maintenu)"
+          }
+        }
+      }
+    },
+    "cheatsheet.keys.shiftTool": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⇧ + key"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⇧ + tecla"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⇧ + touche"
+          }
+        }
+      }
+    },
+    "cheatsheet.keys.soloHeld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "S (held)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "S (pulsada)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "S (maintenu)"
           }
         }
       }
@@ -2601,6 +2670,52 @@
         }
       }
     },
+    "cheatsheet.section.solo": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo"
+          }
+        }
+      }
+    },
+    "cheatsheet.section.tools": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tools (key held)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Herramientas (tecla pulsada)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outils (touche tenue)"
+          }
+        }
+      }
+    },
     "cheatsheet.slip": {
       "extractionState": "manual",
       "localizations": {
@@ -2620,6 +2735,98 @@
           "stringUnit": {
             "state": "translated",
             "value": "faire glisser le contenu (slip)"
+          }
+        }
+      }
+    },
+    "cheatsheet.solo.clear": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "leave the solo"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "salir del solo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "quitter le solo"
+          }
+        }
+      }
+    },
+    "cheatsheet.solo.held": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "hear the selection too; a click adds or removes an object"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "oír también la selección; un clic añade o quita un objeto"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "entendre aussi la sélection ; un clic ajoute ou retire un objet"
+          }
+        }
+      }
+    },
+    "cheatsheet.solo.keep": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "keep this solo"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mantener este solo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "garder ce solo"
+          }
+        }
+      }
+    },
+    "cheatsheet.solo.stem": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "hear the stem too"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "oír también el stem"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "entendre aussi le stem"
           }
         }
       }
@@ -2689,6 +2896,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "piano-roll (midi) : transposer d'un demi-ton"
+          }
+        }
+      }
+    },
+    "cheatsheet.undo": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "undo"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "deshacer"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "annuler"
           }
         }
       }

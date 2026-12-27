@@ -63,11 +63,34 @@ enum ShortcutCheatsheet {
     /// unreadable.
     private static func toolSections(_ tool: ActiveTool) -> [ShortcutSection] {
         switch tool {
-        // Edit: the list was removed on 2026-08-31, to be rewritten. The default tool does
-        // EVERYTHING — the list took thirteen mouse gestures to say what the other tools say in four,
-        // and read like a manual. Empty ⇒ no panel is shown (@see CheatsheetPanel).
+        // Edit, the tool everything goes back to: the BARE keys, the ones no other sheet carries
+        // (I-APP-02: every shortcut is written somewhere). No mouse gesture: that list was removed on
+        // 2026-08-31, it read like a manual.
         case .toolSelection:
-            return []
+            return [
+                ShortcutSection(title: L("cheatsheet.section.keyboard"), rows: [
+                    declared("shortcut.transport.playStop"),
+                    declared("shortcut.transport.toStart"),
+                    declared("shortcut.transport.loop"),
+                    declared("shortcut.nav.zoomOut"),
+                    declared("shortcut.nav.zoomIn"),
+                    ShortcutRow(keys: "↑ · ↓", label: L("cheatsheet.edit.arrows")),
+                    declared("shortcut.edit.delete"),
+                    ShortcutRow(keys: "⎋", label: L("cheatsheet.edit.escape")),
+                ]),
+                ShortcutSection(title: L("cheatsheet.section.tools"), rows: [
+                    declared("shortcut.tool.cut"), declared("shortcut.tool.volume"),
+                    declared("shortcut.tool.pan"), declared("shortcut.tool.aux"),
+                    declared("shortcut.tool.fx"), declared("shortcut.tool.stemAssign"),
+                    ShortcutRow(keys: L("cheatsheet.keys.shiftTool"), label: L("cheatsheet.edit.lockTool")),
+                ]),
+                ShortcutSection(title: L("cheatsheet.section.solo"), rows: [
+                    ShortcutRow(keys: L("cheatsheet.keys.soloHeld"), label: L("cheatsheet.solo.held")),
+                    ShortcutRow(keys: "S + ⏎", label: L("cheatsheet.solo.keep")),
+                    ShortcutRow(keys: "S + 1…9", label: L("cheatsheet.solo.stem")),
+                    ShortcutRow(keys: "S + ⌫ · ⎋", label: L("cheatsheet.solo.clear")),
+                ]),
+            ]
         // The mouse has moved into a tooltip on the block, like Volume and Pan (@see toolZoneHelp).
         case .toolCut:
             return [
@@ -121,15 +144,23 @@ enum ShortcutCheatsheet {
         case .toolFX:
             return [
                 ShortcutSection(title: L("cheatsheet.section.keyboard"), rows: [
-                    ShortcutRow(keys: "H", label: L("cheatsheet.fx.hideEditors")),
+                    ShortcutRow(keys: "F + H", label: L("cheatsheet.fx.hideEditors")),
                 ]),
                 ShortcutSection(title: L("cheatsheet.section.mouse"), rows: [
                     ShortcutRow(keys: L("cheatsheet.keys.hoverObject"), label: L("cheatsheet.fx.strip")),
-                    ShortcutRow(keys: L("cheatsheet.keys.clickPower"), label: L("cheatsheet.fx.toggle")),
                     ShortcutRow(keys: L("cheatsheet.keys.doubleClickBox"), label: L("cheatsheet.fx.openEditor")),
                 ]),
             ]
         }
+    }
+
+    /// The row of a shortcut `AppShortcutCatalog` declares: its label is written « what it does (keys) ».
+    private static func declared(_ key: String) -> ShortcutRow {
+        let text = L(key)
+        guard text.hasSuffix(")"), let open = text.range(of: " (", options: .backwards) else {
+            return ShortcutRow(keys: "", label: text)
+        }
+        return ShortcutRow(keys: String(text[open.upperBound...].dropLast()), label: String(text[..<open.lowerBound]))
     }
 
     // MARK: Modifiers
@@ -162,6 +193,10 @@ enum ShortcutCheatsheet {
             // (⌘Z, ⌘X/C/V, ⌘S, ⌘N/O…) do not have to be relearned here. What is left are those
             // that belong to Objekat.
             return [ShortcutSection(title: "⌘", rows: [
+                ShortcutRow(keys: "⌘Z", label: L("cheatsheet.undo")),
+                declared("shortcut.edit.cut"), declared("shortcut.edit.copy"),
+                declared("shortcut.edit.paste"), declared("shortcut.edit.duplicate"),
+                declared("shortcut.edit.selectAll"),
                 ShortcutRow(keys: "⌘G", label: L("cheatsheet.group")),
                 ShortcutRow(keys: "⌘L", label: L("cheatsheet.loopSelection")),
                 ShortcutRow(keys: "⌘R", label: L("cheatsheet.rename")),
@@ -177,6 +212,9 @@ enum ShortcutCheatsheet {
                 ShortcutRow(keys: L("cheatsheet.keys.shiftHeld"), label: L("cheatsheet.fineAdjust")),
                 ShortcutRow(keys: "⇧↑ · ⇧↓", label: L("cheatsheet.transposeSemitone")),
             ])]
+        }
+        if cmd && opt && !shift && !ctrl {
+            return [ShortcutSection(title: "⌥⌘", rows: [declared("shortcut.edit.duplicateTime")])]
         }
         if opt && !cmd && !shift && !ctrl {
             // The two '⌥ = copy' rows have moved into the move band, which says them DURING the
