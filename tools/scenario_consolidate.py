@@ -513,8 +513,8 @@ try:
         check("B9: definition.list == consolidate.list",
               cmd("definition.list") == cmd("consolidate.list"))
         names = [x["name"] for x in cmd("help")["commands"]]
-        check("B9: help lists consolidate.* (8) and no definition.*",
-              len([n for n in names if n.startswith("consolidate.")]) == 8
+        check("B9: help lists consolidate.* (9) and no definition.*",
+              len([n for n in names if n.startswith("consolidate.")]) == 9          # video_format, the ninth (M-VID-08)
               and not any(n.startswith("definition.") for n in names))
         h = cmd("help", name="definition.make")
         check("B9: help definition.make → alias_of consolidate.make",
