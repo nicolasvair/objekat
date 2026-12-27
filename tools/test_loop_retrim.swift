@@ -240,27 +240,20 @@ func maxDiff(_ x: Clip, _ y: Clip, from: Double, to: Double) -> Double {
     check("G5 IN inside: content moves by -a, IN = -0.1", near(g5.shift, -0.25) && near(g5.loopStart, -0.1), "\(g5)")
     check("G6 no period: nil", LoopRetrim.porthole(startTime: 0, loopStart: 1, loopEnd: 1, at: 2, allowEarlier: true) == nil)
 
-    // ── the RIGHT half of a cut looping group: the pattern ROTATED onto its edge (`rotation`) ──
+    // ── the RIGHT half of a cut looping group (M-GRP-08): the content whole, in its order, carried by one shift ──
+
     // What is heard at T by a looping group (start S, IN = S + a, period P), as a point of its CONTENT:
     //     m(T) = IN + posmod(T − O, P),   O = min(S, IN).
-    // The right half (start c, IN = 0 → O = c) must hear, at every T ≥ c, the content point m(T)
-    // carried by `move` — i.e. its own m'(T) = c + posmod(T − c, P) must be `y + move(y)` for y = m(T).
+    // The right half (start c, its own a' and content carried by `shift`) must hear the same point at every T ≥ c.
     func posmod(_ x: Double, _ p: Double) -> Double { let r = x.truncatingRemainder(dividingBy: p); return r < 0 ? r + p : r }
     func heardOK(S: Double, a: Double, P: Double, c: Double) -> (Bool, String) {
-        guard let r = LoopRetrim.rotation(startTime: S, loopStart: a, loopEnd: a + P, at: c) else { return (false, "nil") }
-        let inAbs = S + a, origin = min(S, inAbs)
+        guard let r = LoopRetrim.porthole(startTime: S, loopStart: a, loopEnd: a + P, at: c, allowEarlier: false) else { return (false, "nil") }
+        if r.loopStart > 0 || r.loopStart <= -P || !near(r.loopEnd - r.loopStart, P) { return (false, "bounds: \(r)") }
         for i in 0..<400 {
             let T = c + Double(i) * (3 * P / 400)
-            let ph = posmod(T - origin, P)
-            if ph < 1e-6 || P - ph < 1e-6 { continue }       // ON a wrap: OUT ≡ IN, the float decides the side
-            let y = inAbs + ph                                // the content point heard before the cut
-            let heardNew = c + posmod(T - c, P)              // the right half's own fold (IN = 0 at c)
-            let carried = y + r.move(forStart: y)
-            // the same point of the pattern, modulo a whole period of the new fold (y = OUT ≡ IN)
-            let d = posmod(carried - heardNew + P / 2, P) - P / 2
-            if abs(d) > 1e-7 { return (false, "T=\(T) y=\(y) carried=\(carried) heard=\(heardNew) \(r)") }
-            // and the carried point lies INSIDE the new window's first repeat [c, c + P]
-            if carried < c - 1e-7 || carried > c + P + 1e-7 { return (false, "outside: \(carried) \(r)") }
+            let ph = posmod(T - min(S, S + a), P), ph2 = posmod(T - (c + r.loopStart), P)
+            if min(ph, P - ph) < 1e-6 { continue }           // ON a wrap: OUT ≡ IN, the float decides the side
+            if abs((S + a + ph + r.shift) - (c + r.loopStart + ph2)) > 1e-7 { return (false, "T=\(T) \(ph) \(ph2) \(r)") }
         }
         return (true, "")
     }
@@ -273,16 +266,7 @@ func maxDiff(_ x: Clip, _ y: Clip, from: Double, to: Double) -> Double {
         ("R6 first repeat, before any wrap",   0,   0,    2,   0.7),
         ("R7 user's case: P = 3.038, cut at 5", 0,  0,    3.037974683544304, 5),
     ]
-    for (name, S, a, P, c) in rCases { let (ok, why) = heardOK(S: S, a: a, P: P, c: c); check(name + ": heard identically, inside its window", ok, why) }
-    let rb = LoopRetrim.rotation(startTime: 0, loopStart: 0, loopEnd: 1, at: 3.0)!
-    check("R8 boundary: no rotation (φ = 0, no cut), whole periods", rb.phi == 0 && rb.cuts.isEmpty && near(rb.shift, 3), "\(rb)")
-    let rn = LoopRetrim.rotation(startTime: 0, loopStart: 0, loopEnd: 1, at: 3.0 - 1e-12)!
-    check("R9 a hair before a boundary counts as ON it", rn.phi == 0 && near(rn.shift, 3), "\(rn)")
-    let rm = LoopRetrim.rotation(startTime: 0, loopStart: 0, loopEnd: 1, at: 2.3)!
-    check("R10 regions: pre +φ, head +P, tail 0, post +φ (+ shift)",
-          near(rm.move(forStart: -0.5), 2 + 0.3) && near(rm.move(forStart: 0.1), 2 + 1)
-          && near(rm.move(forStart: 0.5), 2) && near(rm.move(forStart: 1.2), 2 + 0.3), "\(rm)")
-    check("R11 no period: nil", LoopRetrim.rotation(startTime: 0, loopStart: 1, loopEnd: 1, at: 2) == nil)
+    for (name, S, a, P, c) in rCases { let (ok, why) = heardOK(S: S, a: a, P: P, c: c); check(name + ": heard identically", ok, why) }
 
     print("\n\(total) assertions, \(fails.count) failed")
     print(fails.isEmpty ? "ALL PASS" : "FAILED:\n  " + fails.joined(separator: "\n  "))

@@ -120,3 +120,9 @@ Choix que la spec ne tranchait pas. Le plus réversible a été pris.
 
 ## Les délicats
 
+### E-GRP-07 : couper un groupe en boucle (branche `delicat/E-GRP-07`)
+- **Peut casser** : le morceau de droite joue le motif en retard ; un enfant en double ou perdu ; la boucle s'en va si on tire le bord. **On le verrait** : le son exporté avant et après la coupe, soustrait échantillon par échantillon, n'est plus nul.
+- **Fait** : le morceau de droite reçoit tout le contenu, dans son ordre, décalé d'un nombre entier de tours ; son point IN tombe au plus un tour avant son bord. Retirer la tête garde maintenant le même objet (son numéro, ses assignations de contrôleur).
+- **Trouvé en chemin** : poser un objet au milieu d'un groupe en boucle trouait son contenu dans le morceau de gauche ; corrigé.
+- **Testé** : `scenario_group_loop_cut.py` (91 mesures, deux moteurs, sans tolérance aux jointures), 20 coupes au hasard annulées puis refaites. Ni vu ni écouté.
+- **À confirmer** : dissoudre un morceau de droite donne le motif entier, au premier tour complet, donc un peu après son bord.

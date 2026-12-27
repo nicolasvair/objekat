@@ -268,7 +268,7 @@ extension EditViewModel {
         // shifts the display lanes of the items below it, so comparing obj.lane (a base
         // lane) to sel.lanes would be wrong. An object overlapping a bound is split first
         // (audio, MIDI note-aware, aux, a group cut like the scissors cut it — a LOOPING one
-        // rotated, @see loopedGroupRightHalf); only the part entirely inside the selection comes in.
+        // gives another porthole onto its pattern, @see loopedGroupRightHalf); only the part entirely inside the selection comes in.
         // Groups used to be left out: a zone laid over groups only gave an EMPTY group, born on top
         // of them (bug "group écrase objets", 2026-12-15).
         func topLevelClipIDsInSelection() -> [UUID] {
@@ -600,6 +600,17 @@ extension EditViewModel {
     /// outside are deleted. A LOOPING group shows its pattern once, between its IN and its OUT. An infinite one
     /// frames nothing. Pushes no undo.
     private func cropChildrenToWindow(of id: UUID) {
+        // The right half of a cut keeps what precedes its edge, hidden (M-GRP-08): cropped there, the head of the pattern
+        // would be lost although every following repeat plays it. The content goes to the first whole repeat shown.
+        if let g = find(id: id), !g.isInfiniteBus, let r = g.loopMarkerLocalRange, let f = g.loopMarkerFrame,
+           f.shift > 0, r.end + f.shift <= g.duration + SliverFloor.duration {
+            update(id: id) { o in
+                o.shiftContent(by: f.shift)
+                o.loopRangeStart = r.start + f.shift
+                o.loopRangeEnd = r.end + f.shift
+            }
+            if let g = find(id: id) { syncPosition(g) }
+        }
         guard let group = find(id: id), !group.isInfiniteBus, case .group(let children, _) = group.kind else { return }
         var lo = group.startTime, hi = lo + group.duration
         if let (a, b) = group.loopMarkerLocalRange {

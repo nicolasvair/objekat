@@ -29,11 +29,15 @@ The looped cases name S, a, P and the cut c:
   H. keep=right, window_only, and the undo.              I. a hole traced by a time selection.
   J. a fragment copied by a time selection.              K. reopened from disk.
   L. the group's head deleted by a time selection.
+  M. an object laid inside the group.                    N. a child whose speed changed.
+  O. random cuts, re-cuts, edges pulled, a MIDI-free random gesture run undone to the end and redone.
+  P. dissolving a right half gives the whole pattern once.
+And after every cut the content is WHOLE and in its ORDER in both halves (M-GRP-08): `ordered`.
 
 Exit: 0 if every assertion passes, 1 otherwise.
 """
 
-import os, struct, sys, tempfile
+import json, os, random, struct, sys, tempfile
 
 import numpy as np
 
@@ -51,7 +55,6 @@ SR = 48000
 FILE_SECONDS = 8.0
 EPS = 2e-3     # the null test: well under one step of the pattern, far above the 24-bit noise
 EDGE = 0.003   # what is left out either side of a seam between two pieces
-SEAM_MAX = 32  # the longest run of residual read as a clip seam's declick (@see same)
 fails = []
 count = 0
 
@@ -60,7 +63,7 @@ def check(label, ok, detail=""):
     global count
     count += 1
     if ok:
-        print("ok    " + label)
+        print("ok    " + label, flush=True)
     else:
         fails.append(label)
         print("FAIL  %s  %s" % (label, detail))
@@ -156,19 +159,7 @@ with ObjekatClient(SOCK) as c:
         keep = np.ones(n, dtype=bool)
         for s in (0, n, *seams):
             keep[max(0, s - e):min(n, s + e)] = False
-        # The right half of a cut is ROTATED (2026-12-15, @see LoopRetrim.rotation): its content is
-        # cut at the pattern's phase, so it carries clip SEAMS inside the pattern — and every seam
-        # between two clips cut from one file costs the engine ~19 samples of declick, the same as
-        # any scissors cut of a clip inside a looping group (measured on main: identical clusters).
-        # So a residual confined to SHORT isolated clusters (≤ SEAM_MAX samples) is a seam, not an
-        # error; a phase slip leaves a residual everywhere and still fails, its delay measured.
         raw = np.abs(after[:n] - before[:n])
-        hot = np.nonzero((raw >= EPS) & keep)[0]
-        if len(hot):
-            runs = np.split(hot, np.nonzero(np.diff(hot) > 1)[0] + 1)
-            for r in runs:
-                if r[-1] - r[0] + 1 <= SEAM_MAX:
-                    keep[r[0]:r[-1] + 1] = False
         d = raw[keep]
         peak = float(d.max()) if len(d) else 0.0
         loud = float(np.abs(before[:n][keep]).max()) if len(d) else 0.0
@@ -179,13 +170,31 @@ with ObjekatClient(SOCK) as c:
         check(label + " (%s)" % note, len(after) == len(before) and peak < EPS and loud > 0.1,
               "%d vs %d samples, loudest %.3f" % (len(after), len(before), loud))
 
+    def content(g):
+        """The direct children of a group, seen from the first one: (name, offset in time, duration, lane)."""
+        path = os.path.join(WORK, "read.objekat")
+        cmd("project.save_as", path=path)
+        def walk(items):
+            for o in items:
+                yield o
+                yield from walk(o["kind"].get("children", []))
+        kids = [o["kind"]["children"] for o in walk(json.load(open(path))["items"]) if o["id"] == g][0]
+        first = min(o["startTime"] for o in kids)
+        return [(os.path.basename(o["kind"].get("filePath", "")), round(o["startTime"] - first, 5), round(o["duration"], 5), o["lane"])
+                for o in kids]
+
+    def ordered(name, pieces, was):
+        got = [content(i) for i in pieces]
+        check(name + ": every half holds the whole content, in its order", bool(was) and all(x == was for x in got), (was, got))
+
     def cut_case(name, S, a, P, cut, duration=16.0, second_child=False, **options):
         clear()
         g = looped_group(S, a, P, duration, second_child)
         end = S + duration
-        before = mix(S, end)
+        before, was = mix(S, end), content(g)
         answer = cmd("object.split_at", ids=[g], seconds=cut, **options)
         check(name + ": pieces", len(answer["ids"]) == (1 if "keep" in options else 2), str(answer))
+        ordered(name, answer["ids"], was)
         same(name, mix(S if "keep" not in options else cut, end),
              before if "keep" not in options else before[int(round((cut - S) * SR)):],
              P, seams=() if "keep" in options else (int(round((cut - S) * SR)),))
@@ -257,6 +266,81 @@ with ObjekatClient(SOCK) as c:
     cmd("timesel.set", start=1.0, end=7.3, lanes=[0])
     cmd("timesel.delete")
     same("L1 the head deleted", mix(7.3, 18.0), before[int(round(5.3 * SR)):], 2.0)
+
+    check("L2 it is still the same object", len(cmd("object.list")["objects"]) == 1)
+
+    # M — an object laid in the middle of the first repeat: only the window is narrowed, IN past the edge included.
+    for tag, a in (("M1", 0.0), ("M2", 1.0)):
+        clear()
+        g = looped_group(2.0, a, 2.0, 16.0)
+        was, before = content(g), mix(2.0, 18.0)
+        q = cmd("object.add", path=RAMP2, lane=6, start=0.0)["id"]
+        cmd("object.trim", id=q, start=0.0, duration=0.5)
+        cmd("object.set_mute", ids=[q], muted=True)
+        cmd("selection.set", ids=[q]); cmd("clipboard.cut")
+        cmd("caret.set", lane=0, time=3.3)
+        q = cmd("clipboard.paste")["ids"][0]
+        groups = [o["id"] for o in cmd("object.list")["objects"] if o["id"] != q]
+        check(tag + ": two halves", len(groups) == 2, groups)
+        ordered(tag + " an object laid inside", groups, was)
+        same(tag + " before it", mix(2.0, 3.3), before[:int(round(1.3 * SR))])
+        same(tag + " after it", mix(3.8, 18.0), before[int(round(1.8 * SR)):], 2.0)
+
+    # N — a child whose speed changed, then a cut.
+    clear()
+    g = looped_group(2.0, 0.5, 2.0, 16.0)
+    cmd("group.expand", id=g)
+    child = [o["id"] for o in cmd("object.list")["objects"] if o["parent"] == g][0]
+    cmd("object.set_speed", id=child, ratio=1.5)
+    was, before = content(g), mix(2.0, 18.0)
+    ids = cmd("object.split_at", ids=[g], seconds=9.7)["ids"]
+    ordered("N1 speed 1.5", ids, was)
+    same("N1 speed 1.5", mix(2.0, 18.0), before, 2.0, seams=(int(round(7.7 * SR)),))
+
+    # P — a right half dissolved: the pattern once, whole, where the first whole repeat was heard.
+    clear()
+    g = looped_group(2.0, 0.0, 2.0, 16.0)
+    before = mix(2.0, 18.0)
+    right = max(cmd("object.split_at", ids=[g], seconds=7.3)["ids"], key=lambda i: cmd("object.get", id=i)["start"])
+    cmd("group.disband", id=right)
+    left = [o for o in cmd("object.list")["objects"] if o["start"] > 7.0]
+    check("P1 the pattern once, 8 s to 10 s", len(left) == 1 and near(left[0]["start"], 8.0) and near(left[0]["duration"], 2.0), left)
+    same("P1 what it plays", mix(8.0, 10.0), before[6 * SR:8 * SR])
+
+    # O — random cuts anywhere, halves cut again, then every undo and every redo.
+    r = random.Random(7)
+    for k in range(5):
+        clear()
+        S, a, P = round(r.uniform(0, 3), 3), r.choice([0, round(r.uniform(0, 2), 3)]), round(r.uniform(0.4, 3), 3)
+        g = looped_group(S, a, P, 12.0, second_child=r.random() < .5)
+        before, was, seams = mix(S, S + 12), content(g), []
+        for _ in range(4):
+            at = round(S + r.uniform(0.2, 11.8), 4)
+            for o in cmd("object.list")["objects"]:
+                if o["parent"] is None and o["start"] + 0.05 < at < o["start"] + o["duration"] - 0.05:
+                    cmd("object.split_at", ids=[o["id"]], seconds=at)
+                    seams.append(int(round((at - S) * SR)))
+        name = "O%d S=%s a=%s P=%s, %d cuts" % (k, S, a, P, len(seams))
+        halves = [o["id"] for o in cmd("object.list")["objects"]]
+        ordered(name, halves, was)
+        after = mix(S, S + 12)
+        same(name, after, before, P, seams=sorted(seams))
+        for _ in seams: cmd("edit.undo")
+        same(name + ", all undone", mix(S, S + 12), before)
+        for _ in seams: cmd("edit.redo")
+        same(name + ", all redone", mix(S, S + 12), after)
+
+    # Q — the right half's edges pulled out, in, and its place changed: the grid stays under the hand.
+    clear()
+    g = looped_group(2.0, 0.0, 2.0, 16.0)
+    before = mix(2.0, 18.0)
+    right = max(cmd("object.split_at", ids=[g], seconds=7.3)["ids"], key=lambda i: cmd("object.get", id=i)["start"])
+    cmd("object.trim", id=right, start=9.1, duration=8.9)
+    same("Q1 left edge pushed in", mix(9.1, 18.0), before[int(round(7.1 * SR)):], 2.0)
+    cmd("object.trim", id=right, start=7.3, duration=10.7)
+    same("Q2 and pulled back", mix(7.3, 18.0), before[int(round(5.3 * SR)):], 2.0)
+    cmd("object.move", id=right, start=20.0)
+    same("Q3 moved", mix(20.0, 30.7), before[int(round(5.3 * SR)):], 2.0)
 
     # K — a right half whose copies live below zero, read back from disk.
     _, before, _ = cut_case("K1 S=0 a=1 P=2 c=5.3", 0.0, 1.0, 2.0, 5.3)

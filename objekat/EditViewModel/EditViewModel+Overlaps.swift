@@ -78,7 +78,8 @@ extension EditViewModel {
                 _applyGroupOp(.trimEnd(gid, to: ns, start: start))
                 return
             }
-            _cutGroupChildren(groupID: gid, cutLo: ns, cutHi: ne)
+            // A looping group's content is the pattern every repeat plays: only its window narrows (M-GRP-08).
+            if !(find(id: gid).map(isLoopedGroupPorthole) ?? false) { _cutGroupChildren(groupID: gid, cutLo: ns, cutHi: ne) }
             update(id: gid) { obj in
                 obj.duration = ns - start
                 obj.fadeOut  = 0
