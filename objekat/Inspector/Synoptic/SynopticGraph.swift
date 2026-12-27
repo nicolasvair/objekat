@@ -225,18 +225,17 @@ extension SynopticNode {
 enum SynopticSendSlot: Equatable, Hashable {
     case input
     case chain(Int)
-    case preFader
-    case postFader
+    case end
 }
 
 extension SynopticSendSlot {
     /// The slot a send takes at the trunk's insert point `index`, the trunk holding `count` top-level
-    /// entries (docs/plan_synoptic_rework.md §B.6): the head "+" ≡ `.input`, the tail "+" ≡ `.preFader`,
+    /// entries (docs/plan_synoptic_rework.md §B.6): the head "+" ≡ `.input`, the tail "+" ≡ `.end`,
     /// the "+" between entries `index − 1` and `index` ≡ `.chain(index)`. An EMPTY trunk has one "+",
     /// both head and tail: it is `.input` (the two sound the same with nothing between them).
     static func forTrunkInsert(index: Int, count: Int) -> SynopticSendSlot {
         if index <= 0 { return .input }
-        if index >= count { return .preFader }
+        if index >= count { return .end }
         return .chain(index)
     }
 }
@@ -256,7 +255,9 @@ struct SynopticSend: Identifiable, Equatable {
     /// nil = the send is accepted.
     var refusal: String? = nil
     /// Where the card hangs (outgoing sends only; a received row ignores it).
-    var slot: SynopticSendSlot = .postFader
+    var slot: SynopticSendSlot = .end
+    /// The volume and the pan of the object act on it (outgoing sends).
+    var followsMix: Bool = true
     /// The plugins ON this send (INC 3), in processing order: the rows of its box, above the send's
     /// own line. For a received row only their presence matters (a small mark).
     var plugins: [SynopticSendPlugin] = []

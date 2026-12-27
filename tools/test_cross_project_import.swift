@@ -57,6 +57,20 @@
 //         ../objekat/SoundObject/PluginIDReport.swift \
 //         ../objekat/Shared/BridgeScope.swift \
 //         ../objekat/Shared/ExtensionCanvasMemory.swift \
+//         ../objekat/Shared/VideoTimeMap.swift \
+//         ../objekat/SoundObject/HeldLength.swift \
+//         ../objekat/SoundObject/SoundObject+Speed.swift \
+//         ../objekat/Video/VideoEffectChain.swift \
+//         ../objekat/SoundObject/SpeedWarp.swift \
+//         ../objekat/ControlMapping/CustomScriptBinding.swift \
+//         ../objekat/ControlMapping/OSCSettings.swift \
+//         ../objekat/Shared/EditorWindowLock.swift \
+//         ../objekat/Shared/VideoCurves.swift \
+//         ../objekat/Shared/VideoHydra.swift \
+//         ../objekat/Shared/VideoTransform.swift \
+//         ../objekat/Shared/WaveformShaping.swift \
+//         ../objekat/Inspector/Synoptic/SynopticBranchRun.swift \
+//         ../objekat/Shared/SeriesLocation.swift \
 //         test_cross_project_import.swift \
 //         -o /tmp/cpi && /tmp/cpi
 //
@@ -248,7 +262,7 @@ enum CrossProjectImportTest {
             let src = clip(startTime: 0, lane: 0,
                           plugins: [plugin(), marker, plugin()],
                           sends: [AuxSend(auxID: auxOld, levelDb: -3)])
-            let pre = clip(startTime: 0, lane: 1, sends: [AuxSend(auxID: auxOld, levelDb: -3, tap: .preFader)])
+            let pre = clip(startTime: 0, lane: 1, sends: [AuxSend(auxID: auxOld, levelDb: -3, tap: .input, followsMix: false)])
             let cb = CrossProjectImport.Clipboard(clips: [src, pre, auxObj], comments: [],
                                                   consolidateDefinitions: [:],
                                                   originFolder: originFolder,
@@ -261,7 +275,8 @@ enum CrossProjectImportTest {
             check("and names the PASTED aux", p0[1].sendMarker?.auxID == newAux)
             check("with an id of its own", p0[1].id != marker.id)
             check("the position reads chain(1) on the pasted object", plan.clips[0].sendPosition(auxID: newAux) == .chain(1))
-            check("a pre-fader tap travels with its send", plan.clips[1].sendPosition(auxID: newAux) == .preFader)
+            check("a tap and a cut following travel with their send", plan.clips[1].sendPosition(auxID: newAux) == .input
+                  && plan.clips[1].sends.first { $0.auxID == newAux }?.followsMix == false)
             check("the audit finds nothing", SendMarkerAudit.violations(items: plan.clips).isEmpty,
                   "\(SendMarkerAudit.violations(items: plan.clips))")
         }

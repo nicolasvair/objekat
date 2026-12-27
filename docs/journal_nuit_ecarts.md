@@ -120,3 +120,8 @@ Choix que la spec ne tranchait pas. Le plus réversible a été pris.
 
 ## Les délicats
 
+### E-MIX-18 et 19 : les envois suivent volume, pan et groupes (branche locale `delicat/E-MIX-18`)
+- **Peut casser** : le niveau des réverbes d'un ancien projet ; un aux en solo rendu muet par le volume de ses groupes ; un fondu de groupe lu au mauvais tour d'une boucle. **On le verrait** : l'envoi seul (export avec moins export sans) doit être égal au son direct de l'objet, à l'échantillon près.
+- **Fait** : trois points de prise, un bouton « Suivre le volume et le pan », le message à l'ouverture avec la liste. Un envoi qui ne suit pas part au-dessus du volume dans la vue du signal.
+- **Testé** : `scenario_send_follow.py` (69 mesures, deux moteurs), anciens scénarios d'envois adaptés à la nouvelle règle. Ni vu ni écouté.
+- **À confirmer** : les plugins d'un envoi passent maintenant avant le volume, donc un compresseur sur un envoi réagit autrement dans un ancien projet. Le message le dit.

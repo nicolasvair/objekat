@@ -83,13 +83,12 @@ extension EditViewModel {
     /// True when the send `sender` → `aux` must be silent although its sender's own fader is open: an
     /// ANCESTOR group of the sender is silenced (muted, not reopened by a direct solo) and that group
     /// does not also hold the aux — a group's mute acts downstream of the sender's tap, so without
-    /// this a muted group would go on feeding an aux outside itself. The group's FADER, FX and fades
-    /// do not act on the send (Q-U1b): only its silence does.
+    /// this a muted group would go on feeding an aux outside itself. (Its volume, pan, window and fades
+    /// reach the send by another way, @see EditViewModel+SendFollow.)
     ///
     /// Since INC 2 (Q-U12): also true when the SENDER itself is silenced — its own mute, its stem's, or a
-    /// solo that filters it out — for a send that taps BEFORE the fader (pre-fader, in the chain, at the
-    /// input). The mute is a -96 dB push onto the fader, and the fader sits DOWNSTREAM of such a tap: left
-    /// alone, a muted object would go on feeding its aux. A post-fader send needs nothing — the fader
+    /// solo that filters it out — for a send that taps BEFORE the fader (@see tapsBeforeFader). The mute is a -96 dB push onto the fader, and the fader sits DOWNSTREAM of such a tap: left
+    /// alone, a muted object would go on feeding its aux. A send taken after the fader needs nothing — the fader
     /// already silenced what it taps — and a gate there would only duplicate it.
     ///
     /// The solo of an aux (@see wetListening): an object of the WET ZONE — heard only through what it
@@ -99,8 +98,8 @@ extension EditViewModel {
     func sendIsGated(sender: UUID, aux: UUID) -> Bool {
         let inWetZone = audibility.wetZone.contains(sender)
         if inWetZone, !audibility.wetAuxes.contains(aux) { return true }
-        if let object = find(id: sender), let position = object.sendPosition(auxID: aux), position != .postFader,
-           audibility.isSilenced(object) {
+        if let object = find(id: sender), let send = object.sends.first(where: { $0.auxID == aux }),
+           Self.tapsBeforeFader(send, of: object), audibility.isSilenced(object) {
             return true
         }
         let parents = parentIDMap()
@@ -135,6 +134,7 @@ extension EditViewModel {
     func pushMix(_ id: UUID) {
         guard let engine, let obj = find(id: id) else { return }
         engine.updateVolume(engineVolume(for: obj), pan: obj.pan, forID: id.uuidString)
+        pushFollowMix(obj)
         // A group's silence acts through its FADER, which does not stop the MIDI crossing it: the empty
         // clips below it follow natively (E3 of docs/plan_groupes_midi.md). A clip: its own native mute.
         if obj.isGroup { pushNativeMidiMutes(inSubtreeOf: obj) }
@@ -142,7 +142,7 @@ extension EditViewModel {
         // A group's silence acts downstream of its children's sends: their gates follow (§1.6).
         if obj.isGroup { pushShutKeys() }
         if obj.isGroup { pushSendGates(inSubtreeOf: obj) }
-        else if obj.sends.contains(where: { obj.sendPosition(auxID: $0.auxID) != .postFader }) {
+        else if obj.sends.contains(where: { Self.tapsBeforeFader($0, of: obj) }) {
             // A send that taps before the fader is not silenced by the fader this call just pushed (Q-U12).
             pushSendGates(inSubtreeOf: obj)
         }

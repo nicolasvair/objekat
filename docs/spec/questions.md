@@ -6,8 +6,6 @@
 |---|---|---|
 | E-MIX-04 | S-MIX-30 | La fin d'un groupe est coupée de la latence de ses plugins. Corrigé sur `fix/fin-groupe-envoi-courbe`, pas mergé. |
 | E-MIX-07 | M-MIX-19, M-MIX-20 | Les boucles sont jugées entre groupes entiers : deux groupes qui s'envoient l'un à l'autre, ou un aux qui envoie vers un aux contenu dans un groupe de son niveau, sont refusés même sans vraie boucle. |
-| E-MIX-18 | I-MIX-31, M-MIX-14, S-MIX-12, S-MIX-13 | Un envoi pris avant le volume ne suit ni volume ni pan ; pas de bouton. « Avant volume » est un point de prise à part, à retirer. |
-| E-MIX-19 | S-MIX-16 | Volume, pan, fenêtre et fondus d'un groupe n'agissent pas sur les envois de ses enfants. |
 | E-VID-03 | M-VID-08, I-VID-09 | Le groupe devient un simple son, sans prévenir ; l'image ne revient qu'en rouvrant le consolidé (`consolidate(groupID:)`). Rien n'écrit encore de ProRes. |
 | E-VID-09 | M-EXP-05 | La file refuse une vidéo (`export.queue.error.video`) ; son image est lue dans le projet ouvert (`videoExportFrame`). |
 | E-PRJ-04 | M-PRJ-13 | Un objet Melodyne ou un consolidé reste muet jusqu'à la réouverture du projet ; les vidéos ne sont pas gérées (`EditViewModel+VolumeEject`). |

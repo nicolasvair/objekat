@@ -155,12 +155,14 @@ extension CommandRegistry {
                  summary: "Moves a send to another place on its sender's signal path: `input` (before the "
                         + "chain), `chain` (between two plugins of the trunk: `index` = before the i-th "
                         + "top-level plugin, or `before_plugin` / `after_plugin` = a top-level plugin id), "
-                        + "`pre_fader` (after the chain, before the fader) or `post_fader` (the default). "
+                        + "or `end` (the end of the chain, the default). `follows_mix`: the volume and the pan of "
+                        + "the object and of the groups above it act on the send, or not. "
                         + "The send must exist (`send.create` makes one). `index` past the chain is clamped.",
                  params: [ParamSpec("id", "uuid", "Sending object."),
                           ParamSpec("aux", "uuid", "Receiving aux."),
                           ParamSpec("position", "string", required: false,
-                                    "input | chain | pre_fader | post_fader. Omit with before_plugin / after_plugin."),
+                                    "input | chain | end. Omit with before_plugin / after_plugin, or with follows_mix alone."),
+                          ParamSpec("follows_mix", "bool", required: false, "The send follows the volume and the pan (default true on a new send)."),
                           ParamSpec("index", "int", required: false, "chain: before the top-level plugin i (count = at the end)."),
                           ParamSpec("before_plugin", "uuid", required: false, "chain: just before this top-level plugin."),
                           ParamSpec("after_plugin", "uuid", required: false, "chain: just after this top-level plugin.")],
@@ -173,10 +175,13 @@ extension CommandRegistry {
             guard object.sends.contains(where: { $0.auxID == auxID }) else {
                 throw CommandError(code: .not_found, message: "no send from \(id.uuidString) to \(auxID.uuidString)")
             }
-            let position = try CommandAdapters.parseSendPosition(p, on: object)
+            let follows = try CommandAdapters.parseSendFollow(p)
+            let position = try CommandAdapters.parseSendPosition(p, on: object,
+                                                                 fallback: follows == nil ? nil : object.sendPosition(auxID: auxID))
             guard vm.setSendPosition(from: id, to: auxID, position) else {
                 throw CommandError(code: .invalid_state, message: "this object cannot hold a send")
             }
+            if let follows { vm.setSendFollowsMix(from: id, to: auxID, follows) }
             let now = vm.find(id: id)!
             var out: [String: JSONValue] = ["id": .string(id.uuidString), "aux": .string(auxID.uuidString)]
             for (k, v) in CommandAdapters.sendPositionFields(of: now, send: now.sends.first { $0.auxID == auxID }!) { out[k] = v }
@@ -213,13 +218,14 @@ extension CommandRegistry {
 
         register("send.create",
                  summary: "Creates a send towards an aux at -inf (silent; raise it with `send.set_level`), "
-                        + "already at the requested position (default post_fader). Refused like the hand "
+                        + "already at the requested position (default end). Refused like the hand "
                         + "refuses it (scope, loops, stem): the answer carries the reason. One send per "
                         + "(object, aux): an existing one is moved, not duplicated.",
                  params: [ParamSpec("id", "uuid", "Sending object."),
                           ParamSpec("aux", "uuid", "Receiving aux."),
                           ParamSpec("position", "string", required: false,
-                                    "input | chain | pre_fader | post_fader (default post_fader)."),
+                                    "input | chain | end (default end)."),
+                          ParamSpec("follows_mix", "bool", required: false, "The send follows the volume and the pan (default true on a new send)."),
                           ParamSpec("index", "int", required: false, "chain: before the top-level plugin i."),
                           ParamSpec("before_plugin", "uuid", required: false, "chain: just before this top-level plugin."),
                           ParamSpec("after_plugin", "uuid", required: false, "chain: just after this top-level plugin.")],
@@ -229,7 +235,8 @@ extension CommandRegistry {
             let auxID = try p.uuid("aux")
             try CommandAdapters.checkSendPair(id, auxID, in: vm)
             let object = vm.find(id: id)!
-            let position = try CommandAdapters.parseSendPosition(p, on: object, fallback: .postFader)
+            let position = try CommandAdapters.parseSendPosition(p, on: object, fallback: .end)
+            let follows = try CommandAdapters.parseSendFollow(p)
             if let why = vm.sendCreationRefusal(from: id, to: auxID) {
                 throw CommandError(code: .invalid_state, message: "send refused: \(why.rawValue)")
             }
@@ -239,6 +246,7 @@ extension CommandRegistry {
             guard vm.setSendPosition(from: id, to: auxID, position) else {
                 throw CommandError(code: .invalid_state, message: "this object cannot hold a send")
             }
+            if let follows { vm.setSendFollowsMix(from: id, to: auxID, follows) }
             let now = vm.find(id: id)!
             var out: [String: JSONValue] = ["id": .string(id.uuidString), "aux": .string(auxID.uuidString),
                                             "level_db": .number(Double(vm.sendLevel(from: id, to: auxID)))]

@@ -357,7 +357,8 @@ static BOOL LaunchHasFlag(NSString* f) { return [[[NSProcessInfo processInfo] ar
 
 // A cut and a send need nothing of the engine: the next document carries them. The app only asks whether it may go on.
 - (BOOL)splitSoundObjectWithID:(NSString*)uuid atTime:(double)t newID:(NSString*)newID { [self splitClip:rustJ(uuid) at:t to:rustJ(newID)]; return YES; }
-- (NSInteger)ensureBridgeSendFrom:(NSString*)from toAux:(NSString*)aux levelDb:(float)db gated:(BOOL)gated position:(NSInteger)position alive:(BOOL)alive { return 1; }
+- (NSInteger)ensureBridgeSendFrom:(NSString*)from toAux:(NSString*)aux levelDb:(float)db gated:(BOOL)gated position:(NSInteger)position alive:(BOOL)alive follows:(BOOL)follows groups:(NSArray<NSString*>*)groups { return 1; }
+- (void)setFollowMixForID:(NSString*)uuid gainDb:(float)gainDb pan:(float)pan gainPoints:(NSArray<NSDictionary*>*)g panPoints:(NSArray<NSDictionary*>*)p {}
 - (BOOL)retargetBridgeSendFrom:(NSString*)from oldAux:(NSString*)a newAux:(NSString*)b { return YES; }
 
 // MARK: Renders

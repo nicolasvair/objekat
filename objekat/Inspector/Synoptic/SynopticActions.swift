@@ -142,6 +142,8 @@ struct SynopticActions {
     // The 'sends' zone (the foot): the level / on-off of a departure towards an aux (`id` = the target aux).
     var onSetSendLevel: ((UUID, Float) -> Void)? = nil
     var onToggleSend: ((UUID) -> Void)? = nil
+    /// The switch « follows the volume and the pan » of a send.
+    var onToggleSendFollow: ((UUID) -> Void)? = nil
     // An aux's HEAD lists the sends it RECEIVES: `id` = the SENDING object. Apart from the departures above
     // because an aux sends too (format 42): the same host carries both directions, and the host's own kind no
     // longer says which one a row is.

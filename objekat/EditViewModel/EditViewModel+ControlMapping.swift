@@ -475,6 +475,7 @@ extension EditViewModel {
         rt.automationOverrides.append(held)
         rt.overridesRaised += 1
         engine.setAutomationOverride(true, forObject: id.uuidString, target: t.target, targetKey: t.key, paramID: t.paramID)
+        if let object = find(id: id) { pushFollowMix(object) }
     }
 
     /// The controllers let go of the automation: every curve rules again. Called by every door that takes the transport from
@@ -484,8 +485,10 @@ extension EditViewModel {
         let rt = controlRuntime
         rt.overridesLifted += 1
         guard !rt.automationOverrides.isEmpty || (engine?.automationOverrideCount() ?? 0) > 0 else { return }
+        let held = Set(rt.automationOverrides.map(\.objectID))
         rt.automationOverrides = []
         engine?.clearAutomationOverrides()
+        for id in held { if let object = find(id: id) { pushFollowMix(object) } }
     }
 
     private func plannedPluginWrite(_ w: ControlRouter.Write, pluginKey: UUID, paramID: String,

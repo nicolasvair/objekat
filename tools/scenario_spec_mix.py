@@ -128,18 +128,18 @@ def a_stem_has_no_level(t):
 @section("M-MIX-25")
 def consolidating_asks(t):
     c = t.open(); c("project.save_as", path=t.path("p", "p.objekat"))
-    a = add(c, t.sine("a.wav")); aux = c("aux.create", start=0.0, end=4.0, lane=6)["id"]; c("send.create", id=a, aux=aux, position="pre_fader")
-    sends = lambda i: [(s["aux"], s["position"]) for s in c("send.list", id=i)["sends"]]
+    a = add(c, t.sine("a.wav")); aux = c("aux.create", start=0.0, end=4.0, lane=6)["id"]; c("send.create", id=a, aux=aux, follows_mix=False, position="end")
+    sends = lambda i: [(s["aux"], s["position"], s["follows_mix"]) for s in c("send.list", id=i)["sends"]]
     e = c.fails("consolidate.make", id=a); rows = e.details if e else []
-    t.check("a pre-fader send: refused by default, and it is named", e and e.message.startswith("mid_chain_sends") and [(r["aux"], r["position"], r["lost"]) for r in rows] == [(aux, "pre_fader", False)], (e, rows))
+    t.check("a send that does not follow the volume: refused by default, and it is named", e and e.message.startswith("mid_chain_sends") and [(r["aux"], r["position"], r["lost"]) for r in rows] == [(aux, "end", False)], (e, rows))
     c("app.dialogs", clear=True); c("selection.set", ids=[a]); e = c.fails("selection.context_action", action="consolidate_clip", id=a); c.idle()
-    d = c("app.dialogs")["dialogs"]; t.check("the hand: a question, that nobody answers", len(d) == 1 and d[0]["answer"] == "refused" and "before the fader" in d[0]["info"], d)
-    t.check("…nothing changed", sends(a) == [(aux, "pre_fader")] and not c("object.get", id=a).get("definition"))
+    d = c("app.dialogs")["dialogs"]; t.check("the hand: a question, that nobody answers", len(d) == 1 and d[0]["answer"] == "refused" and "without following the volume" in d[0]["info"], d)
+    t.check("…nothing changed", sends(a) == [(aux, "end", False)] and not c("object.get", id=a).get("definition"))
     c.job(c("consolidate.make", id=a, mid_chain_sends="fold")); c.idle()
-    t.check("fold: the instance sends after its fader", bool(c("object.get", id=a).get("definition")) and sends(a) == [(aux, "post_fader")], sends(a))
-    c("edit.undo"); c("edit.undo"); c.idle(); t.check("two undos: as before", sends(a) == [(aux, "pre_fader")], sends(a))
-    c("send.set_position", id=a, aux=aux, position="post_fader"); k = add(c, t.path("a.wav"), lane=1); inner = c("aux.create", start=0.0, end=4.0, lane=2)["id"]
-    g = c("group.create", ids=[a, k, inner])["id"]; c("send.create", id=k, aux=inner, position="post_fader"); c.idle()
+    t.check("fold: the instance follows the volume", bool(c("object.get", id=a).get("definition")) and sends(a) == [(aux, "end", True)], sends(a))
+    c("edit.undo"); c("edit.undo"); c.idle(); t.check("two undos: as before", sends(a) == [(aux, "end", False)], sends(a))
+    c("send.set_position", id=a, aux=aux, position="end", follows_mix=True); k = add(c, t.path("a.wav"), lane=1); inner = c("aux.create", start=0.0, end=4.0, lane=2)["id"]
+    g = c("group.create", ids=[a, k, inner])["id"]; c("send.create", id=k, aux=inner); c.idle()
     e = c.fails("consolidate.make", id=g); rows = e.details if e else []
     t.check("a group: the child's send that goes outside is listed, not the one that stays inside", [(r["object"], r["aux"], r["lost"]) for r in rows] == [(a, aux, True)], (e, rows))
     c("app.dialogs", clear=True); c("selection.set", ids=[g]); e = c.fails("selection.context_action", action="consolidate_group", id=g); c.idle()
@@ -350,7 +350,7 @@ def file_is_the_playback(t):
     c("plugin.add_gain_stage", host=a, face="gain", series={"voice": v["id"], "index": 1}, gain_db=-7.0)
     same("…and a gain stage in the other branch")
     aux = c("aux.create", start=0.0, end=4.0, lane=4)["id"]
-    c("send.create", id=a, aux=aux, position="post_fader"); c("send.set_level", id=a, aux=aux, db=-2)
+    c("send.create", id=a, aux=aux); c("send.set_level", id=a, aux=aux, db=-2)
     c("plugin.add_gain_stage", host=a, face="gain", series={"send": aux}, gain_db=5.0)
     c("plugin.add_gain_stage", host=aux, face="gain", gain_db=3.0)
     same("…a send with a gain stage, to an aux that has one")

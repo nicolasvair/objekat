@@ -7,7 +7,7 @@
 app keeps in memory — plugin instances, caches, the bridge's maps — can hide a state that never
 reached the file. Here the instance that saved is KILLED and another one is launched:
 
-  PROCESS A — four senders (a 1 kHz tone each), one per send position (post-fader, pre-fader, input,
+  PROCESS A — four senders (a 1 kHz tone each), one per send position (at the end following the volume, at the end without, input,
   in the chain after a trunk plugin), each to its own aux, each send carrying a TUNED built-in Low
   Pass; two of them also carry a real Audio Unit (Apple's AULowpass, when this machine has it), tuned
   too. The wet of each aux is measured by export, the project is saved, the process is killed.
@@ -163,10 +163,10 @@ def au_cutoff_index(c, pid):
     return None
 
 
-POSITIONS = (("post_fader", {"position": "post_fader"}, 300.0, None),
-             ("pre_fader", {"position": "pre_fader"}, 500.0, 0.01),
-             ("input", {"position": "input"}, 800.0, None),
-             ("chain", {"position": "chain", "index": 1}, 1200.0, 0.02))
+POSITIONS = (("end", {"position": "end", "follows_mix": True}, 300.0, None),
+             ("cut", {"position": "end", "follows_mix": False}, 500.0, 0.01),
+             ("input", {"position": "input", "follows_mix": False}, 800.0, None),
+             ("chain", {"position": "chain", "index": 1, "follows_mix": False}, 1200.0, 0.02))
 
 rc = 1
 try:
@@ -191,7 +191,7 @@ try:
         for i, (name, prm, hz, au) in enumerate(POSITIONS):
             x = c.send("object.add", {"path": os.path.join(WORK, "sine1k.wav"), "lane": i, "start": 0.0})["id"]
             a = c.send("aux.create", {"start": 0.0, "end": 3.0, "lane": 5 + i})["id"]
-            c.send("object.set_gain", {"ids": [x], "db": -10.0})          # post-fader hears it, the three others do not
+            c.send("object.set_gain", {"ids": [x], "db": -10.0})          # the first follows it, the three others do not
             if not woke:
                 wake(c)
                 woke = True
@@ -199,7 +199,7 @@ try:
                 t = c.send("plugin.add", {"host": x, "identifier": "lowpass"})["plugin"]["id"]
                 settle(c)
                 c.send("plugin.set_param", {"plugin": t, "index": 0, "value": 15000.0})
-            c.send("send.create", {"id": x, "aux": a, "position": "post_fader"})
+            c.send("send.create", {"id": x, "aux": a})
             c.send("send.set_level", {"id": x, "aux": a, "db": -3.0})
             c.send("send.set_position", dict({"id": x, "aux": a}, **prm))
             settle(c)
@@ -216,7 +216,7 @@ try:
                 c.send("plugin.set_param", {"plugin": aid, "index": k, "value": au})
                 if changed is None:
                     changed = (i, aid, k, "au")
-            elif changed is None and not has_au and name == "pre_fader":
+            elif changed is None and not has_au and name == "cut":
                 changed = (i, lp, 0, "builtin")
             settle(c)
             cast.append((x, a))
@@ -227,7 +227,7 @@ try:
             print("       A %-10s position %s/%s, plugins %s" % (name, d["position"], d["index"],
                   [(p["name"], p["params"][:4], p["shown"][:4]) for p in d["plugins"]]))
         check("A: the four sends are at the four positions",
-              [d["position"] for d in desc_a] == [p[0] for p in POSITIONS], [d["position"] for d in desc_a])
+              [d["position"] for d in desc_a] == [p[1]["position"] for p in POSITIONS], [d["position"] for d in desc_a])
         c.send("project.save")
         saved = json.load(open(PROJ))
         check("A: the file is format 42", saved.get("version", 0) >= 42, saved.get("version"))

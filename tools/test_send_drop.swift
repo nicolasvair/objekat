@@ -21,8 +21,7 @@ struct Main {
         check(SendDrop.decide(.trunk(index: 0)) == .move(.chain(0), .takenHere), "the head insert point -> chain(0)")
         check(SendDrop.decide(.trunk(index: -3)) == .move(.chain(0), .takenHere), "a negative index is clamped")
         check(SendDrop.decide(.slot(.input)) == .move(.input, .takenAtInput), "input slot")
-        check(SendDrop.decide(.slot(.preFader)) == .move(.preFader, .takenBeforeFader), "pre-fader slot")
-        check(SendDrop.decide(.slot(.postFader)) == .move(.postFader, .takenAfterFader), "post-fader slot")
+        check(SendDrop.decide(.slot(.end)) == .move(.end, .takenAtEnd), "the end slot")
         check(SendDrop.decide(.parallelBranch) == .refuse(.refusedParallel), "a parallel branch refuses")
         check(SendDrop.decide(.fxBlock) == .refuse(.refusedFXLink), "an FX link refuses")
         check(SendDrop.decide(.elsewhere) == .refuse(.refusedElsewhere), "another object / strip / timeline / aux / Main refuses")
@@ -30,27 +29,27 @@ struct Main {
         check(SendDrop.decide(.sendBox) == .refuse(.refusedSendBox), "another send's box refuses a send card (INC 3)")
 
         // The signal view rework (§B.6): knowing the trunk's size, its head '+' IS the input and its tail
-        // '+' the pre-fader slot; the middle ones stay chain(i); everything else is the plain table.
+        // '+' the end slot; the middle ones stay chain(i); everything else is the plain table.
         check(SendDrop.decide(.trunk(index: 0), trunkCount: 3) == .move(.input, .takenAtInput), "head '+' -> input")
         check(SendDrop.decide(.trunk(index: -2), trunkCount: 3) == .move(.input, .takenAtInput), "before the head -> input")
         check(SendDrop.decide(.trunk(index: 1), trunkCount: 3) == .move(.chain(1), .takenHere), "a middle '+' -> chain(1)")
         check(SendDrop.decide(.trunk(index: 2), trunkCount: 3) == .move(.chain(2), .takenHere), "a middle '+' -> chain(2)")
-        check(SendDrop.decide(.trunk(index: 3), trunkCount: 3) == .move(.preFader, .takenBeforeFader), "tail '+' -> pre-fader")
-        check(SendDrop.decide(.trunk(index: 9), trunkCount: 3) == .move(.preFader, .takenBeforeFader), "past the tail -> pre-fader")
+        check(SendDrop.decide(.trunk(index: 3), trunkCount: 3) == .move(.end, .takenAtEnd), "tail '+' -> the end")
+        check(SendDrop.decide(.trunk(index: 9), trunkCount: 3) == .move(.end, .takenAtEnd), "past the tail -> the end")
         check(SendDrop.decide(.trunk(index: 0), trunkCount: 0) == .move(.input, .takenAtInput), "an empty trunk's one '+' -> input")
-        check(SendDrop.decide(.slot(.postFader), trunkCount: 3) == .move(.postFader, .takenAfterFader), "a slot is unchanged")
+        check(SendDrop.decide(.slot(.end), trunkCount: 3) == .move(.end, .takenAtEnd), "a slot is unchanged")
         check(SendDrop.decide(.fxBlock, trunkCount: 3) == .refuse(.refusedFXLink), "a refusal is unchanged")
         check(SendDrop.decide(.parallelBranch, trunkCount: 3) == .refuse(.refusedParallel), "a branch still refuses")
 
         // Every refusal is a refusal and says so; every acceptance is not.
-        let aims: [SendDropAim] = [.trunk(index: 1), .slot(.input), .slot(.preFader), .slot(.postFader),
+        let aims: [SendDropAim] = [.trunk(index: 1), .slot(.input), .slot(.end),
                                    .parallelBranch, .fxBlock, .sendBox, .elsewhere]
         for a in aims {
             let d = SendDrop.decide(a)
             check(d.isRefusal == d.banner.isRefusal, "decision and banner agree for \(a)")
         }
-        // Four acceptance lines, four refusal lines (INC 3 added the send box), each with its own key.
-        let all: [SendDropBanner] = [.takenHere, .takenAtInput, .takenBeforeFader, .takenAfterFader,
+        // Three acceptance lines, four refusal lines (INC 3 added the send box), each with its own key.
+        let all: [SendDropBanner] = [.takenHere, .takenAtInput, .takenAtEnd,
                                      .refusedParallel, .refusedFXLink, .refusedElsewhere, .refusedSendBox]
         check(Set(all.map(\.titleKey)).count == all.count, "one catalogue key per banner")
         check(all.filter(\.isRefusal).count == 4, "four refusal banners")

@@ -23,7 +23,7 @@ Interface : [../interface/mixage.md](../interface/mixage.md) · Son : [../moteur
 
 - **M-MIX-12** L'envoi appartient à l'objet qui envoie. Un seul envoi par couple objet et aux.
 - **M-MIX-13** Un envoi porte : niveau (-60, soit -∞, à +6 dB), marche/arrêt, point de prise, plugins.
-- **M-MIX-14** Points de prise : entrée, un point de la chaîne, fin de la chaîne (défaut). Où qu'il soit pris, un envoi suit par défaut le volume et le pan ; un bouton de l'envoi permet de couper ce suivi. Un ancien projet garde son son : ses envois pris avant le volume s'ouvrent sans suivi. **[écart E-MIX-18]**
+- **M-MIX-14** Points de prise : entrée, un point de la chaîne, fin de la chaîne (défaut). Où qu'il soit pris, un envoi suit par défaut le volume et le pan ; un bouton de l'envoi permet de couper ce suivi. Un ancien projet garde son son : ses envois pris avant le volume s'ouvrent sans suivi.
 - **M-MIX-15** Un nouvel envoi est à -∞ et en marche. Le monter l'allume, le descendre à -∞ l'éteint ; l'arrêter garde son niveau.
 - **M-MIX-16** Une courbe sur le niveau remplace le réglage à la main. L'arrêt l'emporte sur la courbe.
 - **M-MIX-17** Un objet atteint les aux de son stem et ceux du Main, à toute profondeur de groupe.

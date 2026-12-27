@@ -697,7 +697,13 @@ Checked as still biting: `develop` still had the linear `std::find`.
   `ForwardingNode` (a `SummingNode` absorbs the inputs of a sum it is given, and would free the shared one).
   Every key on a bus gets that edge, whatever its source. **A project holding such a key sounds different from before**:
   it is now compressed. Commit `237c1a93c5a` (local branch `objekat-patches-0062`, on top of 0061), published on the fork
-  23 December 2026. The next free number is `0063`.
+  23 December 2026.
+- `0064` — **a tap knows the containers it plays in** (27 December 2026; `tools/scenario_send_follow.py`). A child's send that
+  leaves its group follows the group's window, fades, volume and pan (S-MIX-16), which live on the GROUP's time, while the child
+  of a looping group reads a folded one. `ContainerClipNode` names its frame (clip, time, the outer frame) on the thread that
+  processes its content, and `BridgeTapNode` hands the chain of frames to the source (`processTapAncestors`). A tap in no
+  container receives null. Commit `6d52266a178` (local branch `delicat/0064-envoi-suit-groupes`, on top of 0062), **not published**.
+  `0063` is reserved by another local branch. The next free number is `0065`.
 
 **Not carried over:** the 3.2 series' `0002-wavenode-dynamic-offset-time-for-varispeed` (the
 `.patch` file no longer exists anywhere; the commit it carried survives only on the local engine
@@ -740,8 +746,8 @@ does not go through the script. Patch `0031` settles it in the branch itself: ju
 HTTPS, same repository, same commit.
 
 Verification: `git -C tracktion_engine log --oneline 494e91d2ff5..HEAD | wc -l`
-must give as many as there are archives in the active series — today **60** (`0001`→`0062`, holes at
-`0004` and `0010`). On THIS machine's branch it gives **62**: the history there also
+must give as many as there are archives in the active series — today **61** (`0001`→`0064`, holes at
+`0004`, `0010` and `0063`). On THIS machine's branch it gives **63**: the history there also
 holds a perf patch and its revert (`a1d7c5b13ae`, `43f32a1e866`), whose sum is nothing. That number moves
 with every patch added and with every one set aside; `ls engine-patches/3.5/0*.patch | wc -l`
 says it without getting it wrong.

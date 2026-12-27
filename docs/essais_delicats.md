@@ -48,7 +48,10 @@ Suivi : ☐ pas essayé · ✅ bon · ❌ problème.
 - ☐ Fondu de sortie sur le groupe : la réverbe s'éteint avec lui.
 - ☐ Bouger volume et pan en lecture : pas de clic.
 
-**Fait par la nuit** : —
+**Fait par la nuit** : codé dans les deux moteurs, branche locale `delicat/E-MIX-18` (patch moteur 0064, non publié).
+Prouvé sur exports : 3 points de prise × suivi ou non × 0, 1, 2 groupes, valeurs et courbes, bords et fondus, groupe en boucle, aux dans le groupe du dessus, plugins sur l'envoi, solo de l'aux, groupe muet, export en arrière-plan ; un projet au format 56 ; gestes au hasard défaits et refaits.
+Pas prouvé : l'absence de clic en lecture, l'aspect du bouton et du message.
+Changé par rapport au plan : un ancien projet peut aussi sonner autrement là où un envoi porte des plugins (ils passent maintenant avant le volume) ou sort d'un groupe qui a un fondu ou coupe l'objet ; le message liste ces objets.
 
 ## 4. E-GRP-07 — Couper un groupe en boucle
 

@@ -387,6 +387,7 @@ extension EditViewModel {
             var sends = old.sends
             for i in sends.indices where sends[i].auxID == new.sends[i].auxID {
                 sends[i].tap = new.sends[i].tap
+                sends[i].followsMix = new.sends[i].followsMix
                 if let adopted = adoptingPluginStates(sends[i].plugins, new.sends[i].plugins) {
                     sends[i].plugins = adopted
                 }

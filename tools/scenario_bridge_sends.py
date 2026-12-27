@@ -59,6 +59,30 @@ import bridge_scenario_common as B
 args = sys.argv[1:]
 
 
+class Client(ObjekatClient):
+    """What is measured here is the PLACE of a send (the gains upstream of it, the window, the alignment), so a send laid
+    at the input or in the chain does not follow the volume (`follows_mix` false; scenario_send_follow.py measures the
+    following). The end of the chain keeps the two names of before format 57, which the API still reads: `pre_fader` =
+    the end without following, `post_fader` = the end following."""
+
+    def send(self, cmd, params=None):
+        if cmd in ("send.create", "send.set_position") and "follows_mix" not in params \
+                and params.get("position") not in ("pre_fader", "post_fader", None):
+            params = dict(params, follows_mix=False)
+        return self._named(super().send(cmd, params))
+
+    def _named(self, r):
+        if isinstance(r, list):
+            return [self._named(x) for x in r]
+        if not isinstance(r, dict):
+            return r
+        r = {k: self._named(v) for k, v in r.items()}
+        if r.get("position") == "end" and "follows_mix" in r:
+            r["position"] = "post_fader" if r["follows_mix"] else "pre_fader"
+        return r
+
+
+
 def opt(name, n=0):
     if name in args:
         i = args.index(name)
@@ -2235,7 +2259,7 @@ def section_Y2(c):
             except ObjekatError as e:
                 rows = e.details or []
                 check("Y2 %s %s: refused, the send listed" % (tag, extra), e.code == "invalid_state" and e.message.startswith("mid_chain_sends")
-                      and len(rows) == 1 and rows[0].get("aux") == a and rows[0].get("position") == "pre_fader" and rows[0].get("lost") is False, (e, rows))
+                      and len(rows) == 1 and rows[0].get("aux") == a and rows[0].get("position") == "end" and rows[0].get("lost") is False, (e, rows))
         check("Y2 %s: the model is unchanged (fingerprint)" % tag, y2_fingerprint(c, x) == before)
         ids0 = {o["id"] for o in c.send("object.list", {})["objects"]}
         y2_consolidate(c, x, mid_chain_sends="fold")
@@ -2350,7 +2374,7 @@ def section_RT2(c):
     c.send("send.remove", {"id": x, "aux": a1})
     settle(c)
     check("RT2 pick: idle at first", c.send("debug.route_pick", {"action": "state"}).get("mode") == "none")
-    r = c.send("debug.route_pick", {"action": "begin_send", "id": x, "position": "pre_fader"})
+    r = c.send("debug.route_pick", {"action": "begin_send", "id": x, "position": "input"})
     check("RT2 pick: armed for a send", r.get("mode") == "send", r)
     r = c.send("debug.route_pick", {"action": "refusal", "object": other})
     check("RT2 pick: a non-aux is refused, with a reason", isinstance(r.get("refusal"), str) and "aux" in r["refusal"], r)
@@ -2365,7 +2389,7 @@ def section_RT2(c):
     sends = c.send("send.list", {"id": x})["sends"]
     row = [s_ for s_ in sends if s_["aux"] == a3]
     check("RT2 pick: the send exists, at the position the pick was armed with, silent and on",
-          len(sends) == n0 + 1 and len(row) == 1 and row[0]["position"] == "pre_fader" and row[0]["level_db"] <= -59.0, sends)
+          len(sends) == n0 + 1 and len(row) == 1 and row[0]["position"] == "input" and row[0]["level_db"] <= -59.0, sends)
     audit(c, "RT2 picked")
     c.send("edit.undo", {})
     settle(c)
@@ -2380,7 +2404,7 @@ def section_RT2(c):
     r = c.send("debug.route_pick", {"action": "commit", "object": a2})
     row = [s_ for s_ in c.send("send.list", {"id": x})["sends"]]
     check("RT2 pick (retarget): the send now goes to a2 and a3 has none, position kept",
-          r.get("committed") is True and any(s_["aux"] == a2 and s_["position"] == "pre_fader" for s_ in row)
+          r.get("committed") is True and any(s_["aux"] == a2 and s_["position"] == "input" for s_ in row)
           and not any(s_["aux"] == a3 for s_ in row), row)
     c.send("debug.route_pick", {"action": "begin_send", "id": x, "position": "input"})
     check("RT2 pick: Esc leaves the mode", c.send("debug.route_pick", {"action": "end"}).get("mode") == "none")
@@ -2526,8 +2550,8 @@ def section_Z2(c):
     check("Z2 file: exactly one marker on X, for the chain send", len(markers) == 1 and markers[0]["sendMarker"]["auxID"].lower() == a1.lower(),
           markers)
     taps = {sd["auxID"].lower(): sd.get("tap") for sd in ox.get("sends", [])}
-    check("Z2 file: the input send carries tap=input, the pre-fader one tap=preFader, the chain one NO tap",
-          taps.get(a2.lower()) == "input" and taps.get(a3.lower()) == "preFader" and taps.get(a1.lower()) is None, taps)
+    check("Z2 file: the input send carries tap=input, the two others NO tap, and none follows the volume",
+          all(sd.get("followsMix") is False for sd in ox.get("sends", [])) and taps.get(a2.lower()) == "input" and taps.get(a3.lower()) is None and taps.get(a1.lower()) is None, taps)
     check("Z2 file: W's post-fader send has no tap and W has no marker",
           all(sd.get("tap") is None for sd in ow.get("sends", [])) and not any("sendMarker" in p_ for p_ in ow.get("plugins", [])),
           ow.get("sends"))
@@ -2538,7 +2562,7 @@ def section_Z2(c):
     for name, snd, aux, pos, expect in cases:
         b_db, b_row = before[name]
         row = position_row(c, snd, aux)
-        same = all(row.get(k) == b_row.get(k) for k in ("position", "index", "after_plugin", "before_plugin", "follows_window", "status"))
+        same = all(row.get(k) == b_row.get(k) for k in ("position", "index", "after_plugin", "before_plugin", "follows_mix", "status"))
         check("Z2 reopen: %s comes back at the same place with the same neighbours and status" % name, same, (row, b_row))
         dry, wet = measure(c, "Z2 reopen %s" % name, snd, aux, 0.0)
         db = wet_db(wet)
@@ -2587,7 +2611,7 @@ def section_PF(c):
     c.send("project.open", {"path": path})
     wait(c)
     row = position_row(c, x, a)
-    check("PF1: opened at post_fader, not following the window", row.get("position") == "post_fader" and row.get("follows_window") is False, row)
+    check("PF1: opened at the end, following the volume", row.get("position") == "post_fader" and row.get("follows_mix") is True, row)
     dry, wet = measure(c, "PF1 after", x, a, -6.0)
     v2 = wet_db(wet)
     check("PF1: the wet is what it was (0.05 dB)", v1 is not None and v2 is not None and abs(v1 - v2) <= 0.05, (v1, v2))
@@ -2620,7 +2644,7 @@ def section_PF(c):
     orphan["sendMarker"]["auxID"] = "00000000-0000-4000-8000-00000000DEAD"
     ox["plugins"] = ox["plugins"] + [dup, orphan]
     for sd in ox["sends"]:
-        sd["tap"] = "preFader"                 # the marker must win over this
+        sd["tap"] = "input"                 # the marker must win over this
     json.dump(d, open(path, "w"), indent=1)
     c.send("project.open", {"path": path})
     wait(c)
@@ -4598,7 +4622,7 @@ def section_P3(c):
 # --------------------------------------------------------------------------------------------------
 
 fixtures()
-with ObjekatClient(SOCK) as c:
+with Client(SOCK) as c:
     c.send("debug.export_keeps_solo", {"on": True})   # a file ignores the solo (S-EXP-04): this is how it is heard
     B.require_audio(c)
     T.rust = c.on_rust()

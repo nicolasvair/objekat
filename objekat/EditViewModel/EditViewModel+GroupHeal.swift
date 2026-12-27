@@ -783,7 +783,7 @@ extension EditViewModel {
         guard x.count == y.count else { return false }
         for (a, b) in zip(x, y) {
             guard a.auxID == (map[b.auxID] ?? b.auxID), a.levelDb == b.levelDb, a.enabled == b.enabled,
-                  a.tap == b.tap, healPluginsEquivalent(a.plugins, b.plugins, map) else { return false }
+                  a.tap == b.tap, a.followsMix == b.followsMix, healPluginsEquivalent(a.plugins, b.plugins, map) else { return false }
         }
         return true
     }

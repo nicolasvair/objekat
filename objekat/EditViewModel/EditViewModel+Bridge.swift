@@ -233,21 +233,24 @@ extension EditViewModel {
             let gated = sendIsGated(sender: key.sender, aux: key.aux)
             let result = engine.ensureBridgeSend(from: key.sender.uuidString, toAux: key.aux.uuidString,
                                                  levelDb: level, gated: gated,
-                                                 position: Self.enginePosition(of: find(id: key.sender)?.sendPosition(auxID: key.aux)),
-                                                 alive: true)
+                                                 position: enginePosition(of: key), alive: true,
+                                                 follows: entry?.followsMix ?? true,
+                                                 groups: groupsBetween(sender: key.sender, aux: key.aux).map(\.uuidString))
             if result > 0 { laid.insert(key) }
             if result == 2 { bornAgain = true }
             if result == 2, entry?.plugins.isEmpty == false, !refill.contains(key.sender) { refill.append(key.sender) }
             if result < 0 { sendStatus[key] = .chainFull }      // the engine's own verdict
         }
+        settleFollowMixes(plan.sendRoutes.compactMap { topology.routeOwners.indices.contains($0) ? topology.routeOwners[$0].sendKey : nil } + carriers)
         var laidCarriers = 0
         for key in carriers {
             let entry = sendEntry(from: key.sender, to: key.aux)
             let result = engine.ensureBridgeSend(from: key.sender.uuidString, toAux: key.aux.uuidString,
                                                  levelDb: entry?.levelDb ?? sendMinDb,
                                                  gated: sendIsGated(sender: key.sender, aux: key.aux),
-                                                 position: Self.enginePosition(of: find(id: key.sender)?.sendPosition(auxID: key.aux)),
-                                                 alive: false)
+                                                 position: enginePosition(of: key), alive: false,
+                                                 follows: entry?.followsMix ?? true,
+                                                 groups: groupsBetween(sender: key.sender, aux: key.aux).map(\.uuidString))
             if result > 0 { laidCarriers += 1 }
             if result == 2, !refill.contains(key.sender) { refill.append(key.sender) }
         }
@@ -282,17 +285,6 @@ extension EditViewModel {
         }
         walk(items)
         return out
-    }
-
-    /// The engine's code for a send's position (OBJBridgeSendPlugin::TapPosition): 0 post-fader,
-    /// 1 pre-fader, 2 input, 3 on the trunk (the root order of the last compile places it).
-    static func enginePosition(of position: SendPosition?) -> Int {
-        switch position {
-        case .none, .some(.postFader): return 0
-        case .some(.preFader):         return 1
-        case .some(.input):            return 2
-        case .some(.chain):            return 3
-        }
     }
 
     /// Plugin id → why its key is refused, computed NOW from the model (pure: no engine call, no

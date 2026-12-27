@@ -622,9 +622,9 @@ enum SynopticLayout {
         var allowsPluginInsertion: Bool { false }
         /// A click = the send; a drag = the send in whichever direction `map` puts it, nothing elsewhere.
         func command(for translation: CGSize, map: PlusShortcutMap = .defaults) -> SynopticPlusCommand {
-            if SynopticPlusGesture.isClick(translation) { return .send(.postFader) }
+            if SynopticPlusGesture.isClick(translation) { return .send(.end) }
             return SynopticPlusGesture.classify(translation, allowed: allowedGestures, map: map) == .send
-                ? .send(.postFader) : .none
+                ? .send(.end) : .none
         }
     }
 
@@ -819,7 +819,7 @@ enum SynopticLayout {
         }
     }
 
-    /// A fixed slot of the sends that has no '+' of the trunk (today: `.postFader` only): where a dragged
+    /// A fixed slot of the sends that has no '+' of the trunk (`.end`, on the wire under the mixer): where a dragged
     /// send card is taken to. `rect` is the detection band across the wire; `previewFrame` the card-sized
     /// rectangle shown on hover, centred on the slot's anchor.
     struct SendSlotDrop: Identifiable {
@@ -1136,12 +1136,14 @@ enum SynopticLayout {
             let rootInserts = placement.inserts.filter { $0.seriesID == root.id }
             let lastIndex = rootInserts.map(\.insertIndex).max() ?? 0
             let postAnchor = postFaderPlus?.center ?? CGPoint(x: centerX, y: (wireTop + outPill.minY) / 2)
-            func anchor(of slot: SynopticSendSlot) -> CGPoint {
+            // At the end of the chain: under the mixer when the send follows it, above it otherwise.
+            func anchor(of slot: SynopticSendSlot, followsMix: Bool = true) -> CGPoint {
                 let k: Int
                 switch slot {
-                case .postFader:    return postAnchor
+                case .end:
+                    if followsMix { return postAnchor }
+                    k = lastIndex
                 case .input:        k = 0
-                case .preFader:     k = lastIndex
                 case .chain(let i): k = min(max(0, i), lastIndex)
                 }
                 return rootInserts.first(where: { $0.insertIndex == k })?.center
@@ -1150,7 +1152,7 @@ enum SynopticLayout {
             struct Item { let offset: Int; let send: SynopticSend; let anchor: CGPoint }
             var items: [Item] = []
             for (offset, send) in sends.enumerated() {
-                items.append(Item(offset: offset, send: send, anchor: anchor(of: send.slot)))
+                items.append(Item(offset: offset, send: send, anchor: anchor(of: send.slot, followsMix: send.followsMix)))
             }
             // Lowest tap first; sends at one tap keep the order they were given (their wires share the
             // tap's horizontal, so any order nests).
@@ -1170,10 +1172,10 @@ enum SynopticLayout {
                 let r = CGRect(x: innerEdge, y: y, width: sendAddW, height: sendAddH)
                 addSendButton = r
                 stackBottom = max(stackBottom, r.maxY)
-                // The post-fader slot (the others are the trunk's head and tail '+').
+                // The end of the chain, on the wire under the mixer (the trunk's tail '+' says the same place).
                 if let p = postFaderPlus {
                     sendSlotDrops.append(SendSlotDrop(
-                        slot: .postFader, anchor: p.center, rect: p.hoverRect,
+                        slot: .end, anchor: p.center, rect: p.hoverRect,
                         previewFrame: cardFrame(p.center.x, p.center.y)))
                 }
             }

@@ -230,7 +230,7 @@
 // sender's plugin list is full (the model shows it as `chainFull`).
 //   setSendLevel     : hot (the plugin smooths the ramp), no rebuild.
 //   setSendGated     : the audibility gate of a send (a group's mute acts downstream of the tap), hot.
-// `position`: where the send sits in its sender's list — 0 post-fader (the end), 1 pre-fader, 2 input,
+// `position`: where the send sits in its sender's list — 0 the end of the chain, taken after the fader, 1 the end, taken before it, 2 input,
 // 3 in the chain (placed per the order of the last compile, @see OBJBridgeSendPlugin.h). The actual move
 // is made by the transaction's commit and by every compile of the sender's chain, so that a recompile and
 // a sync cannot fight over the order.
@@ -242,7 +242,12 @@
 // this transaction owns the ROUTE only. retargetBridgeSend re-keys a send onto another aux IN PLACE
 // (plugin, level curve and carried plugins kept, no instance re-created); call it BEFORE the sync that
 // follows the model change. NO = nothing to re-key, the sync removes and lays as before.
-- (NSInteger)ensureBridgeSendFrom:(NSString* _Nonnull)senderID toAux:(NSString* _Nonnull)auxID levelDb:(float)levelDb gated:(BOOL)gated position:(NSInteger)position alive:(BOOL)alive;
+- (NSInteger)ensureBridgeSendFrom:(NSString* _Nonnull)senderID toAux:(NSString* _Nonnull)auxID levelDb:(float)levelDb gated:(BOOL)gated position:(NSInteger)position alive:(BOOL)alive follows:(BOOL)follows groups:(NSArray<NSString*>* _Nonnull)groups;
+// `follows` / `groups` (M-MIX-14, S-MIX-16): the send follows the volume and the pan of its object, and of the groups between
+// the object and the aux (`groups`, nearest first), whose window and fades act on it in any case.
+// setFollowMix: the values of ONE object, as the MODEL holds them (never the listening's), for the sends that take them
+// from there. Hot. The points are those of setAutomationCurve (edit time), empty = the value rules. @see OBJFollowMix.h
+- (void)setFollowMixForID:(NSString* _Nonnull)uuid gainDb:(float)gainDb pan:(float)pan gainPoints:(NSArray<NSDictionary<NSString*, id>*>* _Nonnull)gainPoints panPoints:(NSArray<NSDictionary<NSString*, id>*>* _Nonnull)panPoints;
 - (BOOL)retargetBridgeSendFrom:(NSString* _Nonnull)senderID oldAux:(NSString* _Nonnull)oldAuxID newAux:(NSString* _Nonnull)newAuxID;
 - (void)setSendGated:(BOOL)gated from:(NSString* _Nonnull)senderID toAux:(NSString* _Nonnull)auxID;
 // The solo of an aux: the objects heard ONLY through their sends. Each one's DIRECT output is cut at the

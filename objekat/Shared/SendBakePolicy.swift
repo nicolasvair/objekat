@@ -5,18 +5,19 @@ import Foundation
 // operation).
 //
 // A consolidated object is created by rendering the object — its plugin chain included — into a wave;
-// the placement that replaces it has NO chain left. A send at `post_fader` keeps its meaning. A send at
+// the placement that replaces it has NO chain left. A send at the end that
+// follows the volume keeps its meaning. A send at
 // `input` or `chain(i)` taps a signal that no longer exists after the bake: its marker would die with
 // the chain, and its `input` would silently become the baked signal. So it is CONCERNED, and the
 // operation must first be told what to do with it:
 //
-//     fold     the send goes to post-fader (its marker, if any, goes; its level, its curve and its
+//     fold     the send goes to the end, following the volume (its marker, if any, goes; its level, its curve and its
 //              PLUGINS stay: a fold changes where the send is taken, not what it is)
 //     remove   the send is deleted (entry, marker, automation lane aimed at it, its plugins and the
 //              lanes aimed at them)
 //     refuse   nothing is changed and the operation does not start (the default of the API)
 //
-// A send at `pre_fader` is concerned like them (M-MIX-25): the bake renders the object's fader into the wave, and the
+// A send at the end that does NOT follow the volume is concerned like them (M-MIX-25): the bake renders the object's fader into the wave, and the
 // send would no longer hear the same level.
 //
 // A GROUP also loses what its children send OUTSIDE it: inside the wave there is no child left to send. Nothing can be
@@ -45,15 +46,16 @@ enum SendBakePolicy {
         var isLost = false
     }
 
-    /// True for the positions that tap upstream of the baked wave.
-    static func isConcerned(_ position: SendPosition) -> Bool { position != .postFader }
+    /// True for the positions that tap upstream of the baked wave, and for a send that does not follow the volume and the
+    /// pan (M-MIX-25).
+    static func isConcerned(_ position: SendPosition, followsMix: Bool) -> Bool { position != .end || !followsMix }
 
     /// What baking `object` breaks: its OWN sends taken upstream of the wave, then the sends of its children that go
     /// outside it, whatever their position. A placement that is already an instance is not baked.
     static func concerned(in object: SoundObject) -> [Concerned] {
         guard !object.isAux, !object.isConsolidateInstance else { return [] }
         let own = object.sends.compactMap { send -> Concerned? in
-            guard let position = object.sendPosition(auxID: send.auxID), isConcerned(position) else { return nil }
+            guard let position = object.sendPosition(auxID: send.auxID), isConcerned(position, followsMix: send.followsMix) else { return nil }
             return Concerned(objectID: object.id, objectName: object.displayName, auxID: send.auxID, position: position)
         }
         guard case .group(let children, _) = object.kind else { return own }
@@ -61,7 +63,7 @@ enum SendBakePolicy {
         func lost(_ o: SoundObject) -> [Concerned] {
             let mine = o.sends.filter { !inside.contains($0.auxID) }.map {
                 Concerned(objectID: o.id, objectName: o.displayName, auxID: $0.auxID,
-                          position: o.sendPosition(auxID: $0.auxID) ?? .postFader, isLost: true)
+                          position: o.sendPosition(auxID: $0.auxID) ?? .end, isLost: true)
             }
             guard case .group(let c, _) = o.kind else { return mine }
             return mine + c.flatMap(lost)
@@ -90,7 +92,10 @@ enum SendBakePolicy {
         case .refuse:
             break
         case .fold:
-            for aux in targets { o = o.settingSendPosition(auxID: aux, .postFader) }
+            for aux in targets {
+                o = o.settingSendPosition(auxID: aux, .end)
+                for i in o.sends.indices where o.sends[i].auxID == aux { o.sends[i].followsMix = true }
+            }
         case .remove:
             // Entry, marker, the level's lane — and the send's PLUGINS with the lanes aimed at them.
             o = o.removingSends(Set(targets))

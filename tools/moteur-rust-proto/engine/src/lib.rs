@@ -1013,7 +1013,7 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
     for &i in &order { if notey[i] && !has(&nodes[i]) && nodes[i].parent >= 0 { notey[nodes[i].parent as usize] = true; } }
     // La latence déjà traversée à l'entrée de chaque nœud (pour `compat`).
     let mut above = vec![0i64; count];
-    for &i in &order { if nodes[i].parent >= 0 && nodes[i].kind != SEND { let t = nodes[i].parent as usize; above[t] = above[t].max(above[i] + latency_of(sl(nodes[i].fx, nodes[i].num_fx), 0)); }
+    for &i in &order { if nodes[i].parent >= 0 && (nodes[i].kind != SEND || nodes[nodes[i].parent as usize].kind == SEND) { let t = nodes[i].parent as usize; above[t] = above[t].max(above[i] + latency_of(sl(nodes[i].fx, nodes[i].num_fx), 0)); }
         for s in sends.iter().filter(|s| s.from as usize == i && nodes[s.to as usize].kind == SEND) { above[s.to as usize] = above[i] + behind(s, 0); } }
     let mut phases: Vec<(u64, Option<Arc<Phases>>)> = vec![];
     let mut built: Vec<Node> = Vec::with_capacity(count);
@@ -1045,10 +1045,10 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
         let opens = env.as_ref().map_or(i64::MIN / 4, |e| e.s_in);
         let mut base = [0.0; PARAMS];
         (base[DB], base[PAN]) = (x.gain_db, x.pan);
-        let mut auto = Auto::new(sl(x.curves, x.num_curves), base, x.kind == SEND, sr, if c.compat != 0 && x.kind == SEND { n as i64 } else { auto::grid(sr) }, opens);
+        let mut auto = Auto::new(sl(x.curves, x.num_curves), base, x.kind == SEND && x.source == 0, sr, if c.compat != 0 && x.kind == SEND && x.source == 0 { n as i64 } else { auto::grid(sr) }, opens);
         if let Some(a) = &mut auto { a.phase = last; if c.compat != 0 {
             a.snap = n as i64;
-            if x.kind == SEND {} else if let Some(f) = sl(x.folds, x.num_folds).iter().rev().find(|f| f.loop_out > f.loop_in) { let s = dsp::to_samples(f.start, sr); a.carry = Some(dsp::to_samples(f.loop_out, sr) - s.rem_euclid(n as i64)); }
+            if x.kind == SEND && x.source == 0 {} else if let Some(f) = sl(x.folds, x.num_folds).iter().rev().find(|f| f.loop_out > f.loop_in) { let s = dsp::to_samples(f.start, sr); a.carry = Some(dsp::to_samples(f.loop_out, sr) - s.rem_euclid(n as i64)); }
         } }
         let g = pan_gains(x.gain_db, x.pan);
         let mut outs = vec![Out { buf: stereo(n), silent: true }];

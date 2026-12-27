@@ -573,6 +573,8 @@ final class EditViewModel {
     /// The sends the last sync laid in the engine (alive, accepted by the plan AND confirmed by the
     /// engine): what the knob's per-frame path compares a send's alive-state with.
     @PerceptionIgnored var bridgeLaidSends: Set<SendKey> = []
+    /// The objects whose volume and pan a send reads from the model (@see EditViewModel+SendFollow).
+    @PerceptionIgnored var followMixKeys: Set<UUID> = []
     /// When the hand last beeped for a refused send (@see handMayCreateSend).
     @PerceptionIgnored var lastSendRefusalBeep: CFAbsoluteTime = 0
     /// An aux went from the engine: the next bridge sync sweeps the sends that named it (@see pruneOrphanSends).

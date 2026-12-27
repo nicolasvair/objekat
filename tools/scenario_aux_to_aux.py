@@ -589,24 +589,25 @@ def section_AA8(c):
     c.send("send.create", {"id": a, "aux": b, "position": "input"})
     lay_send(c, a, b, 0.0)
     settle(c)
-    steps = [("input", {"position": "input"}, 0.0),
+    steps = [("input", {"position": "input", "follows_mix": False}, 0.0),
              ("chain1", {"position": "chain", "index": 1}, -6.0),
              ("chain2", {"position": "chain", "index": 2}, -18.0),
-             ("pre", {"position": "pre_fader"}, -21.0),
-             ("post", {"position": "post_fader"}, -41.0)]
+             ("end, cut", {"position": "end", "follows_mix": False}, -21.0),
+             ("end", {"position": "end", "follows_mix": True}, -41.0),
+             ("input, following", {"position": "input", "follows_mix": True}, -20.0)]
     for name, params, expect in steps:
         r = c.send("send.set_position", dict({"id": a, "aux": b}, **params))
         check("AA8 %s: send.set_position answers %s" % (name, params["position"]), r.get("position") == params["position"], r)
         settle(c)
         check_wet(c, "AA8 %s" % name, a, b, expect)
-    # a muted sender aux: the pre-fader and post-fader sends are cut
+    # a muted sender aux: its sends are cut, whether they follow the volume or not
     c.send("object.set_mute", {"ids": [a], "muted": True})
     settle(c)
-    for name in ("pre", "post"):
-        c.send("send.set_position", {"id": a, "aux": b, "position": name + "_fader"})
+    for name, follows in (("cut", False), ("following", True)):
+        c.send("send.set_position", {"id": a, "aux": b, "position": "end", "follows_mix": follows})
         settle(c)
         dry, wet = measure(c, "AA8_muted_" + name, a, b)
-        silent("AA8 A muted, %s-fader send" % name, wet)
+        silent("AA8 A muted, send %s" % name, wet)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -781,7 +782,7 @@ def section_AA11(c):
     states = [sends_state(c, a)]                                  # 0: no send on A
     lay_send(c, a, b, -6.0)
     states.append(sends_state(c, a))                              # 1: A -> B
-    c.send("send.set_position", {"id": a, "aux": b, "position": "pre_fader"})
+    c.send("send.set_position", {"id": a, "aux": b, "position": "input"})
     states.append(sends_state(c, a))                              # 2: moved
     c.send("send.retarget", {"id": a, "aux": b, "to": cc})
     states.append(sends_state(c, a))                              # 3: retargeted to C
@@ -802,7 +803,7 @@ def section_AA11(c):
     a, b = aux(c, 5, 0.0, 4.0), aux(c, 6, 0.0, 4.0)
     lay_send(c, x, a, 0.0)
     lay_send(c, a, b, 0.0)
-    c.send("send.set_position", {"id": a, "aux": b, "position": "pre_fader"})
+    c.send("send.set_position", {"id": a, "aux": b, "position": "input", "follows_mix": False})
     host = send_host(c, a, b)
     check("AA11: the send A -> B holds a chain host", host is not None, host)
     if host is not None:
@@ -819,7 +820,7 @@ def section_AA11(c):
     o = find_obj(saved["items"], a)
     s = [e for e in (o or {}).get("sends", []) if e.get("auxID") == b]
     check("AA11: the file keeps the send of the aux (target, tap, plugin, curve)",
-          len(s) == 1 and s[0].get("tap") == "preFader" and len(s[0].get("plugins", [])) == 1
+          len(s) == 1 and s[0].get("tap") == "input" and s[0].get("followsMix") is False and len(s[0].get("plugins", [])) == 1
           and any((l.get("param") or {}).get("type") == "send" for l in (o or {}).get("automation", [])), s)
 
     def verify(cc_, label):
@@ -827,8 +828,8 @@ def section_AA11(c):
         for e in cc_.send("send.list", {"id": a})["sends"]:
             if e["aux"] == b:
                 row2 = e
-        check(label + ": A -> B is back, pre_fader, one plugin, automated, active",
-              row2 is not None and row2.get("position") == "pre_fader" and len(row2.get("plugins", [])) == 1
+        check(label + ": A -> B is back, at the input, not following, one plugin, automated, active",
+              row2 is not None and row2.get("position") == "input" and row2.get("follows_mix") is False and len(row2.get("plugins", [])) == 1
               and row2.get("automated") is True and row2.get("status") == "active", row2)
         cc_.send("wait_idle")
         path = out("AA11_after_%s.wav" % label.replace(" ", "_"))
