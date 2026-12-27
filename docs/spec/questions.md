@@ -6,7 +6,6 @@
 |---|---|---|
 | E-MIX-04 | S-MIX-30 | La fin d'un groupe est coupée de la latence de ses plugins. Corrigé sur `fix/fin-groupe-envoi-courbe`, pas mergé. |
 | E-MIX-07 | M-MIX-19, M-MIX-20 | Les boucles sont jugées entre groupes entiers : deux groupes qui s'envoient l'un à l'autre, ou un aux qui envoie vers un aux contenu dans un groupe de son niveau, sont refusés même sans vraie boucle. |
-| E-EDI-06 | I-EDI-12 | Dans un consolidé ouvert, ⌘Z abandonne toute l'édition et le referme (`performUndoShortcut`), comme Échap. Travail délicat. |
 | E-CTL-04 | M-CTL-15 | Une extension peut ajouter une entrée de menu ou ouvrir une fenêtre le temps d'un travail ; ni outil, ni panneau permanent. |
 | E-CTL-05 | M-CTL-16 | Rien dans un projet ne dépend encore d'une extension : à prévoir avec E-CTL-04. |
 

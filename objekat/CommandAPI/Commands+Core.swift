@@ -1171,7 +1171,8 @@ extension CommandRegistry {
 
         // MARK: edit
 
-        register("edit.undo", summary: "Undoes the last gesture.", undo: .handled) { _ in
+        register("edit.undo", summary: "Undoes the last gesture, through the door of ⌘Z. An open consolidated object stays open; "
+                                     + "the step that opened it closes it. While its closing is being rendered: stops that.", undo: .handled) { _ in
             let vm = try CommandContext.shared.requireViewModel()
             // The recording counts on the stack not moving under it (@see EditViewModel+Recording).
             guard !vm.isRecording else {
@@ -1181,11 +1182,11 @@ extension CommandRegistry {
             guard vm.canUndo else {
                 throw CommandError(code: .invalid_state, message: "nothing to undo")
             }
-            vm.undo()
+            vm.performUndoShortcut(redo: false)
             return .object(["can_undo": .bool(vm.canUndo), "can_redo": .bool(vm.canRedo)])
         }
 
-        register("edit.redo", summary: "Redoes the undone gesture.", undo: .handled) { _ in
+        register("edit.redo", summary: "Redoes the undone gesture, through the door of ⇧⌘Z.", undo: .handled) { _ in
             let vm = try CommandContext.shared.requireViewModel()
             // The recording counts on the stack not moving under it (@see EditViewModel+Recording).
             guard !vm.isRecording else {
@@ -1195,7 +1196,7 @@ extension CommandRegistry {
             guard vm.canRedo else {
                 throw CommandError(code: .invalid_state, message: "nothing to redo")
             }
-            vm.redo()
+            vm.performUndoShortcut(redo: true)
             return .object(["can_undo": .bool(vm.canUndo), "can_redo": .bool(vm.canRedo)])
         }
 

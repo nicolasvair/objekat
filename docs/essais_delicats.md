@@ -217,7 +217,7 @@ Pas prouvé : le dessin lui-même (rien n'a été regardé), l'écoute, une vrai
 - ☐ Échap après des ⌘Z : la question ne vient que s'il reste des modifications.
 - ☐ Enregistrer, rouvrir le projet : même son, mêmes exemplaires.
 
-**Fait par la nuit** : —
+**Fait par la nuit** : codé, branche locale `delicat/E-EDI-06`. Tout annuler puis encore un ⌘Z referme l'objet, comme avant l'ouverture ; ⌘⇧Z le rouvre. Seize suites de gestes au hasard, identiques à l'aller et au retour, sur les deux moteurs.
 
 ## 13. E-CTL-04 et E-CTL-05 — Extensions qui restent
 

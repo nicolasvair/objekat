@@ -199,6 +199,16 @@ extension FolderMove {
         var s = snapshot
         s.items = rewriting(snapshot.items)
         s.heldRedo = snapshot.heldRedo.map(rewriting)
+        s.sessions = snapshot.sessions.map { self.rewriting($0) }
+        return s
+    }
+    func rewriting(_ session: ConsolidateEditSession) -> ConsolidateEditSession {
+        var s = session
+        s.originalPlacement = session.originalPlacement.map { self.rewriting($0) }
+        s.openedSubtree = session.openedSubtree.map { self.rewriting($0) }
+        s.mirrorSnapshots = session.mirrorSnapshots.mapValues { self.rewriting($0) }
+        s.itemsAtOpen = rewriting(session.itemsAtOpen)
+        s.openingPoint = session.openingPoint.map { self.rewriting($0) }
         return s
     }
     func rewriting(_ doc: ProjectDocument) -> ProjectDocument {
@@ -217,14 +227,6 @@ extension FolderMove {
         p.fileItems = parked.fileItems.map { self.rewriting($0) }
         p.editStack = parked.editStack.map { self.rewriting($0) }
         return p
-    }
-    func rewriting(_ session: ConsolidateEditSession) -> ConsolidateEditSession {
-        var s = session
-        s.originalPlacement = session.originalPlacement.map { self.rewriting($0) }
-        s.openedSubtree = session.openedSubtree.map { self.rewriting($0) }
-        s.mirrorSnapshots = session.mirrorSnapshots.mapValues { self.rewriting($0) }
-        s.itemsAtOpen = rewriting(session.itemsAtOpen)
-        return s
     }
     func rewritingKeys<V>(_ table: [String: V]) -> [String: V] {
         Dictionary(table.map { (rewriting($0.key), $0.value) }, uniquingKeysWith: { a, _ in a })

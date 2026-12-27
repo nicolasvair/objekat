@@ -223,3 +223,32 @@ Branche partie de `delicat/E-AUD-06` (elle touche la même carte simulée).
 **Trouvé.** La façon de s'écouter et la latence du groupe ne changent rien, ni en audio ni en MIDI. L'audio était juste. Le MIDI, sous Tracktion, retirait une latence de sortie là où il en faut deux moins un tampon ; corrigé. Rust était juste.
 **Fait.** Voir la fiche. Rien d'entendu, aucune vraie carte.
 **À confirmer.** « Calée sur ce qu'on entendait » est lu comme : sur le son du projet entendu en jouant. Le retard de sa propre écoute n'est pas ajouté à la prise.
+
+### E-EDI-06 : ⌘Z dans un consolidé ouvert (branche locale `delicat/E-EDI-06`, partie de `feat/ecarts`)
+- **Pourquoi cette base** : aucune dépendance avec E-GRP-06 ni les autres délicats.
+- **Peut casser** : toute annulation, dans un consolidé ouvert ou non ; ouvrir, fermer, abandonner un consolidé ; les autres exemplaires. **On le verrait** : projet comparé champ par champ à chaque pas, sons comparés à l'export.
+- **Trouvé** :
+  - (1) un pas d'annulation ne disait pas quel objet était ouvert : c'est pour cela que ⌘Z devait tout abandonner ;
+  - (2) la commande `edit.undo` ne passait pas par ⌘Z et laissait un objet « ouvert » sur un projet revenu avant l'ouverture ;
+  - (3) après plus de 50 gestes dans un consolidé, fermer puis ⌘Z rendait un groupe détaché, à moitié modifié ;
+  - (4) enregistrer puis ⌘Z laissait le projet marqué « enregistré » : on pouvait le fermer sans être prévenu ;
+  - (5) dans un consolidé ouvert, un geste qui ne change rien pouvait compter pour un pas et vider le « refaire » (lu dans le code : les commandes d'essai, elles, étaient déjà justes).
+- **Fait** : chaque pas d'annulation garde les objets ouverts, et les rend avec le reste. `edit.undo` et `edit.redo` passent par la porte de ⌘Z. Les cinq points sont corrigés. Format inchangé (57), moteur inchangé.
+- **Testé** : `scenario_undo_in_consolidate.py`, 11 parties, 342 vérifications par moteur, vertes sur les deux ; avant le changement, rouge dans 8 parties sur 10 (Tracktion) et 7 (Rust), hors gestes au hasard. Dont 16 suites de 22 à 28 gestes au hasard, à un ou deux étages. Non-régression : 84 scénarios par moteur. Rouges : ceux de la référence, plus `stem_plugin_state` (Tracktion), rouge aussi sans ce travail, et `export_queue`, rouge de temps en temps avec comme sans (un onglet choisi pendant un chargement) ; `empty_undo` s'arrête sur une erreur du scénario, une copie réparée est verte. `group_move_snap_drag`, `modifiers` et `navigation` demandent une fenêtre : pas passés. Ni vu ni écouté.
+- **À confirmer** :
+  - ouvrir est un pas : une fois tout annulé, encore un ⌘Z referme l'objet tel qu'il était, sans question ; ⌘⇧Z le rouvre avec ses pas ;
+  - après « Partout » ou « Variante », un seul ⌘Z rend l'objet fermé comme avant l'ouverture (règle d'avant, gardée) ;
+  - ⌘Z pendant le rendu de fermeture arrête ce rendu, l'objet reste ouvert ;
+  - un ⌘Z après un enregistrement marque toujours le projet modifié, même s'il revient à l'état enregistré.
+- **Vu, pas corrigé** :
+  - un bouton de plugin tourné n'est pas un pas : il part avec le geste d'avant, et si rien d'autre n'a été fait, ⌘Z referme l'objet ; ⌘⇧Z rend le réglage. C'est E-EDI-04 ;
+  - un geste fait dans le contenu pendant le rendu de fermeture est accepté puis perdu sans rien dire ;
+  - un son sorti du contenu et posé sur un autre exemplaire le coupe, et le morceau reste un groupe sans lien après l'enregistrement ; posé sur l'objet ouvert lui-même, à deux étages, il l'efface ;
+  - à deux étages ouverts, ou avec un exemplaire inversé ou à une autre vitesse, le son ouvert n'est pas celui une fois fermé ;
+  - `group.create` dans un groupe replié crée le groupe mais répond « no group created » ;
+  - une valeur remise à l'identique compte pour un pas la première fois, parce que l'objet retient quel réglage a été touché.
+- **Pour l'union** :
+  - E-EDI-04 touche aussi `undo`, `redo`, `pushUndo` : garder les deux ; `dropIdleUndoPoints` n'a plus `!isEditingConsolidate` ;
+  - E-PRJ-06 : garder UNE seule fonction `rewriting(_ session:)`, celle d'ici, qui réécrit aussi `openingPoint` ; elle passe aussi sur `EditSnapshot.sessions`. `teardownLiveMirroring` devient interne dans les deux ;
+  - `undoDepthAtOpen` et `shiftSessionUndoDepths` n'existent plus : `sessionUndoDepth(_:)` ; `ConsolidateEditSession` est dans `EditViewModel+Types.swift` ;
+  - rejouer `scenario_undo_in_consolidate.py` après l'union, surtout avec E-EDI-04 et E-GRP-06.

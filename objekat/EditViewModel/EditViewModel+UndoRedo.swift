@@ -23,6 +23,7 @@ extension EditViewModel {
         redoStack.append(live)
         applySnapshot(snapshot, live: live)
         if !snapshot.mappingCuts.isEmpty { applyMappingCutEffects(snapshot.mappingCuts, reverse: true) }
+        isDirty = true      // the file saved since holds the state just left
     }
 
     func redo() {
@@ -40,6 +41,7 @@ extension EditViewModel {
         undoStack.append(live)
         applySnapshot(snapshot, live: live)
         if !snapshot.mappingCuts.isEmpty { applyMappingCutEffects(snapshot.mappingCuts, reverse: false) }
+        isDirty = true
     }
 
     // A gesture that changed nothing leaves no step and does not empty the redo (M-EDI-26). Most gestures push their point
@@ -63,9 +65,9 @@ extension EditViewModel {
     /// For a door that asks `canUndo` / `canRedo` before it acts.
     func settleIdleUndoPoints() { settlePluginHands(); if !undoStack.isEmpty { dropIdleUndoPoints(currentSnapshot()) } }
 
-    /// `live`: the state as it is now. Not inside a run that counts the points it pushed, nor while a recording or a consolidated session remembers the depth of the stack.
+    /// `live`: the state as it is now. Not inside a run that counts the points it pushed, nor while a recording remembers the depth of the stack.
     private func dropIdleUndoPoints(_ live: EditSnapshot) {
-        guard undoTransactionDepth == 0, !isRecording, !isEditingConsolidate else { return }
+        guard undoTransactionDepth == 0, !isRecording else { return }
         while let last = undoStack.last, last.isSameState(as: live) { dropUndoPoint() }
     }
 
@@ -135,7 +137,6 @@ extension EditViewModel {
         // the run measures its depth from the top would put that depth off by one.
         if undoStack.count > 50, undoTransactionDepth == 0 {
             undoStack.removeFirst()
-            shiftSessionUndoDepths()   // an open consolidated session's depth follows (@see closeSessionUndo)
         }
         isDirty = true
     }
@@ -202,7 +203,8 @@ extension EditViewModel {
                                     markerLanes: markerLanes,
                                     comments: comments,
                                     fxLinks: fxLinks,
-                                    inputChains: inputChainsWithCapturedPluginStates())
+                                    inputChains: inputChainsWithCapturedPluginStates(),
+                                    sessions: consolidateEditStack)
         let ms = (CFAbsoluteTimeGetCurrent() - t0) * 1000
         if ms >= 1 {
             NSLog("[PERF] snapshot: %d plugin state(s), %d re-read, in %.0f ms",
@@ -271,6 +273,11 @@ extension EditViewModel {
         // The FX links' registry BEFORE anything is compiled: a block's output section and its
         // definition are read from it, so a rebuilt object must find the restored bin.
         if let snapLinks = snapshot.fxLinks { fxLinks = snapLinks }
+
+        // What is open goes with the items, and nothing lays a mirror until both are there.
+        let sessionsBefore = consolidateEditStack
+        if !sessionsBefore.isEmpty || !snapshot.sessions.isEmpty { teardownLiveMirroring() }
+        consolidateEditStack = snapshot.sessions
 
         for item in live.items where !kept.contains(item.id) { removeFromEngine(item) }
         items = snapshot.items
@@ -350,6 +357,7 @@ extension EditViewModel {
         syncGroupMonitors()
         if let snapChains = snapshot.inputChains { restoreInputChains(snapChains) }   // the inputs' chains (E9)
         refreshPassiveChains()    // a host may have come or gone with the undo: the FX below it follow (plan 2.5)
+        resumeSessionsAfterHistoryStep(from: sessionsBefore)
 
         let rebuilt = items.count - kept.count
         pluginHandsAreStale()
