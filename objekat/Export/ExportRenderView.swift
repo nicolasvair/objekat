@@ -80,8 +80,6 @@ struct ExportRenderView: View {
                         Button(L("export.panel.cancelRender"), action: cancel)
                             .controlSize(.small)
                             .fixedSize()
-                            // While preparing, the engine has no render to interrupt yet.
-                            .disabled(job.isIndeterminate)
                     } else {
                         Spacer()
                     }

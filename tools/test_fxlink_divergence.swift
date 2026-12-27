@@ -2,32 +2,8 @@
 // repair plan (F4, 4 October 2026), asserted with no screen and no engine on REAL project files
 // (read only). Run from `tools/`:
 //
-//     swiftc -parse-as-library \
-//         ../objekat/SoundObject/SoundObject.swift \
-//         ../objekat/Video/VideoFacet.swift \
-//         ../objekat/SoundObject/RecordInputs.swift \
-//         ../objekat/Inspector/Synoptic/SynopticGraph.swift \
-//         ../objekat/Inspector/Synoptic/SynopticWidthFlow.swift \
-//         ../objekat/SoundObject/ChannelPick.swift \
-//         ../objekat/Shared/SendChain.swift \
-//         ../objekat/SoundObject/Automation.swift \
-//         ../objekat/SoundObject/AutomationCurveMath.swift \
-//         ../objekat/SoundObject/AutomationCurveShape.swift \
-//         ../objekat/SoundObject/Marker.swift \
-//         ../objekat/SoundObject/ConsolidateDefinition.swift \
-//         ../objekat/SoundObject/FadeCurve.swift \
-//         ../objekat/SoundObject/ComposedName.swift \
-//         ../objekat/SoundObject/ChannelMode.swift \
-//         ../objekat/SoundObject/FXLink.swift \
-//         ../objekat/Shared/ObjekatPalette.swift \
-//         ../objekat/Shared/ObjectColorChoice.swift \
-//         ../objekat/Shared/Localization.swift \
-//         ../objekat/App/LaunchArguments.swift \
-//         ../objekat/SoundObject/FXLinkDivergence.swift \
-//         ../objekat/Shared/LoopRetrim.swift \
-//         ../objekat/SoundObject/MidiExpressions.swift ../objekat/SoundObject/MidiSequenceWindow.swift \
-//         test_fxlink_divergence.swift \
-//         -o /tmp/fxdiv && /tmp/fxdiv '<file>=<expected divergent members>' …
+//     swiftc -parse-as-library @sound_object.files \
+//         ../objekat/SoundObject/FXLinkDivergence.swift test_fxlink_divergence.swift -o /tmp/fxdiv && /tmp/fxdiv '<file>=<expected divergent members>' …
 //
 // Each argument names a project file and the number of attached members expected to differ from
 // their definition (0 for a sound project). For every file with divergences, both repair plans
@@ -36,19 +12,6 @@
 // Exit: 0 if every assertion passes, 1 otherwise.
 
 import Foundation
-
-/// The three keys of a project file this test reads (the app's `ProjectDocument` drags the whole
-/// view layer in with it).
-struct ProjectDocument: Codable {
-    var items: [SoundObject]
-    var stems: [Stem]?
-    var fxLinks: [FXLink]?
-}
-
-/// The app's own lives in `EditViewModel+Types.swift`, which the view layer comes with.
-extension Comparable {
-    func clamped(to range: ClosedRange<Self>) -> Self { min(max(self, range.lowerBound), range.upperBound) }
-}
 
 var fails: [String] = []
 var total = 0

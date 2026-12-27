@@ -13,8 +13,7 @@ import Foundation
 //   2. what is left EMPTY takes a fallback name (the caller's `Region <n>`, localised);
 //      (with a name TEMPLATE, @see ExportNameTemplate, rule 1 applies to the region's own name, which
 //      is then laid into the template, and rule 2 also covers a template that resolves to nothing);
-//   3. names that still COLLIDE take ` (2)`, ` (3)`… in the order they are given — which is the
-//      regions' START-TIME order, so the same project always gives the same files. A collision is
+//   3. names that COLLIDE are flagged, not changed: the export is refused (M-EXP-13). A collision is
 //      tested case-insensitively and on the canonical form of the text, because APFS (the default
 //      volume) is insensitive to both: "Verse" and "verse" would otherwise overwrite each other.
 
@@ -53,8 +52,8 @@ enum RegionExportNaming {
         var base: String
         /// The region had no usable name: `base` is the fallback.
         var usedFallback: Bool
-        /// Another file of the batch already had this name: `base` carries a suffix.
-        var wasDeduplicated: Bool
+        /// Another region of the batch gives the same name: the export is refused until one changes (M-EXP-13).
+        var collides: Bool
     }
 
     /// Assigns a file name to each region, in the order given (the start-time order), the way the
@@ -83,12 +82,12 @@ enum RegionExportNaming {
     /// What is injected for `{region}` is the region's sanitised name, or the fallback name when it
     /// has none — never empty, so a template naming the region never loses it. A template that
     /// resolves to nothing at all takes the fallback name too. `usedFallback` keeps meaning "the
-    /// REGION had no name". The ` (2)` deduplication is applied last and is unchanged.
+    /// REGION had no name".
     static func assign(names: [String], numbers: [Int], template: String,
                        context: ExportNameTemplate.Context,
                        fallback: (Int) -> String) -> [Assigned] {
         precondition(names.count == numbers.count)
-        var taken = Set<String>()
+        var uses: [String: Int] = [:]
         var out: [Assigned] = []
         out.reserveCapacity(names.count)
         for (i, raw) in names.enumerated() {
@@ -105,16 +104,10 @@ enum RegionExportNaming {
             c.number = numbers[i]
             var base = ExportNameTemplate.resolve(template, context: c)
             if base.isEmpty { base = fallbackName }
-            var candidate = base
-            var n = 1
-            while taken.contains(collisionKey(candidate)) {
-                n += 1
-                candidate = "\(base) (\(n))"
-            }
-            taken.insert(collisionKey(candidate))
-            out.append(Assigned(base: candidate, usedFallback: usedFallback,
-                                wasDeduplicated: n > 1))
+            uses[collisionKey(base), default: 0] += 1
+            out.append(Assigned(base: base, usedFallback: usedFallback, collides: false))
         }
+        for i in out.indices { out[i].collides = uses[collisionKey(out[i].base), default: 0] > 1 }
         return out
     }
 }

@@ -15,9 +15,9 @@ import Foundation
 //
 //  1. A CONFIRMED solo (the "solo on" attribute): persistent until it is turned off (Esc, ⇧⌫,
 //     s+⏎ on what is already confirmed). Carried by `soloedIDs` (objects confirmed one by one) and
-//     `soloedStemIDs` (stems confirmed wholesale, combinable: s+2+3+4).
+//     `soloedStemIDs` (stems confirmed wholesale: N held, then s).
 //  2. A TEMPORARY solo: tied to the "s" key being HELD (keyboard or toolbar button), and to the
-//     clicks that compose it while it is held (`toggleHeldSolo`). Writes nothing persistent:
+//     clicks and digits that compose it while it is held (`toggleHeldSolo`, `toggleHeldStemSolo`). Writes nothing persistent:
 //     `tempSoloRoots` is armed for the length of the hold and emptied on release. It does NOT OUST
 //     the confirmed one, it adds to it: "s" makes the selection heard ON TOP of what is already
 //     soloed, and releasing it gives back the listening as it was.
@@ -61,7 +61,14 @@ extension EditViewModel {
     // MARK: Derived state
 
     /// True if a confirmed solo (object or stem) is active.
-    var soloActive: Bool { !soloedIDs.isEmpty || !soloedStemIDs.isEmpty }
+    var soloActive: Bool { soloedObjectCount > 0 || soloedStemCount > 0 }
+
+    /// What a confirmed solo names and that still EXISTS. An object or a stem deleted keeps its place in the stored
+    /// sets — undoing the deletion brings it back soloed (M-MIX-34) — but filters nothing meanwhile.
+    var soloedObjectCount: Int { soloedIDs.reduce(0) { find(id: $1) == nil ? $0 : $0 + 1 } }
+    var soloedStemCount: Int { stems.reduce(0) { soloedStemIDs.contains($1.id) ? $0 + 1 : $0 } }
+    /// Something is stored, alive or not: the listening may have to be recomposed when the tree changes.
+    var soloIsStored: Bool { !soloedIDs.isEmpty || !soloedStemIDs.isEmpty || tempSoloRoots != nil }
 
     /// True if any solo (confirmed OR temporary) is currently filtering the listening → drives the
     /// dimming of inaudible objects.
@@ -88,21 +95,23 @@ extension EditViewModel {
     func toggleSoloForCurrentSelection() {
         // An EMPTY layer ("s" held, everything clicked out → silence) is read as such, and nothing is
         // frozen: falling back on the selection would confirm what one has just taken out.
-        let roots: Set<UUID>
+        let roots: Set<UUID>, buses = tempSoloStemIDs
         if let temp = tempSoloRoots        { roots = temp }
         else if let sel = timeSelection            { roots = objectIDs(onLanes: sel.lanes) }
         else                                       { roots = selectedIDs }
-        guard !roots.isEmpty else { return }
+        guard !roots.isEmpty || !buses.isEmpty else { return }
 
-        if roots.allSatisfy({ soloedIDs.contains($0) }) {
+        if roots.isSubset(of: soloedIDs), buses.isSubset(of: soloedStemIDs) {
             soloedIDs.subtract(roots)
+            soloedStemIDs.subtract(buses)
+            tempSoloStemIDs = []
             if var temp = tempSoloRoots {
                 temp.subtract(roots)
-                tempSoloRoots = temp.isEmpty ? nil : temp
-                if tempSoloRoots == nil { heldSoloActive = false }
+                settleTempLayer(temp)
             }
         } else {
             soloedIDs.formUnion(roots)
+            soloedStemIDs.formUnion(buses)
         }
         refreshSolo()
     }
@@ -115,12 +124,19 @@ extension EditViewModel {
     /// The same convention as s+⏎ on a single object: un-holding removes it from the temporary layer TOO, otherwise
     /// the click would have no audible effect for as long as "s" stayed held down.
     func toggleSoloHold(objectID id: UUID) {
+        // Mapping mode: the button designates its function and toggles nothing, like the mute's.
+        if controlLearn.active { learnTouched(.objectSwitch(objectID: id, kind: .solo)); return }
+        setSoloHold(objectID: id, !soloedIDs.contains(id))
+    }
+
+    /// The same, the state named instead of flipped: the door of a controller and of the API.
+    func setSoloHold(objectID id: UUID, _ on: Bool) {
+        guard soloedIDs.contains(id) != on else { return }
         if soloedIDs.contains(id) {
             soloedIDs.remove(id)
             if var temp = tempSoloRoots, temp.contains(id) {
                 temp.remove(id)
-                tempSoloRoots = temp.isEmpty ? nil : temp
-                if tempSoloRoots == nil { heldSoloActive = false }
+                settleTempLayer(temp)
             }
         } else {
             soloedIDs.insert(id)
@@ -128,7 +144,23 @@ extension EditViewModel {
         refreshSolo()
     }
 
-    /// s + N: toggles the solo of every element of a stem (combinable — s+2+3+4).
+    /// The temporary layer after something left it: nothing left in it, and it is gone.
+    private func settleTempLayer(_ roots: Set<UUID>) {
+        let kept = !roots.isEmpty || !tempSoloStemIDs.isEmpty
+        tempSoloRoots  = kept ? roots : nil
+        heldSoloActive = kept
+    }
+
+    /// S held, then N: the stem comes into (or out of) what is heard for as long as S is held (combinable — s+2+3+4).
+    /// A stem already confirmed leaves the confirmed solo, like the object one clicks (@see toggleHeldSolo).
+    func toggleHeldStemSolo(_ stemID: UUID) {
+        if soloedStemIDs.remove(stemID) != nil { tempSoloStemIDs.remove(stemID) }
+        else if tempSoloStemIDs.remove(stemID) == nil { tempSoloStemIDs.insert(stemID) }
+        settleHeldLayer(tempSoloRoots ?? [])
+        refreshSolo()
+    }
+
+    /// N held, then S: toggles the CONFIRMED solo of every element of a stem.
     func toggleStemSolo(_ stemID: UUID) {
         if soloedStemIDs.contains(stemID) { soloedStemIDs.remove(stemID) }
         else { soloedStemIDs.insert(stemID) }
@@ -137,10 +169,11 @@ extension EditViewModel {
 
     /// Esc / ⇧⌫: turns off every solo (confirmed AND temporary).
     func clearAllSolo() {
-        guard hasAnySolo else { return }
+        guard soloIsStored else { return }
         soloedIDs.removeAll()
         soloedStemIDs.removeAll()
         tempSoloRoots = nil
+        tempSoloStemIDs = []
         heldSoloActive = false
         refreshSolo()
     }
@@ -185,6 +218,7 @@ extension EditViewModel {
         guard heldSoloActive else { return }
         heldSoloActive = false
         tempSoloRoots  = nil
+        tempSoloStemIDs = []
         refreshSolo()
     }
 
@@ -223,7 +257,7 @@ extension EditViewModel {
     /// the click belongs to the hold of "s" (HUD + lifted on release): since the audition (⇧+space)
     /// was removed, it has no other possible master.
     private func settleHeldLayer(_ roots: Set<UUID>) {
-        let kept = !roots.isEmpty || soloKeyHeld
+        let kept = !roots.isEmpty || !tempSoloStemIDs.isEmpty || soloKeyHeld
         tempSoloRoots  = kept ? roots : nil
         heldSoloActive = kept
     }
@@ -243,7 +277,7 @@ extension EditViewModel {
     /// it is rebuilt. Called once the model AND the engine hold the new pieces, since
     /// `refreshAudibility` reads the tree. `pairs` is origin → new id.
     func inheritSolo(_ pairs: [(from: UUID, to: UUID)]) {
-        guard hasAnySolo else { return }
+        guard soloIsStored else { return }
         for (from, to) in pairs {
             if soloedIDs.contains(from) { soloedIDs.insert(to) }
             if var temp = tempSoloRoots, temp.contains(from) {
@@ -262,8 +296,7 @@ extension EditViewModel {
         for id in ids {
             if soloedIDs.remove(id) != nil { changed = true }
             if var temp = tempSoloRoots, temp.remove(id) != nil {
-                tempSoloRoots = temp.isEmpty ? nil : temp
-                if tempSoloRoots == nil { heldSoloActive = false }
+                settleTempLayer(temp)
                 changed = true
             }
         }
@@ -370,7 +403,7 @@ extension EditViewModel {
     /// composed on top (@see AudibilitySnapshot), they are not read here.
     private func isLeafAudible(_ leaf: SoundObject, parents: [UUID: UUID]) -> Bool {
         let sid = leaf.stemID ?? mainStemID
-        if soloedStemIDs.contains(sid) { return true }
+        if soloedStemIDs.contains(sid) || tempSoloStemIDs.contains(sid) { return true }
         return isInRootClosure(leaf.id, roots: soloRootIDs, parents: parents)
     }
 

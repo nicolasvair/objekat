@@ -130,7 +130,7 @@ extension EditViewModel {
         if old == new { return true }
         pushUndo()
         if let why = retargetSend(from: objectID, aux: old, to: new) {
-            _ = undoStack.popLast()          // nothing was written: the point goes with it
+            dropUndoPoint()          // nothing was written: the point goes with it
             refuse(why.text)
             return false
         }

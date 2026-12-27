@@ -6,7 +6,7 @@
 
 A. ⌥ + the drag of an infinite bus lays a COPY: the original stays, a copy on an occupied row gets its
    own row just below, the sends inside the block go to the copies, one undo.
-B. the object menu's `set_infinite`: the whole selection in one undo, absent when one object cannot be.
+B. the synoptic's box: the whole selection in one undo; the object menu says nothing of it.
 C. a ⇧-click leaves out the clips it only reaches through their crossfade, on either side.
 
 Exit: 0 if every assertion passes, 1 otherwise.
@@ -86,34 +86,27 @@ with ObjekatClient(SOCK) as c:
     check("A ⌥ on the clip: the infinite copy has its own row", len(buses) == 2 and len(set(buses)) == 2, olist())
     undo(); check("A … one undo", set(objs()) == before and rows(k, x) == [0, 1], olist())
 
-    # ── B. the menu ─────────────────────────────────────────────────────────────────────────
-    def entry(i, **kw):
-        e = [e for e in cmd("selection.context_click", id=i, zone="body", apply=False, **kw)["entries"]
-             if e["action"] == "set_infinite"]
-        return e[0] if e else None
-    def toggle(i): cmd("selection.context_action", id=i, action="set_infinite")
+    # ── B. the synoptic's box, and nothing in the menu (I-GRP-07, I-GRP-09) ─────────────────
+    def entry(i):
+        return [e for e in cmd("selection.context_click", id=i, zone="body", apply=False)["entries"]
+                if e["action"] == "set_infinite"]
+    def toggle(i): cmd("object.toggle_infinite", id=i)
 
     cmd("project.new"); x, y = aux(0, on=False), aux(0, on=False, start=20.0, end=25.0)
     k0 = clip(1, 1, 1); k1 = clip(1, 1, 3); g = cmd("group.create", ids=[k1])["id"]
-    g_row = rows(g)[0]
-    cmd("selection.set", ids=[x]); check("B one aux: offered, unticked", (entry(x) or {}).get("checked") is False, entry(x))
+    cmd("selection.set", ids=[x]); check("B one aux: not in the menu", entry(x) == [], entry(x))
     cmd("selection.set", ids=[x, y, g]); start = rows(x, y, g, k0)
+    check("B auxes and group: not in the menu", entry(x) == [], entry(x))
     toggle(x)
     check("B auxes and group: all infinite", inf(x, y, g) == [True] * 3, inf(x, y, g))
     check("B … each on its own row", len({o["lane"] for o in olist() if o["parent"] is None}) == 4, olist())
-    check("B … ticked now", (entry(x) or {}).get("checked") is True, entry(x))
     undo(); check("B … one undo", inf(x, y, g) == [False] * 3 and rows(x, y, g, k0) == start, olist())
     cmd("object.set_infinite", id=y, on=True); cmd("selection.set", ids=[x, y, g])
-    check("B mixed: unticked", (entry(x) or {}).get("checked") is False, entry(x))
-    toggle(x); check("B mixed: all on", inf(x, y, g) == [True] * 3, inf(x, y, g))
+    toggle(y); check("B mixed: all on, even from the one that is", inf(x, y, g) == [True] * 3, inf(x, y, g))
     toggle(x); check("B again: all off", inf(x, y, g) == [False] * 3, inf(x, y, g))
     undo(); check("B … one undo", inf(x, y, g) == [True] * 3, inf(x, y, g))
-    toggle(x)
-    cmd("selection.set", ids=[x, k0]); check("B a clip in the selection: absent", entry(x) is None, entry(x))
-    cmd("selection.set", ids=[k0]); check("B a clip alone: absent", entry(k0) is None, entry(k0))
-    cmd("group.expand", id=g, expanded=True); a2 = aux(9, on=False); inner = cmd("group.create", ids=[a2])["id"]
-    cmd("group.expand", id=inner, expanded=True); cmd("selection.set", ids=[a2])
-    check("B a child of a group: absent", entry(a2) is None, entry(a2))
+    cmd("selection.set", ids=[x, k0]); toggle(x)
+    check("B a clip in the selection: the box is this aux's alone", inf(x, y, g) == [False, True, True], inf(x, y, g))
 
     # ── C. ⇧-click ──────────────────────────────────────────────────────────────────────────
     D = 0.4; W = 0.1 * D

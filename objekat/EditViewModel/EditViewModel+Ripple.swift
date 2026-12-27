@@ -444,7 +444,7 @@ extension EditViewModel {
     private func rippleDeleteTimeSelectionAsked(lo: Double, hi: Double, container: UUID?, rows: Set<RippleRow>,
                                                 join: Bool) {
         // Read BEFORE anything writes `timeSelection` (its didSet drops the ruler origin). The
-        // band's marks live on the TIMELINE: a ripple scoped inside a group never moves them.
+        // band's marks and the loop live on the TIMELINE: a ripple scoped inside a group never moves them.
         let marksFollow = timeSelectionFromRuler && container == nil
         pushUndo()
         let rippled = rippleRemoveTimeRange(lo: lo, hi: hi, container: container, rows: rows,
@@ -455,11 +455,12 @@ extension EditViewModel {
         var marksMoved = false
         if marksFollow {
             let band = rippleMarkerLanes(removing: lo, hi)
-            let notes = rippleComments(removing: lo, hi)     // both run: no short-circuit
-            marksMoved = band || notes
+            let notes = rippleComments(removing: lo, hi)
+            let loop  = rippleLoopRegion(removing: lo, hi)   // all three run: no short-circuit
+            marksMoved = band || notes || loop
         }
         guard rippled || marksMoved else {
-            _ = undoStack.popLast()
+            dropUndoPoint()
             return
         }
         selectedIDs   = []
@@ -615,7 +616,7 @@ extension EditViewModel {
             } else { break }
             if rippleRemoveTimeRange(lo: span.lo, hi: span.hi, container: container, rows: rows) { closed = true }
         }
-        guard closed else { _ = undoStack.popLast(); return false }
+        guard closed else { dropUndoPoint(); return false }
         selectedIDs = []
         isDirty     = true
         return true
@@ -643,7 +644,7 @@ extension EditViewModel {
             if rippleRemoveTimeRange(lo: c.startTime, hi: c.endTime,
                                      container: container, rows: rows) { closed = true }
         }
-        guard closed else { _ = undoStack.popLast(); return false }
+        guard closed else { dropUndoPoint(); return false }
         selectedAnnotations = []
         isDirty = true
         return true
@@ -684,7 +685,7 @@ extension EditViewModel {
         defer { engine?.endPlaybackEdit() }
         pushUndo()
         guard rippleRemoveTimeRange(lo: range.lo, hi: range.hi, container: container, rows: rows) else {
-            _ = undoStack.popLast()
+            dropUndoPoint()
             return
         }
         // No `selectedIDs = []` here: the selection follows the matter, same rule as an ordinary

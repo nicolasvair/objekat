@@ -13,7 +13,7 @@ here: `input.key` and `scenario_shortcut_catalog_ui.py` are that test.
   F  a project file that carries a key mapping on a taken key: loaded, flagged `conflict`, inert, kept in the file
   G  learning: a taken key is refused (and the key is consumed), Esc cancels, a free key becomes the mapping, the filter
   H  expert mode on a key: toggle between two values of a parameter, momentary, invert
-  I  persistence: the key chord survives save / reopen; a key mapping never enters the undo
+  I  persistence: the key chord survives save / reopen; an undo of what it did leaves the key mapping alone
 
     ./scenario_mapping_keys.py /path/to/objekat.app
 
@@ -217,6 +217,14 @@ def body(c):
     c.send("mapping.remove", {"id": m_tog})
     c.send("mapping.remove", {"id": m_f5})
 
+    two = [add(c, src_key(F8), t_mute(o)) for o in (a, b)]
+    was = (muted(c, a), muted(c, b))
+    key(c, F8); key(c, F8, down=False)
+    check("D12 one key, two targets: both move (I-CTL-05)", (muted(c, a), muted(c, b)) == (not was[0], not was[1]), (was, muted(c, a), muted(c, b)))
+    key(c, F8); key(c, F8, down=False)
+    check("D13 pressed again, both come back", (muted(c, a), muted(c, b)) == was, (muted(c, a), muted(c, b)))
+    for i in two: c.send("mapping.remove", {"id": i})
+
     # ── E ---------------------------------------------------------------------------------------------------
     section("E  who has a key")
     reset(c)
@@ -401,9 +409,8 @@ def body(c):
     r = key(c, F6, ["alt", "shift"])
     check("I4 ... and it serves", r["outcome"] == "user" and muted(c, a2) is True, r)
     key(c, F6, ["alt", "shift"], down=False)
-    undone = refused(c, "edit.undo")
-    check("I5 the press that muted the object laid its own undo point: one undo takes the mute back",
-          undone is None and muted(c, a2) is False, (undone, muted(c, a2)))
+    refused(c, "edit.undo")                                   # the release brought everything back: that step is gone (M-APP-07)
+    check("I5 pressed then released: un-muted, and an undo has nothing of it to take back", muted(c, a2) is False)
     check("I6 an undo does not take the key mapping away", len([m for m in listing(c) if m["source"]["type"] == "key"]) == 1)
 
 

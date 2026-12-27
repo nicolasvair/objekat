@@ -186,6 +186,11 @@ final class CommandServer {
         connection.start()
     }
 
+    /// The client behind it has been stopped: what it had sent and is still waiting is not run, what it sends is not read.
+    func dropConnections(_ ids: Set<UUID>) {
+        for connection in connections.values where ids.contains(connection.id) { connection.drop() }
+    }
+
     // MARK: - One client connection
 
     /// A JSON-lines stream. The requests of one client are handled IN SERIES: without that, two
@@ -202,6 +207,7 @@ final class CommandServer {
         private var pending: [Data] = []
         private var isDraining = false
         private var closed = false
+        private var dropped = false
 
         /// A safeguard: a line that never ends (a client that never sends a `\n`) must not let the
         /// buffer grow without limit.
@@ -273,6 +279,7 @@ final class CommandServer {
         }
 
         private func process(_ line: Data) async {
+            guard !dropped else { return }
             let response: JSONValue
             do {
                 let request = try JSONValue.decode(line: line)
@@ -297,6 +304,11 @@ final class CommandServer {
             }
             data.append(UInt8(ascii: "\n"))
             connection.send(content: data, completion: .contentProcessed { _ in })
+        }
+
+        func drop() {
+            dropped = true
+            close()
         }
 
         func close() {

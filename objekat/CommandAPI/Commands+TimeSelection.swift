@@ -243,15 +243,15 @@ extension CommandRegistry {
                  summary: "Performs an entry of the OBJECT menu, by its machine name "
                         + "(`selection.context_click` lists them in `entries`: `disband_group`, "
                         + "`consolidate_group`, `consolidate_clip`, `consolidate_linked`, "
-                        + "`consolidate_each`, `deconsolidate`, `group_selection`, `heal_groups`, `set_infinite`, `create_aux`, "
-                        + "`create_midi_clip`, `set_color`, `create_fx_link`, `run_script`). `id` is "
+                        + "`consolidate_each`, `deconsolidate`, `group_selection`, `heal_groups`, `create_aux`, "
+                        + "`create_midi_clip`, `set_color`, `run_script`). `id` is "
                         + "the object the click lands on (omit it for an empty lane). The scope is "
                         + "the SELECTION by default — the object clicked is selected first when it "
                         + "is not part of it, exactly as the right click does — or, with "
                         + "`apply_to_zone`, the TIME SELECTION: the objects are isolated on its "
                         + "bounds and the action applies to the pieces inside the range and "
                         + "nothing else (then the selection is those pieces). In zone scope "
-                        + "dissolve / deconsolidate / colour / FX link are ONE undo step; "
+                        + "dissolve / deconsolidate / colour are ONE undo step; "
                         + "consolidating and scripts isolate with an undo step of their own, then "
                         + "act (two steps). `args`: `color_hex` (\"#RRGGBB\") or `color_index` (int, or null = the stem's) "
                         + "for `set_color`; `plugin` (the script's name) and `entry` (its index, "
@@ -555,8 +555,8 @@ extension CommandRegistry {
                         + "on the SELECTED lanes only, bounded by the container (a group ripples alone, "
                         + "the outside does not move; the container's window shrinks only if every one "
                         + "of its lanes was selected). A selection traced in the RULER "
-                        + "(`timesel.set from_ruler`) also ripples the marker band: marks after the "
-                        + "range slide back, points inside it go, regions lose the overlap "
+                        + "(`timesel.set from_ruler`) also ripples the marker band and the playback loop: marks after "
+                        + "the range slide back, points inside it go, regions and the loop lose the overlap "
                         + "(`markers_follow`). An object that mappings are aimed at and the passage cuts in two asks, or takes `mapping_on_cut`.",
                  params: [CommandRegistry.mappingOnCutSpec, CommandRegistry.joinGroupsSpec],
                  undo: .handled) { p in
@@ -612,13 +612,23 @@ extension CommandRegistry {
                  summary: "Duplicate time (⌥⌘D): the zone is copied right after itself and "
                         + "everything after it is pushed further by its length — insert time at the "
                         + "zone's end, then ⌘D into the blank, one undo step. The copy is left "
-                        + "selected (the ruler's if the zone was). `invalid_state` if there is no "
-                        + "selection, if it is refused or if nothing changed.",
-                 params: [CommandRegistry.joinGroupsSpec],
+                        + "selected (the ruler's if the zone was). Without a zone, the selected objects "
+                        + "(or `ids`) are duplicated and what follows them on their rows is pushed. "
+                        + "`invalid_state` if there is nothing selected, if it is refused or if nothing changed.",
+                 params: [ParamSpec("ids", "array<uuid>", required: false, "Objects to duplicate instead of the zone."),
+                          CommandRegistry.joinGroupsSpec, CommandRegistry.copiedPluginsSpec],
                  undo: .handled) { p in
+            try CommandRegistry.checkCopiedPlugins(p)
             let vm = try CommandContext.shared.requireViewModel()
+            if p.raw["ids"] != nil {
+                vm.timeSelection = nil
+                vm.selectIDs(Set(try CommandAdapters.existingIDs(try p.uuids("ids"), in: vm)))
+            }
             guard let sel = vm.timeSelection else {
-                throw CommandError(code: .invalid_state, message: "no time selection")
+                guard vm.duplicateSelectedInserting(joinGroups: try CommandRegistry.joinGroups(from: p)) else {
+                    throw CommandError(code: .invalid_state, message: "nothing to duplicate")
+                }
+                return .object(["ids": .array(vm.selectedIDs.map { .string($0.uuidString) })])
             }
             guard vm.duplicateTimeSelectionInserting(joinGroups: try CommandRegistry.joinGroups(from: p)) else {
                 throw CommandError(code: .invalid_state, message: "nothing to duplicate")
@@ -628,6 +638,7 @@ extension CommandRegistry {
 
         register("timesel.group",
                  summary: "Groups the content of the time selection (objects that straddle it are cut).",
+                 params: [Self.newGroupStemParam],
                  undo: .handled) { _ in
             let vm = try CommandContext.shared.requireViewModel()
             guard let selection = vm.timeSelection else {
@@ -730,7 +741,9 @@ extension CommandRegistry {
 
         register("clipboard.paste",
                  summary: "Pastes the clipboard: at the time selection if there is one, at the playhead otherwise.",
-                 undo: .bus) { _ in
+                 params: [CommandRegistry.copiedPluginsSpec],
+                 undo: .bus) { p in
+            try CommandRegistry.checkCopiedPlugins(p)
             let vm = try CommandContext.shared.requireViewModel()
             guard vm.clipboard != nil || vm.crossProjectPastePendingHook?() == true else {
                 throw CommandError(code: .invalid_state, message: "clipboard empty")
@@ -772,13 +785,12 @@ extension CommandRegistry {
             "title": .string(e.title),
             "enabled": .bool(e.isEnabled),
         ]
+        if !e.isEnabled, let why = e.toolTip { o["reason"] = .string(why) }
         switch e.action {
         case .setColor:
             o["checked"] = .bool(e.isChecked)
             if case .index(let i)? = e.currentColor { o["color_index"] = .int(i) } else { o["color_index"] = .null }
             if case .hex(let h)? = e.currentColor { o["color_hex"] = .string(ObjectColorChoice.format(h)) } else { o["color_hex"] = .null }
-        case .setInfinite:
-            o["checked"] = .bool(e.isChecked)
         case .runExtension(let pluginID, let index):
             if let plugin = ExtensionRegistry.shared.plugins.first(where: { $0.id == pluginID }) {
                 o["plugin"] = .string(plugin.displayName)

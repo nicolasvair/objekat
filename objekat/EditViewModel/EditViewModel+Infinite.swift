@@ -58,14 +58,13 @@ extension EditViewModel {
         isDirty = true
     }
 
-    /// True when the 'Infinite' entry of the object menu makes sense for ALL of `ids`: top-level auxes and
-    /// groups only — one clip, one consolidated instance or one child of a group among them, and it is not
-    /// offered. The stage of an open consolidated object is a group for the time of the edit only: left out.
+    /// True when infinite makes sense for ALL of `ids`: top-level auxes and groups only — no clip, no
+    /// consolidated instance, no child of a group among them. The stage of an open consolidated object is a group for the time of the edit only: left out.
     func canToggleInfinite(_ ids: Set<UUID>) -> Bool {
         !ids.isEmpty && ids.allSatisfy { canMakeInfinite($0) && !isSessionScaffold($0) }
     }
 
-    /// Turns infinite on / off for several objects in ONE undo point (the object menu). Nothing happens
+    /// Turns infinite on / off for several objects in ONE undo point. Nothing happens
     /// when one of them cannot (@see canToggleInfinite) or when they all are already as asked.
     func setObjectsInfinite(ids: Set<UUID>, on: Bool) {
         guard canToggleInfinite(ids) else { return }
@@ -100,30 +99,17 @@ extension EditViewModel {
         }
     }
 
-    /// What a row would answer to an infinite bus set down on it: the row itself, plus the bus it
-    /// would trade places with. `nil` = refused, and asking costs nothing — the hand's preview
-    /// reads it on every frame so the refusal is SEEN before the hand lets go.
+    /// The row an infinite bus set down on `target` would take, `nil` = refused; asking costs nothing — the hand's
+    /// preview reads it on every frame, so the refusal is SEEN before the hand lets go.
     ///
-    /// A bus is a BAND and not a block: it takes the whole width of its row, so "which row" is the
-    /// only question its move asks, and a row that already holds matter has no room left for it.
-    /// Three cases, and the middle one is what makes the gesture worth having:
-    ///
-    ///  • an EMPTY row → it simply goes there;
-    ///  • a row holding ONE other infinite bus and nothing else → the two SWAP. Reordering a
-    ///    stack of buses is what one reaches for this gesture to do, and without the swap it
-    ///    would need a free row to shuffle through — two full-width bands trading rows is exact,
-    ///    reversible, and leaves every other object where it was;
-    ///  • anything else (a clip, a group, several objects) → REFUSED. The bus would cover them
-    ///    whole, which is the very thing `moveInfiniteBusToOwnLane` exists to avoid at creation.
-    ///
-    /// The row it already sits on is refused too: there is nothing to do there, and saying so here
-    /// is what keeps an empty undo point off the stack at the end of a gesture that went nowhere.
-    func infiniteBusLanding(id: UUID, toLane target: Int) -> (lane: Int, swaps: UUID?)? {
+    /// A bus is a BAND: it takes the whole width of its row, so "which row" is the only question its move asks, and
+    /// only an EMPTY one takes it (I-GRP-08) — neither matter nor another infinite. Its own row is refused too: nothing
+    /// to do there, and saying so keeps an empty undo point off the stack.
+    func infiniteBusLanding(id: UUID, toLane target: Int) -> Int? {
         guard let bus = find(id: id), bus.isInfiniteBus,
               items.contains(where: { $0.id == id }) else { return nil }
         let lane = max(0, target)
-        guard let landing = infiniteBlockLanding(ids: [id], by: lane - bus.lane) else { return nil }
-        return (lane, landing.displaced.keys.first)
+        return infiniteBlockLanding(ids: [id], by: lane - bus.lane) == nil ? nil : lane
     }
 
     // MARK: - Several at once (19 December 2026)
@@ -140,30 +126,21 @@ extension EditViewModel {
     /// The rows a block would land on, `delta` base rows further: the single bus's rule
     /// (@see infiniteBusLanding), read over the whole block. `nil` = refused WHOLE.
     ///
-    ///  • an infinite bus of the block never lands on a row that holds finite matter staying there;
-    ///  • the infinite buses standing where the block arrives take the rows it leaves, in order (the
-    ///    swap, for any number of them) — refused when it leaves too few free ones;
-    ///  • a finite object of the block lands as any drop does: it overwrites. Not the stage of an open
-    ///    consolidated object, though.
-    func infiniteBlockLanding(ids: Set<UUID>, by delta: Int) -> (lanes: [UUID: Int], displaced: [UUID: Int])? {
+    ///  • an infinite bus of the block only lands on a row that holds nothing staying there;
+    ///  • a finite object of the block never lands on the row of an infinite one staying there; elsewhere it lands as
+    ///    any drop does: it overwrites. Not the stage of an open consolidated object, though.
+    func infiniteBlockLanding(ids: Set<UUID>, by delta: Int) -> [UUID: Int]? {
         let block = items.filter { ids.contains($0.id) }
         guard delta != 0, let top = block.map(\.lane).min(), top + delta >= 0 else { return nil }
         let rest = items.filter { !ids.contains($0.id) }
-        let finiteRows = Set(rest.filter { !$0.isInfiniteBus }.map(\.lane))
-        let targets = Set(block.map { $0.lane + delta })
         for o in block {
-            if o.isInfiniteBus {
-                if finiteRows.contains(o.lane + delta) { return nil }
-            } else if rest.contains(where: {
-                isSessionScaffold($0.id) && $0.lane == o.lane + delta
-                    && $0.startTime < o.startTime + o.duration && $0.startTime + $0.duration > o.startTime
+            if rest.contains(where: {
+                guard $0.lane == o.lane + delta else { return false }
+                return o.isInfiniteBus || $0.isInfiniteBus || (isSessionScaffold($0.id)
+                    && $0.startTime < o.startTime + o.duration && $0.startTime + $0.duration > o.startTime)
             }) { return nil }
         }
-        let pushed = rest.filter { $0.isInfiniteBus && targets.contains($0.lane) }.sorted { $0.lane < $1.lane }
-        let free = Set(block.map(\.lane)).subtracting(targets).subtracting(rest.map(\.lane)).sorted()
-        guard pushed.count <= free.count else { return nil }
-        return (Dictionary(uniqueKeysWithValues: block.map { ($0.id, $0.lane + delta) }),
-                Dictionary(uniqueKeysWithValues: zip(pushed.map(\.id), free)))
+        return Dictionary(uniqueKeysWithValues: block.map { ($0.id, $0.lane + delta) })
     }
 
     /// The base rows a travel of `dl` DISPLAY rows means for the block held by `id` (the row under the
@@ -184,16 +161,15 @@ extension EditViewModel {
     @discardableResult
     func moveInfiniteBlock(ids: Set<UUID>, by delta: Int, notes: Set<UUID> = []) -> Bool {
         guard let landing = infiniteBlockLanding(ids: ids, by: delta) else { return false }
-        let finite = Set(landing.lanes.keys.filter { find(id: $0)?.isInfiniteBus != true })
+        let finite = Set(landing.keys.filter { find(id: $0)?.isInfiniteBus != true })
         // The crossfades follow the objects that carry them, as in any move (@see commitMoveDrop).
         withCrossfadeRefit(around: finite) {
             batchItemsMutation {
-                for (id, lane) in landing.displaced { updateLane(id: id, lane: lane) }
-                for (id, lane) in landing.lanes { updateLane(id: id, lane: lane) }
+                for (id, lane) in landing { updateLane(id: id, lane: lane) }
             }
             // The lane only reaches the engine through `syncPosition` — a bus whose row had moved in
             // the model alone would still be fed by its old carrying track.
-            for id in Array(landing.displaced.keys) + Array(landing.lanes.keys) {
+            for id in landing.keys {
                 if let obj = find(id: id) { syncPosition(obj) }
             }
         }
@@ -209,17 +185,17 @@ extension EditViewModel {
 
     // MARK: - ⌥: the copy of what an infinite bus carries
 
-    /// True if a copy of the block can be laid `delta` base rows further. A copy never refuses an occupied
-    /// row (an infinite copy gets a row of its own, @see settleCopiedRows); only the stage of an open
-    /// consolidated object does, which is neither overwritten nor copied.
+    /// True if a copy of the block can be laid `delta` base rows further. An infinite copy refuses no occupied
+    /// row (it gets one of its own, @see settleCopiedRows); a finite one refuses an infinite's row (M-GRP-14)
+    /// and the stage of an open consolidated object, which is neither overwritten nor copied.
     func canCopyInfiniteBlock(ids: Set<UUID>, by delta: Int) -> Bool {
         let block = items.filter { ids.contains($0.id) }
         guard delta != 0, let top = block.map(\.lane).min(), top + delta >= 0,
               !block.contains(where: { isSessionScaffold($0.id) }) else { return false }
         return !block.contains { o in
             !o.isInfiniteBus && items.contains {
-                isSessionScaffold($0.id) && $0.lane == o.lane + delta
-                    && $0.startTime < o.startTime + o.duration && $0.startTime + $0.duration > o.startTime
+                $0.lane == o.lane + delta && ($0.isInfiniteBus || (isSessionScaffold($0.id)
+                    && $0.startTime < o.startTime + o.duration && $0.startTime + $0.duration > o.startTime))
             }
         }
     }
@@ -252,14 +228,12 @@ extension EditViewModel {
     }
 
     /// The rows of freshly laid copies: an infinite copy landing on an occupied row gets its own just below
-    /// (@see sanitizeInfiniteConflicts), and an infinite bus met by a finite copy gets its own likewise
-    /// (@see giveInfiniteBusesOwnRow). No undo of its own.
+    /// (@see sanitizeInfiniteConflicts). No undo of its own.
     func settleCopiedRows(_ ids: [UUID]) {
         let placed = items.filter { ids.contains($0.id) }.sorted { $0.lane < $1.lane }
         syncingMovedRows {
             sanitizeInfiniteConflicts(newlyPlaced: placed.filter(\.isInfiniteBus).map(\.id))
         }
-        giveInfiniteBusesOwnRow(metBy: Set(placed.filter { !$0.isInfiniteBus }.map(\.id)))
     }
 
     /// Moves an infinite bus onto another TOP-LEVEL row, by the rule above. Returns the row it
@@ -271,21 +245,8 @@ extension EditViewModel {
     func moveInfiniteBus(id: UUID, toLane target: Int) -> Int? {
         guard let bus = find(id: id),
               let landing = infiniteBusLanding(id: id, toLane: target),
-              moveInfiniteBlock(ids: [id], by: landing.lane - bus.lane) else { return nil }
-        return landing.lane
-    }
-
-    /// After a move that changed rows: every infinite bus now sharing its row with one of `ids` — or
-    /// being one of them and landed on others — gets a row of its own just below, as after a paste
-    /// (@see sanitizeInfiniteConflicts). No undo of its own.
-    func giveInfiniteBusesOwnRow(metBy ids: Set<UUID>) {
-        let rows = Set(items.filter { ids.contains($0.id) }.map(\.lane))
-        let buses = items.filter { $0.isInfiniteBus && rows.contains($0.lane) }.map(\.id)
-        guard !buses.isEmpty else { return }
-        let before = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0.lane) })
-        for id in buses { moveInfiniteBusToOwnLane(id: id) }
-        // The lane only reaches the engine through `syncPosition` (@see moveInfiniteBlock).
-        for o in items where before[o.id] != o.lane { syncPosition(o) }
+              moveInfiniteBlock(ids: [id], by: landing - bus.lane) else { return nil }
+        return landing
     }
 
     /// The starts of `anchors` a horizontal travel acts on: an infinite bus has none.
@@ -293,9 +254,14 @@ extension EditViewModel {
         anchors.filter { find(id: $0.key)?.isInfiniteBus != true }.mapValues(\.start)
     }
 
-    /// Toggles infinite (context menu / inspector).
+    /// The box of the synoptic (I-GRP-07, the only door). Over a selection that can all be infinite, it answers for
+    /// the whole of it: a mixed one becomes all infinite (I-GRP-09).
     func toggleObjectInfinite(id: UUID) {
         guard let obj = find(id: id) else { return }
+        if selectedIDs.count > 1, selectedIDs.contains(id), canToggleInfinite(selectedIDs) {
+            setObjectsInfinite(ids: selectedIDs, on: !selectedIDs.allSatisfy { find(id: $0)?.isInfinite == true })
+            return
+        }
         setObjectInfinite(id: id, on: !obj.isInfinite)
     }
 

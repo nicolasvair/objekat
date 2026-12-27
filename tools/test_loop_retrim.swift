@@ -1,12 +1,14 @@
-// The loop-anchored retrim of a LOOPING clip (`Shared/LoopRetrim.swift`), asserted with no screen.
+// The loop-anchored retrim of a LOOPING clip (`Shared/ClipReading.swift`, `Shared/LoopRetrim.swift`), asserted with no screen.
 //
-//     swiftc -parse-as-library ../objekat/Shared/LoopRetrim.swift test_loop_retrim.swift -o /tmp/looptrim && /tmp/looptrim
+//     swiftc -parse-as-library ../objekat/Shared/LoopRetrim.swift ../objekat/Shared/ClipReading.swift \
+//         ../objekat/SoundObject/{SpeedWarp,Automation,AutomationCurveMath,AutomationCurveShape}.swift shim_send_range.swift \
+//         test_loop_retrim.swift -o /tmp/looptrim && /tmp/looptrim
 //
 // A model of what is HEARD stands in for the engine: at timeline instant `t`, a clip whose left
 // edge is at `startTime`, entering its file at `sourceOffset`, with IN/OUT bounds `a`/`b` (local
 // seconds) plays the file at
 //     fileIN + posmod(t − g, P)·v     with  g = startTime + min(0, a),  P = (b − a)
-// (the engine's loop reader and `WaveformDrawing.LoopFold`). The retrim must leave that function
+// (the engine's loop reader and the drawing, @see ClipReading). The retrim must leave that function
 // unchanged at every instant that stays inside the window.
 // Exit: 0 if every assertion passes, 1 otherwise.
 
@@ -41,10 +43,10 @@ struct Clip {
 
     /// The window's left edge goes to `newStart`.
     func retrimmed(to newStart: Double) -> Clip {
-        guard let w = LoopRetrim.anchored(startTime: start, sourceOffset: so, speedRatio: v,
-                                          fileLoopIn: fileIn, fileLoopOut: fileOut,
-                                          newStart: newStart) else { return self }
-        return Clip(start: newStart, so: w.sourceOffset, v: v, a: w.loopStart, b: w.loopEnd)
+        let w = ClipReading(sourceOffset: so, duration: 100, fileDuration: 0, warp: SpeedWarp(staticRate: v),
+                            isReversed: false, loopStart: a, loopEnd: b)
+            .window(movedBy: newStart - start, duration: 100 - (newStart - start), warp: SpeedWarp(staticRate: v))
+        return Clip(start: newStart, so: w.sourceOffset, v: v, a: w.loopStart!, b: w.loopEnd!)
     }
 }
 
@@ -127,9 +129,11 @@ func maxDiff(_ x: Clip, _ y: Clip, from: Double, to: Double) -> Double {
     check("T7 slice: identical", maxDiff(slice, t7, from: 1.1, to: 4) < 1e-6)
     check("T7 slice: stays within [fileIN, fileOUT)", t7.so >= 0.25 - 1e-9 && t7.so < 0.75, "\(t7.so)")
 
-    // ── no period → nil (the ordinary trim stays in charge) ──────────────────────────────────
-    check("degenerate loop: nil", LoopRetrim.anchored(startTime: 0, sourceOffset: 0, speedRatio: 1,
-                                                       fileLoopIn: 0.5, fileLoopOut: 0.5, newStart: 1) == nil)
+    // ── no period → no lap (the ordinary trim stays in charge) ───────────────────────────────
+    let flat = ClipReading(sourceOffset: 0, duration: 4, fileDuration: 0, warp: SpeedWarp(staticRate: 1),
+                           isReversed: false, loopStart: 0.5, loopEnd: 0.5)
+    check("degenerate loop: no lap, the offset follows the edge", flat.lap == nil
+          && near(flat.window(movedBy: 1, duration: 3, warp: SpeedWarp(staticRate: 1)).sourceOffset, 1))
 
     // ── a zero trim changes nothing ─────────────────────────────────────────────────────────
     let t0 = base.retrimmed(to: 2)
@@ -240,27 +244,20 @@ func maxDiff(_ x: Clip, _ y: Clip, from: Double, to: Double) -> Double {
     check("G5 IN inside: content moves by -a, IN = -0.1", near(g5.shift, -0.25) && near(g5.loopStart, -0.1), "\(g5)")
     check("G6 no period: nil", LoopRetrim.porthole(startTime: 0, loopStart: 1, loopEnd: 1, at: 2, allowEarlier: true) == nil)
 
-    // ── the RIGHT half of a cut looping group: the pattern ROTATED onto its edge (`rotation`) ──
+    // ── the RIGHT half of a cut looping group (M-GRP-08): the content whole, in its order, carried by one shift ──
+
     // What is heard at T by a looping group (start S, IN = S + a, period P), as a point of its CONTENT:
     //     m(T) = IN + posmod(T − O, P),   O = min(S, IN).
-    // The right half (start c, IN = 0 → O = c) must hear, at every T ≥ c, the content point m(T)
-    // carried by `move` — i.e. its own m'(T) = c + posmod(T − c, P) must be `y + move(y)` for y = m(T).
+    // The right half (start c, its own a' and content carried by `shift`) must hear the same point at every T ≥ c.
     func posmod(_ x: Double, _ p: Double) -> Double { let r = x.truncatingRemainder(dividingBy: p); return r < 0 ? r + p : r }
     func heardOK(S: Double, a: Double, P: Double, c: Double) -> (Bool, String) {
-        guard let r = LoopRetrim.rotation(startTime: S, loopStart: a, loopEnd: a + P, at: c) else { return (false, "nil") }
-        let inAbs = S + a, origin = min(S, inAbs)
+        guard let r = LoopRetrim.porthole(startTime: S, loopStart: a, loopEnd: a + P, at: c, allowEarlier: false) else { return (false, "nil") }
+        if r.loopStart > 0 || r.loopStart <= -P || !near(r.loopEnd - r.loopStart, P) { return (false, "bounds: \(r)") }
         for i in 0..<400 {
             let T = c + Double(i) * (3 * P / 400)
-            let ph = posmod(T - origin, P)
-            if ph < 1e-6 || P - ph < 1e-6 { continue }       // ON a wrap: OUT ≡ IN, the float decides the side
-            let y = inAbs + ph                                // the content point heard before the cut
-            let heardNew = c + posmod(T - c, P)              // the right half's own fold (IN = 0 at c)
-            let carried = y + r.move(forStart: y)
-            // the same point of the pattern, modulo a whole period of the new fold (y = OUT ≡ IN)
-            let d = posmod(carried - heardNew + P / 2, P) - P / 2
-            if abs(d) > 1e-7 { return (false, "T=\(T) y=\(y) carried=\(carried) heard=\(heardNew) \(r)") }
-            // and the carried point lies INSIDE the new window's first repeat [c, c + P]
-            if carried < c - 1e-7 || carried > c + P + 1e-7 { return (false, "outside: \(carried) \(r)") }
+            let ph = posmod(T - min(S, S + a), P), ph2 = posmod(T - (c + r.loopStart), P)
+            if min(ph, P - ph) < 1e-6 { continue }           // ON a wrap: OUT ≡ IN, the float decides the side
+            if abs((S + a + ph + r.shift) - (c + r.loopStart + ph2)) > 1e-7 { return (false, "T=\(T) \(ph) \(ph2) \(r)") }
         }
         return (true, "")
     }
@@ -273,16 +270,7 @@ func maxDiff(_ x: Clip, _ y: Clip, from: Double, to: Double) -> Double {
         ("R6 first repeat, before any wrap",   0,   0,    2,   0.7),
         ("R7 user's case: P = 3.038, cut at 5", 0,  0,    3.037974683544304, 5),
     ]
-    for (name, S, a, P, c) in rCases { let (ok, why) = heardOK(S: S, a: a, P: P, c: c); check(name + ": heard identically, inside its window", ok, why) }
-    let rb = LoopRetrim.rotation(startTime: 0, loopStart: 0, loopEnd: 1, at: 3.0)!
-    check("R8 boundary: no rotation (φ = 0, no cut), whole periods", rb.phi == 0 && rb.cuts.isEmpty && near(rb.shift, 3), "\(rb)")
-    let rn = LoopRetrim.rotation(startTime: 0, loopStart: 0, loopEnd: 1, at: 3.0 - 1e-12)!
-    check("R9 a hair before a boundary counts as ON it", rn.phi == 0 && near(rn.shift, 3), "\(rn)")
-    let rm = LoopRetrim.rotation(startTime: 0, loopStart: 0, loopEnd: 1, at: 2.3)!
-    check("R10 regions: pre +φ, head +P, tail 0, post +φ (+ shift)",
-          near(rm.move(forStart: -0.5), 2 + 0.3) && near(rm.move(forStart: 0.1), 2 + 1)
-          && near(rm.move(forStart: 0.5), 2) && near(rm.move(forStart: 1.2), 2 + 0.3), "\(rm)")
-    check("R11 no period: nil", LoopRetrim.rotation(startTime: 0, loopStart: 1, loopEnd: 1, at: 2) == nil)
+    for (name, S, a, P, c) in rCases { let (ok, why) = heardOK(S: S, a: a, P: P, c: c); check(name + ": heard identically", ok, why) }
 
     print("\n\(total) assertions, \(fails.count) failed")
     print(fails.isEmpty ? "ALL PASS" : "FAILED:\n  " + fails.joined(separator: "\n  "))

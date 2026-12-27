@@ -10,7 +10,7 @@ refait le lecteur (ce que fait un changement de carte ou de tampon) : la boucle 
 import argparse, os, sys, time, types
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE + "/moteur-rust-etape0")
 a = argparse.ArgumentParser(); a.add_argument("--app", required=True); a.add_argument("--work", required=True); a.add_argument("--engine", default="rust"); o = a.parse_args()
-os.environ.update(OREF_AUDIO="--virtual-audio=sr:48000,bs:256", OREF_ARGS="--virtual-midi" + (" --engine=rust" if o.engine == "rust" else ""), OBJ_SKIP_REAL_CARD="1")
+os.environ.update(OREF_AUDIO="--virtual-audio=sr:48000,bs:256", OREF_ARGS="--virtual-midi" + " --engine=" + o.engine, OBJ_SKIP_REAL_CARD="1")
 import reference as ref
 bad = 0
 def check(what, good, more=""):

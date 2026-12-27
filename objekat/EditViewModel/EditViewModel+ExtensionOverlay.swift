@@ -27,6 +27,7 @@ extension EditViewModel {
     /// A different document is on screen (load, new project, tab switch): what a script showed
     /// about the previous one means nothing here, and its panel's object is gone.
     func resetExtensionSessionState() {
+        stopExtensionParts()
         scriptOverlays.clearAll()
         scriptPanels.closeAll(reason: .closed)
         scriptCanvases.closeAll(reason: .closed)

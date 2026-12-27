@@ -334,14 +334,14 @@ try:
     idle()
     no_layout = ' layout="' not in open(p2).read()
     print("       P2's lowpass saved with no layout: %s, width %s" % (no_layout, layout(q, lq)))
-    # P1: the same plugin, same settings, put in STEREO — then P2 opened at once (P1's instances are parked).
+    # P1: the same plugin, same settings, put in MONO — then P2 opened at once (P1's instances are parked).
     send("project.new")
     p1 = os.path.join(WORK, "parking_p1.objekat")
     send("project.save_as", {"path": p1})
     r1 = send("object.add", {"path": MONO, "lane": 0, "start": 0.0})["id"]
     l1 = send("plugin.add", {"host": r1, "identifier": AU_LOWPASS})["plugin"]["id"]
     idle()
-    send("plugin.set_channel_layout", {"host": r1, "plugin": l1, "variant": "stereo"})
+    send("plugin.set_channel_layout", {"host": r1, "plugin": l1, "variant": "mono"})
     idle()
     send("project.save")
     idle()
@@ -350,7 +350,7 @@ try:
     w = layout(q, lq)
     print("       P2 reopened right after: its lowpass is %s" % (w,))
     if no_layout:
-        check("parking: P2's lowpass keeps its own width (mono), not the parked stereo one's", w[0] == "mono", w)
+        check("parking: P2's lowpass keeps its own width (stereo, the insertion's rule), not the parked mono one's", w[0] == "stereo", w)
 
     section("gestures of the report: '+' branch beside A, a copy of A in it, deleted and re-made, a new process")
     send("project.new")

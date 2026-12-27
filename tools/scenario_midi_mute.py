@@ -82,6 +82,7 @@ class App:
                 break
             time.sleep(0.25)
         self.c = ObjekatClient(self.sock).connect()
+        self.c.send("debug.export_keeps_solo", {"on": True})   # a file ignores the solo (S-EXP-04): this is how it is heard
         RUST[0] = self.c.on_rust()
         self.c.send("project.new")
         insts = self.c.send("plugin.list_available", {"instruments_only": True})["plugins"]

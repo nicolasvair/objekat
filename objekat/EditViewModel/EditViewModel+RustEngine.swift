@@ -30,12 +30,6 @@ private final class RustDocumentFeed: @unchecked Sendable {
     }
 }
 
-/// A solo, as the Rust engine reads it: its presence says the mutes and the sends of the document are already composed.
-struct RustListening: Codable {
-    /// Heard only through what they send to a soloed aux: their direct output is cut, after their every tap.
-    var wetOnly: [UUID]
-}
-
 extension EditViewModel {
 
     /// A document on its way to the Rust engine: what it plays is still the previous one (`wait_idle`).
@@ -43,9 +37,14 @@ extension EditViewModel {
 
     /// The document as it is HEARD: a solo is a listening state, never written in the model, and the Rust engine knows
     /// the document only. The rule stays the one of `AudibilitySnapshot`; here it is laid on a copy.
-    private func underListening(_ asked: ProjectDocument) -> ProjectDocument {
+    /// `inFile`: an export, which ignores the solo (S-EXP-04).
+    private func underListening(_ asked: ProjectDocument, inFile: Bool = false) -> ProjectDocument {
         let doc = withoutLetGoFiles(withoutRefusedRoutes(asked))
-        guard audibility.soloActive else { return doc }        // the plain mutes: the engine reads them itself
+        var inFile = inFile
+        #if DEBUG
+        if exportsKeepSolo { inFile = false }
+        #endif
+        guard audibility.soloActive, !inFile else { return doc }        // the plain mutes: the engine reads them itself
         func walk(_ list: [SoundObject], ancestors: [SoundObject]) -> [SoundObject] {
             list.map { o in
                 var r = o
@@ -62,20 +61,21 @@ extension EditViewModel {
         var heard = doc
         heard.items = walk(doc.items, ancestors: [])
         heard.stems = doc.stems?.map { var s = $0; if s.id != mainStemID { s.muted = false }; return s }   // laid on each object above
-        heard.listening = RustListening(wetOnly: Array(audibility.wetOnlySenders))
+        heard.listening = RustListening(wetOnly: Array(audibility.wetOnlySenders), shutKeys: Array(shutKeySources))
         return heard
     }
 
     /// An object whose volume leaves has no engine clip any more, but the model keeps its path: here it loses it, so that
-    /// the file closes (an open one holds the disk back).
+    /// the file closes (an open one holds the disk back). A file found missing loses it too: the engine may still have it
+    /// open from the project before, and would go on playing it (S-EDI-04).
     private func withoutLetGoFiles(_ doc: ProjectDocument) -> ProjectDocument {
         let gone = objectsWithoutTheirFile
-        guard !gone.isEmpty else { return doc }
+        guard !gone.isEmpty || !missingPaths.isEmpty else { return doc }
         func walk(_ list: [SoundObject]) -> [SoundObject] {
             list.map { o in
                 var r = o
                 switch o.kind {
-                case .clip(_, let offset, let length, let speed, let reversed) where gone.contains(o.id):
+                case .clip(let path, let offset, let length, let speed, let reversed) where gone.contains(o.id) || missingPaths[path] != nil:
                     r.kind = .clip(filePath: "", sourceOffset: offset, fileDuration: length, speedRatio: speed, isReversed: reversed)
                 case .group(let children, let open): r.kind = .group(children: walk(children), isExpanded: open)
                 default: break
@@ -142,7 +142,7 @@ extension EditViewModel {
             // Nothing of the bus it goes through: the Main alone, bare.
             doc.stems = [Stem(id: mainStemID, name: "Main", colorIndex: 0, format: .stereo)]
         } else {
-            doc = underListening(doc)
+            doc = underListening(doc, inFile: true)
         }
         folder.pointee = (projectURL?.deletingLastPathComponent().path ?? NSTemporaryDirectory()) as NSString
         return { try? JSONEncoder().encode(doc) }
@@ -208,7 +208,8 @@ extension EditViewModel {
         // Read BEFORE the watch is laid. The plugins' states stay where they are: the engine's instances hold them.
         photographingForRust = true; photographingForRustPlayback = true
         defer { photographingForRust = false; photographingForRustPlayback = false }
-        let doc = underListening(projectDocument(items: items, consolidateDefinitions: Array(consolidateDefinitions.values)))
+        var doc = underListening(projectDocument(items: items, consolidateDefinitions: Array(consolidateDefinitions.values)))
+        doc.extensions = nil                  // nothing of it is heard
         // The paths are absolute in memory: the folder only serves a project that kept relative ones.
         RustDocumentFeed.shared.post(doc, folder: projectURL?.deletingLastPathComponent().path ?? NSTemporaryDirectory(), to: rust)
         withPerceptionTracking {

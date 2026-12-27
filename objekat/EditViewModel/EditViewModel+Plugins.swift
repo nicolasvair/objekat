@@ -2,6 +2,12 @@ import Foundation
 import AppKit
 import SwiftUI
 
+struct PluginScanProgress: Equatable {
+    var name: String
+    var done: Int
+    var total: Int
+}
+
 extension EditViewModel {
 
     // MARK: - Plugins absent from the machine (before opening baked content)
@@ -25,8 +31,8 @@ extension EditViewModel {
     }
 
     /// Asks for confirmation before opening one or more baked contents with missing
-    /// plugins: once materialised, `compileRack` REMOVES them from the model — the sound would be heard
-    /// without its effects, and saving afterwards would lose them for good. ONE single alert for the whole
+    /// plugins: closing it renders the sound again, WITHOUT those effects, over the render that had them
+    /// (the plugins themselves stay in the content, M-PLG-12). ONE single alert for the whole
     /// batch. Returns true if we can carry on; asks nothing if nothing is missing.
     func confirmMissingPluginsBeforeOpening(_ subtrees: [SoundObject], what: String) -> Bool {
         let missing = missingPluginNames(in: subtrees)
@@ -35,7 +41,7 @@ extension EditViewModel {
                        L("plugins.missing.onBake.info", what,
                          missing.map { "• \($0)" }.joined(separator: "\n")),
                        yes: L("plugins.missing.openAnyway"),
-                       no: L("common.cancel"))
+                       no: L("common.cancel"), api: "missing_plugins")
     }
 
     /// Convenience: a single content.
@@ -193,13 +199,17 @@ extension EditViewModel {
     func scanPlugins() {
         guard let engine, !isScanning else { return }
         isScanning = true
-        engine.scanPlugins { [weak self] list in
+        engine.scanPlugins(progress: { [weak self] name, done, total in
+            guard let self, self.isScanning else { return }
+            self.scanProgress = PluginScanProgress(name: name, done: done, total: total)
+        }) { [weak self] list in
             let plugins = (list as? [[String: Any]] ?? []).compactMap { d in
                 Self.availablePlugin(from: d)
             }
             DispatchQueue.main.async { [weak self] in
                 self?.availablePlugins = plugins
                 self?.isScanning = false
+                self?.retryAbsentPlugins()
             }
         }
     }
@@ -270,8 +280,97 @@ extension EditViewModel {
         }
     }
 
-    /// (Re)compiles the object's engine rack from the `plugins` given, then removes from the model
-    /// the plugins the engine could not resolve (not found). Returns those ids.
+    /// The leaves of a chain, parallel branches and bins included.
+    static func pluginLeaves(_ plugins: [ObjectPlugin]) -> [ObjectPlugin] {
+        var out: [ObjectPlugin] = []
+        collectPluginRefs(plugins, into: &out)
+        return out
+    }
+
+    /// Records which of `plugins` the engine has no instance of (`failed`) and forgets the others.
+    private func noteAbsentPlugins(_ failed: Set<UUID>, among plugins: [ObjectPlugin]) {
+        let leaves = Self.pluginLeaves(plugins)
+        // Tracktion keeps an empty place for one it cannot load, the Rust engine says so in `failed`.
+        let empty = leaves.filter { !$0.isBuiltIn && engine?.pluginInstanceState($0.id.uuidString) == 3 }.map(\.id)
+        guard !failed.isEmpty || !empty.isEmpty || !absentPluginIDs.isEmpty else { return }
+        let now = absentPluginIDs.subtracting(leaves.map(\.id)).union(failed).union(empty)
+        if now != absentPluginIDs { absentPluginIDs = now }
+    }
+
+    /// The same for an object's instruments: `laid` = the keys the engine gave an instance to.
+    private func noteInstruments(_ object: SoundObject, laid: [String]) {
+        let there = Set(laid.map { $0.uppercased() })
+        let missing = object.instruments.filter { !there.contains($0.id.uuidString.uppercased()) }
+        noteAbsentPlugins(Set(missing.map(\.id)), among: object.instruments)
+        if missingPluginCapture != nil {
+            for p in missing { missingPluginCapture?.insert("\(p.name) [\(p.formatName)]") }
+        }
+    }
+
+    /// Every plugin of the project, with its host left out.
+    private var everyPluginLeaf: [ObjectPlugin] {
+        var out = stems.flatMap { Self.pluginLeaves($0.plugins) }
+        func walk(_ objects: [SoundObject]) {
+            for o in objects {
+                out += Self.pluginLeaves(o.plugins) + Self.pluginLeaves(o.instruments)
+                    + o.sends.flatMap { Self.pluginLeaves($0.plugins) }
+                if case .group(let children, _) = o.kind { walk(children) }
+            }
+        }
+        walk(items)
+        return out
+    }
+
+    /// After a load: the plugins the engine only finds missing when it opens them, once the document is laid (the Rust
+    /// engine). Looked at again while some are still opening, for `tries` half-seconds; then the report.
+    func settleAbsentPlugins(load token: Int, tries: Int = 20) {
+        guard token == projectLoadToken else { return }
+        let states = everyPluginLeaf.filter { !$0.isBuiltIn && $0.isEnabled }
+            .map { ($0, engine?.pluginInstanceState($0.id.uuidString) ?? 0) }
+        let found = states.filter { $0.1 == 3 && !absentPluginIDs.contains($0.0.id) }.map(\.0)
+        if !found.isEmpty {
+            absentPluginIDs.formUnion(found.map(\.id))
+            pendingMissingPluginsReport = (pendingMissingPluginsReport ?? []).union(found.map { "\($0.name) [\($0.formatName)]" })
+        }
+        if tries > 0, states.contains(where: { $0.1 == 1 }) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                self?.settleAbsentPlugins(load: token, tries: tries - 1)
+            }
+        } else {
+            flushPendingMissingPluginsReportIfAny()
+        }
+    }
+
+    /// The plugin the hand has just added and the engine refused: out of the model again. True = it was refused.
+    func takeBackUnresolved(_ pluginID: UUID, host: UUID, failed: [UUID]) -> Bool {
+        guard failed.contains(pluginID) else { return false }
+        updateChainPlugins(host) { p in p = Self.removingPlugins([pluginID], from: p) }
+        absentPluginIDs.remove(pluginID)
+        return true
+    }
+
+    /// A scan ended: the hosts holding an absent plugin are compiled again, one that was installed comes back.
+    func retryAbsentPlugins() {
+        guard !absentPluginIDs.isEmpty, loadState == nil else { return }
+        let absent = absentPluginIDs
+        let held = { (plugins: [ObjectPlugin]) in Self.pluginLeaves(plugins).contains { absent.contains($0.id) } }
+        for stem in stems where held(stem.plugins) { compileRack(objectID: stem.id) }
+        func walk(_ objects: [SoundObject]) {
+            for o in objects {
+                if held(o.plugins) || o.sends.contains(where: { held($0.plugins) }) { compileRack(objectID: o.id) }
+                if held(o.instruments) { syncInstruments(o) }
+                if case .group(let children, _) = o.kind { walk(children) }
+            }
+        }
+        walk(items)
+        let inputHosts = inputChains.audio.values.filter { held($0.plugins) }.map(\.hostID)
+                       + inputChains.midi.values.filter { held($0.plugins) }.map(\.hostID)
+        for host in inputHosts where mountedInputHosts.contains(host) { compileRack(objectID: host) }
+        rewireLinkGroups()
+    }
+
+    /// (Re)compiles the object's engine rack from the `plugins` given. Returns the ids of the plugins the
+    /// engine could not resolve; they stay in the model (M-PLG-12).
     @discardableResult
     ///
     /// `sends`: the object's sends, whose plugins are compiled into the send plugins' own lists (INC 3).
@@ -298,21 +397,13 @@ extension EditViewModel {
                                                 sendChains: sendChains) as? [String] ?? []
         if isInputHost(objectID) { compiledInputHosts.insert(objectID) }
         let failed = Set(failedKeys.compactMap { UUID(uuidString: $0) })
-        if !failed.isEmpty {
-            // During a load, remembers the name of the plugins that cannot be found (before removing them from the
-            // model) for the summary confirmation message — see applyProjectDocument.
-            if missingPluginCapture != nil {
-                for name in Self.pluginDisplayNames(failed, in: plugins + (sends ?? owner?.sends ?? []).flatMap(\.plugins)) {
-                    missingPluginCapture?.insert(name)
-                }
-            }
-            updateChainPlugins(objectID) { p in p = Self.removingPlugins(failed, from: p) }
-            // A plugin a SEND carried and the engine could not resolve goes the same way.
-            if owner?.sends.contains(where: { s in s.plugins.contains { failed.contains($0.id) } }) == true {
-                update(id: objectID) { o in
-                    for i in o.sends.indices { o.sends[i].plugins.removeAll { failed.contains($0.id) } }
-                }
-            }
+        // A plugin this machine has not got STAYS in the model, with its settings, its curves, its link and its
+        // key: it is off, and every compile asks the engine for it again (M-PLG-12). Only a plugin the hand
+        // has just added is taken back, by its own caller (@see `takeBackUnresolved`).
+        let whole = plugins + (sends ?? owner?.sends ?? []).flatMap(\.plugins)
+        noteAbsentPlugins(failed, among: whole)
+        if !failed.isEmpty, missingPluginCapture != nil {
+            for name in Self.pluginDisplayNames(failed, in: whole) { missingPluginCapture?.insert(name) }
         }
         // A compilation makes plugin instances anew, and their curves live on them (a gain stage's
         // included). No effect for a BUS (stem or master), which is not a sound object and has no
@@ -391,8 +482,8 @@ extension EditViewModel {
                  + "sur \(Diag.short(objectID)) plugin=\(Diag.short(plug.id))")
         pushUndo()
         updateChainPlugins(objectID) { $0.append(plug) }
-        if compileRack(objectID: objectID).contains(plug.id) {
-            // Not found: compileRack has already removed the entry from the model → purge the catalogue.
+        if takeBackUnresolved(plug.id, host: objectID, failed: compileRack(objectID: objectID)) {
+            // Not found: the entry is out of the model again → purge the catalogue.
             availablePlugins.removeAll { $0.identifier == available.identifier && $0.formatName == available.formatName }
         } else if plug.isBuiltIn {
             openBuiltInPluginEditor(plug: plug)
@@ -424,12 +515,10 @@ extension EditViewModel {
                 return info
             }
             let t0 = CFAbsoluteTimeGetCurrent()
-            _ = engine.setInstruments(infos, forObjectID: object.id.uuidString)
+            noteInstruments(object, laid: engine.setInstruments(infos, forObjectID: object.id.uuidString))
             let ms = (CFAbsoluteTimeGetCurrent() - t0) * 1000
             if ms >= 1 { NSLog("[PERF] %d instruments instantiated in %.0f ms", object.instruments.count, ms) }
-            for inst in object.instruments where !inst.isEnabled {
-                engine.setPlugin(inst.id.uuidString, enabled: false, forObjectID: object.id.uuidString)
-            }
+            pushInstrumentSwitches(object)
             if rewireLinks, object.instruments.contains(where: { $0.linkGroupID != nil }) { rewireLinkGroups() }
         } else if let inst = object.instruments.first {
             var info: [String: Any] = [
@@ -443,7 +532,9 @@ extension EditViewModel {
             // a clip instantiates one more AU (+ restoring its state). It is the second suspect
             // when those gestures drag — the other being the undo snapshot's state capture.
             let t0 = CFAbsoluteTimeGetCurrent()
-            engine.setInstrument(info, forObjectID: object.id.uuidString, stateXML: inst.stateXML)
+            noteInstruments(object, laid: [engine.setInstrument(info, forObjectID: object.id.uuidString,
+                                                                stateXML: inst.stateXML)].compactMap { $0 })
+            pushInstrumentSwitches(object)
             let ms = (CFAbsoluteTimeGetCurrent() - t0) * 1000
             if ms >= 1 { NSLog("[PERF] instrument \"%@\" instantiated in %.0f ms", inst.name, ms) }
             // A LINKED instrument: the link arms on the instance that has just been born — otherwise a
@@ -453,6 +544,14 @@ extension EditViewModel {
             if rewireLinks, inst.linkGroupID != nil { rewireLinkGroups() }
         } else {
             engine.removeInstrument(forObjectID: object.id.uuidString)
+        }
+    }
+
+    /// On or off, as the model says it: an instance taken back from the parking (an undo) still wears the switch it
+    /// was put away with.
+    private func pushInstrumentSwitches(_ object: SoundObject) {
+        for inst in object.instruments {
+            engine?.setPlugin(inst.id.uuidString, enabled: inst.isEnabled, forObjectID: object.id.uuidString)
         }
     }
 
@@ -676,6 +775,7 @@ extension EditViewModel {
             NSLog("[GAIN] no bypass on a gain stage (%@)", pluginID.uuidString)
             return
         }
+        guard !absentPluginIDs.contains(pluginID) else { return refuse(L("plugins.absent.reason")) }
         let newEnabled = !plug.isEnabled
         // The bypass of an attached FX link's instance is the bin's: every member's instance follows.
         if let def = fxDefinition(ofInstance: pluginID, on: objectID) {
@@ -710,8 +810,10 @@ extension EditViewModel {
         }
     }
 
-    func setPluginParam(pluginID: UUID, index: Int, value: Float) {
+    /// `fromWindow`: a slider of the plugin's own window (its step is made by EditViewModel+PluginHand).
+    func setPluginParam(pluginID: UUID, index: Int, value: Float, fromWindow: Bool = false) {
         engine?.setPluginParam(pluginID.uuidString, index: Int32(index), value: value)
+        if !fromWindow { pluginHandIsStale(pluginID) }
         // This parameter becomes its object's "automation to come" row. The index is translated
         // into a `paramID` — that is what `ParamRef` addresses, and the index of an external plugin is
         // only stable for a given instance.
@@ -724,6 +826,7 @@ extension EditViewModel {
 
     func openPluginEditor(objectID: UUID, pluginID: UUID) {
         guard hasInterface, let engine else { return }
+        guard !absentPluginIDs.contains(pluginID) else { return refuse(L("plugins.absent.reason")) }
         Diag.log(.plug, "ouverture de l'éditeur plugin=\(Diag.short(pluginID)) sur \(Diag.short(objectID))")
         let colorIndex = leafPlugins(objectID: objectID).first(where: { $0.id == pluginID })?.colorIndex ?? 0
         nativeEditorHosts[pluginID] = objectID
@@ -845,6 +948,7 @@ extension EditViewModel {
         isToolPermanent = true
         heldToolKeyCode = nil
         stemAssignIndex = nil
+        stopExtensionTools()
         clearAllSolo()   // Esc also turns every solo off (committed AND temporary)
         // A safety net: if the 's' keyUp was lost (an app switch mid-hold),
         // Esc gives the click its normal part back.
@@ -970,11 +1074,11 @@ extension EditViewModel {
     }
 
     func pluginInstanceState(pluginID: UUID) -> Int {
-        Int(engine?.pluginInstanceState(pluginID.uuidString) ?? 0)
+        absentPluginIDs.contains(pluginID) ? 3 : Int(engine?.pluginInstanceState(pluginID.uuidString) ?? 0)
     }
 
     func pluginLoadError(pluginID: UUID) -> String? {
-        engine?.pluginLoadError(pluginID.uuidString)
+        absentPluginIDs.contains(pluginID) ? L("plugins.absent.reason") : engine?.pluginLoadError(pluginID.uuidString)
     }
 
     /// The audio level measured (0..1) at the output of a plugin in the rack (the synoptic meter).
@@ -1022,6 +1126,7 @@ extension EditViewModel {
     /// frozen at copy/cut time through `withCapturedPluginStates`).
     /// Without this, `syncPlugins` recreates the plugins at their default values.
     ///
+    /// The gesture's answer decides (@see EditViewModel+CopiedPlugins): linked, copied apart, or none.
     /// LINKED BY DEFAULT through an FX link: a run of plain plugins is copied into a bin shared
     /// with the source (@see copiedRun). Plugins that cannot join one stay independent.
     func copiedPlugins(of object: SoundObject) -> [ObjectPlugin] {
@@ -1099,7 +1204,18 @@ extension EditViewModel {
             }
             return out
         }
-        let copied = copySeries(object.plugins, topLevel: true)
+        let choice = copiedPluginsGesture?.choice ?? .link
+        let copied: [ObjectPlugin]
+        if fragmentsKeepPlugins {
+            copied = ObjectPlugin.mappingAllEntries(object.plugins) { p in
+                var q = p
+                if !p.isContainer { q.stateXML = liveState(p) }
+                return q
+            }
+        } else {
+            copied = copySeries(choice == .none ? Self.chainWithoutPlugins(object.plugins) : object.plugins,
+                                topLevel: choice == .link)
+        }
         if !capturedStates.isEmpty {
             update(id: object.id) { obj in
                 for (id, xml) in capturedStates { obj.plugins = Self.settingStateXML(id, xml, in: obj.plugins) }
@@ -1243,7 +1359,7 @@ extension EditViewModel {
         // its plain plugins become the bin's block first (@see EditViewModel+FXLinkAuto).
         let chain = fxAdopting(object.plugins, for: object.id) ?? object.plugins
         // Recompiles the rack from the model (project loading, paste, split, groups).
-        // The plugins that cannot be found are removed from the model by compileRack. enabled/bypass is
+        // The plugins that cannot be found stay in the model, off (M-PLG-12). enabled/bypass is
         // applied on the compiler side (setEnabled per leaf during the reconciliation).
         compileRack(objectID: object.id, plugins: chain, sends: object.sends)
         // (Re)establishes the links: the instance has just been (re)created, and so have its siblings.

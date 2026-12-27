@@ -151,7 +151,7 @@ extension CommandRegistry {
             let engine = try CommandContext.shared.requireEngine()
             let host = try p.uuid("host")
             let pluginID = try p.uuid("plugin")
-            let plugin = try CommandAdapters.requirePlugin(pluginID, on: host, in: vm)
+            let plugin = try CommandAdapters.requireKeyable(pluginID, on: host, in: vm)
             var allowed: [JSONValue] = [], refused: [JSONValue] = []
             for c in vm.sidechainCandidates(host: host, plugin: pluginID) {
                 var entry: [String: JSONValue] = ["id": .string(c.id.uuidString),
@@ -174,17 +174,16 @@ extension CommandRegistry {
                  the host (`ancestorSource`), is the host (`selfSource`), would close a loop (`cycle`), is an \
                  aux or the Main, or does not exist. `invalid_state`: the live plugin has no sidechain \
                  input (or is still loading). One undo step; undoing it does not rebuild the object. \
-                 Answers `{ok, active, reason}`. Instruments are not supported yet (only leaf plugins \
-                 of a chain).
+                 Answers `{ok, active, reason}`.
                  """,
                  params: [ParamSpec("host", "uuid", "Object or stem carrying the plugin."),
-                          ParamSpec("plugin", "uuid", "Leaf plugin of the chain (instruments: not yet)."),
+                          ParamSpec("plugin", "uuid", "Leaf plugin of the chain, or an instrument of the host."),
                           ParamSpec("source", "uuid", required: false, "The keying object or stem; null clears.")],
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let host = try p.uuid("host")
             let pluginID = try p.uuid("plugin")
-            try CommandAdapters.requirePlugin(pluginID, on: host, in: vm)
+            _ = try CommandAdapters.requireKeyable(pluginID, on: host, in: vm)
             var source: UUID? = nil
             if let raw = p.raw["source"], raw != .null { source = try p.uuid("source") }
             do {
@@ -996,7 +995,9 @@ extension CommandRegistry {
                 throw CommandError(code: .not_found,
                                    message: "unknown parameter \(index) (\(params.count) available)")
             }
-            let value = Float(try p.double("value")).clamped(to: target.min...target.max)
+            let asked = try p.double("value")
+            let value = Float(asked).clamped(to: target.min...target.max)
+            CommandQuestion.noteLimit("value", asked: asked, kept: Double(value), tolerance: 1e-4)
             // A GAIN STAGE's parameters are the hand's (its card): one undo point per write, as the
             // card's drag takes one (@see EditViewModel.setGainStage). Any other plugin: unchanged.
             let isStage = vm.gainStageEntry(pluginID) != nil
@@ -1171,6 +1172,36 @@ extension CommandRegistry {
                                           + "(unknown, built-in, or not loaded yet)")
             }
             return .object(["plugin": .string(pluginID.uuidString)])
+        }
+
+        register("debug.plugin_hand",
+                 summary: """
+                 DEBUG. What a hand does in a plugin's window, without the window (M-EDI-30): `open` and `close` start and stop \
+                 the watch; `seen` is a click in it; `begin` / `set` / `end` are a gesture on one parameter, made at the plugin \
+                 itself; `state` makes it announce that its state changed (a preset chosen in its own menu, laid \
+                 beforehand by `debug.plugin_inject_state`).
+                 """,
+                 params: [ParamSpec("plugin", "uuid", "Target plugin instance."),
+                          ParamSpec("action", "string", "open, close, seen, begin, set, end or state; hear = a VST3 nobody plays takes "
+                                    + "the values set so far into its state."),
+                          ParamSpec("index", "int", required: false, "The parameter, in the plugin's own order."),
+                          ParamSpec("value", "number", required: false, "For `set`: 0…1.")],
+                 undo: .none) { p in
+            let engine = try CommandContext.shared.requireEngine()
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("plugin"), action = try p.string("action")
+            switch action {
+            case "open":  vm.beginPluginParamTouchWatch(id)
+            case "close": vm.endPluginParamTouchWatch(id)
+            case "seen":  vm.pluginHandSeen(id)
+            case "hear":  engine.hearPluginValues(id.uuidString)
+            default:
+                guard engine.debugPluginHand(action, parameter: try p.int("index", or: -1), value: Float(try p.double("value", or: 0)),
+                                             forPlugin: id.uuidString) else {
+                    throw CommandError(code: .invalid_state, message: "\(action): no such parameter, or no live external plugin")
+                }
+            }
+            return .object(["plugin": .string(id.uuidString), "action": .string(action)])
         }
 
         register("debug.plugin_force_processor_changed",
@@ -1379,7 +1410,7 @@ extension CommandRegistry {
                  """,
                  params: [ParamSpec("action", "string", "begin_send | refusal | commit | end | state."),
                           ParamSpec("id", "uuid", required: false, "begin_send: the sending object."),
-                          ParamSpec("position", "string", required: false, "begin_send: input | chain | pre_fader | post_fader."),
+                          ParamSpec("position", "string", required: false, "begin_send: input | chain | end."),
                           ParamSpec("index", "int", required: false, "begin_send, chain: before the top-level plugin i."),
                           ParamSpec("retargeting", "uuid", required: false, "begin_send: the aux whose send is re-aimed."),
                           ParamSpec("object", "uuid", required: false, "refusal / commit: the object under the cursor.")],
@@ -1398,7 +1429,7 @@ extension CommandRegistry {
                 guard let obj = vm.find(id: id) else {
                     throw CommandError(code: .invalid_state, message: "not a sender: \(id.uuidString)")
                 }
-                let position = try CommandAdapters.parseSendPosition(p, on: obj, fallback: .postFader)
+                let position = try CommandAdapters.parseSendPosition(p, on: obj, fallback: .end)
                 let retarget = p.raw["retargeting"] != nil ? try p.uuid("retargeting") : nil
                 vm.routePick = nil
                 vm.beginSendPick(sender: id, position: position, retargeting: retarget)

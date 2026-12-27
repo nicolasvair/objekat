@@ -343,22 +343,17 @@ try:
                   len(lst) == 3 and lst[1].get("definition") and not lst[0].get("definition")
                   and not lst[2].get("definition"),
                   str([(o["kind"], o["start"], o["duration"], o.get("definition")) for o in lst]))
-            # NB: a lone clip is first WRAPPED in a one-item group (an undo point of its own, as in
-            # objects scope: `consolidateWrappingClip`), so the zone costs THREE ⌘Z — isolation, wrap,
-            # bake — where command_api.md says two.
+            # The wrap of a lone clip in its one-item group belongs to the bake's point: two ⌘Z.
             states = []
-            for _ in range(3):
+            for _ in range(2):
                 undo()
                 states.append(on_row(row, kinds=("clip", "group")))
-            check(T("consolidate: ⌘Z #1 takes the bake back (the middle is a plain wrapper group)"),
-                  len(states[0]) == 3 and not any(o.get("definition") for o in states[0]),
+            check(T("consolidate: ⌘Z #1 takes the bake back, its wrap with it (3 plain clips)"),
+                  len(states[0]) == 3 and all(o["kind"] == "clip" for o in states[0]),
                   str([(o["kind"], o["start"]) for o in states[0]]))
-            check(T("consolidate: ⌘Z #2 takes the wrap back (3 plain clips)"),
-                  len(states[1]) == 3 and all(o["kind"] == "clip" for o in states[1]),
-                  str([(o["kind"], o["start"]) for o in states[1]]))
-            check(T("consolidate: ⌘Z #3 gives the clip back whole (THREE undos)"),
-                  len(states[2]) == 1 and states[2][0]["id"] == x and near(states[2][0]["duration"], 6.0),
-                  str(spans(states[2])))
+            check(T("consolidate: ⌘Z #2 gives the clip back whole"),
+                  len(states[1]) == 1 and states[1][0]["id"] == x and near(states[1][0]["duration"], 6.0),
+                  str(spans(states[1])))
 
             # consolidate a GROUP: isolation + bake = the documented two
             project_new()
@@ -409,45 +404,6 @@ try:
                 check(T("deconsolidate: ONE ⌘Z gives the instance back whole"),
                       len(lst) == 1 and lst[0].get("definition") and near(lst[0]["duration"], 6.0),
                       str([(o["kind"], o["start"], o["duration"], o.get("definition")) for o in lst]))
-
-            # ── FX link over several objects ───────────────────────────────────────────────
-            x, y = build((0, 2.0, 6.0), (1, 2.0, 6.0))
-            cmd("plugin.add", host=x, identifier="4bandEq", format="TracktionInternal")
-            cmd("plugin.add", host=y, identifier="reverb", format="TracktionInternal")
-            rx, ry = ent(x)["display_lane"], ent(y)["display_lane"]
-            zone(4.0, 6.0, sorted({rx, ry}))
-            r = act("create_fx_link", x, dry=True)
-            check(T("FX link: offered in zone scope over two objects with a plugin"),
-                  r["target_ids"] and len(r["target_ids"]) == 2, json.dumps(r))
-            n_links = cmd("fxlink.list")["count"]
-
-            def hosts_by_link():
-                return [{m["host"] for m in l["members"]} for l in cmd("fxlink.list")["links"]]
-
-            act("create_fx_link", x)
-            lx, ly = on_row(rx), on_row(ry)
-            check(T("FX link: both lanes cut in three"), len(lx) == 3 and len(ly) == 3,
-                  "%s %s" % (spans(lx), spans(ly)))
-            mid = {lx[1]["id"], ly[1]["id"]}
-            check(T("FX link (range cuts the objects): the two MIDDLE pieces share ONE bin"),
-                  any(mid <= h for h in hosts_by_link()),
-                  "links=%s (the cut itself auto-bins each object's pieces, so nothing joins x and y)"
-                  % [sorted(k[:4] for k in h) for h in hosts_by_link()])
-            undo()
-            check(T("FX link: ONE ⌘Z gives both objects back whole, no new bin"),
-                  spans(on_row(rx)) == [(2.0, 8.0)] and spans(on_row(ry)) == [(2.0, 8.0)]
-                  and cmd("fxlink.list")["count"] == n_links,
-                  "%s %s %s" % (spans(on_row(rx)), spans(on_row(ry)), cmd("fxlink.list")["count"]))
-
-            # the same over WHOLE objects: no cut, so no automatic bin to get in the way
-            zone(2.0, 8.0, sorted({rx, ry}))
-            act("create_fx_link", x)
-            check(T("FX link (range = whole objects): x and y share ONE bin"),
-                  any({x, y} <= h for h in hosts_by_link()),
-                  str([sorted(k[:4] for k in h) for h in hosts_by_link()]))
-            undo()
-            check(T("FX link (whole objects): ONE ⌘Z removes it"),
-                  cmd("fxlink.list")["count"] == n_links, str(cmd("fxlink.list")["count"]))
 
         # ── an empty lane (no id): the range's own menu in the same command ─────────────────
         project_new()

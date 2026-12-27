@@ -739,7 +739,7 @@ extension TimelineView {
                 // An open consolidated object → Esc = cancel with a rollback (a design decision),
                 // with priority over resetting the selection/tool.
                 if vm.isEditingConsolidate {
-                    DispatchQueue.main.async { vm.cancelConsolidateEdit() }
+                    DispatchQueue.main.async { vm.askThenCancelConsolidateEdit() }
                     return nil
                 }
                 // Read NOW: a panel in front closes itself on the very same key, and the deferred call would then
@@ -875,13 +875,13 @@ extension TimelineView {
                       let n = Self.stemDigit(forKeyCode: event.keyCode)
                 else { return event }
                 guard n <= vm.stems.count else { return nil }   // no stem N → we swallow it (no beep)
-                // 's' held → it toggles stem N's solo (combinable: s+2+3+4). It takes priority over
+                // 's' held → stem N is heard too, for as long as 's' is held (combinable: s+2+3+4). It takes priority over
                 // stem assignment while 's' is down. The stem is ADDED to what is currently heard
                 // (the temporary layer included): nothing has to be cleared any more.
                 if chord.keyCode != nil {
                     if !event.isARepeat {
                         let stemID = vm.stems[n - 1].id
-                        DispatchQueue.main.async { vm.toggleStemSolo(stemID) }
+                        DispatchQueue.main.async { vm.toggleHeldStemSolo(stemID) }
                     }
                     return nil
                 }
@@ -933,10 +933,12 @@ extension TimelineView {
                     return nil
                 case "d":
                     // ⌥⌘D over a time selection: the zone doubled, what follows pushed further
-                    // (@see duplicateTimeSelectionInserting). Without a zone, ⌥ is ignored: ⌘D.
-                    if flags.contains(.command), flags.contains(.option), vm.timeSelection != nil,
-                       !vm.pluginSurfaceHasKeyboard, !vm.sendSurfaceHasKeyboard {
-                        DispatchQueue.main.async { vm.duplicateTimeSelectionInserting() }  // internal undo step
+                    // (@see duplicateTimeSelectionInserting). Without a zone, the selected objects the same way.
+                    // Where ⌘D serves something else (cards, notes, expressions), ⌥ is ignored.
+                    if flags.contains(.command), flags.contains(.option), !vm.pluginSurfaceHasKeyboard,
+                       !vm.sendSurfaceHasKeyboard,
+                       vm.timeSelection != nil || (vm.liveMidiExpressionRange == nil && vm.selectedMidiNoteIDs.isEmpty) {
+                        DispatchQueue.main.async { vm.duplicateSelectedInserting() }  // internal undo step
                         return nil
                     }
                     if flags.contains(.command) {
@@ -1097,8 +1099,8 @@ extension TimelineView {
                 case "s":
                     // 'S' is no longer a tool shortcut: the Aux tool moved to 'A'.
                     if flags.contains(.command) { break }   // Cmd+S = Save (the menu)
-                    // A stem digit N already held → N + S toggles stem N's solo (the same call as
-                    // s + N, the other way round) and arms NOTHING else: no solo chord, no
+                    // A stem digit N already held → N + S toggles stem N's CONFIRMED solo
+                    // (s + N only holds it while 's' is down) and arms NOTHING else: no solo chord, no
                     // temporary solo (`beginHeldSolo`), no click-to-listen mode. The 's' keyUp then
                     // finds no chord to lift.
                     if let held = chord.digit, held.n <= vm.stems.count {
@@ -1122,10 +1124,10 @@ extension TimelineView {
                     return nil
                 case "m":
                     if !flags.contains(.command) {
-                        // A stem digit held (or locked) → 'N + M' mutes that bus (not the Main).
+                        // A stem digit held (or locked) → 'N + M' mutes that bus (the Main refuses, and says so).
                         // It takes priority over the Volume tool's item mute.
                         if vm.activeTool == .toolStemAssign, let n = vm.stemAssignIndex,
-                           n >= 1, n <= vm.stems.count, vm.stems[n - 1].id != vm.mainStemID {
+                           n >= 1, n <= vm.stems.count {
                             let stemID = vm.stems[n - 1].id
                             DispatchQueue.main.async { vm.toggleStemMute(stemID) }
                             return nil
@@ -1155,6 +1157,9 @@ extension TimelineView {
                 InputProbe.shared.noteUserKey(served.mappingIDs.first)
                 return nil
             }
+            // Then, last of all, the tools of the extensions (M-CTL-15).
+            if vm.extensionToolKeyDown(keyCode: event.keyCode, modifiers: KeyModifiers(event.modifierFlags),
+                                       isRepeat: event.isARepeat) { return nil }
             return afterApp
         }
 
@@ -1215,13 +1220,7 @@ extension TimelineView {
                 if chord.fKeyCode == event.keyCode { chord.fKeyCode = nil }
                 if chord.digit?.keyCode == event.keyCode { chord.digit = nil }
                 if let held = vm.heldToolKeyCode, held == event.keyCode {
-                    DispatchQueue.main.async {
-                        vm.heldToolKeyCode = nil
-                        if !vm.isToolPermanent {
-                            vm.activeTool = .toolSelection
-                            vm.isToolPermanent = true
-                        }
-                    }
+                    DispatchQueue.main.async { vm.releaseHeldTool(keyCode: held) }
                 }
                 return event
             }
@@ -1572,7 +1571,7 @@ extension TimelineView {
             // The primary entries (dissolve, group, consolidate…), in the model's order.
             for e in entries {
                 switch e.action {
-                case .runExtension, .setColor, .createFXLink: continue
+                case .runExtension, .setColor: continue
                 default:
                     let item = menuItem(e)
                     item.state = e.isChecked ? .on : .off
@@ -1587,14 +1586,6 @@ extension TimelineView {
                 if plan.offersComment, case .zone(let sel) = scope {
                     if !menu.items.isEmpty { menu.addItem(.separator()) }
                     addCommentItem(menu: menu, proxies: &proxies, vm: vm, selection: sel)
-                }
-
-                // The relink block: search a folder for everything the project has lost (and the
-                // line naming an unmounted volume). The same plan the sound list's rows read
-                // (@see RelinkDialogs.MenuPlan), minus "Replace File…", which is the list's alone.
-                // Withheld in `.zone` scope: a path is mended for the object, not for a passage of it.
-                if case .objects = scope, let target = clickedEntry?.item {
-                    addRelinkItems(menu: menu, proxies: &proxies, vm: vm, object: target)
                 }
             }
 
@@ -1663,12 +1654,6 @@ extension TimelineView {
                 menu.addItem(swatchItem)
             }
 
-            // 'Create an FX link' — the very last entry, on a multiple scope.
-            if let fx = entries.first(where: { $0.action == .createFXLink }) {
-                if !menu.items.isEmpty { menu.addItem(.separator()) }
-                menu.addItem(menuItem(fx))
-            }
-
             guard !menu.items.isEmpty else { return event }
             if let window = NSApp.keyWindow {
                 let screenPt = window.convertPoint(toScreen: event.locationInWindow)
@@ -1713,7 +1698,7 @@ final class MenuActionProxy: NSObject {
 /// A grid of swatches inside a menu. Two modes:
 ///
 /// • the PALETTE mode — a fixed list of colours (`ObjectColorPalette` by default: 8 columns for the
-///   16 hues of the markers' and comments' menus, the 10 stems', the plugin browser's) and the
+///   16 hues of the markers' and comments' menus, the nine stems', the plugin browser's) and the
 ///   index picked comes back;
 /// • the OBJECT mode (`init(objectColor:palette:…)`) — an object's colour: the app's editable
 ///   palette (@see `UserObjectColors`), then a "+" LAST (wrapping to the next row when the row is
@@ -1745,6 +1730,7 @@ final class ColorSwatchGridView: NSView {
     private var currentHex: Int?
     private var onRemove: ((Int) -> [Int])?
     private var onPickHex: ((Int) -> Void)?
+    private var columns = ObjectColorChoice.columns
     private var plusToolTip: NSView.ToolTipTag?
     private var swatchToolTips: [NSView.ToolTipTag] = []
     /// Object mode only: the colour cell under the pointer. While ⌥ is held, its WHOLE disc turns into a
@@ -1759,7 +1745,7 @@ final class ColorSwatchGridView: NSView {
 
     /// Palette mode. `palette` defaults to the 16-hue palette (`ObjectColorPalette`). `columns`
     /// defaults to 8, so 2 rows for those 16 hues; to be adjusted for a palette of another size
-    /// (the 10 stem hues, say, see StemStripsToolbarView).
+    /// (a marker row's, say).
     init(currentColorIndex: Int?,
          palette: [Color] = ObjectColorPalette.palette,
          columns: Int = 8,
@@ -1781,9 +1767,9 @@ final class ColorSwatchGridView: NSView {
     /// returns the palette as it stands afterwards; `onPlus` is called when the "+" is clicked, after
     /// this menu has been asked to close (the caller opens the second menu — @see `HueGridView.popUp`).
     init(objectColor current: ObjectColorValue?,
-         palette: [Int],
+         palette: [Int], columns: Int = ObjectColorChoice.columns,
          onPick: @escaping (Int) -> Void,
-         onRemove: @escaping (Int) -> [Int],
+         onRemove: ((Int) -> [Int])?,
          onPlus: @escaping () -> Void) {
         self.cells = []
         self.ringedCell = nil
@@ -1792,6 +1778,7 @@ final class ColorSwatchGridView: NSView {
         super.init(frame: .zero)
         if case .hex(let h)? = current { currentHex = h }
         onPickHex = onPick
+        self.columns = columns
         self.onRemove = onRemove
         rebuildObjectCells(palette: palette)
     }
@@ -1799,7 +1786,7 @@ final class ColorSwatchGridView: NSView {
     /// Lays the object-mode cells out again from `palette` (at creation, and after a removal): the
     /// cells, the ring, the frame (the menu follows its item's view size), the "+"'s tooltip.
     private func rebuildObjectCells(palette: [Int]) {
-        let layout = ObjectColorChoice.swatchLayout(base: palette, custom: [])
+        let layout = ObjectColorChoice.swatchLayout(base: palette, custom: [], columns: columns)
         cells = layout.cells.map { cell in
             switch cell.kind {
             case .color(let rgb):
@@ -1818,7 +1805,7 @@ final class ColorSwatchGridView: NSView {
         // The "+" explains itself, and each colour says how it can be removed.
         if let tag = plusToolTip { removeToolTip(tag) }
         swatchToolTips.forEach(removeToolTip)
-        swatchToolTips = cells.filter { $0.fill != nil }.map { addToolTip(rect(of: $0), owner: self, userData: nil) }
+        swatchToolTips = !canRemove ? [] : cells.filter { $0.fill != nil }.map { addToolTip(rect(of: $0), owner: self, userData: nil) }
         let plus = layout.plusCell
         let o = geometry.origin(column: plus.column, row: plus.row)
         plusToolTip = addToolTip(NSRect(x: o.x, y: o.y, width: geometry.swatch, height: geometry.swatch),

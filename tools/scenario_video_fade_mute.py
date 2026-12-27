@@ -20,7 +20,7 @@ The picture follows the sound's own rules, read through the very resolver the pr
     the two halves add up to full opacity, the incoming picture is in front, the matter of both is
     re-exposed (the source time is continuous across the seam), an image against a SOUND is refused
     (`mixedMedia`), an image against a group is accepted, two pictures of two groups are refused by
-    naming the groups; a muted half leaves the other alone at its own opacity; two layers at most;
+    naming the groups; a muted half leaves the other alone at its own opacity; as many layers as pictures;
     undo, redo and a reopened project give the same layers; and (Debug builds) the live preview of
     the drag and of the fade pulled out onto a neighbour say what the commit then writes;
   * the fades and the mute are saved with the project and undone like any edit; the engine commands that
@@ -333,14 +333,18 @@ with ObjekatClient(SOCK) as c:
           det.get("left_group") == r1["id"] and det.get("right_group") == r2["id"], str(det))
     check("D: nothing was written", len(S("crossfade.list")["crossfades"]) == 0)
 
-    # ---- E. at most two layers
+    # ---- E. as many layers as there are pictures (S-VID-03)
     fresh("xfade_proje", "xfe")
     La, Ra = two_halves()
     S("crossfade.open", {"left": La, "right": Ra, "width": 2.0}); idle()
     third = S("video.import", {"path": os.path.join(FX, "silent.mp4"), "start": 0.0, "lane": 3}); idle()
     ls = layers(5.0)
-    check("E: three pictures at one instant: two layers at most (the cap is kept)",
-          len(ls) <= 2, str(len(ls)))
+    check("E: three pictures at one instant: three layers", len(ls) == 3, str(len(ls)))
+    fr = S("video.render_frame", {"time": 5.0, "path": os.path.join(SCRATCH, "e5.png")})
+    check("E: ... all three decoded at the crossfade", fr.get("decoded") == 3, str(fr))
+    fr = S("video.render_frame", {"time": 1.0, "path": os.path.join(SCRATCH, "e1.png")})
+    check("E: ... and the hidden one is not computed once an opaque picture covers it",
+          fr.get("layers") == 2 and fr.get("decoded") == 1, str(fr))
 
     # ---- F. the live preview (Debug builds only)
     fresh("xfade_projf", "xff")

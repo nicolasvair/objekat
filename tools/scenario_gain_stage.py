@@ -184,9 +184,9 @@ try:
         check("redo lays it again", len(stages(X)) == 1)
 
         # refusals
-        check("gain_db 25 is refused (±24)",
-              refused("plugin.add_gain_stage", host=X, face="gain", gain_db=25)
-              == ("bad_params", "gain_out_of_range"))
+        r = cmd("plugin.add_gain_stage", host=X, face="gain", gain_db=25)
+        check("gain_db 25 is brought back to 24, and said so (M-APP-06)", r.get("limited") == {"gain_db": 24}, r)
+        cmd("edit.undo"); idle()
         check("an unknown face is refused", (refused("plugin.add_gain_stage", host=X, face="trim") or ("",))[0]
               == "bad_params")
         G = stages(X)[0]["id"]

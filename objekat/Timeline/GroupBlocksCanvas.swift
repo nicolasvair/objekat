@@ -356,7 +356,7 @@ enum GroupBlocksCanvas {
             let rootMod = GroupWaveformDrawing.rootModifier(
                 for: item, absStart: startTime, duration: duration,
                 fadeIn: g.fadeIn, fadeOut: g.fadeOut,
-                curveIn: g.fadeInCurve, curveOut: g.fadeOutCurve,
+                curveIn: g.fadeInCurve, curveOut: g.fadeOutCurve, trimmed: startTime - item.startTime,
                 offBins: offBins)
             // A LOOPING group's left trim crops INTO the loop: the composite is drawn as the model
             // will hold it on release (the children laid on the repeat that starts at or before the

@@ -375,16 +375,14 @@ def main():
     section("d: tab.new during the render")
     proj, g, c1, c2 = build("d")
     job, _ = launch(g)
+    # The tab can be left (M-PRJ-20); the result waits for its return (@see scenario_tab_work.py).
+    home = [x for x in cmd("tab.list")["tabs"] if x["active"]][0]["id"]
     r, err = try_cmd("tab.new")
-    print("      tab.new during render →", "ok" if err is None else err)
-    check("d: tab.new refused during the render", err is not None, r)
+    check("d: tab.new accepted during the render", err is None, err)
+    cmd("tab.select", id=home)
     finish(job)
     check("d: app alive", alive())
     check("d: the instance is in the project in front", is_instance(find(g)))
-    if err is None:
-        # it opened anyway: go back to the first tab
-        tabs = cmd("tab.list")
-        print("      tabs:", tabs)
 
     section("d2: tab.select during the render")
     t = cmd("tab.new")
@@ -393,8 +391,8 @@ def main():
     other = [x for x in tabs if not x.get("active")][0]["id"]
     job, _ = launch(g)
     r, err = try_cmd("tab.select", id=other)
-    print("      tab.select during render →", "ok" if err is None else err)
-    check("d2: tab.select refused during the render", err is not None, r)
+    check("d2: tab.select accepted during the render", err is None, err)
+    cmd("tab.select", id=[x for x in tabs if x["active"]][0]["id"])
     finish(job)
     check("d2: app alive", alive())
     check("d2: the instance is in the project in front", is_instance(find(g)))

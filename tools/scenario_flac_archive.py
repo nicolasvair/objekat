@@ -522,7 +522,7 @@ def main(c):
     nested = [o for o in cmd("object.list")["objects"] if o.get("definition") == da["id"]]
     check("D4 inside the opened content, the nested instance reads A's FLAC (the WAV is truly unread)",
           len(nested) == 1 and nested[0]["file"].endswith(".flac"), nested)
-    cmd("consolidate.edit_cancel")
+    cmd("consolidate.edit_cancel", discard=True)
     idle()
     # Removing those files leaves nothing missing, even after reopening. (Moved out of the folder by
     # hand rather than through `project.clean_unused`, which would put test files in the user's Trash;
@@ -543,7 +543,7 @@ def main(c):
     cmd("consolidate.edit_begin", placement=db["placements"][0])
     idle()
     check("D5 …nor inside B's content", cmd("project.missing_files")["path_count"] == 0, cmd("project.missing_files"))
-    cmd("consolidate.edit_cancel")
+    cmd("consolidate.edit_cancel", discard=True)
     idle()
 
 

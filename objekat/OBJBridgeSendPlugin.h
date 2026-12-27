@@ -31,6 +31,7 @@
 #include <tracktion_engine/tracktion_engine.h>
 #include "OBJGainPlugin.h"   // ObjGainDbParameter : same dB curve as the object's fader
 #include "OBJWindowFadePlugin.h"   // the envelope a pre-fader / in-chain send FOLLOWS (setEnvelopeSource)
+#include "OBJFollowMix.h"          // the volume and pan a send follows, its object's and its groups'
 
 namespace tracktion { inline namespace engine {
 
@@ -84,8 +85,9 @@ public:
     void setTargetAuxClip (EditItemID id)                   { auxClipID = id.toString(); }
 
     /// WHERE the model wants this send in its sender's list (docs/plan_sends_rework.md §D.1.A): set by the
-    /// bridge sync, read by `-applySendPositionsForKey:` on the message thread only. 0 post-fader (the end
-    /// of the list), 1 pre-fader (before the fader), 2 input (before the chain's IN gain), 3 in the chain
+    /// bridge sync, read by `-applySendPositionsForKey:` on the message thread only. 0 = the end of the chain, taken after the
+    /// fader (a send that follows the volume and carries no plugin: the fader does the work), 1 = the end of the
+    /// chain, taken before the fader (the send does what it follows on its copy, @see setSteps), 2 input (before the chain's IN gain), 3 in the chain
     /// (per the order the last compile recorded). Not state: it is rebuilt by every sync.
     enum TapPosition { postFader = 0, preFader = 1, input = 2, chain = 3 };
     void setTapPosition (int p) noexcept                    { tapPosition = p; }
@@ -119,15 +121,32 @@ public:
 
     bool hasEnvelopeSource() const noexcept                 { return envelopeRaw.load (std::memory_order_acquire) != nullptr; }
 
+    /// The mix this send lays on its copy, in order: its object's own (when the tap is before the fader), then
+    /// one step per group between the object and the aux. @see OBJFollowMix.h. Message thread.
+    const ObjFollowSteps& getSteps() const
+    {
+        static const ObjFollowSteps none;
+        return steps.get() != nullptr ? *steps.get() : none;
+    }
+
+    void setSteps (ObjFollowSteps next)
+    {
+        for (auto& s : next) s->prepare (currentSampleRate);
+        steps.set (std::make_shared<ObjFollowSteps> (std::move (next)));
+    }
+
     float getLevelDb() const                                { return levelParam->getCurrentValue(); }
     void  setLevelDb (float dB)                             { levelParam->setParameter (juce::jlimit (silenceDb, 12.0f, dB),
                                                                                         juce::sendNotification); }
 
     /// The audibility gate (docs/plan_sends_rework.md §1.6): a send whose sender is silenced by a
     /// GROUP's mute — which acts downstream of the tap — must go quiet too. Read at the block, no
-    /// graph rebuild: the 50 ms smoother takes the level down, and back up on release.
+    /// graph rebuild: a 5 ms ramp takes the level down, and back up on release (S-MIX-08).
     void setGated (bool g) noexcept                         { gated.store (g, std::memory_order_relaxed); }
     bool isGated() const noexcept                           { return gated.load (std::memory_order_relaxed); }
+
+    /// Main thread, before the listening is held: the gate to go on playing. @see OBJListeningHold.h
+    void rememberGate() noexcept                            { rememberedGate.store (isGated(), std::memory_order_relaxed); }
 
     //==============================================================================
     // The send's PLUGINS (INC 3, docs/plan_sends_rework.md §D.2.A): a mini-chain processed on the
@@ -201,6 +220,36 @@ public:
     {
         if (auto* env = envelopeRaw.load (std::memory_order_acquire))
             env->applyEnvelope (buffer, start, numSamples, editTime);
+
+        if (auto* list = steps.live())
+            for (auto& s : *list)
+                if (! s->group.isValid())
+                    s->applyMix (buffer, start, numSamples, editTime.getStart().inSeconds(), currentSampleRate);
+    }
+
+    /// What the groups above the sender do to it. A group that is not in the frames is not being played (an isolated render).
+    void processTapAncestors (juce::AudioBuffer<float>& buffer, int start, int numSamples, int64_t reference,
+                              double ageSeconds, const ContainerFrame* innermost) override
+    {
+        auto* list = steps.live();
+        if (list == nullptr) return;
+
+        for (auto& s : *list)
+        {
+            if (! s->group.isValid()) continue;
+
+            const auto* frame = innermost;
+            while (frame != nullptr && frame->clipID != s->group) frame = frame->outer;
+            if (frame == nullptr) continue;
+
+            const double t = frame->materialTime (reference) - ageSeconds;
+            if (s->window != nullptr)
+                s->window->applyEnvelope (buffer, start, numSamples,
+                                          TimeRange (TimePosition::fromSeconds (t),
+                                                     TimeDuration::fromSeconds (numSamples / frame->sampleRate)));
+            s->continueFrom (reference, numSamples);
+            s->applyMix (buffer, start, numSamples, t, frame->sampleRate);
+        }
     }
 
     //==============================================================================
@@ -215,7 +264,12 @@ public:
 
     void initialise (const PluginInitialisationInfo& info) override
     {
-        smoothedLevel.reset (info.sampleRate, 0.05);
+        currentSampleRate = info.sampleRate;
+        rampIsFast = false;
+        wasShut = isShut();
+        if (auto* list = steps.live())
+            for (auto& s : *list) s->prepare (currentSampleRate);
+        smoothedLevel.reset (currentSampleRate, levelRampSeconds);
         smoothedLevel.setCurrentAndTargetValue (currentGain());
         // That is the STATIC level: a level curve only reaches the parameter at the first block. A render (a direct export
         // re-initialises the live plugins) would glide ~50 ms from it to the curve. Landed again on the first block.
@@ -238,6 +292,7 @@ public:
         if (buffer == nullptr || fc.bufferNumSamples <= 0)
             return;
 
+        chooseRamp (currentGain());
         smoothedLevel.setTargetValue (currentGain());
 
         if (snapOnFirstBlock)
@@ -283,10 +338,11 @@ private:
     /// True from `initialise` to the first block: the smoothing then takes the CURVE's value at the start instant.
     bool snapOnFirstBlock = false;
     std::unique_ptr<PluginList> chainList;      // a view on the <BRANCH> child, null without one
-    std::atomic<bool> gated { false };
+    std::atomic<bool> gated { false }, rememberedGate { false };
     int tapPosition = postFader;       // message thread only
     ObjWindowFadePlugin::Ptr envelope, retired;                 // message thread only
     std::atomic<ObjWindowFadePlugin*> envelopeRaw { nullptr };  // the audio thread's mirror
+    ObjKeptAlive<ObjFollowSteps> steps;
 
     // The list is only a view on the <BRANCH> subtree: rebuilt whole when that child comes or goes
     // (an edit of the structure, never during playback; the graph is rebuilt behind it anyway).
@@ -320,9 +376,36 @@ private:
         Plugin::valueTreeChildRemoved (parent, child, index);
     }
 
+    static constexpr double levelRampSeconds = 0.05, gateRampSeconds = 0.005;
+    double currentSampleRate = 44100.0;
+    bool rampIsFast = false, wasShut = false;       // audio thread only
+
+    bool isShut() const
+    {
+        return (objListeningIsHeld.load (std::memory_order_acquire) ? rememberedGate : gated).load (std::memory_order_relaxed);
+    }
+
+    /// A mute or a solo shuts and reopens the send in 5 ms, a level's move takes 50: decided when either happens, and
+    /// kept until the next, or a ramp would be stretched on its way. The current level never jumps.
+    void chooseRamp (float target)
+    {
+        const bool shut = isShut();
+        const bool fast = shut != wasShut || (rampIsFast && target == smoothedLevel.getTargetValue());
+        wasShut = shut;
+
+        if (fast == rampIsFast)
+            return;
+
+        rampIsFast = fast;
+        const float current = smoothedLevel.getCurrentValue(), aim = smoothedLevel.getTargetValue();
+        smoothedLevel.reset (currentSampleRate, fast ? gateRampSeconds : levelRampSeconds);
+        smoothedLevel.setCurrentAndTargetValue (current);
+        smoothedLevel.setTargetValue (aim);
+    }
+
     float currentGain() const
     {
-        if (gated.load (std::memory_order_relaxed))
+        if (isShut())
             return 0.0f;
 
         const float dB = levelParam->getCurrentValue();

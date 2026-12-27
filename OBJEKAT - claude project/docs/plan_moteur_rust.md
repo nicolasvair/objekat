@@ -17,6 +17,8 @@ savoir que c'est fini. Le tenir à jour à chaque étape finie (§1 et §4). Der
 | 11 (vu-mètres et sondes, après l'export) | finie, jamais vue à l'écran : `branchement_moteur_rust.md`, « Étape 11 » |
 | 12 (ARA) | finie, son identique à Tracktion ; retouche de note et fenêtre de Melodyne jamais essayées : `branchement_moteur_rust.md`, « Étape 12 » |
 
+**Depuis le 27 décembre 2026, c'est le moteur par défaut** ; Tracktion se choisit dans Réglages… (⌘,). Voir la fin de `branchement_moteur_rust.md`.
+
 **Suite** : plus d'étape prévue ici. App d'essai prête : `ecoute-moteur-rust/ESSAI.md` (local, hors git). Reste à l'utilisateur : écouter, voir les fenêtres de plugins, retoucher une note dans Melodyne, essayer la vraie carte.
 
 Rien de la branche n'est poussé. Jamais écouté, fenêtres de plugins jamais vues.

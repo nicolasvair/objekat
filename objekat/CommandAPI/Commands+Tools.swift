@@ -25,9 +25,13 @@ extension CommandRegistry {
         ("fx", .toolFX),
     ]
 
+    /// `extension:<folder>`: the tool of an extension.
+    private static let extensionPrefix = "extension:"
+
     /// The script's name for a tool (`view.state.hover` reports it too).
     static func toolName(_ tool: ActiveTool) -> String {
-        toolNames.first { $0.tool == tool }?.name ?? "selection"
+        if case .toolExtension(let folder) = tool { return extensionPrefix + folder }
+        return toolNames.first { $0.tool == tool }?.name ?? "selection"
     }
 
     private func toolJSON(_ vm: EditViewModel) -> JSONValue {
@@ -47,7 +51,7 @@ extension CommandRegistry {
     func registerToolCommands() {
 
         register("tool.get",
-                 summary: "The active tool: selection | cut | volume | pan | aux | stem | fx, whether it is "
+                 summary: "The active tool: selection | cut | volume | pan | aux | stem | fx | extension:<folder>, whether it is "
                         + "locked (armed as ⇧ + the key arms it) or held by a key, and for the stem "
                         + "tool its target (a 1-based index: 1 = Main, 2 = the 2nd stem…).") { _ in
             self.toolJSON(try CommandContext.shared.requireViewModel())
@@ -58,12 +62,21 @@ extension CommandRegistry {
                         + "selection (E) | cut (C) | volume (V) | pan (P) | aux (A) | fx (F) | stem (a digit). "
                         + "It stays armed until another tool.set — `selection` is how the tool is "
                         + "'released' — or Esc. Session state: no undo point, never saved.",
-                 params: [ParamSpec("tool", "string", "selection | cut | volume | pan | aux | fx | stem."),
+                 params: [ParamSpec("tool", "string", "selection | cut | volume | pan | aux | fx | stem | extension:<folder> (one of `extension.project`'s `tools`)."),
                           ParamSpec("stem", "int", required: false,
                                     "With `stem`: the target, a 1-based index (1 = Main, 2 = the 2nd "
                                   + "stem…). Default 1.")]) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let name = try p.string("tool")
+            if name.hasPrefix(Self.extensionPrefix) {
+                let folder = String(name.dropFirst(Self.extensionPrefix.count))
+                guard let tool = vm.extensionTools.first(where: { $0.folder == folder }) else {
+                    throw CommandError(code: .not_found, message: "no extension '\(folder)' with a tool")
+                }
+                if let reason = tool.reason { throw CommandError(code: .invalid_state, message: reason) }
+                vm.armExtensionTool(folder)
+                return self.toolJSON(vm)
+            }
             guard let entry = Self.toolNames.first(where: { $0.name == name }) else {
                 throw CommandError(code: .bad_params,
                                    message: "'tool': expected one of "
@@ -89,7 +102,7 @@ extension CommandRegistry {
         register("tool.fx_strip",
                  summary: "What the FX tool's mini signal view shows for an object (hovering it under "
                         + "F, drawn INSIDE its block): `entries` — {id, kind: instrument | plugin | "
-                        + "gain_stage | rack, name, enabled, toggle (has a power button), editor (a "
+                        + "gain_stage | rack, name, enabled, editor (a "
                         + "double click opens a window), bin (index into `bins`, or null), branches "
                         + "(a rack), rack (for a plugin inside a parallel block: the index of its "
                         + "rack's entry, else null), branch (its 0-based branch, else null)} in chain "
@@ -98,10 +111,9 @@ extension CommandRegistry {
                         + "name, detached}] (the FX link blocks, framed); `size` {w, h}: the smallest "
                         + "room (points) the labeled reading needs. With `w` and `h`: `layout` — how "
                         + "it is drawn in a block area of that size: {detail: labeled | dots | "
-                        + "folded_dots | count | empty | none, boxes: [{entry, x, y, w, h, power "
-                        + "(has a power zone), folded}], wires (count), bins (frame count)}. A read: "
-                        + "the power button is `plugin.toggle` / the instrument's toggle, the double "
-                        + "click the editor (no window without an interface).",
+                        + "folded_dots | count | empty | none, boxes: [{entry, x, y, w, h, "
+                        + "folded}], wires (count), bins (frame count)}. A read: "
+                        + "on and off is `plugin.toggle`, the double click the editor (no window without an interface).",
                  params: [ParamSpec("id", "uuid", "The object."),
                           ParamSpec("w", "number", required: false, "The area's width, points (with `h`)."),
                           ParamSpec("h", "number", required: false, "The area's height, points (with `w`).")]) { p in

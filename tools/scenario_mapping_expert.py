@@ -2,12 +2,12 @@
 # -*- coding: utf-8 -*-
 """Control mappings, INCREMENT 7 of docs/plan_midi_mapping.md: the EXPERT settings of a mapping — invert, min / max in the
 target's own units, the three modes — written through `mapping.add` / `mapping.update`, applied by the router, saved with the
-project, and kept outside the undo. (The window's columns themselves are the user's to look at; what they write is asserted
+project, and in the undo. (The window's columns themselves are the user's to look at; what they write is asserted
 here through the same model, and `ControlExpert`'s own arithmetic in `test_control_router.swift`.)
 
   A  the window's Expert switch is a setting like `active_only` (readable and writable with no window: never one in headless)
   B  invert: a knob at full gives the low end; `display` says so
-  C  min / max in dB (−24…0), on a pan (−0.5…0.5); an end outside the target's limits is refused; a switch has none
+  C  min / max in dB (−24…0), on a pan (−0.5…0.5); an end outside the target's limits is brought back; a switch has none
   D  `min > max` is the same travel as a ticked invert: driven alike, and shown normalised (`display`)
   E  CC buttons (the Twister's push-buttons on another channel): toggle and momentary, on a parameter (max / min of the travel)
      and on a mute; `continuous` is not a mode of a mute (`modes`, refused by `update`)
@@ -97,10 +97,12 @@ def body(c):
     e = entry(c, mv)
     check("C5 null puts an end back on the law's default (−96…0), and the file says nothing",
           e["min"] is None and e["max"] is None and e["range"] == {"min": -96, "max": 0}, e)
-    code = refused(c, "mapping.update", id=mv, min=-100)
-    check("C6 a low end under the volume's limit (−96) is refused", code == "bad_params", code)
-    code = refused(c, "mapping.update", id=mv, max=41)
-    check("C7 … and a high end over +40 dB", code == "bad_params", code)
+    r = c.send("mapping.update", {"id": mv, "min": -100})
+    check("C6 a low end under the volume's limit (−96) is brought back to it, and said so (M-APP-06)",
+          r.get("limited") == {"min": -96} and entry(c, mv)["min"] == -96, r)
+    r = c.send("mapping.update", {"id": mv, "max": 41})
+    check("C7 … and a high end over +40 dB", r.get("limited") == {"max": 40}, r)
+    update(c, mv, min=None)
     update(c, mv, max=40)
     check("C8 +40 dB is a legal high end (the volume's own ceiling)", entry(c, mv)["max"] == 40)
     update(c, mv, max=None)
@@ -269,24 +271,19 @@ def body(c):
     check("H6 the plain one is still plain", entry(c, plain)["min"] is None and entry(c, plain)["invert"] is False)
 
     # ── I ---------------------------------------------------------------------------------------------------
-    section("I  outside the undo")
+    section("I  one undo point per edit (M-CTL-01)")
     c.send("project.save")
     check("I0 saved: clean", c.send("app.info").get("dirty") is False)
     update(c, full, invert=False)
     check("I1 changing a setting marks the project modified", c.send("app.info").get("dirty") is True)
-    c.send("project.save")
-    before = router(c).get("undo_points_opened", 0)
-    was = volume(c, b)
-    c.send("object.set_gain", {"ids": [b], "db": -10})
+    was = entry(c, full)
     update(c, full, min=-20, max=-4, mode="momentary")
-    update(c, full, min=-20, max=-4, mode="momentary")             # the same again: nothing changes
-    check("I2 no undo point is opened by a setting", router(c).get("undo_points_opened", 0) == before, router(c))
-    c.send("edit.undo")                                            # takes back the object's volume, not the mapping
-    e = entry(c, full)
-    check("I3 ⌘Z took back the object's change …", near(volume(c, b), was, 0.1), (volume(c, b), was))
-    check("I4 … and left the settings alone", e["min"] == -20 and e["max"] == -4 and e["mode"] == "momentary", e)
+    update(c, full, min=-20, max=-4, mode="momentary")             # the same again: nothing changes, no step
+    c.send("edit.undo")
+    check("I2 ⌘Z gives the settings back", entry(c, full) == was, (entry(c, full), was))
     c.send("edit.redo")
-    check("I5 ⇧⌘Z does not touch them either", entry(c, full)["min"] == -20 and entry(c, full)["mode"] == "momentary")
+    e = entry(c, full)
+    check("I3 ⇧⌘Z lays them again", e["min"] == -20 and e["max"] == -4 and e["mode"] == "momentary", e)
 
 
 try:

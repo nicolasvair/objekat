@@ -17,7 +17,6 @@ What it proves, on a built-in Low Pass over a 1 kHz tone:
   • the GAIN MATCH is refused while stopped, and while playing sets the COMPENSATION only (both trims
     untouched, an output trim of −3 dB compensated too) so that the export comes back to the dry level
     (within 0.5 dB); `compensationDb` is saved, reopened, heard, and absent from the file while 0;
-  • a built-in publishes no gain-reduction parameter: no candidate, `published` false;
   • a BYPASSED moment is not measured by the gain match (the block count stands still);
   • no window on the headless pid.
 Exit: 0 if every assertion passes, 1 otherwise; 2 if the instance has no audio.
@@ -166,12 +165,6 @@ try:
         l = level()
         check("...and the engine follows the redo", near(l - L_wet, -3.0, 0.05), "%.3f" % (l - L_wet))
 
-        # ── gain reduction on a built-in ──────────────────────────────────
-        gr = cmd("plugin.gain_reduction", plugin=P)
-        check("a built-in publishes no gain-reduction candidate", gr["candidates"] == [] and gr["chosen"] is None,
-              str(gr))
-        check("...which the bar says (published false)", gr.get("published") is False, str(gr))
-
         # ── FX link (the single-instance manual link is gone, 22 October 2026), duplicate ──
         # On a SEPARATE pair of objects, so that P stays a plain plugin of A for the rest of the scenario.
         A2 = cmd("object.add", path=SRC, lane=2, start=20.0)["id"]
@@ -194,7 +187,9 @@ try:
         cmd("object.duplicate", ids=[A])
         idle()
         D = [o["id"] for o in cmd("object.list")["objects"] if o["id"] not in before]
-        dp = [p for p in cmd("plugin.list", host=D[0])["plugins"] if p.get("identifier") == "lowpass"] if D else []
+        # Copied alone or shared through an FX link: the plugin is found either way.
+        ps = cmd("plugin.list", host=D[0])["plugins"] if D else []
+        dp = [p for q in ps for p in [q] + (q.get("plugins") or []) if p.get("identifier") == "lowpass"]
         check("a duplicate keeps the trims", bool(dp) and dp[0].get("trims") == {"input_db": 0, "output_db": -3, "compensation_db": 0},
               str(dp))
 

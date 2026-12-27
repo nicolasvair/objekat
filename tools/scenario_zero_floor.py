@@ -247,19 +247,20 @@ fresh(snap=True)
 a1 = add(0, 20.13)
 a2 = add(1, 23.63)
 gr = c.send("group.create", {"ids": [a1, a2]})["id"]
+c.send("group.expand", {"id": gr, "expanded": True})
 settle()
 move(a1, 10.13)
 move(a2, 15.0)
 move(gr, 0.0)                      # the group carries a1 to 10.13 - 20.13 = -10 (R2)
 move(a1, -9.87)                    # off the grid: a1 = -9.87 .. -8.87 (negative, R3: free)
-c.send("group.disband", {"id": gr})
-settle()
-check(near(start(a1), -9.87), "a root object at -9.87 .. -8.87 after dissolving: %s" % start(a1))
+# (Dissolving takes away a child wholly outside the frame, so the pair is tried where it lives: in the group.)
+check(near(start(a1), -9.87), "a child at -9.87 .. -8.87, before 0: %s" % start(a1))
 # a2 (negative, free) aimed at -8.9: the invisible end -8.87 is 0.03 away, the grid's -9.0 is 0.1.
 move(a2, -8.9, snap=True)
 check(not near(start(a2), -8.87), "a2 aimed at -8.9 does NOT snap onto the invisible -8.87: %s" % start(a2))
 check(near(start(a2), -9.0), "... it lands on the grid (-9.0): %s" % start(a2))
 # Sanity: the same geometry after 0 DOES snap (the mechanism is alive).
+c.send("group.expand", {"id": gr, "expanded": False})     # its open rows would take the next two in
 z = add(2, 30.13)
 y = add(3, 40.0)
 move(y, 31.1, snap=True)

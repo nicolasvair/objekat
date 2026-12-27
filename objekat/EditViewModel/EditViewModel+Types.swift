@@ -76,17 +76,21 @@ struct ProjectDocument: Codable {
     var osc: OSCSettings?
     /// The project's custom-script bindings (format 47), by script folder. nil/absent ⇒ none. See `CustomScriptBinding`.
     var customScripts: [String: CustomScriptBinding]?
+    /// What the extensions keep in the project (M-CTL-16), by folder: { name, tool?, panel?, data? }. Raw JSON, so that nothing
+    /// an extension wrote is lost, or stops a project from opening, when it is not there. Added within format 57 (an older
+    /// build ignores the key). nil/absent ⇒ none. See `EditViewModel+ExtensionParts`.
+    var extensions: JSONValue?
     /// The locked editor windows (format 52), by plugin / ARA source / image effect id. nil/absent ⇒ none.
     /// See `EditorWindowLock`.
     var editorLocks: [String: EditorWindowLock]?
-    /// TRANSIENT, never encoded: what `LegacyGainMigration` did to this document when it was decoded
-    /// (nil = not decoded from a file). Read by the load to report it (`project.load_status`).
-    var legacyGainMigration: LegacyGainMigration.Report? = nil
+    /// The audio settings locked to the project (format 57): card, input, rate, buffer. nil/absent ⇒ none, the machine's
+    /// own are in force. See `AudioLocks`.
+    var audioLocks: AudioLocks?
 
     enum CodingKeys: String, CodingKey {
         case schemaNote = "_readme"
         case version, items, listening, stems, tempo, timeSigNumerator, timeSigDenominator
-        case gridMode, snapEnabled, timeLocked, viewport, leftPanel, markerLanes, comments, fxLinks, canvasSettings, recordInputs, inputChains, midiSequences, controlMappings, exportPrefs, osc, customScripts, editorLocks
+        case gridMode, snapEnabled, timeLocked, viewport, leftPanel, markerLanes, comments, fxLinks, canvasSettings, recordInputs, inputChains, midiSequences, controlMappings, exportPrefs, osc, customScripts, extensions, editorLocks, audioLocks
         // The Swift identifier is "consolidated" (@see plan_consolidate.md); the JSON key stays
         // "objectDefinitions" — every session on disk already carries the registry under that
         // key (cas E7: rename the code, never the key).
@@ -114,7 +118,9 @@ struct ProjectDocument: Codable {
          exportPrefs: ExportProjectPrefs? = nil,
          osc: OSCSettings? = nil,
          customScripts: [String: CustomScriptBinding]? = nil,
-         editorLocks: [String: EditorWindowLock]? = nil) {
+         extensions: JSONValue? = nil,
+         editorLocks: [String: EditorWindowLock]? = nil,
+         audioLocks: AudioLocks? = nil) {
         self.schemaNote = SessionSchema.note
         self.items = items
         self.stems = stems
@@ -138,7 +144,9 @@ struct ProjectDocument: Codable {
         self.exportPrefs = exportPrefs
         self.osc = osc
         self.customScripts = customScripts
+        self.extensions = extensions
         self.editorLocks = editorLocks
+        self.audioLocks = audioLocks
     }
 
     /// The document as a file laid down in `projectFolder` writes it: the export window's folder
@@ -236,13 +244,112 @@ struct EditSnapshot {
     var fxLinks: [FXLink]? = nil
     // The chains of the inputs (plan_groupes_midi.md, E9). Optional = the snapshots that do not carry them leave the live ones.
     var inputChains: InputChains? = nil
-    // What the cut that FOLLOWS this point did to the mappings (docs/plan_midi_mapping.md 2.17, increment 3b): the mappings
-    // are outside the history on purpose, with this ONE exception — a cut re-aims, copies or removes the ones aimed at
-    // the object it cuts, and ⌘Z must give them back. Carried by the point TAKEN BEFORE the gesture, applied backwards
+    // What the extensions keep in the project (M-CTL-16): theirs is undone with what they did to the objects.
+    var extensionData: [String: JSONValue]? = nil
+    // What the gesture that FOLLOWS this point did to the mappings (docs/plan_midi_mapping.md 2.17): a cut re-aims, copies or
+    // removes the ones aimed at the object it cuts, a hand makes, changes or removes one, and ⌘Z must give them back. Carried by the point TAKEN BEFORE the gesture, applied backwards
     // by an undo and forwards by a redo (the live snapshot a step leaves behind carries the same list, so the opposite
     // step finds it). Empty for every other gesture, hence for almost every snapshot. It is NOT part of what `isPatchable`
     // compares (that is the objects alone): an undo is never turned into a rebuild by it.
     var mappingCuts: [MappingCutEffect] = []
+    // The playback loop is outside the history (M-AUD-06), unless the gesture after this point carried it along with
+    // time or with the tempo: then the point holds it as it was.
+    var loop: LoopState? = nil
+    // The consolidated objects OPEN at that moment, the current one last: what `items` shows of them (a stage, mirrors) means
+    // nothing without them. A step back or forward restores both, so it can cross an opening or a closing (I-EDI-12).
+    var sessions: [ConsolidateEditSession] = []
+    // The redo steps this point set aside when it was taken: given back if its gesture changes nothing (M-EDI-26).
+    var heldRedo: [EditSnapshot] = []
+
+    /// Would going from one to the other change anything? The held redo is not part of the state.
+    func isSameState(as other: EditSnapshot) -> Bool {
+        sessions.map(\.token) == other.sessions.map(\.token) && itemsWithoutMirroredContent == other.itemsWithoutMirroredContent
+            && stems == other.stems && consolidateDefinitions == other.consolidateDefinitions
+            && tempo == other.tempo && timeSigNumerator == other.timeSigNumerator && timeSigDenominator == other.timeSigDenominator
+            && markerLanes == other.markerLanes && comments == other.comments && fxLinks == other.fxLinks
+            && inputChains == other.inputChains && extensionData == other.extensionData && mappingCuts.isEmpty && other.mappingCuts.isEmpty
+            && loop == nil && other.loop == nil
+    }
+
+    /// `items` without what the live mirrors hold: it is laid again some time after a gesture, with new ids, and the
+    /// content it copies is compared on the open object.
+    private var itemsWithoutMirroredContent: [SoundObject] {
+        let mirrors = Set(sessions.flatMap { $0.mirrorSnapshots.keys })
+        guard !mirrors.isEmpty else { return items }
+        func strip(_ list: [SoundObject]) -> [SoundObject] {
+            list.map { o in
+                guard case .group(let children, let open) = o.kind else { return o }
+                var n = o
+                n.kind = .group(children: mirrors.contains(o.id) ? [] : strip(children), isExpanded: open)
+                return n
+            }
+        }
+        return strip(items)
+    }
+}
+
+/// A consolidated editing session (an element of `EditViewModel.consolidateEditStack`). Opening a
+/// nested consolidated object stacks a child session; closing/cancelling pops it and picks the parent up again.
+struct ConsolidateEditSession: Identifiable {
+    /// The definition being edited.
+    let defID: UUID
+    /// The materialised placement (its content replaces this placement in `items` for the length of the session).
+    let placementID: UUID
+    /// The CONTENT ROOT inside the stage: the one child of the open placement, and the only thing a
+    /// closing renders. The placement itself (`placementID`) is the STAGE — the instance level
+    /// (@see SoundObject.consolidateStage).
+    ///
+    /// A `var`: a content that is a lone clip (or MIDI clip, aux) is ENVELOPED in a new neutral group
+    /// the first time a sound is added to it (@see `wrapSessionContentInGroup`), and that group is
+    /// the content root from then on.
+    var contentRootID: UUID
+    /// The edit-time instant of the position 0 of the wave the instance read when it was opened:
+    /// `startTime − sourceOffset` of the closed placement. The content root was laid to start exactly
+    /// there, and a new wave's own zero is measured against it (@see SoundObject.realignedInstance).
+    let oldWaveZero: Double
+    /// A snapshot of the baked instance BEFORE materialisation (restored as it is by a cancel; also
+    /// the undo point of a commit — the instance as it was opened).
+    var originalPlacement: SoundObject?
+    /// A snapshot of the CONTENT ROOT as laid at opening (its plugin state coming from the sidecar).
+    /// Used to detect "no modification" at closing → the re-bake is skipped.
+    var openedSubtree: SoundObject?
+    /// The OTHER instances, turned into live mirrors for the length of the session: for each, the
+    /// `.clip` placement from BEFORE (restored on closing as on cancelling). It is also what
+    /// serves as the alignment reference on every re-mirroring — the current mirror is a group, it
+    /// no longer has a sourceOffset or a speedRatio to question.
+    var mirrorSnapshots: [UUID: SoundObject] = [:]
+    /// Where each mirror's content root started when the mirror was laid: a mirror MOVED since carries its
+    /// content with it, a mirror TRIMMED does not — the difference is how far its wave's zero travelled.
+    var mirrorRootStarts: [UUID: Double] = [:]
+    /// The content's signature at the last mirror laid: laying an identical mirror again would cost an
+    /// engine rebuild (hence a re-instantiation of plugins) for nothing.
+    var lastMirrorSignature: Data?
+    /// Names this opening on the undo stack: every point taken while it was open carries the session, hence this
+    /// (@see `sessionUndoDepth`). An undone opening keeps it when it is redone.
+    let token = UUID()
+    /// The state just BEFORE the opening, the point it pushed: what the undo of a closing gives back. Kept here
+    /// because the stack drops its oldest points.
+    var openingPoint: EditSnapshot?
+    /// The signature the content had when an undo laid the opened one back. A plugin given its state back may write it
+    /// otherwise than it did (a default value spelled out): the same setting, and nothing to ask or to render about.
+    var openedAgainSignature: Data?
+    /// The project's items as they were just BEFORE the opening (the stage's placement still a closed
+    /// clip). What crosses the content's boundary during the session is read against it: an object that
+    /// lies inside the content now and was somewhere else here ENTERED, and goes back there on a cancel
+    /// or a ⌘Z of the commit (@see `sessionTraffic`). A value copy: the arrays share their storage.
+    var itemsAtOpen: [SoundObject] = []
+    /// The speed the instance had when it was opened (1 for a clip on its wave at speed 1). The session
+    /// plays the content at speed 1 and forwards; what the closing builds goes back to this speed
+    /// (@see SoundObject.closedInstance).
+    var instanceSpeed: Double { originalPlacement?.speedRatio ?? 1.0 }
+    /// Whether the instance played backwards when it was opened.
+    var instanceReversed: Bool { originalPlacement?.isReversed ?? false }
+    var id: UUID { placementID }
+}
+
+struct LoopState: Equatable {
+    var region: ClosedRange<Double>?
+    var enabled: Bool
 }
 
 // MARK: - Common types
@@ -261,6 +368,8 @@ enum ActiveTool: Equatable {
     /// The "FX" tool (F): hovering an object shows its plugins as a strip of boxes — on/off and
     /// the double click that opens a plugin's window (@see FXStripLayout).
     case toolFX
+    /// The tool of an extension, by its folder (@see EditViewModel+ExtensionParts): a click launches its program.
+    case toolExtension(String)
 }
 
 // MARK: - The Send tool
@@ -303,7 +412,7 @@ enum SendStatus: Equatable {
 
 /// What a route of the bridge's topology is made of — a key of a plugin's sidechain input, or a send.
 /// `routeOwners[i]` names the owner of `routes[i]`.
-enum BridgeRouteOwner: Equatable {
+enum BridgeRouteOwner: Hashable {
     case plugin(host: UUID, plugin: UUID)
     case send(sender: UUID, aux: UUID)
 
@@ -471,4 +580,12 @@ struct LaneEntry: Identifiable {
     func isUnmasked(atX x: Double, pixelsPerSecond pps: Double) -> Bool {
         LaneClip.unmasked(x: x, clipLo: clipLo, clipHi: clipHi, pixelsPerSecond: pps)
     }
+}
+
+/// A solo, as the Rust engine reads it: its presence says the mutes and the sends of the document are already composed.
+struct RustListening: Codable {
+    /// Heard only through what they send to a soloed aux: their direct output is cut, after their every tap.
+    var wetOnly: [UUID]
+    /// Their key is cut: a group above them is muted, not merely left out by the solo.
+    var shutKeys: [UUID]
 }

@@ -1,52 +1,8 @@
 // ARAEligibility (`Shared/ARAEligibility.swift`) — which objects may carry an ARA source, asserted
 // with no screen against tools/fixtures/ara_eligibility_cases.json. From `tools/`:
 //
-//     swiftc -parse-as-library \
-//         ../objekat/SoundObject/SoundObject.swift \
-//         ../objekat/Video/VideoFacet.swift \
-//         ../objekat/SoundObject/RecordInputs.swift \
-//         ../objekat/SoundObject/ChannelPick.swift \
-//         ../objekat/Shared/SendChain.swift \
-//         ../objekat/SoundObject/Automation.swift \
-//         ../objekat/SoundObject/AutomationCurveMath.swift \
-//         ../objekat/SoundObject/AutomationCurveShape.swift \
-//         ../objekat/SoundObject/Marker.swift \
-//         ../objekat/SoundObject/ChannelMode.swift \
-//         ../objekat/Shared/LaneEntryIndex.swift \
-//         ../objekat/Timeline/ClipEditZonesOverlay.swift \
-//         ../objekat/Shared/ExtensionCanvasMemory.swift \
-//         ../objekat/SoundObject/ConsolidateDefinition.swift \
-//         ../objekat/SoundObject/FadeCurve.swift \
-//         ../objekat/SoundObject/ComposedName.swift \
-//         ../objekat/SoundObject/FXLink.swift \
-//         ../objekat/Shared/ObjekatPalette.swift \
-//         ../objekat/Shared/ObjectColorChoice.swift \
-//         ../objekat/Shared/Localization.swift \
-//         ../objekat/SoundObject/GainStage.swift \
-//         ../objekat/SoundObject/LegacyGainMigration.swift \
-//         ../objekat/ControlMapping/ControlMapping.swift \
-//         ../objekat/ControlMapping/MappableAction.swift \
-//         ../objekat/ControlMapping/ControlTargetLaw.swift \
-//         ../objekat/EditViewModel/EditViewModel+Types.swift \
-//         ../objekat/EditViewModel/SessionSchema.swift \
-//         ../objekat/App/LaunchArguments.swift \
-//         ../objekat/Shared/ARAEligibility.swift \
-//         ../objekat/Shared/LoopRetrim.swift \
-//         ../objekat/SoundObject/MidiExpressions.swift ../objekat/SoundObject/MidiSequenceWindow.swift \
-//         ../objekat/Inspector/Synoptic/SynopticWidthFlow.swift \
-//         ../objekat/Shared/ClipEditZone.swift \
-//         ../objekat/Shared/Compat/CompatPolicy.swift \
-//         ../objekat/Export/ExportProjectPrefs.swift \
-//         ../objekat/SoundObject/InputChains.swift \
-//         ../objekat/Shared/LeftPanelLayout.swift \
-//         ../objekat/Shared/BridgeScope.swift \
-//         ../objekat/ControlMapping/MappingCutPlanner.swift \
-//         ../objekat/Inspector/Synoptic/SynopticGraph.swift \
-//         ../objekat/Export/ExportNameTemplate.swift \
-//         ../objekat/EditViewModel/ProjectPaths.swift \
-//         ../objekat/Export/RegionExportNaming.swift \
-//         ../objekat/SoundObject/ConsolidateFolders.swift \
-//         test_ara_eligibility.swift -o /tmp/ae && /tmp/ae [fixtures/ara_eligibility_cases.json]
+//     swiftc -parse-as-library @sound_object.files \
+//         ../objekat/Shared/ARAEligibility.swift test_ara_eligibility.swift -o /tmp/ae && /tmp/ae [fixtures/ara_eligibility_cases.json]
 //
 // Exit: 0 if every assertion passes, 1 otherwise.
 
@@ -84,6 +40,9 @@ func makeObject(_ d: [String: Any]) -> SoundObject {
                         consolidateID: (d["consolidated"] as? Bool ?? false) ? UUID() : nil,
                         loopEnabled: d["loop"] as? Bool ?? false, kind: kind)
     if d["source"] as? Bool ?? false { o.araSource = makeSource() }
+    if d["speedCurve"] as? Bool ?? false {
+        o.automation = [AutomationLane(param: .speed, points: [AutomationPoint(t: 0, v: 0, c: 0), AutomationPoint(t: 1, v: 5, c: 0)])]
+    }
     return o
 }
 

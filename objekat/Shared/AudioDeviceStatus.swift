@@ -106,10 +106,58 @@ final class AudioDeviceStatus {
     private(set) var generation = 0
 
     var text: String {
-        AudioStatusText.line(name: snapshot.name, sampleRate: snapshot.sampleRate,
+        if let name = AudioLockKeeper.shared.awaitedOutput { return L("audio.status.absent", name) }
+        return AudioStatusText.line(name: snapshot.name, sampleRate: snapshot.sampleRate,
                               bufferSize: snapshot.bufferSize, running: snapshot.running,
                               none: L("audio.device.none"), stopped: L("audio.status.stopped"))
     }
+
+    /// What the audio menu's button has to signal (@see AudioNotices). Written only when it changes.
+    private(set) var notices = AudioNotices()
+    /// Why the last opening or choice of an input was turned down, until one succeeds. The engine only keeps the
+    /// failures of its own (a headset that did not switch).
+    @PerceptionIgnored private var inputRefusal: String?
+    @PerceptionIgnored private var lockTrouble: String?
+    @PerceptionIgnored private var cutsSeen = OBJEngineCore.overloadCutCount()
+
+    private func write(_ change: (inout AudioNotices) -> Void) {
+        var next = notices
+        change(&next)
+        if next != notices { notices = next }
+    }
+
+    private func updateNotices() {
+        let s = snapshot
+        let moved = s.rateDecision == .fallback || s.rateDecision == .outOfRangeKept
+        let failed = s.inputsState == .failed ? (s.inputsMessage ?? "") : inputRefusal
+        write { $0.set(rate: moved ? (s.deviceRateBeforeDecision, s.sampleRate) : nil, input: failed, lock: lockTrouble) }
+    }
+
+    /// What the project in front has locked and cannot have; nil = all is well (@see AudioLockKeeper).
+    func lockNews(_ what: String?) {
+        guard lockTrouble != what else { return }
+        lockTrouble = what
+        updateNotices()
+    }
+
+    /// The answer of an attempt to open or choose an input: nil = it worked.
+    func inputAttempt(_ refusal: String?) {
+        inputRefusal = refusal
+        updateNotices()
+    }
+
+    /// Read at the playhead's pace: writes nothing while no block was cut.
+    func readOverloads() {
+        let n = OBJEngineCore.overloadCutCount()
+        guard n != cutsSeen else { return }
+        let fresh = n - cutsSeen
+        cutsSeen = n
+        Diag.log(.audio, "son coupé par surcharge : \(fresh) bloc(s)")
+        write { $0.addCuts(Int(fresh)) }
+    }
+
+    func menuIsOpen() { write { $0.markRead() } }
+    func menuDidClose() { write { $0.menuClosed() } }
 
     /// Called right after every WRITE (never after a no-op refresh) — the title bar's own hook,
     /// so it re-lays itself exactly when there is something new to show.
@@ -125,7 +173,10 @@ final class AudioDeviceStatus {
     func attach(_ engine: OBJEngineCore) {
         self.engine = engine
         engine.onAudioDeviceChanged = { [weak self] in
-            MainActor.assumeIsolated { self?.refresh() }
+            MainActor.assumeIsolated {
+                self?.refresh()
+                AudioLockKeeper.shared.cardsMoved()
+            }
         }
         // Covers the startup message that may have fired (device restored from Settings.xml)
         // before this callback existed.
@@ -153,6 +204,7 @@ final class AudioDeviceStatus {
                  + "\(next.running ? "en marche" : "ARRÊTÉE")")
         snapshot = next
         generation &+= 1
+        updateNotices()
         onChange?()
         onSnapshotChange?()
 

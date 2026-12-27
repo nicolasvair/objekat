@@ -74,7 +74,7 @@ extension EditViewModel {
             changed = rippled || removed > 0
         }
         if cancelled || !changed {
-            _ = undoStack.popLast()
+            dropUndoPoint()
             isDirty = dirtyBefore
             return false
         }

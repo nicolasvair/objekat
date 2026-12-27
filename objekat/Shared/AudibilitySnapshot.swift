@@ -28,7 +28,8 @@ nonisolated struct AudibilitySnapshot {
     /// them (the chain ends in the soloed one)…
     var wetAuxes: Set<UUID> = []
     /// …the objects heard ONLY through their sends to them (the outermost sender of each path: its
-    /// fader stays open, its direct output is cut at the tail of its chain by the engine)…
+    /// fader stays open, its direct output is cut at the tail of its chain by the engine), and the key
+    /// sources the solo leaves out, stems included…
     var wetOnlySenders: Set<UUID> = []
     /// …and those senders with everything they contain: none of it is silenced by the solo's
     /// filtering (a group's children feed the group that sends), and none of it feeds any aux but a

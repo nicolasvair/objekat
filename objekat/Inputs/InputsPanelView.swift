@@ -311,21 +311,23 @@ struct InputsPanelView: View {
     @ViewBuilder
     private func contextMenu(for ref: InputRef) -> some View {
         let target = selection.contains(ref) ? Array(selection) : [ref]
-        if let first = InputPairing.pairableFirst(target), !viewModel.recordInputs.pairs.contains(first) {
-            Button(L("inputs.pair")) {
-                viewModel.pairInputs(first: first)
-                selection = []
-            }
-            .disabled(viewModel.inputPairsLocked)   // the pairs are fixed while a recording runs
-        }
+        // Both always there, greyed with their reason (I-SYS-24); the pairs are fixed while a recording runs.
+        let first = InputPairing.pairableFirst(target).flatMap { viewModel.recordInputs.pairs.contains($0) ? nil : $0 }
         let pairs = target.filter(\.isStereo)
-        if !pairs.isEmpty {
-            Button(L("inputs.unpair")) {
-                for pair in pairs { viewModel.unpairInputs(first: pair.first) }
-                selection.subtract(pairs)
-            }
-            .disabled(viewModel.inputPairsLocked)
+        let locked = viewModel.inputPairsLocked
+        Button(L("inputs.pair")) {
+            guard let first else { return }
+            viewModel.pairInputs(first: first)
+            selection = []
         }
+        .disabled(first == nil || locked)
+        .help(locked ? L("inputs.pair.refused.recording") : first == nil ? L("inputs.pair.refused") : "")
+        Button(L("inputs.unpair")) {
+            for pair in pairs { viewModel.unpairInputs(first: pair.first) }
+            selection.subtract(pairs)
+        }
+        .disabled(pairs.isEmpty || locked)
+        .help(locked ? L("inputs.pair.refused.recording") : pairs.isEmpty ? L("inputs.unpair.refused") : "")
     }
 
     // MARK: Reading the engine

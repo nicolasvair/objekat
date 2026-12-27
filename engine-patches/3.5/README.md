@@ -697,7 +697,29 @@ Checked as still biting: `develop` still had the linear `std::find`.
   `ForwardingNode` (a `SummingNode` absorbs the inputs of a sum it is given, and would free the shared one).
   Every key on a bus gets that edge, whatever its source. **A project holding such a key sounds different from before**:
   it is now compressed. Commit `237c1a93c5a` (local branch `objekat-patches-0062`, on top of 0061), published on the fork
-  23 December 2026. The next free number is `0063`.
+  23 December 2026.
+- `0064` — **a tap knows the containers it plays in** (27 December 2026; `tools/scenario_send_follow.py`). A child's send that
+  leaves its group follows the group's window, fades, volume and pan (S-MIX-16), which live on the GROUP's time, while the child
+  of a looping group reads a folded one. `ContainerClipNode` names its frame (clip, time, the outer frame) on the thread that
+  processes its content, and `BridgeTapNode` hands the chain of frames to the source (`processTapAncestors`). A tap in no
+  container receives null. Commit `29f0820276d` (local branch `delicat/tout`, on top of 0062; alone, `6d52266a178` on `delicat/0064-envoi-suit-groupes`), published on the fork (`objekat-patches-3.5`).
+  `0063` is reserved by another local branch.
+- `0065` — **a clip cut while playing is heard as if it had not been cut** (27 December 2026; `tools/scenario_live_cut.py`).
+  Five things made the handover audible: the sinc reader started with an empty filter (some 25 wrong samples: it now reads what
+  precedes the position first, at the exact phase); a new `WaveNodeRealTime` always faded in (it no longer does when it takes up at
+  the very sample, of the stream and of the file, where another left the same matter); `ContainerClipNode` handed its PLAYER to
+  the next graph, which gave the new content to the old graph (it now hands over its time only); a reversed or proxied clip
+  released its file 600 ms after ANY change, silencing every clip that reads it; and nobody could tell when the audio thread had
+  taken the new graph (`isNewPlaybackGraphPending`). Commit `a7f2e261044` (local branch `delicat/tout`, on top of
+  0064; alone, `a54fec25221` on `delicat/0065-coupe-en-lecture`: the two meet in `ContainerClipNode::process`), published on the fork (`objekat-patches-3.5`).
+- `0066` — **a clip under a speed curve keeps to the curve, and an abandoned reversal leaves no file** (27 December 2026;
+  `tools/scenario_loop_reverse_speed.py`). The resampler slides from the ratio of one block to the next one's over the block, so
+  under a curve it read less than the block spans and lagged by some 130 samples x (speed - 1): the block is now read in slices of
+  16 to 32 frames, each at its own mean speed and from its own place in the file. And a `ReverseRenderJob` cancelled because its
+  last clip had gone (grouped, undone, another project opened) took the cancellation for a failure and copied the FORWARD file in
+  place of the reversed one: every later clip on that file, played backwards, was heard forwards for the whole session. **A project
+  with a speed curve sounds a few milliseconds at most away from before.** Commit `7f9bfa1cecd` (local branch
+  `delicat/tout`, on top of 0065; alone, `d008a77a036` on `delicat/0066-courbe-a-l-heure`), published on the fork (`objekat-patches-3.5`). The next free number is `0067`.
 
 **Not carried over:** the 3.2 series' `0002-wavenode-dynamic-offset-time-for-varispeed` (the
 `.patch` file no longer exists anywhere; the commit it carried survives only on the local engine
@@ -740,8 +762,8 @@ does not go through the script. Patch `0031` settles it in the branch itself: ju
 HTTPS, same repository, same commit.
 
 Verification: `git -C tracktion_engine log --oneline 494e91d2ff5..HEAD | wc -l`
-must give as many as there are archives in the active series — today **60** (`0001`→`0062`, holes at
-`0004` and `0010`). On THIS machine's branch it gives **62**: the history there also
+must give as many as there are archives in the active series — today **63** (`0001`→`0066`, holes at
+`0004`, `0010` and `0063`). On THIS machine's branch it gives **65**: the history there also
 holds a perf patch and its revert (`a1d7c5b13ae`, `43f32a1e866`), whose sum is nothing. That number moves
 with every patch added and with every one set aside; `ls engine-patches/3.5/0*.patch | wc -l`
 says it without getting it wrong.

@@ -90,13 +90,11 @@ extension EditViewModel {
             return
         }
 
-        // A double click on an audio clip or an aux → opens/closes its AUTOMATION band: nothing was
-        // using it. A group keeps its own (unfolding), and flips afterwards through the selector.
-        // Only on the BODY: the upper half is time, and a double click there stays a click of time
-        // (it falls through to the cursor below).
-        if isDoubleTap, !item.isGroup, inBody {
+        // A double click on a group → folds/unfolds it; on an audio clip or an aux → opens/closes its
+        // AUTOMATION band. From either half, like every double click (I-TIM-29).
+        if isDoubleTap {
             timeSelection = nil
-            toggleAutomation(id: item.id)
+            if item.isGroup { doubleClickGroup(id: item.id) } else { toggleAutomation(id: item.id) }
             return
         }
 
@@ -118,9 +116,7 @@ extension EditViewModel {
         let hadTimeSelection = timeSelection != nil
         timeSelection = nil
         defer { if hadTimeSelection, selectedIDs.contains(item.id) { requestInspector() } }
-        if item.isGroup, isDoubleTap {
-            doubleClickGroup(id: item.id)
-        } else if cmd {
+        if cmd {
             // ⇧ and ⌘ ADD: the comments already selected stay (a mixed selection, @see withMixedSelection).
             withMixedSelection { toggleSelection(of: entry, isPlaying: isPlaying, onMoveCursor: onMoveCursor) }
         } else if shift {

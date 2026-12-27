@@ -5,61 +5,11 @@
 //
 // From `tools/`:
 //
-//     swiftc -parse-as-library \
-//         ../objekat/SoundObject/SoundObject.swift \
-//         ../objekat/Shared/EditorWindowLock.swift ../objekat/ControlMapping/CustomScriptBinding.swift \
-//         ../objekat/SoundObject/SoundObject+Speed.swift ../objekat/SoundObject/SpeedWarp.swift \
-//         ../objekat/Inspector/Synoptic/SynopticBranchRun.swift ../objekat/Video/VideoEffectChain.swift ../objekat/Shared/SeriesLocation.swift \
-//         ../objekat/Inspector/Synoptic/SynopticGraph.swift \
-//         ../objekat/Inspector/Synoptic/SynopticWidthFlow.swift \
-//         ../objekat/SoundObject/ChannelPick.swift \
-//         ../objekat/Shared/SendChain.swift \
-//         ../objekat/SoundObject/Automation.swift \
-//         ../objekat/SoundObject/AutomationCurveMath.swift \
-//         ../objekat/SoundObject/AutomationCurveShape.swift \
-//         ../objekat/SoundObject/Marker.swift \
-//         ../objekat/SoundObject/ChannelMode.swift \
-//         ../objekat/Shared/LaneEntryIndex.swift \
-//         ../objekat/Timeline/ClipEditZonesOverlay.swift \
-//         ../objekat/SoundObject/ConsolidateDefinition.swift \
-//         ../objekat/SoundObject/FadeCurve.swift \
-//         ../objekat/SoundObject/ComposedName.swift \
-//         ../objekat/SoundObject/FXLink.swift \
-//         ../objekat/SoundObject/SendPosition.swift \
-//         ../objekat/SoundObject/SendMarkerAudit.swift \
-//         ../objekat/Shared/ObjekatPalette.swift \
-//         ../objekat/Shared/ObjectColorChoice.swift \
-//         ../objekat/Shared/Localization.swift \
-//         ../objekat/SoundObject/GainStage.swift \
-//         ../objekat/SoundObject/LegacyGainMigration.swift \
-//         ../objekat/ControlMapping/ControlMapping.swift \
-//         ../objekat/ControlMapping/MappableAction.swift \
-//         ../objekat/ControlMapping/ControlTargetLaw.swift \
-//         ../objekat/EditViewModel/EditViewModel+Types.swift \
-//         ../objekat/Export/ExportProjectPrefs.swift \
-//         ../objekat/Export/ExportNameTemplate.swift \
-//         ../objekat/Export/RegionExportNaming.swift \
-//         ../objekat/EditViewModel/ProjectPaths.swift \
-//         ../objekat/EditViewModel/SessionSchema.swift \
-//         ../objekat/App/LaunchArguments.swift \
-//         ../objekat/SoundObject/RecordInputs.swift \
-//         ../objekat/SoundObject/PluginIDUniqueness.swift \
-//         ../objekat/SoundObject/PluginIDReport.swift \
-//         ../objekat/Shared/BridgeScope.swift \
-//         ../objekat/Shared/ExtensionCanvasMemory.swift \
-//         ../objekat/SoundObject/ConsolidateFolders.swift \
-//         ../objekat/Video/VideoFacet.swift \
-//         ../objekat/SoundObject/InputChains.swift \
-//         ../objekat/SoundObject/MidiExpressions.swift ../objekat/SoundObject/MidiSequenceWindow.swift \
-//         ../objekat/Shared/LoopRetrim.swift \
-//         ../objekat/Shared/ClipEditZone.swift \
-//         ../objekat/Shared/Compat/CompatPolicy.swift \
-//         ../objekat/Shared/VideoHydra.swift ../objekat/Shared/VideoCurves.swift ../objekat/Shared/VideoTimeMap.swift \
-//         ../objekat/Shared/WaveformShaping.swift \
-//         ../objekat/Shared/AudibilitySnapshot.swift \
+//     swiftc -parse-as-library @sound_object.files \
 //         ../objekat/Video/VideoObjectIndex+Items.swift \
-//         ../objekat/Shared/LeftPanelLayout.swift \
-//         ../objekat/ControlMapping/MappingCutPlanner.swift \
+//         ../objekat/Shared/AudibilitySnapshot.swift \
+//         ../objekat/SoundObject/PluginIDReport.swift \
+//         ../objekat/SoundObject/PluginIDUniqueness.swift \
 //         test_video_model.swift -o /tmp/vmodel && /tmp/vmodel
 //
 // Exit: 0 if every assertion passes, 1 otherwise.
@@ -304,11 +254,11 @@ enum VideoModelTest {
         check("silence: a direct solo below a muted group reopens the group's window", !r.g1 && !r.p1)
 
         // Format and notice
-        check("session format is 39", SessionSchema.formatVersion == 39)
+        check("session format is 57", SessionSchema.formatVersion == 57)
         check("the notice documents the `video` key",
               SessionSchema.note.contains { $0.hasPrefix("video (format 39)") }
               && SessionSchema.note.joined().contains("samples/video/"))
-        check("the notice names the current format", SessionSchema.note[0].contains("format 40"))
+        check("the notice names the current format", SessionSchema.note[0].contains("format 57"))
 
         // Folders
         check("samples/video is a project audio sub-folder", ConsolidateFolders.audioSubfolders.contains("samples/video"))

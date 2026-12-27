@@ -21,7 +21,7 @@ also asserted alone by `tools/test_selection_move_snap.swift`.
     objekat.app/Contents/MacOS/objekat --headless --api --no-audio --no-recent --socket=/tmp/o.sock
     ./scenario_selection_snap.py /tmp/o.sock
 
-At the default zoom (100 px/s) the tolerance is 0.08 s and the grid 0.5 s; the marks below are off
+At the default zoom (100 px/s) the tolerance is 0.05 s and the grid 0.5 s; the marks below are off
 the grid on purpose, so that only the mark can have been reached.
 
 Exit: 0 if every assertion passes, 1 otherwise.
@@ -83,36 +83,36 @@ with ObjekatClient(SOCK) as c:
     check("the range's START lands on a marker, the range beginning in silence",
           near(r["start"], 10.03) and r["edge"] == "start" and r["on_target"] is True
           and near(r["guide_time"], 10.03), json.dumps(r))
-    # 10.01 is 0.01 from the grid line 10.0 and 0.02 from the marker: the REAL mark still wins.
+    # 10.01 is 0.01 from the grid line 10.0 and 0.02 from the marker: a mark gives way to a line as near.
     r = probe(6.01)
-    check("a real mark is never beaten by the grid, even a nearer one",
-          near(r["start"], 10.03) and r["on_target"] is True, json.dumps(r))
+    check("a mark gives way to a nearer grid line",
+          near(r["start"], 10.0) and r["on_target"] is False, json.dumps(r))
 
-    r = probe(5.91)     # 9.91 -> 0.12 from the marker: out of reach (8 px)
+    r = probe(5.91)     # 9.91 -> 0.12 from the marker: out of reach (5 px)
     check("out of reach nothing pulls: the grid decides, grey",
           near(r["start"], 10.0) and r["on_target"] is False, json.dumps(r))
 
     # ── the object inside is NO reference: only the range's bounds are ───────────────────────
-    # M1 starts at 4.8: at dt = 6.10 its start would sit 0.01 from a mark at 10.91, while the range's
-    # start (10.10) is 0.07 from 10.03. The START wins (it is the caret).
-    mk2 = mark(lane, 10.91)
-    r = probe(6.10)
+    # M1 starts at 4.8: at dt = 6.06 its start would sit 0.01 from a mark at 10.87, while the range's
+    # start (10.06) is 0.03 from 10.03. The START wins (it is the caret).
+    mk2 = mark(lane, 10.87)
+    r = probe(6.06)
     check("the range's start within reach lands, whatever an object inside would reach",
           r["edge"] == "start" and near(r["start"], 10.03), json.dumps(r))
     cmd("marker.remove", lane=lane, marker=mk)
     # With the start out of reach, the mark M1's start would reach is ignored: the grid decides.
-    r = probe(6.10)
+    r = probe(6.06)
     check("a mark only an object's edge would reach is ignored: the grid takes the start, grey",
           r["edge"] == "start" and r["on_target"] is False and near(r["start"], 10.0)
           and near(r["guide_time"], 10.0), json.dumps(r))
     cmd("marker.remove", lane=lane, marker=mk2)
 
     # ── the END ──────────────────────────────────────────────────────────────────────────────
-    mk3 = mark(lane, 14.03)
-    r = probe(7.98)     # end -> 13.98, start -> 11.98: only the end reaches
+    mk3 = mark(lane, 14.27)
+    r = probe(8.23)     # end -> 14.23, start -> 12.23: only the end reaches
     check("the range's END lands on a marker the start does not reach",
-          r["edge"] == "end" and near(r["end"], 14.03) and r["on_target"] is True
-          and near(r["guide_time"], 14.03), json.dumps(r))
+          r["edge"] == "end" and near(r["end"], 14.27) and r["on_target"] is True
+          and near(r["guide_time"], 14.27), json.dumps(r))
     cmd("marker.remove", lane=lane, marker=mk3)
 
     # ── the snap off ─────────────────────────────────────────────────────────────────────────

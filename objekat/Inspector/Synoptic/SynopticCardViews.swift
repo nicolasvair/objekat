@@ -194,22 +194,17 @@ struct SynopticCardView: View {
             .buttonStyle(.plain)
             .help(isARA ? L("synoptic.ara.bypass") : L("synoptic.bypass"))
 
-            // Content: NAME (the drag area) · ✕  +  a thin VU meter
+            // Content: NAME · ✕  +  a thin VU meter
             VStack(spacing: 0) {
                 HStack(spacing: 6) {
-                    // NAME — the ONLY drag area (reorder / move) plus a double click for the editor
+                    // The name: the layer behind it answers the hand (@see bodyLayer)
                     Text(plugin.name)
                         .font(Font(SynopticLayout.cardNameFont))
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .foregroundStyle(plugin.isEnabled ? .primary : .secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                        .onTapGesture(count: 2) { (onOpenEditor ?? onSelect)() }
-                        .onDragIf(dragProvider) {
-                            PluginDragPreview(plugin: plugin, dragCount: dragCount)
-                        }
-                        .help(isARA ? L("synoptic.ara.open") : L("synoptic.openPlugin"))
+                        .allowsHitTesting(false)
 
                     // Melodyne is still reading the audio: the editor will open once it is done.
                     if let ara, ara.analysing {
@@ -235,11 +230,25 @@ struct SynopticCardView: View {
 
                 // VU meter: a very thin horizontal line, right at the bottom
                 SynopticCardVULine(pluginID: plugin.id, fallback: plugin.vu)
+                    .allowsHitTesting(false)
             }
             .padding(.horizontal, 8)
             .padding(.top, 5)
             .padding(.bottom, 4)
+            .background(bodyLayer)
         }
+    }
+
+    /// The whole card but its switch and its ✕ (I-PLG-08): dragged to move it, double-clicked for its window. A layer
+    /// BEHIND the content, so that the ✕ keeps its click.
+    private var bodyLayer: some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) { (onOpenEditor ?? onSelect)() }
+            .onDragIf(dragProvider) {
+                PluginDragPreview(plugin: plugin, dragCount: dragCount)
+            }
+            .help(isARA ? L("synoptic.ara.open") : L("synoptic.openPlugin"))
     }
 
     @ViewBuilder private var dropLayer: some View {

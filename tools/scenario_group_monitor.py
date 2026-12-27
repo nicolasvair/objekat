@@ -507,6 +507,7 @@ try:
             break
         time.sleep(0.25)
     with ObjekatClient(SOCK) as c:
+        c.send("debug.export_keeps_solo", {"on": True})   # a file ignores the solo (S-EXP-04): this is how it is heard
         c.send("input.enable")
         parts = sys.argv[2] if len(sys.argv) == 3 else "AEFG"
         for letter, part in (("A", part_audio), ("E", part_record), ("F", part_life), ("G", part_midi)):

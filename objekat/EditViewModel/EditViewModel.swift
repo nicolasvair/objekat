@@ -53,6 +53,7 @@ final class EditViewModel {
                 return
             }
             itemsWriteCount &+= 1
+            if isRestoringTransport { settledRoutes = nil }
             if !bakeLaunchModelPrints.isEmpty { scheduleBakeContentWatch() }
             // Lazy and unconditional (batch or not): rebuilt by the next reader, never stale.
             crossfadePartnersCache = nil
@@ -340,39 +341,56 @@ final class EditViewModel {
     /// The `didSet` arms (or stops) the poll that fills the render's circle — here rather than at
     /// each insert/remove, which are spread over the bake's several entry points and completions.
     /// @see EditViewModel+RenderProgress
-    var bakingIDs: Set<UUID> = [] {
-        didSet { updateRenderProgressPolling() }
+    var bakingIDs: Set<UUID> {
+        get { work.bakingIDs }
+        set { work.bakingIDs = newValue; updateRenderProgressPolling() }
     }
+    /// What this document has under way, taken along when its tab leaves the front (@see DocumentWork). The
+    /// properties below that only read and write it keep their place here, where their role is described.
+    var work = DocumentWork()
+    /// The document being loaded is a tab coming back with a consolidated object open: its stages stay open.
+    @PerceptionIgnored var openStagesComeBack = false
+    /// Set by `Workspace`: the work of the documents whose tab is not in front.
+    @PerceptionIgnored var parkedWorkHook: (() -> [DocumentWork])?
     /// A consolidation's object as its render started, from the MODEL alone (no engine read): watched
     /// on every write of `items`, so a content edit stops the render at once. @see EditViewModel+ConsolidateDuringRender
-    @PerceptionIgnored var bakeLaunchModelPrints: [UUID: RenderLaunchPrint] = [:]
+    var bakeLaunchModelPrints: [UUID: RenderLaunchPrint] { get { work.bakeLaunchModelPrints } set { work.bakeLaunchModelPrints = newValue } }
     /// Consolidations interrupted by that watch: id → true when the user must be told (content edited),
     /// false when the object simply went (deleted, undone away). Read by `finishConsolidate`.
-    @PerceptionIgnored var cancelledBakes: [UUID: Bool] = [:]
+    var cancelledBakes: [UUID: Bool] { get { work.cancelledBakes } set { work.cancelledBakes = newValue } }
     @PerceptionIgnored var bakeWatchScheduled = false
     /// Video imports under way (@see EditViewModel+VideoImport): the audio of a movie is extracted OFF
-    /// the model, so the document must stay in place for as long as one runs (`tabSwitchBlocker`,
-    /// `Quiescence`). The cancel switches are kept by job so that `video.import_cancel` stops them all.
-    var videoImportsInFlight = 0
+    /// the model, and laid once its document is in front (`DocumentWork.land`, `Quiescence`). The cancel switches are kept by job so that `video.import_cancel` stops them all.
+    var videoImportsInFlight: Int { work.videoImportsInFlight }
     /// Width decisions waiting for a freshly inserted plugin to finish loading (@see EditViewModel+InsertionWidth);
     /// `Quiescence` reports them so a script's `wait_idle` covers the decision.
     var insertionWidthsPending = 0
-    var videoImportCancels: [UUID: VideoImportCancel] = [:]
+    var videoImportCancels: [UUID: VideoImportCancel] { work.videoImportCancels }
     /// What the timeline shows of them: one veiled block per import, where the video will land
     /// (@see VideoImportOverlay). How far each has got lives in `videoImportProgress`, keyed by the
     /// job's id, for the reason `renderProgress` is a store of its own.
-    var videoImportJobs: [VideoImportJob] = []
+    var videoImportJobs: [VideoImportJob] { work.videoImportJobs }
     let videoImportProgress = RenderProgressStore()
     /// The dialogue policy: what the view-model does when it has to ask a question or
     /// report something. `.ask` (the default) = the historical behaviour, the modal shows.
     /// External driving switches it for the length of a command. See EditViewModel+Dialogs.
     var dialogPolicy: DialogPolicy = .ask
+    /// The format number of the project's file when it is NEWER than this build's: opened after a warning, and the
+    /// file is never written over (M-PRJ-09). nil for every other project; a Save As elsewhere clears it.
+    @PerceptionIgnored var newerFormatVersion: Int?
+    /// @see EditViewModel+RecordRefusals: the last look at the disk, and what ends the take (the session's punch-out).
+    @PerceptionIgnored var recordDiskLookedAt = Date.distantPast
+    @PerceptionIgnored var onRecordDiskFull: (() -> Void)?
     /// What the policy settled without showing it — otherwise removing the modals would come to
     /// replacing a freeze with a silence. Bounded, purgeable. See EditViewModel+Dialogs.
     var dialogJournal: [DialogRecord] = []
     /// The project's consolidated registry: an instance (`SoundObject.consolidateID`)
     /// resolves its content through this UID. See EditViewModel+Consolidate.
     var consolidateDefinitions: [UUID: ConsolidateDefinition] = [:]
+    /// The images being written by a bake, by the id that wears the circle (@see EditViewModel+ConsolidatePicture).
+    var pictureBakes: [UUID: PictureBake] { work.pictureBakes }
+    /// The images just written, by the name of their wave, until their definition is recorded.
+    var bakedPictures: [String: VideoFacet] { get { work.bakedPictures } set { work.bakedPictures = newValue } }
     /// The project's FX links (bins of shared plugins). A chain's `fxBlock` entry names its bin
     /// through `linkID`; the definition, the common on/off and the output section live HERE.
     /// See `FXLink` and EditViewModel+FXLink.
@@ -380,23 +398,29 @@ final class EditViewModel {
     /// What `copiedPlugins` promised for the plain plugins of an object it copied: to be adopted into
     /// their bin by the end of the gesture (@see EditViewModel+FXLinkAuto). Transient, never saved.
     @PerceptionIgnored var fxPendingSources: [UUID: [FXPendingSource]] = [:]
+    /// What the running gesture does with the plugins of its copies (@see EditViewModel+CopiedPlugins). nil = links.
+    @PerceptionIgnored var copiedPluginsGesture: CopiedPluginsGesture? = nil
+    /// Fragments are being made for later (the clipboard, a zone taken with ⌥): their plugins keep the ids of the
+    /// original's, and it is the paste, or the release, that copies them.
+    @PerceptionIgnored var fragmentsKeepPlugins = false
     /// The definitions whose AUTOMATIC re-bake (a transitive cascade after a dependency has
     /// changed) is UNDER WAY in the background. Drives a "recomputing" indicator on their
     /// instances, replacing the manual "Refresh" action. See
     /// EditViewModel+Consolidate (`cascadeRebakeStaleFixpoint`).
     /// The same `didSet` as `bakingIDs`, for the same circle. @see EditViewModel+RenderProgress
-    var recomputingConsolidateIDs: Set<UUID> = [] {
-        didSet { updateRenderProgressPolling() }
+    var recomputingConsolidateIDs: Set<UUID> {
+        get { work.recomputingConsolidateIDs }
+        set { work.recomputingConsolidateIDs = newValue; updateRenderProgressPolling() }
     }
     /// For each definition being re-baked automatically, the id of the ENGINE TEMPORARY that is
     /// actually rendered (`rebakeConsolidateInBackground` instantiates the sidecar under fresh
     /// ids): the indicator is keyed by the definition, the engine knows only the temporary.
     /// Laid before the render, removed in its completion. @see pollRenderProgress
-    @PerceptionIgnored var recomputeRenderKeys: [UUID: UUID] = [:]
+    var recomputeRenderKeys: [UUID: UUID] { get { work.recomputeRenderKeys } set { work.recomputeRenderKeys = newValue } }
     /// For a bake whose veil is worn by one object and whose render runs under ANOTHER id: the
     /// closing of an editing session renders the content root, while the circle sits on the open
     /// placement (the stage). Laid before the render, removed in its completion. @see pollRenderProgress
-    @PerceptionIgnored var bakeRenderKeys: [UUID: UUID] = [:]
+    var bakeRenderKeys: [UUID: UUID] { get { work.bakeRenderKeys } set { work.bakeRenderKeys = newValue } }
     /// How far each consolidated render on screen has got, read by the filling circle on the
     /// blocks. A `let` holding its OWN observable object, so that the ten ticks a second reach the
     /// circles and not the timeline's body. @see RenderProgressStore
@@ -474,14 +498,14 @@ final class EditViewModel {
     @PerceptionIgnored var liveMirrorSuppressed: Bool = false
     /// True while a transitive re-bake cascade is running (a re-entrance guard). See
     /// EditViewModel+Consolidate (`cascadeRebakeStaleFixpoint`).
-    @PerceptionIgnored var isCascadingRebake: Bool = false
+    var isCascadingRebake: Bool { get { work.isCascadingRebake } set { work.isCascadingRebake = newValue } }
     /// The definitions whose re-bake FAILED during the current cascade: excluded from the selection
     /// so as not to pick them again in a loop (they stay out of date). Reset at every
     /// new cascade.
-    @PerceptionIgnored var cascadeFailedDefs: Set<UUID> = []
+    var cascadeFailedDefs: Set<UUID> { get { work.cascadeFailedDefs } set { work.cascadeFailedDefs = newValue } }
     /// The number of re-bakes done in the current cascade: a safety ceiling against loops
     /// (abnormal cyclic dependencies). Reset at every new cascade.
-    @PerceptionIgnored var cascadeRebakeCount: Int = 0
+    var cascadeRebakeCount: Int { get { work.cascadeRebakeCount } set { work.cascadeRebakeCount = newValue } }
     var renamingID: UUID? = nil
     /// The Inputs tab's row being renamed, if any. Same doors as `renamingID` (a click on the canvas, a tab
     /// switch, a click on another row or on the panel's void close it) and the same rule: leaving
@@ -561,11 +585,19 @@ final class EditViewModel {
     /// The sends the last sync laid in the engine (alive, accepted by the plan AND confirmed by the
     /// engine): what the knob's per-frame path compares a send's alive-state with.
     @PerceptionIgnored var bridgeLaidSends: Set<SendKey> = []
+    /// The objects whose volume and pan a send reads from the model (@see EditViewModel+SendFollow).
+    @PerceptionIgnored var followMixKeys: Set<UUID> = []
     /// When the hand last beeped for a refused send (@see handMayCreateSend).
     @PerceptionIgnored var lastSendRefusalBeep: CFAbsoluteTime = 0
     /// An aux went from the engine: the next bridge sync sweeps the sends that named it (@see pruneOrphanSends).
     @PerceptionIgnored var sendPrunePending = false
     @PerceptionIgnored var bridgeSyncScheduled = false
+    /// @see EditViewModel+RouteSettling. nil = the project was just read or undone: taken as it is.
+    @PerceptionIgnored var settledRoutes: SettledRoutes? = nil
+    @PerceptionIgnored var isSettlingRoutes = false
+    @PerceptionIgnored var routeSettlingScheduled = false
+    /// Commands that may write the model, running now: each settles the routes itself, at its end.
+    @PerceptionIgnored var commandsEditing = 0
     /// The engine holds taps OR sends laid by a previous sync: a sync with no route must still run
     /// once, to take them away.
     @PerceptionIgnored var bridgeEngineHasTaps = false
@@ -589,6 +621,8 @@ final class EditViewModel {
     var soloedStemIDs: Set<UUID> = []
     /// The roots of the TEMPORARY solo, tied to the "s" key being HELD; nil otherwise.
     var tempSoloRoots: Set<UUID>? = nil
+    /// The stems of that temporary layer (S held, then N): lifted with it.
+    var tempSoloStemIDs: Set<UUID> = []
     /// True while the temporary solo is armed: drives its HUD, which invites you to release "s" to
     /// go back to normal listening. Invariant: `tempSoloRoots != nil ⟺ heldSoloActive` — the two
     /// are set and cleared together, everywhere (@see EditViewModel+Solo's header comment).
@@ -600,6 +634,12 @@ final class EditViewModel {
     /// The cached set of the objects currently audible (leaves + ancestor groups) — drives the
     /// dimming. Rebuilt by `refreshSolo` (EditViewModel+Solo) at every change of solo.
     var soloAudibleObjectIDs: Set<UUID> = []
+    /// Up while an export reads the project: its file ignores the solo. @see liftSoloForExport
+    @PerceptionIgnored var soloLiftedForExport = false
+    #if DEBUG
+    /// Tests only (`debug.export_keeps_solo`): what the solo makes heard is read back from a file.
+    @PerceptionIgnored var exportsKeepSolo = false
+    #endif
     /// The listening state frozen into values (solo + bus mutes), the single source of the silence rule.
     /// Rebuilt by `refreshAudibility` (EditViewModel+Audibility); readable from a context
     /// not MainActor-isolated, which a call to the view model would not be.
@@ -619,6 +659,10 @@ final class EditViewModel {
     /// `endFadePreview`, makes the controller carry the model's own index across again.
     @PerceptionIgnored var videoFadePreviewSink: ((VideoObjectIndex) -> Void)? = nil
 
+    /// The volume whose movies must be let go of, or read again: they are leaving with it, or back
+    /// (@see EditViewModel+VolumeEject). Installed by `VideoPreviewController`.
+    @PerceptionIgnored var videoFilesHook: ((String) -> Void)? = nil
+
     var engine: OBJEngineCore? = nil {
         didSet {
             guard engine != nil else { return }
@@ -631,7 +675,7 @@ final class EditViewModel {
                 let id = UUID(uuidString: key)
                 DispatchQueue.main.async {
                     guard let self else { return }
-                    if isOpen { self.openEditorPluginID = id; if let id { self.placeTiledEditor(id); self.lockedEditorDidAppear(id) } }
+                    if isOpen { self.openEditorPluginID = id; if let id { self.placeTiledEditor(id); self.lockedEditorDidAppear(id); if self.pluginHands[id] != nil { self.beginPluginParamTouchWatch(id) } } }
                     else if self.openEditorPluginID == id { self.openEditorPluginID = nil }
                     // An editor window that closes by itself (the ✕ button) goes back through
                     // no Swift call: it is here, and nowhere else, that the parameter-touch
@@ -661,6 +705,10 @@ final class EditViewModel {
                     // The bar under the editor, sidechain controls included (@see PluginExpertBar).
                     return self.editorBottomBandView(host: host, plugin: plugin)
                 }
+            }
+            engine?.onPluginHand = { [weak self] key, event, parameter in
+                guard let self, let id = UUID(uuidString: key), let event = PluginHandEvent(rawValue: event) else { return }
+                self.pluginHandSaid(id, event, parameter: parameter)
             }
             engine?.onLinkedPluginStateSynced = { [weak self] _, _ in
                 DispatchQueue.main.async { self?.isDirty = true }
@@ -711,6 +759,8 @@ final class EditViewModel {
     /// The LOCKED editor windows (format 52), by plugin / ARA source / image effect id: where each one lives.
     /// Outside the undo. @see EditViewModel+EditorLocks.
     var editorLocks: [UUID: EditorWindowLock] = [:]
+    /// The audio settings locked to this project (@see EditViewModel+AudioLocks).
+    var audioLocks = AudioLocks()
     /// The locked editors that count as open although no window says so: closed by a tab switch, or read
     /// open in the file and not back yet (never back with `--headless`).
     @PerceptionIgnored var lockedEditorsHeldOpen: Set<UUID> = []
@@ -737,6 +787,12 @@ final class EditViewModel {
     /// to come" row must follow the knob being turned. It is never written from
     /// a render — only from the bridge or an `onChange` — so no invalidation loop.
     var pluginParamValues: [ParamRef: Float] = [:]
+
+    /// The plugins whose window is open, and what a hand is doing there (@see EditViewModel+PluginHand).
+    @PerceptionIgnored var pluginHands: [UUID: PluginHandWatch] = [:]
+    @PerceptionIgnored var pluginHandMonitor: Any?
+    /// The last editor a hand was seen in.
+    @PerceptionIgnored var lastPluginHand: UUID?
 
     /// What each plugin editor's title bar says about its preset (@see EditViewModel+Presets).
     /// Transient: not saved, not in the undo snapshot.
@@ -1170,8 +1226,8 @@ final class EditViewModel {
     var groupsFoldedFromAutomation: Set<UUID> = []
     /// @see EditViewModel+ExportRegions
     var exportBatch: ExportBatch? = nil
-    /// The picture of a VIDEO regions batch in the background, frozen with its copy of the project.
-    @PerceptionIgnored var exportBatchVideoFrame: VideoExportFrame? = nil
+    /// The picture of the VIDEO being rendered from a frozen copy (a queue element, a regions batch in the background).
+    @PerceptionIgnored var frozenExportPictures: VideoExportSource? = nil
     /// The EXPORT QUEUE (@see EditViewModel+ExportQueue): exports prepared now, each from a copy of its
     /// project FROZEN at the moment it was added, rendered one after the other. It lives on the view-model,
     /// not in a document: it outlives tab switches, and it is never saved — a relaunch starts empty.
@@ -1350,11 +1406,22 @@ final class EditViewModel {
     /// tempo, since `pushUndo` precedes the write) and marks the project modified. Every
     /// UI entry point (the BPM field, the ↑/↓ arrows) goes through here; writing to
     /// `tempo` directly stays reserved for loading and for restoring a snapshot.
-    func applyTempo(_ bpm: Double) {
+    /// `continuing`: the next value of a gesture that already laid its undo point (@see TempoScrub).
+    func applyTempo(_ bpm: Double, continuing: Bool = false) {
         let clamped = TempoText.rounded(max(20, min(300, bpm)))
         guard clamped != tempo else { return }
-        pushUndo()
+        if !continuing { pushUndo() }
+        // The loop follows the tempo in bars: ⌘Z gives it back with the rest (M-AUD-05).
+        if gridMode == .bpm { noteLoopInUndo() }
         tempo = clamped
+    }
+
+    /// The tempo under a hand that drags or wheels over its figure. One undo step for the whole gesture.
+    func scrubTempo(_ scrub: inout TempoScrub, travel: Double, fine: Bool) {
+        guard let value = scrub.value(travel: travel, fine: fine) else { return }
+        let before = tempo
+        applyTempo(value, continuing: scrub.moved)
+        if tempo != before { scrub.moved = true }
     }
 
     /// The same for the time signature (undoable + marks it modified).
@@ -1384,8 +1451,7 @@ final class EditViewModel {
             let remap = gridMode == .bpm
             engine?.setTempo(tempo, remap: remap)
             guard remap else {
-                // Time mode: the positions do not move, but the musical (MIDI) content does.
-                rescaleMidiClipDurations(ratio: oldValue / tempo)
+                recountMidiBeats(by: tempo / oldValue)
                 return
             }
             let ratio = oldValue / tempo
@@ -1727,6 +1793,16 @@ final class EditViewModel {
         }
     }
 
+    /// What the extensions keep in the project (M-CTL-16): their data, undone with the objects; and what the project says of
+    /// each (its name, its tool, whether its panel is open), outside the undo. @see EditViewModel+ExtensionParts
+    var extensionData: [String: JSONValue] = [:] { didSet { extensionDataChanged(from: oldValue) } }
+    var extensionInfo: [String: JSONValue] = [:]
+    /// The permanent panels open now, by folder.
+    var extensionPanelSlots: [String: ExtensionPanelSlot] = [:]
+    @PerceptionIgnored var extensionJobs: [String: ExtensionJob] = [:]          // token → process
+    @PerceptionIgnored var extensionDataRevs: [String: Int] = [:]
+    @PerceptionIgnored var extensionDataWriter: String?
+
     var oscSettings = OSCSettings() {
         didSet {
             guard oscSettings != oldValue else { return }
@@ -1924,41 +2000,47 @@ final class EditViewModel {
     /// VISIBLE rows count — a hidden row keeps its content but has stopped saying anything, and an
     /// edge jumping onto something nobody can see reads as a fault.
     ///
-    /// The scope of the objects is deliberately the top level, exactly as it was: a child's edges
-    /// live inside its group's window, and the group's own two edges already stand for them.
+    /// The objects are those one SEES: the top level, and the children of an open group — the part of their
+    /// edges its window shows. An infinite one has no edge (the window it stores means nothing).
     ///
     /// `excluding` holds ids, and they may be an OBJECT's or a MARK's — the ids are unique across
     /// both. A mark has to be able to exclude itself for one reason that only shows once a mark is
     /// dragged: the band's drag writes into the model on every frame, so the mark stands where the
-    /// hand last put it, and left in this list it would be its own target. Well within the eight
-    /// pixels of tolerance, it would win every time, and the mark would stick to its own previous
-    /// position until the hand tore it eight pixels away — a magnet with nothing on the other end.
+    /// hand last put it, and left in this list it would be its own target. Well within the
+    /// tolerance, it would win every time, and the mark would stick to its own previous
+    /// position until the hand tore it away — a magnet with nothing on the other end.
     /// The same reason objects are excluded, and it went unnoticed only because a mark had no
     /// gesture that snapped it.
     ///
     /// `includeCaret`: the caret's instant is one more target (@see CaretSnap). Only the gestures that
     /// carry or trim an OBJECT's edge ask for it — the move and the two trims; a click, the ruler,
     /// the loop, a mark or a crossfade do not.
-    func snapTargets(excluding: Set<UUID> = [], includeCaret: Bool = false) -> [Double] {
-        var out: [Double] = []
-        for item in items where !excluding.contains(item.id) {
-            out.append(item.startTime)
-            out.append(item.startTime + item.duration)
-        }
+    func snapTargets(excluding: Set<UUID> = [], includeCaret: Bool = false) -> SnapTargets {
+        var out = SnapTargets()
+        var windows: [UUID: ClosedRange<Double>] = [:]          // what each open group shows, a parent coming first
         for lane in markerLanes where lane.isVisible {
             for m in lane.markers where !excluding.contains(m.id) {
-                out.append(m.time)
-                if m.isRegion { out.append(m.endTime) }
+                out.marks.append(m.time)
+                if m.isRegion { out.marks.append(m.endTime) }
             }
         }
-        for e in laneEntries where !excluding.contains(e.item.id) {
+        for e in laneEntries {
+            let shown = e.parentID.flatMap { windows[$0] } ?? (-Double.infinity ... .infinity)
+            let end = e.absStart + e.item.duration
+            if e.item.showsChildrenInline {
+                let lo = max(shown.lowerBound, e.absStart), hi = min(shown.upperBound, end)
+                windows[e.item.id] = e.item.isInfiniteBus ? shown : lo...max(lo, hi)
+            }
+            guard !excluding.contains(e.item.id) else { continue }
+            if !e.item.isInfiniteBus {
+                for edge in [e.absStart, end] where shown.contains(edge) { out.edges.append(edge) }
+            }
             // Behind an edge: kept in the model, not drawn, hence not a target either — the same
             // bound `ObjectMarkersOverlay` draws by. A mark waiting for a trim to be reopened
             // must not pull an edge onto a place nothing shows (@see Array where Element == Marker).
             for m in e.item.markers where !excluding.contains(m.id)
                                        && e.item.showsMarker(at: m.time) {
-                out.append(e.absStart + m.time)
-                if m.isRegion { out.append(e.absStart + m.endTime) }
+                out.marks.append(e.absStart + m.time)
             }
         }
         // The edges of the comments ON SCREEN (Q-I5): a comment is a box of the timeline like an
@@ -1966,17 +2048,17 @@ final class EditViewModel {
         // carries are `excluding` (its own ids): the model still holds them where they were.
         if CommentRules.commentsAreSnapTargets {
             for p in visibleComments where !excluding.contains(p.id) {
-                out.append(p.absStart)
-                out.append(p.absEnd)
+                out.edges.append(p.absStart)
+                out.edges.append(p.absEnd)
             }
         }
         if includeCaret,
            let c = CaretSnap.target(cursor: cursorPosition, caretLane: caretLane,
                                     hasTimeSelection: timeSelection != nil) {
-            out.append(c)
+            out.marks.append(c)
         }
         // An edge (or a mark) before 0 is not drawn, so nothing may land on it (@see ZeroFloor, R9).
-        return out.filter(ZeroFloor.isSnapTarget)
+        return out.filtered(ZeroFloor.isSnapTarget)
     }
 
     /// A pure snap (the grid + the marks), with NO side effect. Usable on every
@@ -1999,15 +2081,15 @@ final class EditViewModel {
         let grid: Double
         let threshold: Double
         let eps: Double
-        let targets: [Double]
+        let targets: SnapTargets
     }
 
     func snapFrame(excluding: Set<UUID> = [], includeCaret: Bool = false) -> SnapFrame {
         guard effectiveSnapEnabled else {
-            return SnapFrame(enabled: false, grid: 0, threshold: 0, eps: 0, targets: [])
+            return SnapFrame(enabled: false, grid: 0, threshold: 0, eps: 0, targets: SnapTargets())
         }
         return SnapFrame(enabled: true, grid: effectiveSnapGrid,
-                         threshold: 8.0 / pixelsPerSecond,
+                         threshold: SnapReach.pixels / pixelsPerSecond,
                          // The grid won — but it may have won ON a mark. Half a pixel of tolerance:
                          // the two are computed by different routes and an exact equality would
                          // almost never hold.
@@ -2017,15 +2099,10 @@ final class EditViewModel {
 
     static func snappedTime(_ t: Double, in f: SnapFrame) -> (time: Double, onTarget: Bool) {
         guard f.enabled else { return (t, false) }
-        let g = f.grid
-        let gridSnap = g > 0 ? (t / g).rounded() * g : t
-        var best: Double? = nil
-        for target in f.targets {
-            guard abs(target - t) <= f.threshold else { continue }
-            if best == nil || abs(target - t) < abs(best! - t) { best = target }
-        }
-        if let b = best, abs(b - t) < abs(gridSnap - t) { return (b, true) }
-        return (gridSnap, f.targets.contains { abs($0 - gridSnap) <= f.eps })
+        let onGrid = SnapReach.gridPoint(near: t, interval: f.grid)
+        if let target = SnapReach.target(near: t, in: f.targets, tolerance: f.threshold,
+                                         gridTravel: f.grid > 0 ? abs(onGrid - t) : nil) { return (target, true) }
+        return (onGrid, f.targets.contains(onGrid, within: f.eps))
     }
 
     /// `snapTime` on a frame taken earlier, writing the guide ONLY when it changes: the guide is an
@@ -2097,6 +2174,9 @@ final class EditViewModel {
     }
     /// The hold on the project's folder, whatever becomes of its path (@see EditViewModel+ProjectFolder).
     @PerceptionIgnored var projectFolderAnchor: ProjectFolderAnchor? = nil
+
+    /// Why the last `writeSession` wrote nothing; nil after one that did (@see announceSaveFailure).
+    @PerceptionIgnored var saveFailure: SaveFailure? = nil
     /// Moves of another tab's folder that arrived while this document could not be touched.
     @PerceptionIgnored var pendingFolderMoves: [FolderMove] = []
     /// Set by `Workspace`: finds the folders of ALL the open projects again.
@@ -2119,7 +2199,11 @@ final class EditViewModel {
     var redoStack: [EditSnapshot] = []
 
     var availablePlugins: [AvailablePlugin] = []
-    var isScanning: Bool = false
+    var isScanning: Bool = false {
+        didSet { if !isScanning { scanProgress = nil } }
+    }
+    /// The plugin the scan is reading, and how far it is (I-SYS-27). nil out of a scan.
+    var scanProgress: PluginScanProgress?
 
     /// The plugin browser's sheet is up. Read LIVE by the app-wide key monitor (@see
     /// `TimelineKeyHandler.registerKeyMonitor`): while it is true the keys belong to the sheet, whatever
@@ -2127,6 +2211,10 @@ final class EditViewModel {
     /// the search field (and ⌫ deletes the selected object). A class member on purpose: a copy captured
     /// from a View struct would be frozen. Set by `PluginBrowserView` (appear / disappear).
     @PerceptionIgnored var pluginBrowserOpen: Bool = false
+
+    /// The plugins of the model the engine has no instance of, because this machine has not got them. They stay in
+    /// the project, off, with everything they carry (M-PLG-12). Derived at each compile, never written.
+    var absentPluginIDs: Set<UUID> = []
 
     /// An accumulator of the plugins that could not be found during a LOAD (a project or an object).
     /// `compileRack` drops into it the name of the plugins the engine could not resolve for as long as it is
@@ -2324,12 +2412,22 @@ final class EditViewModel {
         update(id: id) { obj in
             guard case .clip(let fp, let so, let fd, let sr, let was) = obj.kind else { return }
             guard was != reversed else { return }
+            // LOOPING: each lap is heard backwards in its own place (@see ClipReading.reversedInPlace). Nothing turns
+            // inside the window: its curves and its marks were laid on the laps, which have not moved.
+            if let turned = obj.reading?.reversedInPlace() {
+                obj.kind = .clip(filePath: fp, sourceOffset: turned.sourceOffset, fileDuration: fd,
+                                 speedRatio: sr, isReversed: reversed)
+                obj.loopRangeStart = turned.loopStart
+                obj.loopRangeEnd   = turned.loopEnd
+                return
+            }
             obj.kind = .clip(filePath: fp, sourceOffset: so, fileDuration: fd,
                              speedRatio: sr, isReversed: reversed)
-            // The loop is not handled in reverse (@see SoundObject.canLoop, [[loop-item-plan]]):
-            // if the loop has to be cut in order to reverse, cut it for good rather than
-            // leave it active on the model side but ignored on the engine side.
-            if reversed { obj.loopEnabled = false }
+            // The bounds of a loop that is OFF go with the matter they frame.
+            if let a = obj.loopRangeStart, let b = obj.loopRangeEnd {
+                obj.loopRangeStart = obj.duration - b
+                obj.loopRangeEnd   = obj.duration - a
+            }
             // The matter turns round inside the window: what was heard at `t` is now
             // heard at `duration - t`. The curves follow, curvature included (@see
             // AutomationLane.mirrored) — otherwise a fade drawn on the end of a sound would
@@ -2377,12 +2475,14 @@ final class EditViewModel {
             // the clip kept its length and played silence past the file's end. The duration goes
             // through `applyDuration`, as the crop of the right edge does (fades recalled), in the
             // one undo step of the toggle. A group or a MIDI clip keeps its window.
-            if wasLooping, !enabled, case .clip(_, let so, let fd, let sr, _) = obj.kind {
-                let matter = (fd - so) / max(sr, 0.0001)
+            // Reversed, that matter lies BEFORE the entry in the file.
+            if wasLooping, !enabled, let r = obj.reading {
+                let matter = r.warp.time(atSource: r.isReversed ? r.entry : r.fileDuration - r.entry)
                 if matter > 0.01, obj.duration > matter + 1e-9 {
                     applyDuration(to: &obj, duration: matter)
                     cropped = true
                 }
+                obj.sourceOffset = max(0, obj.sourceOffset)   // negative only while a reversed clip loops
             }
         }
         guard let obj = find(id: id) else { return }
@@ -2431,17 +2531,14 @@ final class EditViewModel {
 
     /// The IN/OUT bounds of a looping audio clip, converted from the LOCAL frame (object seconds,
     /// @see SoundObject.loopRangeStart) to the FILE frame the engine expects — through
-    /// `sourceOffset ± ×speedRatio`, like the rest of the clip↔file conversions. It can overrun
+    /// the clip's reading (@see ClipReading.fileSlice), speed curve and reversal included. It can overrun
     /// `[0, duration]` (a sampler-style loop point, @see [[loop-item-plan]]); bounded to
     /// `[0, fileDuration]`.
     func clipLoopFileBounds(_ obj: SoundObject) -> (start: Double, end: Double) {
-        guard case .clip(_, let sourceOffset, let fileDuration, let speedRatio, _) = obj.kind
-        else { return (0, 0) }
-        let localStart = obj.loopRangeStart ?? 0
-        let localEnd   = obj.loopRangeEnd ?? obj.duration
-        let fileStart = max(0, sourceOffset + localStart * speedRatio)
-        let fileEnd   = min(fileDuration, sourceOffset + localEnd * speedRatio)
-        return (fileStart, fileEnd)
+        guard var r = obj.reading else { return (0, 0) }
+        r.loopStart = obj.loopRangeStart ?? 0
+        r.loopEnd   = obj.loopRangeEnd ?? obj.duration
+        return r.fileSlice ?? (0, 0)
     }
 
     /// The maximum duration of a clip before it touches the next clip/group on its lane
@@ -2468,7 +2565,7 @@ final class EditViewModel {
     func updateSpeed(id: UUID, ratio: Double) -> ARARefusal? {
         let clamped = max(0.0625, min(16.0, ratio))
         if let refusal = araRefusalForSpeedChange(id: id, to: clamped) { return refusal }
-        applySpeed(id: id, ratio: ratio)
+        withCrossfadeRefit(around: [id]) { applySpeed(id: id, ratio: ratio) }
         return nil
     }
 
@@ -2476,15 +2573,19 @@ final class EditViewModel {
         // A speed CURVE is the authority (@see ParamRef.speed): the static speed is not heard.
         if find(id: id)?.hasSpeedCurve == true { return }
         let newSpeed = max(0.0625, min(16.0, ratio))  // ±48 semitones (2^±4)
-        // Non-destructive: the lengthening by varispeed must not overlap the next clip.
-        // NB: a "quick" choice — the stored duration is trimmed, so resetting the pitch does not restore it.
-        let gap = availableDurationBeforeNext(id: id)
+        // The lengthening stops at the next clip (M-GRP-28); the one it is crossfaded with is met already.
+        let gap = max(availableDurationBeforeNext(id: id),
+                      crossfadePartners(of: id)?.right == nil ? 0 : find(id: id)?.duration ?? 0)
         update(id: id) { obj in
             guard case .clip(let fp, let so, let fd, let oldSpeed, let rev) = obj.kind else { return }
             // Varispeed: the source content is preserved → the timeline duration varies as 1/speed
             // (speeding up shortens the clip). Never beyond the content available.
             let oldSourceSpan = obj.duration * oldSpeed      // the source range taken up, before
-            var D = obj.duration * oldSpeed / newSpeed
+            // What a slower speed had made it give up comes back (@see HeldLength).
+            let held = obj.heldLength.flatMap {
+                $0.stillHolds(duration: obj.duration, speed: oldSpeed, sourceOffset: so) ? $0 : nil }
+            let wanted = held?.span ?? oldSourceSpan
+            var D = wanted / newSpeed
             // The content available from the entry point: played forwards, what follows `so`;
             // in reverse the playback goes back up the range, hence what PRECEDES its end.
             let available = rev ? (so + oldSourceSpan) : max(0, fd - so)
@@ -2493,9 +2594,12 @@ final class EditViewModel {
             // NUMBER of repetitions is kept (D = duration × oldSpeed / newSpeed, only the
             // neighbour and the floor bound it).
             if fd > 0 && !obj.loopEnabled { D = min(D, available / newSpeed) }
-            D = min(D, gap)
-            D = max(0.01, D)
-            var fi = obj.fadeIn, fo = obj.fadeOut
+            let whole = D
+            D = max(0.01, min(D, gap))
+            // The fades follow the matter, like the curves and the markers below (M-GRP-27).
+            let (fiSource, foSource) = held?.fades(current: obj.fadeIn, obj.fadeOut, speed: oldSpeed)
+                ?? (obj.fadeIn * oldSpeed, obj.fadeOut * oldSpeed)
+            var fi = fiSource / newSpeed, fo = foSource / newSpeed
             if D < fi { fi = D; fo = 0 } else if D < fi + fo { fo = D - fi }
             obj.duration = D
             obj.fadeIn   = fi
@@ -2503,8 +2607,10 @@ final class EditViewModel {
             // The window keeps its LEFT edge: the content heard at the clip's entry does not
             // move. Played forwards that is the offset itself; in reverse, the entry is the END
             // of the source range, which therefore has to be held by moving the offset back by as much as
-            // the range lengthens (@see WaveformShaping.retrimmedSourceOffset).
-            let newSO = rev ? max(0, so + oldSourceSpan - D * newSpeed) : so
+            // the range lengthens (@see ClipReading.entry).
+            // Looping, that range may start before the file: it only names the entry (@see ClipReading.sourceOffset).
+            let entrySO = so + oldSourceSpan - D * newSpeed
+            let newSO = rev ? (obj.loopEnabled ? entrySO : max(0, entrySO)) : so
             obj.kind = .clip(filePath: fp, sourceOffset: newSO, fileDuration: fd,
                              speedRatio: newSpeed, isReversed: rev)
             // Timeline time stretches by `oldSpeed / newSpeed` in front of the same source
@@ -2513,6 +2619,10 @@ final class EditViewModel {
             // durations: the duration may have been trimmed by the content available or by the neighbour
             // (D is bounded above), and a curve must not compress for that
             // reason — the points that overrun stay stored, as after a trim.
+            obj.heldLength = D < whole - 1e-6
+                ? HeldLength(span: whole * newSpeed, fadeIn: fiSource, fadeOut: foSource, duration: D, speed: newSpeed,
+                             sourceOffset: newSO, laidFadeIn: fi, laidFadeOut: fo)
+                : nil
             obj.automation = obj.automation.timeScaled(by: oldSpeed / newSpeed)
             obj.markers    = obj.markers.timeScaled(by: oldSpeed / newSpeed)
             // The loop's IN/OUT bounds are in LOCAL timeline seconds: they scale like the
@@ -3134,40 +3244,38 @@ final class EditViewModel {
         }
     }
 
-    /// Time mode: the tempo changes WITH NO remap — nothing moves in seconds. Except that a MIDI clip
-    /// has musical content (notes in beats, on the engine side as on the model side): at the new tempo
-    /// they play faster or slower. Without this pass, the block would keep its
-    /// earlier width while its notes shifted, and the clip's gate would cut what
-    /// overruns. So the length in seconds follows the tempo in BOTH grid modes; only
-    /// the starting position stays frozen in Time mode.
-    func rescaleMidiClipDurations(ratio: Double) {
+    /// Time mode: the tempo changes and NOTHING moves in seconds (M-MID-02). A MIDI clip's content is counted in
+    /// beats, on the engine side as on the model side: it is counted again at the new tempo, so that every note
+    /// keeps its second. The clip, its length, its loop and its curves are in seconds and stay as they are.
+    ///
+    /// A loop take stops looking at its shared capture, which the other takes and the undo still read at the
+    /// earlier tempo: it keeps all of it, masked on either side of its window (@see absorbingMidiSequence).
+    func recountMidiBeats(by ratio: Double) {
         guard ratio.isFinite, ratio > 0, ratio != 1 else { return }
         var touched: [SoundObject] = []
-        func rescale(in arr: inout [SoundObject]) {
+        func recount(in arr: inout [SoundObject]) {
             for i in arr.indices {
                 switch arr[i].kind {
                 case .midiClip:
-                    arr[i].duration = max(0.01, arr[i].duration * ratio)
-                    // Its loop bounds are seconds LOCAL to the block, over notes in beats: they stretch
-                    // with it (the engine's loop, in beats, did not move).
-                    arr[i].scaleLoopRange(by: ratio)
-                    arr[i].scaleCurvesAndMarkers(by: ratio)
+                    arr[i] = absorbingMidiSequence(arr[i])
+                    arr[i].scaleMidiBeats(by: ratio)
                     touched.append(arr[i])
                 case .group(var children, let isExpanded):
-                    rescale(in: &children)
+                    recount(in: &children)
                     arr[i].kind = .group(children: children, isExpanded: isExpanded)
                 case .clip, .aux:
                     break
                 }
             }
         }
-        batchItemsMutation { rescale(in: &items) }
-        // The position + gate (ObjWindowFade) of the MIDI clip, in seconds: to be pushed to the engine.
+        batchItemsMutation { recount(in: &items) }
+        // The engine holds the notes in beats and the clip's own window with them: both are laid again.
         for obj in touched {
+            syncMidiNotes(obj)
+            syncMidiLoop(obj)
             engine?.updatePosition(obj.startTime, duration: obj.duration,
                                    sourceOffset: 0, loopEnabled: false,
                                    loopRangeStart: 0, loopRangeEnd: 0, forID: obj.id.uuidString)
-            pushAutomation(obj)   // the points were stretched with the notes
         }
     }
 }

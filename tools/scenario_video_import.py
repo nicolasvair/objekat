@@ -172,9 +172,12 @@ with ObjekatClient(SOCK) as c:
         check("cancel: no partial file left in samples/video/", samples_files() == files0, "%s vs %s" % (samples_files(), files0))
         check("cancel: status is idle again", S("video.import_status")["running"] is False)
 
+    # The tab can be left during an import (M-PRJ-20); the film is laid at its return (@see scenario_tab_work.py).
+    home = S("tab.list")["tabs"][0]["id"]
     def try_tab(st):
         try:
-            S("tab.new"); return "accepted"
+            extra = S("tab.new")["id"]; S("tab.select", {"id": home}); S("tab.close", {"id": extra, "discard": True})
+            return "accepted"
         except ObjekatError as e:
             return e.code
     seen, out, files0, count0 = race(try_tab, "tab")
@@ -182,7 +185,7 @@ with ObjekatClient(SOCK) as c:
     if not seen:
         print("NOTE  tab race not caught — case NOT exercised")
     else:
-        check("tab.new during the extraction is refused (invalid_state)", holder.get("tab") == "invalid_state", str(holder))
+        check("tab.new during the extraction is accepted, and the film is laid at the return", holder.get("tab") == "accepted" and "r" in out, str(out))
         if "r" in out:
             S("edit.undo")
     S("wait_idle", {"timeout_ms": 5000})

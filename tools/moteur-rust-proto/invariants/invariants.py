@@ -76,9 +76,9 @@ def project(r):
     if r.random() < .35:
         a = base(r, 0, 1, 2.5); a["kind"] = {"type": "aux"}; a["stemID"] = main
         for i in every(its):
-            if r.random() < .5: i["sends"] = [{"auxID": a["id"], "levelDb": r.uniform(-20, 3), "tap": r.choice(["preFader", "postFader", "input"]), "enabled": True}]
+            if r.random() < .5: i["sends"] = [{"auxID": a["id"], "levelDb": r.uniform(-20, 3), "tap": r.choice(["end", "input"]), "followsMix": r.random() < .7, "enabled": True}]
         its.append(a)
-    return {"version": 55, "tempo": 120, "timeSigNumerator": 4, "timeSigDenominator": 4, "items": its,
+    return {"version": 57, "tempo": 120, "timeSigNumerator": 4, "timeSigDenominator": 4, "items": its,
             "stems": [{"id": main, "name": "Main", "muted": False, "plugins": [], "routeToMain": True, "gainDb": r.choice([0, -3])}, {"id": st, "name": "S", "muted": False, "plugins": [], "routeToMain": True, "gainDb": r.uniform(-12, 3)}]}
 # Un instrument quelconque : on ne l'écoute pas, on lit les messages qu'il reçoit.
 SYNTH = {"id": "DLS", "name": "DLSMusicDevice", "formatName": "AudioUnit", "identifier": "AudioUnit:Synths/aumu,dls ,appl", "manufacturer": "Apple", "isEnabled": True}

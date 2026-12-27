@@ -7,6 +7,49 @@
 //  `-stopRecordingIfActive`, `-syncInputMonitors`, `gOBJAudioDisabled` and the variables of OBJCardIvars.h.
 //
 
+// MARK: The kinds of card, and the card locked to the project
+
+/// Before the first use of the manager: JUCE then never creates the kinds of card itself, and scans these like its own. The
+/// virtual one alone under `--virtual-audio`, so that such a run cannot reach a real card. The guard registers FIRST.
+- (void)installCardTypes {
+    auto& dm = [self cards];
+    std::unique_ptr<juce::AudioIODeviceType> type;
+    if (objvirtual::state().active) type = std::make_unique<objvirtual::OBJVirtualAudioDeviceType>(objvirtual::state().config);
+    else type.reset(juce::AudioIODeviceType::createAudioIODeviceType_CoreAudio());
+    if (type == nullptr) return;
+    _lockedCard.cards = &dm;
+    _lockedCard.type = type.get();
+    type->addListener(&_lockedCard);
+    dm.addAudioDeviceType(std::move(type));
+}
+
+- (void)setLockedOutputCard:(NSString* _Nullable)name {
+    _lockedCard.name = name != nil ? juce::String::fromUTF8([name UTF8String]) : juce::String();
+}
+
+- (void)setAwaitedInputCard:(NSString* _Nullable)name {
+    if (_awaitedInputCard != name) { [_awaitedInputCard release]; _awaitedInputCard = [name copy]; }
+}
+
+/// No card at all: the one locked to the project is not there.
+- (void)closeOutputCard {
+    auto& dm = [self cards];
+    if (dm.getCurrentAudioDevice() == nullptr) return;
+    NSLog(@"[OBJ] closeOutputCard");
+    [self stop];
+    [self closeAudioInputs];
+    dm.closeAudioDevice();
+    [self notifyAudioDeviceChanged];
+}
+
+- (NSString* _Nullable)systemOutputDeviceName {
+    auto* type = [self cards].getCurrentDeviceTypeObject();
+    if (type == nullptr) return nil;
+    const juce::StringArray names = type->getDeviceNames(false);
+    const juce::String n = names[type->getDefaultDeviceIndex(false)];
+    return n.isEmpty() || objIsAggregateName(n) ? nil : [NSString stringWithUTF8String:n.toRawUTF8()];
+}
+
 - (NSArray<NSString*>*)availableOutputDevices {
     auto& dm = [self cards];
     NSMutableArray* result = [NSMutableArray array];
@@ -192,6 +235,12 @@
     return 0;
 }
 
+/// The load above which the sound is cut. For a test: 0.98 otherwise.
+- (void)setOverloadLimit:(double)limit {
+    objoverload::limit() = limit;
+    [self applyOverloadLimit];
+}
+
 - (void)setBufferSize:(NSInteger)frames {
     NSLog(@"[OBJ] setBufferSize: %ld", (long)frames);
     BOOL wasPlaying = [self isCurrentlyPlaying];
@@ -312,7 +361,7 @@ static bool objOutputInputsAreSeparate(juce::AudioDeviceManager& dm)
     auto* type = dm.getCurrentDeviceTypeObject();
     const juce::String outName = objRealOutputName(dm.getAudioDeviceSetup());
     if (type == nullptr || outName.isEmpty()) return {};
-    if (type->getTypeName() == objvirtual::cardName()) return objvirtual::cardName();
+    if (type->getTypeName() == objvirtual::cardName()) return outName.toStdString();
     if (type->getTypeName() != "CoreAudio") return {};
     return objcoreaudio::outputUID(objcoreaudio::listDevices(), outName.toStdString());
 }
@@ -335,7 +384,7 @@ static bool objOutputInputsAreSeparate(juce::AudioDeviceManager& dm)
         auto& cfg = objvirtual::state().config;
         if (cfg.numIn > 0)
             [result addObject:@{ @"uid": @(objvirtual::cardName()), @"name": @(objvirtual::cardName()),
-                                 @"channels": @(cfg.numIn), @"same_as_output": @YES }];
+                                 @"channels": @(cfg.numIn), @"same_as_output": @(outUID.empty() || outUID == objvirtual::cardName()) }];
         if (cfg.numIn2 > 0 && objvirtual::state().secondPresent)
             [result addObject:@{ @"uid": @(objvirtual::secondCardName()), @"name": @(objvirtual::secondCardName()),
                                  @"channels": @(cfg.numIn2), @"same_as_output": @NO }];
@@ -391,6 +440,7 @@ static bool objOutputInputsAreSeparate(juce::AudioDeviceManager& dm)
     auto& dm = [self cards];
     auto* dev = dm.getCurrentAudioDevice();
     if (dev == nullptr || !dev->isOpen()) return @"no audio device is open";
+    if (_awaitedInputCard != nil) return OBJInputCardAwaitedReason;
     if ([self audioInputsOpen]) { [self ensureInputMeter]; return nil; }
     if (_inputDeviceUID != nil) return [self beginOpenInputsFor:_inputDeviceUID];
 
@@ -888,6 +938,8 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
         uids.push_back(objvirtual::cardName());
         if (objvirtual::state().config.numIn2 > 0 && objvirtual::state().secondPresent)
             uids.push_back(objvirtual::secondCardName());
+        if (objvirtual::state().config.numOut2 > 0 && objvirtual::state().secondOutPresent)
+            uids.push_back(objvirtual::secondOutCardName());
         return uids;
     }
     if (type->getTypeName() != "CoreAudio") return uids;
@@ -964,7 +1016,45 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
     return nil;
 }
 
+- (NSString* _Nullable)setVirtualOutputCardPresent:(BOOL)present {
+    auto& st = objvirtual::state();
+    if (!st.active) return @"the virtual card is not active (launch with --virtual-audio)";
+    if (st.config.numOut2 <= 0) return @"the virtual card has no second output card (out2:N)";
+    if (st.secondOutPresent == (bool) present) return nil;
+    st.secondOutPresent = present;
+    if (st.fireDeviceChange) st.fireDeviceChange();
+    return nil;
+}
+
 // MARK: Virtual card (--virtual-audio)
+
+/// Test hook (`audio.virtual.capture`): starts keeping what the card plays, or stops and writes it (32-bit float, stereo).
+- (NSString* _Nullable)captureVirtualOutput:(BOOL)on seconds:(double)seconds to:(NSString* _Nullable)path {
+    auto& st = objvirtual::state();
+    if (!st.active) return @"the virtual card is not active (launch with --virtual-audio)";
+    auto* dev = [self cards].getCurrentAudioDevice();
+    if (dev == nullptr) return @"no card is open";
+    if (on) {
+        if (st.capturing.load()) return @"already capturing";
+        st.capture.assign((size_t) (2 * std::clamp(seconds, 1.0, 120.0) * dev->getCurrentSampleRate()), 0.0f);
+        st.captureAt = 0;
+        st.capturing.store(true, std::memory_order_release);
+        return nil;
+    }
+    if (!st.capturing.exchange(false)) return @"nothing is being captured";
+    juce::Thread::sleep(2 + (int) (1000.0 * dev->getCurrentBufferSizeSamples() / dev->getCurrentSampleRate()));   // the block under way
+    juce::File f(juce::String::fromUTF8([path UTF8String])); f.deleteFile();
+    std::unique_ptr<juce::OutputStream> out = f.createOutputStream();
+    if (out == nullptr) return @"the file cannot be written";
+    const int n = (int) st.captureAt.load();
+    juce::AudioBuffer<float> b(2, std::max(1, n));
+    for (int i = 0; i < n; ++i) { b.setSample(0, i, st.capture[(size_t) (2 * i)]); b.setSample(1, i, st.capture[(size_t) (2 * i + 1)]); }
+    std::unique_ptr<juce::AudioFormatWriter> w(juce::WavAudioFormat().createWriterFor(out.get(), dev->getCurrentSampleRate(), 2, 32, {}, 0));
+    if (w == nullptr) return @"the file cannot be written";
+    out.release();
+    w->writeFromAudioSampleBuffer(b, 0, n);
+    return nil;
+}
 
 - (NSDictionary<NSString*, id>*)virtualAudioStatus {
     auto& st = objvirtual::state();

@@ -12,7 +12,7 @@ now applies `dt` as is; only the API's `object.move` (one object, `snap: true`) 
     objekat.app/Contents/MacOS/objekat --headless --api --no-audio --no-recent --socket=/tmp/o.sock
     ./scenario_group_move_snap.py /tmp/o.sock
 
-At the default zoom (100 px/s) the grid is 0.5 s and the tolerance 0.08 s: every start below is
+At the default zoom (100 px/s) the grid is 0.5 s and the tolerance 0.05 s: every start below is
 OFF the grid and far from every other edge, so a per-object re-snap would always show.
 
 Exit: 0 if every assertion passes, 1 otherwise.

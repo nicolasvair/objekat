@@ -289,17 +289,11 @@ extension EditViewModel {
         return (r.plans[0], r.groups[0])
     }
 
-    /// Gives the zone `id` the chain `chain` copied from an input — the ONE function behind a new zone and a group that
-    /// was entirely empty (`RecordDropInheritance`). The FX are laid and compiled here unless the zone was born with them
-    /// (`fxAlreadyPlaced`: they went through `placeClip`); the instrument goes in once the zone is in place, because the
-    /// group rule needs its place to answer. A refused instrument leaves the zone without one, with the usual alert.
+    /// Gives the zone `id` the chain `chain` copied from an input. A new zone was born with its FX (they went through
+    /// `placeClip`); the instrument goes in once the zone is in place, because the group rule needs its place to answer. A refused instrument leaves the zone without one, with the usual alert.
     /// Records what was copied for `rec.drop`.
-    private func giveInheritedChain(_ chain: InheritedChain, to id: UUID, fxAlreadyPlaced: Bool) {
+    private func giveInheritedChain(_ chain: InheritedChain, to id: UUID) {
         guard !chain.isNothing else { return }
-        if !fxAlreadyPlaced, !chain.plugins.isEmpty {
-            update(id: id) { $0.plugins = chain.plugins }
-            compileRack(objectID: id)
-        }
         var instrumentName: String? = nil
         if let inst = chain.instrument, !refusesInstrument(on: id) {
             update(id: id) { $0.instruments = [inst] }
@@ -333,7 +327,8 @@ extension EditViewModel {
                                     visibleSpanSecs: visibleSpanSecs, pixelsPerSecond: pps)
         var groups = [UUID?](repeating: nil, count: plans.count)
         lastDropInheritance = [:]
-        guard !plans.isEmpty, !RecordZonePlanner.isRefused(plans) else { return (plans, groups) }
+        guard !plans.isEmpty else { return (plans, groups) }
+        if RecordZonePlanner.isRefused(plans) { refuseRecordDrop(plans); return (plans, groups) }
 
         // An instrument group takes no audio source (E5): the whole drop is refused, whole, before any undo point.
         for (i, plan) in plans.enumerated() {
@@ -351,23 +346,20 @@ extension EditViewModel {
             }
         }
 
-        // What each lane copies from its input, worked out BEFORE the undo point: whether a redrop of the same source
-        // on a still-empty group changes anything depends on it (RecordDropInheritance).
+        // What each lane copies from its input: a NEW zone starts with its chain, an existing group, even an empty one,
+        // only changes source (M-MID-11).
         let copies: [InheritedChain] = plans.indices.map { i in
             switch plans[i] {
             case .create:
                 return inheritedChain(for: refs[i])
-            case .assign(let id):
-                guard let zone = find(id: id), RecordDropInheritance.copiesChain(ontoExisting: zone) else { return .none }
-                return inheritedChain(for: refs[i])
-            case .refuse:
+            case .assign, .refuse:
                 return .none
             }
         }
         let changes = plans.indices.contains { i in
             switch plans[i] {
             case .create: return true
-            case .assign(let id): return find(id: id)?.recordSource != refs[i] || !copies[i].isNothing
+            case .assign(let id): return find(id: id)?.recordSource != refs[i]
             case .refuse: return false
             }
         }
@@ -381,8 +373,6 @@ extension EditViewModel {
                 break
             case .assign(let id):
                 if find(id: id)?.recordSource != ref { applyRecordSource(ref, toGroup: id) }
-                // An entirely empty group takes the input's chain like a new zone; any other keeps its own.
-                giveInheritedChain(copies[i], to: id, fxAlreadyPlaced: false)
                 groups[i] = id
             case .create(let start, let end, _):
                 // The zone is born WITHOUT a label: its default name is its input's (`displayName(of:)`), as
@@ -396,7 +386,7 @@ extension EditViewModel {
                 // instrument of a MIDI input. The FX are on the zone before it is placed (the add compiles them as a paste).
                 zone.plugins = copies[i].plugins
                 let placed = placeClip(zone, snapshot: laneEntries)
-                giveInheritedChain(copies[i], to: placed.id, fxAlreadyPlaced: true)
+                giveInheritedChain(copies[i], to: placed.id)
                 // A zone of the selection starts at its in and ends at its out, or earlier (an object behind).
                 if let s = timeSelection, start == max(0, s.timeRange.lowerBound),
                    end <= s.timeRange.upperBound { spent = true }

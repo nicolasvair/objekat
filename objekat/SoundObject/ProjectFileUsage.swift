@@ -181,6 +181,9 @@ nonisolated enum ProjectFileUsage {
         "\((wave as NSString).deletingPathExtension)\(sidecarSuffix)"
     }
 
+    /// `x_v2.wav` → `x_v2.mov`, the image of a consolidated object when it has one (M-VID-08).
+    static func pictureName(forWave wave: String) -> String { "\((wave as NSString).deletingPathExtension).mov" }
+
     /// What `closure` reads, in the folder's terms.
     ///
     /// A wave is marked in BOTH `consolidate/` and `objects/` (the app reads either, and a project
@@ -197,6 +200,7 @@ nonisolated enum ProjectFileUsage {
             for dir in [consolidateRel, legacyRel] {
                 u.rel.insert("\(dir)/\(wave)")
                 u.rel.insert("\(dir)/\(sidecarName(forWave: wave))")
+                u.rel.insert("\(dir)/\(pictureName(forWave: wave))")
             }
         }
         for path in closure.sourcePaths.union(closure.instancePaths) where !path.isEmpty {

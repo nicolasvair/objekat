@@ -37,9 +37,11 @@ struct Stem: Identifiable, Codable, Equatable {
     let id: UUID
     var name: String
     var colorIndex: Int
+    /// A FREE colour, 0xRRGGBB: it wins over `colorIndex`. nil = the palette's.
+    var colorHex: Int? = nil
     var format: StemFormat
-    /// The bus level in dB (mixer). Optional = backwards compatibility with earlier projects (nil ⇒ 0 dB).
-    var gainDb: Float? = nil
+    /// DECODE-ONLY: the bus level in dB of a file written before format 57 (@see StemFormat57). A stem has no level.
+    var legacyGainDb: Float? = nil
 
     // The bus's FX chain (INC 2): the same fields as a SoundObject. The bus (the stem's FolderTrack,
     // or getMasterPluginList() for the Main) hosts a user rack through the same signal pipeline.
@@ -62,23 +64,23 @@ struct Stem: Identifiable, Codable, Equatable {
     /// The bus's identity colour: taken from the palette dedicated to stems
     /// (`ObjekatPalette.stems`), distinct from the palette of custom object colours — a stem and a
     /// recoloured object are never confused.
-    var color: Color { ObjekatPalette.stem(colorIndex) }
+    var color: Color { colorHex.map(ObjekatPalette.color(rgb:)) ?? ObjekatPalette.stem(colorIndex) }
 
     /// The same meaning as `SoundObject.needsChainCompile`: the bus's FX chain has to be compiled
     /// if it carries plugins.
     var needsChainCompile: Bool { !plugins.isEmpty }
 
-    init(id: UUID, name: String, colorIndex: Int, format: StemFormat,
-         gainDb: Float? = nil, plugins: [ObjectPlugin] = [],
+    init(id: UUID, name: String, colorIndex: Int, colorHex: Int? = nil, format: StemFormat,
+         plugins: [ObjectPlugin] = [],
          routeToMain: Bool = true, muted: Bool = false) {
-        self.id = id; self.name = name; self.colorIndex = colorIndex; self.format = format
-        self.gainDb = gainDb; self.plugins = plugins
+        self.id = id; self.name = name; self.colorIndex = colorIndex; self.colorHex = colorHex; self.format = format
+        self.plugins = plugins
         self.routeToMain = routeToMain; self.muted = muted
     }
 
     // Backwards-compatible decoding: absent FX fields (projects earlier than INC 2) ⇒ neutral values.
     enum CodingKeys: String, CodingKey {
-        case id, name, colorIndex, format, gainDb, plugins, chainInGainDb, chainOutGainDb, routeToMain, muted
+        case id, name, colorIndex, colorHex, format, gainDb, plugins, chainInGainDb, chainOutGainDb, routeToMain, muted
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -86,21 +88,22 @@ struct Stem: Identifiable, Codable, Equatable {
         name          = try c.decode(String.self, forKey: .name)
         colorIndex    = try c.decode(Int.self, forKey: .colorIndex)
         format        = try c.decode(StemFormat.self, forKey: .format)
-        gainDb        = try c.decodeIfPresent(Float.self, forKey: .gainDb)
+        colorHex      = try c.decodeIfPresent(Int.self, forKey: .colorHex)
+        legacyGainDb  = try c.decodeIfPresent(Float.self, forKey: .gainDb)
         plugins       = try c.decodeIfPresent([ObjectPlugin].self, forKey: .plugins) ?? []
         legacyChainInGainDb  = try c.decodeIfPresent(Float.self, forKey: .chainInGainDb) ?? 0
         legacyChainOutGainDb = try c.decodeIfPresent(Float.self, forKey: .chainOutGainDb) ?? 0
         routeToMain   = try c.decodeIfPresent(Bool.self, forKey: .routeToMain) ?? true
         muted         = try c.decodeIfPresent(Bool.self, forKey: .muted) ?? false
     }
-    /// The legacy trims are never written (format 25: they are gain stages, @see LegacyGainMigration).
+    /// The legacy trims and the legacy gain are never written (they are gain stages, @see LegacyGainMigration, StemFormat57).
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(id, forKey: .id)
         try c.encode(name, forKey: .name)
         try c.encode(colorIndex, forKey: .colorIndex)
         try c.encode(format, forKey: .format)
-        try c.encodeIfPresent(gainDb, forKey: .gainDb)
+        try c.encodeIfPresent(colorHex, forKey: .colorHex)
         try c.encode(plugins, forKey: .plugins)
         try c.encode(routeToMain, forKey: .routeToMain)
         try c.encode(muted, forKey: .muted)
@@ -375,11 +378,12 @@ let sendResetDb: Float = sendMinDb
 let sendMaxDb: Float = 6.0
 
 /// Where a send takes its signal, when it is NOT written in the chain as a marker. Session format 22.
-/// `postFader` is the default and the oldest behaviour: after the object's fader and window (what is
-/// heard of it). The fourth position, "in the chain", is not a case here: it is a `SendMarker` entry of
-/// `plugins` (@see SoundObject.sendPosition(auxID:)).
+/// `end` is the default: the end of the chain. The third position, "in the chain", is not a case here: it
+/// is a `SendMarker` entry of `plugins` (@see SoundObject.sendPosition(auxID:)). Whether the volume and the
+/// pan act on what is taken is another question (`AuxSend.followsMix`): "before the fader" was a fourth
+/// place until format 57, it is the end of the chain without following.
 enum SendTapPoint: String, Codable, Equatable {
-    case postFader, preFader, input
+    case end, input
 }
 
 /// The place of a send on the trunk of its object's chain: a marker entry of `plugins`, named after the
@@ -389,17 +393,25 @@ struct SendMarker: Codable, Equatable {
 }
 
 /// A send from an object (clip or group) towards an AUX object, by its id. The level is in dB.
-/// Routing and time gating are handled on the aux's side (its in/out window). Taken POST-FADER unless
-/// `tap` or a chain marker says otherwise (@see SoundObject.sendPosition(auxID:)).
+/// Routing and time gating are handled on the aux's side (its in/out window). Taken at the END of the
+/// chain unless `tap` or a chain marker says otherwise (@see SoundObject.sendPosition(auxID:)).
 /// `enabled` = the user's intent (the inspector's toggle); the level is remembered even when
 /// off. The send is only audible/wired if `enabled && levelDb > sendMinDb`.
 struct AuxSend: Codable, Equatable, Identifiable {
     var auxID: UUID
     var levelDb: Float = 0.0
-    var enabled: Bool = true
+    var enabled: Bool = true { didSet { if enabled { refusal = nil } } }
+    /// Why a gesture put it off (a `BridgeScope.Refusal`; format 57, @see EditViewModel+RouteSettling): it stays off until
+    /// somebody turns it on. Encoded only when there is one.
+    var refusal: String? = nil
     /// Where the signal is taken when the chain holds no marker for this send. Encoded ONLY when it is
-    /// not `.postFader`: a session of format 21 re-encodes without the key.
-    var tap: SendTapPoint = .postFader
+    /// not `.end`.
+    var tap: SendTapPoint = .end
+    /// The send follows the VOLUME and the PAN of its object, curves included, and those of every group
+    /// between the object and the aux (M-MIX-14, S-MIX-16) — wherever it is taken. The window and the
+    /// fades always act, this only cuts the volume and the pan. Always written (format 57): a send read without the key is
+    /// older, and keeps its sound (@see init(from:), SoundObject.init(from:)).
+    var followsMix: Bool = true
     /// The send's PLUGINS (INC 3, session format 23): a mini-chain processed on the send's copy, in
     /// this order, BEFORE the sender's window and fades (laid on the copy after them) and BEFORE `levelDb`. Leaves only
     /// (@see SendChain.sanitised). Encoded ONLY when non-empty: a session without any send plugin
@@ -414,24 +426,29 @@ struct AuxSend: Codable, Equatable, Identifiable {
     /// True if the send really has to be routed to the engine.
     var isRouted: Bool { enabled && !isSilent }
 
-    init(auxID: UUID, levelDb: Float = 0.0, enabled: Bool = true, tap: SendTapPoint = .postFader,
-         plugins: [ObjectPlugin] = []) {
+    init(auxID: UUID, levelDb: Float = 0.0, enabled: Bool = true, tap: SendTapPoint = .end,
+         followsMix: Bool = true, plugins: [ObjectPlugin] = []) {
         self.auxID = auxID
         self.levelDb = levelDb
         self.enabled = enabled
         self.tap = tap
+        self.followsMix = followsMix
         self.plugins = plugins
     }
 
     // Backwards-compatible decoding: `enabled` absent (old projects) ⇒ true; `tap` absent (or a value
-    // this build does not know) ⇒ post-fader; `plugins` absent (every session before format 23) ⇒ none.
-    enum CodingKeys: String, CodingKey { case auxID, levelDb, enabled, tap, plugins }
+    // this build does not know) ⇒ the end of the chain; `followsMix` absent (before format 57) ⇒ only what was
+    // taken after the fader follows; `plugins` absent (every session before format 23) ⇒ none.
+    enum CodingKeys: String, CodingKey { case auxID, levelDb, enabled, tap, followsMix, plugins, refusal }
     init(from decoder: Decoder) throws {
         let c   = try decoder.container(keyedBy: CodingKeys.self)
         auxID   = try c.decode(UUID.self, forKey: .auxID)
         levelDb = try c.decodeIfPresent(Float.self, forKey: .levelDb) ?? 0.0
         enabled = try c.decodeIfPresent(Bool.self,  forKey: .enabled) ?? true
-        tap     = ((try? c.decodeIfPresent(SendTapPoint.self, forKey: .tap)) ?? nil) ?? .postFader
+        let place = (try? c.decodeIfPresent(String.self, forKey: .tap)) ?? nil      // "preFader": before format 57
+        tap     = place.flatMap(SendTapPoint.init(rawValue:)) ?? .end
+        followsMix = try c.decodeIfPresent(Bool.self, forKey: .followsMix) ?? (place != "input" && place != "preFader")
+        refusal = enabled ? nil : (try? c.decodeIfPresent(String.self, forKey: .refusal)) ?? nil
         let read = try c.decodeIfPresent([ObjectPlugin].self, forKey: .plugins) ?? []
         plugins  = SendChain.sanitised(read)
         if plugins.count != read.count {
@@ -444,7 +461,9 @@ struct AuxSend: Codable, Equatable, Identifiable {
         try c.encode(auxID, forKey: .auxID)
         try c.encode(levelDb, forKey: .levelDb)
         try c.encode(enabled, forKey: .enabled)
-        if tap != .postFader { try c.encode(tap, forKey: .tap) }
+        try c.encodeIfPresent(refusal, forKey: .refusal)
+        if tap != .end { try c.encode(tap, forKey: .tap) }
+        try c.encode(followsMix, forKey: .followsMix)
         if !plugins.isEmpty { try c.encode(plugins, forKey: .plugins) }
     }
 }
@@ -525,7 +544,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
     /// non-neutral one into a gain stage at load and zeroes it (plan_synoptic_rework D1).
     var legacyChainInGainDb: Float = 0
     var legacyChainOutGainDb: Float = 0
-    // The gain the DRAWN waveform follows (the fader + the serial gain stages): `waveformDisplayGainDb(offBins:)`,
+    // The gain the DRAWN waveform follows (the fader + the serial gain stages): `drawnGain(offBins:)`,
     // in GainStage.swift (@see GainStageDisplay).
     var label: String?
     /// A custom colour (an index into `ObjectColorPalette.palette`), independent of the stem —
@@ -569,7 +588,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
     /// at both tangled together. Pure UI (no engine effect) but persisted so as to reopen the
     /// project in the same state.
     var automationOpen: Bool = false
-    /// THIS object's markers — named points, and named spans when `duration > 0` (@see Marker).
+    /// THIS object's markers — points, never regions: a region only exists in the marker band (M-EXP-09).
     /// Their times are RELATIVE to the start of the object, exactly like an automation point and
     /// for the same reason: moving the object, changing its lane or trimming its right edge then
     /// costs nothing. The gestures that DO move the origin of that frame, or the material itself
@@ -713,18 +732,18 @@ struct SoundObject: Identifiable, Codable, Equatable {
     /// 'sampler-style' loop point, past what is visible. @see [[loop-item-plan]]
     var loopRangeStart: Double? = nil
     var loopRangeEnd: Double? = nil
+    /// The length a slowed-down clip gave up against its neighbour (@see HeldLength).
+    var heldLength: HeldLength? = nil
 
     /// True if this object is an instance of a consolidated object (baked, tied to a definition).
     var isConsolidateInstance: Bool { consolidateID != nil }
     /// True if the object CAN be made infinite (an aux or a group only).
     var canBeInfinite: Bool { isAux || isGroup }
-    /// True if the object CAN be looped: an audio clip NOT reversed, a group NOT infinite (an
-    /// infinite one has no window left — nothing to go beyond), or a MIDI clip. Reverse is ruled out
-    /// for a clip: its anchor (`sourceOffset`, a FIXED point when the right edge is extended) is
-    /// recomputed from `duration`, which becomes unbounded precisely when looping — the period
-    /// degenerates (see OBJEngineCore.mm, updatePosition). @see [[loop-item-plan]]
+    /// True if the object CAN be looped: an audio clip, reversed or under a speed curve included (M-GRP-10,
+    /// @see ClipReading), a group NOT infinite (an infinite one has no window left — nothing to go beyond), or a
+    /// MIDI clip. @see [[loop-item-plan]]
     var canLoop: Bool {
-        if isClip { return !isReversed && !hasSpeedCurve }   // a speed curve excludes the loop (@see canAutomateSpeed)
+        if isClip { return true }
         if isGroup { return !isInfinite }
         return isMIDI
     }
@@ -766,12 +785,25 @@ struct SoundObject: Identifiable, Codable, Equatable {
     }
 
     /// Stretches the loop's IN/OUT bounds (local seconds) by `ratio` — a tempo remap stretches the
-    /// musical content they point into (@see EditViewModel.resyncPositionsFromTracktion,
-    /// rescaleMidiClipDurations). Bounds never set stay unset.
+    /// musical content they point into (@see EditViewModel.resyncPositionsFromTracktion).
+    /// Bounds never set stay unset.
     mutating func scaleLoopRange(by ratio: Double) {
         guard ratio.isFinite, ratio > 0, ratio != 1 else { return }
         if let s = loopRangeStart { loopRangeStart = s * ratio }
         if let e = loopRangeEnd { loopRangeEnd = e * ratio }
+    }
+
+    /// The musical times of a MIDI clip counted again, the seconds they stand for not moving
+    /// (@see EditViewModel.recountMidiBeats). Masked notes and expressions follow like the others.
+    mutating func scaleMidiBeats(by ratio: Double) {
+        guard case .midiClip(var notes, let length) = kind else { return }
+        for i in notes.indices { notes[i].startBeat *= ratio; notes[i].lengthBeats *= ratio }
+        kind = .midiClip(notes: notes, lengthBeats: length * ratio)
+        midiExpressions = midiExpressions.map { lane in
+            var l = lane
+            for i in l.points.indices { l.points[i].beat *= ratio }
+            return l
+        }
     }
 
     /// The inverse of `loopMarkerLocalRange` — the identity since storage IS local, kept as a single
@@ -992,7 +1024,15 @@ struct SoundObject: Identifiable, Codable, Equatable {
     var isClip: Bool { if case .clip = kind { return true }; return false }
     /// The picture of an imported video: a `.clip` with no sound and no engine clip (@see VideoFacet).
     /// The ONE question every door that would act on a clip's sound asks first.
-    var isPicture: Bool { video != nil }
+    var isPicture: Bool { video != nil && consolidateID == nil }
+    /// A clip that shows an image: a picture, or a consolidated instance whose content shows one (M-VID-08), which has
+    /// a sound as well.
+    var showsPicture: Bool { video != nil }
+    /// The movie the image is read from: the file of a picture, the one beside its wave for an instance.
+    var pictureFilePath: String { consolidateID == nil ? filePath : Self.consolidatePicturePath(forWave: filePath) }
+    static func consolidatePicturePath(forWave path: String) -> String {
+        (path as NSString).deletingPathExtension + ".mov"
+    }
     /// A clip that has a file to PLAY (not a picture): what the engine, the waveform, the plugins, the
     /// sends and the gain act on.
     var isSoundClip: Bool { isClip && !isPicture }
@@ -1102,13 +1142,13 @@ struct SoundObject: Identifiable, Codable, Equatable {
     /// already divided by the speed): how much room there is to open the edge leftwards.
     /// `.infinity` for anything with no source file (a group, an aux, MIDI) or no known length.
     /// In reverse, the window runs back up the source range: what bounds the opening on the left
-    /// is then the material located AFTER the range (@see WaveformShaping.retrimmedSourceOffset).
+    /// is then the material located AFTER the range (@see ClipReading).
     var contentRoomBefore: Double {
         guard case .clip(_, let so, let fd, let sr, let rev) = kind, fd > 0 else { return .infinity }
         // A LOOPING clip has no edge on the left either: opening it shows the previous repeats of
-        // the pattern, which is anchored (@see LoopRetrim); only the floor at 0 bounds it
+        // the pattern, which is anchored (@see ClipReading.window); only the floor at 0 bounds it
         // (@see ZeroFloor.trimLimit). The mirror of `contentRoomAfter`.
-        if loopEnabled && !rev { return .infinity }
+        if loopEnabled { return .infinity }
         if let w = speedCurveWarp {
             // Under a speed curve: the time the material beyond the edge takes at the speed the
             // curve holds there (its plateau before the first point, @see SpeedWarp).
@@ -1259,6 +1299,9 @@ struct SoundObject: Identifiable, Codable, Equatable {
     /// laid on a plugin BELONGING to the instance (added over the baked content) while its content
     /// is open for editing — it belongs to the instance and has to follow it.
     func automationTargetIsBakedIntoRender(_ ref: ParamRef) -> Bool {
+        if case .videoEffect = ref { return resolvesAutomationTarget(ref) }   // drawn into the consolidated image
+        // The speed of a clip is how it READS its file: heard in the wave, it must not be applied a second time.
+        if ref == .speed { return true }
         guard case .plugin(let pluginKey, _) = ref else { return false }
         // A plugin laid ON A SEND is not rendered: the send is carried over to the placement with its
         // plugins, and a curve driving one of them stays alive there, like the send's level curve.
@@ -1518,6 +1561,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
                     kind: kind)
         derived.araSource = inheritedARA
         derived.video = video
+        derived.heldLength = heldLength
         derived.videoEffects = videoEffects
         derived.recordInput = recordInput
         derived.recordMidiInput = recordMidiInput
@@ -1546,7 +1590,12 @@ struct SoundObject: Identifiable, Codable, Equatable {
     /// the ids. A copy that keeps its plugins as they are yields the identity.
     static func pluginIDRemap(from old: [ObjectPlugin], to new: [ObjectPlugin]) -> [UUID: UUID] {
         let a = pluginLeaves(old), b = pluginLeaves(new)
-        guard a.count == b.count else { return [:] }   // different structures: we invent nothing
+        guard a.count == b.count else {
+            // A copy made without its plugins keeps its gain stages (@see CopiedPluginsChoice.none), and their curves.
+            let stages = old.filter(\.isGainStage)
+            guard stages.count == b.count, b.allSatisfy(\.isGainStage) else { return [:] }   // else we invent nothing
+            return Dictionary(uniqueKeysWithValues: zip(stages.map(\.id), b.map(\.id)))
+        }
         return Dictionary(uniqueKeysWithValues: zip(a.map(\.id), b.map(\.id)))
     }
 
@@ -1567,7 +1616,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
         case isMuted, stemID, plugins, instruments, label, colorIndex, colorHex, sends, baseBPM, kind
         case chainInGainDb, chainOutGainDb, pianoRollOpen
         case isInfinite, automation, automationOpen, automationTouch, loopEnabled
-        case loopRangeStart, loopRangeEnd, markers, comments, fileSize, channelMode, araSource, recordInput, recordTakeMode, recordMidiInput, zoneInstruments, midiSequence, midiExpressions, video, videoEffects
+        case loopRangeStart, loopRangeEnd, heldLength, markers, comments, fileSize, channelMode, araSource, recordInput, recordTakeMode, recordMidiInput, zoneInstruments, midiSequence, midiExpressions, video, videoEffects
         // The Swift identifier is "consolidated" (@see plan_consolidate.md); the JSON key stays
         // "definitionID" — a data contract, not a name a reader sees, and every session on disk
         // already carries it under that key (cas E7: rename the code, never the key).
@@ -1615,6 +1664,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
         if loopEnabled { try c.encode(true, forKey: .loopEnabled) }
         try c.encodeIfPresent(loopRangeStart, forKey: .loopRangeStart)
         try c.encodeIfPresent(loopRangeEnd,   forKey: .loopRangeEnd)
+        try c.encodeIfPresent(heldLength,     forKey: .heldLength)
         if !markers.isEmpty { try c.encode(markers, forKey: .markers) }
         if !comments.isEmpty { try c.encode(comments, forKey: .comments) }
         try c.encodeIfPresent(fileSize, forKey: .fileSize)
@@ -1662,6 +1712,12 @@ struct SoundObject: Identifiable, Codable, Equatable {
             colorHex = nil
         }
         sends      = try c.decodeIfPresent([AuxSend].self, forKey: .sends) ?? []
+        // Before format 57 a send taken IN the chain did not follow the fader; only its marker tells.
+        struct Follows: Decodable { var followsMix: Bool? }
+        if let read = try? c.decodeIfPresent([Follows].self, forKey: .sends), read.count == sends.count {
+            for i in sends.indices where read[i].followsMix == nil
+                && ObjectPlugin.sendMarkerChainIndex(auxID: sends[i].auxID, in: plugins) != nil { sends[i].followsMix = false }
+        }
         baseBPM    = try c.decodeIfPresent(Double.self, forKey: .baseBPM)
         consolidateID = try c.decodeIfPresent(UUID.self, forKey: .consolidateID)
         legacyChainInGainDb  = try c.decodeIfPresent(Float.self, forKey: .chainInGainDb)  ?? 0
@@ -1674,7 +1730,10 @@ struct SoundObject: Identifiable, Codable, Equatable {
         loopEnabled    = try c.decodeIfPresent(Bool.self, forKey: .loopEnabled) ?? false
         loopRangeStart = try c.decodeIfPresent(Double.self, forKey: .loopRangeStart)
         loopRangeEnd   = try c.decodeIfPresent(Double.self, forKey: .loopRangeEnd)
-        markers        = try c.decodeIfPresent([Marker].self, forKey: .markers) ?? []
+        heldLength     = try c.decodeIfPresent(HeldLength.self, forKey: .heldLength)
+        // A region an older file gave to an object becomes the marker of its start (M-EXP-09).
+        markers        = (try c.decodeIfPresent([Marker].self, forKey: .markers) ?? [])
+            .map { var m = $0; m.duration = 0; return m }
         comments       = try c.decodeIfPresent([TimelineComment].self, forKey: .comments) ?? []
         fileSize       = try c.decodeIfPresent(Int64.self, forKey: .fileSize)
         // A value this build does not know (written by a later one) reads as LR rather than

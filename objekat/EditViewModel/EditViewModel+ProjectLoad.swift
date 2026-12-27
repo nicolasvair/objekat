@@ -70,9 +70,8 @@ struct ProjectLoadOutcome: Equatable {
     /// NEVER repaired by the load itself: a hand is asked afterwards
     /// (@see `offerFXLinkDivergenceRepair`), a script calls `fxlink.repair_divergences`.
     var fxLinkDivergences: [FXLinkDivergence.Detail] = []
-    /// What became of the file's old trims and FX link outputs (@see LegacyGainMigration). Zero
-    /// everywhere = nothing to convert. Never makes the load MODIFIED: nothing changed to the ear.
-    var legacyGainMigration = LegacyGainMigration.Report()
+    /// The objects whose sends a file older than format 57 played otherwise, by name (@see EditViewModel.sendsHeardDifferently).
+    var sendsHeardDifferently: [String] = []
 }
 
 /// What to do about plugin ids that more than one entry of a file carries, decided BEFORE the load
@@ -213,8 +212,10 @@ extension EditViewModel {
     ///   were re-keyed.
     private func performStructureSetup(_ doc: ProjectDocument, preservingClipboard: Bool = false,
                                        repairPluginIDs: Bool = false)
-        -> (duplicates: [PluginIDUniqueness.DuplicateDetail], repaired: Int) {
-        let docStems = doc.stems ?? []
+        -> (duplicates: [PluginIDUniqueness.DuplicateDetail], repaired: Int, sends: [String]) {
+        newerFormatVersion = doc.version > SessionSchema.formatVersion ? doc.version : nil
+        var docStems = doc.stems ?? []
+        StemFormat57.migrate(&docStems, from: doc.version)
         let duplicates = PluginIDUniqueness.duplicateDetails(items: doc.items, stems: docStems,
                                                              fxLinks: doc.fxLinks ?? [])
         var fixed = Self.repairedForLoad(items: doc.items, stems: docStems,
@@ -241,7 +242,9 @@ extension EditViewModel {
         setControlMappings(PluginIDUniqueness.remapped(doc.controlMappings ?? [], hostRemaps: fixed.hostRemaps))
         oscSettings = doc.osc ?? OSCSettings()
         customScriptBindings = doc.customScripts ?? [:]
+        takeExtensions(from: doc)
         setEditorLocks(doc.editorLocks)
+        showAudioLocks(doc.audioLocks ?? AudioLocks())   // before the engine builds anything: a card that changes would have it done twice
         consolidateEditStack.removeAll()
         resetTransientSessionState(preservingClipboard: preservingClipboard)
 
@@ -293,7 +296,8 @@ extension EditViewModel {
         }
         // An open consolidated object that reached a file (an older build, a hand edit) is put back
         // as the closed instance it stands for (@see repairedOpenStages).
-        let unstaged = repairedOpenStages(in: consistent.items)
+        let unstaged = openStagesComeBack ? (items: consistent.items, repaired: 0)
+                                          : repairedOpenStages(in: consistent.items)
         if unstaged.repaired > 0 {
             NSLog("[LOAD] %d open consolidated stage(s) in the file folded back to closed instances", unstaged.repaired)
         }
@@ -310,7 +314,7 @@ extension EditViewModel {
         }
         items = migratedComments.items
         comments = migratedComments.comments
-        return (duplicates, fixed.repairs.count)
+        return (duplicates, fixed.repairs.count, Self.sendsHeardDifferently(items, from: doc.version).map(\.displayName))
     }
 
     /// What the dirty flag says once a load has succeeded (the places that used to write
@@ -322,6 +326,7 @@ extension EditViewModel {
     /// closing?" say it. Only to be called right after a SUCCESSFUL load.
     func settleDirtyAfterLoad() {
         isDirty = (lastProjectLoad?.repairedPluginIDs ?? 0) > 0
+        tellSendsHeardDifferently()
     }
 
     /// Settles a `PluginIDRepairChoice` into "repair or not", from the document as it was READ and
@@ -423,7 +428,6 @@ extension EditViewModel {
 
     private func performStemsRouting() {
         resyncAllSends()
-        syncStemGains()
         syncStemPlugins()
         syncStemRouting()
         refreshAudibility()
@@ -452,6 +456,7 @@ extension EditViewModel {
         DispatchQueue.main.async { [weak self] in self?.refreshDiskUsage() }
         // The locked editors that were open come back to their place, once the load is over.
         DispatchQueue.main.async { [weak self] in self?.reopenLockedEditors() }
+        DispatchQueue.main.async { [weak self] in self?.openExtensionPanels() }
         let missing = missingPluginCapture ?? []
         missingPluginCapture = nil
         if !missing.isEmpty {
@@ -460,9 +465,10 @@ extension EditViewModel {
             // its own fade-out completes; the fallback below covers headless / no-window / a load
             // too fast to ever show an overlay, so the report is never silently lost.
             pendingMissingPluginsReport = missing
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                self?.flushPendingMissingPluginsReportIfAny()
-            }
+        }
+        let token = projectLoadToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            self?.settleAbsentPlugins(load: token)
         }
     }
 
@@ -542,7 +548,7 @@ extension EditViewModel {
                                              repairedPluginIDs: pluginIDCheck.repaired,
                                              duplicatePluginIDs: pluginIDCheck.duplicates,
                                              fxLinkDivergences: detectFXLinkDivergencesAfterLoad(),
-                                             legacyGainMigration: doc.legacyGainMigration ?? .init())
+                                             sendsHeardDifferently: pluginIDCheck.sends)
         loadState = nil
     }
 
@@ -672,7 +678,7 @@ extension EditViewModel {
                                              repairedPluginIDs: pluginIDCheck.repaired,
                                              duplicatePluginIDs: pluginIDCheck.duplicates,
                                              fxLinkDivergences: detectFXLinkDivergencesAfterLoad(),
-                                             legacyGainMigration: doc.legacyGainMigration ?? .init())
+                                             sendsHeardDifferently: pluginIDCheck.sends)
         loadState = nil
         return true
     }

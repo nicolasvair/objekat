@@ -23,10 +23,9 @@ extension SoundObject {
     /// historical, cheaper path.
     var speedCurveWarp: SpeedWarp? { hasSpeedCurve ? speedWarp : nil }
 
-    /// Can this object carry a speed curve at all? An audio clip that does not loop (the two would
-    /// have to agree on what a period of source IS — set aside, decision of 10 December 2026), and
-    /// that carries no ARA source (Melodyne holds speed 1, @see ARAEligibility).
-    var canAutomateSpeed: Bool { isClip && !isPicture && !loopEnabled && araSource == nil }
+    /// Can this object carry a speed curve at all? An audio clip that carries no ARA source (Melodyne holds speed 1,
+    /// @see ARAEligibility). A loop does not stand in the way: it folds the SOURCE consumed (@see ClipReading).
+    var canAutomateSpeed: Bool { isClip && !showsPicture && araSource == nil }
 
     /// Source seconds consumed between two local times — `(b − a) × speedRatio` without a curve.
     /// What every gesture moving the ORIGIN of a clip's window reads (a trim, a cut, a fragment).

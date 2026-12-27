@@ -83,10 +83,14 @@ struct SynopticBoundView: View {
         // a bus has neither a MIDI clip nor an instrument → isMIDI=false, midiInstrument=nil.
         let obj = viewModel.find(id: objectID)
         let model = viewModel.chainPlugins(objectID) ?? []
-        let (root, locations) = SynopticMapping.build(model, objectID: objectID,
-                                                       fxLinkInfo: { viewModel.synopticFXInfo($0) })
+        let (present, locations) = SynopticMapping.build(model, objectID: objectID,
+                                                          fxLinkInfo: { viewModel.synopticFXInfo($0) })
+        // The plugins this machine has not got: their cards are off and say why (M-PLG-12).
+        let absent = viewModel.absentPluginIDs
+        let root = absent.isEmpty ? present : present.markingAbsent(absent, reason: L("plugins.absent.reason"))
 
         let instLeaves = viewModel.chainInstruments(objectID).map { SynopticMapping.leaf($0) }
+            .map { absent.contains($0.id) ? $0.asAbsent(L("plugins.absent.reason")) : $0 }
         // The instrument slot at the chain's head: a MIDI clip's, and now a GROUP's (a consolidated instance has none).
         // A group where no instrument can go keeps the slot, greyed, with the reason in its tooltip.
         // A MIDI input's chain (the Inputs panel) has it too: the instrument, then the FX behind it.
@@ -111,6 +115,7 @@ struct SynopticBoundView: View {
         // choice nor an ARA source (`canChooseChannelMode` and the ARA door refuse an instance, and its
         // `araSource` is nil), so the zone shows neither; the content pill hangs above the frame.
         let isInstance = obj?.isConsolidateInstance ?? false
+        let time = SynopticTimeCommands(viewModel: viewModel, objectID: objectID)
         let audioFile: SynopticAudioFile? = (obj?.isClip ?? false)
             ? obj.map { SynopticAudioFile(speedRatio: $0.speedRatio, baseBPM: $0.baseBPM, isReversed: $0.isReversed, isLooping: $0.loopEnabled,
                                                        speedAutomated: $0.hasSpeedCurve,
@@ -197,6 +202,7 @@ struct SynopticBoundView: View {
                                 isAutomated: viewModel.isAutomated(.send(auxID: snd.auxID), on: objectID),
                                 refusal: viewModel.sendCardRefusalText(from: objectID, to: snd.auxID),
                                 slot: EditViewModel.synopticSlot(obj?.sendPosition(auxID: snd.auxID)),
+                                followsMix: snd.followsMix,
                                 plugins: snd.plugins.map(sendPlugin))
         } : []
         let received: [SynopticSend] = (obj?.isAux ?? false)
@@ -226,7 +232,7 @@ struct SynopticBoundView: View {
         // Looping: a group (the chain head) or a MIDI clip (the MIDI zone) — audio has its own
         // badge in `audioFile`. No top-level restriction here, unlike `infinite`.
         let loop: SynopticLoop? = obj.flatMap { o in
-            !isInstance && (o.isGroup || o.isMIDI) && o.canLoop ? SynopticLoop(isOn: o.loopEnabled) : nil
+            !isInstance && (o.isGroup || o.isMIDI) && o.canLoop ? SynopticLoop(isOn: o.loopEnabled, heldByARA: !o.loopEnabled && ARAEligibility.refusalOfLoop(on: o) != nil) : nil
         }
 
         // A drop target's aim, as a place of THIS host's chain: the table of series ids is the one of the
@@ -398,16 +404,10 @@ struct SynopticBoundView: View {
                 // Mounts an input's chain for the edit if need be; one undo point.
                 viewModel.acceptPluginDrop(p, on: objectID, modifiers: flags)
             },
-            onSetSpeed: { viewModel.updateSpeed(id: objectID, ratio: $0) },
-            onSetBaseBPM: { bpm in viewModel.edit { viewModel.updateBaseBPM(id: objectID, bpm: bpm) } },
-            onToggleReverse: {
-                let rev = !(obj?.isReversed ?? false)
-                viewModel.edit { viewModel.updateReversed(id: objectID, reversed: rev) }
-            },
-            onToggleLoop: {
-                let loop = !(obj?.loopEnabled ?? false)
-                viewModel.edit { viewModel.updateLoopEnabled(id: objectID, enabled: loop) }
-            },
+            onSetSpeed: time.onSetSpeed,
+            onSetBaseBPM: time.onSetBaseBPM,
+            onToggleReverse: time.onToggleReverse,
+            onToggleLoop: time.onToggleLoop,
             onSetSourceChannels: { viewModel.setChannelMode(id: objectID, mode: Self.channelMode($0)) },
             onBeginSpeedEdit: { viewModel.pushUndo() },
             // Touching a control: it names the 'future automation' row, without changing anything. (The
@@ -441,6 +441,10 @@ struct SynopticBoundView: View {
             // sends it RECEIVES, the row carrying the SENDER's id: it is the sender we set (sender → this aux).
             onSetSendLevel: { auxID, db in setSendLevelFromRow(from: objectID, to: auxID, db: db) },
             onToggleSend: { auxID in toggleSendFromRow(from: objectID, to: auxID) },
+            onToggleSendFollow: { auxID in
+                guard let send = viewModel.sendEntry(from: objectID, to: auxID) else { return }
+                viewModel.edit { viewModel.setSendFollowsMix(from: objectID, to: auxID, !send.followsMix) }
+            },
             onSetReceivedSendLevel: { senderID, db in setSendLevelFromRow(from: senderID, to: objectID, db: db) },
             onToggleReceivedSend: { senderID in toggleSendFromRow(from: senderID, to: objectID) },
             // …a row of the aux's HEAD names a send of the SENDER's: the touch is recorded there.
@@ -450,6 +454,7 @@ struct SynopticBoundView: View {
             mappingTarget: { ref in viewModel.controlTarget(host: objectID, ref) },
             mappingReceivedSend: { senderID in .param(objectID: senderID, ref: .send(auxID: objectID)) },
             mappingMute: .objectSwitch(objectID: objectID, kind: .mute),
+            mappingSolo: .objectSwitch(objectID: objectID, kind: .solo),
             onBeginSendEdit: { viewModel.pushUndo() },
             onRemoveSend: { auxID in viewModel.edit { viewModel.removeSend(from: objectID, to: auxID) } },
             onMoveSend: { auxID, slot in

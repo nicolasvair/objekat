@@ -223,7 +223,7 @@ with ObjekatClient(SOCK) as c:
     cmd("project.save_as", path=path)
     with open(path) as f:
         doc = json.load(f)
-    check("session format bumped", doc.get("version") == 56, str(doc.get("version")))
+    check("session format bumped", doc.get("version") == 57, str(doc.get("version")))
     check("the rows are written", len(doc.get("markerLanes", [])) == 1)
     check("the comments are written", len(doc.get("comments", [])) == 1)
     check("the object's markers are written",
@@ -780,14 +780,11 @@ with ObjekatClient(SOCK) as c:
                 return mm
         return None
 
-    om = cmd("object.add_marker", object=fo, rel=0.1, duration=0.2)["marker"]
-    m = obj_mark(om)
-    check("floor: object.add_marker of a 0.2 s region makes it 1 s",
-          m is not None and approx(m.get("duration", 0.0), 1.0), str(m))
-    cmd("object.move_marker", object=fo, marker=om, rel=0.1, duration=0.5)
-    m = obj_mark(om)
-    check("floor: object.move_marker under 1 s keeps it at 1 s",
-          m is not None and approx(m.get("duration", 0.0), 1.0), str(m))
+    for name, more in (("object.add_marker", {}), ("object.move_marker", {"marker": cmd("object.add_marker", object=fo, rel=0.1)["marker"]})):
+        try: cmd(name, object=fo, rel=0.2, duration=2.0, **more); refused = False
+        except ObjekatError as e: refused = e.code == "bad_params"
+        check("an object carries markers only: %s refuses a duration" % name, refused
+              and [m["duration"] for m in cmd("object.list_markers", object=fo)["markers"]] == [0])
 
     # ── marker ROW selection (lot B, 2026-12-06) ───────────────────────────
     # A row is selected by a click on its label; here the same door is `marker_lane.select`.

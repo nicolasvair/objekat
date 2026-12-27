@@ -6,7 +6,7 @@ import Foundation
 /// `mapping.list`, `add`, `update`, `remove`. Writing a mapping here changes the model and the file;
 /// no MIDI message reaches it yet (increment 2), nothing is applied to a target (increment 3).
 ///
-/// Mappings are OUTSIDE THE UNDO (`undo: .none`: a mapping is a setting of the session, like the loop) but they
+/// Making, changing or removing a mapping is one undo point (`undo: .handled`: the model lays it) and they
 /// mark the project modified.
 ///
 /// Two JSON shapes, on purpose, and worth knowing:
@@ -16,7 +16,7 @@ import Foundation
 ///  - a TARGET is spelled the way the rest of the command API spells things (snake_case ids, a `param` as
 ///    `"volume"` / `"pan"` / `"send:<aux>"` / `"plugin:<key>:<paramID>"`): `{type: "param", object_id, param}`,
 ///    `{type: "stemPlugin", stem_id, plugin_key, param_id}` (`stem_id: "main"` is the Main),
-///    `{type: "objectSwitch", object_id, kind: "mute"}`, `{type: "action", action}`.
+///    `{type: "objectSwitch", object_id, kind: "mute"|"solo"}`, `{type: "action", action}`.
 /// `mapping.list` answers in those same two shapes, so what it returns round-trips through `add`.
 extension CommandRegistry {
 
@@ -133,7 +133,7 @@ extension CommandRegistry {
             target = .stemPlugin(stemID: stemID, pluginKey: try uuid("plugin_key"), paramID: paramID)
         case "objectSwitch":
             guard let kind = o["kind"]?.stringValue.flatMap(SwitchKind.init(rawValue:)) else {
-                throw badParams("target: 'kind' must be \"mute\"")
+                throw badParams("target: 'kind' must be \"mute\" or \"solo\"")
             }
             target = .objectSwitch(objectID: try uuid("object_id"), kind: kind)
         case "action":
@@ -188,20 +188,19 @@ extension CommandRegistry {
     }
 
     /// The rules a stored mapping obeys, whoever wrote it: the mode must be one the pair can have, and the ends
-    /// must belong to a target that has a travel, inside the travel's limits.
-    private static func validate(_ m: ControlMapping) throws {
+    /// must belong to a target that has a travel; beyond its limits they are brought back to them, and the answer says so.
+    private static func validate(_ m: inout ControlMapping) throws {
         if m.mode == .continuous, !ControlMapping.allowsContinuous(source: m.source, target: m.target) {
             throw badParams("mode 'continuous' is only for a CC on a parameter — a note, a key, a switch or an action "
                           + "is a button (toggle or momentary)")
         }
-        for (key, value) in [("min", m.minValue), ("max", m.maxValue)] {
-            guard let value else { continue }
+        for (key, end) in [("min", \ControlMapping.minValue), ("max", \ControlMapping.maxValue)] {
+            guard let value = m[keyPath: end] else { continue }
             guard let limits = ControlTargetLaw.limits(for: m.target) else {
                 throw badParams("'\(key)' makes no sense for this target: it has no travel")
             }
-            guard limits.contains(value) else {
-                throw badParams("'\(key)' \(value) is outside this target's limits \(limits.lowerBound)…\(limits.upperBound)")
-            }
+            m[keyPath: end] = value.clamped(to: limits)
+            CommandQuestion.noteLimit(key, asked: Double(value), kept: Double(value.clamped(to: limits)))
         }
     }
 
@@ -303,6 +302,20 @@ extension CommandRegistry {
       + "'right' (they move to the right one), 'both' (they stay AND an independent copy aims at the right piece) or 'remove'. "
       + "Absent = the session's policy (`mapping.set_cut_policy`, default 'left' — the interface would ask). A cut that keeps "
       + "one side asks nothing: the mappings follow the survivor. The answer says what was done (`mapping_*`).")
+
+    /// What becomes of the plugins of the copies a command makes (@see EditViewModel+CopiedPlugins, which reads it).
+    static let copiedPluginsSpec = ParamSpec(
+        "copied_plugins", "string", required: false,
+        "What the copies do with the PLUGINS: 'link' (an FX link shared with the original), 'copy' (their own, with the "
+      + "same settings; an FX link already there stays shared) or 'none' (no plugin, no FX link; the gain stages stay). "
+      + "Absent = 'link' — the interface would ask.")
+
+    static func checkCopiedPlugins(_ p: CommandParams) throws {
+        guard p.raw["copied_plugins"] != nil else { return }
+        guard CopiedPluginsChoice(rawValue: try p.string("copied_plugins")) != nil else {
+            throw badParams("'copied_plugins': link, copy or none was expected")
+        }
+    }
 
     /// "Réunir" (@see EditViewModel+TimeJoin): join the groups a zone gesture would cut, or keep them cut.
     static let joinGroupsSpec = ParamSpec(
@@ -433,7 +446,7 @@ extension CommandRegistry {
                  number 0-127} | {type: "midiNote", device, channel, note} | {type: "key", keyCode, modifiers?: [alt|cmd|ctrl|\
                  shift], display?}. `target` — {type: "param", object_id, param: "volume"|"pan"|"send:<aux>"|"plugin:<key>:\
                  <paramID>"} | {type: "stemPlugin", stem_id (or "main"), plugin_key, param_id} | {type: "objectSwitch", \
-                 object_id, kind: "mute"} | {type: "action", action: <id of the catalogue: transport.playStop, transport.play, \
+                 object_id, kind: "mute"|"solo"} | {type: "action", action: <id of the catalogue: transport.playStop, transport.play, \
                  transport.stop, transport.pause, transport.record, transport.loop, transport.toStart, nav.nextMarker, \
                  nav.prevMarker, nav.zoomIn, nav.zoomOut, nav.scrollLeft, nav.scrollRight>}. The target must exist \
                  (`not_found` otherwise). `mode` defaults to continuous for a CC on a parameter and to toggle for anything else; \
@@ -442,7 +455,7 @@ extension CommandRegistry {
                  as `invert`; a switch or an action has no travel to bound. A KEY the app, its menu or the system already uses is \
                  refused (`invalid_state`, `details.taken_by` {id, label, kind} — `mapping.shortcuts` lists them), and so is a bare \
                  letter of the Computer Keyboard input (`details.reserved`; the same letter with ⌘ ⌥ ⌃ or ⇧ is accepted if the app \
-                 does not use that combination). NOT checked: that a device is plugged in. Outside the undo; marks the project modified.
+                 does not use that combination). NOT checked: that a device is plugged in. One undo point; marks the project modified.
                  """,
                  params: [ParamSpec("source", "object", "The control (see the summary)."),
                           ParamSpec("target", "object", "What it drives (see the summary)."),
@@ -452,7 +465,7 @@ extension CommandRegistry {
                           ParamSpec("min", "number", required: false, "Value at the control's low end, in the target's units."),
                           ParamSpec("max", "number", required: false, "Value at the control's high end, in the target's units."),
                           ParamSpec("feedback", "bool", required: false, "Send the target's value back to the controller's LEDs, on the output of the device's name (default false; @see mapping.feedback).")],
-                 undo: .none) { p in
+                 undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let source = try Self.controlSource(from: p.raw["source"])
             let target = try Self.controlTarget(from: p.raw["target"], in: vm)
@@ -464,7 +477,7 @@ extension CommandRegistry {
             if let v = p.raw["min"] { m.minValue = try Self.parseBound(v, "min") }
             if let v = p.raw["max"] { m.maxValue = try Self.parseBound(v, "max") }
             if p.raw["feedback"] != nil { m.feedback = try p.bool("feedback") }
-            try Self.validate(m)
+            try Self.validate(&m)
             if case .key(let chord) = m.source { try Self.refuseTakenKey(chord, in: vm) }
             vm.addControlMapping(m)
             return .object(["mapping": Self.controlMappingJSON(m, in: vm), "count": .int(vm.controlMappings.count)])
@@ -477,7 +490,7 @@ extension CommandRegistry {
                  `max` moves an active target at once to where the controller stands on the new travel (nothing if it never moved). A \
                  `source` or `target` change that leaves a `continuous` mapping a pair that cannot be continuous, with no `mode` \
                  given, makes it toggle. The same rules as `add` apply to the result (`bad_params`, `not_found`, and `invalid_state` for a key that is \
-                 taken — checked only when `source` is given). Outside the undo; marks the project modified when something changed.
+                 taken — checked only when `source` is given). One undo point, and the project marked modified, when something changed.
                  """,
                  params: [ParamSpec("id", "uuid", "The mapping."),
                           ParamSpec("source", "object", required: false, "A new control."),
@@ -488,7 +501,7 @@ extension CommandRegistry {
                           ParamSpec("min", "number", required: false, "In the target's units; null = default."),
                           ParamSpec("max", "number", required: false, "In the target's units; null = default."),
                           ParamSpec("feedback", "bool", required: false, "Send the value back to the controller.")],
-                 undo: .none) { p in
+                 undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let id = try p.uuid("id")
             guard var m = vm.controlMapping(id: id) else {
@@ -514,7 +527,7 @@ extension CommandRegistry {
                 if p.raw["min"] == nil { m.minValue = nil }
                 if p.raw["max"] == nil { m.maxValue = nil }
             }
-            try Self.validate(m)
+            try Self.validate(&m)
             // Only a source the caller wrote is checked: a mapping already in conflict (a file edited by hand, a key the app
             // took since) stays updatable for its other fields.
             if p.raw["source"] != nil, case .key(let chord) = m.source { try Self.refuseTakenKey(chord, in: vm) }
@@ -524,10 +537,10 @@ extension CommandRegistry {
         }
 
         register("mapping.remove",
-                 summary: "Removes a mapping (`id`). Answers `removed` (the id) and `count` (what is left). Outside the undo; "
+                 summary: "Removes a mapping (`id`). Answers `removed` (the id) and `count` (what is left). One undo point; "
                         + "marks the project modified.",
                  params: [ParamSpec("id", "uuid", "The mapping.")],
-                 undo: .none) { p in
+                 undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let id = try p.uuid("id")
             guard vm.removeControlMapping(id: id) != nil else {
@@ -768,8 +781,8 @@ extension CommandRegistry {
                  were taken (`automated`: the object still carries points on it; `engine_bypassed`: the curve's flag on the \
                  engine's side — it can be false for a parameter the engine does not carry right now). `count`; \
                  `engine_count` (what the engine remembers: the two agree outside a load); `raised` / `lifted`: counters of \
-                 the session; `rendering` (a render is under way: the controllers are inert) and `ignored_render` (messages heard and not obeyed, session counter). The hold is a state of play: outside the undo, outside the file, and a render on a copy (background export, bake, \
-                 consolidation) plays the automation: an export lifts every hold at its start, and no controller acts during a render. `clear: true` lets go of everything, as a start of rolling does. \
+                 the session; `rendering` (a render of the live project — direct export, bake, consolidation — is under way: the controllers are inert; an export in the background never makes them so) and `ignored_render` (messages heard and not obeyed, session counter). The hold is a state of play: outside the undo, outside the file, and a render on a copy (background export, bake, \
+                 consolidation) plays the automation: an export lifts every hold at its start. `clear: true` lets go of everything, as a start of rolling does. \
                  The controller never writes automation. Outside the undo.
                  """,
                  params: [ParamSpec("clear", "bool", required: false, "Let go of every hold first (default false).")],

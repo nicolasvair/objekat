@@ -83,13 +83,12 @@ extension EditViewModel {
     /// True when the send `sender` → `aux` must be silent although its sender's own fader is open: an
     /// ANCESTOR group of the sender is silenced (muted, not reopened by a direct solo) and that group
     /// does not also hold the aux — a group's mute acts downstream of the sender's tap, so without
-    /// this a muted group would go on feeding an aux outside itself. The group's FADER, FX and fades
-    /// do not act on the send (Q-U1b): only its silence does.
+    /// this a muted group would go on feeding an aux outside itself. (Its volume, pan, window and fades
+    /// reach the send by another way, @see EditViewModel+SendFollow.)
     ///
     /// Since INC 2 (Q-U12): also true when the SENDER itself is silenced — its own mute, its stem's, or a
-    /// solo that filters it out — for a send that taps BEFORE the fader (pre-fader, in the chain, at the
-    /// input). The mute is a -96 dB push onto the fader, and the fader sits DOWNSTREAM of such a tap: left
-    /// alone, a muted object would go on feeding its aux. A post-fader send needs nothing — the fader
+    /// solo that filters it out — for a send that taps BEFORE the fader (@see tapsBeforeFader). The mute is a -96 dB push onto the fader, and the fader sits DOWNSTREAM of such a tap: left
+    /// alone, a muted object would go on feeding its aux. A send taken after the fader needs nothing — the fader
     /// already silenced what it taps — and a gate there would only duplicate it.
     ///
     /// The solo of an aux (@see wetListening): an object of the WET ZONE — heard only through what it
@@ -99,8 +98,8 @@ extension EditViewModel {
     func sendIsGated(sender: UUID, aux: UUID) -> Bool {
         let inWetZone = audibility.wetZone.contains(sender)
         if inWetZone, !audibility.wetAuxes.contains(aux) { return true }
-        if let object = find(id: sender), let position = object.sendPosition(auxID: aux), position != .postFader,
-           audibility.isSilenced(object) {
+        if let object = find(id: sender), let send = object.sends.first(where: { $0.auxID == aux }),
+           Self.tapsBeforeFader(send, of: object), audibility.isSilenced(object) {
             return true
         }
         let parents = parentIDMap()
@@ -135,13 +134,15 @@ extension EditViewModel {
     func pushMix(_ id: UUID) {
         guard let engine, let obj = find(id: id) else { return }
         engine.updateVolume(engineVolume(for: obj), pan: obj.pan, forID: id.uuidString)
+        pushFollowMix(obj)
         // A group's silence acts through its FADER, which does not stop the MIDI crossing it: the empty
         // clips below it follow natively (E3 of docs/plan_groupes_midi.md). A clip: its own native mute.
         if obj.isGroup { pushNativeMidiMutes(inSubtreeOf: obj) }
         else { pushNativeMidiMute(of: obj) }
         // A group's silence acts downstream of its children's sends: their gates follow (§1.6).
+        if obj.isGroup { pushShutKeys() }
         if obj.isGroup { pushSendGates(inSubtreeOf: obj) }
-        else if obj.sends.contains(where: { obj.sendPosition(auxID: $0.auxID) != .postFader }) {
+        else if obj.sends.contains(where: { Self.tapsBeforeFader($0, of: obj) }) {
             // A send that taps before the fader is not silenced by the fader this call just pushed (Q-U12).
             pushSendGates(inSubtreeOf: obj)
         }
@@ -169,7 +170,9 @@ extension EditViewModel {
     /// Idempotent. The snapshot holds only what cannot be read from the object — a clip's mute,
     /// for its part, is always fresh, hence the small number of invalidation points.
     func refreshAudibility() {
-        let roots = soloRootIDs
+        // A file ignores the solo (S-EXP-04): lifted for the time an export reads the project.
+        let soloOn = hasAnySolo && !soloLiftedForExport
+        let roots = soloOn ? soloRootIDs : []
         var ancestors: Set<UUID> = []
         for id in roots {
             var anc = parentGroup(for: id)
@@ -186,8 +189,8 @@ extension EditViewModel {
         let wet = wetListening(roots: roots)
         audibility = AudibilitySnapshot(
             soloRoots:         roots,
-            soloActive:        hasAnySolo,
-            soloAudible:       soloAudibleObjectIDs,
+            soloActive:        soloOn,
+            soloAudible:       soloOn ? soloAudibleObjectIDs : [],
             mutedStemIDs:      Set(stems.filter { $0.muted && $0.id != mainStemID }.map(\.id)),
             soloRootAncestors: ancestors,
             wetAuxes:          wet.auxes,
@@ -216,6 +219,19 @@ extension EditViewModel {
         if !opening.isEmpty { resyncSoloOpenedWindows(opening) }
     }
 
+    /// The engine is about to read the project for a FILE (`true`), or has done so. @see OBJEngineCore.onExportLiftsSolo
+    func liftSoloForExport(_ lifted: Bool) {
+        #if DEBUG
+        if exportsKeepSolo { return }
+        #endif
+        guard lifted != soloLiftedForExport else { return }
+        soloLiftedForExport = lifted
+        if hasAnySolo { refreshAudibility() }
+    }
+
+    /// The composition of a file: the mutes and nothing else.
+    var audibilityOfFile: AudibilitySnapshot { AudibilitySnapshot(mutedStemIDs: audibility.mutedStemIDs) }
+
     // MARK: A direct solo opens the windows on its way (@see the header of this file)
 
     /// True if a direct solo is holding `obj`'s window OPEN on the engine side right now: a group
@@ -232,7 +248,7 @@ extension EditViewModel {
     /// quietly closing it again. An infinite object is open anyway and answers false here: it
     /// needs nothing from the solo.
     func soloOpensWindow(of obj: SoundObject) -> Bool {
-        guard hasAnySolo, !obj.isInfinite else { return false }
+        guard audibility.soloActive, !obj.isInfinite else { return false }
         switch obj.kind {
         case .group:
             return audibility.soloRootAncestors.contains(obj.id) && !obj.loopEnabled
@@ -279,6 +295,7 @@ extension EditViewModel {
         // The dry gates of the solo of an aux, the whole set (the engine diffs it, so this costs nothing
         // when it has not changed). After the faders: @see refreshAudibility for the order.
         engine.setWetOnlyObjectIDs(audibility.wetOnlySenders.map(\.uuidString))
+        pushShutKeys()
     }
 
     // MARK: Native mute of the empty MIDI clips (docs/plan_groupes_midi.md, E3)
@@ -350,44 +367,87 @@ extension EditViewModel {
     /// the wet zone, its direct output is cut, and the sends it keeps are those towards an aux of the
     /// chain. `auxes` therefore holds the soloed auxes AND the auxes that feed them (`wetAuxes`: the
     /// sends towards them are not gated).
+    ///
+    /// THE KEY SOURCES A SOLO LEAVES OUT join them (S-MIX-25): a compressor that is heard goes on ducking under the kick
+    /// the solo filtered out. Such a source is in the wet zone — it plays, whole, its own auxes and the keys it needs
+    /// itself included — and its direct output is cut, here behind its key's tap (`setWetOnlyObjectIDs:`). It may be a
+    /// STEM: its objects play into it, and the stem's own output is cut. A source already heard, even in part (one child of
+    /// the group is soloed), keys with what is heard of it.
     func wetListening(roots: Set<UUID>) -> (auxes: Set<UUID>, senders: Set<UUID>, zone: Set<UUID>) {
-        guard hasAnySolo, !roots.isEmpty else { return ([], [], []) }
+        guard hasAnySolo, !(roots.isEmpty && soloAudibleObjectIDs.isEmpty) else { return ([], [], []) }
         let flat = allObjectsFlat
         let soloed = Set(flat.lazy.filter { $0.isAux && roots.contains($0.id) }.map(\.id))
-        guard !soloed.isEmpty else { return ([], [], []) }
+        let keys = acceptedKeyRoutes
+        guard !(soloed.isEmpty && keys.isEmpty) else { return ([], [], []) }
 
         let audible = soloAudibleObjectIDs
         func feeds(_ o: SoundObject, _ targets: Set<UUID>) -> Bool {
             o.sends.contains(where: { $0.isRouted && targets.contains($0.auxID)
                                       && sendIsAcceptedByPlan(from: o.id, to: $0.auxID) })
         }
+        let parents = parentIDMap()
+        let stemIDs = Set(stems.map(\.id))
+        let audibleStems = Set(flat.lazy.filter { audible.contains($0.id) }.map { $0.stemID ?? self.mainStemID })
+
         // The UPSTREAM closure (an aux sends too, format 42): the auxes that are not heard already and that
         // feed a soloed aux, then those that feed them, and so on. They are the chain that ends in the
         // soloed aux, heard like a sender is: through what they send down the chain, and nothing else.
-        var fed = soloed
+        // A key source goes the same way: it brings the auxes it contains, which bring what feeds them.
+        var fed = soloed, keySources: Set<UUID> = [], keyStems: Set<UUID> = []
+        var candidates: Set<UUID> = [], zone: Set<UUID> = []
         var grew = true
         while grew {
             grew = false
-            for o in flat where o.isAux && !fed.contains(o.id) && !audible.contains(o.id) && feeds(o, fed) {
-                fed.insert(o.id)
-                grew = true
+            candidates = keySources
+            for o in flat where !audible.contains(o.id) && feeds(o, fed) {
+                candidates.insert(o.id)
+                if o.isAux, fed.insert(o.id).inserted { grew = true }
+            }
+            // Depth first, a parent before its children: one pass is enough.
+            zone = candidates
+            var ofKeySources = keySources
+            for o in flat {
+                let parent = parents[o.id]
+                if keyStems.contains(o.stemID ?? mainStemID) || parent.map(ofKeySources.contains) == true { ofKeySources.insert(o.id) }
+                if ofKeySources.contains(o.id) || parent.map(zone.contains) == true { zone.insert(o.id) }
+                if o.isAux, ofKeySources.contains(o.id), !audible.contains(o.id), fed.insert(o.id).inserted { grew = true }
+            }
+            for (host, source) in keys where stemIDs.contains(host) || audible.contains(host) || zone.contains(host) {
+                if stemIDs.contains(source) {
+                    if !audibleStems.contains(source), keyStems.insert(source).inserted { grew = true }
+                } else if !audible.contains(source), keySources.insert(source).inserted { grew = true }
             }
         }
-        let auxes = fed
-        var candidates: Set<UUID> = []
-        for o in flat where !audible.contains(o.id) && feeds(o, auxes) { candidates.insert(o.id) }
-        guard !candidates.isEmpty else { return (auxes, [], []) }
+        guard !(candidates.isEmpty && keyStems.isEmpty) else { return (fed, [], []) }
 
-        let parents = parentIDMap()
-        func ancestor(of id: UUID, in set: Set<UUID>) -> Bool {
-            var a = parents[id]
-            while let x = a { if set.contains(x) { return true }; a = parents[x] }
-            return false
+        let senders = candidates.filter { id in
+            var top = id, a = parents[id]
+            while let x = a { if candidates.contains(x) { return false }; top = x; a = parents[x] }
+            return keyStems.isEmpty || !keyStems.contains(find(id: top)?.stemID ?? mainStemID)
         }
-        let senders = candidates.filter { !ancestor(of: $0, in: candidates) }
-        var zone = senders
-        for o in flat where !zone.contains(o.id) && ancestor(of: o.id, in: senders) { zone.insert(o.id) }
-        return (auxes, senders, zone)
+        return (fed, senders.union(keyStems), zone)
+    }
+
+    /// The keys that are really laid: (host of the keyed plugin, source), as the last bridge sync decided them.
+    private var acceptedKeyRoutes: [(host: UUID, source: UUID)] {
+        guard let last = bridgeLastTopology else { return [] }
+        return last.routes.enumerated().compactMap { i, route in
+            guard case .sidechain = route.consumer, last.plan.refused[i] == nil else { return nil }
+            return (route.host, route.source)
+        }
+    }
+
+    /// The sources whose KEY is cut because a group above them is muted (S-MIX-26): that mute sits downstream of the tap,
+    /// as it does for a send. A group the solo merely leaves out cuts nothing.
+    var shutKeySources: Set<UUID> {
+        let sources = Set(acceptedKeyRoutes.map(\.source))
+        guard !sources.isEmpty else { return [] }
+        return sources.filter { ancestorChain(of: $0).contains(where: { audibility.isSilencedByMute($0) }) }
+    }
+
+    func pushShutKeys() {
+        guard let engine, bridgeEngineHasTaps else { return }
+        engine.setShutKeySourceIDs(shutKeySources.map(\.uuidString))
     }
 
     /// Every object in the project, flattened, groups included (`allClips` gives only the leaves).

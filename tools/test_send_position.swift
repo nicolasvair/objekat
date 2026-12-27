@@ -5,59 +5,10 @@
 // nested in a bin, idempotence). The "marker survives" tests of the transformations
 // (copies, runs, removal…) are in the sections added by step 2.2 of the plan.
 //
-//     cd tools && swiftc -parse-as-library \
-//         ../objekat/SoundObject/InputChains.swift \
-//         ../objekat/Shared/ClipEditZone.swift \
-//         ../objekat/Shared/LeftPanelLayout.swift \
-//         ../objekat/Shared/LoopRetrim.swift \
-//         ../objekat/SoundObject/MidiExpressions.swift ../objekat/SoundObject/MidiSequenceWindow.swift \
-//         ../objekat/SoundObject/SoundObject.swift \
-//         ../objekat/SoundObject/GroupComments.swift \
-//         ../objekat/Video/VideoFacet.swift \
-//         ../objekat/SoundObject/RecordInputs.swift \
-//         ../objekat/Inspector/Synoptic/SynopticGraph.swift \
-//         ../objekat/Inspector/Synoptic/SynopticWidthFlow.swift \
-//         ../objekat/SoundObject/ChannelPick.swift \
-//         ../objekat/Shared/SendChain.swift \
-//         ../objekat/SoundObject/Automation.swift \
-//         ../objekat/SoundObject/AutomationCurveMath.swift \
-//         ../objekat/SoundObject/AutomationCurveShape.swift \
-//         ../objekat/SoundObject/Marker.swift \
-//         ../objekat/SoundObject/ChannelMode.swift \
-//         ../objekat/Shared/LaneEntryIndex.swift \
-//         ../objekat/Timeline/ClipEditZonesOverlay.swift \
-//         ../objekat/Shared/Compat/CompatPolicy.swift \
-//         ../objekat/SoundObject/ConsolidateDefinition.swift \
-//         ../objekat/SoundObject/ConsolidateContentRoot.swift \
-//         ../objekat/SoundObject/FadeCurve.swift \
-//         ../objekat/SoundObject/ComposedName.swift \
-//         ../objekat/SoundObject/FXLink.swift \
-//         ../objekat/SoundObject/SendPosition.swift \
-//         ../objekat/SoundObject/SendMarkerAudit.swift \
-//         ../objekat/Shared/ObjekatPalette.swift \
-//         ../objekat/Shared/ObjectColorChoice.swift \
-//         ../objekat/Shared/Localization.swift \
-//         ../objekat/SoundObject/GainStage.swift \
-//         ../objekat/SoundObject/LegacyGainMigration.swift \
-//         ../objekat/ControlMapping/ControlMapping.swift \
-//         ../objekat/ControlMapping/MappableAction.swift \
-//         ../objekat/ControlMapping/ControlTargetLaw.swift \
-//         ../objekat/ControlMapping/MappingCutPlanner.swift \
-//         ../objekat/EditViewModel/EditViewModel+Types.swift \
-//         ../objekat/Export/ExportProjectPrefs.swift \
-//         ../objekat/Export/ExportNameTemplate.swift \
-//         ../objekat/Export/RegionExportNaming.swift \
-//         ../objekat/EditViewModel/ProjectPaths.swift \
-//         ../objekat/SoundObject/ConsolidateFolders.swift \
-//         ../objekat/EditViewModel/SessionSchema.swift \
-//         ../objekat/App/LaunchArguments.swift \
-//         ../objekat/SoundObject/CrossProjectImport.swift \
-//         ../objekat/SoundObject/PluginIDUniqueness.swift \
-//         ../objekat/SoundObject/PluginIDReport.swift \
-//         ../objekat/Shared/BridgeScope.swift \
-//         ../objekat/Shared/ExtensionCanvasMemory.swift \
-//         test_send_position.swift \
-//         -o /tmp/test_send_position && /tmp/test_send_position
+//     cd tools && swiftc -parse-as-library @sound_object.files \
+//         ../objekat/SoundObject/GroupComments.swift ../objekat/SoundObject/ConsolidateContentRoot.swift \
+//         ../objekat/SoundObject/CrossProjectImport.swift ../objekat/SoundObject/PluginIDUniqueness.swift \
+//         ../objekat/SoundObject/PluginIDReport.swift test_send_position.swift -o /tmp/test_send_position && /tmp/test_send_position
 //
 // Exit: 0 if every assertion passes, 1 otherwise.
 
@@ -117,19 +68,29 @@ enum SendPositionTest {
             let a = UUID()
             let old = "{\"auxID\":\"\(a.uuidString)\",\"levelDb\":-6,\"enabled\":true}"
             let send = decode(AuxSend.self, old)
-            check("a format-21 send decodes post-fader", send?.tap == .postFader)
+            check("a format-21 send decodes at the end, following", send?.tap == .end && send?.followsMix == true)
             check("and re-encodes without a tap key", send.map { !json($0).contains("tap") } ?? false,
                   send.map(json) ?? "nil")
 
-            let pre = AuxSend(auxID: a, levelDb: -3, tap: .preFader)
-            check("a pre-fader send writes tap", json(pre).contains("\"tap\":\"preFader\""), json(pre))
-            check("a pre-fader send round-trips", decode(AuxSend.self, json(pre)) == pre)
+            func older(_ tap: String) -> AuxSend? {
+                decode(AuxSend.self, "{\"auxID\":\"\(a.uuidString)\",\"levelDb\":-6,\"enabled\":true,\"tap\":\"\(tap)\"}")
+            }
+            check("a pre-fader send of before format 57: the end, without following", older("preFader")?.tap == .end && older("preFader")?.followsMix == false)
+            check("an input send of before format 57 does not follow", older("input")?.tap == .input && older("input")?.followsMix == false)
+            check("neither does one tapped in the chain, the others do", {
+                let o = clip(plugins: [plugin("A"), ObjectPlugin.makeSendMarker(for: a)], sends: [AuxSend(auxID: a), AuxSend(auxID: auxB)])
+                let text = json(o).replacingOccurrences(of: "\"followsMix\":true,", with: "")
+                let back = decode(SoundObject.self, text)
+                return !text.contains("followsMix") && back?.sends.map(\.followsMix) == [false, true]
+            }())
+            let cut = AuxSend(auxID: a, levelDb: -3, followsMix: false)
+            check("a cut following round-trips", decode(AuxSend.self, json(cut)) == cut && json(cut).contains("\"followsMix\":false"))
             let inp = AuxSend(auxID: a, levelDb: -3, tap: .input)
             check("an input send round-trips", decode(AuxSend.self, json(inp)) == inp)
 
             let junk = "{\"auxID\":\"\(a.uuidString)\",\"levelDb\":0,\"enabled\":true,\"tap\":\"sideways\"}"
-            check("an unknown tap value reads as post-fader (no failure)",
-                  decode(AuxSend.self, junk)?.tap == .postFader)
+            check("an unknown tap value reads as the end (no failure)",
+                  decode(AuxSend.self, junk)?.tap == .end)
 
             let plain = plugin("EQ")
             check("a plain plugin writes no sendMarker key", !json(plain).contains("sendMarker"))
@@ -153,9 +114,9 @@ enum SendPositionTest {
             let base = clip(plugins: [plugin("A"), plugin("B")],
                             sends: [AuxSend(auxID: auxA, levelDb: 0), AuxSend(auxID: auxB, levelDb: 0)])
             check("no send, no position", base.sendPosition(auxID: UUID()) == nil)
-            check("default is post-fader", base.sendPosition(auxID: auxA) == .postFader)
+            check("default is the end", base.sendPosition(auxID: auxA) == .end)
             check("input", base.settingSendPosition(auxID: auxA, .input).sendPosition(auxID: auxA) == .input)
-            check("pre-fader", base.settingSendPosition(auxID: auxA, .preFader).sendPosition(auxID: auxA) == .preFader)
+            check("the end", base.settingSendPosition(auxID: auxA, .end).sendPosition(auxID: auxA) == .end)
             for i in 0...2 {
                 let o = base.settingSendPosition(auxID: auxA, .chain(i))
                 check("chain(\(i)) reads back", o.sendPosition(auxID: auxA) == .chain(i))
@@ -173,16 +134,16 @@ enum SendPositionTest {
 
             // The marker wins over tap (a hand-edited file holding both).
             var both = base.settingSendPosition(auxID: auxA, .chain(1))
-            both.sends[0].tap = .preFader
+            both.sends[0].tap = .input
             check("the marker wins over tap", both.sendPosition(auxID: auxA) == .chain(1))
-            check("sanitising writes the canonical form (tap back to post-fader)",
-                  both.sanitisingSends().sends[0].tap == .postFader
+            check("sanitising writes the canonical form (tap back to the end)",
+                  both.sanitisingSends().sends[0].tap == .end
                   && both.sanitisingSends().sendPosition(auxID: auxA) == .chain(1))
 
             // Moving out of the chain removes the marker; into it resets tap.
-            let pre = base.settingSendPosition(auxID: auxA, .preFader)
+            let pre = base.settingSendPosition(auxID: auxA, .input)
             let into = pre.settingSendPosition(auxID: auxA, .chain(1))
-            check("into the chain resets tap", into.sends[0].tap == .postFader)
+            check("into the chain resets tap", into.sends[0].tap == .end)
             let out = into.settingSendPosition(auxID: auxA, .input)
             check("out of the chain removes the marker", !out.plugins.contains(where: \.isSendMarker)
                   && out.sends[0].tap == .input, "\(names(out.plugins))")
@@ -196,12 +157,12 @@ enum SendPositionTest {
                   && two.sendPosition(auxID: auxB) == .chain(1))
         }
 
-        // MARK: - 5 x 5 transitions keep the bijection
+        // MARK: - 4 x 4 transitions keep the bijection
 
         do {
             let base = clip(plugins: [plugin("A"), plugin("B"), plugin("C")],
                             sends: [AuxSend(auxID: auxA, levelDb: -4), AuxSend(auxID: auxB, levelDb: -9)])
-            let spots: [SendPosition] = [.input, .chain(0), .chain(2), .preFader, .postFader]
+            let spots: [SendPosition] = [.input, .chain(0), .chain(2), .end]
             var bad: [String] = []
             for from in spots {
                 for to in spots {
@@ -219,7 +180,7 @@ enum SendPositionTest {
                     if !okLocal { bad.append("\(from)->\(to)") }
                 }
             }
-            check("all 25 transitions: read-back, one marker iff chain, the other send untouched, sanitising is a no-op",
+            check("all 16 transitions: read-back, one marker iff chain, the other send untouched, sanitising is a no-op",
                   bad.isEmpty, bad.joined(separator: ", "))
         }
 
@@ -380,15 +341,15 @@ enum SendPositionTest {
             check("retarget: to an aux that already has a send does nothing", base.retargetingSend(from: auxA, to: auxB) == base)
             check("retarget: from an aux with no send does nothing", base.retargetingSend(from: UUID(), to: newAux) == base)
             check("retarget: to itself does nothing", base.retargetingSend(from: auxA, to: auxA) == base)
-            let pre = clip(plugins: [plugin("A")], sends: [AuxSend(auxID: auxA, levelDb: 0)]).settingSendPosition(auxID: auxA, .preFader)
-            check("retarget: a tap-only send keeps its tap", pre.retargetingSend(from: auxA, to: newAux).sendPosition(auxID: newAux) == .preFader)
+            let pre = clip(plugins: [plugin("A")], sends: [AuxSend(auxID: auxA, levelDb: 0)]).settingSendPosition(auxID: auxA, .input)
+            check("retarget: a tap-only send keeps its tap", pre.retargetingSend(from: auxA, to: newAux).sendPosition(auxID: newAux) == .input)
         }
 
         // MARK: - The split of an aux: the senders' send is duplicated WITH its position
 
         do {
             let auxA = UUID(), half = UUID()
-            for position: SendPosition in [.input, .chain(0), .chain(1), .chain(2), .preFader, .postFader] {
+            for position: SendPosition in [.input, .chain(0), .chain(1), .chain(2), .end] {
                 let base = clip(plugins: [plugin("A"), plugin("B")], sends: [AuxSend(auxID: auxA, levelDb: -7, enabled: false)])
                     .settingSendPosition(auxID: auxA, position)
                 let d = base.duplicatingSend(from: auxA, to: half)
@@ -470,14 +431,14 @@ enum SendPositionTest {
 
         do {
             check("position names", SendPosition.input.name == "input" && SendPosition.chain(3).name == "chain"
-                  && SendPosition.preFader.name == "pre_fader" && SendPosition.postFader.name == "post_fader")
-            check("named() inverts them", SendPosition.named("pre_fader") == .preFader
+                  && SendPosition.end.name == "end")
+            check("named() inverts them", SendPosition.named("end") == .end && SendPosition.named("pre_fader") == .end
                   && SendPosition.named("chain", index: 2) == .chain(2)
                   && SendPosition.named("chain") == nil && SendPosition.named("nope") == nil)
             check("the session format is at least 26 (the send position keys)", SessionSchema.formatVersion >= 26)
             check("the notice mentions both new keys",
                   SessionSchema.note.joined(separator: "\n").contains("sendMarker")
-                  && SessionSchema.note.joined(separator: "\n").contains("preFader"))
+                  && SessionSchema.note.joined(separator: "\n").contains("followsMix"))
         }
 
         // MARK: - The plugins ON a send (INC 3): the sanitiser, the duplicate, the removal
@@ -497,7 +458,7 @@ enum SendPositionTest {
             check("sanitise: the trunk is untouched by the send's cleaning", names(clean.plugins) == ["G"])
 
             // The mini-chain follows the send when its position changes (it is the SEND's, not the tap point's).
-            for pos in [SendPosition.input, .chain(1), .preFader, .postFader] {
+            for pos in [SendPosition.input, .chain(1), .end] {
                 let moved = sound.settingSendPosition(auxID: auxA, pos)
                 check("position \(pos.name): the send keeps its plugins",
                       moved.sends[0].plugins == [lp, sat] && moved.sendPosition(auxID: auxA) == pos)
@@ -583,17 +544,17 @@ enum SendPositionTest {
                       dp.automation.map(\.param) == [.send(auxID: auxA), .send(auxID: auxB)] && dp.automation[1].points == pts2)
             }
 
-            // The engine's half of the audit: where a POST-FADER send sits depends on what it carries.
+            // The engine's half of the audit: where a send at the END sits depends on what it carries, and on what it follows.
             do {
                 let host = clip(plugins: [g], sends: [AuxSend(auxID: auxA, plugins: [lp])])
-                func layout(sendAt k: Int, carries: Int?) -> [SendMarkerAudit.LayoutEntry] {
+                func layout(sendAt k: Int, carries: Int?, code: Int = 0) -> [SendMarkerAudit.LayoutEntry] {
                     // Format 25: no trims — the user segment (here the one fx) carries its frontier flags.
                     var roles = ["fx", "fader", "windowFade"]
                     roles.insert("send", at: k)
                     return roles.enumerated().map { i, r in
                         SendMarkerAudit.LayoutEntry(index: i, role: r, key: r == "fx" ? g.id.uuidString : nil,
                                                     aux: r == "send" ? auxA.uuidString : nil,
-                                                    tapPosition: r == "send" ? 0 : nil,
+                                                    tapPosition: r == "send" ? code : nil,
                                                     chainPlugins: r == "send" ? carries : nil,
                                                     segmentStart: r == "fx", segmentEnd: r == "fx")
                     }
@@ -602,16 +563,17 @@ enum SendPositionTest {
                     SendMarkerAudit.engineViolations(object: o, layout: l).map(\.rule)
                 }
                 let bare = clip(plugins: [g], sends: [AuxSend(auxID: auxA)])
-                check("audit: post-fader WITH plugins sits between the fader and the window-fade",
-                      rules(layout(sendAt: 2, carries: 1), host) == [])
-                check("audit: post-fader with plugins AFTER the window-fade is a violation",
-                      rules(layout(sendAt: 3, carries: 1), host) == ["index_before_windowFade"])
-                check("audit: post-fader with plugins BEFORE the fader is a violation",
-                      rules(layout(sendAt: 1, carries: 1), host) == ["index_after_fader"])
-                check("audit: post-fader WITHOUT plugins stays after the window-fade",
+                let cut = clip(plugins: [g], sends: [AuxSend(auxID: auxA, followsMix: false)])
+                check("audit: WITH plugins, or without following, it sits between the chain and the fader",
+                      rules(layout(sendAt: 1, carries: 1, code: 1), host) == [] && rules(layout(sendAt: 1, carries: 0, code: 1), cut) == [])
+                check("audit: with plugins AFTER the fader is a violation",
+                      rules(layout(sendAt: 2, carries: 1, code: 1), host) == ["index_before_fader"])
+                check("audit: with plugins, the engine taking it after the fader is a violation",
+                      !rules(layout(sendAt: 1, carries: 1), host).isEmpty)
+                check("audit: following WITHOUT plugins stays after the window-fade",
                       rules(layout(sendAt: 3, carries: 0), bare) == [] && rules(layout(sendAt: 2, carries: 0), bare) == ["index_after_windowFade"])
                 check("audit: the engine's count wins over the model's; without it the model's is used",
-                      rules(layout(sendAt: 3, carries: 0), host) == [] && rules(layout(sendAt: 2, carries: nil), host) == []
+                      rules(layout(sendAt: 3, carries: 0), host) == [] && rules(layout(sendAt: 1, carries: nil, code: 1), host) == []
                       && rules(layout(sendAt: 3, carries: nil), bare) == [])
 
                 // Format 25: the user segment's frontier replaces the trims (pre / post gain stages are
@@ -627,11 +589,11 @@ enum SendPositionTest {
                                                     segmentStart: r.1 == sin.id, segmentEnd: r.1 == sout.id)
                     }
                 }
-                let preHost = clip(plugins: [sin, g, sout], sends: [AuxSend(auxID: auxA)]).settingSendPosition(auxID: auxA, .preFader)
+                let preHost = clip(plugins: [sin, g, sout], sends: [AuxSend(auxID: auxA, followsMix: false)])
                 let inHost = clip(plugins: [sin, g, sout], sends: [AuxSend(auxID: auxA)]).settingSendPosition(auxID: auxA, .input)
-                check("audit (segment): pre-fader after the post stage and before the fader is clean",
+                check("audit (segment): at the end without following, after the post stage and before the fader is clean",
                       rules(seg(sendAt: 3, tap: 1), preHost) == [])
-                check("audit (segment): pre-fader before the post stage is a violation",
+                check("audit (segment): at the end without following, before the post stage is a violation",
                       rules(seg(sendAt: 2, tap: 1), preHost) == ["index_after_segmentEnd"])
                 check("audit (segment): input before the pre stage is clean, after it a violation",
                       rules(seg(sendAt: 0, tap: 2), inHost) == [] && rules(seg(sendAt: 1, tap: 2), inHost) == ["index_before_segmentStart"])

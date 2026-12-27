@@ -62,8 +62,9 @@ def body(c):
     cc(c, dev, 42, 0.0)
     cc(c, dev, 42, 0.0)
     check("ends 0.5…1: CC 0 → half range", abs(freq(c, p_stem) - 11005) < 30, freq(c, p_stem))
-    check("a range outside 0…1 is refused", refused(c, "mapping.add", source=src_cc(dev, 43),
-                                                    target=t_stem_plugin(stem, p_stem, "frequency"), max=2) == "bad_params")
+    r = c.send("mapping.add", {"source": src_cc(dev, 43), "target": t_stem_plugin(stem, p_stem, "frequency"), "max": 2})
+    check("a range outside 0…1 is brought back to it, and said so (M-APP-06)", r.get("limited") == {"max": 1}, r)
+    c.send("mapping.remove", {"id": r["mapping"]["id"]})
 
     # ── D ---------------------------------------------------------------------------------------------------
     section("D  a plugin that has gone: an orphan, inert")
@@ -85,7 +86,7 @@ def body(c):
     vol0 = obj(c, a)["volume_db"]
     c.send("edit.undo")
     check("an undo after a controller's plugin moves does not damage the objects",
-          obj(c, a)["volume_db"] == vol0 and c.send("mapping.list")["count"] == 3, c.send("mapping.list")["count"])
+          obj(c, a)["volume_db"] == vol0 and c.send("mapping.list")["count"] == 3, c.send("mapping.list")["mappings"])
 
 
 run(BIN, "stems", body)

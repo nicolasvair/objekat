@@ -56,7 +56,7 @@ extension SoundObject {
         var o = removingSends([aux])
         var s = entry.send
         s.plugins = SendChain.sanitised(entry.send.plugins.map { p in var q = p; q.id = UUID(); return q })
-        s.tap = .postFader                       // `settingSendPosition` writes the real one
+        s.tap = .end                             // `settingSendPosition` writes the real one
         o.sends.insert(s, at: min(rank ?? o.sends.count, o.sends.count))
         o = o.settingSendPosition(auxID: aux, entry.position)
         if let curve = entry.levelCurve, !curve.isEmpty {

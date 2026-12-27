@@ -18,6 +18,7 @@
 #pragma once
 
 #include <tracktion_engine/tracktion_engine.h>
+#include "Shared/OBJOverload.h"
 #include <mach/mach_time.h>
 #include <algorithm>
 #include <atomic>
@@ -133,6 +134,7 @@ public:
         entries[(size_t) (i % capacity)] = { mach_absolute_time(), peak,
                                              (float) deviceManager.getCpuUsage(), buffer.getNumSamples() };
         writeIndex.store (i + 1, std::memory_order_release);
+        objoverload::blockEnded (deviceManager.getCpuUsage());      // it takes the place of OBJOverloadWatch
         if (muteAfterMeasuring)
             buffer.clear();
     }

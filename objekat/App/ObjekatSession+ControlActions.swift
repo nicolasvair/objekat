@@ -43,6 +43,7 @@ extension ObjekatSession {
         switch action {
         case .transportPlayStop:
             guard !vm.isLoadingProject else { return .refused("loading") }
+            if !isPlaying, viewModel.playBlocker != nil { togglePlay(); return .refused("card_absent") }
             togglePlay()
             return .done
 
@@ -50,7 +51,7 @@ extension ObjekatSession {
             guard !vm.isLoadingProject else { return .refused("loading") }
             if isPlaying { return .refused("already_playing") }
             play()
-            return .done
+            return isPlaying ? .done : .refused("card_absent")
 
         case .transportStop:
             stop()
@@ -65,7 +66,10 @@ extension ObjekatSession {
         case .transportRecord:
             if vm.isRecording { stopRecordingOnly(); return .done }
             guard !vm.isLoadingProject else { return .refused("loading") }
-            guard vm.canRecord else { return .refused("no_armed_zone") }
+            if let why = vm.recordBlocker {
+                vm.reportRecordingNotStarted(why)
+                return .refused(vm.canRecord ? why : "no_armed_zone")
+            }
             if let why = startRecording() {
                 vm.reportRecordingNotStarted(why)
                 return .refused(why)

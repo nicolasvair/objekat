@@ -2,14 +2,14 @@
 # -*- coding: utf-8 -*-
 """Control mappings, INCREMENT 3 of docs/plan_midi_mapping.md (2.10): the UNDO of what a controller does. A knob's
 movements are one gesture (coalesced like the wheel's, 0.5 s, per source); a button press is a point of its own, its
-release never; an event that changes nothing leaves no point; the mappings themselves are outside the history.
+release never; an event that changes nothing leaves no point. The mappings themselves are in the history too (M-CTL-01).
 
   A  a sweep of CCs is ONE undo point; ⌘Z puts the value back, ⇧⌘Z lays it again
   B  after 0.5 s of rest a new sweep is a new point; ⌘Z takes back only that one
   C  somebody else's gesture between two sweeps cuts the coalescing
   D  one event on two targets is one point; a value that changes nothing opens none
   E  a button press is a point; a momentary release is not
-  F  the mappings are outside the history: ⌘Z neither removes one nor brings one back
+  F  the mappings are in the history: making, changing, removing one is one step each, and ⌘Z of anything else leaves them alone
   G  after an undo the objects are the same ones (no « unrecoverable ») and the controller goes on working
 
     ./scenario_mapping_undo.py /path/to/objekat.app
@@ -111,20 +111,52 @@ def body(c):
     release(c, src_note(dev, 61))
     check("momentary: the release un-mutes and pushes NOTHING", obj(c, a)["muted"] is False and points(c) - n == 1, (n, points(c)))
     c.send("edit.undo")
-    check("⌘Z takes back the press (the object is un-muted, as before)", obj(c, a)["muted"] is False)
-    c.send("mapping.remove", {"id": m_mom})
+    check("⌘Z passes over the press that came back to where it was (M-APP-07): it takes back the mapping made before it",
+          obj(c, a)["muted"] is False and m_mom not in [m["id"] for m in c.send("mapping.list")["mappings"]])
 
     # ── F ---------------------------------------------------------------------------------------------------
-    section("F  the mappings are outside the history")
-    count = c.send("mapping.list")["count"]
-    time.sleep(0.7)
-    sweep(4, 0.1, 0.2)
-    m_extra = add(c, src_cc(dev, 99), t_param(a, "pan"))
-    c.send("edit.undo")                                       # undoes the sweep
-    check("⌘Z does not remove a mapping created after the gesture", c.send("mapping.list")["count"] == count + 1)
-    c.send("mapping.remove", {"id": m_extra})
+    section("F  the mappings are in the history (M-CTL-01)")
+    lst = lambda: c.send("mapping.list")["mappings"]
+    for old in lst(): c.send("mapping.remove", {"id": old["id"]})
+    m_a = add(c, src_cc(dev, 20), t_param(a, "volume"), takeover="jump")
+    base = lst()
+    m_extra = add(c, src_cc(dev, 99), t_param(b, "pan"))
+    made = lst()
     c.send("edit.undo")
-    check("⌘Z does not bring a removed mapping back", c.send("mapping.list")["count"] == count)
+    check("⌘Z takes back a mapping just made", lst() == base, lst())
+    c.send("edit.redo")
+    check("⇧⌘Z gives it back, the same", lst() == made, lst())
+    c.send("mapping.update", {"id": m_extra, "invert": True, "feedback": True})
+    changed = lst()
+    c.send("mapping.update", {"id": m_extra, "invert": True})                # nothing changes
+    c.send("edit.undo")
+    check("one ⌘Z takes back a change (and an update that changes nothing laid no step)", lst() == made, lst())
+    c.send("edit.redo")
+    check("⇧⌘Z lays the change again", lst() == changed, lst())
+    c.send("mapping.remove", {"id": m_a})                                    # the first of the list
+    check("removed", len(lst()) == len(changed) - 1)
+    c.send("edit.undo")
+    check("⌘Z brings a removed mapping back, at its place", lst() == changed, lst())
+    cc(c, dev, 20, 0.5); time.sleep(0.6)
+    # A bound being swept: one step, and what it moved goes back with it.
+    reset(c); cc(c, dev, 20, 0.5); cc(c, dev, 20, 0.6)
+    vol = volume(c, a)
+    before = lst()
+    for x in (-3.0, -4.0, -6.0, -12.0): c.send("mapping.update", {"id": m_a, "max": x})
+    check("the swept travel moves the target at once", not near(volume(c, a), vol, 0.5), (volume(c, a), vol))
+    c.send("edit.undo")
+    check("ONE ⌘Z takes the whole sweep back, and what it moved", lst() == before and near(volume(c, a), vol, 0.05),
+          (volume(c, a), vol))
+    # Something else undone leaves the mappings alone.
+    c.send("object.set_pan", {"ids": [b], "pan": -0.4})
+    now = lst()
+    c.send("edit.undo")
+    check("⌘Z of another gesture does not touch the mappings", lst() == now)
+    c.send("batch", {"commands": [
+        {"cmd": "mapping.update", "params": {"id": m_extra, "invert": False}}, {"cmd": "mapping.remove", "params": {"id": m_a}}]})
+    c.send("edit.undo")
+    check("a batch of two is one step", lst() == now, lst())
+    c.send("mapping.remove", {"id": m_extra})
 
     # ── G ---------------------------------------------------------------------------------------------------
     section("G  nothing is left unrecoverable")

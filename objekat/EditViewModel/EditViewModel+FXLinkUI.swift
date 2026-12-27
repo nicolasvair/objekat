@@ -53,14 +53,6 @@ extension EditViewModel {
         return fxLinks.filter { !held.contains($0.id) }.map { ($0.id, $0.name) }
     }
 
-    /// True if at least one object of `ids` could take part in a bin made from objects
-    /// (@see createFXLinkFromObjects): two or more, one of them with a run of plain plugins.
-    func canCreateFXLinkFromObjects(_ ids: [UUID]) -> Bool {
-        let objs = ids.compactMap { find(id: $0) }
-        guard objs.count >= 2 else { return false }
-        return objs.contains { !Self.fxLinkEligibleRuns(in: $0.plugins).isEmpty }
-    }
-
     /// Moves the colour of a bin on to the next of the plugin palette (a click on its dot).
     func cycleFXLinkColor(_ linkID: UUID) {
         guard let link = fxLink(linkID) else { return }

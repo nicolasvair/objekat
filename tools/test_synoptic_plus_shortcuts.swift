@@ -313,14 +313,14 @@ struct Main {
               "a send's chain '+' inserts the plugin in the send")
         check(sendZone.command(for: polar(60, 90), map: u) == .none, "no send from a send, whatever the map")
         let post = SynopticLayout.PostFaderPlus(center: .zero, hoverRect: .zero)
-        check(post.command(for: polar(60, 90), map: u) == .send(.postFader) && post.command(for: polar(60, 180), map: u) == .none,
+        check(post.command(for: polar(60, 90), map: u) == .send(.end) && post.command(for: polar(60, 180), map: u) == .none,
               "the post-fader '+': its send follows the map")
         check(post.command(for: polar(60, 30), map: u) == .none, "the post-fader '+' inserts no plugin")
-        check(post.command(for: CGSize(width: 1, height: 1), map: PlusShortcutMap()) == .send(.postFader),
+        check(post.command(for: CGSize(width: 1, height: 1), map: PlusShortcutMap()) == .send(.end),
               "the post-fader click stays the send, even with no slot holding it")
         var farSend = def
         farSend.assign(.send, to: S(.up, .far))
-        check(post.command(for: polar(60, 90), map: farSend) == .none && post.command(for: polar(100, 90), map: farSend) == .send(.postFader),
+        check(post.command(for: polar(60, 90), map: farSend) == .none && post.command(for: polar(100, 90), map: farSend) == .send(.end),
               "a send on a far slot: only from 80 pt")
 
         // MARK: The presentation: a plugin not installed

@@ -19,6 +19,9 @@ import Foundation
 //     the fades are bounded by the new length (their sum never exceeds it); the instance's automation
 //     and markers, relative to its start, follow it when the start moves.
 //
+// A LOOPING instance is longer than its wave on purpose: it is not cut, only its offset moves; what the new wave no
+// longer holds goes from its pattern (@see ClipReading.fileSlice).
+//
 // A window left with NO material at all (Q2) keeps its place, its length and its fades, and reads
 // silence: its source offset is the end of the wave, and `isOutsideConsolidateContent` says so.
 //
@@ -34,6 +37,23 @@ extension SoundObject {
         let spd = max(spd0, 0.0001)
         let eps = 1e-6
 
+        if var r = reading, r.loopStart != nil {
+            r.sourceOffset = so - delta
+            r.fileDuration = waveLength
+            guard let slice = r.fileSlice, let lap = r.lap else { return outside(of: wavePath, length: waveLength) }
+            var o = self
+            if rev ? r.entry > waveLength : r.entry < 0 {
+                // The left edge itself lost its matter: it opens on the start of the pattern.
+                r.sourceOffset = ClipReading.sourceOffset(forEntry: rev ? slice.end : slice.start, duration: duration,
+                                                          warp: r.warp, isReversed: rev)
+                o.loopRangeStart = 0
+                o.loopRangeEnd = r.warp.time(atSource: lap.length)
+            }
+            o.kind = .clip(filePath: wavePath, sourceOffset: r.sourceOffset, fileDuration: waveLength,
+                           speedRatio: spd0, isReversed: rev)
+            return o
+        }
+
         // The range of wave the window reads, against the NEW wave.
         let r0 = so - delta
         let r1 = r0 + duration * spd
@@ -48,11 +68,7 @@ extension SoundObject {
 
         var o = self
         if newDuration <= eps {
-            // Q2: nothing of the content is left under this window. Place and length stay; the
-            // window reads past the end of the wave.
-            o.kind = .clip(filePath: wavePath, sourceOffset: waveLength, fileDuration: waveLength,
-                           speedRatio: spd0, isReversed: rev)
-            return o
+            return outside(of: wavePath, length: waveLength)
         }
 
         o.kind = .clip(filePath: wavePath, sourceOffset: max(0, r0), fileDuration: waveLength,
@@ -69,6 +85,15 @@ extension SoundObject {
             o.loopRangeStart = loopRangeStart.map { $0 - headCut }
             o.loopRangeEnd   = loopRangeEnd.map   { $0 - headCut }
         }
+        return o
+    }
+
+    /// Q2: nothing of the content is left under this window. Place and length stay; the window reads past the end of
+    /// the wave.
+    private func outside(of wavePath: String, length: Double) -> SoundObject {
+        guard case .clip(_, _, _, let spd, let rev) = kind else { return self }
+        var o = self
+        o.kind = .clip(filePath: wavePath, sourceOffset: length, fileDuration: length, speedRatio: spd, isReversed: rev)
         return o
     }
 }

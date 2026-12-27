@@ -91,7 +91,9 @@ extension EditViewModel {
         if let override { rt.lastCutOutcome.choice = override; return override }
         if case .fixed(let c) = rt.cutPolicy { rt.lastCutOutcome.choice = c; return c }
         let (title, info) = mappingCutQuestionText(affected: affected, objects: objects)
-        guard dialogPolicy == .ask, hasInterface else {
+        if cannotAsk(title, info, hint: "pass mapping_on_cut, or set mapping.set_cut_policy", kind: "mapping_cut",
+                     objects: objects.map(\.uuidString).sorted(), mappings: affected.map(\.id.uuidString)) { return nil }
+        guard dialogPolicy == .ask else {
             // Nobody to ask: the question is KEPT (a script can see it would have been put) and answered by the model's own
             // behaviour, which is the policy's default. A `left` is not a decision made in silence — it is what is written.
             recordDialog(title, info, answer: MappingCutChoice.left.rawValue, kind: "mapping_cut",
@@ -140,7 +142,8 @@ extension EditViewModel {
             case .chainInGain, .chainOutGain, .speed:       what = L("mapping.cut.param.gain")
             case .videoEffect(_, let key):          what = L("mapping.cut.param.plugin", key)
             }
-        case .objectSwitch:                         what = L("mapping.cut.param.mute")
+        case .objectSwitch(_, .mute):               what = L("mapping.cut.param.mute")
+        case .objectSwitch(_, .solo):               what = L("mapping.target.solo")
         case .stemPlugin(_, _, let paramID):        what = L("mapping.cut.param.plugin", paramID)
         case .action:                               what = ""
         }
@@ -168,6 +171,8 @@ extension EditViewModel {
         let cancel = alert.addButton(withTitle: L("common.cancel"))
         cancel.keyEquivalent = "\u{1b}"
         Diag.log(.dlg, "question affichée : \(Diag.truncated(title, 80)) — \(Diag.truncated(info, 200))")
+        let plugins = copiedPluginsAccessory()
+        alert.accessoryView = plugins?.view
         let response = alert.runModal()
         let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
         guard order.indices.contains(index) else {
@@ -175,6 +180,7 @@ extension EditViewModel {
             return nil
         }
         Diag.log(.dlg, "réponse : \(order[index].rawValue)")
+        plugins?.accept()
         return order[index]
     }
 
@@ -265,11 +271,11 @@ extension EditViewModel {
 
     // MARK: Undo and redo
 
-    /// ⌘Z (`reverse`) and ⌘⇧Z of what a cut did to the mappings. Touches only the mappings the effects name.
+    /// ⌘Z (`reverse`) and ⌘⇧Z of what a gesture did to the mappings. Touches only the mappings the effects name.
     func applyMappingCutEffects(_ effects: [MappingCutEffect], reverse: Bool) {
         guard !effects.isEmpty else { return }
         let next = effects.applied(to: controlMappings, reverse: reverse)
-        let moved = Set(effects.flatMap { $0.retargeted.map(\.mapping) })
+        let moved = Set(effects.flatMap { $0.touched })
         if next != controlMappings { controlMappings = next }
         controlRuntime.router.forget(moved)
         isDirty = true
@@ -282,6 +288,9 @@ extension EditViewModel {
     func truncateUndoStack(to depth: Int, foldingInto: Bool = true) -> [MappingCutEffect] {
         guard depth < undoStack.count else { return [] }
         let dropped = undoStack[depth...].flatMap(\.mappingCuts)
+        if foldingInto, depth > 0, undoStack[depth - 1].loop == nil {
+            undoStack[depth - 1].loop = undoStack[depth...].lazy.compactMap(\.loop).first
+        }
         undoStack.removeSubrange(depth...)
         if foldingInto, !dropped.isEmpty, let last = undoStack.indices.last {
             undoStack[last].mappingCuts += dropped

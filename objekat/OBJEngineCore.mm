@@ -23,9 +23,12 @@
 #include "OBJParallelBlockPlugin.h"
 #include "OBJBridgeTapPlugin.h"
 #include "OBJBridgeSendPlugin.h"
+#include "OBJFollowMix.h"
 #include "OBJKeyProbePlugin.h"
 #include "OBJGainTesterPlugin.h"
+#include "OBJOverloadWatch.h"
 #include "OBJAudioProbe.h"
+#include "OBJPluginHand.h"      // what a hand does in a plugin's window (both engines)
 #include "OBJPluginProbe.h"     // trims + gain match around a plugin (engine patch 0045)
 #include "Shared/OBJDiagLog.h"      // le journal de diagnostic (C pur) : le logger JUCE y verse tout, catégorie TE
 
@@ -191,6 +194,22 @@ struct OBJPropertyStorage : public te::PropertyStorage {
         te::PropertyStorage::setProperty(setting, value);
     }
 
+    /// The card and the buffer now open were chosen by a SCRIPT: the file keeps what the hand last chose in the menu
+    /// (M-AUD-02). Main thread.
+    static bool& outputByScript() { static bool on = false; return on; }
+    static bool& bufferByScript() { static bool on = false; return on; }
+
+    void keepWhatTheHandChose(juce::XmlElement& xml) {
+        if (!outputByScript() && !bufferByScript()) return;
+        const auto kept = te::PropertyStorage::getXmlProperty(te::SettingID::audio_device_setup);
+        auto keep = [&](const char* name) {
+            if (kept != nullptr && kept->hasAttribute(name)) xml.setAttribute(name, kept->getStringAttribute(name));
+            else xml.removeAttribute(name);
+        };
+        if (outputByScript()) for (auto* name : { "deviceType", "audioOutputDeviceName", "audioDeviceOutChans" }) keep(name);
+        if (bufferByScript()) keep("audioDeviceBufferSize");
+    }
+
     /// The setup without its INPUT side (@see the rules above).
     static void stripInputs(juce::XmlElement& xml) {
         // An old-style single `audioDeviceName` names output AND input: keep it as the output.
@@ -230,6 +249,7 @@ struct OBJPropertyStorage : public te::PropertyStorage {
                 else copy.setAttribute("audioOutputDeviceName", juce::String(real));
                 copy.removeAttribute("audioDeviceOutChans");
             }
+            keepWhatTheHandChose(copy);
             te::PropertyStorage::setXmlProperty(setting, copy);
             return;
         }
@@ -280,23 +300,26 @@ static te::ResamplingQuality objDefaultResamplingQuality() {
     return te::ResamplingQuality::sincMedium;
 }
 
-// Passe tous les clips audio d'un CLONE DE RENDU en `sincBest`, groupes compris. Ne jamais
-// l'appeler sur l'Edit vivant : le graphe d'écoute s'en trouverait reconstruit et plus lourd.
-static void objUpgradeResamplingForRender(te::ClipOwner& owner) {
+// Passe tous les clips audio d'un Edit À RENDRE en `sincBest`, groupes compris. Sur l'Edit vivant,
+// seulement pour la durée d'un rendu DIRECT (transport arrêté), qui rend ensuite la qualité d'écoute :
+// le graphe d'écoute en serait plus lourd. @see -endDirectRender
+static void objSetResampling(te::ClipOwner& owner, te::ResamplingQuality quality) {
     for (auto* c : owner.getClips()) {
         if (!c) continue;
         if (auto* wc = dynamic_cast<te::WaveAudioClip*>(c))
-            wc->setResamplingQuality(te::ResamplingQuality::sincBest);
+            wc->setResamplingQuality(quality);
         if (auto* sub = dynamic_cast<te::ClipOwner*>(c))
-            objUpgradeResamplingForRender(*sub);
+            objSetResampling(*sub, quality);
     }
 }
 
-static void objUpgradeResamplingForRender(te::Edit& clone) {
-    for (auto* t : te::getAllTracks(clone))
+static void objSetResampling(te::Edit& edit, te::ResamplingQuality quality) {
+    for (auto* t : te::getAllTracks(edit))
         if (auto* owner = dynamic_cast<te::ClipOwner*>(t))
-            objUpgradeResamplingForRender(*owner);
+            objSetResampling(*owner, quality);
 }
+
+static void objUpgradeResamplingForRender(te::Edit& edit) { objSetResampling(edit, te::ResamplingQuality::sincBest); }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // RÉGLAGES MULTI-CŒUR (plan multi-cœur, étape 1). Tous commutables PAR VARIABLE D'ENVIRONNEMENT
@@ -1318,6 +1341,7 @@ struct OBJProcessorWatcher : public juce::AudioProcessorListener {
 struct OBJTouchWatch {
     te::Plugin::Ptr                  plugin;
     std::unique_ptr<OBJParamMirror>  mirror;
+    std::unique_ptr<objhand::Watcher> hand;      // nul pour un interne, ou tant que l'instance n'est pas là
 };
 
 // Job de bake en tâche de fond : un Edit cloné (rôle forRendering) + son handle de rendu async,
@@ -1927,7 +1951,10 @@ struct OBJTrimGains { float inGain = 1.0f, outGain = 1.0f, compGain = 1.0f; };
 // What a send holds OUTSIDE the tree: its audibility gate, and the window-fade whose fades it follows when it
 // taps before it. A render clone is made from the tree, so without this table its sends play through a muted
 // group and ignore their object's fades. Same life as the trims (read once). @see -liveSendTable.
-struct OBJSendLink { bool gated = false; te::EditItemID envelope; };
+struct OBJSendLink {
+    struct Step { te::EditItemID group, window; std::shared_ptr<te::ObjFollowMix> mix; bool followed = true; };
+    bool gated = false; te::EditItemID envelope; std::vector<Step> steps;
+};
 
 // A FROZEN export source: everything an export reads from the live Edit, taken at one instant, so that
 // the clone (and the render) can be made later — even after the document was edited or replaced by
@@ -1963,6 +1990,10 @@ struct OBJExportSnapshot {
                    direct:(BOOL)direct
                    tStart:(double)tStart
                completion:(void(^)(BOOL ok, NSString* _Nullable errorMessage))completion;
+// The part of the freeze the solo is written in: the copy of the tree and the sends' links, read with the solo lifted.
+- (void)copyTreeWithoutSoloInto:(OBJExportSnapshot&)snap;
+// Gives a direct render's live Edit back to the listening: its resampling, its solo.
+- (void)endDirectRender;
 - (std::map<te::EditItemID, OBJTrimGains>)liveTrimTable;
 - (void)installTrimProbes:(const std::map<te::EditItemID, OBJTrimGains>&)table onClone:(te::Edit&)clone;
 - (std::map<te::EditItemID, OBJSendLink>)liveSendTable;
@@ -2072,6 +2103,9 @@ struct OBJExportSnapshot {
 - (BOOL)applySendPositionsForKey:(const std::string&)key;
 // Pushes `_wetOnlyKeys`' verdict for `key` onto its window-fade's dry gate. @see -setWetOnlyObjectIDs:
 - (void)applyDryGateForKey:(const std::string&)key;
+// What the send `mk` (sender|aux) follows, laid on its plugin. @see OBJFollowMix.h
+- (void)applyFollowStepsForSend:(const std::string&)mk;
+- (std::shared_ptr<te::ObjFollowMix>)followMixForKey:(const std::string&)key;
 // The send plugin of (sender, aux): the registry's, one adopted from the list, or — `create` — a new
 // one laid at the end, DISABLED and silent. `outcome`: 0 none, 1 was there, 2 new or adopted, -1 list full.
 - (te::ObjBridgeSendPlugin*)bridgeSendFrom:(const std::string&)sKey toAux:(const std::string&)aKey
@@ -2204,7 +2238,7 @@ struct OBJExportSnapshot {
     //
     // La traduction est faite à l'entrée (@see updatePosition:) : le début se pose à 0 et c'est
     // l'OFFSET SOURCE qui absorbe la coupe, exactement comme un rognage du bord gauche
-    // (@see WaveformShaping.retrimmedSourceOffset, même convention, reverse compris). Ce qui
+    // (@see ClipReading.window, même convention, reverse compris). Ce qui
     // reste ici est ce que l'offset ne dit pas — de combien la fenêtre a été raccourcie en tête —
     // et sert à poser les fondus (@see setWindowForKey:) et à rendre au modèle sa vérité
     // (@see getClipStartTimeForID:). Absent = l'objet commence à 0 ou après.
@@ -2236,6 +2270,12 @@ struct OBJExportSnapshot {
     // -setWetOnlyObjectIDs:): their window-fade's dry gate is shut and their post-fader sends sit
     // before it. A listening state written by the app, never an edit.
     std::unordered_set<std::string>                           _wetOnlyKeys;
+    // The key sources whose key is cut although their own output is not (S-MIX-26), and the gate that sits
+    // right behind each tap (S-MIX-25). @see ObjListeningGatePlugin, -applyDryGateForKey:
+    std::unordered_set<std::string>                           _shutKeySources;
+    std::unordered_map<std::string, te::Plugin::Ptr>          _tapGateMap;
+    // The MIDI clips' mutes asked for while an export copies the tree without the solo. @see -copyTreeWithoutSoloInto:
+    std::map<te::EditItemID, bool>                            _midiMutesOfCopy;
     // objectID → ObjChannelMode, en TÊTE de la plugin-list d'un clip stéréo. Absent tant que le
     // mode vaut LR : le plugin n'existe que quand il a quelque chose à faire.
     // @see updateChannelMode:forID:
@@ -2252,6 +2292,10 @@ struct OBJExportSnapshot {
     // la transaction courante a posé ou confirmé ; le reste est retiré au commit.
     std::unordered_map<std::string, te::Plugin::Ptr>          _bridgeSendMap;
     std::unordered_set<std::string>                           _bridgeTouchedSends;
+    // What each send follows (the last sync's word), and the mix of the objects it follows, as the model holds it.
+    struct OBJFollowed { bool follows = true; std::vector<std::string> groups; };
+    std::unordered_map<std::string, OBJFollowed>              _sendFollowed;
+    std::unordered_map<std::string, std::shared_ptr<te::ObjFollowMix>> _followMixes;
     // Plugin keys that carry a sidechain source / object keys whose rank was set: what the NEXT
     // sync must clear if it does not touch them again. The `_bridgeTouched*` sets are what the
     // current transaction (beginBridgeSync … commitBridgeSync) touched.
@@ -2488,6 +2532,12 @@ static BOOL gOBJAudioDisabled = NO;
 }
 
 + (BOOL)isVirtualAudio { return objvirtual::state().active; }
++ (NSUInteger)overloadCutCount { return (NSUInteger) objoverload::cuts().load(std::memory_order_relaxed); }
++ (void)noteCardChosenByScript:(BOOL)byScript bufferOnly:(BOOL)bufferOnly {
+    // Another card brings its own buffer: a script's card makes both a script's, a hand's card says nothing of the buffer.
+    if (bufferOnly || byScript) OBJPropertyStorage::bufferByScript() = byScript;
+    if (!bufferOnly) OBJPropertyStorage::outputByScript() = byScript;
+}
 
 + (void)setVirtualMidi:(BOOL)on { OBJPropertyStorage::virtualMidiOn() = on; }
 + (BOOL)isVirtualMidi { return OBJPropertyStorage::virtualMidiOn(); }
@@ -2554,6 +2604,7 @@ static BOOL gOBJAudioDisabled = NO;
         // The audio bridge (patch 0037): the engine-only tap, and two MEASURING tools reachable only
         // through DEBUG commands. None is added to objBuiltInPlugins(): nothing new in the UI.
         _engine->getPluginManager().createBuiltInType<te::ObjBridgeTapPlugin>();
+        _engine->getPluginManager().createBuiltInType<te::ObjListeningGatePlugin>();
         // The bridge SEND (patch 0039): the tap that carries a send's level.
         _engine->getPluginManager().createBuiltInType<te::ObjBridgeSendPlugin>();
         _engine->getPluginManager().createBuiltInType<te::ObjKeyProbePlugin>();
@@ -2569,13 +2620,12 @@ static BOOL gOBJAudioDisabled = NO;
         // types (createDeviceTypesIfNeeded only runs on an empty list), so this run cannot reach
         // a real card, whatever Settings.xml says.
         if (objvirtual::state().active) {
-            _engine->getDeviceManager().deviceManager.addAudioDeviceType(
-                std::make_unique<objvirtual::OBJVirtualAudioDeviceType>(objvirtual::state().config));
             NSLog(@"[OBJ] --virtual-audio : carte « %s » (%d in, %d out, %.0f Hz, %d frames, latences %d/%d)",
                   objvirtual::cardName(), objvirtual::state().config.numIn, objvirtual::state().config.numOut,
                   objvirtual::state().config.sampleRate, objvirtual::state().config.blockSize,
                   objvirtual::state().config.inLatency, objvirtual::state().config.outLatency);
         }
+        [self installCardTypes];
         _engine->getDeviceManager().initialise(0, gOBJAudioDisabled ? 0 : 2);
         // Veilleur du device audio : posé APRÈS initialise() (@see plan_titlebar_audio_device.md
         // §Step 1) — un changement diffusé avant qu'il existe (la restauration au démarrage)
@@ -2620,6 +2670,8 @@ static BOOL gOBJAudioDisabled = NO;
             auto probe = std::make_unique<OBJAudioProbe>(_engine->getDeviceManager());
             _audioProbe = probe.get();
             _engine->getDeviceManager().setGlobalOutputAudioProcessor(std::move(probe));
+        } else {
+            _engine->getDeviceManager().setGlobalOutputAudioProcessor(std::make_unique<OBJOverloadWatch>(_engine->getDeviceManager()));
         }
         _renderCompletions = [NSMutableDictionary dictionary];
         _exportCompletions = [NSMutableDictionary dictionary];
@@ -2837,6 +2889,11 @@ static BOOL gOBJAudioDisabled = NO;
     if (_edit && _edit->getTransport().isPlaying()) {
         _edit->restartPlayback();
         _edit->dispatchPendingUpdatesSynchronously();
+        // The new graph is only POSTED: the card takes it at its next block. Closing the windows before that
+        // silenced the object for the block the old graph still had to play. Bounded, for a card that has stopped.
+        if (auto* context = _edit->getCurrentPlaybackContext(); context && !_heldWindows.empty())
+            for (int ms = 0; ms < 100 && context->isNewPlaybackGraphPending(); ++ms)
+                juce::Thread::sleep(1);
     }
     for (auto& [key, w] : _heldWindows)
         if (auto it = _windowFadeMap.find(key); it != _windowFadeMap.end())
@@ -2919,6 +2976,7 @@ static double objVideoOutputLatencySeconds(juce::AudioDeviceManager& jdm) {
 
 // MARK: Sonde multi-cœur (plan multi-cœur, étape 0)
 
+- (void)applyOverloadLimit { _engine->getDeviceManager().setCpuLimitBeforeMuting(objoverload::limit().load()); }
 - (NSInteger)audioXRunCount {
     if (_engine == nullptr || gOBJAudioDisabled) return -1;
     auto& jdm = _engine->getDeviceManager().deviceManager;
@@ -3198,9 +3256,7 @@ static void objCensusContainer(te::ContainerClip& cc, int depth, OBJContainerCen
     auto editTree = te::createEmptyEdit(*_engine);
     // Not `te::loadEditFromState`: it builds its Edit::Options with the engine's DEFAULT master
     // volume, `defaultMasterVolumedB = -3 dB`, which lands on the master VolumeAndPanPlugin when
-    // the tree has none. The model's Main says 0 dB and nobody pushes it to the engine until a
-    // gesture (an undo, `setMasterGain`) does — so every export / playback of a fresh session
-    // came out 3 dB under the source, and 3 dB louder after the first undo. Same Options as
+    // the tree has none. The Main has no level (M-MIX-11): it must be 0 dB. Same Options as
     // `loadEditFromState` (@see tracktion_EditFileOperations.cpp), except that one value.
     {
         auto projectID = te::ProjectItemID::fromProperty(editTree, te::IDs::projectID);
@@ -3226,6 +3282,8 @@ static void objCensusContainer(te::ContainerClip& cc, int depth, OBJContainerCen
     _faderGainMap.clear();
     _windowFadeMap.clear();
     _wetOnlyKeys.clear();
+    _shutKeySources.clear();
+    _tapGateMap.clear();
     _channelModeMap.clear();
     _clipMap.clear();
     _midiClipMap.clear();
@@ -3233,6 +3291,8 @@ static void objCensusContainer(te::ContainerClip& cc, int depth, OBJContainerCen
     _instrumentMap.clear();
     _bridgeTapMap.clear();
     _bridgeSendMap.clear();
+    _sendFollowed.clear();
+    _followMixes.clear();
     _bridgeTouchedSends.clear();
     _bridgeKeyedPlugins.clear();
     _bridgeRankedKeys.clear();
@@ -4085,7 +4145,8 @@ static void configureFreshClip(const te::WaveAudioClip::Ptr& clip, const te::Cli
 - (void)setMidiClipMuted:(BOOL)muted forID:(NSString*)uuid {
     auto it = _midiClipMap.find(std::string([uuid UTF8String]));
     if (it == _midiClipMap.end()) return;
-    it->second->setMuted(muted ? true : false);
+    if (objListeningIsHeld.load(std::memory_order_relaxed)) _midiMutesOfCopy[it->second->itemID] = muted;
+    else it->second->setMuted(muted ? true : false);
 }
 
 - (BOOL)isMidiClipMutedForID:(NSString*)uuid {
@@ -4624,7 +4685,7 @@ static bool moveClipToOwner(te::Clip& clip, te::ClipOwner& dest) {
     // fichier au zéro — tout son contenu en avance de la coupe, et sa queue jamais atteinte.
     //
     // On traduit donc nous-mêmes, et la traduction est celle d'un ROGNAGE du bord gauche jusqu'à
-    // 0 : même convention que `WaveformShaping.retrimmedSourceOffset` côté modèle, reverse
+    // 0 : même convention que `ClipReading.window` côté modèle, reverse
     // compris — à l'endroit c'est le bord GAUCHE qui commande la plage source (l'offset avance de
     // la coupe × la vitesse), à l'envers c'est le bord DROIT, qui ne bouge pas (l'offset reste,
     // et la formule proxy plus bas se recale seule sur la durée raccourcie).
@@ -4673,6 +4734,8 @@ static bool moveClipToOwner(te::Clip& clip, te::ClipOwner& dest) {
         // un instant donné. En reverse la branche ci-dessous écrase ce calcul : là c'est le bord
         // DROIT qui commande la plage, il n'a pas bougé, et la durée raccourcie suffit.
         double offsetSourceSecs = sourceOffset + headCut * speed;
+        double headSource  = headCut * speed;                   // source passée sous le zéro
+        double rangeSource = (duration + headCut) * speed;      // source lue par la fenêtre du modèle
         if (acb && acb->getIsReversed()) {
             const double srcLen = acb->getSourceLength().inSeconds();   // fichier d'ORIGINE
             offsetSourceSecs = srcLen - sourceOffset - duration * speed;
@@ -4685,10 +4748,11 @@ static bool moveClipToOwner(te::Clip& clip, te::ClipOwner& dest) {
         // se lit depuis srcLen − so − W(durée MODÈLE), la coupe avançant d'autant.
         if (auto wit = _speedWarpMap.find(key); wit != _speedWarpMap.end() && wit->second && acb) {
             const auto& w = *wit->second;
-            const double modelDuration = duration + headCut;
+            headSource  = w.sourceAt(headCut);
+            rangeSource = w.sourceAt(duration + headCut);
             offsetSourceSecs = acb->getIsReversed()
-                ? acb->getSourceLength().inSeconds() - sourceOffset - w.sourceAt(modelDuration) + w.sourceAt(headCut)
-                : sourceOffset + w.sourceAt(headCut);
+                ? acb->getSourceLength().inSeconds() - sourceOffset - rangeSource + headSource
+                : sourceOffset + headSource;
             juce::String shifted;
             for (size_t i = 0; i < w.times.size(); ++i) {
                 if (i) shifted << ";";
@@ -4712,18 +4776,26 @@ static bool moveClipToOwner(te::Clip& clip, te::ClipOwner& dest) {
         // point IN, et la tranche [IN,OUT] se répète ensuite. Même règle côté groupe
         // (@see refreshContainerSpanForKey:). La phase au bord gauche du MODÈLE est
         // `max(0, sourceOffset − IN)` (0 = IN au bord ; > 0 après un rognage dans la boucle, motif
-        // ancré, @see WaveformDrawing.LoopFold), et la tête passée sous le zéro l'avance encore de
-        // sa longueur en secondes fichier (`offsetSourceSecs − sourceOffset`, courbe de vitesse
-        // comprise). Avant (audit pont 2026-11-16, constat 4) la tête coupée était retranchée de IN
+        // ancré, @see ClipReading.swift), et la tête passée sous le zéro l'avance encore de la
+        // source qu'elle consomme (`headSource`, courbe de vitesse comprise). Avant (audit pont 2026-11-16, constat 4) la tête coupée était retranchée de IN
         // puis bornée à 0 : la boucle repartait d'IN au zéro au lieu d'être déjà avancée.
         // Le moteur replie aussi une position jamais posée (patch 0057, constat 0), donc une phase
         // nulle joue bien IN quel que soit le point de départ de la lecture.
-        const bool loopingClip = loopEnabled && loopRangeEnd > loopRangeStart
-                              && acb && !acb->getIsReversed();
-        const double offsetForRead = loopingClip
-            ? juce::jmax(0.0, sourceOffset - loopRangeStart)
-                + juce::jmax(0.0, offsetSourceSecs - sourceOffset)
-            : offsetSourceSecs;
+        //
+        // À L'ENVERS, le motif est joué depuis sa FIN : dans le proxy (compté depuis la fin du
+        // fichier) il va de `srcLen − OUT` à `srcLen − IN`, et la phase au bord gauche est ce qui
+        // sépare OUT de l'entrée du clip, `sourceOffset + rangeSource`. `sourceOffset` peut alors
+        // être négatif : la fenêtre est plus longue que ce qui précède l'entrée (M-GRP-10).
+        const bool loopingClip = loopEnabled && loopRangeEnd > loopRangeStart && acb;
+        double phase = sourceOffset - loopRangeStart;
+        if (loopingClip && acb->getIsReversed()) {
+            const double srcLen = acb->getSourceLength().inSeconds();
+            const double fileIn = loopRangeStart, fileOut = loopRangeEnd;
+            phase          = fileOut - (sourceOffset + rangeSource);
+            loopRangeStart = juce::jmax(0.0, srcLen - fileOut);
+            loopRangeEnd   = srcLen - fileIn;
+        }
+        const double offsetForRead = loopingClip ? juce::jmax(0.0, phase) + headSource : offsetSourceSecs;
         clip->setOffset(te::TimeDuration::fromSeconds(offsetForRead / speed));
 
         // Boucle — le motif [loopRangeStart, loopRangeEnd] (secondes FICHIER, posées par
@@ -4733,9 +4805,6 @@ static bool moveClipToOwner(te::Clip& clip, te::ClipOwner& dest) {
         // que `offset` ci-dessus — temps-CLIP, pré-vitesse — c'est WaveNode qui reconvertit en
         // temps-fichier en multipliant par la vitesse, exactement comme il le fait pour l'offset.
         // Donc les bornes FICHIER se convertissent en divisant par la vitesse, comme offset.
-        // Exclu en reverse : `offsetSourceSecs` s'y recalcule depuis `duration`, qui devient
-        // justement illimitée sous boucle — la période dégénère. `SoundObject.canLoop` l'exclut
-        // déjà côté modèle ; ce garde couvre l'ordre inverse (boucle activée PUIS reverse).
         // @see [[loop-item-plan]]
         if (acb) {
             if (loopingClip) {
@@ -5559,7 +5628,8 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
                                  if (!pl) return;
                                  for (auto* p : *pl)
                                      if (dynamic_cast<te::ObjGainPlugin*>(p)
-                                         || dynamic_cast<te::ObjWindowFadePlugin*>(p))
+                                         || dynamic_cast<te::ObjWindowFadePlugin*>(p)
+                                         || dynamic_cast<te::ObjListeningGatePlugin*>(p))
                                          p->setEnabled(false);
                              };
 
@@ -5652,6 +5722,9 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
                                      for (auto* p : *pl)
                                          if (!(hostInstrument.isValid() && p->itemID == hostInstrument))
                                              p->setEnabled(false);
+                                 // Sa boucle non plus n'est pas à la cible : elle répéterait le contenu
+                                 // dans le wave (la scène ouverte d'une instance qui boucle).
+                                 if (auto* cc = dynamic_cast<te::ContainerClip*>(c)) cc->setLoopRange({});
                                  openContainer(c);
                              }
                          }
@@ -5984,7 +6057,7 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
     const double tScope = juce::Time::getMillisecondCounterHiRes();
     snap->scopeMs = tScope - tFlush;
 
-    snap->state = _edit->state.createCopy();
+    [self copyTreeWithoutSoloInto:*snap];
     [self stripHiddenTracksFromRenderCopy:snap->state];
     {   // Source ARA : les retouches vivent dans l'instance, pas dans l'arbre (@see objStampARAArchives).
         // Un clip ARA écarté est hors plage (donc muet) : repassé en lecture fichier, sans Melodyne.
@@ -5998,13 +6071,52 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
     // Ce que l'arbre ne porte pas : les trims des plugins et les liens des envois. Lus ICI, une fois : le
     // clone ne lit plus rien du vivant (@see liveTrimTable, liveSendTable).
     snap->trims = [self liveTrimTable];
-    snap->sends = [self liveSendTable];
     snap->copyMs = juce::Time::getMillisecondCounterHiRes() - tScope;
     NSLog(@"[PERF] export : gel — flush %d/%d plugin(s) %.0f ms | filtre %zu plage(s) %.0f ms | copie d'arbre %.0f ms "
           @"| %zu trim(s)",
           snap->flushedCount, snap->livePluginCount, snap->flushMs, ranges.size(), snap->scopeMs, snap->copyMs,
           snap->trims.size());
     return snap;
+}
+
+- (void)copyTreeWithoutSoloInto:(OBJExportSnapshot&)snap {
+    if (_onExportLiftsSolo) {
+        // The project may be playing: what is heard stays as it is while the tree goes without its solo.
+        for (auto& [key, p] : _windowFadeMap)
+            if (auto* w = dynamic_cast<te::ObjWindowFadePlugin*>(p.get())) w->rememberShape();
+        for (auto& [key, p] : _bridgeSendMap)
+            if (auto* s = dynamic_cast<te::ObjBridgeSendPlugin*>(p.get())) s->rememberGate();
+        for (auto& [key, p] : _bridgeTapMap)
+            if (auto* t = dynamic_cast<te::ObjBridgeTapPlugin*>(p.get())) t->shutter.remember();
+        for (auto& [key, p] : _tapGateMap)
+            if (auto* g = dynamic_cast<te::ObjListeningGatePlugin*>(p.get())) g->shutter.remember();
+        _midiMutesOfCopy.clear();
+        objListeningIsHeld.store(true, std::memory_order_release);
+        _onExportLiftsSolo(YES);
+    }
+    snap.state = _edit->state.createCopy();
+    snap.sends = [self liveSendTable];
+    if (_onExportLiftsSolo) {
+        // A MIDI clip's own mute is read by its node as it plays: it was written aside, and goes to the copy alone.
+        std::map<te::EditItemID, bool> mutes;
+        mutes.swap(_midiMutesOfCopy);
+        std::function<void(juce::ValueTree&)> lay = [&](juce::ValueTree& t) {
+            if (!mutes.empty() && t.hasType(te::IDs::MIDICLIP))
+                if (auto it = mutes.find(te::EditItemID::fromID(t)); it != mutes.end())
+                    t.setProperty(te::IDs::mute, it->second, nullptr);
+            for (auto child : t) lay(child);
+        };
+        if (!mutes.empty()) lay(snap.state);
+        _onExportLiftsSolo(NO);
+        _midiMutesOfCopy.clear();
+        objListeningIsHeld.store(false, std::memory_order_release);
+    }
+}
+
+- (void)endDirectRender {
+    if (!_edit) return;
+    objSetResampling(*_edit, objDefaultResamplingQuality());
+    if (_onExportLiftsSolo) _onExportLiftsSolo(NO);
 }
 
 - (std::unique_ptr<te::Edit>)cloneForExport:(const OBJExportSnapshot&)snap rangeIndex:(size_t)rangeIndex {
@@ -6034,7 +6146,7 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
     else
         NSLog(@"[PERF] export : pas de filtre IN-OUT (aucun clip)");
     if (!clone) return nullptr;
-    objUpgradeResamplingForRender(*clone);   // sincBest sur la copie ; le rendu DIRECT garde sincMedium
+    objUpgradeResamplingForRender(*clone);
 
     [self forcePluginStatesForRenderClone:*clone];
     [self installTrimProbes:snap.trims onClone:*clone];
@@ -6086,6 +6198,9 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
         // (Edit::ScopedRenderStatus) — la lecture est rendue au projet dans le completion.
         _edit->getTransport().stop(false, false);
         te::Renderer::turnOffAllPlugins(*_edit);
+        // The file's quality and the file's mix, until the render ends (@see -endDirectRender).
+        objUpgradeResamplingForRender(*_edit);
+        if (_onExportLiftsSolo) _onExportLiftsSolo(YES);
         NSLog(@"[PERF] export direct : transport arrêté et plugins déinitialisés en %.0f ms "
               @"(pas de clone, pas d'instanciation)",
               juce::Time::getMillisecondCounterHiRes() - tStart);
@@ -6114,7 +6229,7 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
     // render_utils::createRenderTask, `allowedTracks = tracksToDo.isZero() ? nullptr : …`).
     r.destFile           = juce::File(juce::String::fromUTF8([filePath UTF8String]));
     if (!objClearRenderDestination(r.destFile)) {
-        if (direct && _edit) _edit->getTransport().ensureContextAllocated();   // rendu direct : transport déjà arrêté
+        if (direct && _edit) { [self endDirectRender]; _edit->getTransport().ensureContextAllocated(); }   // rendu direct : transport déjà arrêté
         if (completion) completion(NO, @"Le fichier de destination existe et ne peut pas être remplacé.");
         return;
     }
@@ -6159,7 +6274,7 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
         if (weakSelf->_exportJobID == jobID) weakSelf->_exportJobID.clear();
         // En direct, le transport a déjà été arrêté et les plugins déinitialisés : on remet le
         // projet en état de jouer avant de rendre la main sur l'échec.
-        if (direct && weakSelf->_edit) weakSelf->_edit->getTransport().ensureContextAllocated();
+        if (direct && weakSelf->_edit) { [weakSelf endDirectRender]; weakSelf->_edit->getTransport().ensureContextAllocated(); }
         NSString* k = [NSString stringWithUTF8String:jobID.c_str()];
         void (^cb)(BOOL, NSString*) = [[weakSelf->_exportCompletions[k] retain] autorelease];
         [weakSelf->_exportCompletions removeObjectForKey:k];
@@ -6193,6 +6308,7 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
                 // que la réallocation les reprépare aux réglages de la carte son.
                 if (direct && weakSelf->_edit) {
                     te::Renderer::turnOffAllPlugins(*weakSelf->_edit);
+                    [weakSelf endDirectRender];
                     weakSelf->_edit->getTransport().ensureContextAllocated();
                 }
                 NSString* k = [NSString stringWithUTF8String:jobID.c_str()];
@@ -6583,13 +6699,19 @@ static NSString* objNS(const juce::String& s);   // defined with the other debug
         }
         _bridgeTapMap.erase(it);
     }
+    if (auto it = _tapGateMap.find(key); it != _tapGateMap.end()) {       // the gate of a tap that is gone
+        if (it->second) it->second->removeFromParent();
+        _tapGateMap.erase(it);
+    }
 
     // Adopt a tap already present in the chain but absent from the registry, never double it.
     for (auto* p : *pl) {
-        if (dynamic_cast<te::BridgeTapSource*>(p) != nullptr) {
+        if (dynamic_cast<te::ObjBridgeTapPlugin*>(p) != nullptr) {
             _bridgeTapMap[key] = te::Plugin::Ptr(p);
             if ((int) p->state.getProperty(te::objbridge_ids::rank, -1) != (int) rank)
                 p->state.setProperty(te::objbridge_ids::rank, (int) rank, nullptr);
+            for (auto* q : *pl) if (dynamic_cast<te::ObjListeningGatePlugin*>(q)) _tapGateMap[key] = te::Plugin::Ptr(q);
+            [self applyDryGateForKey:key];
             _bridgeDirty = true;
             return;
         }
@@ -6602,6 +6724,8 @@ static NSString* objNS(const juce::String& s);   // defined with the other debug
     tap->state.setProperty(te::objbridge_ids::rank, (int) rank, nullptr);
     tap->state.setProperty(te::objbridge_ids::source, juce::String(key), nullptr);
     _bridgeTapMap[key] = tap;
+    if (te::Plugin::Ptr gate = pl->insertPlugin(te::ObjListeningGatePlugin::create(), pl->size())) _tapGateMap[key] = gate;
+    [self applyDryGateForKey:key];
     _bridgeDirty = true;
 }
 
@@ -6723,7 +6847,8 @@ static void objLayBridgeWires(te::Plugin& plugin) {
 // Returns 0 = not laid (aux not born yet, sender without a chain), 1 = laid and already there,
 // 2 = laid with a NEW plugin (its curve is gone: the caller pushes the automation again), -1 = list full.
 - (NSInteger)ensureBridgeSendFrom:(NSString*)senderID toAux:(NSString*)auxID levelDb:(float)levelDb gated:(BOOL)gated
-                        position:(NSInteger)position alive:(BOOL)alive {
+                        position:(NSInteger)position alive:(BOOL)alive
+                         follows:(BOOL)follows groups:(NSArray<NSString*>*)groups {
     if (!_edit || !senderID || !auxID) return 0;
     std::string sKey([senderID UTF8String]), aKey([auxID UTF8String]);
 
@@ -6737,6 +6862,10 @@ static void objLayBridgeWires(te::Plugin& plugin) {
         return outcome;
     }
     _bridgeTouchedSends.insert(sendMapKey(sKey, aKey));
+    auto& followed = _sendFollowed[sendMapKey(sKey, aKey)];
+    followed.follows = follows;
+    followed.groups.clear();
+    for (NSString* g in groups) followed.groups.push_back([g UTF8String]);
 
     if (std::fabs(send->getLevelDb() - levelDb) > 1.0e-4f) send->setLevelDb(levelDb);
     send->setGated(gated);
@@ -6848,6 +6977,7 @@ static void objLayBridgeWires(te::Plugin& plugin) {
     auto ait = _containerClipMap.find(nKey);
     if (ait == _containerClipMap.end() || !_auxKeys.count(nKey)) return NO;
     const std::string oldMk = sendMapKey(sKey, oKey), newMk = sendMapKey(sKey, nKey);
+    if (auto f = _sendFollowed.find(oldMk); f != _sendFollowed.end()) { _sendFollowed[newMk] = f->second; _sendFollowed.erase(f); }
     auto it = _bridgeSendMap.find(oldMk);
     if (it == _bridgeSendMap.end() || _bridgeSendMap.count(newMk)) return NO;
     auto* send = dynamic_cast<te::ObjBridgeSendPlugin*>(it->second.get());
@@ -6917,6 +7047,10 @@ static void objLayBridgeWires(te::Plugin& plugin) {
     if (!_edit) return NO;
     te::PluginList* pl = [self userPluginListForKey:key];
     if (!pl) return NO;
+
+    // The sends this object's window acts on from ABOVE (it is one of the groups on their way).
+    for (auto& [mk, f] : _sendFollowed)
+        if (std::find(f.groups.begin(), f.groups.end(), key) != f.groups.end()) [self applyFollowStepsForSend:mk];
 
     const std::string prefix = key + "|";
     std::vector<std::pair<std::string, te::Plugin::Ptr>> mine;
@@ -7061,8 +7195,59 @@ static void objLayBridgeWires(te::Plugin& plugin) {
         if (!bs) continue;
         const bool follows = bs->getTapPosition() != te::ObjBridgeSendPlugin::postFader || carriesPlugins(raw) || wetOnly;
         bs->setEnvelopeSource(follows ? te::ObjWindowFadePlugin::Ptr(windowPlugin) : te::ObjWindowFadePlugin::Ptr());
+        [self applyFollowStepsForSend:mk];
     }
     return moved;
+}
+
+- (std::shared_ptr<te::ObjFollowMix>)followMixForKey:(const std::string&)key {
+    auto& mix = _followMixes[key];
+    if (!mix) mix = std::make_shared<te::ObjFollowMix>();
+    return mix;
+}
+
+// A send taken after the fader has its object's mix upstream already: only the groups are left. The list is replaced only
+// when what it names has changed; the switch alone is hot, and glides.
+- (void)applyFollowStepsForSend:(const std::string&)mk {
+    auto fit = _sendFollowed.find(mk);
+    auto sit = _bridgeSendMap.find(mk);
+    if (fit == _sendFollowed.end() || sit == _bridgeSendMap.end()) return;
+    auto* bs = dynamic_cast<te::ObjBridgeSendPlugin*>(sit->second.get());
+    if (!bs) return;
+
+    te::ObjFollowSteps want;
+    auto add = [&](te::EditItemID group, const std::string& key, te::ObjWindowFadePlugin* window) {
+        auto s = std::make_shared<te::ObjFollowStep>();
+        s->group = group; s->mix = [self followMixForKey:key]; s->window = window; s->followed.store(fit->second.follows);
+        want.push_back(s);
+    };
+    if (bs->getTapPosition() != te::ObjBridgeSendPlugin::postFader) add({}, mk.substr(0, mk.find('|')), nullptr);
+    for (auto& g : fit->second.groups) {
+        auto cit = _containerClipMap.find(g);
+        if (cit == _containerClipMap.end() || !cit->second) continue;
+        auto wit = _windowFadeMap.find(g);
+        add(cit->second->itemID, g, wit != _windowFadeMap.end() ? dynamic_cast<te::ObjWindowFadePlugin*>(wit->second.get()) : nullptr);
+    }
+    const auto& have = bs->getSteps();
+    const bool same = have.size() == want.size()
+        && std::equal(have.begin(), have.end(), want.begin(), [](auto& a, auto& b) {
+               return a->group == b->group && a->mix == b->mix && a->window.get() == b->window.get(); });
+    if (same) for (auto& s : have) s->followed.store(fit->second.follows);
+    else      bs->setSteps(std::move(want));
+}
+
+- (void)setFollowMixForID:(NSString*)uuid gainDb:(float)gainDb pan:(float)pan
+               gainPoints:(NSArray<NSDictionary*>*)gainPoints panPoints:(NSArray<NSDictionary*>*)panPoints {
+    if (!uuid) return;
+    auto points = [](NSArray<NSDictionary*>* list) {
+        std::vector<te::ObjFollowMix::Point> out;
+        for (NSDictionary* p in list)
+            out.push_back({ juce::jmax(0.0, [p[@"t"] doubleValue]), [p[@"v"] floatValue], [p[@"c"] floatValue] });
+        return out;
+    };
+    auto mix = [self followMixForKey:[uuid UTF8String]];
+    mix->setValues(gainDb, pan);
+    mix->setCurves(points(gainPoints), points(panPoints));
 }
 
 // THE SOLO OF AN AUX — the objects heard ONLY through their sends (EditViewModel+Audibility,
@@ -7095,10 +7280,32 @@ static void objLayBridgeWires(te::Plugin& plugin) {
     }
 }
 
+// Of a KEY SOURCE, the gate behind the tap cuts instead of the window's: the key goes on (S-MIX-25).
 - (void)applyDryGateForKey:(const std::string&)key {
+    const bool cut = _wetOnlyKeys.count(key) > 0;
+    te::ObjListeningGatePlugin* behind = nullptr;
+    if (auto it = _tapGateMap.find(key); it != _tapGateMap.end())
+        behind = dynamic_cast<te::ObjListeningGatePlugin*>(it->second.get());
+    if (behind) behind->shutter.set(cut);
     if (auto it = _windowFadeMap.find(key); it != _windowFadeMap.end())
         if (auto* wf = dynamic_cast<te::ObjWindowFadePlugin*>(it->second.get()))
-            wf->setDryGated(_wetOnlyKeys.count(key) > 0);
+            wf->setDryGated(cut && !behind);
+    if (auto it = _bridgeTapMap.find(key); it != _bridgeTapMap.end())
+        if (auto* tap = dynamic_cast<te::ObjBridgeTapPlugin*>(it->second.get()))
+            tap->shutter.set(_shutKeySources.count(key) > 0);
+}
+
+// The key sources whose KEY alone is cut, their own output being silenced further down (a muted group above them).
+// The whole set, every time.
+- (void)setShutKeySourceIDs:(NSArray<NSString*>*)ids {
+    if (!_edit || !ids) return;
+    std::unordered_set<std::string> wanted;
+    for (NSString* s in ids) wanted.insert(std::string([s UTF8String]));
+    if (wanted == _shutKeySources) return;
+    auto before = std::move(_shutKeySources);
+    _shutKeySources = std::move(wanted);
+    for (auto& k : before) if (!_shutKeySources.count(k)) [self applyDryGateForKey:k];
+    for (auto& k : _shutKeySources) if (!before.count(k)) [self applyDryGateForKey:k];
 }
 
 // The audibility gate of a send, hot: no rebuild, the plugin's smoother does the rest.
@@ -7184,7 +7391,13 @@ static void objLayBridgeWires(te::Plugin& plugin) {
     for (auto it = _bridgeTapMap.begin(); it != _bridgeTapMap.end(); ) {
         if (_bridgeTouchedTaps.count(it->first)) { ++it; continue; }
         if (it->second) it->second->removeFromParent();
+        const std::string key = it->first;
         it = _bridgeTapMap.erase(it);
+        if (auto g = _tapGateMap.find(key); g != _tapGateMap.end()) {
+            if (g->second) g->second->removeFromParent();
+            _tapGateMap.erase(g);
+        }
+        [self applyDryGateForKey:key];      // the window's own gate cuts again
         _bridgeDirty = true;
     }
 
@@ -7200,6 +7413,12 @@ static void objLayBridgeWires(te::Plugin& plugin) {
         it = _bridgeSendMap.erase(it);
         _bridgeDirty = true;
     }
+    for (auto it = _sendFollowed.begin(); it != _sendFollowed.end(); )
+        it = _bridgeSendMap.count(it->first) ? std::next(it) : _sendFollowed.erase(it);
+    std::unordered_set<std::string> mixed;        // the objects whose mix a send still reads
+    for (auto& [mk, f] : _sendFollowed) { mixed.insert(mk.substr(0, mk.find('|'))); mixed.insert(f.groups.begin(), f.groups.end()); }
+    for (auto it = _followMixes.begin(); it != _followMixes.end(); )
+        it = mixed.count(it->first) ? std::next(it) : _followMixes.erase(it);
     [self writeBridgeSendLists];
 
     // Where each send sits in its sender's list: one owner (-applySendPositionsForKey:), called here for
@@ -7500,8 +7719,8 @@ static void objLayBridgeWires(te::Plugin& plugin) {
     folderTrack->setName("Stem " + shortID);
     _stemBusMap[sKey] = folderTrack.get();
 
-    // Mixer : ObjGain (niveau de bus) puis LevelMeter (VU sortie) en fin de chaîne du folder.
-    // Les FX user du bus viendront s'insérer DEVANT le gain (@see userInsertIndexForKey:).
+    // Un ObjGain NEUTRE (un bus n'a pas de niveau : c'est le repère de fin de ses plugins) puis le LevelMeter du VU,
+    // en fin de chaîne du folder. Les FX user du bus viendront s'insérer DEVANT (@see userInsertIndexForKey:).
     auto& pl = folderTrack->pluginList;
     if (auto g = pl.insertPlugin(te::ObjGainPlugin::create(), pl.size()))
         _stemGainMap[sKey] = g;
@@ -7571,12 +7790,6 @@ static void objLayBridgeWires(te::Plugin& plugin) {
     return std::max(0.0f, std::min(1.0f, (dB + 60.0f) / 60.0f));
 }
 
-- (void)setStemGain:(float)dB stemID:(NSString*)stemID {
-    auto it = _stemGainMap.find(std::string([stemID UTF8String]));
-    if (it == _stemGainMap.end()) return;
-    if (auto* g = dynamic_cast<te::ObjGainPlugin*>(it->second.get())) g->setGainDb(dB);
-}
-
 // Détache / rattache la sortie du bus au Main. Le FolderTrack submix route par défaut vers le
 // device de sortie (= sommé dans le master). routeToMain=NO → sortie sur un device ID vide :
 // plus aucun signal n'atteint le Main. Le VU du bus (LevelMeter en amont dans le folder) reste
@@ -7642,12 +7855,6 @@ static void objLayBridgeWires(te::Plugin& plugin) {
     float dB = std::max(_masterMeterClient->getAndClearAudioLevel(0).dB,
                         _masterMeterClient->getAndClearAudioLevel(1).dB);
     return std::max(0.0f, std::min(1.0f, (dB + 60.0f) / 60.0f));
-}
-
-- (void)setMasterGain:(float)dB {
-    if (!_edit) return;
-    if (auto vol = _edit->getMasterVolumePlugin())
-        vol->setVolumeDb(dB);
 }
 
 - (void)disbandStemBus:(NSString*)stemID memberIDs:(NSArray<NSString*>*)memberIDs {
@@ -8490,7 +8697,26 @@ static BOOL objVST3IsInstrument(NSURL* bundleURL) {
     return NO;
 }
 
-void objScanPlugins(juce::KnownPluginList& kl) {
+void objScanPlugins(juce::KnownPluginList& kl) { objScanPlugins(kl, {}); }
+
+OBJScanProgress objScanOnMain(void (^progress)(NSString*, NSInteger, NSInteger)) {
+    if (progress == nil) return {};
+    auto last = std::make_shared<CFAbsoluteTime>(0);
+    // The caller's own block keeps `progress` alive for as long as the scan runs.
+    return [progress, last](const juce::String& name, int done, int total) {
+        const CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+        if (done > 0 && now - *last < 0.04) return;
+        *last = now;
+        const juce::String kept = name;
+        NSString* text = [NSString stringWithUTF8String:kept.toRawUTF8()] ?: @"";
+        dispatch_async(dispatch_get_main_queue(), ^{ progress(text, done, total); });
+    };
+}
+
+void objScanPlugins(juce::KnownPluginList& kl, const OBJScanProgress& progress) {
+    // What there is to read, counted first: the AudioUnits of a kind a DAW hosts, and the VST3 bundles.
+    std::vector<std::function<void()>> toRead;
+    std::vector<juce::String> names;
     // ── AU : énumération via CoreAudio sans instanciation ─────────────────
     // AudioComponentFindNext + GetDescription + CopyName ne créent jamais
     // d'instance AU → aucun risque de crash AudioComponentInstanceDispose.
@@ -8540,7 +8766,8 @@ void objScanPlugins(juce::KnownPluginList& kl) {
             pd.numOutputChannels = 2;
             pd.isInstrument      = (t == kAudioUnitType_MusicDevice);
             pd.uniqueId          = (int)(cd.componentSubType ^ cd.componentManufacturer);
-            kl.addType(pd);
+            names.push_back(pd.name);
+            toRead.push_back([&kl, pd] { kl.addType(pd); });
             NSLog(@"[OBJ] AU trouvé: %@ / %@", name, manufacturer);
         }
     }
@@ -8560,6 +8787,10 @@ void objScanPlugins(juce::KnownPluginList& kl) {
         for (NSURL* url in enumerator) {
             if (![url.pathExtension isEqualToString:@"vst3"]) continue;
             [enumerator skipDescendants];
+            const juce::String path = juce::String::fromUTF8([url.path UTF8String]);
+            names.push_back(juce::File(path).getFileNameWithoutExtension());
+            toRead.push_back([&kl, path] { @autoreleasepool {
+            NSURL* url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path.toRawUTF8()]];
             NSURL* plistURL = [url URLByAppendingPathComponent:@"Contents/Info.plist"];
             NSDictionary* plist = [NSDictionary dictionaryWithContentsOfURL:plistURL];
             NSString* bundleName = plist[@"CFBundleName"]
@@ -8578,15 +8809,28 @@ void objScanPlugins(juce::KnownPluginList& kl) {
             kl.addType(pd);
             NSLog(@"[OBJ] VST3 trouvé: %@ (%@)%@", bundleName, url.lastPathComponent,
                   pd.isInstrument ? @" [instrument]" : @"");
+            } });
         }
+    }
+
+    const int total = (int) toRead.size();
+    for (int i = 0; i < total; ++i) {
+        if (progress) progress(names[(size_t) i], i, total);
+        toRead[(size_t) i]();
     }
 }
 
 - (void)scanPluginsWithCompletion:(void(^)(NSArray<NSDictionary*>*))completion {
+    [self scanPluginsWithProgress:nil completion:completion];
+}
+
+- (void)scanPluginsWithProgress:(void(^)(NSString*, NSInteger, NSInteger))progress
+                     completion:(void(^)(NSArray<NSDictionary*>*))completion {
+    void (^told)(NSString*, NSInteger, NSInteger) = [[progress copy] autorelease];
     auto& kl = _engine->getPluginManager().knownPluginList;
 
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        objScanPlugins(kl);
+        objScanPlugins(kl, objScanOnMain(told));
         dispatch_async(dispatch_get_main_queue(), ^{
             [self savePluginCache];
             completion([self availablePlugins]);
@@ -9081,7 +9325,13 @@ static float objDbToLinear(double db) { return (float) std::pow(10.0, db / 20.0)
     std::map<te::EditItemID, OBJSendLink> table;
     for (auto& [key, p] : _bridgeSendMap)
         if (auto* s = dynamic_cast<te::ObjBridgeSendPlugin*>(p.get()))
-            table[s->itemID] = OBJSendLink{ s->isGated(), s->getEnvelopeSourceID() };
+        {
+            OBJSendLink link { s->isGated(), s->getEnvelopeSourceID(), {} };
+            for (auto& step : s->getSteps())
+                link.steps.push_back({ step->group, step->window ? step->window->itemID : te::EditItemID(),
+                                       step->mix->copy(), step->followed.load() });
+            table[s->itemID] = std::move(link);
+        }
     return table;
 }
 
@@ -9097,6 +9347,14 @@ static float objDbToLinear(double db) { return (float) std::pow(10.0, db / 20.0)
         auto it = table.find(s->itemID);
         if (it == table.end()) continue;
         s->setGated(it->second.gated);
+        te::ObjFollowSteps steps;
+        for (auto& from : it->second.steps) {
+            auto step = std::make_shared<te::ObjFollowStep>();
+            step->group = from.group; step->mix = from.mix; step->followed.store(from.followed);
+            if (auto w = windows.find(from.window); from.window.isValid() && w != windows.end()) step->window = w->second;
+            steps.push_back(step);
+        }
+        s->setSteps(std::move(steps));
         if (!it->second.envelope.isValid()) continue;
         if (auto w = windows.find(it->second.envelope); w != windows.end()) s->setEnvelopeSource(w->second);
         else NSLog(@"[SEND] render: a send's window-fade is missing from the clone, its fades are lost");
@@ -9577,6 +9835,7 @@ static float objDbToLinear(double db) { return (float) std::pow(10.0, db / 20.0)
             // audio en lecture → l'inclure spammerait le preview en boucle.
             if (dynamic_cast<te::ObjGainPlugin*>(p)
                 || dynamic_cast<te::ObjWindowFadePlugin*>(p)
+                || dynamic_cast<te::ObjBridgeTapPlugin*>(p) || dynamic_cast<te::ObjListeningGatePlugin*>(p)
                 || dynamic_cast<te::LevelMeterPlugin*>(p))
                 continue;
             te::Plugin::Ptr ptr(p);
@@ -9616,7 +9875,7 @@ static float objDbToLinear(double db) { return (float) std::pow(10.0, db / 20.0)
 - (void)beginPluginParamTouchWatch:(NSString*)pluginKey {
     if (!pluginKey) return;
     std::string pk([pluginKey UTF8String]);
-    if (_paramTouchWatches.count(pk)) return;          // idempotent (ré-ouverture au premier plan)
+    if (_paramTouchWatches.count(pk)) { [self attachPluginHand:pk]; return; }   // idempotent (ré-ouverture au premier plan)
     auto it = _pluginMap.find(pk);
     if (it == _pluginMap.end()) return;                // instance pas (encore) créée
 
@@ -9632,6 +9891,40 @@ static float objDbToLinear(double db) { return (float) std::pow(10.0, db / 20.0)
         // paramètre, sans avoir à le dérégler d'abord pour qu'on le remarque.
         [weakSelf, pk](int index)         { [weakSelf reportParamTouch:pk index:index]; });
     _paramTouchWatches[pk] = std::move(w);
+    [self attachPluginHand:pk];
+}
+
+// Rappelé quand la fenêtre paraît : à l'ouverture demandée, l'instance n'est pas toujours chargée.
+- (void)attachPluginHand:(const std::string&)pk {
+    auto it = _paramTouchWatches.find(pk);
+    if (it == _paramTouchWatches.end()) return;
+    auto* ext = dynamic_cast<te::ExternalPlugin*>(it->second.plugin.get());
+    juce::AudioProcessor* p = ext ? ext->getAudioPluginInstance() : nullptr;
+    if (it->second.hand && it->second.hand->processor == p) return;
+    it->second.hand.reset();
+    if (!p) return;
+    __unsafe_unretained OBJEngineCore* weakSelf = self;
+    it->second.hand = std::make_unique<objhand::Watcher>(p,
+        [weakSelf, pk](int event, int parameter) {
+            if (weakSelf->_onPluginHand) weakSelf->_onPluginHand([NSString stringWithUTF8String:pk.c_str()], event, parameter);
+        },
+        [ext](juce::AudioProcessor* q) { return ext->getAudioPluginInstance() == q; });   // le plugin est tenu par la même fiche
+}
+
+- (BOOL)hearPluginValues:(NSString*)pluginKey {
+    auto it = _pluginMap.find(std::string([pluginKey UTF8String]));
+    auto* ext = it == _pluginMap.end() ? nullptr : dynamic_cast<te::ExternalPlugin*>(it->second.get());
+    auto* p = ext ? ext->getAudioPluginInstance() : nullptr;
+    if (!p || !objhand::hear(*p)) return NO;
+    [self touchStateCacheForKey:pluginKey];
+    return YES;
+}
+
+- (BOOL)debugPluginHand:(NSString*)action parameter:(NSInteger)parameter value:(float)value forPlugin:(NSString*)pluginKey {
+    auto it = _pluginMap.find(std::string([pluginKey UTF8String]));
+    auto* ext = it == _pluginMap.end() ? nullptr : dynamic_cast<te::ExternalPlugin*>(it->second.get());
+    auto* p = ext ? ext->getAudioPluginInstance() : nullptr;
+    return p && objhand::play(*p, action, (int) parameter, value);
 }
 
 - (void)endPluginParamTouchWatch:(NSString*)pluginKey {
@@ -12279,6 +12572,7 @@ static void objClearCurveBypass(juce::ValueTree& tree) {
           numChans < 2 ? "  ⚠️ MONO" : "", (int) outs.size());
 }
 
+NSString* const OBJInputCardAwaitedReason = @"the input card locked to the project is not there";
 NSString* const OBJInputsSeparateDeviceReason =
     @"the inputs of this device are a separate device (e.g. AirPods): not supported";
 
@@ -12835,7 +13129,11 @@ NSString* const OBJInputsSeparateDeviceReason =
         auto& jdm = _engine->getDeviceManager().deviceManager;
         auto* dev = jdm.getCurrentAudioDevice();
         const double sr = dev != nullptr ? dev->getCurrentSampleRate() : 0.0;
-        const double outMs = (dev != nullptr && sr > 0.0) ? 1000.0 * dev->getOutputLatencyInSamples() / sr : 0.0;
+        // Twice, less a buffer: DeviceManager stamps with `streamTime + outputLatencyTime` (one latency too late already),
+        // and a playback context runs one buffer ahead of that stream (`resyncToReferenceSampleRange` lays the block that
+        // `updateReferenceSampleRange` then steps over). Measured by tools/scenario_take_alignment.py.
+        const double outMs = (dev != nullptr && sr > 0.0)
+            ? 1000.0 * (2 * dev->getOutputLatencyInSamples() - dev->getCurrentBufferSizeSamples()) / sr : 0.0;
         for (auto& mz : midiZones)
             if (auto device = [self midiDeviceForID:mz.second]) {
                 const std::string id(device->getDeviceID().toRawUTF8());
@@ -13209,7 +13507,7 @@ NSString* const OBJInputsSeparateDeviceReason =
     const bool viaAll = target->getName() == "OBJ Virtual MIDI" && all != nullptr;
     // The events are played by ONE thread sleeping to each deadline: `dispatch_after` has a leeway of ~10 % of the
     // delay (a note asked 2 s ahead came 0.2 s late), which a timing test cannot live with.
-    struct Ev { double ms; juce::MidiMessage m; };
+    struct Ev { double ms; juce::MidiMessage m; int click; };
     std::vector<Ev> plan;
     for (NSDictionary* e in events) {
         const bool on = [e[@"kind"] isEqual:@"on"];
@@ -13226,15 +13524,16 @@ NSString* const OBJInputsSeparateDeviceReason =
                             : poly ? juce::MidiMessage::aftertouchChange(ch, note, vel)
                             : cc ? juce::MidiMessage::controllerEvent(ch, note, vel)
                             : on ? juce::MidiMessage::noteOn(ch, note, (juce::uint8) vel)
-                                 : juce::MidiMessage::noteOff(ch, note, (juce::uint8) vel) });
+                                 : juce::MidiMessage::noteOff(ch, note, (juce::uint8) vel), [e[@"click"] intValue] });
     }
-    std::stable_sort(plan.begin(), plan.end(), [](const Ev& a, const Ev& b) { return a.ms < b.ms; });
+    std::stable_sort(plan.begin(), plan.end(), [](const Ev& a, const Ev& b) { return a.click != b.click ? a.click < b.click : a.ms < b.ms; });
     _virtualMidiPending += (int) plan.size();
     __unsafe_unretained OBJEngineCore* me = self;
     std::thread([me, target, all, viaAll, plan = std::move(plan)] {
         const auto t0 = std::chrono::steady_clock::now();
+        const int64_t heard = objvirtual::state().clicks.load();       // `click` n: from the moment the n-th click to come is heard
         for (auto& ev : plan) {
-            std::this_thread::sleep_until(t0 + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+            objvirtual::waitExactly((ev.click > 0 ? objvirtual::waitForClick(heard + ev.click - 1) : t0) + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
                                                    std::chrono::duration<double, std::milli>(ev.ms)));
             // Timestamp 0 = "now" for Tracktion (MidiInputDevice::handleIncomingMessage). The same road as a physical
             // device's message, filter included (patch 0052): the filter is asked ONCE, by the target's own door, and a

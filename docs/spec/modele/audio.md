@@ -2,9 +2,12 @@
 
 Interface : [../interface/audio.md](../interface/audio.md) · Son : [../moteur/audio.md](../moteur/audio.md)
 
-- **M-AUD-01** Les choix de carte sont ceux de la machine, pas du projet.
-- **M-AUD-02** Seul un choix fait dans le menu est mémorisé, jamais celui d'un script.
-- **M-AUD-03** La sortie décide de la fréquence. L'entrée s'y aligne ou est refusée.
-- **M-AUD-04** Une carte qui disparaît n'arrête pas l'application ; quand elle revient, elle est reprise.
-- **M-AUD-05** Un seul tempo par projet, de 20 à 300, annulable. Grille en mesures : les objets et la boucle suivent le tempo. Grille en secondes : ils restent en place, seul le contenu MIDI s'étire.
-- **M-AUD-06** La boucle de lecture appartient au projet mais pas à l'annulation.
+- **M-AUD-01** Les choix de carte sont ceux de la machine, pas du projet, sauf réglage verrouillé (M-AUD-08).
+- **M-AUD-02** Seul un choix fait dans le menu est mémorisé, jamais celui d'un script. La fréquence n'est jamais mémorisée : celle de la carte est prise au lancement, sauf si elle est verrouillée (M-AUD-08).
+- **M-AUD-03** La sortie décide de la fréquence. L'entrée s'y aligne ou est refusée. La fréquence est un réglage de la carte : la changer vaut pour les autres applications qui l'utilisent.
+- **M-AUD-04** Une carte qui disparaît n'arrête pas l'application ; une autre carte de la machine prend la suite, la lecture continue dessus, et l'entrée revient à « Même carte que la sortie ». Quand la carte revient, on la rechoisit dans le menu. Exception : une carte verrouillée (M-AUD-08).
+- **M-AUD-05** Un seul tempo par projet, de 20 à 300, annulable. Grille en mesures : les objets et la boucle suivent le tempo. ⌘Z sur le tempo recale aussi la boucle. Grille en secondes : rien ne bouge (M-MID-02).
+- **M-AUD-06** Chaque onglet a sa boucle de lecture, gardée tant qu'il est ouvert. Elle n'est pas enregistrée dans le fichier, et ⌘Z n'y touche pas, sauf si elle a bougé avec le tempo (M-AUD-05) ou avec le temps inséré ou supprimé (M-EDI-18).
+- **M-AUD-07** Pendant un enregistrement, on ne change ni carte, ni fréquence, ni taille de bloc : les lignes sont grisées avec la raison.
+- **M-AUD-08** Chaque réglage du menu audio (sortie, entrée, fréquence, taille de bloc) peut être verrouillé au projet : il est enregistré dans le fichier et repris à l'ouverture. Si la carte verrouillée est absente, le projet l'attend, sans en prendre une autre : il s'ouvre et se modifie, mais ne joue pas. Elle est reprise dès qu'elle revient ; retirer le verrou permet d'en choisir une autre.
+- **M-AUD-09** L'onglet affiché décide des réglages audio : changer d'onglet applique ses verrous, et rend les réglages de la machine là où il n'y en a pas. Si la carte, la fréquence ou la taille de bloc change, la lecture s'arrête.

@@ -84,7 +84,8 @@ extension CommandRegistry {
                  is the controller number (64 = sustain pedal) and `velocity` its value; "bend" (0…16383, 8192 = centre) \
                  and "pressure" take their value in `velocity`, "poly" the pitch in `note`. What goes to the virtual \
                  device also reaches "All MIDI Ins", as a physical device's would. `device` (a MIDI input id) \
-                 sends to another device instead. Answers `midi.virtual.status`.
+                 sends to another device instead. `click`: n (with `--virtual-audio`) counts `delay_ms` from the moment the n-th \
+                 click to come is HEARD out of the virtual card: a player on the beat. Answers `midi.virtual.status`.
                  """,
                  params: [ParamSpec("events", "array<object>", "The events."),
                           ParamSpec("device", "string", required: false, "A MIDI input id; default = the virtual one.")],
@@ -105,6 +106,7 @@ extension CommandRegistry {
                 if let v = e["velocity"]?.intValue { d["velocity"] = v }
                 if let c = e["channel"]?.intValue { d["channel"] = c }
                 if let t = e["delay_ms"]?.doubleValue { d["delay_ms"] = t }
+                if let n = e["click"]?.intValue { d["click"] = n }
                 events.append(d)
             }
             guard !events.isEmpty else { throw CommandError(code: .bad_params, message: "'events' is empty") }

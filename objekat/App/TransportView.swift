@@ -210,6 +210,7 @@ struct TransportView: View {
                     .padding(.horizontal, 4)
                     .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 4))
                     .focused($bpmFocused)
+                    .overlay(TempoScrubArea(viewModel: viewModel, isTyping: bpmFocused) { bpmFocused = true })
                     .help(L("transport.tempo.help"))
                     .onSubmit {
                         commitBPM()
@@ -640,6 +641,13 @@ private struct ToolPickerButtons: View {
         return initial + Text(String(label.dropFirst())).font(.system(size: 10, weight: .medium))
     }
 
+    private static func extensionLabel(_ tool: ExtensionToolItem, initialOnly: Bool) -> Text {
+        if let letter = tool.letter, tool.title.lowercased().first == letter {
+            return toolLabel(tool.title, initialOnly: initialOnly)
+        }
+        return Text(verbatim: initialOnly ? String(tool.title.prefix(1)) : tool.title).font(.system(size: 10, weight: .medium))
+    }
+
     /// A button's narrowest: a finger's width in initials mode, where a letter alone would leave
     /// a target of some 19 pt.
     private var minButtonWidth: CGFloat { initialsOnly ? 26 : 18 }
@@ -671,6 +679,29 @@ private struct ToolPickerButtons: View {
                 }
                 .buttonStyle(.plain)
                 .help(item.help)
+            } }
+
+            // The tools of the extensions (@see EditViewModel+ExtensionParts), greyed when theirs is not there. Same button; the
+            // initial is bold only when it is the key.
+            ForEach(viewModel.extensionTools) { tool in WithPerceptionTracking {
+                let isActive = viewModel.activeTool == .toolExtension(tool.folder)
+                Button { viewModel.armExtensionTool(tool.folder) } label: {
+                    Self.extensionLabel(tool, initialOnly: initialsOnly)
+                        .fixedSize()
+                        .padding(.horizontal, 6)
+                        .frame(minWidth: minButtonWidth, minHeight: 18, maxHeight: 18)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .background(isActive ? Color.accentColor.opacity(0.25) : Color.clear)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 4)
+                                .stroke(isActive ? Color.accentColor : Color.clear, lineWidth: 1)
+                        )
+                        .cornerRadius(4)
+                }
+                .buttonStyle(.plain)
+                .disabled(tool.reason != nil)
+                .opacity(tool.reason == nil ? 1 : 0.4)
+                .help(tool.help)
             } }
 
             // Solo: NOT an `ActiveTool`, but the same button, in the same place. The 'click =

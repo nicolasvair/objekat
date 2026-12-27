@@ -1,5 +1,5 @@
 // The video resolver (plan-video §4.3): "at timeline time t, which pictures, and which instant of
-// its file?" — asserted with no screen, no engine and no model. `Shared/VideoTimeMap.swift` is a pure
+// its file?" — asserted with no screen, no engine and no model. `Shared/VideoTimeMap.swift `Shared/VideoTransform.swift` is a pure
 // function over a small index, which is why it can be compiled and run alone.
 //
 // What it pins: a group's WINDOW (nested ones included), the LOOP fold of a group (IN negative too,
@@ -14,7 +14,7 @@
 // From `tools/`:
 //
 //     swiftc -parse-as-library \
-//         ../objekat/Shared/VideoHydra.swift ../objekat/Shared/VideoCurves.swift ../objekat/Shared/VideoTimeMap.swift ../objekat/Shared/WaveformShaping.swift \
+//         ../objekat/Shared/LoopRetrim.swift ../objekat/Shared/ClipReading.swift ../objekat/Shared/VideoHydra.swift ../objekat/Shared/VideoCurves.swift ../objekat/Shared/VideoTimeMap.swift ../objekat/Shared/VideoTransform.swift ../objekat/Shared/WaveformShaping.swift ../objekat/SoundObject/DrawnGain.swift \
 //         ../objekat/SoundObject/FadeCurve.swift ../objekat/SoundObject/SpeedWarp.swift \
 //         ../objekat/SoundObject/Automation.swift ../objekat/SoundObject/AutomationCurveMath.swift \
 //         ../objekat/SoundObject/AutomationCurveShape.swift shim_send_range.swift \
@@ -161,6 +161,18 @@ enum VideoTimeMapTest {
     let ownLoop = pic(14, start: 0, duration: 30, offset: 10, loop: VideoLoopRange(start: 1, end: 4))
     check("own loop: first read at IN", near(VideoResolver.layer(of: ownLoop, at: 0)?.sourceTime, 11))
     check("own loop: folds", near(VideoResolver.layer(of: ownLoop, at: 4)?.sourceTime, 12))
+    // Trimmed at the left (IN behind the edge), then played backwards: the laps of the sound that goes with it (@see ClipReading).
+    for reversed in [false, true] {
+        let start = reversed ? 20 - 30.0 : 10.0                      // entered at 10 s of file, or at 20 backwards
+        var looped = pic(15, start: 0, duration: 30, offset: start, loop: VideoLoopRange(start: -1, end: 2))
+        looped.isReversed = reversed
+        let sound = ClipReading(sourceOffset: start, duration: 30, fileDuration: 100, warp: SpeedWarp(staticRate: 1),
+                                isReversed: reversed, loopStart: -1, loopEnd: 2)
+        check("own loop trimmed\(reversed ? ", reversed" : ""): the picture reads what the sound does",
+              stride(from: 0.05, to: 29, by: 0.31).allSatisfy {
+                  near(VideoResolver.layer(of: looped, at: $0)?.sourceTime, sound.source(at: $0))
+              })
+    }
     let ownLoopFast = pic(15, start: 0, duration: 30, offset: 0, speed: 2, loop: VideoLoopRange(start: 0, end: 3))
     check("own loop at speed 2 folds the LOCAL time, then reads at speed",
           near(VideoResolver.layer(of: ownLoopFast, at: 4)?.sourceTime, 2))
@@ -186,12 +198,12 @@ enum VideoTimeMapTest {
     check("a muted picture in a muted group shows nothing",
           VideoResolver.layer(of: pic(16, muted: true, ancestors: [mutedG]), at: 5) == nil)
 
-    // A silenced picture does not take a place among the two layers (Q-F8): the filtering comes first.
+    // A silenced picture is not a layer; the others all are (S-VID-03).
     let front = pic(50, lane: 0, muted: true)
     let secondP = pic(51, lane: 1)
     let thirdP = pic(52, lane: 2)
     let capped = VideoResolver.layers(at: 5, in: VideoObjectIndex(entries: [front, secondP, thirdP]))
-    check("a silenced front picture is filtered BEFORE the cap of two: the other two are kept",
+    check("a silenced front picture is left out: the two others are kept",
           ids(capped) == ["/v52.mov", "/v51.mov"], "\(ids(capped))")
 
     // MARK: - Fades are opacity (Q6): the sound's own curve, the gain IS the opacity
@@ -239,17 +251,17 @@ enum VideoTimeMapTest {
     check("nested groups multiply: 0.25 x 0.5 = 0.125",
           near(op(pic(71, start: 0, duration: 20, ancestors: [gTop, gMid]), 1), 0.125))
 
-    // A transparent picture is not drawn and takes no place among the two layers (Q-F8).
+    // A transparent picture is not drawn.
     let invisibleFront = pic(72, lane: 0, start: 0, duration: 10, fadeIn: 5)
     let vis1 = pic(73, lane: 1, start: 0, duration: 10), vis2 = pic(74, lane: 2, start: 0, duration: 10)
     let atZero = VideoResolver.layers(at: 0, in: VideoObjectIndex(entries: [invisibleFront, vis1, vis2]))
-    check("a picture at opacity 0 is filtered BEFORE the cap: the two others are drawn",
+    check("a picture at opacity 0 is left out: the two others are drawn",
           ids(atZero) == ["/v74.mov", "/v73.mov"], "\(ids(atZero))")
     let atTick = VideoResolver.layers(at: 0.5 / 255 * 5, in: VideoObjectIndex(entries: [invisibleFront, vis1, vis2]))
     check("below 1/255 still counts as invisible", ids(atTick) == ["/v74.mov", "/v73.mov"], "\(ids(atTick))")
     let atOne = VideoResolver.layers(at: 1, in: VideoObjectIndex(entries: [invisibleFront, vis1, vis2]))
-    check("once visible it takes its place in front (and the rearmost is dropped)",
-          ids(atOne) == ["/v73.mov", "/v72.mov"], "\(ids(atOne))")
+    check("once visible it takes its place in front, over the two others",
+          ids(atOne) == ["/v74.mov", "/v73.mov", "/v72.mov"], "\(ids(atOne))")
 
     // A crossfade: two pictures of one lane overlapping, linear fades over the overlap.
     let cfA = pic(80, lane: 0, start: 0, duration: 10, fadeOut: 2)
@@ -272,9 +284,8 @@ enum VideoTimeMapTest {
     let mid = pic(22, lane: 2, start: 0, duration: 10)
     var idx = VideoObjectIndex(entries: [low, high, mid])
     let got = VideoResolver.layers(at: 5, in: idx)
-    check("two layers at most", got.count == 2)
-    check("the two front-most are kept (lanes 1 and 2), the front one LAST",
-          ids(got) == ["/v22.mov", "/v21.mov"], "\(ids(got))")
+    check("every picture is there, the front one LAST",
+          ids(got) == ["/v20.mov", "/v22.mov", "/v21.mov"], "\(ids(got))")
 
     // The path, not the display lane: a group on lane 3 holding a picture on lane 0, against a root
     // picture on lane 2 — the root picture is in front, however the groups are opened.
@@ -289,16 +300,13 @@ enum VideoTimeMapTest {
     idx = VideoObjectIndex(entries: [c1, c0])
     check("inside a group the child lane decides", ids(VideoResolver.layers(at: 1, in: idx)) == ["/v26.mov", "/v25.mov"])
 
-    // MARK: - The cap is applied AFTER the window filtering
-
-    // Three pictures on lanes 0, 1, 2; the FRONT one (lane 0) lives in a group whose window is
-    // elsewhere. Capping before filtering would keep lanes 0 and 1 and show only lane 1.
+    // Three pictures on lanes 0, 1, 2; the FRONT one (lane 0) lives in a group whose window is elsewhere.
     let farG = VideoGroupWindow(lane: 0, start: 100, duration: 5)
     let hidden = pic(30, lane: 0, start: 0, duration: 200, ancestors: [farG])
     let p1 = pic(31, lane: 1, start: 0, duration: 10)
     let p2b = pic(32, lane: 2, start: 0, duration: 10)
     idx = VideoObjectIndex(entries: [hidden, p1, p2b])
-    check("the cap counts only what is visible: both remaining pictures are kept",
+    check("a picture outside its group's window is left out: the two others are kept",
           ids(VideoResolver.layers(at: 5, in: idx)) == ["/v32.mov", "/v31.mov"])
 
     // MARK: - Same path, deterministic
@@ -307,7 +315,7 @@ enum VideoTimeMapTest {
     let t2 = pic(41, lane: 0, start: 0, duration: 10)
     let t3 = pic(42, lane: 0, start: 0, duration: 10)
     idx = VideoObjectIndex(entries: [t1, t2, t3])
-    check("a tie falls back on the index order", ids(VideoResolver.layers(at: 1, in: idx)) == ["/v41.mov", "/v40.mov"])
+    check("a tie falls back on the index order", ids(VideoResolver.layers(at: 1, in: idx)) == ["/v42.mov", "/v41.mov", "/v40.mov"])
 
     check("an empty index answers nothing", VideoResolver.layers(at: 1, in: VideoObjectIndex()).isEmpty)
 
@@ -369,15 +377,37 @@ enum VideoTimeMapTest {
     check("two cross-faded groups: both pictures, the later group's in front, opacities adding up to 1",
           ids(gl) == ["/v96.mov", "/v97.mov"] && near(gl.map(\.opacity).reduce(0, +), 1), "\(ids(gl))")
 
-    // Q6 — the ceiling of two layers with an overlay above a crossfade: the two FRONT-most win, which
-    // is the overlay and the incoming picture; the outgoing one drops out for the length of the zone.
-    // Documented as a limit (V1), not an accident.
+    // An overlay above a crossfade: the three are there, and the two halves stay ONE fade under it.
     let overlay = pic(98, lane: 0, start: 0, duration: 20)
     let xa1 = pic(90, lane: 1, start: 0, duration: 10, fadeOut: 2)
     let xb1 = pic(91, lane: 1, start: 8, duration: 10, fadeIn: 2)
     let withOverlay = VideoResolver.layers(at: 9, in: VideoObjectIndex(entries: [xa1, xb1, overlay]))
-    check("an overlay above a crossfade: only two layers, the incoming picture and the overlay",
-          ids(withOverlay) == ["/v91.mov", "/v98.mov"], "\(ids(withOverlay))")
+    check("an overlay above a crossfade: the two halves, then the overlay",
+          ids(withOverlay) == ["/v90.mov", "/v91.mov", "/v98.mov"], "\(ids(withOverlay))")
+    check("... the halves still add up to 1", near(withOverlay[0].opacity + withOverlay[1].opacity, 1))
+    check("... and are mixed together, not with it", withOverlay.map(\.mixesBehind) == [false, true, false])
+    var fading = overlay; fading.fadeIn = 18
+    let faded1 = VideoResolver.layers(at: 9, in: VideoObjectIndex(entries: [xa1, xb1, fading]))
+    check("... even while the overlay fades itself", faded1.map(\.mixesBehind) == [false, true, false]
+          && near(faded1[2].opacity, pow(0.5, 0.6)), "\(faded1.map(\.opacity))")
+
+    // What an opaque picture hides altogether is not computed (S-VID-03).
+    let canvas = CGSize(width: 1920, height: 1080)
+    func covered(_ e: [VideoPictureEntry], _ size: CGSize = CGSize(width: 1280, height: 720), opaque: Bool = true, at t: Double = 5) -> [String] {
+        ids(VideoCover.seen(VideoResolver.layers(at: t, in: VideoObjectIndex(entries: e)), canvas: canvas) { _ in .init(size: size, isOpaque: opaque) })
+    }
+    let three = (0..<3).map { pic(60 + $0, lane: $0) }
+    check("a full opaque picture hides the others", covered(three) == ["/v60.mov"], "\(covered(three))")
+    check("... not one of another shape", covered(three, CGSize(width: 640, height: 480)).count == 3)
+    check("... nor a file that may be transparent", covered(three, opaque: false).count == 3)
+    var half = three; half[0].fadeIn = 10
+    check("... nor one still fading in: it hides only what the next one hides", covered(half) == ["/v61.mov", "/v60.mov"], "\(covered(half))")
+    var tinted = three; tinted[0].effects = [VideoEffect(kind: .color, values: ["saturation": 0])]
+    var mirrored = three; mirrored[0].effects = [VideoEffect(kind: .blur)]
+    check("an effect of colour changes nothing to that", covered(tinted) == ["/v60.mov"])
+    check("an effect that may open the edges does", covered(mirrored) == ["/v61.mov", "/v60.mov"], "\(covered(mirrored))")
+    var moshed = three; moshed[2].effects = [VideoEffect(kind: .datamosh)]
+    check("a hidden picture with a memory goes on being drawn", covered(moshed) == ["/v62.mov", "/v60.mov"], "\(covered(moshed))")
     check("... outside the zone the overlay does not hide anything of the crossfade's sides",
           ids(VideoResolver.layers(at: 5, in: VideoObjectIndex(entries: [xa1, xb1, overlay]))) == ["/v90.mov", "/v98.mov"])
 
@@ -448,13 +478,13 @@ enum VideoTimeMapTest {
     let faded = stage(4, start: 0, duration: 10, fadeIn: 2)
     let inside = [VideoPictureEntry.stage(faded.id!, path: [faded])] + (0..<3).map { pic(80 + $0, lane: $0, ancestors: [faded]) }
     let one = at(1, inside)
-    check("its pictures are laid inside it, two at most, the front ones",
-          one.count == 1 && ids(one[0].children ?? []) == ["/v81.mov", "/v80.mov"], "\(one)")
+    check("its pictures are laid inside it, all of them",
+          one.count == 1 && ids(one[0].children ?? []) == ["/v82.mov", "/v81.mov", "/v80.mov"], "\(one)")
     check("the group's fade and chain are the image's, not its pictures'",
           near(one[0].opacity, pow(0.5, VideoResolver.perceptualExponent)) && one[0].effects.count == 1
           && one[0].children!.allSatisfy { near($0.opacity, 1) && $0.effects.isEmpty && $0.hydraTime.isEmpty })
     let shown = at(1, inside + [pic(90, lane: 1), pic(91, lane: 2)])
-    check("it counts for one among the two layers", ids(shown) == ["/v90.mov", ""], "\(ids(shown))")
+    check("it counts for one among the layers", ids(shown) == ["/v91.mov", "/v90.mov", ""], "\(ids(shown))")
     let around = stage(5, start: 0, duration: 10), within = stage(6, start: 2, duration: 4)
     let deep = at(3, [.stage(around.id!, path: [around]), .stage(within.id!, path: [around, within]),
                         pic(95, ancestors: [around, within]), pic(96, lane: 1, ancestors: [around])])

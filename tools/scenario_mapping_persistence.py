@@ -5,10 +5,10 @@ the project file does with them. Nothing here listens to a device or drives a ta
 
   C1  `mapping.add` of a CC on a volume, a note on a mute, a key on an action, a CC on a plugin parameter, a CC on a
       send and a CC on a bus plugin; the defaults are the plan's (volume -96…0 dB, send -60…0 dB, mode toggle for a button)
-  C2  what `add` refuses: `continuous` for a note, an unknown action, an object that is not there, an end outside the
-      target's limits, a switch with a travel
+  C2  what `add` refuses: `continuous` for a note, an unknown action, an object that is not there, a switch with a
+      travel; an end outside the target's limits is brought back to them
   C3  `update` (mode, ends, target moved) and `remove`; a CC moved onto a switch stops being continuous
-  C4  outside the undo (an edit.undo leaves the mappings alone) but the project IS marked modified
+  C4  an undo of something else leaves the mappings alone; the project IS marked modified
   C5  `project.save_as` writes format 42, a `controlMappings` array, and NOT the defaults
   C6  `project.open` gives back the same list (modulo nothing) and the project is not modified by the load
   C7  a format 39 file (no key) opens with no mapping; a new project forgets them
@@ -166,8 +166,10 @@ def run(c):
           refused(c, "mapping.add", source=cc(30),
                   target={"type": "param", "object_id": "11111111-1111-1111-1111-111111111111",
                           "param": "volume"}) == "not_found")
-    check("C2 a volume end outside -96…+40 is refused",
-          refused(c, "mapping.add", source=cc(30), target=vol_target, min=-120) == "bad_params")
+    r = c.send("mapping.add", {"source": cc(30), "target": vol_target, "min": -120})
+    check("C2 a volume end outside -96…+40 is brought back to it, and said so (M-APP-06)",
+          r.get("limited") == {"min": -96} and r["mapping"]["min"] == -96, r)
+    c.send("edit.undo")
     check("C2 an end for a switch (no travel) is refused",
           refused(c, "mapping.add", source={"type": "key", "keyCode": 1},
                   target={"type": "objectSwitch", "object_id": b, "kind": "mute"}, max=1) == "bad_params")
@@ -194,16 +196,17 @@ def run(c):
     # Put the volume mapping back on its volume for what follows.
     c.send("mapping.update", {"id": m_vol["id"], "target": vol_target, "mode": "continuous"})
 
-    # ── C4: outside the undo, but the project is modified
+    # ── C4: an undo of something else leaves the mappings alone
     n = len(listing(c))
     extra = c.send("object.add", {"path": BIP, "lane": 4, "start": 0})["id"]
     c.send("mapping.add", {"source": cc(40), "target": {"type": "param", "object_id": extra, "param": "pan"}})
+    c.send("object.remove", {"ids": [extra]})
+    check("C4 a mapping outlives its object: an ORPHAN, kept, inert", len(listing(c)) == n + 1
+          and by_id(listing(c), listing(c)[-1]["id"])["target_found"] is False, listing(c)[-1])
     c.send("edit.undo")
-    check("C4 an undo does not take a mapping away (it undid the object, not the mapping)",
-          len(listing(c)) == n + 1)
     orphan = [m for m in listing(c) if m["target"].get("object_id") == extra]
-    check("C4 ... and the mapping whose object went with the undo is an ORPHAN, kept, inert",
-          len(orphan) == 1 and orphan[0]["target_found"] is False, orphan)
+    check("C4 the undo of the removal gives the object back and leaves the mapping alone: it works again",
+          len(orphan) == 1 and orphan[0]["target_found"] is True, orphan)
     c.send("mapping.remove", {"id": orphan[0]["id"]})
 
     # ── C5: the file

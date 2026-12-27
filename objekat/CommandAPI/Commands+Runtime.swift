@@ -22,6 +22,14 @@ extension CommandRegistry {
             return try await Quiescence.waitIdle(timeoutMs: timeout, settleMs: settle)
         }
 
+        register("debug.empty_gesture",
+                 summary: "DEBUG. A gesture of the hand that changes nothing: takes an undo point and leaves everything as it is.",
+                 undo: .handled) { _ in
+            let vm = try CommandContext.shared.requireViewModel()
+            vm.pushUndo()
+            return .object(["undo_depth": .int(vm.undoStack.count)])
+        }
+
         // MARK: batch
 
         register("batch",
@@ -96,11 +104,20 @@ extension CommandRegistry {
             // `scanPlugins` takes no completion: it flips `isScanning`. We follow that flag — it is
             // the only end-of-scan observable without touching the view-model.
             Task { @MainActor in
+                var last: PluginScanProgress?, told = 0, ordered = true
                 while vm.isScanning {
-                    try? await Task.compatSleep(.milliseconds(100))
+                    if let p = vm.scanProgress, p != last {
+                        ordered = ordered && p.done >= (last?.done ?? 0) && p.total == (last?.total ?? p.total)
+                        last = p; told += 1
+                    }
+                    try? await Task.compatSleep(.milliseconds(5))
                 }
                 JobRegistry.shared.finish(jobID, result: .object([
-                    "plugin_count": .int(vm.availablePlugins.count)
+                    "plugin_count": .int(vm.availablePlugins.count),
+                    // What the browser's bar was told while the scan ran.
+                    "scanned": .int(last?.total ?? 0),
+                    "progress": .object(["told": .int(told), "ordered": .bool(ordered),
+                                         "last_name": last.map { .string($0.name) } ?? .null])
                 ]))
             }
             return .object(["job_id": .string(jobID)])
@@ -375,6 +392,15 @@ extension CommandRegistry {
         #if DEBUG
         // MARK: debug (spike, @see plan_titlebar_audio_device.md §4a)
 
+        register("debug.export_keeps_solo",
+                 summary: "A file ignores the solo. `on: true` makes this instance's exports keep it: what a solo "
+                        + "makes HEARD can then be read back from a file. Tests only.",
+                 params: [ParamSpec("on", "bool", "")]) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            vm.exportsKeepSolo = try p.bool("on")
+            return .object(["on": .bool(vm.exportsKeepSolo)])
+        }
+
         register("debug.main_menu",
                  summary: """
                  DEBUG. The menu bar as AppKit holds it: each top-level menu with its entries \
@@ -392,6 +418,24 @@ extension CommandRegistry {
             guard let main = NSApp.mainMenu else { return .array([]) }
             return .array(main.items.map { .object(["title": .string($0.title),
                                                     "items": $0.submenu.map { entries($0) } ?? .null]) })
+        }
+
+        register("debug.save_menu",
+                 summary: "DEBUG. The menu's own Save, or with `path` what its Save As does once the panel has "
+                        + "answered: the doors that must SAY a failure (@see app.dialogs), where project.save "
+                        + "and project.save_as answer the script instead. Answers whether the project is clean.",
+                 params: [ParamSpec("path", "string", required: false, "The name chosen in the Save As panel.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            if let path = try p.optionalString("path") {
+                vm.saveAs(to: URL(fileURLWithPath: path))
+            } else {
+                guard vm.projectURL != nil else {
+                    throw CommandError(code: .invalid_state, message: "never saved: Save would open a panel")
+                }
+                vm.save()
+            }
+            return .object(["saved": .bool(!vm.isDirty)])
         }
 
         register("debug.titlebar",

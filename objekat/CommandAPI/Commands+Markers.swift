@@ -450,7 +450,7 @@ extension CommandRegistry {
         // MARK: Markers carried by an object
 
         register("object.add_marker",
-                 summary: "Lays a marker inside an object. Give `at` for an ABSOLUTE time (the "
+                 summary: "Lays a marker inside an object (a point: a region only exists in the marker band). Give `at` for an ABSOLUTE time (the "
                         + "one a hand would point at) or `rel` for a time in the object's own "
                         + "frame; it is stored relative either way, which is what makes the object "
                         + "free to move afterwards. It then survives a cut, a trim, a reverse, a "
@@ -459,8 +459,6 @@ extension CommandRegistry {
                           ParamSpec("at", "number", required: false, "Absolute time, in seconds."),
                           ParamSpec("rel", "number", required: false,
                                     "Failing `at`: time from the start of the object."),
-                          ParamSpec("duration", "number", required: false,
-                                    "Its length. 0 or absent = a point; a region is never shorter than 1 s (raised to it)."),
                           ParamSpec("name", "string", required: false, "Its name.")],
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
@@ -468,15 +466,15 @@ extension CommandRegistry {
             guard vm.find(id: objectID) != nil else {
                 throw CommandError(code: .not_found, message: "unknown object: \(objectID.uuidString)")
             }
-            let duration = try p.double("duration", or: 0)
+            try CommandAdapters.refuseObjectRegion(p)
             let name = try p.string("name", or: "")
             let made: UUID?
             if p.raw["at"] != nil {
                 made = vm.addObjectMarker(objectID: objectID, atAbsoluteTime: try p.double("at"),
-                                          duration: duration, name: name)
+                                          name: name)
             } else if p.raw["rel"] != nil {
                 made = vm.addObjectMarker(objectID: objectID, atRelativeTime: try p.double("rel"),
-                                          duration: duration, name: name)
+                                          name: name)
             } else {
                 throw CommandError(code: .bad_params, message: "give 'at' (absolute) or 'rel' (from the object's start)")
             }
@@ -527,8 +525,7 @@ extension CommandRegistry {
         }
 
         register("object.move_marker",
-                 summary: "Moves a marker carried by an object, and resizes it when it is a "
-                        + "region. Give `at` for an ABSOLUTE time (the one a hand would point at) "
+                 summary: "Moves a marker carried by an object. Give `at` for an ABSOLUTE time (the one a hand would point at) "
                         + "or `rel` for a time in the object's own frame; it is stored relative "
                         + "either way. With `snap` the instant goes through the timeline's own "
                         + "snap — the door the drag uses, the mark left out of its own targets. "
@@ -539,9 +536,6 @@ extension CommandRegistry {
                           ParamSpec("at", "number", required: false, "Absolute time, in seconds."),
                           ParamSpec("rel", "number", required: false,
                                     "Failing `at`: time from the start of the object."),
-                          ParamSpec("duration", "number", required: false,
-                                    "Its new length. Absent = left alone. 0 turns a region back "
-                                  + "into a point. A positive length under 1 s is raised to 1 s."),
                           ParamSpec("snap", "bool", required: false,
                                     "Apply snapping (default false: exact positioning).")],
                  undo: .handled) { p in
@@ -551,30 +545,27 @@ extension CommandRegistry {
                 throw CommandError(code: .not_found, message: "unknown object: \(objectID.uuidString)")
             }
             let origin = vm.absoluteStart(of: objectID) ?? object.startTime
+            try CommandAdapters.refuseObjectRegion(p)
             var absolute: Double
             if p.raw["at"] != nil        { absolute = try p.double("at") }
             else if p.raw["rel"] != nil  { absolute = origin + (try p.double("rel")) }
             else {
                 throw CommandError(code: .bad_params, message: "give 'at' (absolute) or 'rel' (from the object's start)")
             }
-            var d = p.raw["duration"] != nil ? try p.double("duration") : nil
             if try p.bool("snap", or: false) {
                 CommandAdapters.withSnapping(true, vm) {
-                    let end = d.map { absolute + $0 }
                     absolute = vm.snapTime(absolute, excluding: [marker])
-                    if let end { d = max(0, vm.snapTime(end, excluding: [marker]) - absolute) }
                 }
             }
             guard vm.moveObjectMarker(objectID: objectID, markerID: marker,
-                                      toRelativeTime: absolute - origin, duration: d) else {
+                                      toRelativeTime: absolute - origin) else {
                 throw CommandError(code: .not_found, message: "no such marker on that object")
             }
             let moved = vm.find(id: objectID)?.markers.first { $0.id == marker }
             return .object(["object": .string(objectID.uuidString),
                             "marker": .string(marker.uuidString),
                             "rel": .number(moved?.time ?? absolute - origin),
-                            "absolute_time": .number(origin + (moved?.time ?? absolute - origin)),
-                            "duration": .number(moved?.duration ?? d ?? 0)])
+                            "absolute_time": .number(origin + (moved?.time ?? absolute - origin))])
         }
 
         register("object.set_marker_color",
@@ -756,6 +747,16 @@ extension CommandRegistry {
                 throw CommandError(code: .not_found, message: "unknown comment: \(id.uuidString)")
             }
             return .object(["removed": .string(id.uuidString)])
+        }
+    }
+}
+
+private extension CommandAdapters {
+    /// An object carries markers only (M-EXP-09).
+    static func refuseObjectRegion(_ p: CommandParams) throws {
+        guard p.raw["duration"] == nil else {
+            throw CommandError(code: .bad_params,
+                               message: "an object carries markers only: a region lives in the marker band (marker.add)")
         }
     }
 }

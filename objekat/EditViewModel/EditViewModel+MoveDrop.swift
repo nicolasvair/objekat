@@ -35,6 +35,13 @@ extension EditViewModel {
                         insertionRow: Int? = nil,
                         carried: [TimelineComment] = []) -> MoveDropResolution.Decision {
         guard rawAnchors[grabbedID] != nil else { return .cancel }
+        if isAltCopy, copiedPluginsGesture == nil {
+            return copyingPlugins(of: ids.compactMap { find(id: $0) }) {
+                commitMoveDrop(ids: ids, anchors: rawAnchors, grabbedID: grabbedID, grabbedDisplayLane: grabbedDisplayLane,
+                               sourceGroupID: sourceGroupID, isAltCopy: true, dt: rawDt, dl: dl,
+                               insertionRow: insertionRow, carried: carried)
+            }
+        }
         // The floor at t = 0, for every moved object at any depth (@see ZeroFloor). The drag has
         // already applied it — with its own memory of what reached 0 on the way — and this
         // stateless form is weaker than that, so it changes nothing there; it is what holds the
@@ -91,6 +98,8 @@ extension EditViewModel {
         if case .reparent(let targetGroup, _) = decision, refusesAdding(ids: ids, toGroup: targetGroup) {
             return .cancel
         }
+        if plan == nil, refusesInfiniteRows(decision, ids: ids, anchors: anchors, grabbed: grabbedAnchor.lane,
+                                            isAltCopy: isAltCopy) { return .cancel }
         // Nothing is touched before the guards: a `cancel`, or a decision that needs a source
         // group the objects do not have, leaves no undo point behind.
         switch decision {
@@ -117,6 +126,7 @@ extension EditViewModel {
             .filter { !ids.contains($0) }
             .reduce(into: [:]) { out, id in if let o = find(id: id) { out[id] = (o.startTime, o.duration) } }
         lastDropRefusedBySession = false
+        guard settleCopiedPlugins() else { return .cancel }
         pushUndo()
         defer {
             let hurt = scaffoldBefore.contains { id, span in
@@ -214,7 +224,7 @@ extension EditViewModel {
                                               lane: max(0, anchor.lane + dActual)))
                 }
                 for obj in copies { add(obj) }
-                // An infinite bus copied along, or met by a copy: never two things on its row.
+                // An infinite bus copied along: never two things on its row.
                 settleCopiedRows(copies.map(\.id))
                 // Every kind, as `altEjectFromGroup` and the paste do: a pose OVERWRITES wherever it
                 // lands. Filtered to clips, an ⌥-copied GROUP was laid over its neighbour of the same
@@ -234,10 +244,31 @@ extension EditViewModel {
                     }
                 }
                 for id in anchors.keys { resolveOverlaps(for: id) }
-                if dActual != 0 || plan != nil { giveInfiniteBusesOwnRow(metBy: ids) }
             }
         }
         return decision
+    }
+
+    /// Would this drop put two things on the row of an infinite bus (M-GRP-14, I-GRP-08)? Refused whole, and said.
+    /// An infinite one being copied is not asked: its copy takes a row of its own (@see settleCopiedRows).
+    private func refusesInfiniteRows(_ decision: MoveDropResolution.Decision, ids: Set<UUID>,
+                                     anchors: [UUID: (start: Double, lane: Int)], grabbed: Int, isAltCopy: Bool) -> Bool {
+        let lane: Int
+        switch decision {
+        case .root(let l), .eject(let l): lane = l
+        default: return false
+        }
+        if case .root = decision, lane == grabbed, !isAltCopy { return false }   // in time only: the rows do not change
+        let staying = isAltCopy ? [] : ids
+        let buses = ids.filter { find(id: $0)?.isInfiniteBus == true }
+        if !isAltCopy, !buses.isEmpty {
+            let held = Set(items.filter { !ids.contains($0.id) }.map(\.lane))
+            if buses.contains(where: { held.contains(max(0, (anchors[$0]?.lane ?? 0) + lane - grabbed)) }) {
+                return refuseGroupInstrument(.infiniteRow)
+            }
+        }
+        return refusesInfiniteRow(anchors.filter { !buses.contains($0.key) }.map { $0.value.lane + lane - grabbed },
+                                  leaving: staying)
     }
 
     /// What `commitSelectionMove` did.
@@ -287,7 +318,7 @@ extension EditViewModel {
         let travelled = abs(dt) > ZeroFloor.epsilon || dl != 0 || insertPlan != nil
 
         var out = SelectionMoveOutcome()
-        let undoDepth = undoStack.count
+        let undoPushes = undoPushCount
         if !ids.isEmpty {
             let decision = commitMoveDrop(
                 ids: ids, anchors: anchors, grabbedID: grabbedID,
@@ -298,7 +329,7 @@ extension EditViewModel {
             guard !notePlan.isEmpty, travelled else { return out }
             // A release that left the objects where they were pushed no undo point: the comments,
             // which did move, need theirs.
-            if undoStack.count == undoDepth { pushUndo() }
+            if undoPushCount == undoPushes { pushUndo() }
         } else {
             guard !notePlan.isEmpty, travelled else { return out }
             pushUndo()

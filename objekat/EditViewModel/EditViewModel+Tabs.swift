@@ -8,6 +8,10 @@ import Foundation
 /// is not already inside `ProjectDocument`, tear the engine's state down) then RESTORE the target
 /// one through the very same `applyProjectDocumentAsync` a project opening uses, only
 /// non-cancellable (@see `ProjectLoadState.cancellable`).
+///
+/// What a document has under way (a consolidation's render, a video import, a consolidated object open for
+/// editing) does not hold its tab: it goes on, or waits, and is laid in its own document at the return
+/// (M-PRJ-20, @see DocumentWork).
 
 /// Everything a parked (inactive) tab needs to come back exactly as it was left — the document
 /// itself PLUS the pieces of state that live outside `ProjectDocument` (undo history, the
@@ -35,6 +39,23 @@ struct ParkedProject {
     var fileIdentities: [String: SourceFileIdentity] = [:]
     /// The hold on this tab's project folder (@see EditViewModel+ProjectFolder).
     var folderAnchor: ProjectFolderAnchor? = nil
+    /// The tab's file is of a newer format: never written over (@see EditViewModel.newerFormatVersion).
+    var newerFormatVersion: Int? = nil
+
+    /// What was under way when the tab left, and goes on without it (@see DocumentWork).
+    var work = DocumentWork()
+    /// The objects whose consolidation render still holds what they are: told apart here, since the load of the
+    /// return rewrites every plugin state.
+    var unchangedBakes: Set<UUID> = []
+    /// The consolidated objects open for editing: found open again at the return.
+    var editStack: [ConsolidateEditSession] = []
+    /// The items as a FILE holds them while such an object is open (@see itemsFoldingOpenSessions); nil when none is.
+    var fileItems: [SoundObject]? = nil
+
+    /// @see EditViewModel.tabCloseBlocker
+    var closeBlocker: String? {
+        work.closeBlocker ?? (editStack.isEmpty ? nil : "tabs.close.refused.consolidateEdit")
+    }
 }
 
 extension EditViewModel {
@@ -66,15 +87,14 @@ extension EditViewModel {
             }
             return "tabs.switch.refused.export"
         }
-        if !bakingIDs.isEmpty || !recomputingConsolidateIDs.isEmpty || isCascadingRebake {
-            return "tabs.switch.refused.render"
-        }
-        if isEditingConsolidate || !consolidateEditStack.isEmpty {
-            return "tabs.switch.refused.consolidateEdit"
-        }
-        // A video's audio is being extracted for THIS document (@see EditViewModel+VideoImport).
-        if isImportingVideo { return "tabs.switch.refused.videoImport" }
         return nil
+    }
+
+    /// The same question before the document GOES (its tab closed, its file read again): what it has under way
+    /// would be lost with it.
+    var tabCloseBlocker: String? {
+        tabSwitchBlocker ?? work.closeBlocker
+            ?? (consolidateEditStack.isEmpty ? nil : "tabs.close.refused.consolidateEdit")
     }
 
     /// True while an export needs the active document untouched — the same condition as a tab
@@ -92,7 +112,7 @@ extension EditViewModel {
     var documentPinReasonKey: String {
         if isRecording { return "tabs.switch.refused.recording" }
         if consolidateRenderRunning, exportJob?.pinsActiveDocument != true, !liveExportBatchIsActive {
-            return "tabs.switch.refused.render"
+            return "tabs.close.refused.render"
         }
         return "tabs.switch.refused.export"
     }
@@ -113,7 +133,7 @@ extension EditViewModel {
         let info: String
         switch documentPinReasonKey {
         case "tabs.switch.refused.recording": info = "project.refused.recording.info"
-        case "tabs.switch.refused.render":    info = "project.refused.render.info"
+        case "tabs.close.refused.render":     info = "project.refused.render.info"
         default:                              info = "project.refused.export.info"
         }
         refuse(L(info), title: L("project.refused.export.title"))
@@ -132,7 +152,8 @@ extension EditViewModel {
     /// `sparingLocked`: what a bare Esc asks — the locked windows stay. Without it the document is leaving:
     /// the locked windows go too, and stay OPEN as far as the document is concerned (they come back with it).
     func closeAllPluginEditors(sparingLocked: Bool = false) {
-        if !sparingLocked { holdOpenLockedEditors() }
+        if !sparingLocked { holdOpenLockedEditors(); settlePluginHands() }
+        defer { if !sparingLocked { dropPluginHands() } }
         func spared(_ id: UUID) -> Bool { sparingLocked && isEditorLocked(id) }
         // An ARA source's editor (Melodyne) belongs to the object's clip, not to a plugin-list: it is
         // not in `allPluginRefs()`. Closing one that is not open is a no-op.
@@ -161,12 +182,24 @@ extension EditViewModel {
         // A key of the computer keyboard still down would play on into the document that comes next. (The MODE
         // itself stays as it is: one view-model for every tab, and it is not a property of a document.)
         allNotesOff()
+        stopExtensionParts()      // before the photograph: nothing an extension writes from here on belongs to a document
         // Mapping mode belongs to the document on screen: it does not travel with a tab (the load that follows drops it
         // too; this is for the parked copy's sake and for a script that parks without loading).
         if controlLearn.active { stopControlLearning() }
         // `projectDocument` captures the bus chains' states itself.
-        let doc = projectDocument(items: itemsWithCapturedPluginStates(),
-                                  consolidateDefinitions: Array(consolidateDefinitions.values))
+        let captured = itemsWithCapturedPluginStates()
+        let doc = projectDocument(items: captured, consolidateDefinitions: Array(consolidateDefinitions.values))
+        let fileItems = consolidateEditStack.isEmpty ? nil : itemsFoldingOpenSessions(captured)
+        checkBakeContent()   // an edit made an instant ago stops its render before the document leaves
+        let unchanged = Set(work.launchPrints.filter { id, print in
+            find(id: id).map { renderLaunchPrint(of: $0) == print } ?? false
+        }.keys)
+        teardownLiveMirroring()
+        let leaving = work
+        for id in Array(leaving.engineCopies.keys) { dropEngineCopy(id, of: leaving) }
+        leaving.leaveFront()
+        work = DocumentWork()
+        updateRenderProgressPolling()
         // What the inspector was showing on its own belongs to the document leaving.
         inspectedID = nil
         // The document is leaving: a file-change scan in flight answers about it, and nothing may
@@ -187,7 +220,12 @@ extension EditViewModel {
                              loopRegion: loopRegion,
                              viewport: currentViewport,
                              fileIdentities: fileChanges.known,
-                             folderAnchor: projectFolderAnchor)
+                             folderAnchor: projectFolderAnchor,
+                             newerFormatVersion: newerFormatVersion,
+                             work: leaving,
+                             unchangedBakes: unchanged,
+                             editStack: consolidateEditStack,
+                             fileItems: fileItems)
     }
 
     /// Brings a parked tab back to the front: loads its document through the SAME door a project
@@ -203,11 +241,14 @@ extension EditViewModel {
         // Consumed by `performFinalize` at the end of the load below, which then runs the
         // tab-return scan against these instead of the open scan.
         fileChanges.carried = parked.fileIdentities
+        openStagesComeBack = !parked.editStack.isEmpty
+        defer { openStagesComeBack = false }
         _ = await applyProjectDocumentAsync(parked.doc, displayName: parked.projectName,
                                             cancellable: false, preservingClipboard: true)
 
         projectFolderAnchor = parked.folderAnchor
         projectURL = parked.projectURL
+        newerFormatVersion = parked.newerFormatVersion
         projectName = parked.projectName
 
         undoStack = parked.undoStack
@@ -228,7 +269,25 @@ extension EditViewModel {
 
         clearObjectBoundTransientState()
 
+        consolidateEditStack = parked.editStack
+        work = parked.work
+        // The load has just rewritten the plugin states: what each render started from is read again.
+        for id in parked.unchangedBakes {
+            if let o = find(id: id) { work.launchPrints[id] = renderLaunchPrint(of: o) }
+        }
+        for id in work.bakeLaunchModelPrints.keys where work.cancelledBakes[id] == nil { watchBakeContent(id) }
+        updateRenderProgressPolling()
+        if let placement = editingPlacementID {
+            if isBaking(placement) {
+                liveMirrorSuppressed = true   // as its closing left it, until the render lands
+            } else {
+                armConsolidateEditParamWatch()
+                scheduleLiveMirror()
+            }
+        }
+
         isDirty = parked.isDirty
+        work.comeBack()   // last: what finished meanwhile is laid now, and may mark the project modified
     }
 
     /// Selections and transient UI states that belong to the OBJECTS just replaced: holding onto a

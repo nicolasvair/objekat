@@ -14,11 +14,18 @@
 //
 // From `tools/`:
 //
-//     swiftc -parse-as-library ../objekat/Video/VideoComposer.swift test_video_composer_opacity.swift \
+//     swiftc -parse-as-library -swift-version 5 \
+//         ../objekat/Video/Video{PlayerEngine,Composer,EffectsRender,Datamosh,ExportRenderer,LUTStore}.swift ../objekat/Video/Hydra{Script,Render}.swift \
+//         ../objekat/Shared/{VideoTimeMap,VideoExportFormat,VideoTransform,VideoHydra,VideoCurves,WaveformShaping,SeriesLocation}.swift \
+//         ../objekat/SoundObject/{FadeCurve,DrawnGain,Automation,AutomationCurveMath,AutomationCurveShape,SpeedWarp}.swift \
+//         shim_send_range.swift shim_video_clock.swift test_video_composer_opacity.swift \
 //         -o /tmp/vcomp && /tmp/vcomp
 //     # and under Rosetta:
-//     swiftc -target x86_64-apple-macos12.0 -parse-as-library ../objekat/Video/VideoComposer.swift \
-//         test_video_composer_opacity.swift -o /tmp/vcomp86 && arch -x86_64 /tmp/vcomp86
+//     swiftc -target x86_64-apple-macos12.0 -parse-as-library -swift-version 5 \
+//         ../objekat/Video/Video{PlayerEngine,Composer,EffectsRender,Datamosh,ExportRenderer,LUTStore}.swift ../objekat/Video/Hydra{Script,Render}.swift \
+//         ../objekat/Shared/{VideoTimeMap,VideoExportFormat,VideoTransform,VideoHydra,VideoCurves,WaveformShaping,SeriesLocation}.swift \
+//         ../objekat/SoundObject/{FadeCurve,DrawnGain,Automation,AutomationCurveMath,AutomationCurveShape,SpeedWarp}.swift \
+//         shim_send_range.swift shim_video_clock.swift test_video_composer_opacity.swift -o /tmp/vcomp86 && arch -x86_64 /tmp/vcomp86
 //
 // Exit: 0 if every assertion passes, 1 otherwise.
 
@@ -129,6 +136,18 @@ enum VideoComposerOpacityTest {
     if let zero = render([L(100, 1), L(200, 0)]) {
         check("a front layer at opacity 0 leaves the one behind untouched", near(pixel(zero, 32, 18), 100))
     } else { check("a transparent front renders", false) }
+
+    // More than two (S-VID-03): each fade is mixed by itself, then laid over the rest.
+    func M(_ v: UInt8, _ a: Double) -> VideoComposer.Input { var i = L(v, a); i.mixesBehind = true; return i }
+    if let deep = render([L(40, 1), L(200, 0.5), M(100, 0.5)]) {
+        check("a crossfade over a third picture lets none of it through: 150", near(pixel(deep, 32, 18), 150), "\(pixel(deep, 32, 18))")
+    } else { check("three layers render", false) }
+    if let under = render([L(200, 0.5), M(100, 0.5), L(50, 0.5)]) {
+        check("a layer at 0.5 over a crossfade: (50 + 150) / 2 = 100", near(pixel(under, 32, 18), 100), "\(pixel(under, 32, 18))")
+    } else { check("an overlay over a crossfade renders", false) }
+    if let plain = render([L(40, 1), L(200, 0.5), L(100, 1), L(180, 0.25)]) {
+        check("four layers, each over the one below: 0.25 x 180 + 0.75 x 100 = 120", near(pixel(plain, 32, 18), 120), "\(pixel(plain, 32, 18))")
+    } else { check("four layers render", false) }
 
     // Letterbox: a 4:3 layer in a 16:9 canvas leaves bands the layer behind shows through.
     if let box = render([L(50, 1), L(200, 1, w: 32, h: 24)]) {

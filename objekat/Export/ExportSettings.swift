@@ -27,9 +27,9 @@ struct ExportSettings: Equatable {
     enum FileFormat: String, CaseIterable, Identifiable {
         // The order is the segmented picker's order. FLAC sits last: the rawValues are persisted
         // (the last format used), so adding a case here changes nothing for what is already stored.
-        // MP4 (H.264 + AAC): the mix AND the composed picture, offered only when the project holds a
-        // picture object. @see VideoExportRenderer
-        case wav, mp3, flac, mp4
+        // MP4 (H.264 or H.265, AAC) and MOV (ProRes 422, 24-bit PCM): the mix AND the composed picture, offered
+        // only when the project shows one. @see VideoExportRenderer, VideoEncoding
+        case wav, mp3, flac, mp4, mov
         var id: String { rawValue }
         var label: String {
             switch self {
@@ -37,19 +37,27 @@ struct ExportSettings: Equatable {
             case .mp3:  return "MP3"
             case .flac: return "FLAC"
             case .mp4:  return "MP4"
+            case .mov:  return "MOV"
             }
         }
         var fileExtension: String { rawValue }
 
-        /// True for the formats rendered at an integer bit depth (16 or 24) — the ones that offer
-        /// the bit-depth choice and the dithering. WAV is written straight from the render; FLAC is
+        /// True for the formats whose sound is rendered at an integer bit depth: the ones that offer the
+        /// dithering, and the depth when there is a choice (a movie always holds 24 bits). WAV is written straight from the render; FLAC is
         /// rendered as a WAV of that depth and converted at the end (exact, read back). MP3 goes
         /// through a floating-point intermediate wave and is encoded from it. FLAC is integer-only:
         /// unlike WAV it has no 32-bit float, so the level above 0 dBFS (if any) is clipped at the file.
-        var isIntegerPCM: Bool { self != .mp3 && self != .mp4 }
+        var isIntegerPCM: Bool { !bitDepths.isEmpty }
+        var bitDepths: [Int] {
+            switch self {
+            case .wav, .flac: return [16, 24]
+            case .mov: return [24]
+            case .mp3, .mp4: return []
+            }
+        }
 
         /// A video file: the picture is encoded after the audio render (@see VideoExportRenderer).
-        var isVideo: Bool { self == .mp4 }
+        var isVideo: Bool { self == .mp4 || self == .mov }
 
         /// The sample rates offered. MP3 (MPEG-1 Layer III) only knows 32 / 44.1 / 48 kHz — offering
         /// 88.2 or 96 kHz would make no sense, the encoder would resample. FLAC takes the same rates
@@ -87,6 +95,9 @@ struct ExportSettings: Equatable {
     /// (material still to be processed) as well as 24 bits with it. Not applicable to MP3, whose
     /// intermediate render is floating point — nothing is quantised there.
     var dithering: Bool = true
+    /// A video only: its codec and quality, its size and rate (nil = the first picture of the range).
+    var video = VideoEncoding()
+    var videoFrame = VideoFrameChoice()
     /// Destination folder — the project's folder by default (@see EditViewModel+Export).
     var folder: URL = FileManager.default.homeDirectoryForCurrentUser
     /// The file's name, extension excluded — what `destinationURL` is made of. The panel fills it
@@ -106,6 +117,11 @@ struct ExportSettings: Equatable {
     /// export a range WITHOUT moving the user's markers: a script has no business leaving traces
     /// in the project to render a file. @see EditViewModel.exportTimeRange
     var explicitRange: ClosedRange<Double>? = nil
+    /// Set with `explicitRange` when that span is a whole project frozen by the queue: the file still goes on until
+    /// the tails have died out.
+    var spanIsWholeProject: Bool = false
+    /// The file lets the tails finish after the last object (M-EXP-14, @see ExportTail).
+    var letsTailsFinish: Bool { spanIsWholeProject || (rangeMode == .wholeProject && explicitRange == nil) }
     /// `regions` scope only: the regions to render, imposed — the API's way, which must not touch
     /// the ticks the panel keeps. nil = the panel's own selection. @see EditViewModel+ExportRegions
     var regionIDs: [UUID]? = nil
@@ -123,7 +139,7 @@ struct ExportSettings: Equatable {
         if !format.sampleRates.contains(sampleRate) {
             sampleRate = format.sampleRates.contains(48000) ? 48000 : (format.sampleRates.first ?? 48000)
         }
-        if bitDepth != 16 && bitDepth != 24 { bitDepth = 24 }
+        if !(format.isIntegerPCM ? format.bitDepths : [16, 24]).contains(bitDepth) { bitDepth = 24 }
     }
 
     /// A short label for a sample rate: '44.1 kHz', '96 kHz'.
@@ -198,6 +214,8 @@ struct ExportJob: Equatable {
     /// the panel's IN/OUT fields go on being editable under a running export, and the waveform's
     /// width must stand for what is BEING rendered, not for what would be rendered now.
     var renderedDuration: Double = 0
+    /// What the engine was asked to render: `renderedDuration`, until a whole project is cut where its tails end.
+    var askedDuration: Double = 0
     var settings: ExportSettings
     /// The name of the project this render was LAUNCHED from. A render on a copy outlives the tab
     /// it started in — the hand can go and work in another one — so the strip and `export.status`

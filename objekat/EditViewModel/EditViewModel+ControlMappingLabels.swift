@@ -70,9 +70,9 @@ extension EditViewModel {
             let plugin = controlPluginName(key, in: stem.plugins)
             let what = [plugin, controlParamName(key, paramID)].compactMap { $0 }.joined(separator: " · ")
             return (stem.name, what)
-        case .objectSwitch(let id, _):
-            guard let o = find(id: id) else { return (missing, L("mapping.target.mute")) }
-            return (displayName(of: o), L("mapping.target.mute"))
+        case .objectSwitch(let id, let kind):
+            let what = kind == .solo ? L("mapping.target.solo") : L("mapping.target.mute")
+            return (find(id: id).map { displayName(of: $0) } ?? missing, what)
         case .action(let action):
             return ("", controlActionLabel(action))
         }

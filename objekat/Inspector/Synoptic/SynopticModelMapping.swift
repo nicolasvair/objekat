@@ -157,7 +157,7 @@ extension EditViewModel {
         let newPlug = makeObjectPlugin(available)
         pushUndo()
         updateChainPlugins(objectID) { $0 = Self.inserting(newPlug, into: location, at: index, plugins: plugins) }
-        if compileRack(objectID: objectID).contains(newPlug.id) {
+        if takeBackUnresolved(newPlug.id, host: objectID, failed: compileRack(objectID: objectID)) {
             availablePlugins.removeAll { $0.identifier == available.identifier && $0.formatName == available.formatName }
         } else if newPlug.isBuiltIn {
             openBuiltInPluginEditor(plug: newPlug)

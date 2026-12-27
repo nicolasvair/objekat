@@ -10,8 +10,8 @@ Every fixture audio track carries ONE impulse at a known instant of the MOVIE's 
 the mix is rendered by the REAL engine export (`export.run`, 24-bit WAV, 48 kHz), and the position of
 every click is read back: the gap to `group start + impulse instant` must be 0 samples.
 
-Covered: AAC-M4A from a MOV and from an MP4, PCM 16 / 24 / 32-float (depth kept), an audio that starts
-AFTER the picture (AAC and PCM), two audio tracks (the alternate one comes in muted), a 44.1 kHz track
+Covered: AAC-M4A from a MOV and from an MP4, PCM 16 / 24 / 32-integer / 32-float and ALAC 16 / 24 (depth
+kept), an audio that starts AFTER the picture (AAC kept and moved, PCM padded), two audio tracks (the alternate one comes in muted), a 44.1 kHz track
 (resampled by the engine: the gap is REPORTED and held to one sample). The "fallback" row of the plan
 (a stream that fails the engine-reader verification) cannot be forced through the API: it is carried by
 `test_video_audio_align.swift`, and any import here that falls back reports `fallback_reason`.
@@ -37,9 +37,12 @@ CASES = [
     ("pcm16.mov",          [2.0], "wav16", 0.0),
     ("pcm24.mov",          [2.0], "wav24", 0.0),
     ("pcm32f.mov",         [2.0], "wav32f", 0.0),
-    ("late_audio.mp4",     [4.0], None,    1.5),
-    ("late_aac.mov",       [4.0], None,    1.5),
-    ("late_audio_pcm.mov", [4.0], "wav24", 1.5),
+    ("pcm32i.mov",         [2.0], "wav32", 0.0),
+    ("alac16.mov",         [2.0], "wav16", 0.0),
+    ("alac24.mov",         [2.0], "wav24", 0.0),
+    ("late_audio.mp4",     [4.0], "kept",  1.5),
+    ("late_aac.mov",       [4.0], "kept",  1.5),
+    ("late_audio_pcm.mov", [4.0], "wav24", 0.0),
     ("disabled.mov",       [2.0], "wav16", 0.0),
     ("multi.mov",          [2.0, 5.0], "wav16", 0.0),
     ("sr44.mov",           [2.0], "wav16", 0.0),
@@ -79,16 +82,15 @@ with ObjekatClient(SOCK) as c:
         # the clip carries the track's own start inside the movie
         aid = r["audio_ids"][0]
         clip_start = flat[aid]["startTime"]
-        # A late track is either padded with silence (clip at the group's start) or kept with its own start:
-        # both are right as long as the click lands (below). The geometry is reported.
-        check("%s: first audio clip starts at the group start (padded) or at its own start +%.1f" % (name, audio_off),
-              abs(clip_start - start) < 1e-6 or abs(clip_start - (start + audio_off)) < 1e-6, "%s vs %s / %s" % (clip_start, start, start + audio_off))
+        # A late stream is kept, its object laid where it starts; a late WAV is padded and starts with the group.
+        check("%s: the audio object starts %+.1f s from the group" % (name, audio_off),
+              abs(clip_start - (start + audio_off)) < 1e-4, "%s vs %s" % (clip_start, start + audio_off))
         print("info  %s: audio clip at %+.3f s from the group start, written=%s, reason=%s" % (name, clip_start - start, t0["written"], t0["fallback_reason"]))
         # depth of the file on disk
         f = os.path.join(PROJ, flat[aid]["kind"]["filePath"]) if not flat[aid]["kind"]["filePath"].startswith("/") else flat[aid]["kind"]["filePath"]
         if f.endswith(".wav"):
             tag, ch, sr, bits = wav_header(f)
-            exp_bits = {"wav16": 16, "wav24": 24, "wav32f": 32}.get(t0["written"])
+            exp_bits = {"wav16": 16, "wav24": 24, "wav32": 32, "wav32f": 32}.get(t0["written"])
             check("%s: extracted WAV has depth %s bits (tag %s)" % (name, exp_bits, tag), bits == exp_bits and (tag == 3) == (t0["written"] == "wav32f"), "bits %s tag %s" % (bits, tag))
 
     # two enabled tracks come in audible; a DISABLED track comes in MUTED (and is heard once unmuted).

@@ -167,7 +167,7 @@ with ObjekatClient(SOCK) as c:
     cmd("edit.undo"); check("D one undo", lanes(x, y) == [1, 2], lanes(x, y))
     r = drag(y, -5, (x, y)); check("D stopped at row 0 as a block", lanes(x, y) == [0, 1], (r, lanes(x, y)))
     (x, y, z), _ = buses((0, 1, 2)); r = drag(x, 1, (x, y))
-    check("D the bus met takes the row left", lanes(x, y, z) == [1, 2, 0], lanes(x, y, z))
+    check("D a row held by another bus: refused whole", not r["moved"] and lanes(x, y, z) == [0, 1, 2], lanes(x, y, z))
     (x, y), (k,) = buses((0, 3), (4,)); r = drag(x, 1, (x, y))
     check("D one row taken by a clip: refused whole", not r["moved"] and lanes(x, y, k) == [0, 3, 4], (r, lanes(x, y, k)))
     (x, y), (k,) = buses((0, 1), (2,)); r = drag(x, 1, (x, y, k))
@@ -175,9 +175,10 @@ with ObjekatClient(SOCK) as c:
     check("D … and never in time", spans("clip") == [(3, 5)], spans("clip"))
     cmd("edit.undo"); check("D mixed: one undo", lanes(x, y, k) == [0, 1, 2], lanes(x, y, k))
     (x, y), (k,) = buses((0, 1), (3,)); r = drag(x, 1, (x,))
-    check("D one bus alone: the swap, as before", lanes(x, y) == [1, 0], lanes(x, y))
+    check("D one bus alone: refused too", not r["moved"] and lanes(x, y) == [0, 1], lanes(x, y))
+    (x, y), _ = buses((0, 1))
     cmd("project.set_time_lock", locked=True); r = drag(x, 1, (x, y))
-    check("D time locked: rows still move", lanes(x, y) == [2, 1], (r, lanes(x, y)))
+    check("D time locked: rows still move", lanes(x, y) == [1, 2], (r, lanes(x, y)))
 
     # ── E. the hidden window never counts ───────────────────────────────────────────────────
     def mix(clips=((4, 0),), row=1):
@@ -189,22 +190,24 @@ with ObjekatClient(SOCK) as c:
     cmd("edit.undo"); check("E … one undo", at(k, x) == [(4, 2, 0), (2, 7, 1)], at(k, x))
     cmd("debug.move_drop", id=k, ids=[x], dt=-9.0, dl=0)
     check("E the aux does not hold the clip back before 0", at(k, x) == [(0, 2, 0), (2, 7, 1)], at(k, x))
-    x, (k, m) = mix(((4, 0), (5, 2))); cmd("debug.move_drop", id=k, ids=[x], dt=1.0, dl=1)
-    check("E the aux landing on a clip's row: own row, the clip intact",
-          at(k, x, m) == [(5, 2, 1), (2, 7, 3), (5, 2, 2)], at(k, x, m))
-    cmd("edit.undo"); check("E … one undo", at(k, x, m) == [(4, 2, 0), (2, 7, 1), (5, 2, 2)], at(k, x, m))
-    x, (k,) = mix(); cmd("debug.move_drop", id=k, dt=0.0, dl=1)
-    check("E a clip dropped on the aux's row: the aux whole, on its own row",
-          at(k, x) == [(4, 2, 1), (2, 7, 2)] and len(olist()) == 2, olist())
+    def turned_down(name, **kw):
+        try: cmd(name, **kw); return False
+        except Exception as e: return "infinite bus" in str(e)
+    x, (k, m) = mix(((4, 0), (5, 2)))
+    check("E the aux landing on a clip's row: refused", turned_down("debug.move_drop", id=k, ids=[x], dt=1.0, dl=1)
+          and at(k, x, m) == [(4, 2, 0), (2, 7, 1), (5, 2, 2)], at(k, x, m))
+    x, (k,) = mix()
+    check("E a clip dropped on the aux's row: refused", turned_down("debug.move_drop", id=k, dt=0.0, dl=1)
+          and at(k, x) == [(4, 2, 0), (2, 7, 1)] and len(olist()) == 2, olist())
     g0 = add(1, 2, 5); g = cmd("group.create", ids=[g0])["id"]; inf(g); cmd("group.expand", id=g, expanded=True)
     cmd("debug.move_drop", id=k, ids=[g], dt=2.0, dl=0)
     check("E an infinite group carried along: its content stays in time", at(g0)[0][:2] == (1, 2) and at(k)[0][0] == 6, olist())
 
     x, (k,) = mix(); cmd("timesel.set", start=1.0, end=10.0, lanes=[0, 1]); cmd("debug.timesel_translate", dt=3.0)
     check("E zone carried: the aux stays", at(k, x) == [(7, 2, 0), (2, 7, 1)], at(k, x))
-    cmd("edit.undo"); cmd("timesel.set", start=1.0, end=10.0, lanes=[0, 1]); cmd("debug.timesel_translate", dt=0.0, dl=1)
-    check("E zone carried onto the aux's row: the aux whole, below", at(k, x) == [(4, 2, 1), (2, 7, 2)], at(k, x))
-    cmd("edit.undo"); check("E … one undo", at(k, x) == [(4, 2, 0), (2, 7, 1)], at(k, x))
+    cmd("edit.undo"); cmd("timesel.set", start=1.0, end=10.0, lanes=[0, 1])
+    check("E zone carried onto the aux's row: refused", turned_down("debug.timesel_translate", dt=0.0, dl=1)
+          and at(k, x) == [(4, 2, 0), (2, 7, 1)], at(k, x))
     a, b, g = group_fixture(True); rows = sorted({o["display_lane"] for o in olist()})
     cmd("timesel.set", start=0.0, end=14.0, lanes=rows); cmd("debug.timesel_translate", dt=3.0)
     check("E zone over an OPEN infinite group: its content moves, not the bus",

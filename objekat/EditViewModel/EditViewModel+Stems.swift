@@ -36,11 +36,16 @@ extension EditViewModel {
 
         // The order of the titles IS that of `choices`: the automatic policy takes the
         // first, hence the stem at the head of the toolbar (Main if it is concerned).
+        if let raw = CommandQuestion.current?.params["stem"], case .string(let s) = raw, let id = UUID(uuidString: s),
+           choices.contains(where: { $0.id == id }) { return .stem(id == mainStemID ? nil : id) }
         let titles = choices.map { $0.id == mainStemID ? L("stem.main.name") : $0.name }
         guard let index = choose(L("stem.choose.title"),
                                  L("stem.choose.info"),
                                  options: titles,
-                                 confirmTitle: L("stem.choose.confirm"))
+                                 confirmTitle: L("stem.choose.confirm"),
+                                 hint: "the objects are on several stems: pass stem, one of "
+                                     + choices.map { "\($0.id.uuidString) (\($0.id == mainStemID ? "Main" : $0.name))" }
+                                       .joined(separator: ", "))
         else { return .cancelled }
 
         let picked = choices[index]
@@ -76,9 +81,8 @@ extension EditViewModel {
         return stems.first(where: { $0.id == sid }) ?? stems.first
     }
 
-    // A note on undo: the DISCRETE operations (creating/deleting/renaming/recolouring/detaching a
-    // stem) push an undo; setStemGain stays undo-free (a continuous setting during a
-    // drag, the same convention as updateVolume — the gesture's undo is pushed by the caller).
+    // Creating, deleting, renaming, recolouring, detaching a stem: each pushes its undo. A stem has no level of its own
+    // (M-MIX-11): a gain stage in its chain gives it one.
     @discardableResult
     func addStem(name: String, colorIndex: Int = 1, format: StemFormat = .stereo) -> UUID {
         pushUndo()
@@ -135,10 +139,18 @@ extension EditViewModel {
     /// Does NOT touch the clips' custom colours: those left on "the stem's colour"
     /// (`colorIndex == nil`) repaint by themselves, and clips with a custom colour see only
     /// their stem band (the top 10%) update — it is all reactive through `stemColor(for:)`.
-    func recolorStem(id: UUID, colorIndex: Int) {
+    /// `hex`: a FREE colour (0xRRGGBB); one of the palette's is taken as the palette's.
+    func recolorStem(id: UUID, hex: Int) {
+        if let k = ObjekatPalette.stemsHex.firstIndex(of: hex & 0xFFFFFF) { recolorStem(id: id, colorIndex: k) }
+        else { recolorStem(id: id, colorIndex: nil, hex: hex & 0xFFFFFF) }
+    }
+    func recolorStem(id: UUID, colorIndex: Int) { recolorStem(id: id, colorIndex: colorIndex, hex: nil) }
+
+    private func recolorStem(id: UUID, colorIndex: Int?, hex: Int?) {
         guard let i = stems.firstIndex(where: { $0.id == id }) else { return }
         pushUndo()
-        stems[i].colorIndex = colorIndex
+        if let colorIndex { stems[i].colorIndex = colorIndex }
+        stems[i].colorHex = hex
         isDirty = true
     }
 
@@ -190,6 +202,20 @@ extension EditViewModel {
     func assignStemSelected(stemID: UUID) {
         guard !selectedIDs.isEmpty else { return }
         for id in selectedIDs { assignStem(objectID: id, stemID: stemID) }
+        if let why = stemRefusal(for: selectedIDs) { refuse(why) }
+    }
+
+    /// Why some of `ids` cannot choose a stem (nil = they all can): a picture has none, a child leaves through its
+    /// group (M-MIX-06, M-MIX-07) — unless that group is taken along.
+    func stemRefusal(for ids: Set<UUID>) -> String? {
+        let objects = ids.compactMap { find(id: $0) }
+        if objects.contains(where: { o in
+            var up = parentGroup(for: o.id)
+            guard up != nil else { return false }
+            while let g = up { if ids.contains(g.id) { return false }; up = parentGroup(for: g.id) }
+            return true
+        }) { return L("refusal.stem.child") }
+        return objects.contains(where: \.isPicture) ? L("refusal.stem.picture") : nil
     }
 
     // MARK: - Reordering the bar
@@ -218,10 +244,12 @@ extension EditViewModel {
     /// "Stem <new number>". A name the user typed is never touched. The Main is out of scope.
     /// No undo push of its own: always called inside a mutation that has already pushed one.
     func renumberDefaultStemNames() {
+        var renamed: [(id: UUID, name: String)] = []
         for i in stems.indices.dropFirst() where Self.isDefaultStemName(stems[i].name) {
             let name = "Stem \(i + 1)"
-            if stems[i].name != name { stems[i].name = name }
+            if stems[i].name != name { stems[i].name = name; renamed.append((stems[i].id, name)) }
         }
+        followRenames(renamed)                    // the FX link bins made from these stems (M-MIX-04)
     }
 
     static func isDefaultStemName(_ name: String) -> Bool {
@@ -230,36 +258,13 @@ extension EditViewModel {
         return !digits.isEmpty && digits.allSatisfy(\.isASCII) && digits.allSatisfy(\.isNumber)
     }
 
-    // MARK: - Mixer (increment 1): the gain + meter of the stems and of the master
+    // MARK: - The meters of the stems and of the master
 
     /// The 0..1 (peak) level at the bus's output, to be polled for the meter. Main = the general output (master).
     func stemLevel(_ stemID: UUID) -> Float {
         guard let engine else { return 0 }
         if stemID == mainStemID { return engine.audioLevelForMaster() }
         return engine.audioLevel(forStem: stemID.uuidString)
-    }
-
-    /// The bus gain in dB (the model; nil ⇒ 0). Main = the master volume.
-    func stemGainDb(_ stemID: UUID) -> Float {
-        stems.first(where: { $0.id == stemID })?.gainDb ?? 0
-    }
-
-    /// Sets the bus gain live (engine) + persists it in the model.
-    func setStemGain(_ stemID: UUID, dB: Float) {
-        guard let i = stems.firstIndex(where: { $0.id == stemID }) else { return }
-        stems[i].gainDb = dB
-        if stemID == mainStemID { engine?.setMasterGain(dB) }
-        else { engine?.setStemGain(dB, stemID: stemID.uuidString) }
-        isDirty = true
-    }
-
-    /// Reapplies the remembered bus gains to the engine (to be called after loading a project).
-    func syncStemGains() {
-        for stem in stems {
-            let dB = stem.gainDb ?? 0
-            if stem.id == mainStemID { engine?.setMasterGain(dB) }
-            else { engine?.setStemGain(dB, stemID: stem.id.uuidString) }
-        }
     }
 
     /// The routing of a stem's output to the Main (master). false = a detached bus (no longer
@@ -294,8 +299,8 @@ extension EditViewModel {
     /// Toggles a stem's mute (all of its objects at once). The Main cannot be muted. The items
     /// assigned to the stem are dimmed in the timeline (see isMutedInMix).
     func toggleStemMute(_ stemID: UUID) {
-        guard stemID != mainStemID,
-              let i = stems.firstIndex(where: { $0.id == stemID }) else { return }
+        guard stemID != mainStemID else { refuse(L("refusal.stem.muteMain")); return }
+        guard let i = stems.firstIndex(where: { $0.id == stemID }) else { return }
         pushUndo()
         stems[i].muted.toggle()
         refreshAudibility()

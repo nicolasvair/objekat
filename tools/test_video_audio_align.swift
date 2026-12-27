@@ -52,6 +52,15 @@ func extractAll(_ url: URL, folder: URL) async -> (VideoProbe.Info, [VideoAudioE
     return (info, out)
 }
 
+/// The first channel's sample at `frame` of a 32-bit integer WAV, untouched.
+func int32Sample(of url: URL, frame: Int) -> Int32? {
+    guard let f = try? AVAudioFile(forReading: url, commonFormat: .pcmFormatInt32, interleaved: false),
+          let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: 1) else { return nil }
+    f.framePosition = AVAudioFramePosition(frame)
+    guard (try? f.read(into: b, frameCount: 1)) != nil else { return nil }
+    return b.int32ChannelData?[0][0]
+}
+
 @main
 enum VideoAudioAlignTest {
   static func main() async {
@@ -121,7 +130,8 @@ enum VideoAudioAlignTest {
 
     // MARK: 3. PCM in a MOV -> WAV at the PCM's depth, padded to the movie
     for (kind, depth, label) in [(VideoFixtureSpec.Audio.Kind.pcm16, VideoAudioRule.WavDepth.int16, "PCM16"),
-                                 (.pcm24, .int24, "PCM24"), (.pcm32f, .float32, "PCM32f")] {
+                                 (.pcm24, .int24, "PCM24"), (.pcm32f, .float32, "PCM32f"),
+                                 (.pcm32i, .int32, "PCM32i"), (.alac16, .int16, "ALAC16"), (.alac24, .int24, "ALAC24")] {
         if let url = await make("pcm_\(label)", "mov", { s in
             s.bFrames = false
             s.audio = [.init(kind: kind, sampleRate: 48000, channels: 2, impulseSeconds: 2.0)]
@@ -132,6 +142,11 @@ enum VideoAudioAlignTest {
             if let r = EngineLikeAudioReader(url: e.url) {
                 let p = peakIndex(r.read(maxFrames: Int(3 * r.sampleRate)))
                 check("\(label): impulse at 2.000 s EXACTLY", p.index == 96000, "index \(p.index)")
+                if kind == .pcm32i {
+                    // The bits themselves: the last ones are what a float (or a 24-bit file) would lose.
+                    check("PCM32i: the impulse is the source's own 32 bits", int32Sample(of: e.url, frame: 96000) == VideoFixtures.int32Impulse,
+                          "\(String(describing: int32Sample(of: e.url, frame: 96000)))")
+                }
                 check("\(label): WAV spans the movie (+-1 frame)",
                       abs(r.lengthFrames - Int64((info.movieDuration * 48000).rounded())) <= 1,
                       "\(r.lengthFrames) vs \(info.movieDuration * 48000)")
@@ -139,19 +154,18 @@ enum VideoAudioAlignTest {
         } else { check("\(label) case ran", false) }
     }
 
-    // MARK: 4. Late-start audio -> padded 16-bit WAV, still exact
+    // MARK: 4. Late-start audio -> the stream is kept, and says where it starts
     if let url = await make("aac_late", "mov", { s in
         s.bFrames = false
         s.audio = [.init(kind: .aac, sampleRate: 48000, channels: 2, impulseSeconds: 2.0, startSeconds: 1.0, seconds: 2.0)]
-    }), let (info, ex) = await extractAll(url, folder: out), ex.count == 1 {
+    }), let (_, ex) = await extractAll(url, folder: out), ex.count == 1 {
         let e = ex[0]
-        check("late AAC: falls back on a 16-bit WAV", e.written == .wav(.int16), "\(e.written)")
-        print("      late AAC: probe start \(info.audioTracks[0].start), fallback reason: \(e.fallbackReason ?? "none")")
+        check("late AAC: the stream is KEPT", e.written == .keptStream, "\(e.written) \(e.fallbackReason ?? "")")
+        check("late AAC: it starts at 1.000 s of the movie", abs(e.start - 1.0) < 0.5 / 48000, "\(e.start)")
         if let r = EngineLikeAudioReader(url: e.url) {
             let p = peakIndex(r.read(maxFrames: Int(3 * r.sampleRate)))
-            check("late AAC: impulse at 2.000 s after padding (+-1 sample)", abs(p.index - 96000) <= 1, "index \(p.index)")
-            check("late AAC: WAV spans the movie", abs(Double(r.lengthFrames) / 48000 - info.movieDuration) < 1e-3)
-        } else { check("late AAC: engine door opens the WAV", false) }
+            check("late AAC: impulse 1.000 s into the file (+-1 sample)", abs(p.index - 48000) <= 1, "index \(p.index)")
+        } else { check("late AAC: engine door opens the file", false) }
     } else { check("late AAC case ran", false) }
 
     // MARK: 5. Short audio (ends before the picture) -> WAV padded at the tail

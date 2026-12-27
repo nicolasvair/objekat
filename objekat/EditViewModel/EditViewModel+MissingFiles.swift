@@ -135,6 +135,37 @@ extension EditViewModel {
         if found != missingPaths { missingPaths = found }
     }
 
+    /// The names of the sounds that an export of these ranges would leave silent, their file not found: asked of
+    /// the disk now. A clip outside the window of its groups is not heard, so it does not count; in a looping
+    /// group any child may come back at any moment, so it does.
+    func missingSoundNames(in ranges: [ClosedRange<Double>]) -> [String] {
+        rescanMissingFiles()
+        let silenced = objectsWithoutTheirFile
+        guard !missingPaths.isEmpty || !silenced.isEmpty else { return [] }
+        var names: [String] = []
+        func walk(_ list: [SoundObject], from lo: Double, to hi: Double, looped: Bool) {
+            for o in list {
+                var a = lo, b = hi
+                if !o.isInfiniteBus, !looped {
+                    a = max(a, o.startTime); b = min(b, o.startTime + o.duration)
+                }
+                guard b > a, ranges.contains(where: { $0.upperBound > a && $0.lowerBound < b }) else { continue }
+                switch o.kind {
+                case .clip(let path, _, _, _, _):
+                    guard !path.isEmpty, missingPaths[path] != nil || silenced.contains(o.id) else { continue }
+                    let name = (path as NSString).lastPathComponent
+                    if !names.contains(name) { names.append(name) }
+                case .group(let children, _):
+                    walk(children, from: a, to: b, looped: looped || o.loopEnabled)
+                case .aux, .midiClip:
+                    break
+                }
+            }
+        }
+        walk(items, from: -.infinity, to: .infinity, looped: false)
+        return names
+    }
+
     /// The disk verdict for one path. `nil` = the file is there.
     ///
     /// The volume rule, and its own trap: an external drive lives under `/Volumes/<name>`, and a

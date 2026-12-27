@@ -148,16 +148,16 @@ struct Main {
         check(sweepOK, "400 random polylines: rounded corners never overshoot a leg, one quad per corner")
 
         // 2. State and opacity.
-        check(SendWire.state(of: send("a", .postFader)) == .live, "an enabled send is live")
-        check(SendWire.state(of: send("a", .postFader, enabled: false)) == .off, "a switched-off send is off")
-        check(SendWire.state(of: send("a", .postFader, refusal: "nope")) == .refused, "a refused send is refused")
-        check(SendWire.state(of: send("a", .postFader, enabled: false, refusal: "x")) == .refused, "refusal wins over off")
+        check(SendWire.state(of: send("a", .end)) == .live, "an enabled send is live")
+        check(SendWire.state(of: send("a", .end, enabled: false)) == .off, "a switched-off send is off")
+        check(SendWire.state(of: send("a", .end, refusal: "nope")) == .refused, "a refused send is refused")
+        check(SendWire.state(of: send("a", .end, enabled: false, refusal: "x")) == .refused, "refusal wins over off")
         check(SendWire.opacity(.live) > SendWire.opacity(.off) && SendWire.opacity(.off) == SendWire.opacity(.refused),
               "a live wire is brighter than a dim one")
 
         // 3. The handle, over a sweep of layouts.
         let trunk = SynopticNode.series([plug("A"), plug("B"), plug("C")])
-        let slots: [SynopticSendSlot] = [.input, .chain(1), .chain(2), .chain(3), .preFader, .postFader]
+        let slots: [SynopticSendSlot] = [.input, .chain(1), .chain(2), .chain(3), .end]
         var layouts = 0, handles = 0
         var handleOK = true
         var rng2 = LCG(s: 42)
@@ -194,18 +194,18 @@ struct Main {
         check(handleOK, "\(handles) handles over \(layouts) layouts: on the wire, left of their '+', over nothing, none over another")
 
         // Sends at one tap take successive ranks, one handle's width apart.
-        let three = [send("a", .postFader), send("b", .postFader), send("c", .postFader)]
+        let three = [send("a", .end), send("b", .end), send("c", .end)]
         let d3 = layout(trunk, sends: three)
         let ranks = d3.sendCards.map { SendWire.rank(of: $0, in: d3.sendCards) }
         check(ranks == [0, 1, 2], "three sends at one tap: ranks 0, 1, 2 (\(ranks))")
         let xs = d3.sendCards.enumerated().map { SendWire.handleCenter(of: $1, rank: ranks[$0]).x }
         check(abs((xs[0] - xs[1]) - SendWire.handleDiameter) < 1e-9 && abs((xs[1] - xs[2]) - SendWire.handleDiameter) < 1e-9,
               "ranked handles are one handle's width apart")
-        let lone = layout(trunk, sends: [send("x", .input), send("y", .preFader)])
+        let lone = layout(trunk, sends: [send("x", .input), send("y", .end)])
         check(lone.sendCards.allSatisfy { SendWire.rank(of: $0, in: lone.sendCards) == 0 }, "sends at different taps are all rank 0")
 
         // A handle never goes past its own gutter, however many share the tap.
-        let many = layout(trunk, sends: (0..<12).map { send("m\($0)", .postFader) })
+        let many = layout(trunk, sends: (0..<12).map { send("m\($0)", .end) })
         check(many.sendCards.allSatisfy { c in
             SendWire.handleCenter(of: c, rank: SendWire.rank(of: c, in: many.sendCards)).x > c.gutterX
         }, "12 sends at one tap: every handle stays right of its gutter")
@@ -213,8 +213,8 @@ struct Main {
         // The wire's path starts at the tap and comes in at the column's top, on its axis; it carries on DOWN
         // into the column (its first segment), and every arrow points DOWN at what it arrives at (request 5,
         // 13 October 2026: a send drawn like the object).
-        for (tag, dd) in [("no plugin", layout(trunk, sends: [send("e", .postFader)])),
-                          ("two plugins", layout(trunk, sends: [send("p", .postFader, plugins: 2)]))] {
+        for (tag, dd) in [("no plugin", layout(trunk, sends: [send("e", .end)])),
+                          ("two plugins", layout(trunk, sends: [send("p", .end, plugins: 2)]))] {
             let c = dd.sendCards[0]
             let pts = SendWire.points(of: c)
             check(pts.first == c.tapDot, "\(tag): the wire starts at the tap dot")
@@ -239,7 +239,7 @@ struct Main {
         }
 
         // 4. A send's "+": the trunk's own gesture, restricted to a gain stage.
-        let boxed = send("b", .postFader, plugins: 2)
+        let boxed = send("b", .end, plugins: 2)
         let db = layout(trunk, sends: [boxed])
         let c = db.sendCards[0]
         let tail = SynopticPlusKey.sendChain(aux: boxed.id, index: 2)

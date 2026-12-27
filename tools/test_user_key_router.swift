@@ -11,9 +11,7 @@
 // From the repository root (the model's file list, as `test_control_router.swift`'s header spells it, without the router's
 // own five, plus the three files of this increment):
 //
-//     cd tools && swiftc -parse-as-library $(grep '^//         \.\./objekat' test_control_router.swift \
-//         | grep -v 'ControlEvent.swift\|ControlExpert\|ControlRouter\|ControlActivityIndex\|ControlUndoCoalescer' \
-//         | sed 's#^// *##; s# \\$##') \
+//     cd tools && swiftc -parse-as-library @sound_object.files ../objekat/SoundObject/PluginIDUniqueness.swift \
 //         ../objekat/Shared/ComputerKeyboardMap.swift ../objekat/Shared/AppShortcutCatalog.swift \
 //         ../objekat/ControlMapping/UserKeyRouter.swift test_user_key_router.swift -o /tmp/ukr && /tmp/ukr
 //

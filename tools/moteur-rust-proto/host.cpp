@@ -135,7 +135,7 @@ static bool stream (Sound& s, const juce::File& file, const juce::AudioFormatRea
     s.stream = op_stream_create (s.frames, ch, dev, [] (void* c, int64_t from, int32_t n, float* const* out) { return (int32_t) ((DiskFile*) c)->read (from, n, out); }, [] (void* c) { delete (DiskFile*) c; }, f.release());
     return true;
 }
-struct SendDef { OPSend s; juce::String to; bool wet = false; OPNode node {}; std::vector<FxDef> fx {}; };
+struct SendDef { OPSend s; juce::String to; bool wet = false, follows = true; OPNode node {}; std::vector<FxDef> fx {}; };
 // Le tempo et la tête de lecture, comme les donne Tracktion : la position du bloc en cours sur ce fil, sinon la dernière connue.
 struct Head { int64_t time = 0; int32_t playing = 0; }; static thread_local Head tlHead;
 // Un rendu a le sien : il tourne pendant la lecture, à une autre fréquence.
@@ -151,7 +151,7 @@ static Transport gTransport;
 struct Plan {
     Transport* transport = &gTransport;
     // Sous un solo, l'app a déjà composé qui se tait (« listening ») : les muets et les envois du document sont le dernier mot.
-    bool listened = false, detach = false; juce::StringArray wetOnly;      // detach : un stem détaché du Main ne s'y entend pas (en lecture ; un export le garde, comme sous Tracktion)
+    bool listened = false, detach = false; juce::StringArray wetOnly, shutKeys;      // detach : un stem détaché du Main ne s'y entend pas (en lecture ; un export le garde, comme sous Tracktion)
     const std::map<juce::String, juce::XmlElement>* living = nullptr;      // dans l'app : les états que les instances tiennent, à la place de ceux du document
     std::vector<OPNode> nodes; std::vector<OPSend> sends; std::vector<std::vector<FxDef>> fx;
     std::vector<PluginDef> plugins; std::vector<std::vector<int>> chains;
@@ -263,7 +263,7 @@ static void addPlugins (Plan& p, std::vector<FxDef>& out, const juce::var& list,
         if (! xml) xml = juce::parseXML (q["stateXML"].toString());
         auto a = [&] (const char* n, double d) { return (float) (xml ? xml->getDoubleAttribute (n, d) : d); };
         const float in = (float) num (q, "inputTrimDb"), end = (float) (num (q, "outputTrimDb") + num (q, "compensationDb"));
-        const auto source = instrument ? juce::String() : q["sidechain"]["sourceID"].toString();
+        const auto source = q["sidechain"]["sourceID"].toString();
         auto key = [&] { if (source.isEmpty()) return 0; p.keySources.push_back (source); return (int) p.keySources.size(); };
         if (const auto fmt = q["formatName"].toString(); fmt == "AudioUnit" || fmt == "VST3" || Effect::kind (id)) {
             const auto* inside = fmt == "AudioUnit" || fmt == "VST3" ? nullptr : Effect::kind (id);
@@ -389,7 +389,7 @@ template <typename F> static void openTails (Plan& p, F&& tailOf) {
     for (int i : p.tails) {
         const double said = tailOf (i), tail = said > 0 && std::isfinite (said) ? std::min (10.0, said) : 3.0;
         auto longer = [&] (OPNode& n) { n.duration += tail; n.fade_out = std::min (0.05, tail); n.curve_out = 0; };
-        longer (p.nodes[(size_t) i]); for (auto& s : p.sends) if (s.from == i && p.nodes[(size_t) s.to].kind == OP_SEND) longer (p.nodes[(size_t) s.to]);
+        longer (p.nodes[(size_t) i]); for (auto& s : p.sends) if (s.from == i && s.bare) longer (p.nodes[(size_t) s.to]);
     }
     p.tails.clear();
 }
@@ -413,9 +413,17 @@ static juce::var instrumentsOf (const juce::var& it) { const auto a = it["instru
 // Un objet enregistré deux fois au même endroit sous le même identifiant (vu dans un vrai projet) n'est joué qu'une fois, comme sous Tracktion.
 static bool isRepeated (const juce::var& it, std::set<juce::String>& heard) { const auto id = it["id"].toString(); return id.isNotEmpty() && ! heard.insert (id).second; }
 
+// Un maillon d'un envoi : la fenêtre et les fondus de `o`, objet ou groupe, et son volume et son pan si l'envoi les suit (`source` = 1 : un fader, pas un niveau).
+static OPNode sendNode (const OPNode& o, bool follows) {
+    OPNode w {}; w.kind = OP_SEND; w.speed = 1; w.start = o.start; w.duration = o.duration; w.fade_in = o.fade_in; w.fade_out = o.fade_out; w.curve_in = o.curve_in; w.curve_out = o.curve_out;
+    w.bend_in = o.bend_in; w.bend_out = o.bend_out; w.folds = o.folds; w.num_folds = o.num_folds; w.source = 1;
+    if (follows) { w.gain_db = o.gain_db; w.pan = o.pan; w.curves = o.curves; w.num_curves = o.num_curves; }
+    return w;
+}
+
 static void addItem (Plan& p, const juce::var& it, int parent, bool underHost = false) {
     const auto kind = it["kind"]; const auto type = kind["type"].toString();
-    if (it["video"].isObject()) return;     // l'IMAGE d'une vidéo : son fichier porte aussi du son (.mp4), que l'import a déjà extrait à côté
+    if (it["video"].isObject() && ! it.hasProperty ("definitionID")) return;     // l'IMAGE d'une vidéo : son fichier porte aussi du son (.mp4), que l'import a déjà extrait à côté. Un consolidé qui montre une image joue sa wave
     OPNode n {};
     n.parent = parent; n.start = num (it, "startTime"); n.duration = num (it, "duration");
     n.muted = (bool) it["isMuted"] ? 1 : p.wetOnly.contains (it["id"].toString()) ? 2 : 0; n.gain_db = (float) num (it, "volume"); n.pan = (float) num (it, "pan");
@@ -430,13 +438,16 @@ static void addItem (Plan& p, const juce::var& it, int parent, bool underHost = 
     if (type == "clip") {
         n.kind = OP_CLIP; n.offset = num (kind, "sourceOffset"); n.speed = num (kind, "speedRatio", 1); n.reversed = (bool) kind["isReversed"];
         if (auto k = speedKnots (laneOf (p, "speed")); ! k.empty()) { p.warps.push_back (std::move (k)); n.warp = p.warps.back().data(); n.num_warp = (int32_t) p.warps.back().size(); n.speed = 1; }
-        if ((bool) it["loopEnabled"] && ! n.reversed) {
+        // La source parcourue depuis le bord gauche, courbe de vitesse comprise.
+        auto travelled = [&n] (double t) { return n.num_warp ? op_warp_source (n.warp, n.num_warp, t) : t * n.speed; };
+        const bool looped = (bool) it["loopEnabled"]; const double from = n.offset;
+        if (looped && ! n.reversed) {
             // Bornes en secondes LOCALES à l'objet dans le projet, en secondes du FICHIER dans le moteur
             // (même conversion que EditViewModel.clipLoopFileBounds) ; la phase au bord gauche est offset - IN.
-            const double so = n.offset, len = num (kind, "fileDuration", 1e9);
-            n.loop_in = std::max (0.0, so + num (it, "loopRangeStart") * n.speed);
-            n.loop_out = std::min (len, so + num (it, "loopRangeEnd", n.duration) * n.speed);
-            if (n.loop_out > n.loop_in) n.offset = std::max (0.0, so - n.loop_in);
+            const double len = num (kind, "fileDuration", 1e9);
+            n.loop_in = std::max (0.0, from + travelled (num (it, "loopRangeStart")));
+            n.loop_out = std::min (len, from + travelled (num (it, "loopRangeEnd", n.duration)));
+            if (n.loop_out > n.loop_in) n.offset = std::max (0.0, from - n.loop_in);
         }
         const auto path = kind["filePath"].toString();
         auto found = p.soundIndex.find (path);
@@ -466,7 +477,13 @@ static void addItem (Plan& p, const juce::var& it, int parent, bool underHost = 
         // À rebours, l'entrée se compte depuis la fin du fichier, et c'est le bord DROIT de l'objet qui la fixe.
         if (n.reversed && p.loadAudio) {
             const auto& s = *p.sounds[(size_t) n.source];
-            n.offset = std::max (0.0, (double) s.frames / s.sr - n.offset - (n.num_warp ? op_warp_source (n.warp, n.num_warp, n.duration) : n.duration * n.speed));
+            const double len = (double) s.frames / s.sr, entry = from + travelled (n.duration);
+            n.offset = std::max (0.0, len - entry);
+            // Bouclé, le motif est joué depuis sa fin : compté de là, il va de len - OUT à len - IN, et la phase est OUT - entrée.
+            if (looped) {
+                const double in = std::max (0.0, entry - travelled (num (it, "loopRangeEnd", n.duration))), out = std::min (len, entry - travelled (num (it, "loopRangeStart")));
+                if (out > in) { n.loop_in = len - out; n.loop_out = len - in; n.offset = std::max (0.0, out - entry); }
+            }
         }
     } else if (type == "group") {
         n.kind = OP_GROUP;
@@ -494,31 +511,32 @@ static void addItem (Plan& p, const juce::var& it, int parent, bool underHost = 
     for (int i = 0; i < it["sends"].size(); ++i) {
         const auto& s = it["sends"][i]; const auto tap = s["tap"].toString();
         if (! s["enabled"].isVoid() && ! (bool) s["enabled"]) continue;
-        const int t = tap == "input" ? OP_TAP_INPUT : tap == "preFader" ? OP_TAP_PRE : OP_TAP_POST;
-        if (tap.isNotEmpty() && tap != "input" && tap != "preFader" && tap != "postFader") p.skipped["envoi " + tap]++;
+        const int t = tap == "input" ? OP_TAP_INPUT : OP_TAP_POST;
+        if (tap.isNotEmpty() && ! juce::StringArray { "end", "input", "preFader", "postFader" }.contains (tap)) p.skipped["envoi " + tap]++;
         const OPCurve* level = nullptr; if (OPCurve c; curveFrom (p, laneOf (p, "send", "auxID", s["auxID"].toString()), -60, 6, -60, 6, 0, c)) { p.curves.push_back ({ c }); level = p.curves.back().data(); }
         const float db = (float) num (s, "levelDb"); if (db <= -60 && ! level) continue;
         SendDef d { { me, 0, t, db, level }, s["auxID"].toString() };
         if (const auto m = p.marks.find (d.to); m != p.marks.end() && std::any_of (p.fx[(size_t) me].begin(), p.fx[(size_t) me].end(), [&] (auto& f) { return f.kind == OP_FX_MARK && f.id == m->second; })) { d.s.tap = OP_TAP_MARK; d.s.mark = m->second; }
         addPlugins (p, d.fx, s["plugins"]);
-        // Ses plugins sont un nœud à eux : la fenêtre de l'émetteur, et le niveau pour fader.
-        if ((d.wet = ! d.fx.empty())) {
-            const auto& o = p.nodes[(size_t) me]; auto& w = d.node; w.kind = OP_SEND; w.speed = 1; w.start = o.start; w.duration = o.duration; w.fade_in = o.fade_in; w.fade_out = o.fade_out; w.curve_in = o.curve_in; w.curve_out = o.curve_out;
-            w.bend_in = o.bend_in; w.bend_out = o.bend_out; w.gain_db = db; w.curves = level; w.num_curves = level ? 1 : 0; w.folds = o.folds; w.num_folds = o.num_folds; d.s.bare = 1; d.s.level_db = 0; d.s.curve = nullptr;
-        }
+        // Sans la clé, le projet est d'avant le format 57 : seul un envoi pris après le fader suivait le volume.
+        d.follows = s["followsMix"].isVoid() ? t == OP_TAP_POST && tap != "preFader" && d.s.tap != OP_TAP_MARK : (bool) s["followsMix"];
+        // Le volume passe après les plugins de l'envoi : pris au fader, il n'en a pas et le suit. Sinon un nœud à lui (OP_SEND) porte ses plugins,
+        // la fenêtre de l'émetteur, et son volume s'il le suit.
+        if (d.s.tap == OP_TAP_POST && ! (d.follows && d.fx.empty())) d.s.tap = OP_TAP_PRE;
+        if ((d.wet = ! d.fx.empty() || (d.follows && d.s.tap != OP_TAP_POST))) d.node = sendNode (p.nodes[(size_t) me], d.follows);
         p.pending.push_back (std::move (d));
     }
     if (type == "group") { std::set<juce::String> heard; for (int i = 0; i < kind["children"].size(); ++i) if (const auto& c = kind["children"][i]; ! isRepeated (c, heard)) addItem (p, c, me, underHost || host); }
 }
 
 static bool loadPlan (Plan& p, const juce::var& d, const juce::File& folder, bool audio) {
-    p.folder = folder; p.loadAudio = audio; p.listened = d["listening"].isObject(); if (auto* w = d["listening"]["wetOnly"].getArray()) for (auto& x : *w) p.wetOnly.add (x.toString());
+    p.folder = folder; p.loadAudio = audio; p.listened = d["listening"].isObject(); if (auto* w = d["listening"]["wetOnly"].getArray()) for (auto& x : *w) p.wetOnly.add (x.toString()); if (auto* w = d["listening"]["shutKeys"].getArray()) for (auto& x : *w) p.shutKeys.add (x.toString());
     if (! d.isObject()) return false;
     for (int i = 0; i < d["fxLinks"].size(); ++i) p.links[d["fxLinks"][i]["id"].toString()] = d["fxLinks"][i];
     p.tempo = num (d, "tempo", 120); auto& clock = *p.transport; clock.bpm = p.tempo; clock.sr = p.sr; clock.num = (int) num (d, "timeSigNumerator", 4); clock.den = std::max (1, (int) num (d, "timeSigDenominator", 4)); const auto stems = d["stems"]; int master = -1;
     auto stem = [&] (const juce::var& s, int parent) {
         OPNode n {}; n.kind = parent < 0 ? OP_MASTER : OP_STEM; n.parent = parent; n.speed = 1;
-        n.muted = (bool) s["muted"] ? 1 : p.detach && parent >= 0 && ! s["routeToMain"].isVoid() && ! (bool) s["routeToMain"] ? 2 : 0; n.gain_db = (float) num (s, "gainDb");
+        n.muted = (bool) s["muted"] ? 1 : p.wetOnly.contains (s["id"].toString()) || p.detach && parent >= 0 && ! s["routeToMain"].isVoid() && ! (bool) s["routeToMain"] ? 2 : 0;
         const int k = addNode (p, n); addPlugins (p, p.fx[(size_t) k], s["plugins"]); p.stems[s["id"].toString()] = k; p.names[(size_t) k] = "stem " + s["id"].toString(); return k;
     };
     pluginsOnObjects (d["items"], p.onObjects);
@@ -547,12 +565,22 @@ static bool loadPlan (Plan& p, const juce::var& d, const juce::File& folder, boo
     for (auto& d : p.pending) {
         auto t = p.ids.find (d.to); if (t == p.ids.end() || p.nodes[(size_t) t->second].kind != OP_AUX) { p.skipped["envoi sans cible"]++; continue; }
         if (reaches (t->second, d.s.from)) { p.skipped["envoi en boucle"]++; continue; }
-        // Un groupe muet au-dessus de l'émetteur coupe ses envois, sauf vers un aux qu'il contient. Une clé, elle, passe (règle de l'app).
         auto holds = [&] (int g, int i) { while (i >= 0 && i != g) i = p.nodes[(size_t) i].parent; return i == g; };
-        bool cut = false; for (int g = p.nodes[(size_t) d.s.from].parent; g >= 0 && p.nodes[(size_t) g].kind == OP_GROUP; g = p.nodes[(size_t) g].parent) cut = cut || (! p.listened && p.nodes[(size_t) g].muted && ! holds (g, t->second));
-        if (cut) continue;
-        d.s.to = t->second;
-        if (d.wet) { const auto folds = d.node.folds; const int n = d.node.num_folds; d.node.parent = t->second; d.s.to = addNode (p, d.node); p.names.back() = p.names[(size_t) d.s.from] + "/" + d.to; auto& w = p.nodes.back(); w.folds = folds; w.num_folds = n; p.fx.back() = std::move (d.fx); }
+        // Le trajet : l'émetteur, puis chaque groupe qui ne contient pas l'aux (S-MIX-16), puis le niveau. Un groupe muet y coupe l'envoi ; une clé, elle, passe (règle de l'app).
+        const auto name = p.names[(size_t) d.s.from] + "/" + d.to; struct Hop { OPNode n; juce::String name; bool own; }; std::vector<Hop> way;
+        if (d.wet) way.push_back ({ d.node, name, true });
+        for (int g = p.nodes[(size_t) d.s.from].parent; g >= 0 && p.nodes[(size_t) g].kind == OP_GROUP && ! holds (g, t->second); g = p.nodes[(size_t) g].parent) { way.push_back ({ sendNode (p.nodes[(size_t) g], d.follows), name + "/" + p.names[(size_t) g], false }); way.back().n.muted = ! p.listened && p.nodes[(size_t) g].muted; }
+        if (! way.empty()) {
+            auto level = [&] (OPNode& n) { n.source = 0; n.gain_db = d.s.level_db; n.pan = 0; n.curves = d.s.curve; n.num_curves = d.s.curve ? 1 : 0; };
+            if (way.size() == 1 && ! d.follows) level (way[0].n);      // rien d'autre à y faire : le niveau est son fader
+            else { OPNode n {}; n.kind = OP_SEND; n.speed = 1; n.start = -1e5; n.duration = 2e5; level (n); way.push_back ({ n, name + "/niveau", false }); }
+            int to = t->second;
+            for (size_t k = way.size(); k-- > 0;) {
+                auto w = way[k].n; w.parent = to; to = addNode (p, w); p.nodes.back().folds = w.folds; p.nodes.back().num_folds = w.num_folds; p.names.back() = way[k].name;
+                if (way[k].own) p.fx.back() = std::move (d.fx);
+            }
+            d.s.to = to; d.s.bare = d.wet; d.s.level_db = 0; d.s.curve = nullptr;
+        } else d.s.to = t->second;
         p.sends.push_back (d.s);
     }
     // Une clé est un envoi après fader, à 0 dB, vers l'entrée latérale d'un effet.
@@ -563,7 +591,11 @@ static bool loadPlan (Plan& p, const juce::var& d, const juce::File& folder, boo
             const auto& id = p.keySources[(size_t) f.key - 1]; int from = -1; if (auto a = p.ids.find (id); a != p.ids.end()) from = a->second; else if (auto b = p.stems.find (id); b != p.stems.end()) from = b->second;
             const char* why = from < 0 ? "clé sans source" : p.nodes[(size_t) from].kind == OP_AUX || p.nodes[(size_t) from].kind == OP_MASTER ? "clé refusée" : reaches (host, from) ? "clé en boucle" : nullptr;
             if (why) { p.skipped[why]++; f.key = 0; continue; }
-            OPSend s {}; s.from = from; s.to = host; s.tap = OP_TAP_POST; s.key = f.key; p.sends.push_back (s);
+            OPSend s {}; s.from = from; s.to = host; s.tap = OP_TAP_POST; s.key = f.key;
+            // Un groupe muet au-dessus de la source coupe sa clé, pas un groupe que le solo laisse seulement de côté.
+            bool cut = p.shutKeys.contains (id); for (int g = p.nodes[(size_t) from].parent; g >= 0 && p.nodes[(size_t) g].kind == OP_GROUP; g = p.nodes[(size_t) g].parent) cut = cut || (! p.listened && p.nodes[(size_t) g].muted == 1);
+            if (cut) s.level_db = -100;
+            p.sends.push_back (s);
         }
     };
     for (size_t i = 0; i < p.fx.size(); ++i) keys ((int) i, p.fx[i]);
@@ -602,7 +634,7 @@ static std::vector<uint64_t> prints (const Plan& p) {
     for (size_t i = 0; i < p.nodes.size(); ++i) {
         const auto& n = p.nodes[i]; Hash h;
         if (n.kind == OP_CLIP) for (auto& [path, k] : p.soundIndex) if (k == n.source) { h.str (path); h.num (p.sounds[(size_t) k]->version); }
-        h.nums (n.kind, n.muted, n.start, n.duration, n.offset, n.speed, n.loop_in, n.loop_out, n.fade_in, n.fade_out, n.curve_in, n.curve_out, n.bend_in, n.bend_out, n.channels, n.reversed, n.num_midi, n.num_warp, n.num_curves);
+        if (n.kind == OP_SEND) h.num (n.source); h.nums (n.kind, n.muted, n.start, n.duration, n.offset, n.speed, n.loop_in, n.loop_out, n.fade_in, n.fade_out, n.curve_in, n.curve_out, n.bend_in, n.bend_out, n.channels, n.reversed, n.num_midi, n.num_warp, n.num_curves);
         for (int k = 0; k < n.num_midi; ++k) { h.num (n.midi[k].t); h.raw (n.midi[k].b, 3); }
         for (int k = 0; k < n.num_warp; ++k) h.nums (n.warp[k].t, n.warp[k].st);
         for (int k = 0; k < n.num_folds; ++k) if (n.folds[k].loop_out > n.folds[k].loop_in || n.folds[k].start > n.start || n.folds[k].end < n.start + n.duration) h.nums (n.folds[k].start, n.folds[k].end, n.folds[k].loop_in, n.folds[k].loop_out);

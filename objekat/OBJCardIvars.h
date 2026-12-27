@@ -16,6 +16,10 @@
     // opening them is what uses it (@see -setInputDevice:, -openAudioInputs).
     NSString*                                             _inputDeviceUID;
 
+    // The output card locked to the project in front, and the locked input card that is not there (its name).
+    OBJLockedCardGuard                                    _lockedCard;
+    NSString*                                             _awaitedInputCard;
+
     // The private aggregate held while the inputs come from a card other than the output card
     // (@see -openAggregateInputs). `_aggregateRealSetup` is the setup as it was on the REAL output card
     // just before: leaving the aggregate puts it back, channel mask included.

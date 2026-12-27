@@ -4,7 +4,7 @@
 // UUIDs, in order of first appearance.
 //
 //     swiftc -parse-as-library objekat/Shared/BridgeScope.swift tools/test_bridge_scope.swift \
-//         -o /tmp/bs && /tmp/bs [path/to/bridge_scope_cases.json]
+//         -o /tmp/bs && /tmp/bs
 //
 // Exit: 0 if every assertion passes, 1 otherwise.
 

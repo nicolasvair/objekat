@@ -74,7 +74,7 @@ struct TimelineDropDelegate: DropDelegate {
         let providers = info.itemProviders(for: types)
         if providers.contains(where: dragCarriesPlugin) {
             let f = NSEvent.modifierFlags
-            // The resolver's verdict when it is known: a refusal is `.forbidden` (and no band).
+            // The resolver's verdict when it is known: a refusal is `.forbidden` (and says why).
             if let outcome = pluginOutcome?(info.location, f) {
                 if let ctx = outcome.hintContext() {
                     PluginDropHint.shared.present("timeline", context: ctx)

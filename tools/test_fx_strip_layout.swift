@@ -1,7 +1,7 @@
 // The FX tool's mini signal view, its geometry alone (objekat/Timeline/FXStripLayout.swift): boxes
 // left to right in chain order joined by wires, a parallel block's branches stacked, an FX link's
 // frame, the degradation with the room (labeled → dots → folded dots → "n FX" → nothing), and the
-// hit-test the canvas reads (the power zone, the box).
+// hit-test the canvas reads (a box).
 //
 //     cd tools && swiftc -parse-as-library \
 //         ../objekat/Timeline/FXStripLayout.swift test_fx_strip_layout.swift \
@@ -54,17 +54,14 @@ func testPlain() {
           r.boxes.map(\.entry) == [0, 1, 2] && zip(r.boxes, r.boxes.dropFirst()).allSatisfy { $0.rect.maxX < $1.rect.minX })
     check("plain: all inside the area", r.boxes.allSatisfy { inside($0.rect, area) } && inside(r.bounds, area))
     check("plain: one row (same centre)", Set(r.boxes.map { $0.rect.midY }).count == 1)
-    check("plain: power on instrument and plugin, none on the gain stage",
-          r.boxes[0].power != nil && r.boxes[1].power != nil && r.boxes[2].power == nil)
     check("plain: a wire before each box and one after", r.wires.count == 4, "\(r.wires.count)")
     check("plain: boxes capped at the max width", r.boxes.allSatisfy { $0.rect.width <= L.labeledMetrics.maxBox })
     check("plain: centred", abs(r.bounds.midX - area.midX) <= 1)
     // Hit-test.
     let b1 = r.boxes[1]
-    let onPower = L.hit(CGPoint(x: b1.power!.midX, y: b1.rect.midY), in: r)
-    check("hit: power zone", onPower == L.Hit(entry: 1, onPower: true), "\(String(describing: onPower))")
+    check("hit: a box takes the hand up to its edge", L.hit(CGPoint(x: b1.rect.minX, y: b1.rect.midY), in: r) == L.Hit(entry: 1))
     let onBody = L.hit(CGPoint(x: b1.rect.maxX - 2, y: b1.rect.midY), in: r)
-    check("hit: box body", onBody == L.Hit(entry: 1, onPower: false))
+    check("hit: box body", onBody == L.Hit(entry: 1))
     check("hit: between boxes, nothing",
           L.hit(CGPoint(x: (r.boxes[0].rect.maxX + r.boxes[1].rect.minX) / 2, y: b1.rect.midY), in: r) == nil)
 }
@@ -83,17 +80,15 @@ func testRack() {
     check("rack: everything inside", r.boxes.allSatisfy { inside($0.rect, area) })
     let verticals = r.wires.filter { $0.count == 2 && $0[0].x == $0[1].x && $0[0].y != $0[1].y }
     check("rack: a split and a join (vertical wires)", verticals.count == 2, "\(verticals.count)")
-    check("rack: leaves of a rack carry power", r.boxes.first { $0.entry == 4 }?.power != nil)
 }
 
 func testDegradation() {
     let m = rackModel()
     // Tall enough for dots with stacked branches but not labels.
-    let dots = L.layout(m, in: CGRect(x: 0, y: 0, width: 400, height: 28))
+    let dots = L.layout(m, in: CGRect(x: 0, y: 0, width: 400, height: 40))
     check("degrade: short → dots, branches still stacked", dots.detail == .dots, "\(dots.detail)")
-    check("degrade: dots have no power zone", dots.boxes.allSatisfy { $0.power == nil })
     // Too short for stacked rows: folded.
-    let folded = L.layout(m, in: CGRect(x: 0, y: 0, width: 400, height: 12))
+    let folded = L.layout(m, in: CGRect(x: 0, y: 0, width: 400, height: 16))
     check("degrade: very short → racks folded", folded.detail == .foldedDots, "\(folded.detail)")
     check("degrade: the folded rack is one box", folded.boxes.contains { $0.entry == 1 && $0.folded }
           && !folded.boxes.contains { $0.entry == 2 })

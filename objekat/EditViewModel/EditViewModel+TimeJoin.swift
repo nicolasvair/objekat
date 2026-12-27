@@ -81,7 +81,9 @@ extension EditViewModel {
         let title = L("timejoin.question.title")
         let names = candidates.compactMap { find(id: $0)?.displayName }
         let info = String(format: L("timejoin.question.info"), names.joined(separator: ", "))
-        guard dialogPolicy == .ask, hasInterface else {
+        if cannotAsk(title, info, hint: "pass join_groups: true or false", kind: "time_join",
+                     objects: candidates.map(\.uuidString)) { return nil }
+        guard dialogPolicy == .ask else {
             recordDialog(title, info, answer: "keep_cut", kind: "time_join",
                          objects: candidates.map(\.uuidString))
             return false
@@ -95,9 +97,11 @@ extension EditViewModel {
         let cancel = alert.addButton(withTitle: L("common.cancel"))
         cancel.keyEquivalent = "\u{1b}"
         Diag.log(.dlg, "question affichée : \(Diag.truncated(title, 80)) — \(Diag.truncated(info, 200))")
+        let plugins = copiedPluginsAccessory()
+        alert.accessoryView = plugins?.view
         switch alert.runModal() {
-        case .alertFirstButtonReturn:  Diag.log(.dlg, "réponse : réunir"); return true
-        case .alertSecondButtonReturn: Diag.log(.dlg, "réponse : garder coupés"); return false
+        case .alertFirstButtonReturn:  Diag.log(.dlg, "réponse : réunir"); plugins?.accept(); return true
+        case .alertSecondButtonReturn: Diag.log(.dlg, "réponse : garder coupés"); plugins?.accept(); return false
         default:                       Diag.log(.dlg, "réponse : annuler"); return nil
         }
     }

@@ -34,7 +34,7 @@ enum ParamRef: Codable, Equatable, Hashable {
     /// The SPEED of an audio clip, in semitones (varispeed: 2^(st/12) — duration AND pitch). Unlike
     /// every other target it moves the object's GEOMETRY: the clip's length is the time its source
     /// range takes at the speed drawn, and an edit makes the untouched points follow their
-    /// material (@see SpeedWarp, EditViewModel.reflowSpeed). Audio clips only, never looping.
+    /// material (@see SpeedWarp, EditViewModel.reflowSpeed). Audio clips only.
     case speed
     /// A parameter of an IMAGE effect (@see VideoEffect): `effectID` = the effect's id, `key` = the
     /// parameter's key. Normalised 0…1 like a plugin's; never pushed to the engine — the picture is drawn
@@ -84,23 +84,6 @@ enum ParamRef: Codable, Equatable, Hashable {
         case let other:
             throw DecodingError.dataCorruptedError(forKey: .type, in: c,
                 debugDescription: "unknown ParamRef: \(other)")
-        }
-    }
-
-    /// The short name shown at the head of a row, WITHOUT resolving any external name: a send or
-    /// a plugin parameter only has a readable name if you ask the project (the aux's name, the
-    /// plugin's name). The full label is composed on the view-model's side
-    /// (@see EditViewModel.automationLabel).
-    var shortLabel: String {
-        switch self {
-        case .volume:       return "volume"
-        case .pan:          return "pan"
-        case .chainInGain:  return "trim in"
-        case .chainOutGain: return "trim out"
-        case .send:         return "envoi"
-        case .plugin:       return "plugin"
-        case .speed:        return "vitesse"
-        case .videoEffect:  return "image"
         }
     }
 

@@ -38,8 +38,9 @@ struct PianoRollView: View {
 
     /// The expression shown under the notes (@see MidiExpressionBand), and the height it takes: nothing when there is none.
     private var expressionKind: MidiExpressionKind? { viewModel.shownMidiExpression(of: object) }
+    private var showsVelocities: Bool { viewModel.showsMidiVelocities(of: object) }
     private var expressionHeight: Double {
-        expressionKind == nil ? 0 : (bandHeight * 0.32).clamped(to: 26...90)
+        expressionKind == nil && !showsVelocities ? 0 : (bandHeight * 0.32).clamped(to: 26...90)
     }
 
     /// The height reserved for drawing the notes (the band minus the expression and the control band).
@@ -164,6 +165,9 @@ struct PianoRollView: View {
             if let kind = expressionKind {
                 MidiExpressionBand(viewModel: viewModel, object: object, kind: kind, pixelsPerSecond: pixelsPerSecond,
                                    secPerBeat: secPerBeat, width: width, height: expressionHeight, onSeekToTime: onSeekToTime)
+            } else if showsVelocities {
+                MidiVelocityBandView(viewModel: viewModel, object: object, pixelsPerSecond: pixelsPerSecond,
+                                     secPerBeat: secPerBeat, width: width, height: expressionHeight, onSeekToTime: onSeekToTime)
             }
             controlStrip
                 .frame(width: width, height: controlStripHeight)
@@ -309,20 +313,23 @@ struct PianoRollView: View {
         HStack(spacing: 2) {
             Menu {
                 let held = object.midiExpressions.map(\.kind)
+                Button(L("midi.expression.velocity")) { viewModel.showMidiVelocities(inClip: object.id) }
+                Divider()
                 ForEach(held, id: \.code) { k in expressionItem(k) }
                 if !held.isEmpty { Divider() }
                 ForEach(EditViewModel.usualMidiExpressions.filter { !held.contains($0) }, id: \.code) { k in expressionItem(k) }
                 Divider()
                 Button(L("pianoRoll.expression.hide")) { viewModel.showMidiExpression(nil, inClip: object.id) }
-                    .disabled(expressionKind == nil)
+                    .disabled(expressionKind == nil && !showsVelocities)
             } label: {
-                Text(expressionKind.map(EditViewModel.midiExpressionName) ?? L("pianoRoll.expression"))
+                Text(showsVelocities ? L("midi.expression.velocity")
+                     : expressionKind.map(EditViewModel.midiExpressionName) ?? L("pianoRoll.expression"))
                     .font(.system(size: 9)).foregroundColor(.white.opacity(0.85))
             }
             .menuStyle(.borderlessButton)
             .controlSize(.mini)
             .fixedSize()
-            if expressionKind != nil {
+            if expressionKind != nil || showsVelocities {
                 stripButton(viewModel.midiExpressionPencil ? "pencil.circle.fill" : "pencil") { viewModel.midiExpressionPencil.toggle() }
                     .help(L("pianoRoll.expression.pencil"))
             }

@@ -25,8 +25,9 @@ extension CommandRegistry {
         let opened = vm.allObjectsFlat.filter { vm.soloOpensWindow(of: $0) }.map(\.id)
         return .object([
             "active": .bool(vm.hasAnySolo),
-            "confirmed": ids(vm.soloedIDs),
-            "stems": ids(vm.soloedStemIDs),
+            "confirmed": ids(vm.soloedIDs.filter { vm.find(id: $0) != nil }),
+            "stems": ids(vm.stems.map(\.id).filter(vm.soloedStemIDs.contains)),
+            "temporary_stems": ids(vm.tempSoloStemIDs),
             "temporary": vm.tempSoloRoots.map { ids($0) } ?? .null,
             "audible": ids(vm.soloAudibleObjectIDs),
             "opened_windows": ids(opened),
@@ -57,9 +58,7 @@ extension CommandRegistry {
             // Through the button's own door, one object at a time, and only for an object whose
             // CONFIRMED state differs — the temporary layer ("s" held) is not this family's to
             // touch; `solo.clear` is what empties it.
-            for id in targets where vm.soloedIDs.contains(id) != on {
-                vm.toggleSoloHold(objectID: id)
-            }
+            for id in targets { vm.setSoloHold(objectID: id, on) }
             return self.soloJSON(vm)
         }
 
@@ -88,6 +87,17 @@ extension CommandRegistry {
                 throw CommandError(code: .not_found, message: "no object \(id.uuidString)")
             }
             vm.toggleHeldSolo(objectID: id)
+            return self.soloJSON(vm)
+        }
+
+        register("solo.stem",
+                 summary: "The solo of a stem. \"s\" held (solo.hold): what the digit does then, the stem is heard until "
+                        + "solo.release. Otherwise the digit held, then \"s\": toggles its confirmed solo.",
+                 params: [ParamSpec("id", "uuid", required: true, "The stem.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try CommandAdapters.existingStem(try p.uuid("id"), in: vm)
+            if vm.soloKeyHeld { vm.toggleHeldStemSolo(id) } else { vm.toggleStemSolo(id) }
             return self.soloJSON(vm)
         }
 

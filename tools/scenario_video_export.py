@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""The MP4 export (H.264 + AAC): the audio mix and the composed picture, read back from the file.
+"""The video export (MP4 in H.264 / H.265, MOV in ProRes): the mix and the composed picture, read back from the file.
 
     objekat.app/Contents/MacOS/objekat --headless --api --no-audio --no-recent --socket=/tmp/v.sock
     ./scenario_video_export.py /tmp/v.sock /path/to/scratch
 
-  * mp4 is refused with no picture object, and by the export queue;
+  * mp4 is refused with no picture object (the queue: scenario_video_export_queue.py);
   * an export of 0..4 s gives a file with one H.264 picture of the first video's size and rate, an
     audio track, and the right length;
   * the file re-imported shows, at each instant t, the frame round(t x fps) (barcode read back:
     orientation, no black frame), and its pixels match `video.render_frame` of the project;
   * the impulse of the source comes back at 2.0 s in the re-imported file's sound;
   * a Glitch reaches the export;
+  * H.265, the three qualities, the three ProRes, their sound (24 bits, sample for sample that of a WAV);
+  * size and rate: chosen, or those of the first picture OF THE RANGE; another shape is fitted, black around;
   * a cancel leaves no file behind;
   * no window on the headless pid (checked by the caller).
 
@@ -92,13 +94,6 @@ with ObjekatClient(SOCK) as c:
     grp, pic = r["id"], r["picture_id"]
     S("project.save")
 
-    # (f) the queue refuses a video format.
-    try:
-        S("export.queue.add", {"path": os.path.join(OUT, "q.mp4"), "format": "mp4"}); qref = False
-    except ObjekatError:
-        qref = True
-    check("the export queue refuses mp4", qref)
-
     out1 = os.path.join(OUT, "a.mp4")
     res = run_mp4(out1, 0.0, 4.0)
     check("export 0..4 s finishes", res.get("state") == "done", str(res)[:300])
@@ -158,6 +153,76 @@ with ObjekatClient(SOCK) as c:
     check("glitched export's first frame is close to the glitched render (diff %.2f)" % dg_ref, dg_ref < 12.0)
     check("...and closer to it than to the dry frame (%.2f < %.2f)" % (dg_ref, dg_dry), dg_ref < dg_dry)
 
+    # (h) formats and qualities (M-EXP-01, I-VID-12).
+    S("project.open", {"path": PROJ}); idle()
+
+    def run(name, fmt, start=0.0, end=2.0, **more):
+        path = os.path.join(OUT, name)
+        job = S("export.run", dict({"path": path, "format": fmt, "sample_rate": 48000, "start": start, "end": end}, **more))
+        r = S("job.wait", {"id": job["job_id"], "timeout_ms": 180000})
+        ok = r.get("state") == "done" and os.path.exists(path)
+        check("%s is written" % name, ok, str(r)[:300])
+        return path, (S("video.probe", {"path": path}) if ok else {}), job
+
+    size = {}
+    for codec in ("h264", "h265"):
+        for q in ("light", "high"):
+            path, pr, _ = run("%s_%s.mp4" % (codec, q), "mp4", video_codec=codec, video_quality=q)
+            size[codec, q] = os.path.getsize(path)
+            got = str(pr.get("video_codec", "")).lower()
+            check("... in %s, with an AAC sound" % codec,
+                  any(k in got for k in (("264", "avc") if codec == "h264" else ("265", "hevc", "hvc", "hev")))
+                  and "aac" in pr["audio_tracks"][0]["codec"].lower(), str(pr)[:300])
+    def bits(path):
+        w = path + ".aiff"
+        import subprocess
+        subprocess.check_call(["/usr/bin/afconvert", "-f", "AIFF", "-d", "BEI24", path, w])
+        import aifc
+        with aifc.open(w, "rb") as f:
+            return f.getframerate(), f.getnchannels(), f.getsampwidth(), f.readframes(f.getnframes())
+    ref = os.path.join(OUT, "ref.wav")
+    job = S("export.run", {"path": ref, "format": "wav", "sample_rate": 96000, "dithering": False, "start": 0.5, "end": 2.5})
+    S("job.wait", {"id": job["job_id"], "timeout_ms": 60000})
+    for flavour, tag in (("lt", "apcs"), ("422", "apcn"), ("hq", "apch")):
+        path, pr, _ = run("prores_%s.mov" % flavour, "mov", start=0.5, end=2.5, prores=flavour, sample_rate=96000, dithering=False)
+        size["prores", flavour] = os.path.getsize(path)
+        check("... in ProRes %s" % flavour, tag in str(pr.get("video_codec", "")).lower() or "prores" in str(pr.get("video_codec", "")).lower(),
+              str(pr.get("video_codec")))
+        a, b = bits(path), bits(ref)
+        check("... its sound is the WAV's, 24 bits, sample for sample", a[:3] == (96000, 2, 3) and a[3] == b[3] and any(a[3]),
+              "%s %d / %s %d" % (a[:3], len(a[3]), b[:3], len(b[3])))
+    check("light < high, LT < 422 < HQ", size["h264", "light"] <= size["h264", "high"]
+          and size["prores", "lt"] < size["prores", "422"] < size["prores", "hq"], str(size))
+    p_ref, _ = render(1.0, "mov_ref.png")
+    path, _, _ = run("prores_back.mov", "mov", start=1.0, end=1.5)
+
+    # (i) size and rate (I-VID-08).
+    path2, pr, job = run("square.mp4", "mp4", start=1.0, end=1.5, width=360, height=361, fps=30)
+    check("the size and rate asked for, made even", (pr.get("width"), pr.get("height")) == (360, 360) and abs(pr.get("fps", 0) - 30) < 0.1, str(pr)[:200])
+    check("... and the odd side is said", "height" in str(job.get("limited", "")), str(job)[:200])
+    new_saved_project(c, os.path.join(SCRATCH, "vexport_two"), "two")
+    S("video.import", {"path": os.path.join(FX, "aac_mp4.mp4"), "start": 0.0, "lane": 0}); idle()
+    S("video.import", {"path": path2, "start": 20.0, "lane": 0}); idle()
+    _, pr, _ = run("late.mp4", "mp4", start=18.0, end=20.4)
+    check("by default, those of the first picture of the RANGE", (pr.get("width"), pr.get("height")) == (360, 360) and abs(pr.get("fps", 0) - 30) < 0.1, str(pr)[:200])
+    p = os.path.join(OUT, "square.png")
+    S("video.render_frame", {"time": 20.2, "path": p, "width": 360, "height": 360})
+    w, h, g = gray(p)
+    band, inside = max(g[20]), max(max(r) for r in g[100:260])
+    check("another shape is fitted, black above and below", band < 8 and max(g[340]) < 8 and inside > 60, "%d %d" % (band, inside))
+    new_saved_project(c, os.path.join(SCRATCH, "vexport_back3"), "back3")
+    S("video.import", {"path": path, "start": 0.0, "lane": 0}); idle()
+    p, _ = render(0.0, "mov_back.png")
+    dm = mean_diff(p, p_ref, skip_top=20)
+    check("a ProRes frame reads back as render_frame shows it (mean diff %.2f)" % dm, dm < 6.0)
+    for bad in ({"format": "wav", "width": 100, "height": 100}, {"format": "mov", "video_codec": "h265"},
+                {"format": "mp4", "video_quality": "best"}, {"format": "mp4", "width": 100}):
+        try:
+            S("export.run", dict(bad, path=os.path.join(OUT, "bad"), start=0, end=0.4)); no = False
+        except ObjekatError as e:
+            no = "bad_params" in str(e)
+        check("refused: %s" % bad, no)
+
     # (g) cancel: a long export, cancelled, leaves nothing.
     new_saved_project(c, os.path.join(SCRATCH, "vexport_long"), "long")
     S("video.import", {"path": os.path.join(FX, "long30.mov"), "start": 0.0, "lane": 0}); idle()
@@ -176,7 +241,8 @@ with ObjekatClient(SOCK) as c:
     S("export.cancel")
     res = S("job.wait", {"id": job["job_id"], "timeout_ms": 30000})
     rr = res.get("result") or {}
-    check("the cancelled export ends cancelled", rr.get("phase") == "failed" and "cancel" in str(rr.get("error", "")).lower(), str(res)[:400])
+    check("the cancelled export ends cancelled", rr.get("phase") == "failed"
+          and any(w in str(rr.get("error", "")).lower() for w in ("cancel", "annul")), str(res)[:400])
     time.sleep(0.3)
     left = [f for f in os.listdir(OUT) if f.startswith("long") or f.startswith(".objekat-export")]
     check("a cancel leaves no file behind", not left, str(left))

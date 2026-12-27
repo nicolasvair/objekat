@@ -23,6 +23,10 @@ extension CommandRegistry {
             "path": .stringOrNull(workspace.url(for: tab)?.path),
             "dirty": .bool(workspace.isDirty(for: tab)),
             "active": .bool(tab.id == workspace.activeTabID),
+            // What would refuse its closing now: render, consolidateEdit, videoImport… null when nothing does.
+            "work": .stringOrNull((tab.id == workspace.activeTabID ? workspace.session.viewModel.tabCloseBlocker
+                                                                   : tab.parked?.closeBlocker)?
+                                  .components(separatedBy: ".").last),
         ])
     }
 
@@ -127,6 +131,8 @@ extension CommandRegistry {
             let discard = try p.bool("discard", or: false)
             switch workspace.close(id, discard: discard) {
             case .success:
+                // The neighbour is in front, whole, before the answer: the next command speaks to it.
+                while workspace.isSwitching { try? await Task.sleep(nanoseconds: 10_000_000) }
                 return .object(["ok": .bool(true)])
             case .failure(let error):
                 throw error.commandError
@@ -149,7 +155,7 @@ extension CommandRegistry {
                                   + "unsaved changes (default false: refused if it has any)."),
                           ParamSpec("repair_plugin_ids", "bool", required: false,
                                     "true = give a fresh id to every duplicated plugin id at load "
-                                    + "(the project then opens modified). Default false.")],
+                                    + "(the project then opens modified). Required for such a file: without it, refused.")],
                  undo: .none) { p in
             let workspace = try self.requireWorkspace()
             let path = try p.string("path")
@@ -157,6 +163,7 @@ extension CommandRegistry {
                 throw CommandError(code: .not_found, message: "file not found: \(path)")
             }
             let url = URL(fileURLWithPath: path)
+            try Self.requirePluginIDAnswer(p, url: url, in: try CommandContext.shared.requireViewModel())
             let repair = try p.bool("repair_plugin_ids", or: false)
             let discard = try p.bool("discard", or: false)
             switch await workspace.open(url: url, inNewTab: true,
@@ -190,14 +197,16 @@ extension Workspace.TabError {
                 message = "a project is loading"
             case "tabs.switch.refused.export":
                 message = "an export is running"
-            case "tabs.switch.refused.render":
+            case "tabs.close.refused.render":
                 message = "a consolidated object is rendering"
-            case "tabs.switch.refused.consolidateEdit":
+            case "tabs.close.refused.consolidateEdit":
                 message = "a consolidated object is being edited"
+            case "tabs.close.refused.videoImport":
+                message = "a video is being imported"
             default:
                 message = reasonKey
             }
-            return CommandError(code: .invalid_state, message: "tab switch refused: \(message)")
+            return CommandError(code: .invalid_state, message: "refused: \(message)")
         case .dirty:
             return CommandError(code: .invalid_state,
                                 message: "tab has unsaved changes — pass discard: true")

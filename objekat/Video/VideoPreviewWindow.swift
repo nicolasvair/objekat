@@ -191,6 +191,7 @@ final class VideoPreviewWindow: NSObject, NSWindowDelegate {
 
     private var panel: VideoPreviewPanel?
     private weak var controller: VideoPreviewController?
+    private weak var handles: VideoTransformOverlay?
     /// The panel's frame before it filled the screen; nil while it does not.
     private var frameBeforeFullScreen: NSRect?
     var isFullScreen: Bool { frameBeforeFullScreen != nil }
@@ -220,8 +221,18 @@ final class VideoPreviewWindow: NSObject, NSWindowDelegate {
             view.layoutSubtreeIfNeeded()
             controller.attach(layer: view.metalLayer)
             followScreen()
+            if handles == nil {
+                let h = VideoTransformOverlay(session: controller.session, frame: view.bounds)
+                h.autoresizingMask = [.width, .height]
+                view.addSubview(h)
+                handles = h
+            }
+            syncHandles()
         }
     }
+
+    /// The handles of the Transform being set, over the picture (@see VideoTransformOverlay).
+    func syncHandles() { handles?.sync() }
 
     /// Tells the legacy display link which screen the panel is on (it paces itself on that screen).
     private func followScreen() {
@@ -296,5 +307,6 @@ final class VideoPreviewWindow: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         leaveFullScreen(display: false)                     // closed while full screen: reopen at the old frame
         controller?.detach()
+        DispatchQueue.main.async { self.syncHandles() }     // gone from the screen by then
     }
 }

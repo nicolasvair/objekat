@@ -23,7 +23,9 @@ extension EditViewModel {
         guard let plugins = chainPlugins(host),
               let raw = engine?.engineChain(forObjectID: engineHostKey(host).uuidString) as? [[String: Any]]
         else { return nil }
-        return ChainAudit.compare(model: Self.chainAuditNodes(plugins), engine: ChainAudit.engineNodes(raw))
+        // A plugin this machine has not got is in the model only, on purpose (M-PLG-12).
+        let laid = absentPluginIDs.isEmpty ? plugins : Self.removingPlugins(absentPluginIDs, from: plugins)
+        return ChainAudit.compare(model: Self.chainAuditNodes(laid), engine: ChainAudit.engineNodes(raw))
     }
 
     /// After a compile: a difference goes to the diagnostic journal (one line per difference, prefixed so a

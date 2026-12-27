@@ -152,6 +152,10 @@ extension CommandRegistry {
                 let c = e["c"]?.doubleValue ?? 0
                 pts.append(AutomationPoint(t: t, v: Float(v), c: Float(c)))
             }
+            if param == .speed, !pts.isEmpty, let why = vm.araRefusalForSpeedCurve(id: obj.id) {
+                throw CommandError(code: .invalid_state, message: why.reason,
+                                   details: .object(["reason": .string(why.rawValue)]))
+            }
             vm.clearAutomationPointSelection()
             vm.updateAutomationRows(objectID: obj.id, holdSpeedAtEnd: false) { lanes in
                 if let i = lanes.firstIndex(where: { $0.param == param }) {
@@ -161,6 +165,10 @@ extension CommandRegistry {
                 }
             }
             if case .send(let auxID) = param { vm.syncSendEngine(objectID: obj.id, auxID: auxID) }
+            let kept = vm.automationPoints(obj.id, param)
+            if kept.count == pts.count {
+                CommandQuestion.noteLimited("points", count: zip(pts, kept).filter { abs($0.v - $1.v) > 1e-4 || abs($0.c - $1.c) > 1e-4 }.count)
+            }
             return self.automationLaneJSON(vm, objectID: obj.id, param: param)
         }
 
@@ -263,6 +271,9 @@ extension CommandRegistry {
                 guard pts.indices.contains(index) else { return }
                 pts[index].t = t
                 if let v { pts[index].v = Float(v) }
+            }
+            if vm.automationPoints(obj.id, param).indices.contains(index) {
+                CommandQuestion.noteLimit("v", asked: v, kept: Double(vm.automationPoints(obj.id, param)[index].v), tolerance: 1e-4)
             }
             if try p.bool("end", or: false) { vm.endSpeedGesture() }
             return self.automationLaneJSON(vm, objectID: obj.id, param: param)

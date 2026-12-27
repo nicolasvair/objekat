@@ -162,19 +162,18 @@ enum SendMarkerAudit {
             func before(_ other: Int?, _ name: String) { if let o = other, !(at < o) { bad("index_before_" + name) } }
             let code: Int
             switch position {
-            case .postFader:
-                code = 0
-                // A post-fader send that CARRIES plugins sits between the fader and the window-fade:
-                // the object's window and fades are laid on its copy AFTER its plugins, so that an
-                // effect's tail follows the fade-out and dies at the window's end (Q-U18). Without
-                // plugins it stays at the end of the list, as in INC 2.
-                let carries = (entry.chainPlugins ?? (object.sends.first { $0.auxID == aux }?.plugins.count ?? 0)) > 0
-                after(fader, "fader")
-                if carries { before(window, "windowFade") } else { after(window, "windowFade") }
-            case .preFader:
-                code = 1
-                // After the whole user segment (the post gain stage included), before the fader.
-                after(segmentEnd, "segmentEnd"); before(fader, "fader")
+            case .end:
+                // Taken after the fader and the window only by a send that follows the volume and carries no plugin
+                // (@see EditViewModel.tapsBeforeFader): the others come after the whole user segment, before the fader.
+                let send = object.sends.first { $0.auxID == aux }
+                let carries = (entry.chainPlugins ?? (send?.plugins.count ?? 0)) > 0
+                if carries || send?.followsMix == false {
+                    code = 1
+                    after(segmentEnd, "segmentEnd"); before(fader, "fader")
+                } else {
+                    code = 0
+                    after(fader, "fader"); after(window, "windowFade")
+                }
             case .input:
                 code = 2
                 // Before the segment's first entry (the pre gain stage included); an empty segment:

@@ -59,9 +59,10 @@ struct BuiltInPluginEditorView: View {
                     .frame(width: 60, alignment: .trailing)
             }
             FineSlider(value: Double(p.value), range: Double(p.min)...Double(p.max),
-                       reset: Double(p.reset)) { newVal in
+                       reset: Double(p.reset), onBegin: { viewModel.pluginHandSeen(plug.id) }) { newVal in
                 let f = Float(newVal)
-                viewModel.setPluginParam(pluginID: plug.id, index: p.id, value: f)
+                viewModel.setPluginParam(pluginID: plug.id, index: p.id, value: f, fromWindow: true)
+                viewModel.pluginHandSaid(plug.id, .value, parameter: p.id)
                 if let i = params.firstIndex(where: { $0.id == p.id }) { params[i].value = f }
             }
         }

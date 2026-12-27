@@ -68,10 +68,17 @@ struct VideoSynopticView: View {
             return order.filter { selection.contains($0) }
         }
         let targets: (UUID) -> Set<UUID> = { fx in selection.contains(fx) ? selection : [fx] }
+        // The picture's own file: speed, reversal and loop, by the same commands as a sound's. A group has none.
+        let file = vm.find(id: id).flatMap { o in
+            o.isPicture ? SynopticAudioFile(speedRatio: o.speedRatio, baseBPM: o.baseBPM, isReversed: o.isReversed,
+                                            isLooping: o.loopEnabled, isPicture: true) : nil
+        }
+        let time = SynopticTimeCommands(viewModel: vm, objectID: id)
         return SynopticView(
             root: root, selection: Binding(get: { selection }, set: { selection = $0 }), selectedInstrumentID: $selectedInstrumentID,
             scrolls: false,
             embeddedViewport: embeddedViewport,
+            audioFile: file,
             actions: SynopticActions(
                 onOpenEditor: { fx in VideoEffectEditorWindow.show(viewModel: vm, objectID: id, effectID: fx) },
                 onToggleBypass: { fx in vm.toggleVideoEffects(targets(fx), of: id) },
@@ -130,7 +137,12 @@ struct VideoSynopticView: View {
                 onSetVoiceMute: { blockID, vi, muted in
                     vm.edit { vm.setVideoVoiceMute(id, blockID: blockID, voiceIndex: vi, muted: muted) }
                 },
-                onBeginGainEdit: { vm.pushUndo() }))
+                onBeginGainEdit: { vm.pushUndo() },
+                onSetSpeed: time.onSetSpeed,
+                onSetBaseBPM: time.onSetBaseBPM,
+                onToggleReverse: time.onToggleReverse,
+                onToggleLoop: time.onToggleLoop,
+                onBeginSpeedEdit: { vm.pushUndo() }))
     }
 
     /// What a release would do: a move (⌥: a copy) within this object's chain, refused otherwise.
@@ -190,16 +202,42 @@ struct VideoEffectInsertion: Identifiable {
     var id: String { "\(location.key)#\(index)" }
 }
 
+// MARK: - The time of a file
+
+/// What the file's zone sets on a clip, a sound or a picture: speed, base tempo, reversal, loop.
+@MainActor
+struct SynopticTimeCommands {
+    let viewModel: EditViewModel
+    let objectID: UUID
+
+    var onSetSpeed: (Double) -> Void { { viewModel.updateSpeed(id: objectID, ratio: $0) } }
+    var onSetBaseBPM: (Double?) -> Void { { bpm in viewModel.edit { viewModel.updateBaseBPM(id: objectID, bpm: bpm) } } }
+    var onToggleReverse: () -> Void { {
+        let on = !(viewModel.find(id: objectID)?.isReversed ?? false)
+        viewModel.edit { viewModel.updateReversed(id: objectID, reversed: on) }
+    } }
+    var onToggleLoop: () -> Void { {
+        let on = !(viewModel.find(id: objectID)?.loopEnabled ?? false)
+        viewModel.edit { viewModel.updateLoopEnabled(id: objectID, enabled: on) }
+    } }
+}
+
 // MARK: - The effect's settings
 
 /// One small floating window per open effect, like a plugin's editor.
 @MainActor
 enum VideoEffectEditorWindow {
     private static var panels: [UUID: NSPanel] = [:]
+    /// The Transforms among them, the last one shown at the end: the preview carries its handles.
+    private static var transforms: [(object: UUID, effect: UUID)] = [] {
+        didSet { VideoPreviewWindow.shared.syncHandles() }
+    }
+    static var openTransform: (object: UUID, effect: UUID)? { transforms.last }
 
     static func show(viewModel: EditViewModel, objectID: UUID, effectID: UUID, isNew: Bool = false) {
-        if let p = panels[effectID] { p.makeKeyAndOrderFront(nil); return }
         guard let effect = viewModel.videoEffect(effectID, of: objectID), !effect.isContainer else { return }
+        if effect.kind == .transform { transforms = transforms.filter { $0.effect != effectID } + [(objectID, effectID)] }
+        if let p = panels[effectID] { p.makeKeyAndOrderFront(nil); return }
         let height: CGFloat = effect.kind == .curves ? 420 : effect.kind == .lut ? 130 : effect.kind == .datamosh ? 230 : 200
         let hydra = effect.kind == .hydra
         let panel = NSPanel(contentRect: hydra ? NSRect(x: 0, y: 0, width: 460, height: 360)
@@ -221,7 +259,10 @@ enum VideoEffectEditorWindow {
                              ?? viewModel.editorBirthOrigin(effectID, size: panel.frame.size))
         NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: panel,
                                                queue: .main) { _ in
-            MainActor.assumeIsolated { _ = panels.removeValue(forKey: effectID) }
+            MainActor.assumeIsolated {
+                _ = panels.removeValue(forKey: effectID)
+                transforms.removeAll { $0.effect == effectID }
+            }
         }
         panels[effectID] = panel
         panel.makeKeyAndOrderFront(nil)
@@ -268,7 +309,16 @@ private struct VideoEffectEditorView: View {
                 }
                 ForEach(effect.params, id: \.key) { p in
                     VideoEffectParamRow(viewModel: viewModel, objectID: objectID, effect: effect, param: p,
-                                        shown: "\(Int((effect.value(p.key) * 100).rounded()))")
+                                        shown: effect.kind == .transform ? VideoTransform.text(p.key, effect.value(p.key))
+                                            : "\(Int((effect.value(p.key) * 100).rounded()))")
+                }
+                if effect.kind == .transform {
+                    let isLocked = effect.proportions != nil
+                    Button { viewModel.setVideoTransformLocked(effectID, of: objectID, !isLocked) } label: {
+                        Label { Text(L("video.fx.transform.lock")) } icon: { Image(systemName: isLocked ? "lock" : "lock.open") }
+                    }
+                    .buttonStyle(.plain)
+                    .help(L(isLocked ? "video.fx.transform.lock.help.on" : "video.fx.transform.lock.help.off"))
                 }
                 if effect.kind == .datamosh {
                     let reset = effect.moshReset ?? .never

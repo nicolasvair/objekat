@@ -121,7 +121,7 @@ extension EditViewModel {
         engine?.refreshProbeBypass(pluginID.uuidString) ?? false
     }
 
-    private static func clampTrim(_ v: Float) -> Float {
+    static func clampTrim(_ v: Float) -> Float {
         let c = min(max(v, trimRangeDb.lowerBound), trimRangeDb.upperBound)
         return (c * 100).rounded() / 100          // a hundredth of a dB: no 1e-7 noise in the file
     }

@@ -33,7 +33,9 @@ extension CommandRegistry {
                                    message: "no audio device is open (--no-audio, or the open failed)")
             }
             let before = status.generation
-            if let why = engine.openAudioInputs() {
+            let refusal = engine.openAudioInputs()
+            AudioDeviceStatus.shared.inputAttempt(refusal)
+            if let why = refusal {
                 // The inputs are a separate device (AirPods): a state of the card, refused before
                 // anything was touched — the output keeps playing as it was.
                 if why == OBJInputsSeparateDeviceReason {
@@ -265,15 +267,17 @@ extension CommandRegistry {
                           ParamSpec("db", "number", "The level in dB.")],
                  undo: .none) { p in
             let vm = try CommandContext.shared.requireViewModel()
+            let db = try p.double("db")
+            CommandQuestion.noteLimit("db", asked: db, kept: db.clamped(to: Double(GainStageValues.gainRange.lowerBound)...Double(GainStageValues.gainRange.upperBound)))
             if let midi = try p.optionalString("midi") {
                 let device = try Self.requireMidiDevice(midi, in: vm)
-                if let why = vm.setMidiInputMonitorGain(device, db: try p.double("db")) {
+                if let why = vm.setMidiInputMonitorGain(device, db: db) {
                     throw CommandError(code: .invalid_state, message: why)
                 }
                 return Self.midiInputsPayload(vm)
             }
             let ref = try Self.inputRef(p)
-            if let why = vm.setInputMonitorGain(ref, db: try p.double("db")) {
+            if let why = vm.setInputMonitorGain(ref, db: db) {
                 throw CommandError(code: .invalid_state, message: why)
             }
             return Self.inputListPayload(try CommandContext.shared.requireEngine())
@@ -569,11 +573,7 @@ extension CommandRegistry {
             guard stall >= 0, stall <= 5000 else {
                 throw CommandError(code: .bad_params, message: "debug_stall_ms \(stall) outside 0...5000")
             }
-            guard vm.canRecord else {
-                throw CommandError(code: .invalid_state,
-                                   message: vm.armedRecordZones.isEmpty ? "no zone is armed"
-                                                                        : "the project has not been saved")
-            }
+            if let why = vm.recordBlocker { throw CommandError(code: .invalid_state, message: why) }
             if !session.isPlaying, let seconds = try p.optionalDouble("seconds") { session.seek(to: seconds) }
             vm.engine?.debugRecordStallMs = stall
             defer { vm.engine?.debugRecordStallMs = 0 }
@@ -633,8 +633,7 @@ extension CommandRegistry {
             o["reason"] = .string(why.rawValue)
         }
         o["group"] = .stringOrNull(group?.uuidString)
-        // A zone born from an input that carried FX / an instrument took a copy of it — and so did an existing group
-        // that was entirely empty (`RecordDropInheritance`).
+        // A zone born from an input that carried FX / an instrument took a copy of it.
         if let g = group, let vm = try? CommandContext.shared.requireViewModel(),
            let got = vm.lastDropInheritance[g] {
             o["inherited"] = .object(["fx": .int(got.fx), "instrument": .stringOrNull(got.instrument)])

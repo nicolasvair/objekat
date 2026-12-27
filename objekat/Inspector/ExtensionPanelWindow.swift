@@ -23,6 +23,8 @@ final class ExtensionPanelWindows: NSObject, NSWindowDelegate {
     private var windows: [UUID: NSPanel] = [:]
     private var closing: Set<UUID> = []
     private weak var store: ExtensionPanelStore?
+    /// The windows of the permanent panels: what their ✕ does (@see EditViewModel+ExtensionParts).
+    private var slotClosed: [UUID: () -> Void] = [:]
 
     /// Hooks the store up to this manager. Called once, when the view-model builds its store.
     static func attach(to store: ExtensionPanelStore) {
@@ -32,26 +34,50 @@ final class ExtensionPanelWindows: NSObject, NSWindowDelegate {
     }
 
     private func show(_ id: UUID, store: ExtensionPanelStore) {
-        guard !LaunchArguments.process.headless else { return }   // = EditViewModel.hasInterface
-        guard windows[id] == nil, let panel = store.panels[id] else { return }
+        guard let panel = store.panels[id] else { return }
+        if panel.permanent { refitSoon(id); return }
+        open(id, title: panel.title.isEmpty ? L("extensionpanel.title.default") : panel.title,
+             hosting: NSHostingView(rootView: ExtensionPanelView(store: store, panelID: id)))?.makeKey()
+    }
 
-        let hosting = NSHostingView(rootView: ExtensionPanelView(store: store, panelID: id))
+    // MARK: A permanent panel's window — there before its script has declared anything, and after it ended
+
+    func openSlot(_ slot: ExtensionPanelSlot, folder: String, viewModel: EditViewModel) {
+        slotClosed[slot.id] = { [weak viewModel] in viewModel?.showExtensionPanel(folder, false) }
+        open(slot.id, title: slot.title, hosting: NSHostingView(rootView: ExtensionSlotView(viewModel: viewModel, folder: folder)))
+    }
+
+    func closeSlot(_ id: UUID) {
+        slotClosed[id] = nil
+        close(id)
+    }
+
+    func refitSoon(_ id: UUID) { DispatchQueue.main.async { self.refit(id) } }
+
+    @discardableResult
+    private func open(_ id: UUID, title: String, hosting: NSView) -> NSPanel? {
+        guard !LaunchArguments.process.headless else { return nil }   // = EditViewModel.hasInterface
+        guard windows[id] == nil else { return nil }
         let size = hosting.fittingSize
         let frame = NSRect(x: 0, y: 0, width: max(460, size.width), height: max(120, size.height))
         hosting.frame = frame
 
-        let w = NSPanel(contentRect: frame,
+        let w = ExtensionNSPanel(contentRect: frame,
                         styleMask: [.titled, .closable, .utilityWindow, .nonactivatingPanel],
                         backing: .buffered, defer: false)
-        w.title = panel.title.isEmpty ? L("extensionpanel.title.default") : panel.title
+        w.title = title
+        w.staysOnEscape = slotClosed[id] != nil
         w.contentView = hosting
         w.isFloatingPanel = true
         w.hidesOnDeactivate = true
         w.isReleasedWhenClosed = false
         w.delegate = self
-        // Beside the project window rather than over its middle: a hand adjusting a threshold is
-        // looking at the timeline.
-        if let main = NSApp.windows.first(where: { $0.styleMask.contains(.titled) && !($0 is NSPanel) && $0.isVisible }) {
+        // Where it was left the last time (I-SYS-30); else beside the project window rather than over its middle: a hand
+        // adjusting a threshold is looking at the timeline.
+        if let place = WindowPlace.restored(saved: WindowPlace.remembered("panel", w.title), size: w.frame.size,
+                                            resizable: false, screens: NSScreen.screens.map(\.visibleFrame)) {
+            w.setFrame(place, display: false)
+        } else if let main = NSApp.windows.first(where: { $0.styleMask.contains(.titled) && !($0 is NSPanel) && $0.isVisible }) {
             w.setFrameOrigin(NSPoint(x: main.frame.maxX - frame.width - 24,
                                      y: main.frame.maxY - frame.height - 80))
         } else {
@@ -60,7 +86,7 @@ final class ExtensionPanelWindows: NSObject, NSWindowDelegate {
         windows[id] = w
         objc_setAssociatedObject(w, &Self.idKey, id, .OBJC_ASSOCIATION_RETAIN)
         w.orderFrontRegardless()
-        w.makeKey()
+        return w
     }
 
     private static var idKey: UInt8 = 0
@@ -68,7 +94,7 @@ final class ExtensionPanelWindows: NSObject, NSWindowDelegate {
     /// Fits the window to its content again — the "Expert" button shows or hides rows. The top edge
     /// stays where it is (the panel grows downwards), as a disclosure would.
     func refit(_ id: UUID) {
-        guard let w = windows[id], let hosting = w.contentView as? NSHostingView<ExtensionPanelView> else { return }
+        guard let w = windows[id], let hosting = w.contentView else { return }
         let fit = hosting.fittingSize
         let old = w.frame
         let newHeight = max(120, fit.height) + (old.height - w.contentRect(forFrameRect: old).height)
@@ -83,10 +109,23 @@ final class ExtensionPanelWindows: NSObject, NSWindowDelegate {
     }
 
     private func dismiss(_ id: UUID) {
+        if slotClosed[id] != nil { refitSoon(id) } else { close(id) }
+    }
+
+    private func close(_ id: UUID) {
         guard let w = windows.removeValue(forKey: id) else { return }
         closing.insert(id)
         w.close()
         closing.remove(id)
+    }
+
+    // The place it is left at, for the next time this script opens it. A drag tells many times: the settings coalesce them.
+    func windowDidMove(_ notification: Notification) { rememberPlace(notification) }
+
+    private func rememberPlace(_ notification: Notification) {
+        guard let w = notification.object as? NSPanel, let id = objc_getAssociatedObject(w, &Self.idKey) as? UUID,
+              windows[id] === w else { return }
+        WindowPlace.remember(w.frame, "panel", w.title)
     }
 
     /// The ✕ of the title bar is a Cancel — the script is told, and cleans up.
@@ -95,11 +134,41 @@ final class ExtensionPanelWindows: NSObject, NSWindowDelegate {
               let id = objc_getAssociatedObject(w, &Self.idKey) as? UUID,
               !closing.contains(id) else { return }
         windows.removeValue(forKey: id)
+        if let closed = slotClosed.removeValue(forKey: id) { closed(); return }
         try? store?.input(id, values: [:], press: "cancel")
     }
 }
 
+private final class ExtensionNSPanel: NSPanel {
+    /// AppKit closes a panel on Esc; a permanent one only by its ✕.
+    var staysOnEscape = false
+    override func cancelOperation(_ sender: Any?) { if !staysOnEscape { super.cancelOperation(sender) } }
+}
+
 // MARK: - Its content
+
+/// A permanent panel: its script's controls, or greyed, why there are none.
+struct ExtensionSlotView: View {
+    let viewModel: EditViewModel
+    let folder: String
+
+    var body: some View { WithPerceptionTracking { perceivedBody } }
+
+    @ViewBuilder private var perceivedBody: some View {
+        if let slot = viewModel.extensionPanelSlots[folder] {
+            if viewModel.scriptPanels.panels[slot.id]?.state == .open {
+                ExtensionPanelView(store: viewModel.scriptPanels, panelID: slot.id)
+            } else {
+                Text(verbatim: slot.state == .running ? L("extension.panel.starting", slot.name) : slot.reason)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .frame(width: 460)
+            }
+        }
+    }
+}
 
 struct ExtensionPanelView: View {
     let store: ExtensionPanelStore
@@ -134,11 +203,13 @@ struct ExtensionPanelView: View {
                     if p.rememberKey != nil {
                         Button(L("extensionpanel.reset")) { press("reset") }
                     }
-                    Button(L("common.cancel")) { press("cancel") }
-                        .keyboardShortcut(.cancelAction)
-                    Button(L("extensionpanel.validate")) { press("validate") }
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(p.busy)
+                    if !p.permanent {
+                        Button(L("common.cancel")) { press("cancel") }
+                            .keyboardShortcut(.cancelAction)
+                        Button(L("extensionpanel.validate")) { press("validate") }
+                            .keyboardShortcut(.defaultAction)
+                            .disabled(p.busy)
+                    }
                 }
             }
             .padding(12)

@@ -283,13 +283,23 @@ extension EditViewModel {
     /// Called INSIDE a rename that has already pushed its undo point: one gesture, one ⌘Z. A bin the
     /// user named, one without a source, and one whose source is elsewhere are left alone. In the
     /// registry's order, so that two bins of one source come out "Kik" and "Kik 2", never swapped.
-    func followRename(of sourceIDs: Set<UUID>, to newName: String) {
-        let base = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !base.isEmpty else { return }
+    func followRename(of sourceIDs: Set<UUID>, to newName: String) { followRenames(sourceIDs.map { ($0, newName) }) }
+
+    /// Several sources at once (stems renumbered): two bins that EXCHANGE their names must not see each other's old one
+    /// as taken, so all that follow give their name up first.
+    func followRenames(_ renamed: [(id: UUID, name: String)]) {
+        func follows(_ link: FXLink) -> String? {
+            guard !link.userNamed, let s = link.nameSourceID else { return nil }
+            return renamed.first { $0.id == s && !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }?.name
+        }
+        let before = Dictionary(uniqueKeysWithValues: fxLinks.filter { follows($0) != nil }.map { ($0.id, $0.name) })
+        guard !before.isEmpty else { return }
+        for i in fxLinks.indices where before[fxLinks[i].id] != nil { fxLinks[i].name = "" }
         for i in fxLinks.indices {
-            guard !fxLinks[i].userNamed, let s = fxLinks[i].nameSourceID, sourceIDs.contains(s) else { continue }
-            let name = Self.uniqueName(base, avoiding: fxLinkNamesInUse(excluding: fxLinks[i].id, base: base))
-            if fxLinks[i].name != name { fxLinks[i].name = name; isDirty = true }
+            guard let old = before[fxLinks[i].id], let name = follows(fxLinks[i]) else { continue }
+            let base = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            fxLinks[i].name = Self.uniqueName(base, avoiding: fxLinkNamesInUse(excluding: fxLinks[i].id, base: base))
+            if fxLinks[i].name != old { isDirty = true }
         }
     }
 
@@ -440,13 +450,13 @@ extension EditViewModel {
         fxLinks.append(link)
         guard attachFXLink(link.id, to: hostID, at: place, undo: false) != nil else {
             fxLinks.removeAll { $0.id == link.id }
-            if undo { _ = undoStack.popLast() }                                          // nothing was written
+            if undo { dropUndoPoint() }                                          // nothing was written
             return nil
         }
         return link.id
     }
 
-    /// The bin of several OBJECTS (the timeline menu's last entry): the first of them — in timeline
+    /// The bin of several OBJECTS (`fxlink.create` with `objects`): the first of them — in timeline
     /// order — that has plugins gives the bin its definition (the first run of plain plugins of its
     /// chain), and every OTHER object receives a block of it at the END of its chain, its own
     /// plugins untouched. Nothing is ever removed from an object that was only asked to join.
@@ -464,30 +474,6 @@ extension EditViewModel {
         }
         for h in hosts where h.id != source.id { attachFXLink(linkID, to: h.id, undo: false) }
         return linkID
-    }
-
-    /// The bin of the pieces a ZONE just isolated (the zone menu's "create an FX link"). A cut has
-    /// ALREADY given every piece a block of an automatic bin (one per cut object, tying its pieces
-    /// together), so the plain plugins `createFXLinkFromObjects` looks for are gone and it would find
-    /// nothing to link. The pieces therefore LEAVE the bins that the cut made (`knownLinks` = the
-    /// registry as it was BEFORE the isolation: a bin that already existed is the user's, it stays) and
-    /// get the common bin from their own, now plain, plugins. A bin the cut made that is left with one
-    /// member or none has no reason to exist and is dissolved — the piece that stays keeps its plugins.
-    /// Undo is the caller's (`singleUndoStep`).
-    @discardableResult
-    func createFXLinkFromCutPieces(_ ids: [UUID], knownLinks: Set<UUID>, name: String? = nil) -> UUID? {
-        adoptPendingFXSources()      // the originals of the cut's bins join them first: one state to reason on
-        var touched = Set<UUID>()
-        for id in ids {
-            guard let chain = chainPlugins(id) else { continue }
-            for b in Self.fxBlocks(in: chain) {
-                guard let fb = b.fxBlock, !knownLinks.contains(fb.linkID) else { continue }
-                touched.insert(fb.linkID)
-                releaseFXBlock(hostID: id, blockID: b.id, undo: false)
-            }
-        }
-        for link in touched where fxLinkMembers(link).count <= 1 { deleteFXLink(link, undo: false) }
-        return createFXLinkFromObjects(ids, name: name, undo: false)
     }
 
     // MARK: Attaching, detaching
@@ -935,7 +921,7 @@ extension EditViewModel {
             // Into a branch of a parallel block of the definition (format 50).
             guard let rack = fxLink(linkID)?.definitionEntries.first(where: { $0.id == voice.rackID })?.rack,
                   rack.voices.indices.contains(voice.index) else {
-                if undo { _ = undoStack.popLast() }
+                if undo { dropUndoPoint() }
                 return nil
             }
             let series = rack.voices[voice.index]

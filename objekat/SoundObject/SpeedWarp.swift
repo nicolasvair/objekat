@@ -176,6 +176,15 @@ struct SpeedWarp: Equatable {
         return times[lo] + 12 / b * log2(max(arg, 1e-300))
     }
 
+    /// The same curve told from an origin `delta` seconds later: what a clip carries once its left edge moved by as much.
+    func shifted(by delta: Double) -> SpeedWarp {
+        guard isAutomated, delta != 0 else { return self }
+        var w = self
+        w.times = times.map { $0 - delta }
+        w.origin = w.cumulativeAt(0)
+        return w
+    }
+
     /// The instantaneous rate at local time `t` (what is heard: 2 = an octave up).
     func rate(at t: Double) -> Double {
         guard let first = times.first, let last = times.last else { return staticRate }

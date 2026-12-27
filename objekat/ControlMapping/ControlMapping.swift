@@ -185,10 +185,11 @@ enum ControlSource: Codable, Hashable {
 
 // MARK: Targets
 
-/// A two-state parameter of an object that is NOT a `ParamRef` (it is not automatable). Mute only,
-/// for now; solo was not asked for.
+/// A two-state parameter of an object that is NOT a `ParamRef` (it is not automatable).
 enum SwitchKind: String, Codable, Hashable {
     case mute
+    /// The object's own confirmed solo: a state of listening, never in the undo nor in the file.
+    case solo
 }
 
 /// What a control drives. Fixed addressing (UUIDs), never relative.
@@ -201,7 +202,7 @@ enum ControlTarget: Codable, Hashable {
     /// what a bus offers is its plugins. `stemID` is the bus's own UUID (the Main's too: it is the
     /// first stem, `EditViewModel.mainStemID`).
     case stemPlugin(stemID: UUID, pluginKey: UUID, paramID: String)
-    /// A switch of an object (mute).
+    /// A switch of an object (mute, solo).
     case objectSwitch(objectID: UUID, kind: SwitchKind)
     /// A transport or navigation action, by catalogue id.
     case action(MappableAction)

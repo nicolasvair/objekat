@@ -9,10 +9,12 @@
 # Prints: -I <products> -load-plugin-executable <products>/PerceptionMacros#PerceptionMacros and the
 # three object files to link (Perception, PerceptionCore, IssueReporting).
 #
+# OBJ_PRODUCTS = the products of a build made elsewhere (`-derivedDataPath`), looked at with the others.
+#
 # Use, in a test's header (cwd = tools/):
 #     swiftc -parse-as-library $(./perception_flags.sh) ../objekat/….swift test_x.swift -o /tmp/x && /tmp/x
 set -e
-m=$(ls -t ~/Library/Developer/Xcode/DerivedData/objekat-*/Build/Products/Debug/Perception.swiftmodule 2>/dev/null | head -1)
+m=$(ls -t ${OBJ_PRODUCTS:+"$OBJ_PRODUCTS"/Perception.swiftmodule} ~/Library/Developer/Xcode/DerivedData/objekat-*/Build/Products/Debug/Perception.swiftmodule 2>/dev/null | head -1)
 if [ -z "$m" ]; then
     echo "perception_flags.sh: no Debug build of the app in DerivedData (Perception.swiftmodule) — build the objekat scheme once." >&2
     exit 1

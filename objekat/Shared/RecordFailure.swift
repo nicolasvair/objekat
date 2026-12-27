@@ -19,6 +19,10 @@ enum RecordFailure {
         case "the project has not been saved: there is no folder for the takes":
             return L("transport.record.failed.unsaved")
         case "the MIDI input of a zone is not there": return L("transport.record.failed.midiInput")
+        case "the input of the armed zone is not there": return L("transport.record.failed.absentInput")
+        case "the card locked to the project is not there": return L("audio.lock.play.refused", AudioLockKeeper.shared.awaitedOutput ?? "")
+        case "the input card locked to the project is not there": return L("audio.lock.input.refused", AudioLockKeeper.shared.awaitedInput ?? "")
+        case "the disk is full": return L("transport.record.failed.diskFull")
         case "the inputs are closed": return L("transport.record.failed.inputsClosed")
         default: return nil
         }

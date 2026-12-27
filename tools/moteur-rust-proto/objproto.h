@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-enum { OP_CLIP = 0, OP_GROUP = 1, OP_AUX = 2, OP_STEM = 3, OP_MASTER = 4, OP_FEED = 5, OP_INPUT = 6, OP_MIDI = 7, OP_KEYS = 8, OP_SEND = 9 };   // OP_SEND : les plugins d'un envoi, enfant de l'aux, fenêtre et boucles de l'émetteur
+enum { OP_CLIP = 0, OP_GROUP = 1, OP_AUX = 2, OP_STEM = 3, OP_MASTER = 4, OP_FEED = 5, OP_INPUT = 6, OP_MIDI = 7, OP_KEYS = 8, OP_SEND = 9 };   // OP_SEND : un maillon d'un envoi, enfant du suivant puis de l'aux : ses plugins et la fenêtre de l'émetteur, la fenêtre d'un groupe traversé, le niveau (`source` : 1 = son gain est un fader, 0 = un niveau)
 enum { OP_FX_PLUGIN = 0, OP_FX_COMPRESSOR = 1, OP_FX_INSTRUMENT = 2, OP_FX_GAIN = 3, OP_FX_PICK = 4, OP_FX_RACK = 5, OP_FX_MARK = 6 };   // MARK : ne fait rien, un envoi part d'ici (`id`)
 enum { OP_TAP_INPUT = 0, OP_TAP_PRE = 1, OP_TAP_POST = 2, OP_TAP_MARK = 3 };
 

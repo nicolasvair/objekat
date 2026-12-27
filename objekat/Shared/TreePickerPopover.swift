@@ -19,6 +19,8 @@ struct TreePickerPopover: View {
     /// False: the branches start folded unless they `startsOpen`, even with a ticked row under them.
     var opensCheckedBranches = true
     let onChoose: (String) -> Void
+    /// A click on a branch's padlock (its id).
+    var onPadlock: ((String) -> Void)? = nil
     let dismiss: () -> Void
 
     @State private var expanded: Set<String> = []
@@ -163,6 +165,14 @@ struct TreePickerPopover: View {
 
     /// A branch: ONE button over the whole row that opens and closes what is under it, never chooses.
     private func branchRow(_ n: TreePickerNode, depth: Int, siblings: [String]) -> some View {
+        HStack(spacing: 2) {
+            branchButton(n, siblings: siblings)
+            if let padlock = n.padlock { TreePickerPadlockButton(padlock: padlock) { onPadlock?(n.id) } }
+        }
+        .padding(.leading, CGFloat(depth) * 14)
+    }
+
+    private func branchButton(_ n: TreePickerNode, siblings: [String]) -> some View {
         Button {
             expanded = TreePickerModel.toggled(n.id, expanded: expanded, siblings: siblings, accordion: accordion)
         } label: {
@@ -185,7 +195,6 @@ struct TreePickerPopover: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(TreePickerRowStyle())
-        .padding(.leading, CGFloat(depth) * 14)
     }
 
     private func row(_ n: TreePickerNode, depth: Int) -> some View {
@@ -229,6 +238,28 @@ struct TreePickerPopover: View {
             .help(n.disabledReason ?? "")
         }
         .padding(.leading, CGFloat(depth) * 14)
+    }
+}
+
+private struct TreePickerPadlockButton: View {
+    let padlock: TreePickerPadlock
+    let action: () -> Void
+    @State private var near = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: padlock.closed ? "lock.fill" : "lock.open")
+                .font(.system(size: 10))
+                .foregroundStyle(padlock.closed ? Color.accentColor : Color.primary)
+                .opacity(padlock.closed ? 1 : near ? 0.8 : 0.15)
+                .frame(width: 24, height: 20)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!padlock.enabled)
+        .onHover { near = $0 }
+        .help(padlock.help)
+        .accessibilityLabel(Text(verbatim: padlock.help))
     }
 }
 
