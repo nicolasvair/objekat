@@ -134,7 +134,8 @@ extension EditViewModel {
     /// `sparingLocked`: what a bare Esc asks — the locked windows stay. Without it the document is leaving:
     /// the locked windows go too, and stay OPEN as far as the document is concerned (they come back with it).
     func closeAllPluginEditors(sparingLocked: Bool = false) {
-        if !sparingLocked { holdOpenLockedEditors() }
+        if !sparingLocked { holdOpenLockedEditors(); settlePluginHands() }
+        defer { if !sparingLocked { dropPluginHands() } }
         func spared(_ id: UUID) -> Bool { sparingLocked && isEditorLocked(id) }
         // An ARA source's editor (Melodyne) belongs to the object's clip, not to a plugin-list: it is
         // not in `allPluginRefs()`. Closing one that is not open is a no-op.

@@ -12,7 +12,6 @@
 | E-VID-09 | M-EXP-05 | La file refuse une vidéo (`export.queue.error.video`) ; son image est lue dans le projet ouvert (`videoExportFrame`). |
 | E-PRJ-04 | M-PRJ-13 | Un objet Melodyne ou un consolidé reste muet jusqu'à la réouverture du projet ; les vidéos ne sont pas gérées (`EditViewModel+VolumeEject`). |
 | E-PRJ-06 | M-PRJ-17, M-PRJ-20 | Changer d'onglet est aussi refusé pendant un rendu de consolidé, l'édition d'un consolidé et un import vidéo (`tabSwitchBlocker`). |
-| E-EDI-04 | M-EDI-30 | Un réglage dans un plugin externe ne crée pas de pas : ⌘Z l'annule avec le geste d'avant. Limite : certains changements ne sont pas annoncés à Objekat. |
 | E-EDI-06 | I-EDI-12 | Dans un consolidé ouvert, ⌘Z abandonne toute l'édition et le referme (`performUndoShortcut`), comme Échap. Travail délicat. |
 | E-EDI-07 | S-EDI-08 | Couper pendant la lecture laisse un bloc audio de silence sur l'objet coupé (commentaire de `cutAsked`, jamais mesuré ici). Travail délicat dans le moteur. |
 | E-GRP-06 | M-GRP-10 | La boucle exclut l'inversion et la courbe de vitesse (`canLoop`, `canAutomateSpeed`). Inverser un clip en boucle l'éteint sans le dire et garde la longueur, donc une partie peut être silencieuse. Pas prioritaire. |

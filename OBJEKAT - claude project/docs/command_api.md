@@ -1376,6 +1376,8 @@ knowing before driving one:
   `baselines` = reference chunk size per instance, `gesture_open`, `pending`, `unstable_types`,
   `timer_running`, `param_propagations` / `param_refused` = mirror relays done / refused as not user-originated, `authority` = group → plugin). None of them opens an editor, so headless can drive the whole path except the
   editor-bound triggers (timer, close).
+  `debug.plugin_hand {plugin, action, index?, value?}` makes a plugin say what its window makes it say, with no
+  window (`open`, `seen`, `begin`, `set`, `end`, `state`, `hear`, `close`): a setting is a step of ⌘Z (M-EDI-30).
   `debug.plugin_force_processor_changed {plugin, details?: "program"|"paraminfo"}` makes an external
   instance emit the notification an AudioUnit sends when it announces a new "present preset" after a
   state load (`audioProcessorChanged(programChanged)`): it re-hands the unit its own state, lifts the

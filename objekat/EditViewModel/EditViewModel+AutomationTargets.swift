@@ -181,11 +181,13 @@ extension EditViewModel {
     /// is listened to — beats two paths to keep in agreement.
     func beginPluginParamTouchWatch(_ pluginKey: UUID) {
         engine?.beginPluginParamTouchWatch(pluginKey.uuidString)
+        beginPluginHandWatch(pluginKey)      // its settings are steps of ⌘Z (@see EditViewModel+PluginHand)
     }
 
     /// Stops the listening. To be called on EVERY editor closing, and before removing a plugin:
     /// the listening retains the plugin, leaving it armed would keep it alive for nothing.
     func endPluginParamTouchWatch(_ pluginKey: UUID) {
+        endPluginHandWatch(pluginKey)
         engine?.endPluginParamTouchWatch(pluginKey.uuidString)
     }
 }

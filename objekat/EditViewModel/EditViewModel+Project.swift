@@ -390,6 +390,7 @@ extension EditViewModel {
     /// false = nothing was written, and `saveFailure` says why: the caller owes the user that answer
     /// (`announceSaveFailure`), or the script (its error message).
     func writeSession(to requested: URL, asNew: Bool = false) -> Bool {
+        settlePluginHands()      // or its step would come after, and call the file out of date
         saveFailure = nil
         HydraWriting.flushAll()   // a code being typed is saved as it stands
         let isCurrent = requested == projectURL

@@ -998,6 +998,15 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
                                                                    NSString * _Nonnull paramID,
                                                                    float value01);
 - (void)beginPluginParamTouchWatch:(NSString*)pluginKey;
+
+// What a hand does in the window of an EXTERNAL plugin, as the plugin says it: 0 a gesture begins, 1 it ends, 2 a value moved,
+// 3 its state changed (a preset). `parameter` is the plugin's own index, -1 when there is none. Main thread, and `0` before the
+// value has moved. Same life as the watch above. @see OBJPluginHand.h, EditViewModel+PluginHand.
+@property (nonatomic, copy, nullable) void (^onPluginHand)(NSString * _Nonnull pluginKey, NSInteger event, NSInteger parameter);
+// Before its state is read: the plugin hears the values its window has just set, even if nothing plays it. @see objhand::hear
+- (BOOL)hearPluginValues:(NSString* _Nonnull)pluginKey;
+// DEBUG: does at the plugin what its window would: "begin", "set" (0…1), "end", "state".
+- (BOOL)debugPluginHand:(NSString* _Nonnull)action parameter:(NSInteger)parameter value:(float)value forPlugin:(NSString* _Nonnull)pluginKey;
 - (void)endPluginParamTouchWatch:(NSString*)pluginKey;
 
 // État de chargement d'un plugin externe :

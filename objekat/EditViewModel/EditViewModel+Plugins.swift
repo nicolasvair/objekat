@@ -810,8 +810,10 @@ extension EditViewModel {
         }
     }
 
-    func setPluginParam(pluginID: UUID, index: Int, value: Float) {
+    /// `fromWindow`: a slider of the plugin's own window (its step is made by EditViewModel+PluginHand).
+    func setPluginParam(pluginID: UUID, index: Int, value: Float, fromWindow: Bool = false) {
         engine?.setPluginParam(pluginID.uuidString, index: Int32(index), value: value)
+        if !fromWindow { pluginHandIsStale(pluginID) }
         // This parameter becomes its object's "automation to come" row. The index is translated
         // into a `paramID` — that is what `ParamRef` addresses, and the index of an external plugin is
         // only stable for a given instance.

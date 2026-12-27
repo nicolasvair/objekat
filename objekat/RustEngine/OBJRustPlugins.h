@@ -23,8 +23,8 @@
         if (h->reshaped.exchange(false)) { oprust::Rack::list(*h); if (const int l = h->p->getLatencySamples(); l != h->lag) { h->lag = l; [self needDocument]; } }
         if (const int i = h->grabbed.exchange(-1); i >= 0 && h->watched && _onPluginParamTouched && ![self drivenIn:key].count(i))
             for (auto& a : h->params) if (a.index == i) { _onPluginParamTouched(rustNS(key), rustNS(a.id), oprust::Rack::value(*h, a)); break; }
-        if (h->group.isNotEmpty() && (h->hand.load() || _windows.count(key))) {
-            _rack->follow(*h, [self drivenIn:key]);
+        if (h->group.isNotEmpty() && (h->hand.load() || h->watched || _windows.count(key))) {
+            if (_rack->follow(*h, [self drivenIn:key])) _authority[h->group] = h->key;
             if (_tends % 5 == 0) [self spread:*h how:oprust::Rack::Tick];
         }
     }
@@ -348,8 +348,8 @@ static NSString* rustSide(int mode) { return @[ @"left", @"left", @"right", @"su
 }
 - (NSString*)linkGroupAuthority:(NSString*)group { auto it = _authority.find(rustJ(group)); return it == _authority.end() ? nil : rustNS(it->second); }
 - (void)flushLinkedStateSync {
-    std::vector<oprust::Rack::Ref> all; for (auto& [k, h] : _rack->all) if (h->group.isNotEmpty() && (h->hand.load() || h->seen.getSize() > 0 || _windows.count(k))) all.push_back(h);
-    for (auto& h : all) [self spread:*h how:oprust::Rack::Flush];
+    std::vector<oprust::Rack::Ref> all; for (auto& [k, h] : _rack->all) if (h->group.isNotEmpty() && (h->hand.load() || h->watched || h->seen.getSize() > 0 || _windows.count(k))) all.push_back(h);
+    for (auto& h : all) { if (_rack->follow(*h, [self drivenIn:h->key])) _authority[h->group] = h->key; [self spread:*h how:oprust::Rack::Flush]; }
 }
 - (NSArray<NSString*>*)resyncLinkedStateFrom:(NSString*)key { auto* h = [self held:key]; if (!h) return @[]; if (h->group.isNotEmpty()) _authority[h->group] = h->key; return [self spread:*h how:oprust::Rack::Force]; }
 - (NSArray<NSString*>*)debugLinkStateTick:(NSString*)key force:(BOOL)force { auto* h = [self held:key]; return h && !h->internal ? [self spread:*h how:force ? oprust::Rack::Flush : oprust::Rack::Tick] : @[]; }
@@ -426,8 +426,23 @@ static NSWindow* rustWindow(juce::DocumentWindow& w) { void* v = w.getWindowHand
 }
 - (void)beginConsolidateEditParamWatch:(NSArray<NSString*>*)keys { _contentWatched.clear(); for (NSString* k in keys) _contentWatched.insert(rustJ(k)); for (auto& [k, h] : _rack->all) h->stirred.store(false); }
 - (void)endConsolidateEditParamWatch { _contentWatched.clear(); }
-- (void)beginPluginParamTouchWatch:(NSString*)key { if (auto* h = [self held:key]) h->watched = true; }
-- (void)endPluginParamTouchWatch:(NSString*)key { if (auto* h = [self held:key]) h->watched = false; }
+- (void)beginPluginParamTouchWatch:(NSString*)key {
+    auto* h = [self held:key]; if (!h) return; h->watched = true;
+    if (!h->told) {
+        __unsafe_unretained OBJRustEngine* me = self;
+        auto relay = std::make_shared<objhand::Relay>([me, h](int event, int parameter) { if (me->_onPluginHand) me->_onPluginHand(rustNS(h->key), event, parameter); });      // its owner is `h`
+        h->told = [relay](int event, int parameter) { relay->say(event, parameter); };
+    }
+    h->heard = true;
+}
+- (void)endPluginParamTouchWatch:(NSString*)key { if (auto* h = [self held:key]) { h->watched = false; h->heard = false; } }
+- (BOOL)hearPluginValues:(NSString*)key {
+    auto* h = [self held:key]; if (!h || !h->p || dynamic_cast<oprust::Remote*>(h->p.get()) || !objhand::hear(*h->p)) return NO;
+    h->dirty.store(true); return YES;
+}
+- (BOOL)debugPluginHand:(NSString*)action parameter:(NSInteger)parameter value:(float)value forPlugin:(NSString*)key {
+    auto* h = [self held:key]; return h && h->p && objhand::play(*h->p, action, (int) parameter, value);
+}
 - (void)setPluginKeyFallback:(BOOL (^)(NSEvent*))b { objSetPluginKeyFallback(b); }
 - (void)setPluginEditorAccessoryProvider:(NSView* (^)(NSString*))b { objSetPluginEditorAccessoryProvider(b); }
 - (void)setPluginEditorTitleAccessoryProvider:(NSView* (^)(NSString*))b { objSetPluginEditorTitleAccessoryProvider(b); }

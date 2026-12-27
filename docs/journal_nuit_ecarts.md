@@ -120,3 +120,10 @@ Choix que la spec ne tranchait pas. Le plus réversible a été pris.
 
 ## Les délicats
 
+### E-EDI-04 Un réglage dans un plugin est un pas de ⌘Z
+Branche partie de `feat/ecarts`.
+**Plan.** La fenêtre d'un plugin ouverte est écoutée. Le plugin dit « une main prend ce bouton, une valeur bouge, elle lâche » : quand elle a lâché depuis 0,3 s, le réglage d'avant devient un pas. S'il ne dit que « une valeur a bougé », c'est un pas seulement si un clic vient d'être vu dans sa fenêtre. Le jugement est une règle seule, sans moteur (`Shared/PluginHand.swift`).
+**Ce qui peut casser, et comment on le verrait.** Trop de pas (plugin qui bouge tout seul, ouverture sans toucher : nombre de pas compté). Pas mélangés avec un déplacement d'objet (trois ⌘Z, valeurs relues à chacun). Réglage faux après ⌘Z (tous les paramètres relus, fichier du projet comparé). FX link qui se désaccorde (chaque instance relue). Pas ajouté par l'annulation elle-même.
+**Trouvé en route.** ① Certains VST3 (Pro-Q 4) n'apprennent une valeur qu'en jouant : à l'arrêt, leur état disait encore l'ancienne, et un enregistrement du projet perdait le réglage. Ils l'entendent maintenant avant la lecture de leur état, quand la main vient de leur fenêtre. ② Moteur Rust : une instance ajoutée à un FX link juste après un réglage recevait l'ancien ; corrigé.
+**Fait.** Voir la fiche. Pas vu à l'écran, pas entendu.
+**À confirmer.** Un réglage venu d'un contrôleur ou de l'automation ne fait pas de pas, comme avant ; et le défaut ① reste pour lui sur ces VST3, à l'arrêt. Un plugin isolé (moteur Rust) n'a pas la correction ①. Les effets internes font aussi un pas par geste, ce qu'ils ne faisaient pas. Un changement qu'un plugin n'annonce pas part avec le pas suivant.

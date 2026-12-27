@@ -106,7 +106,11 @@ Suivi : ☐ pas essayé · ✅ bon · ❌ problème.
 - ☐ Plugin dans un FX link : ⌘Z le remet sur tous les objets.
 - ☐ Noter les plugins qui n'annoncent pas leurs changements.
 
-**Fait par la nuit** : —
+**Fait par la nuit** : sur les deux moteurs, sans fenêtre (le plugin annonce ce que sa fenêtre lui fait annoncer).
+- Prouvé : un geste = un pas ; bouton, déplacement, bouton puis trois ⌘Z ; ⌘Z juste après le geste ; preset ; fenêtre ouverte sans toucher ; plugin qui bouge seul ; FX link (tous les objets reviennent) ; bus, groupe, consolidé ouvert ; gestes au hasard, tout annuler puis tout refaire = même projet.
+- Avec : trois effets d'Apple, Pro-Q 4 (AU et VST3), ValhallaVintageVerb (AU et VST3), Faraday Limiter (VST3), EchoBoyJr (VST3).
+- Pas prouvé : une vraie souris dans une vraie fenêtre. Devil-Loc n'expose aucun réglage : à essayer à la main, avec les UAD.
+- Commence par un VST3 FabFilter, lecture arrêtée : tourner, enregistrer, rouvrir.
 
 ## 8. E-AUD-06 — Cadenas des réglages audio
 

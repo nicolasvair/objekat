@@ -27,6 +27,7 @@
 #include "OBJGainTesterPlugin.h"
 #include "OBJOverloadWatch.h"
 #include "OBJAudioProbe.h"
+#include "OBJPluginHand.h"      // what a hand does in a plugin's window (both engines)
 #include "OBJPluginProbe.h"     // trims + gain match around a plugin (engine patch 0045)
 #include "Shared/OBJDiagLog.h"      // le journal de diagnostic (C pur) : le logger JUCE y verse tout, catégorie TE
 
@@ -1339,6 +1340,7 @@ struct OBJProcessorWatcher : public juce::AudioProcessorListener {
 struct OBJTouchWatch {
     te::Plugin::Ptr                  plugin;
     std::unique_ptr<OBJParamMirror>  mirror;
+    std::unique_ptr<objhand::Watcher> hand;      // nul pour un interne, ou tant que l'instance n'est pas là
 };
 
 // Job de bake en tâche de fond : un Edit cloné (rôle forRendering) + son handle de rendu async,
@@ -9764,7 +9766,7 @@ static float objDbToLinear(double db) { return (float) std::pow(10.0, db / 20.0)
 - (void)beginPluginParamTouchWatch:(NSString*)pluginKey {
     if (!pluginKey) return;
     std::string pk([pluginKey UTF8String]);
-    if (_paramTouchWatches.count(pk)) return;          // idempotent (ré-ouverture au premier plan)
+    if (_paramTouchWatches.count(pk)) { [self attachPluginHand:pk]; return; }   // idempotent (ré-ouverture au premier plan)
     auto it = _pluginMap.find(pk);
     if (it == _pluginMap.end()) return;                // instance pas (encore) créée
 
@@ -9780,6 +9782,40 @@ static float objDbToLinear(double db) { return (float) std::pow(10.0, db / 20.0)
         // paramètre, sans avoir à le dérégler d'abord pour qu'on le remarque.
         [weakSelf, pk](int index)         { [weakSelf reportParamTouch:pk index:index]; });
     _paramTouchWatches[pk] = std::move(w);
+    [self attachPluginHand:pk];
+}
+
+// Rappelé quand la fenêtre paraît : à l'ouverture demandée, l'instance n'est pas toujours chargée.
+- (void)attachPluginHand:(const std::string&)pk {
+    auto it = _paramTouchWatches.find(pk);
+    if (it == _paramTouchWatches.end()) return;
+    auto* ext = dynamic_cast<te::ExternalPlugin*>(it->second.plugin.get());
+    juce::AudioProcessor* p = ext ? ext->getAudioPluginInstance() : nullptr;
+    if (it->second.hand && it->second.hand->processor == p) return;
+    it->second.hand.reset();
+    if (!p) return;
+    __unsafe_unretained OBJEngineCore* weakSelf = self;
+    it->second.hand = std::make_unique<objhand::Watcher>(p,
+        [weakSelf, pk](int event, int parameter) {
+            if (weakSelf->_onPluginHand) weakSelf->_onPluginHand([NSString stringWithUTF8String:pk.c_str()], event, parameter);
+        },
+        [ext](juce::AudioProcessor* q) { return ext->getAudioPluginInstance() == q; });   // le plugin est tenu par la même fiche
+}
+
+- (BOOL)hearPluginValues:(NSString*)pluginKey {
+    auto it = _pluginMap.find(std::string([pluginKey UTF8String]));
+    auto* ext = it == _pluginMap.end() ? nullptr : dynamic_cast<te::ExternalPlugin*>(it->second.get());
+    auto* p = ext ? ext->getAudioPluginInstance() : nullptr;
+    if (!p || !objhand::hear(*p)) return NO;
+    [self touchStateCacheForKey:pluginKey];
+    return YES;
+}
+
+- (BOOL)debugPluginHand:(NSString*)action parameter:(NSInteger)parameter value:(float)value forPlugin:(NSString*)pluginKey {
+    auto it = _pluginMap.find(std::string([pluginKey UTF8String]));
+    auto* ext = it == _pluginMap.end() ? nullptr : dynamic_cast<te::ExternalPlugin*>(it->second.get());
+    auto* p = ext ? ext->getAudioPluginInstance() : nullptr;
+    return p && objhand::play(*p, action, (int) parameter, value);
 }
 
 - (void)endPluginParamTouchWatch:(NSString*)pluginKey {
