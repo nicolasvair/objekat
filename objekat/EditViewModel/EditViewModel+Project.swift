@@ -748,9 +748,12 @@ extension EditViewModel {
         }
         selectedMidiNoteIDs = []
         focusedMidiClipID = nil
-        bakingIDs = []
-        bakeLaunchModelPrints = [:]
-        cancelledBakes = [:]
+        // What was under way belongs to the document replaced. (A parked tab has already taken its own along.)
+        let left = work
+        for id in Array(left.engineCopies.keys) { dropEngineCopy(id, of: left) }
+        left.abandon()
+        work = DocumentWork()
+        updateRenderProgressPolling()
         // The audio bridge's cache goes with the engine's: a new document or a tab switch must never
         // start from the previous one's topology, plan or "the engine holds taps" belief.
         bridgeLastTopology = nil

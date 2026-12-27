@@ -206,6 +206,9 @@ extension EditViewModel {
         }
         if isRecording || (engine?.isRecordingNow() ?? false) { return "enregistrement en cours" }
         if isImportingVideo { return "import vidéo en cours" }
+        if parkedWorkHook?().contains(where: { $0.closeBlocker != nil }) ?? false {
+            return "travail en cours dans un autre onglet"
+        }
         if fileChanges.documentParked { return "changement d'onglet en cours" }
         return nil
     }

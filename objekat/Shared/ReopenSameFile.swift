@@ -10,7 +10,7 @@ import Foundation
 /// question a close or a quit asks when there are unsaved changes.
 ///
 /// The rules, in the order they are applied:
-/// 1. a blocking operation (`EditViewModel.tabSwitchBlocker`: a load, a direct export, a render, a
+/// 1. a blocking operation (`EditViewModel.tabCloseBlocker`: a load, a direct export, a render, a
 ///    consolidated object open for editing) refuses — a reload tears the document down exactly as
 ///    a tab switch does, so it is refused for exactly the same reasons, and refused, not queued;
 /// 2. a CLEAN tab reloads straight away, with no question: what is on screen is what is on disk,
@@ -29,7 +29,7 @@ enum ReopenSameFile {
     }
 
     enum Decision: Equatable {
-        /// Refused for a blocking operation — the associated i18n key is `tabSwitchBlocker`'s.
+        /// Refused for a blocking operation — the associated i18n key is `tabCloseBlocker`'s.
         case refuse(reasonKey: String)
         /// Reload from disk now, nothing to ask.
         case reload
@@ -48,7 +48,7 @@ enum ReopenSameFile {
         }
     }
 
-    /// The reload refusal's own wording, derived from a `tabSwitchBlocker` key: the reasons are the
+    /// The reload refusal's own wording, derived from a `tabCloseBlocker` key: the reasons are the
     /// same, the sentence is not ("can't switch tabs" would be wrong over a reload of the tab in
     /// front). An unknown key falls back on a generic sentence rather than on nothing. Literal
     /// keys on both sides, never a concatenation: `xcstrings.py orphans` finds a key by its text.
@@ -59,7 +59,7 @@ enum ReopenSameFile {
     private static let refusalKeys: [String: String] = [
         "tabs.switch.refused.loading": "project.reload.refused.loading",
         "tabs.switch.refused.export": "project.reload.refused.export",
-        "tabs.switch.refused.render": "project.reload.refused.render",
-        "tabs.switch.refused.consolidateEdit": "project.reload.refused.consolidateEdit",
+        "tabs.close.refused.render": "project.reload.refused.render",
+        "tabs.close.refused.consolidateEdit": "project.reload.refused.consolidateEdit",
     ]
 }

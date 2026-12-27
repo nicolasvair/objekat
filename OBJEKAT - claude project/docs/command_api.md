@@ -412,12 +412,20 @@ caret, time selection, loop, viewport).
 
 `tab.select`/`tab.close` accept `id` (from `tab.list`) or a 1-based `index` in the SAME order
 `tab.list` shows. `tab.close` on the last remaining tab, or on a modified tab without
-`"discard": true`, answers `invalid_state`. A switch refused because a render, a DIRECT export (or
+`"discard": true`, answers `invalid_state`. A switch refused because a DIRECT export (or
 any export still `preparing` — a background render on its own copy does NOT block, @see "Tabs and
-exports" in the Export section) or a consolidated-object edit is under way (`tab.select`/`tab.new`/`tab.open` all check this BEFORE
+exports" in the Export section), a recording or a load is under way (`tab.select`/`tab.new`/`tab.open` all check this BEFORE
 touching anything, so a refusal never half-parks a tab) also answers `invalid_state`, naming the
-reason in English (`"tab switch refused: an export is running"`, …) — the same four conditions
-`Quiescence.inFlight()` already reports for `wait_idle`.
+reason in English.
+
+**A work goes on in its own tab.** A consolidation, the edit of a consolidated object and a video import do not hold the
+tab: it can be left, and the result is laid in ITS project when the tab comes back. `tab.list` says it in `"work"`
+(`render`, `consolidateEdit`, `videoImport`, or null). Until then:
+- `tab.close` on that tab, and `tab.open` on its file, answer `invalid_state`, `"discard": true` or not;
+- `job.wait` on its render, and the answer of its `video.import`, come only once the tab is back: a script that leaves the
+  tab sends `video.import` from another connection;
+- `wait_idle` only speaks of the tab in front.
+Two tabs holding two versions of one project cannot render the SAME object at the same time: the second is refused.
 
 Opening a file a tab ALREADY holds (the active one or another) never opens a second copy: that
 tab is brought forward and its document is RELOADED from disk — the state of the last save, which

@@ -292,7 +292,8 @@ extension EditViewModel {
         }
         // An open consolidated object that reached a file (an older build, a hand edit) is put back
         // as the closed instance it stands for (@see repairedOpenStages).
-        let unstaged = repairedOpenStages(in: consistent.items)
+        let unstaged = openStagesComeBack ? (items: consistent.items, repaired: 0)
+                                          : repairedOpenStages(in: consistent.items)
         if unstaged.repaired > 0 {
             NSLog("[LOAD] %d open consolidated stage(s) in the file folded back to closed instances", unstaged.repaired)
         }

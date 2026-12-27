@@ -26,6 +26,8 @@ final class JobRegistry {
         var error: CommandError?
         let startedAt: Date
         var endedAt: Date?
+        /// The document's work it follows, when it is one's: with its tab away, it only ends at the return.
+        var work: DocumentWork?
 
         var jsonObject: JSONValue {
             var o: [String: JSONValue] = [
@@ -55,11 +57,11 @@ final class JobRegistry {
 
     // MARK: A job's lifecycle
 
-    func begin(command: String) -> String {
+    func begin(command: String, work: DocumentWork? = nil) -> String {
         counter += 1
         let id = "job-\(counter)"
         jobs[id] = Job(id: id, command: command, state: .running,
-                       result: nil, error: nil, startedAt: Date(), endedAt: nil)
+                       result: nil, error: nil, startedAt: Date(), endedAt: nil, work: work)
         return id
     }
 
@@ -90,8 +92,9 @@ final class JobRegistry {
         return job
     }
 
+    /// The jobs that hold back `wait_idle`: not those of a document whose tab is away.
     func runningJobIDs() -> [String] {
-        jobs.values.filter { $0.state == .running }.map(\.id).sorted()
+        jobs.values.filter { $0.state == .running && $0.work?.place != .away }.map(\.id).sorted()
     }
 
     func allJobs() -> [Job] {

@@ -125,6 +125,10 @@ extension CommandRegistry {
             guard !vm.isBaking(id) else {
                 throw CommandError(code: .invalid_state, message: "a render is already running on this object")
             }
+            guard !vm.isBakingInAnotherTab(id) else {
+                throw CommandError(code: .invalid_state,
+                                   message: "another tab holds a version of this project where this object is being rendered")
+            }
             let alsoLink = p.raw["also_link"] == nil ? [] : try p.uuids("also_link")
             // The sends that tap inside the chain (docs/plan_sends_rework.md, Q-U6): no alert is ever
             // possible from here, so the caller says what to do, and the safe default is to refuse.
@@ -145,7 +149,7 @@ extension CommandRegistry {
                                  "position": .string(c.position.name), "lost": .bool(c.isLost)])
                     }))
             }
-            let jobID = JobRegistry.shared.begin(command: "consolidate.make")
+            let jobID = JobRegistry.shared.begin(command: "consolidate.make", work: vm.work)
             if object.isGroup {
                 vm.consolidate(groupID: id, alsoLinkIDs: alsoLink, midChainSends: policy)
             } else {
@@ -255,6 +259,10 @@ extension CommandRegistry {
             guard vm.isEditingConsolidate, let defID = vm.editingConsolidateID else {
                 throw CommandError(code: .invalid_state, message: "no edit in progress")
             }
+            if let placement = vm.editingPlacementID, vm.isBakingInAnotherTab(placement) {
+                throw CommandError(code: .invalid_state,
+                                   message: "another tab holds a version of this project where this object is being rendered")
+            }
             var mode: ConsolidateCloseMode? = nil
             let remember = try p.bool("remember", or: false)
             if remember, p.raw["mode"] == nil {
@@ -277,7 +285,7 @@ extension CommandRegistry {
             let forked = (force || vm.consolidateContentModifiedSinceOpening)
                 && vm.effectiveCloseMode(requested: mode, defID: defID,
                                          placementID: vm.editingPlacementID) == .variant
-            let jobID = JobRegistry.shared.begin(command: "consolidate.edit_commit")
+            let jobID = JobRegistry.shared.begin(command: "consolidate.edit_commit", work: vm.work)
             // Decided now as well: only a closing that changes something writes the setting.
             let remembered = remember && (force || vm.consolidateContentModifiedSinceOpening)
             vm.closeConsolidate(mode: mode, remember: remember, force: force)

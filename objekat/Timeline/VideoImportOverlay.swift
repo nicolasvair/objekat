@@ -24,7 +24,7 @@ struct VideoImportOverlay: View {
     @ViewBuilder private var perceivedBody: some View {
         ZStack(alignment: .topLeading) {
             ForEach(viewModel.videoImportJobs) { job in WithPerceptionTracking {
-                if let duration = job.duration, job.loadToken == viewModel.projectLoadToken {
+                if let duration = job.duration {
                     block(job, width: max(2, duration * pixelsPerSecond))
                 }
             } }

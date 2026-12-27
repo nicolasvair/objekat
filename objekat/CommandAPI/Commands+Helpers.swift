@@ -447,13 +447,12 @@ extension CommandAdapters {
     /// `wait_idle` already reads — rather than instrumenting the view-model for the API alone.
     static func followBake(_ jobID: String, in vm: EditViewModel,
                            result: @escaping @MainActor () -> JSONValue) {
+        let work = vm.work   // the document it was asked in, even once its tab is away
         Task { @MainActor in
             // Let the lock arm itself first: the render starts on a round trip through the engine,
             // and concluding "nothing in flight" on the first pass would end the job before it began.
             try? await Task.compatSleep(.milliseconds(50))
-            while !vm.bakingIDs.isEmpty
-                    || !vm.recomputingConsolidateIDs.isEmpty
-                    || vm.isCascadingRebake {
+            while work.isRendering {
                 try? await Task.compatSleep(.milliseconds(50))
             }
             JobRegistry.shared.finish(jobID, result: result())

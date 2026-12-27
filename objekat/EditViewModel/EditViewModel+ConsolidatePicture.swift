@@ -13,23 +13,30 @@ extension EditViewModel {
     /// `content` is what is being rendered, at its place in the timeline, over `start…end`; `key` wears the circle.
     func withBakedPicture(of content: SoundObject, key: UUID, wav: URL, start: Double, end: Double,
                           then completion: @escaping (Bool) -> Void) -> (Bool) -> Void {
+        // The result is laid in the document it was asked in: at once, or when its tab is back.
+        let work = self.work
+        let completion: (Bool) -> Void = { ok in
+            work.land { stillThere in
+                if stillThere { completion(ok) } else { Self.discardBake(wav, of: work) }
+            }
+        }
         guard let source = pictureSource(of: content) else { return completion }
         let frame = source.frame(for: start...end, choice: VideoFrameChoice())   // the first picture's size and rate
         let proRes = ObjekatPreferences.shared.consolidatedProRes
         let flag = ExportCancelFlag()
-        pictureBakes[key] = PictureBake(flag: flag)
+        work.pictureBakes[key] = PictureBake(flag: flag)
         return { [weak self] ok in
             guard let self else { return }
             // Pictures alone make no sound, and an engine may answer that there was nothing to render.
-            let ok = ok || (self.cancelledBakes[key] == nil && Self.holdsPicturesOnly(content)
+            let ok = ok || (work.cancelledBakes[key] == nil && Self.holdsPicturesOnly(content)
                             && Self.writeSilence(to: wav, duration: end - start, rate: self.engine?.currentSampleRate() ?? 0))
-            guard ok, self.cancelledBakes[key] == nil else {
-                self.pictureBakes[key] = nil
+            guard ok, work.cancelledBakes[key] == nil else {
+                work.pictureBakes[key] = nil
                 completion(ok); return
             }
-            let sink: @MainActor @Sendable (Double) -> Void = { [weak self] p in self?.pictureBakes[key]?.progress = p }
+            let sink: @MainActor @Sendable (Double) -> Void = { p in work.pictureBakes[key]?.progress = p }
             let movie = URL(fileURLWithPath: SoundObject.consolidatePicturePath(forWave: wav.path))
-            Task { @MainActor [weak self] in
+            Task { @MainActor in
                 let failure: String? = await Task.detached(priority: .userInitiated) {
                     do {
                         var job = VideoExportRenderer.Job(index: frame.index, range: start...end,
@@ -45,13 +52,12 @@ extension EditViewModel {
                         return (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
                     }
                 }.value
-                guard let self else { return }
-                self.pictureBakes[key] = nil
+                work.pictureBakes[key] = nil
                 if let failure {
                     if !flag.isCancelled { NSLog("[OBJECT] image of a consolidated object not written: \(failure)") }
-                    self.discardBake(wav)
+                    Self.discardBake(wav, of: work)
                 } else {
-                    self.bakedPictures[wav.lastPathComponent] = VideoFacet(
+                    work.bakedPictures[wav.lastPathComponent] = VideoFacet(
                         pixelSize: VideoSize(width: frame.width, height: frame.height),
                         nominalFPS: VideoExportRenderer.exactRate(frame.fps))
                 }
@@ -106,9 +112,11 @@ extension EditViewModel {
     func takeBakedPicture(for wav: URL) -> VideoFacet? { bakedPictures.removeValue(forKey: wav.lastPathComponent) }
 
     /// Removes what a bake wrote and nothing will read.
-    func discardBake(_ wav: URL) {
+    func discardBake(_ wav: URL) { Self.discardBake(wav, of: work) }
+
+    private static func discardBake(_ wav: URL, of work: DocumentWork) {
         try? FileManager.default.removeItem(at: wav)
-        if bakedPictures.removeValue(forKey: wav.lastPathComponent) != nil {
+        if work.bakedPictures.removeValue(forKey: wav.lastPathComponent) != nil {
             try? FileManager.default.removeItem(atPath: SoundObject.consolidatePicturePath(forWave: wav.path))
         }
     }

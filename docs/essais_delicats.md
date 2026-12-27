@@ -94,7 +94,14 @@ Suivi : ☐ pas essayé · ✅ bon · ❌ problème.
 - ☐ Fermer l'onglet pendant le travail : que se passe-t-il, est-ce clair ?
 - ☐ Deux onglets qui sont deux versions du **même** projet.
 
-**Fait par la nuit** : —
+**Fait par la nuit** : sur les deux moteurs, `scenario_tab_work.py`.
+- Prouvé : consolidation, fermeture d'un consolidé, recalculs en chaîne et import vidéo finissent dans leur projet ; l'autre fichier, enregistré de nouveau, est identique octet pour octet ; le son est celui du même travail sans changement d'onglet.
+- Prouvé : un consolidé ouvert, même dans un autre, est retrouvé ouvert avec ses modifications ; enregistrer, fermer, abandonner, ⌘Z marchent après le retour.
+- Prouvé : trois suites de 26 gestes au hasard sur deux projets, avec et sans changement d'onglet, donnent les mêmes projets et les mêmes sons, puis tout annuler et tout refaire aussi.
+- Prouvé : deux versions du même projet ne se mélangent pas. Le même objet n'est pas consolidé dans les deux en même temps : la seconde demande est refusée, avec un message.
+- Fermer l'onglet pendant le travail est **refusé**, avec un message. Le résultat est posé au retour dans l'onglet, pas avant.
+- Pas prouvé : l'écran (messages, points sur les onglets, consolidé retrouvé ouvert), et de vrais plugins lourds dans l'onglet quitté.
+- Changé par rapport au plan : éjecter un disque et nettoyer le dossier attendent aussi le travail d'un autre onglet.
 
 ## 7. E-EDI-04 — Un réglage dans un plugin devient un pas de ⌘Z
 

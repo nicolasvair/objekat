@@ -3843,6 +3843,52 @@
         }
       }
     },
+    "consolidate.refused.twin.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another tab holds a version of this project, and this object is being consolidated there. Wait for the end, then try again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otra pestaña contiene una versión de este proyecto, y este objeto se está consolidando allí. Espera a que termine y vuelve a intentarlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un autre onglet contient une version de ce projet, et cet objet y est en cours de consolidation. Attendez la fin, puis recommencez."
+          }
+        }
+      }
+    },
+    "consolidate.refused.twin.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Object already being consolidated"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Objeto ya en consolidación"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Objet déjà en cours de consolidation"
+          }
+        }
+      }
+    },
     "consolidatedVideo.menu": {
       "extractionState": "manual",
       "localizations": {
@@ -30960,6 +31006,98 @@
         }
       }
     },
+    "tabs.close.refused.consolidateEdit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A consolidated object is open in this project. Close it or discard its changes before closing the tab."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hay un objeto consolidado abierto en este proyecto. Ciérralo o descarta sus cambios antes de cerrar la pestaña."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un objet consolidé est ouvert dans ce projet. Refermez-le ou abandonnez ses modifications avant de fermer l'onglet."
+          }
+        }
+      }
+    },
+    "tabs.close.refused.render": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An object of this project is being consolidated. The result would be lost: go back to this tab and wait for the end."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se está consolidando un objeto de este proyecto. El resultado se perdería: vuelve a esta pestaña y espera a que termine."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un objet de ce projet est en cours de consolidation. Le résultat serait perdu : revenez dans cet onglet et attendez la fin."
+          }
+        }
+      }
+    },
+    "tabs.close.refused.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This tab can't be closed"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta pestaña no se puede cerrar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet onglet ne peut pas se fermer"
+          }
+        }
+      }
+    },
+    "tabs.close.refused.videoImport": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A video is being imported into this project. Go back to this tab to wait for the end or cancel the import."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se está importando un vídeo en este proyecto. Vuelve a esta pestaña para esperar a que termine o cancelar la importación."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une vidéo est en cours d'import dans ce projet. Revenez dans cet onglet pour attendre la fin ou annuler l'import."
+          }
+        }
+      }
+    },
     "tabs.new.help": {
       "extractionState": "manual",
       "localizations": {
@@ -31121,29 +31259,6 @@
         }
       }
     },
-    "tabs.switch.refused.consolidateEdit": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Can't switch tabs while editing a consolidated object."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se puede cambiar de pestaña: se está editando un objeto consolidado."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impossible de changer d'onglet : un objet consolidé est en cours d'édition."
-          }
-        }
-      }
-    },
     "tabs.switch.refused.export": {
       "extractionState": "manual",
       "localizations": {
@@ -31236,29 +31351,6 @@
         }
       }
     },
-    "tabs.switch.refused.render": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Can't switch tabs while a consolidated object is rendering."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se puede cambiar de pestaña: se está renderizando un objeto consolidado."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impossible de changer d'onglet : le rendu d'un objet consolidé est en cours."
-          }
-        }
-      }
-    },
     "tabs.switch.refused.title": {
       "extractionState": "manual",
       "localizations": {
@@ -31278,29 +31370,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Changement d'onglet refusé"
-          }
-        }
-      }
-    },
-    "tabs.switch.refused.videoImport": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Can't switch tabs while a video is being imported."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se puede cambiar de pestaña: se está importando un vídeo."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impossible de changer d'onglet : une vidéo est en cours d'import."
           }
         }
       }

@@ -103,6 +103,9 @@ final class Workspace {
         session.viewModel.crossProjectPastePendingHook = { [weak self] in
             self?.isCrossProjectPastePending ?? false
         }
+        session.viewModel.parkedWorkHook = { [weak self] in
+            self?.tabs.compactMap { $0.parked?.work } ?? []
+        }
         session.viewModel.diskUsageExtraRootsHook = { [weak self] in
             self?.diskUsageProtectedRoots() ?? []
         }
@@ -119,7 +122,7 @@ final class Workspace {
             let doc = parked.doc
             let defs = (doc.consolidateDefinitions ?? []).map { ProjectFileUsage.DefInfo(id: $0.id, wave: $0.wave) }
             roots.append(DiskUsageRoots(name: parked.projectName, folder: parked.projectURL?.deletingLastPathComponent(),
-                                        items: doc.items.map(\.fileUsageRef),
+                                        items: doc.items.map(\.fileUsageRef) + parked.editStack.flatMap(\.fileUsageRefs),
                                         defs: Dictionary(uniqueKeysWithValues: defs.map { ($0.id, $0) })))
         }
         if let record = crossProjectClipboard {
@@ -401,7 +404,7 @@ final class Workspace {
         if id == activeTabID {
             let vm = session.viewModel
             guard discard || !vm.isDirty else { return .failure(.dirty) }
-            if let reason = vm.tabSwitchBlocker { return .failure(.blocked(reasonKey: reason)) }
+            if let reason = vm.tabCloseBlocker { return .failure(.blocked(reasonKey: reason)) }
             followMovedFolders()
             // The neighbour: the tab right after, or the one before if this was the last —
             // whichever the array already keeps beside it.
@@ -415,9 +418,9 @@ final class Workspace {
             // Synchronous from the caller's point of view is impossible here (the load breathes) —
             // callers of `close` on the ACTIVE tab must be prepared for the switch to land a beat
             // later; the menu/tab-bar await it exactly as `select` is awaited.
+            isSwitching = true      // from now on, not from the task's first turn: nothing may slip in between
             Task { [weak self] in
                 guard let self else { return }
-                self.isSwitching = true
                 await self.session.viewModel.restoreParkedProject(targetParked)
                 self.session.viewModel.engine?.expireParkedPlugins(forTab: neighbourID.uuidString)
                 if let i = self.tabs.firstIndex(where: { $0.id == neighbourID }) {
@@ -430,6 +433,7 @@ final class Workspace {
         } else {
             guard let parked = tabs[idx].parked else { return .failure(.notFound) }
             guard discard || !parked.isDirty else { return .failure(.dirty) }
+            if let reason = parked.closeBlocker { return .failure(.blocked(reasonKey: reason)) }
             tabs.remove(at: idx)
             session.viewModel.engine?.releaseParkedPlugins(forTab: id.uuidString)
             return .success(())
@@ -593,7 +597,8 @@ final class Workspace {
                 requester: ReopenSameFile.Requester,
                 pluginIDRepair: PluginIDRepairChoice = .ask) async -> Result<OpenOutcome, TabError> {
         let vm = session.viewModel
-        let blocker = vm.tabSwitchBlocker ?? (isSwitching ? "tabs.switch.refused.loading" : nil)
+        let own = existing.id == activeTabID ? vm.tabCloseBlocker : existing.parked?.closeBlocker ?? vm.tabSwitchBlocker
+        let blocker = own ?? (isSwitching ? "tabs.switch.refused.loading" : nil)
         switch ReopenSameFile.decide(blocker: blocker, isDirty: isDirty(for: existing),
                                      requester: requester) {
         case .refuse(let reasonKey):
@@ -837,7 +842,7 @@ final class Workspace {
         let vm = session.viewModel
         let folder = fileURL.deletingLastPathComponent()
         var doc = parked.doc
-        doc.items = vm.portableItems(doc.items, projectFolder: folder)
+        doc.items = vm.portableItems(parked.fileItems ?? doc.items, projectFolder: folder)
         do {
             if asNew { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
             try EditViewModel.writeDocument(doc, to: fileURL, projectFolder: folder)
@@ -855,7 +860,7 @@ final class Workspace {
         return nil
     }
 
-    /// Closing a tab by HAND — ⌘W and the strip's ✕, one door. A switch that would be refused is
+    /// Closing a tab by HAND — ⌘W and the strip's ✕, one door. A closing that would be refused is
     /// said BEFORE the question rather than after it: asking, saving, then finding the tab cannot
     /// close after all (an export running) would leave the hand wondering what its answer did.
     func closeWithConfirmation(_ id: UUID) {
@@ -864,8 +869,9 @@ final class Workspace {
             vm.refuse(L("tabs.switch.refused.loading"), title: L("tabs.switch.refused.title"))
             return
         }
-        if id == activeTabID, let reason = vm.tabSwitchBlocker {
-            vm.refuse(L(reason), title: L("tabs.switch.refused.title"))
+        let parked = tabs.first(where: { $0.id == id })?.parked
+        if let reason = id == activeTabID ? vm.tabCloseBlocker : parked?.closeBlocker {
+            vm.refuse(L(reason), title: L("tabs.close.refused.title"))
             return
         }
         guard settleUnsavedChanges(of: id, titleKey: "dialog.dirty.title.closeTab") else { return }

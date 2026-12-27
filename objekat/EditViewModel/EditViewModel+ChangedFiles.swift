@@ -142,16 +142,13 @@ extension EditViewModel {
 
     // MARK: - The moment
 
-    /// Why a scan cannot run NOW, or nil. The tab switch's refusal list (`tabSwitchBlocker`: a
+    /// Why a scan cannot run NOW, or nil. The tab switch's refusal list (`tabCloseBlocker`: a
     /// load, a direct export, a bake, a consolidated object open for editing) plus the transport
     /// and the gap between parking a tab and loading the next. A short word for a report.
     var fileChangeBlocker: String? {
         if isTransportRunning { return "transport" }
         if fileChanges.documentParked { return "tab_switch" }
-        if let key = tabSwitchBlocker {
-            let prefix = "tabs.switch.refused."
-            return key.hasPrefix(prefix) ? String(key.dropFirst(prefix.count)) : key
-        }
+        if let key = tabCloseBlocker { return key.components(separatedBy: ".").last }
         return nil
     }
 

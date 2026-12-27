@@ -261,7 +261,7 @@ struct ObjekatMenus {
         }
     }
 
-    /// A tab switch refused by `tabSwitchBlocker` (export/render/consolidate edit under way) is
+    /// A tab switch refused by `tabSwitchBlocker` (an export, a recording or a load under way) is
     /// told through `notify` rather than silently ignored — the same doctrine as every other
     /// refusal in this app.
     private func selectTab(_ id: UUID) {
