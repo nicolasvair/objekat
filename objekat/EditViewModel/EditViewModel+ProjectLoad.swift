@@ -240,6 +240,7 @@ extension EditViewModel {
         setControlMappings(PluginIDUniqueness.remapped(doc.controlMappings ?? [], hostRemaps: fixed.hostRemaps))
         oscSettings = doc.osc ?? OSCSettings()
         customScriptBindings = doc.customScripts ?? [:]
+        takeExtensions(from: doc)
         setEditorLocks(doc.editorLocks)
         consolidateEditStack.removeAll()
         resetTransientSessionState(preservingClipboard: preservingClipboard)
@@ -450,6 +451,7 @@ extension EditViewModel {
         DispatchQueue.main.async { [weak self] in self?.refreshDiskUsage() }
         // The locked editors that were open come back to their place, once the load is over.
         DispatchQueue.main.async { [weak self] in self?.reopenLockedEditors() }
+        DispatchQueue.main.async { [weak self] in self?.openExtensionPanels() }
         let missing = missingPluginCapture ?? []
         missingPluginCapture = nil
         if !missing.isEmpty {

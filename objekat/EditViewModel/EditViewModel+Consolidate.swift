@@ -1491,7 +1491,7 @@ extension EditViewModel {
                                   stems: snap.stems, consolidateDefinitions: snap.consolidateDefinitions,
                                   tempo: snap.tempo, timeSigNumerator: snap.timeSigNumerator,
                                   timeSigDenominator: snap.timeSigDenominator,
-                                  markerLanes: snap.markerLanes, comments: snap.comments)
+                                  markerLanes: snap.markerLanes, comments: snap.comments, extensionData: snap.extensionData)
         }
         closeSessionUndo(pushing: before)
 
@@ -1529,7 +1529,7 @@ extension EditViewModel {
                             stems: snap.stems, consolidateDefinitions: snap.consolidateDefinitions,
                             tempo: snap.tempo, timeSigNumerator: snap.timeSigNumerator,
                             timeSigDenominator: snap.timeSigDenominator,
-                            markerLanes: snap.markerLanes, comments: snap.comments)
+                            markerLanes: snap.markerLanes, comments: snap.comments, extensionData: snap.extensionData)
     }
 
     /// Ends the CURRENT session on the undo stack: cuts it back to its depth at opening (dropping

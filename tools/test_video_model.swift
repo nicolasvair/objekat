@@ -41,7 +41,7 @@
 //         ../objekat/Export/RegionExportNaming.swift \
 //         ../objekat/EditViewModel/ProjectPaths.swift \
 //         ../objekat/EditViewModel/SessionSchema.swift \
-//         ../objekat/App/LaunchArguments.swift \
+//         ../objekat/App/LaunchArguments.swift ../objekat/CommandAPI/JSONValue.swift \
 //         ../objekat/SoundObject/RecordInputs.swift \
 //         ../objekat/SoundObject/PluginIDUniqueness.swift \
 //         ../objekat/SoundObject/PluginIDReport.swift \

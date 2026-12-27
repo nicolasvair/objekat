@@ -120,3 +120,37 @@ Choix que la spec ne tranchait pas. Le plus réversible a été pris.
 
 ## Les délicats
 
+### E-CTL-04 et E-CTL-05 : des extensions qui restent (branche locale `delicat/E-CTL-04`, partie de `feat/ecarts`)
+- **Pourquoi cette base** : aucune dépendance avec les autres délicats.
+- **Plan** : garder le mécanisme d'aujourd'hui (une extension = un programme à part, qui parle à Objekat par l'API). Un outil = un lancement par clic. Un panneau = un programme qui tourne tant qu'il est ouvert. Ce que l'extension garde est écrit par Objekat dans le projet.
+- **Peut casser** : les touches, Échap, annuler et refaire, l'enregistrement, les onglets, les panneaux d'extension existants. **On le verrait** : projet comparé champ par champ, JSON des extensions comparé avant et après.
+- **Trouvé** :
+  - (1) un programme arrêté pouvait encore écrire dans le projet ouvert juste après : ses phrases déjà envoyées étaient exécutées ;
+  - (2) `object.add` lit le fichier avant de poser l'objet : si le projet changeait entre les deux, l'objet tombait dans le suivant.
+- **Fait** :
+  - un outil dans la barre, avec sa touche (tenue, ou ⇧ pour verrouiller) ; un panneau permanent, coché dans le menu Extensions, rouvert avec le projet ;
+  - les données de l'extension sont dans le projet et s'annulent avec les objets ; un clic de l'outil d'exemple = un seul ⌘Z ;
+  - extension absente : bouton, panneau et ligne de menu grisés avec son nom ; ses données sont réécrites telles quelles ;
+  - les touches d'Objekat gagnent toujours. Deux extensions pour la même touche : la première par nom de dossier l'a, l'autre garde son bouton et sa bulle dit pourquoi ;
+  - extension bloquée : Échap l'arrête, de force après 2 s. Changer de projet ou d'onglet l'arrête et coupe sa liaison : (1) et (2) corrigés ;
+  - format inchangé (57), clé facultative `extensions` ; moteur inchangé. Exemples : `tools/example-tool-extension`, `tools/example-panel-extension`.
+- **Testé** : `scenario_extensions_stay.py`, 11 parties, 179 vérifications par moteur, vertes sur les deux : extension tuée, sourde, incohérente, retirée puis remise ; 60 gestes au hasard annulés puis refaits, six autres tirages verts. Le scénario a été écrit après le code, pas avant : il n'a pas été vu rouge au départ, sauf pour (1), (2) et deux défauts qu'il a trouvés. Non-régression : 73 scénarios par moteur. Rouges : ceux de la référence, plus `empty_undo` (erreur du scénario, déjà notée), `reveal` et `shortcut_catalog_ui` (demandent une fenêtre : pas passés), `canvas_nested` (demande un autre lancement : pas passé). `mapping_osc`, `spec_media`, `export_queue` et `group_loop_cut`, rouges une fois en charge, sont verts relancés. Tests Swift : 168 verts sur 173, les 5 autres sont rouges aussi sans ce travail. Debug, Release, macOS 12 : bons. Pas vu à l'écran : bouton, fenêtre du panneau, menu, bulles, vrai clic.
+- **À confirmer** :
+  - Geste et aspect : un clic, pas de glisser ; bouton après ceux d'Objekat ; grisé à 40 % ; la fenêtre du panneau absent dit seulement pourquoi.
+  - Échap arrête aussi le travail en cours de l'outil. Un clic pendant ce travail est refusé avec une bulle, pas mis en attente.
+  - Une seule lettre de a à z. Un lien de contrôle du projet sur cette touche gagne sur l'extension.
+  - Ouvrir ou fermer un panneau marque le projet modifié, hors annulation. Échap ne le ferme pas.
+  - Un panneau dont le programme s'arrête reste grisé : le fermer et le rouvrir le relance.
+  - Des changements envoyés par l'extension hors d'un `batch` font plusieurs pas.
+  - Sécurité : un projet ne nomme qu'un dossier d'extension, jamais un programme ; l'ouvrir relance le panneau laissé ouvert, seulement si l'extension est installée. Chaque extension ne lit et n'écrit par cette voie que ses données, 1 Mo et 32 niveaux au plus.
+- **Vu, pas corrigé** :
+  - une version d'Objekat d'avant ouvre le projet, mais perd les données des extensions en l'enregistrant ;
+  - un panneau bloqué n'est pas détecté : il reste ouvert sans répondre, l'app continue ;
+  - une extension lancée par le menu n'est toujours pas arrêtée quand on change de projet ; un outil qui écrit sans avoir montré son jeton garde quelques instants après l'arrêt ; un `batch` déjà commencé va au bout ;
+  - un nombre entier au-delà de 2^53 perd ses derniers chiffres ;
+  - le scénario `spec_media`, d'avant, réécrit la liste des plugins connus dans les préférences (mêmes 1060 plugins, autres dates et ordre).
+- **Pour l'union** :
+  - `EditSnapshot` gagne `extensionData` : à garder avec les ajouts de E-EDI-06, qui touche les mêmes copies faites à la main dans `EditViewModel+Consolidate.swift`, et de E-EDI-04 ;
+  - `ActiveTool` gagne un cas : tout `switch` ajouté ailleurs doit le connaître ;
+  - `JSONValue.swift` rejoint `tools/sound_object.files` ;
+  - rejouer `scenario_extensions_stay.py` après l'union.

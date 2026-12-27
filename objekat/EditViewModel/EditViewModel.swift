@@ -1763,6 +1763,16 @@ final class EditViewModel {
         }
     }
 
+    /// What the extensions keep in the project (M-CTL-16): their data, undone with the objects; and what the project says of
+    /// each (its name, its tool, whether its panel is open), outside the undo. @see EditViewModel+ExtensionParts
+    var extensionData: [String: JSONValue] = [:] { didSet { extensionDataChanged(from: oldValue) } }
+    var extensionInfo: [String: JSONValue] = [:]
+    /// The permanent panels open now, by folder.
+    var extensionPanelSlots: [String: ExtensionPanelSlot] = [:]
+    @PerceptionIgnored var extensionJobs: [String: ExtensionJob] = [:]          // token → process
+    @PerceptionIgnored var extensionDataRevs: [String: Int] = [:]
+    @PerceptionIgnored var extensionDataWriter: String?
+
     var oscSettings = OSCSettings() {
         didSet {
             guard oscSettings != oldValue else { return }

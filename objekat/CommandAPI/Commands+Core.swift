@@ -684,6 +684,7 @@ extension CommandRegistry {
             guard FileManager.default.fileExists(atPath: path) else {
                 throw CommandError(code: .not_found, message: "file not found: \(path)")
             }
+            let document = vm.projectLoadToken
             // A video is imported through `video.import` (a group: the picture and its sounds). An
             // audio-only MP4/MOV is just a sound and goes on.
             if EditViewModel.isVideoDropCandidate(url) {
@@ -695,6 +696,9 @@ extension CommandRegistry {
                 }
             }
             let fileDuration = await CommandAdapters.audioDuration(url: url)
+            guard document == vm.projectLoadToken else {
+                throw CommandError(code: .invalid_state, message: "the project changed while the file was being read")
+            }
             let duration = try p.double("duration", or: fileDuration)
             guard duration > 0 else {
                 throw CommandError(code: .bad_params, message: "length is zero or negative")

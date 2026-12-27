@@ -127,7 +127,8 @@ extension CommandRegistry {
                  app / system, null otherwise), and `outcome`: `learn_accepted` / `learn_refused` / `learn_cancel` (mapping mode \
                  was waiting for a key: a free key became the controller, a taken one was refused — `mapping.learn.status`'s \
                  `key_refusal` says why — a bare Esc forgot the function), `user` (a mapping took the press and published it on \
-                 the bus, `mapping_ids` names them), `repeat` (the auto-repeat of a key held, swallowed), `released` / `no_hold` \
+                 the bus, `mapping_ids` names them), `extension_tool` (nobody wanted it but the tool of an extension: it is in \
+                 hand, for the hold or with shift locked), `repeat` (the auto-repeat of a key held, swallowed), `released` / `no_hold` \
                  for a key up (a held key's release is published; `no_hold` = the key was not held by a mapping), or `app` / \
                  `system` / `reserved` / `passed` (the key is the app's — NOT run from here — or nobody's). `consumed`: the monitor \
                  would swallow the key. Mapped keys are served like MIDI notes: a press is the rising edge, a momentary mapping \
@@ -168,9 +169,14 @@ extension CommandRegistry {
                     let served = vm.userKeyDown(keyCode: keyCode, modifiers: modifiers, isRepeat: isRepeat)
                     o["outcome"] = .string(served.kind); o["consumed"] = .bool(served.consumed)
                     o["mapping_ids"] = .array(served.mappingIDs.map { .string($0.uuidString) })
+                    // Nobody's: the tools of the extensions, last of all, as the monitor does.
+                    if !served.consumed, vm.extensionToolKeyDown(keyCode: keyCode, modifiers: modifiers, isRepeat: isRepeat) {
+                        o["outcome"] = "extension_tool"; o["consumed"] = true
+                    }
                 }
             } else {
-                let released = vm.userKeyUp(keyCode: keyCode)
+                let tool = vm.releaseHeldTool(keyCode: keyCode)
+                let released = vm.userKeyUp(keyCode: keyCode) || tool
                 o["outcome"] = .string(released ? "released" : "no_hold"); o["consumed"] = .bool(released)
             }
             o["held"] = .array(vm.controlRuntime.heldKeys.chords.map { Self.controlSourceJSON(.key($0)) })

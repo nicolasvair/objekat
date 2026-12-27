@@ -946,6 +946,7 @@ extension EditViewModel {
         isToolPermanent = true
         heldToolKeyCode = nil
         stemAssignIndex = nil
+        stopExtensionTools()
         clearAllSolo()   // Esc also turns every solo off (committed AND temporary)
         // A safety net: if the 's' keyUp was lost (an app switch mid-hold),
         // Esc gives the click its normal part back.

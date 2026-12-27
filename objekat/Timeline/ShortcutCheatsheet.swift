@@ -55,6 +55,7 @@ enum ShortcutCheatsheet {
         case .toolAux:        return L("tool.aux.help")
         case .toolStemAssign: return L("tool.stem.name")
         case .toolFX:         return L("tool.fx.help")
+        case .toolExtension(let folder): return folder      // no sheet of its own
         }
     }
 
@@ -137,7 +138,7 @@ enum ShortcutCheatsheet {
         // TimelineView.stemAssignHUD), carrying the target stem's colour, its muted state, ⏎, M and S.
         // Two bands for one tool was one too many. Empty ⇒ no panel (@see
         // CheatsheetPanel).
-        case .toolStemAssign:
+        case .toolStemAssign, .toolExtension:
             return []
         // FX: the mouse, whose strip says it on its boxes (their tooltips), and ONE key: H, held
         // with F, puts every plugin editor away (or brings them back).

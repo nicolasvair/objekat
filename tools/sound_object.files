@@ -1,4 +1,5 @@
 ../objekat/App/LaunchArguments.swift
+../objekat/CommandAPI/JSONValue.swift
 ../objekat/ControlMapping/ControlMapping.swift
 ../objekat/ControlMapping/ControlTargetLaw.swift
 ../objekat/ControlMapping/CustomScriptBinding.swift

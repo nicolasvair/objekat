@@ -163,6 +163,7 @@ extension EditViewModel {
         // A key of the computer keyboard still down would play on into the document that comes next. (The MODE
         // itself stays as it is: one view-model for every tab, and it is not a property of a document.)
         allNotesOff()
+        stopExtensionParts()      // before the photograph: nothing an extension writes from here on belongs to a document
         // Mapping mode belongs to the document on screen: it does not travel with a tab (the load that follows drops it
         // too; this is for the parked copy's sake and for a script that parks without loading).
         if controlLearn.active { stopControlLearning() }

@@ -290,6 +290,7 @@ extension EditViewModel {
                         exportPrefs: exportPrefsForDocument(),
                         osc: oscSettings == OSCSettings() ? nil : oscSettings,
                         customScripts: customScriptBindings.isEmpty ? nil : customScriptBindings,
+                        extensions: extensionsForDocument(),
                         editorLocks: editorLocksForDocument())
     }
 
@@ -538,6 +539,7 @@ extension EditViewModel {
         setControlMappings([])                  // ... and no controller drives anything (format 40)
         oscSettings = OSCSettings()             // ... and no OSC listened to (format 46)
         customScriptBindings = [:]              // ... and no custom script on (format 47)
+        takeExtensions(from: nil)               // ... and no extension keeps anything
         setEditorLocks(nil)                     // ... and no window locked (format 52)
         consolidateEditStack.removeAll()
         resetTransientSessionState(preservingClipboard: preservingClipboard)

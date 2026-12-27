@@ -41,7 +41,7 @@
 //         ../objekat/ControlMapping/ControlTargetLaw.swift \
 //         ../objekat/EditViewModel/EditViewModel+Types.swift \
 //         ../objekat/EditViewModel/SessionSchema.swift \
-//         ../objekat/App/LaunchArguments.swift \
+//         ../objekat/App/LaunchArguments.swift ../objekat/CommandAPI/JSONValue.swift \
 //         ../objekat/SoundObject/CrossProjectImport.swift \
 //         ../objekat/SoundObject/InputChains.swift \
 //         ../objekat/Export/ExportProjectPrefs.swift \

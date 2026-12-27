@@ -1,0 +1,8 @@
+{
+  "name": "Number the objects",
+  "description": "Numbers the objects in the order they are clicked.",
+  "version": "1.0",
+  "executable": "number.py",
+  "requires": ["batch", "object.get", "object.rename", "extension.data.get", "extension.data.set"],
+  "tool": { "title": "Number", "key": "n" }
+}
