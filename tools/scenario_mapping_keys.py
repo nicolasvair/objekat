@@ -217,6 +217,14 @@ def body(c):
     c.send("mapping.remove", {"id": m_tog})
     c.send("mapping.remove", {"id": m_f5})
 
+    two = [add(c, src_key(F8), t_mute(o)) for o in (a, b)]
+    was = (muted(c, a), muted(c, b))
+    key(c, F8); key(c, F8, down=False)
+    check("D12 one key, two targets: both move (I-CTL-05)", (muted(c, a), muted(c, b)) == (not was[0], not was[1]), (was, muted(c, a), muted(c, b)))
+    key(c, F8); key(c, F8, down=False)
+    check("D13 pressed again, both come back", (muted(c, a), muted(c, b)) == was, (muted(c, a), muted(c, b)))
+    for i in two: c.send("mapping.remove", {"id": i})
+
     # ── E ---------------------------------------------------------------------------------------------------
     section("E  who has a key")
     reset(c)

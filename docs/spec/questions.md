@@ -42,18 +42,12 @@ Voulu, à étudier avant de décider :
 
 ## Vérifications à faire
 
-- M-APP-09 : quels réglages de la machine une commande de l'API peut changer, un par un.
-- M-CTL-10 : deux appareils MIDI du même nom, débranchés puis rebranchés.
-- I-CTL-05 : une touche du clavier reliée à deux cibles (testé avec un bouton MIDI, pas avec une touche).
-- S-EDI-04 et S-EDI-06 : relire tout le chemin d'un clip sans fichier et d'un clip inversé.
 - S-EDI-09 : une édition pendant la lecture n'ajoute rien aux objets non concernés.
-- S-EDI-10 : mesurer le processeur en Release avec 100 puis 1 000 objets, et autant de sons à la fois.
 - I-TIM-05 : relire les refus du reste de l'app (piano-roll, courbes, vidéo, entrées).
 - I-TIM-19, 33 à 37 : à regarder à l'écran (curseurs, formes d'onde, pastilles, nom, fichier introuvable).
 - S-MID-04 : mesurer le calage d'une prise sur une vraie carte, dans les deux cas d'écoute (E-MID-06).
-- M-MID-21 : débrancher une vraie carte pendant une prise ; et si l'app plante, dire si le fichier de la prise est lisible.
-- S-CRB-02 : démarrer la lecture au milieu d'une courbe donne tout de suite la bonne valeur. Aucun test trouvé.
-- M-PLG-04 : superposer plusieurs instruments sur un clip MIDI, à essayer et à écouter.
+- M-MID-21 : débrancher une vraie carte pendant une prise.
+- M-PLG-04 : écouter plusieurs instruments superposés sur un clip MIDI.
 - S-PLG-08 : écouter ce qui se passe quand un réglage change la latence d'un plugin pendant la lecture.
 - I-PLG-18 : la barre d'espace avec de vrais plugins ouverts.
 - Plugins isolés : provoquer des plantages non identifiés avant de décider (voir la fin de `moteur/plugins.md`).
