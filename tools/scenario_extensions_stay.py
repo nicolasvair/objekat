@@ -42,7 +42,7 @@ def app(folder, *args):
     serial += 1
     sock = "/tmp/obje%d-%d.sock" % (os.getpid(), serial)
     p = subprocess.Popen([BIN, "--headless", "--api", "--no-recent", "--language=en", "--socket=" + sock,
-                          "--virtual-audio=bs:256"] + (["--engine=rust"] if os.environ.get("ENGINE") == "rust" else []) + list(args),
+                          "--virtual-audio=bs:256"] + ["--engine=" + os.environ.get("ENGINE", "tracktion")] + list(args),
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          env=dict(os.environ, OBJ_SKIP_REAL_CARD="1", OBJEKAT_EXTENSIONS_DIR=folder))
     atexit.register(lambda: (p.kill(), os.path.exists(sock) and os.remove(sock)))

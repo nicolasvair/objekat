@@ -63,6 +63,11 @@ final class ObjekatPreferences {
     }
     private static let consolidatedProResKey = "pref.consolidatedProRes"
 
+    /// The engine of the NEXT launch (@see AudioEngineChoice). Only a choice is written: untouched, the app's own default holds.
+    var audioEngine: AudioEngineChoice {
+        didSet { UserDefaults.standard.set(audioEngine.rawValue, forKey: AudioEngineChoice.defaultsKey) }
+    }
+
     private static let soundLibraryFolderKey = "pref.soundLibraryFolder"
     /// The old name. To be removed when nobody comes from a version that wrote it any more.
     private static let legacySoundLibraryFolderKey = "pref.sonoth\u{00E8}queFolder"
@@ -81,6 +86,7 @@ final class ObjekatPreferences {
     static let diagnosticLogKey = "pref.diagnosticLog"
 
     private init() {
+        audioEngine = .resolve(argument: nil, setting: UserDefaults.standard.string(forKey: AudioEngineChoice.defaultsKey))
         leftPanelWidth = UserDefaults.standard.object(forKey: Self.leftPanelWidthKey) as? Double
         mappingDocked = UserDefaults.standard.object(forKey: Self.mappingDockedKey) as? Bool ?? true
         mappingPanelHeight = UserDefaults.standard.object(forKey: Self.mappingPanelHeightKey) as? Double

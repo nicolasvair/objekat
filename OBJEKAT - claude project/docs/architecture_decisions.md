@@ -1272,6 +1272,15 @@ not there. A project holds a folder's NAME, looked up among the installed extens
 reach its data; when the document changes its token is void and its connections are cut, so that a late write cannot land in
 another project. The key `extensions` was added within format 57: a build before it ignores the key and loses it at its next save.
 
+### Decision: the Rust engine by default, Tracktion behind a switch (27 December 2026)
+
+Asked by the user, before the listening was done. The switch is the MACHINE's, never the project's: a session file says nothing of an engine, and
+both open it the same way. It is read once, when the session is built (`AudioEngineChoice`), because there is one engine per process and nothing moves a live
+document from one to the other: hence "at the next launch". Only a choice made by hand is written, so the default can change again
+without a migration. `--headless` follows the setting too (M-APP-12: an export without interface gives the window's file), which is why every
+test tool says `--engine=`: without it, a scenario would follow the user's setting. A build whose Rust engine would not start is still reached
+with `--engine=tracktion`.
+
 ## The phases to come — decisions to take
 
 *The three entries that stood here are settled and were removed on 2026-08-31: fades and automation

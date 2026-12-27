@@ -23,3 +23,8 @@ Interface : [../interface/application.md](../interface/application.md) · Contra
 
 - **M-APP-11** `--headless` n'ouvre aucune fenêtre, quoi qu'on demande.
 - **M-APP-12** À réglages égaux, un export lancé sans interface donne le même fichier que depuis la fenêtre, sauf plugin qui ajoute du hasard.
+
+## Moteur audio
+
+- **M-APP-14** Le moteur Rust joue par défaut ; Tracktion reste disponible. Le choix est celui de la machine, pas du projet, et vaut à partir du lancement suivant. Un projet s'ouvre et s'enregistre pareil avec les deux.
+- **M-APP-15** Un lancement peut imposer son moteur (`--engine=rust` ou `--engine=tracktion`), sans changer le réglage.

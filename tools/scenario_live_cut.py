@@ -35,7 +35,7 @@ def app(bs=256, *more):
     serial += 1
     sock = "/tmp/objct%d-%d.sock" % (os.getpid(), serial)
     p = subprocess.Popen([BIN, "--headless", "--api", "--no-recent", "--language=en", "--socket=" + sock,
-                          "--virtual-audio=bs:%d" % bs, *more] + (["--engine=rust"] if os.environ.get("ENGINE") == "rust" else []),
+                          "--virtual-audio=bs:%d" % bs, *more] + ["--engine=" + os.environ.get("ENGINE", "tracktion")],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     atexit.register(p.kill)
     for _ in range(240):

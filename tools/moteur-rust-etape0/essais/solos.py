@@ -25,7 +25,7 @@ if eng:
         for n,r in zip(names,ex.map(lambda n:side(n,eng),names)): json.dump(r,open(S+'/solos/%s-%s.json'%(n,eng),'w'))
     sys.exit()
 os.makedirs(S+'/solos',exist_ok=True)
-[p.wait() for p in [subprocess.Popen([sys.executable]+sys.argv,env=dict(os.environ,ENG=e,OREF_ARGS=a)) for e,a in (('tk',''),('rs','--engine=rust'))]]
+[p.wait() for p in [subprocess.Popen([sys.executable]+sys.argv,env=dict(os.environ,ENG=e,OREF_ARGS=a)) for e,a in (('tk','--engine=tracktion'),('rs','--engine=rust'))]]
 for n in names:
     a,b=(json.load(open(S+'/solos/%s-%s.json'%(n,e))) for e in ('tk','rs'))
     for k in a:

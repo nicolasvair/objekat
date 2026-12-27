@@ -190,7 +190,7 @@ static BOOL gOBJAudioDisabled = NO;
     _cards->addChangeListener(&_cardWatcher);
     _controlFilter = std::make_unique<OBJControlMidiGate>(); _controlFilter->wake = [me] { dispatch_async(dispatch_get_main_queue(), ^{ [me drainControlMidi]; }); };
     [self scanMidi]; _midiPorts = juce::MidiDeviceListConnection::make([me] { [me scanMidi]; });
-    NSLog(@"[RUST] moteur Rust à la place de Tracktion (--engine=rust)");
+    NSLog(@"[RUST] moteur Rust");
     return self;
 }
 

@@ -30,6 +30,7 @@ extension CommandRegistry {
                 "api_socket": .stringOrNull(CommandServer.shared.socketPath),
                 "has_document": .bool(vm != nil),
                 "engine_ready": .bool(engine != nil),
+                "audio_engine": .string(AudioEngineChoice.current.rawValue),
                 // false under `--no-recent`: that is how a harness checks, before opening its throwaway
                 // projects, that the instance will not pollute "Recent Projects".
                 "records_recent_projects": .bool(EditViewModel.recordsRecentProjects),

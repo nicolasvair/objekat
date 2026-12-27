@@ -319,7 +319,7 @@ class App:
                 for x in os.listdir(H + d):
                     if x.lower().startswith(V): subprocess.run(["cp", "-Rc", H + d + "/" + x, s.w + "/h/Library/" + d + "/"], stderr=subprocess.DEVNULL)
         env = dict(os.environ, HOME=s.w + "/h", CFFIXED_USER_HOME=s.w + "/h", LLVM_PROFILE_FILE="/dev/null")
-        s.p = subprocess.Popen([o.app + "/Contents/MacOS/objekat", "--headless", "--api", os.environ.get("OREF_AUDIO", "--no-audio"), "--no-recent", "--language=en", *os.environ.get("OREF_ARGS", "").split(),
+        s.p = subprocess.Popen([o.app + "/Contents/MacOS/objekat", "--headless", "--api", os.environ.get("OREF_AUDIO", "--no-audio"), "--no-recent", "--language=en", *(os.environ.get("OREF_ARGS", "") + ("" if "--engine=" in os.environ.get("OREF_ARGS", "") else " --engine=tracktion")).split(),
             "--socket=" + s.w + "/s"], env=env, stdout=open(s.w + "/log", "w"), stderr=subprocess.STDOUT, start_new_session=True)
     def __enter__(s):
         t = time.time()

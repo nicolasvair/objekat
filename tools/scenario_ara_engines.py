@@ -40,7 +40,7 @@ H = helpers()
 class App:
     def __init__(self, rust, card="--virtual-audio=sr:48000,bs:512"):      # 512: Tracktion renders at the card's block, and Melodyne's last millisecond depends on it (-72 dBFS from 256 to 512). `--no-audio` does not keep Tracktion off the real card
         self.rust, self.sock = rust, os.path.join(WORK, "r.sock" if rust else "t.sock"); self.log = open(self.sock + ".log", "a")
-        self.p = subprocess.Popen([BIN, "--headless", card, "--api", "--no-recent", "--language=en", "--socket=" + self.sock] + (["--engine=rust"] if rust else []), stdout=subprocess.DEVNULL, stderr=self.log)
+        self.p = subprocess.Popen([BIN, "--headless", card, "--api", "--no-recent", "--language=en", "--socket=" + self.sock] + ["--engine=" + ("rust" if rust else "tracktion")], stdout=subprocess.DEVNULL, stderr=self.log)
     def __enter__(self):
         for _ in range(240):
             if os.path.exists(self.sock): break

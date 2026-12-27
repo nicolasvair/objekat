@@ -5,7 +5,7 @@
 
 NOM : `scenario_NOM.py`. Son en-tête dit comment il se lance : il reçoit une app, ou la socket d'une instance qu'on lui ouvre.
 Aucun son, aucune fenêtre : `--headless`, carte simulée quand le scénario ne demande pas `--no-audio`. Une instance neuve par passage.
-Un relais remplace l'exécutable : il ajoute `--engine=rust` devant ce que le scénario demande, puis lui laisse sa place (même pid).
+Un relais remplace l'exécutable : il ajoute `--engine=…` devant ce que le scénario demande, puis lui laisse sa place (même pid).
 La vraie carte est interdite d'office (OBJ_SKIP_REAL_CARD=1) ; `audio_device` et `input_device_real` la demandent, ne pas les nommer. Passé le délai, le
 scénario ET les instances qu'il a ouvertes sont arrêtés. Les sorties complètes restent dans DIR/logs. Ce qui compte : ce qui est vert sous Tracktion l'est aussi sous Rust.
 """
@@ -20,7 +20,7 @@ o = a.parse_args(); W = os.path.abspath(o.work); os.makedirs(W + "/logs", exist_
 def relay(engine):
     d = "%s/%s.app/Contents/MacOS" % (W, engine); os.makedirs(d, exist_ok=True); real = os.path.abspath(o.app) + "/Contents/MacOS/objekat"
     with open(d + "/objekat", "w") as f:
-        f.write('#!/bin/sh\ncard=%s\nfor x in "$@"; do case "$x" in --no-audio|--virtual-audio*) card=;; esac; done\nexec %s %s $card "$@"\n' % (o.card, shlex.quote(real), "--engine=rust" if engine == "rust" else ""))
+        f.write('#!/bin/sh\ncard=%s\nfor x in "$@"; do case "$x" in --no-audio|--virtual-audio*) card=;; esac; done\nexec %s %s $card "$@"\n' % (o.card, shlex.quote(real), "--engine=" + engine))
     os.chmod(d + "/objekat", 0o755); return "%s/%s.app" % (W, engine)
 APPS = {e: relay(e) for e in o.engines.split(",")}
 
@@ -43,7 +43,7 @@ def one(job):
         elif use and "objekat/binary" in use.group(1): argv = [APPS[engine] + "/Contents/MacOS/objekat"]
         else: argv = [APPS[engine]]
         f.write("%s\n" % argv); f.flush()
-        run = subprocess.Popen([sys.executable, script, *argv], stdout=f, stderr=subprocess.STDOUT, cwd=d, env=dict(os.environ, APP_LOG=log + ".app"), start_new_session=True)
+        run = subprocess.Popen([sys.executable, script, *argv], stdout=f, stderr=subprocess.STDOUT, cwd=d, env=dict(os.environ, APP_LOG=log + ".app", ENGINE=engine), start_new_session=True)
         try: code = run.wait(o.limit)
         except subprocess.TimeoutExpired: code = "délai"
         try: os.killpg(run.pid, signal.SIGTERM)          # son groupe : ce qu'il a ouvert et n'a pas refermé

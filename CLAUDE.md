@@ -36,7 +36,8 @@ rule or a trap that applies beyond itself. Its story goes to the commit message,
 - In the local clone `tracktion_engine/`, never delete the branch `objekat-patches` (old 3.2 base): it is its
   only copy.
 
-- **Second engine, in Rust**, off unless `--engine=rust`: `tools/moteur-rust-proto/` + `objekat/RustEngine/`, built by `cargo` in the Xcode build.
+- **Two engines: Rust by DEFAULT**, Tracktion by the switch in Settings (⌘,), read at launch (`AudioEngineChoice`). `--engine=rust|tracktion` wins over
+  the setting: a test always says its engine, or it follows the user's. The Rust one: `tools/moteur-rust-proto/` + `objekat/RustEngine/`, built by `cargo` in the Xcode build.
   It reads the DOCUMENT, not the calls: a state the model does not carry must be laid on its copy (`EditViewModel+RustEngine`).
   Follow-up and tests: `OBJEKAT - claude project/docs/branchement_moteur_rust.md`. A change of sound is made in BOTH engines.
 

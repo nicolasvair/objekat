@@ -43,8 +43,7 @@ class App:
         App.n += 1
         self.sock = os.path.join("/tmp", "objlk%d-%d.sock" % (os.getpid(), App.n))
         args = [BIN, "--headless", "--api", "--no-recent", "--language=en", "--socket=" + self.sock, "--virtual-audio=" + spec]
-        if os.environ.get("ENGINE") == "rust":
-            args.append("--engine=rust")
+        args.append("--engine=" + os.environ.get("ENGINE", "tracktion"))
         self.p = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         atexit.register(self.p.kill)      # an assertion that throws leaves nothing running
         for _ in range(240):
