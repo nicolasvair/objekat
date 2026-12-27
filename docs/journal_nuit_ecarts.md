@@ -120,3 +120,9 @@ Choix que la spec ne tranchait pas. Le plus réversible a été pris.
 
 ## Les délicats
 
+Chacun est sur sa branche `delicat/<numéro>`, partie de `feat/ecarts`. La fiche `essais_delicats.md` dit ce qui est prouvé.
+
+### E-VID-09 Vidéo dans la file d'export
+**Plan.** L'export d'une vidéo compose déjà depuis un index des images qui ne lit plus le projet. Il suffit de le geler avec la copie du son, au moment de l'ajout, et de le donner au rendu à son tour.
+**Ce qui peut casser, et comment on le verrait.** Un changement qui passe dans le fichier : comparer les octets d'image et de son à ceux d'un export où rien n'a bougé. Mauvaise image sur un autre élément : régions et file mélangées.
+**Fait.** Voir la fiche. Le test qui vérifiait le refus est remplacé.

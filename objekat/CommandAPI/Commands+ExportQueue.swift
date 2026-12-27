@@ -34,7 +34,7 @@ extension CommandRegistry {
                           ParamSpec("allow_missing", "bool", required: false, "As `export.run`."),
                           ParamSpec("path", "string", required: false,
                                     "Destination file. Default: <project folder>/<project name>."),
-                          ParamSpec("format", "string", required: false, "mp3 (default), wav or flac."),
+                          ParamSpec("format", "string", required: false, "mp3 (default), wav, flac, mp4 or mov."),
                           ParamSpec("sample_rate", "number", required: false, "As `export.run`."),
                           ParamSpec("bit_depth", "int", required: false, "As `export.run`."),
                           ParamSpec("dithering", "bool", required: false, "As `export.run`."),
@@ -246,10 +246,9 @@ extension CommandAdapters {
             return CommandError(code: .invalid_state, message: "two regions would write the same file: \(name)")
         case .freezeFailed:
             return CommandError(code: .engine_error, message: "the engine could not freeze the project (see the log)")
-        case .video:
-            return CommandError(code: .bad_params,
-                                message: "an mp4 export cannot be queued: it composes the live project's picture "
-                                       + "(run it with export.run)")
+        case .noPicture:
+            return CommandError(code: .invalid_state,
+                                message: "a video needs a picture object in the project (import a video first)")
         }
     }
 

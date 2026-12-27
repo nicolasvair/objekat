@@ -480,12 +480,11 @@ extension EditViewModel {
         }
 
         // A video export reads the PICTURE of the live project, frozen here with the range. A copy frozen
-        // earlier has no picture index of its own: a regions batch froze it beside the copy
-        // (`exportBatchVideo`), the queue takes no video. A project with no picture has nothing to show.
+        // earlier has no picture index of its own: the queue and a regions batch froze it beside the copy
+        // (`frozenExportPictures`). A project with no picture has nothing to show.
         var videoFrame: VideoExportFrame? = nil
         if settings.format.isVideo {
-            let frozen = fromQueue ? nil : (fromSnapshot ? exportBatchVideo : videoExportSource)
-            guard let pictures = frozen else {
+            guard let pictures = fromSnapshot ? frozenExportPictures : videoExportSource else {
                 refuse(L("export.error.noPicture.title"), L("export.error.noPicture.info"))
                 return
             }

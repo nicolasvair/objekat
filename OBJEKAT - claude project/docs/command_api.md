@@ -3388,7 +3388,7 @@ resolver and the same composition as the preview and `video.render_frame`, so fa
 come through — and writes it with the sound (`sample_rate` 44100 or 48000 in mp4; AAC 256 kb/s stereo). Frame `n` shows
 the timeline at `start + n / fps`. The pixels are encoded for a BT.709 file read with macOS's 1.961 gamma, so the
 file re-imported renders what `video.render_frame` renders. `export.cancel` stops it and deletes the partial
-file. Refused by the export queue (the frozen copy carries no picture).
+file. In the export queue its image is frozen with the copy of the project, when it is added.
 
 **`object.render_isolated {id, path, start?, end?, sample_rate?, bit_depth?}`** renders ONE object — just the
 object — into a wav — or a flac when `path` ends in `.flac` (integer, 16 or 24 bits; the `job.wait` result then also carries

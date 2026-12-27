@@ -54,6 +54,8 @@ struct ExportQueuePayload {
     var snapshotID: String
     var projectName: String
     var sources: [ExportSourceFingerprint]
+    /// A video: what the project shows, frozen with the copy.
+    var pictures: VideoExportSource?
     /// What the freeze cost on the main thread, for the journal and the API.
     var snapshotMs: Double
 }
@@ -89,8 +91,8 @@ enum ExportQueueRefusal: Error, Equatable {
     case sameFile(String)
     /// Two regions of the element would write this one name.
     case sameRegionName(String)
-    /// A video export composes the live project's picture: a frozen copy carries none, so it is never queued.
-    case video
+    /// A video of a project that shows nothing.
+    case noPicture
 
     var title: String {
         switch self {
@@ -98,6 +100,7 @@ enum ExportQueueRefusal: Error, Equatable {
         case .emptyRange, .noObjects: return L("export.error.emptyRange.title")
         case .folder: return L("export.error.folder.title")
         case .noRegions: return L("export.error.noRegions.title")
+        case .noPicture: return L("export.error.noPicture.title")
         case .sameFile, .sameRegionName: return L("export.error.sameFile.title")
         default: return L("export.phase.failed")
         }
@@ -113,7 +116,7 @@ enum ExportQueueRefusal: Error, Equatable {
         case .folder(let name): return L("export.error.folder.info", name)
         case .noRegions: return L("export.error.noRegions.info")
         case .overwriteDeclined, .missingDeclined: return L("common.cancel")
-        case .video: return L("export.queue.error.video")
+        case .noPicture: return L("export.error.noPicture.info")
         case .sameFile(let name): return L("export.error.sameFile.info", name)
         case .sameRegionName(let name): return L("export.error.sameRegionName.info", name)
         }
@@ -148,7 +151,7 @@ extension EditViewModel {
         syncBridge(force: true)
 
         // The settings the element will keep: always on a copy, never the panel's own range markers.
-        if settings.format.isVideo { return .failure(.video) }
+        if settings.format.isVideo, !canExportVideo { return .failure(.noPicture) }
         var s = settings
         s.renderInBackground = true
         let isBatch = s.rangeMode == .regions && s.explicitRange == nil
@@ -221,6 +224,7 @@ extension EditViewModel {
         guard let snapshotID = engine.freezeExportSnapshot(forRanges: ranges) else {
             return .failure(.freezeFailed)
         }
+        let pictures = s.format.isVideo ? videoExportSource : nil
         let sources = exportSourceFingerprints()
         let snapshotMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000
         NSLog("[PERF] export queue : gel pris en %.0f ms (%d plage(s), %d source(s))", snapshotMs, ranges.count, sources.count)
@@ -233,7 +237,8 @@ extension EditViewModel {
             label = files[0].lastPathComponent
         }
         let payload = ExportQueuePayload(settings: s, batchTargets: targets, snapshotID: snapshotID,
-                                         projectName: projectName, sources: sources, snapshotMs: snapshotMs)
+                                         projectName: projectName, sources: sources,
+                                         pictures: pictures, snapshotMs: snapshotMs)
         let id = exportQueue.append(projectName: projectName, label: label, plannedFiles: files,
                                     payload: payload)
         exportQueueSummary = nil
@@ -357,6 +362,7 @@ extension EditViewModel {
         exportStatusClearWork?.cancel()
         exportStatusClearWork = nil
         let payload = item.payload
+        frozenExportPictures = payload.pictures
         let source = ExportRenderSource.snapshot(id: payload.snapshotID, projectName: payload.projectName, rangeIndex: 0)
         if let targets = payload.batchTargets {
             var batch = ExportBatch(targets: targets, settings: payload.settings)
@@ -420,6 +426,7 @@ extension EditViewModel {
                                        written: [URL],
                                        regionOutcomes: [ExportQueue<ExportQueuePayload>.RegionOutcome]?) {
         // The frozen copy has done its work: its memory goes back.
+        frozenExportPictures = nil
         if let ended = exportQueue.finish(id, outcome: outcome, written: written, regionOutcomes: regionOutcomes) {
             engine?.releaseExportSnapshot(ended.payload.snapshotID)
         }
@@ -506,10 +513,10 @@ extension EditViewModel {
         let working = exportJob?.isRunning == true ? exportJob?.previewSource : nil
         _ = exportQueue.clear(cancelRunning: true)
         if rendering { cancelExport() }
-        // The render's working files: `.objekat-export-<id>.wav`, and the MP3 / FLAC made from it.
+        // The render's working files: `.objekat-export-<id>.wav`, and what is made from it.
         if let working, working.lastPathComponent.hasPrefix(".objekat-export-") {
             let fm = FileManager.default
-            for ext in ["wav", "mp3", "flac"] {
+            for ext in ["wav", "mp3", "flac", "mp4", "mov"] {
                 try? fm.removeItem(at: working.deletingPathExtension().appendingPathExtension(ext))
             }
         }
