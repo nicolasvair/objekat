@@ -2877,6 +2877,11 @@ static BOOL gOBJAudioDisabled = NO;
     if (_edit && _edit->getTransport().isPlaying()) {
         _edit->restartPlayback();
         _edit->dispatchPendingUpdatesSynchronously();
+        // The new graph is only POSTED: the card takes it at its next block. Closing the windows before that
+        // silenced the object for the block the old graph still had to play. Bounded, for a card that has stopped.
+        if (auto* context = _edit->getCurrentPlaybackContext(); context && !_heldWindows.empty())
+            for (int ms = 0; ms < 100 && context->isNewPlaybackGraphPending(); ++ms)
+                juce::Thread::sleep(1);
     }
     for (auto& [key, w] : _heldWindows)
         if (auto it = _windowFadeMap.find(key); it != _windowFadeMap.end())

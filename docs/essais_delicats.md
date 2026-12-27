@@ -153,7 +153,9 @@ Suivi : ☐ pas essayé · ✅ bon · ❌ problème.
 - ☐ Sur ton projet le plus lourd, à la plus petite taille de bloc.
 - ☐ ⌘Z en lecture juste après.
 
-**Fait par la nuit** : —
+**Fait par la nuit** : codé, branche locale `delicat/E-EDI-07` (patch moteur 0065, non publié). Seul le moteur Tracktion était en faute ; le Rust était déjà exact.
+Prouvé sur la sortie de la carte simulée, à l'échantillon près contre la même lecture sans coupe : environ 300 coupes par moteur, devant et derrière la tête, blocs de 64, 256 et 1024 ; son simple, vitesse 1,07, fichier 44,1 kHz, boucle, son inversé, groupe, groupe dans un projet de 150 groupes, ⌘Z après chaque coupe. Et sur export : 25 coupes donnent le même fichier.
+Pas prouvé : la note MIDI tenue, une réverbe (le plugin du morceau droit est une copie neuve, sa queue ne passe pas la coupe), une courbe de vitesse, une vraie carte, un gros projet réel.
 
 ## 11. E-GRP-06 — Boucle, inversion et courbe de vitesse ensemble
 

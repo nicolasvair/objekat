@@ -120,3 +120,12 @@ Choix que la spec ne tranchait pas. Le plus réversible a été pris.
 
 ## Les délicats
 
+### E-EDI-07 : couper en lecture sans silence (branche locale `delicat/E-EDI-07`, partie de `feat/ecarts`)
+- **Peut casser** : le début de chaque son (le lecteur de fichier change), le contenu des groupes (leur lecteur interne change), les sons inversés ou compressés pas encore prêts. **On le verrait** : la sortie de la carte avec coupes comparée à la même lecture sans coupe, et un export coupé comparé à l'export entier.
+- **Trouvé**, tout côté Tracktion : (1) à chaque coupe, environ 25 échantillons faux, le filtre du lecteur repartant à vide, plus un fondu de 10 ; (2) parfois un bloc entier de silence, les fenêtres se fermant avant que la carte ait pris le nouveau graphe ; (3) un groupe coupé : fondu de 40 échantillons, et un contenu remplacé trop tôt ; (4) un son inversé : 1 à 4 blocs de silence 600 ms après **toute** retouche, pas seulement une coupe.
+- **Fait** : patch moteur 0065, et `endPlaybackEdit` attend au plus 100 ms que la carte ait pris le nouveau graphe. Nouvelle commande de test `audio.virtual.capture` (ce que la carte simulée joue).
+- **Testé** : `scenario_live_cut.py`, 12 parties, deux moteurs. Ni vu ni écouté, pas de vraie carte.
+- **À confirmer** : le patch change le tout début d'un son lu depuis son milieu (il lit maintenant ce qui précède au lieu de partir de rien), donc un export peut différer de l'ancien sur environ 25 échantillons à cet endroit.
+- **Vu, pas corrigé** : le moteur Rust démarre la lecture d'un objet en boucle avec un petit trou (moins de 300 échantillons, dans les 100 premières ms). Sans rapport avec la coupe ; le test laisse ces 100 ms de côté.
+- **Non-régressions** : 36 scénarios, deux moteurs : 34 verts ; `resample_quality`, trop long pour le lanceur, passe seul (307 sur 307, en direct et sur copie, deux moteurs). `midi_mute` sous Tracktion rate 2 à 5 comparaisons « bit pour bit », jamais les mêmes ; il en rate autant sans ce patch (2 et 3 sur deux passages).
+- **Pour l'union** : le patch 0064 (E-MIX-18) touche aussi `ContainerClipNode` ; les deux branches moteur sont à réunir. `OBJVirtualAudioDevice.h` est aussi modifié par E-AUD-06 et E-MID-06.
