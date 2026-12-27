@@ -6,8 +6,6 @@
 |---|---|---|
 | E-MIX-04 | S-MIX-30 | La fin d'un groupe est coupée de la latence de ses plugins. Corrigé sur `fix/fin-groupe-envoi-courbe`, pas mergé. |
 | E-MIX-07 | M-MIX-19, M-MIX-20 | Les boucles sont jugées entre groupes entiers : deux groupes qui s'envoient l'un à l'autre, ou un aux qui envoie vers un aux contenu dans un groupe de son niveau, sont refusés même sans vraie boucle. |
-| E-MIX-18 | I-MIX-31, M-MIX-14, S-MIX-12, S-MIX-13 | Un envoi pris avant le volume ne suit ni volume ni pan ; pas de bouton. « Avant volume » est un point de prise à part, à retirer. |
-| E-MIX-19 | S-MIX-16 | Volume, pan, fenêtre et fondus d'un groupe n'agissent pas sur les envois de ses enfants. |
 | E-EDI-04 | M-EDI-30 | Un réglage dans un plugin externe ne crée pas de pas : ⌘Z l'annule avec le geste d'avant. Limite : certains changements ne sont pas annoncés à Objekat. |
 | E-EDI-06 | I-EDI-12 | Dans un consolidé ouvert, ⌘Z abandonne toute l'édition et le referme (`performUndoShortcut`), comme Échap. Travail délicat. |
 | E-MID-06 | S-MID-04 | La correction ne regarde pas par où l'on s'écoute. À étudier : écoute par l'entrée, écoute par le groupe (latence de ses plugins et du reste du projet), en audio et en MIDI. |

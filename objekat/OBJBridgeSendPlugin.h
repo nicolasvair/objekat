@@ -31,6 +31,7 @@
 #include <tracktion_engine/tracktion_engine.h>
 #include "OBJGainPlugin.h"   // ObjGainDbParameter : same dB curve as the object's fader
 #include "OBJWindowFadePlugin.h"   // the envelope a pre-fader / in-chain send FOLLOWS (setEnvelopeSource)
+#include "OBJFollowMix.h"          // the volume and pan a send follows, its object's and its groups'
 
 namespace tracktion { inline namespace engine {
 
@@ -84,8 +85,9 @@ public:
     void setTargetAuxClip (EditItemID id)                   { auxClipID = id.toString(); }
 
     /// WHERE the model wants this send in its sender's list (docs/plan_sends_rework.md §D.1.A): set by the
-    /// bridge sync, read by `-applySendPositionsForKey:` on the message thread only. 0 post-fader (the end
-    /// of the list), 1 pre-fader (before the fader), 2 input (before the chain's IN gain), 3 in the chain
+    /// bridge sync, read by `-applySendPositionsForKey:` on the message thread only. 0 = the end of the chain, taken after the
+    /// fader (a send that follows the volume and carries no plugin: the fader does the work), 1 = the end of the
+    /// chain, taken before the fader (the send does what it follows on its copy, @see setSteps), 2 input (before the chain's IN gain), 3 in the chain
     /// (per the order the last compile recorded). Not state: it is rebuilt by every sync.
     enum TapPosition { postFader = 0, preFader = 1, input = 2, chain = 3 };
     void setTapPosition (int p) noexcept                    { tapPosition = p; }
@@ -118,6 +120,20 @@ public:
     EditItemID getEnvelopeSourceID() const                  { return envelope != nullptr ? envelope->itemID : EditItemID(); }
 
     bool hasEnvelopeSource() const noexcept                 { return envelopeRaw.load (std::memory_order_acquire) != nullptr; }
+
+    /// The mix this send lays on its copy, in order: its object's own (when the tap is before the fader), then
+    /// one step per group between the object and the aux. @see OBJFollowMix.h. Message thread.
+    const ObjFollowSteps& getSteps() const
+    {
+        static const ObjFollowSteps none;
+        return steps.get() != nullptr ? *steps.get() : none;
+    }
+
+    void setSteps (ObjFollowSteps next)
+    {
+        for (auto& s : next) s->prepare (currentSampleRate);
+        steps.set (std::make_shared<ObjFollowSteps> (std::move (next)));
+    }
 
     float getLevelDb() const                                { return levelParam->getCurrentValue(); }
     void  setLevelDb (float dB)                             { levelParam->setParameter (juce::jlimit (silenceDb, 12.0f, dB),
@@ -204,6 +220,36 @@ public:
     {
         if (auto* env = envelopeRaw.load (std::memory_order_acquire))
             env->applyEnvelope (buffer, start, numSamples, editTime);
+
+        if (auto* list = steps.live())
+            for (auto& s : *list)
+                if (! s->group.isValid())
+                    s->applyMix (buffer, start, numSamples, editTime.getStart().inSeconds(), currentSampleRate);
+    }
+
+    /// What the groups above the sender do to it. A group that is not in the frames is not being played (an isolated render).
+    void processTapAncestors (juce::AudioBuffer<float>& buffer, int start, int numSamples, int64_t reference,
+                              double ageSeconds, const ContainerFrame* innermost) override
+    {
+        auto* list = steps.live();
+        if (list == nullptr) return;
+
+        for (auto& s : *list)
+        {
+            if (! s->group.isValid()) continue;
+
+            const auto* frame = innermost;
+            while (frame != nullptr && frame->clipID != s->group) frame = frame->outer;
+            if (frame == nullptr) continue;
+
+            const double t = frame->materialTime (reference) - ageSeconds;
+            if (s->window != nullptr)
+                s->window->applyEnvelope (buffer, start, numSamples,
+                                          TimeRange (TimePosition::fromSeconds (t),
+                                                     TimeDuration::fromSeconds (numSamples / frame->sampleRate)));
+            s->continueFrom (reference, numSamples);
+            s->applyMix (buffer, start, numSamples, t, frame->sampleRate);
+        }
     }
 
     //==============================================================================
@@ -221,6 +267,8 @@ public:
         currentSampleRate = info.sampleRate;
         rampIsFast = false;
         wasShut = isShut();
+        if (auto* list = steps.live())
+            for (auto& s : *list) s->prepare (currentSampleRate);
         smoothedLevel.reset (currentSampleRate, levelRampSeconds);
         smoothedLevel.setCurrentAndTargetValue (currentGain());
         // That is the STATIC level: a level curve only reaches the parameter at the first block. A render (a direct export
@@ -294,6 +342,7 @@ private:
     int tapPosition = postFader;       // message thread only
     ObjWindowFadePlugin::Ptr envelope, retired;                 // message thread only
     std::atomic<ObjWindowFadePlugin*> envelopeRaw { nullptr };  // the audio thread's mirror
+    ObjKeptAlive<ObjFollowSteps> steps;
 
     // The list is only a view on the <BRANCH> subtree: rebuilt whole when that child comes or goes
     // (an edit of the structure, never during playback; the graph is rebuilt behind it anyway).

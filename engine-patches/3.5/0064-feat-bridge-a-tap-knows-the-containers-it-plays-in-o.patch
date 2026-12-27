@@ -1,0 +1,98 @@
+From 29f0820276d5c0ecb69bb4fc08260d2e1b202eaf Mon Sep 17 00:00:00 2001
+From: vair <79313360+nicolasvair@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 03:56:54 +0100
+Subject: [PATCH] feat(bridge): a tap knows the containers it plays in (objekat
+ 0064)
+
+A child of a container that loops reads a folded time. What a send takes from
+the groups above it (their window, fades, volume and pan curves) lives on the
+container's own time: each ContainerClipNode names its frame on the thread that
+processes its content, and the tap hands the chain of frames to its source
+(BridgeTapSource::processTapAncestors), right after processTapEnvelope.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ .../graph/tracktion_ContainerClipNode.cpp     | 11 ++++++++-
+ .../graph/tracktion_ObjBridgeNodes.cpp        |  2 ++
+ .../plugins/tracktion_ObjBridge.h             | 23 +++++++++++++++++++
+ 3 files changed, 35 insertions(+), 1 deletion(-)
+
+diff --git a/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.cpp b/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.cpp
+index 5ad21cd697d..7bf2f12eae1 100644
+--- a/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.cpp
++++ b/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.cpp
+@@ -10,6 +10,9 @@
+ 
+ namespace tracktion::inline engine {
+ 
++/// Objekat 0064 - the container whose content is being processed on this thread. @see BridgeTapSource::ContainerFrame
++static thread_local const BridgeTapSource::ContainerFrame* objCurrentContainerFrame = nullptr;
++
+ //==============================================================================
+ //==============================================================================
+ ContainerClipNode::ContainerClipNode (ProcessState& editProcessState,
+@@ -271,7 +274,13 @@ void ContainerClipNode::process (ProcessContext& pc)
+     // Process
+     ProcessContext localPC { pc.numSamples, pc.referenceSampleRange,
+                              { pc.buffers.audio, pc.buffers.midi } };
+-    player.process (localPC);
++    {
++        // Objekat 0064 - the content is played right here, on this thread (a player with no thread of its own).
++        const BridgeTapSource::ContainerFrame frame { containerClipID, sectionEditSampleRange.getStart() + pluginLatencyNumSamples,
++                                                      pc.referenceSampleRange.getStart(), sampleRate, objCurrentContainerFrame };
++        const juce::ScopedValueSetter<const BridgeTapSource::ContainerFrame*> scope (objCurrentContainerFrame, &frame);
++        player.process (localPC);
++    }
+ 
+     // Objekat 0049 (b) - follow what the content played, and in the LAST block we are called for,
+     // end what is still held: after it the chain around us is not processed any more.
+diff --git a/modules/tracktion_engine/playback/graph/tracktion_ObjBridgeNodes.cpp b/modules/tracktion_engine/playback/graph/tracktion_ObjBridgeNodes.cpp
+index 9d926303d11..960bd881e09 100644
+--- a/modules/tracktion_engine/playback/graph/tracktion_ObjBridgeNodes.cpp
++++ b/modules/tracktion_engine/playback/graph/tracktion_ObjBridgeNodes.cpp
+@@ -145,6 +145,8 @@ void BridgeTapNode::process (ProcessContext& pc)
+             // The envelope, AFTER the send's plugins and before its level, at the wet's own age (so a
+             // latent mini-chain does not make the fade fall early on the wet).
+             source.processTapEnvelope (view, 0, n, adjusted);
++            source.processTapAncestors (view, 0, n, pc.referenceSampleRange.getStart(),
++                                        -automationAdjustmentTime.inSeconds(), objCurrentContainerFrame);
+ 
+             midiScratch.clear();
+             tapPlugin->prepareForNextBlock (adjusted.getStart());
+diff --git a/modules/tracktion_engine/plugins/tracktion_ObjBridge.h b/modules/tracktion_engine/plugins/tracktion_ObjBridge.h
+index a2f78e0cecb..acec06b413d 100644
+--- a/modules/tracktion_engine/plugins/tracktion_ObjBridge.h
++++ b/modules/tracktion_engine/plugins/tracktion_ObjBridge.h
+@@ -70,6 +70,29 @@ struct BridgeTapSource
+     /// is exact silence past its window, as a plugin of the sender's own chain is.
+     virtual void processTapEnvelope (juce::AudioBuffer<float>&, int /*start*/, int /*numSamples*/,
+                                      TimeRange /*editTime*/) {}
++
++    /// Objekat 0064 - the time of the containers the tap plays in. A child of a container that LOOPS reads a folded time;
++    /// what a send takes from the groups above it (their window, fades, volume and pan curves) lives on the container's own,
++    /// unfolded time. One frame per container being processed, innermost first, for the length of the block.
++    struct ContainerFrame
++    {
++        EditItemID clipID;
++        int64_t materialStart = 0;             /**< The container's own time of the sample at `referenceStart`, in samples. */
++        int64_t referenceStart = 0;
++        double sampleRate = 44100.0;
++        const ContainerFrame* outer = nullptr;
++
++        double materialTime (int64_t referenceSample) const noexcept
++        {
++            return (double) (materialStart + (referenceSample - referenceStart)) / sampleRate;
++        }
++    };
++
++    /// Called right after processTapEnvelope, on the audio thread: `ageSeconds` is the copy's age (to take off the
++    /// frames' times), `innermost` null when the tap is in no container.
++    virtual void processTapAncestors (juce::AudioBuffer<float>&, int /*start*/, int /*numSamples*/,
++                                      int64_t /*referenceStart*/, double /*ageSeconds*/,
++                                      const ContainerFrame* /*innermost*/) {}
+ };
+ 
+ //==============================================================================
+-- 
+2.50.1 (Apple Git-155)
+

@@ -6,13 +6,12 @@ import Foundation
 extension EditViewModel {
 
     /// The slot a send hangs at in the layout. A send with no reading (the object has none) falls back
-    /// to the default, post-fader.
+    /// to the default, the end of the chain.
     static func synopticSlot(_ position: SendPosition?) -> SynopticSendSlot {
         switch position {
         case .input:         return .input
         case .chain(let i):  return .chain(i)
-        case .preFader:      return .preFader
-        case .postFader, .none: return .postFader
+        case .end, .none:    return .end
         }
     }
 
@@ -21,8 +20,7 @@ extension EditViewModel {
         switch slot {
         case .input:         return .input
         case .chain(let i):  return .chain(i)
-        case .preFader:      return .preFader
-        case .postFader:     return .postFader
+        case .end:           return .end
         }
     }
 
@@ -44,13 +42,12 @@ extension EditViewModel {
 
 extension SynopticSendSlot {
 
-    /// A few letters, for a received row of an aux (nil for the usual post-fader).
+    /// A few letters, for a received row of an aux (nil for the usual end of the chain).
     var shortLabel: String? {
         switch self {
         case .input:     return L("synoptic.send.pos.short.input")
         case .chain:     return L("synoptic.send.pos.short.chain")
-        case .preFader:  return L("synoptic.send.pos.short.preFader")
-        case .postFader: return nil
+        case .end:       return nil
         }
     }
 
@@ -59,8 +56,7 @@ extension SynopticSendSlot {
         switch self {
         case .input:        return L("synoptic.send.pos.input")
         case .chain(let i): return L("synoptic.send.pos.chain", i + 1)
-        case .preFader:     return L("synoptic.send.pos.preFader")
-        case .postFader:    return L("synoptic.send.pos.postFader")
+        case .end:          return L("synoptic.send.pos.end")
         }
     }
 }

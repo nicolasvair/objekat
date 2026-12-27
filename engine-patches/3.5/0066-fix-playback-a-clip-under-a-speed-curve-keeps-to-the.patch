@@ -1,4 +1,4 @@
-From d008a77a0368015ff63c6c35591d6c1f418b656f Mon Sep 17 00:00:00 2001
+From 7f9bfa1cecdbdc0bffed145583f0cc60e5b5cea8 Mon Sep 17 00:00:00 2001
 From: vair <79313360+nicolasvair@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 13:37:31 +0100
 Subject: [PATCH] fix(playback): a clip under a speed curve keeps to the curve,

@@ -14,7 +14,7 @@ enum SendDropAim: Equatable {
     /// An insert point of the TRUNK (the root series), or the card standing just after it: the send is
     /// taken before the top-level entry `index` (markers do not count).
     case trunk(index: Int)
-    /// One of the three fixed slots: `.input`, `.preFader`, `.postFader`.
+    /// One of the two fixed slots: `.input`, `.end`.
     case slot(SynopticSendSlot)
     /// A branch of a parallel block (a send is never taken inside one).
     case parallelBranch
@@ -29,7 +29,7 @@ enum SendDropAim: Equatable {
 
 /// The line the band at the bottom of the timeline says while a send card is dragged (`PluginDropHint`).
 enum SendDropBanner: Hashable {
-    case takenHere, takenAtInput, takenBeforeFader, takenAfterFader
+    case takenHere, takenAtInput, takenAtEnd
     case refusedParallel, refusedFXLink, refusedElsewhere, refusedSendBox
 
     var isRefusal: Bool {
@@ -44,8 +44,7 @@ enum SendDropBanner: Hashable {
         switch self {
         case .takenHere:         return "hud.sendDrop.here"
         case .takenAtInput:      return "hud.sendDrop.input"
-        case .takenBeforeFader:  return "hud.sendDrop.preFader"
-        case .takenAfterFader:   return "hud.sendDrop.postFader"
+        case .takenAtEnd:        return "hud.sendDrop.end"
         case .refusedParallel:   return "hud.sendDrop.noParallel"
         case .refusedFXLink:     return "hud.sendDrop.noFXLink"
         case .refusedElsewhere:  return "hud.sendDrop.stays"
@@ -78,8 +77,7 @@ enum SendDrop {
         case .slot(let slot):
             switch slot {
             case .input:      return .move(.input, .takenAtInput)
-            case .preFader:   return .move(.preFader, .takenBeforeFader)
-            case .postFader:  return .move(.postFader, .takenAfterFader)
+            case .end:        return .move(.end, .takenAtEnd)
             case .chain(let i): return .move(.chain(max(0, i)), .takenHere)
             }
         case .parallelBranch: return .refuse(.refusedParallel)
@@ -90,14 +88,14 @@ enum SendDrop {
     }
 
     /// The same table, knowing the trunk holds `trunkCount` top-level entries (signal view rework, §B.6):
-    /// the trunk's HEAD insert point is the input slot and its TAIL the pre-fader one (the '+' carry the
+    /// the trunk's HEAD insert point is the input slot and its TAIL the end of the chain (the '+' carry the
     /// same slots, @see SynopticSendSlot.forTrunkInsert), so a send let go there reads as taken at the
-    /// input / before the fader. Everything else is `decide(_:)`.
+    /// input / at the end. Everything else is `decide(_:)`.
     static func decide(_ aim: SendDropAim, trunkCount: Int) -> SendDropDecision {
         if case .trunk(let index) = aim {
             switch SynopticSendSlot.forTrunkInsert(index: index, count: trunkCount) {
             case .input:    return decide(.slot(.input))
-            case .preFader: return decide(.slot(.preFader))
+            case .end:      return decide(.slot(.end))
             default:        break
             }
         }

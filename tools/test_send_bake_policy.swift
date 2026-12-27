@@ -42,28 +42,28 @@ enum SendBakePolicyTest {
                                   AutomationLane(param: .send(auxID: auxD))])
         o = o.settingSendPosition(auxID: auxB, .input)
              .settingSendPosition(auxID: auxC, .chain(1))
-             .settingSendPosition(auxID: auxD, .preFader)
+        o.sends[3].followsMix = false
 
         let c = SendBakePolicy.concerned(in: o)
-        check("concerned: every send but the post-fader one",
+        check("concerned: every send but the one at the end that follows",
               Set(c.map(\.auxID)) == [auxB, auxC, auxD] && c.count == 3 && !c.contains(where: \.isLost), "\(c)")
         check("concerned: positions are reported", c.first(where: { $0.auxID == auxB })?.position == .input
               && c.first(where: { $0.auxID == auxC })?.position == .chain(1))
-        check("isConcerned names the four positions",
-              SendBakePolicy.isConcerned(.input) && SendBakePolicy.isConcerned(.chain(0))
-              && SendBakePolicy.isConcerned(.preFader) && !SendBakePolicy.isConcerned(.postFader))
+        check("isConcerned names the places, and the cut following",
+              SendBakePolicy.isConcerned(.input, followsMix: true) && SendBakePolicy.isConcerned(.chain(0), followsMix: true)
+              && SendBakePolicy.isConcerned(.end, followsMix: false) && !SendBakePolicy.isConcerned(.end, followsMix: true))
 
         // refuse
         check("refuse changes nothing", SendBakePolicy.resolve(o, choice: .refuse) == o)
 
         // fold
         let f = SendBakePolicy.resolve(o, choice: .fold)
-        check("fold: the input send is post-fader", f.sendPosition(auxID: auxB) == .postFader)
+        check("fold: the input send is post-fader", f.sendPosition(auxID: auxB) == .end)
         check("fold: the chain send is post-fader and its marker is gone",
-              f.sendPosition(auxID: auxC) == .postFader && ObjectPlugin.topLevelSendMarkers(in: f.plugins).isEmpty)
+              f.sendPosition(auxID: auxC) == .end && ObjectPlugin.topLevelSendMarkers(in: f.plugins).isEmpty)
         check("fold: the plugins are the real ones, in order", f.plugins.map(\.id) == [g1.id, g2.id])
         check("fold: levels are kept", f.sends.map(\.levelDb) == [-3, -6, -9, -12])
-        check("fold: the pre-fader send is post-fader", f.sendPosition(auxID: auxD) == .postFader)
+        check("fold: every send follows", f.sends.allSatisfy(\.followsMix) && f.sendPosition(auxID: auxD) == .end)
         check("fold: the curves are kept", f.automation.count == 3)
         check("fold: nothing left that is concerned", SendBakePolicy.concerned(in: f).isEmpty)
         check("fold is idempotent", SendBakePolicy.resolve(f, choice: .fold) == f)
@@ -126,18 +126,18 @@ enum SendBakePolicyTest {
             check("a chain send WITH plugins is concerned like any other", SendBakePolicy.concerned(in: src).map(\.auxID) == [auxB])
             let folded = SendBakePolicy.resolve(src, choice: .fold)
             check("fold: the send goes post-fader and KEEPS its plugins",
-                  folded.sendPosition(auxID: auxB) == .postFader && folded.sends[0].plugins == [lp, sat])
+                  folded.sendPosition(auxID: auxB) == .end && folded.sends[0].plugins == [lp, sat])
             check("fold: every lane stays (the send's plugins live on)", folded.automation == src.automation)
             let removed = SendBakePolicy.resolve(src, choice: .remove)
             check("remove: the send goes with its plugins, their lanes and its level's lane",
                   removed.sends.isEmpty && !ObjectPlugin.containsSendMarker(in: removed.plugins, where: { _ in true })
                   && removed.automation.map(\.param) == [.plugin(pluginKey: g1.id, paramID: "p")])
             check("refuse: nothing changes", SendBakePolicy.resolve(src, choice: .refuse) == src)
-            let pre = clip(plugins: [g1], sends: [AuxSend(auxID: auxD, plugins: [lp])]).settingSendPosition(auxID: auxD, .preFader)
-            check("a pre-fader send WITH plugins folds with them",
-                  SendBakePolicy.resolve(pre, choice: .fold).sends[0].plugins == [lp] && SendBakePolicy.resolve(pre, choice: .fold).sendPosition(auxID: auxD) == .postFader)
+            let pre = clip(plugins: [g1], sends: [AuxSend(auxID: auxD, followsMix: false, plugins: [lp])])
+            check("a send that does not follow, WITH plugins folds with them",
+                  SendBakePolicy.resolve(pre, choice: .fold).sends[0].plugins == [lp] && SendBakePolicy.resolve(pre, choice: .fold).sends[0].followsMix)
             let post = clip(plugins: [g1], sends: [AuxSend(auxID: auxA, plugins: [lp])])
-            check("a post-fader send with plugins: not concerned",
+            check("a following send at the end with plugins: not concerned",
                   SendBakePolicy.concerned(in: post).isEmpty)
         }
 

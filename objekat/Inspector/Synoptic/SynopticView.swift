@@ -396,7 +396,7 @@ struct SynopticView: View {
 
             // "+ Send to…", at the bottom of the stack of columns: a send made there is post-fader.
             if let b = d.addSendButton, actions.sendTargetSections != nil {
-                AddSendButton { actions.presentSendMenu(slot: .postFader) }
+                AddSendButton { actions.presentSendMenu(slot: .end) }
                     .frame(width: b.width, height: b.height)
                     .position(x: b.midX, y: b.midY)
             }
@@ -552,7 +552,7 @@ struct SynopticView: View {
             switch key {
             case .series(let s, let i):     actions.onInsertSeries(s, i)
             case .sendChain(let aux, let i): actions.onSendPluginAdd?(aux, i)
-            case .postFader:                actions.presentSendMenu(slot: .postFader)
+            case .postFader:                actions.presentSendMenu(slot: .end)
             }
         case .insertGainStage(let key, let face):
             let result: PlusGestureResult = face == .gain ? .gain : .gainPanMute

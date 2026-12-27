@@ -46,7 +46,7 @@ Modèle : [../modele/mixage.md](../modele/mixage.md) · Son : [../moteur/mixage.
 - **I-MIX-28** ⌫ met à -∞ tous les envois de la sélection, sauf ceux tenus par une courbe.
 - **I-MIX-29** Un envoi tenu par une courbe ne se règle pas à la main.
 - **I-MIX-30** Un aux n'a de colonnes que s'il envoie déjà ailleurs.
-- **I-MIX-31** Vue du signal : un envoi est une carte à droite de la chaîne, reliée à son point de prise. Glisser la carte change ce point ; une branche parallèle ou un bac FX link la refuse. La carte porte le bouton « Suivre le volume et le pan » (M-MIX-14). **[écart E-MIX-18]**
+- **I-MIX-31** Vue du signal : un envoi est une carte à droite de la chaîne, reliée à son point de prise. Glisser la carte change ce point ; une branche parallèle ou un bac FX link la refuse. La carte porte le bouton « Suivre le volume et le pan » (M-MIX-14).
 - **I-MIX-32** « Envoyer vers… » (clic droit sur un « + ») range les aux par proximité : même groupe, stem, Main. Un aux refusé reste visible, grisé, avec sa raison. On peut aussi désigner l'aux sur la timeline.
 - **I-MIX-33** « Changer de cible » garde niveau, marche/arrêt, point de prise, courbe et plugins.
 - **I-MIX-34** Une carte dont l'aux ne chevauche plus l'objet, ou dont l'envoi est refusé, est grisée avec sa raison.

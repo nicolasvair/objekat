@@ -23,6 +23,7 @@
 #include "OBJParallelBlockPlugin.h"
 #include "OBJBridgeTapPlugin.h"
 #include "OBJBridgeSendPlugin.h"
+#include "OBJFollowMix.h"
 #include "OBJKeyProbePlugin.h"
 #include "OBJGainTesterPlugin.h"
 #include "OBJOverloadWatch.h"
@@ -1948,7 +1949,10 @@ struct OBJTrimGains { float inGain = 1.0f, outGain = 1.0f, compGain = 1.0f; };
 // What a send holds OUTSIDE the tree: its audibility gate, and the window-fade whose fades it follows when it
 // taps before it. A render clone is made from the tree, so without this table its sends play through a muted
 // group and ignore their object's fades. Same life as the trims (read once). @see -liveSendTable.
-struct OBJSendLink { bool gated = false; te::EditItemID envelope; };
+struct OBJSendLink {
+    struct Step { te::EditItemID group, window; std::shared_ptr<te::ObjFollowMix> mix; bool followed = true; };
+    bool gated = false; te::EditItemID envelope; std::vector<Step> steps;
+};
 
 // A FROZEN export source: everything an export reads from the live Edit, taken at one instant, so that
 // the clone (and the render) can be made later — even after the document was edited or replaced by
@@ -2097,6 +2101,9 @@ struct OBJExportSnapshot {
 - (BOOL)applySendPositionsForKey:(const std::string&)key;
 // Pushes `_wetOnlyKeys`' verdict for `key` onto its window-fade's dry gate. @see -setWetOnlyObjectIDs:
 - (void)applyDryGateForKey:(const std::string&)key;
+// What the send `mk` (sender|aux) follows, laid on its plugin. @see OBJFollowMix.h
+- (void)applyFollowStepsForSend:(const std::string&)mk;
+- (std::shared_ptr<te::ObjFollowMix>)followMixForKey:(const std::string&)key;
 // The send plugin of (sender, aux): the registry's, one adopted from the list, or — `create` — a new
 // one laid at the end, DISABLED and silent. `outcome`: 0 none, 1 was there, 2 new or adopted, -1 list full.
 - (te::ObjBridgeSendPlugin*)bridgeSendFrom:(const std::string&)sKey toAux:(const std::string&)aKey
@@ -2283,6 +2290,10 @@ struct OBJExportSnapshot {
     // la transaction courante a posé ou confirmé ; le reste est retiré au commit.
     std::unordered_map<std::string, te::Plugin::Ptr>          _bridgeSendMap;
     std::unordered_set<std::string>                           _bridgeTouchedSends;
+    // What each send follows (the last sync's word), and the mix of the objects it follows, as the model holds it.
+    struct OBJFollowed { bool follows = true; std::vector<std::string> groups; };
+    std::unordered_map<std::string, OBJFollowed>              _sendFollowed;
+    std::unordered_map<std::string, std::shared_ptr<te::ObjFollowMix>> _followMixes;
     // Plugin keys that carry a sidechain source / object keys whose rank was set: what the NEXT
     // sync must clear if it does not touch them again. The `_bridgeTouched*` sets are what the
     // current transaction (beginBridgeSync … commitBridgeSync) touched.
@@ -3279,6 +3290,8 @@ static void objCensusContainer(te::ContainerClip& cc, int depth, OBJContainerCen
     _instrumentMap.clear();
     _bridgeTapMap.clear();
     _bridgeSendMap.clear();
+    _sendFollowed.clear();
+    _followMixes.clear();
     _bridgeTouchedSends.clear();
     _bridgeKeyedPlugins.clear();
     _bridgeRankedKeys.clear();
@@ -6833,7 +6846,8 @@ static void objLayBridgeWires(te::Plugin& plugin) {
 // Returns 0 = not laid (aux not born yet, sender without a chain), 1 = laid and already there,
 // 2 = laid with a NEW plugin (its curve is gone: the caller pushes the automation again), -1 = list full.
 - (NSInteger)ensureBridgeSendFrom:(NSString*)senderID toAux:(NSString*)auxID levelDb:(float)levelDb gated:(BOOL)gated
-                        position:(NSInteger)position alive:(BOOL)alive {
+                        position:(NSInteger)position alive:(BOOL)alive
+                         follows:(BOOL)follows groups:(NSArray<NSString*>*)groups {
     if (!_edit || !senderID || !auxID) return 0;
     std::string sKey([senderID UTF8String]), aKey([auxID UTF8String]);
 
@@ -6847,6 +6861,10 @@ static void objLayBridgeWires(te::Plugin& plugin) {
         return outcome;
     }
     _bridgeTouchedSends.insert(sendMapKey(sKey, aKey));
+    auto& followed = _sendFollowed[sendMapKey(sKey, aKey)];
+    followed.follows = follows;
+    followed.groups.clear();
+    for (NSString* g in groups) followed.groups.push_back([g UTF8String]);
 
     if (std::fabs(send->getLevelDb() - levelDb) > 1.0e-4f) send->setLevelDb(levelDb);
     send->setGated(gated);
@@ -6958,6 +6976,7 @@ static void objLayBridgeWires(te::Plugin& plugin) {
     auto ait = _containerClipMap.find(nKey);
     if (ait == _containerClipMap.end() || !_auxKeys.count(nKey)) return NO;
     const std::string oldMk = sendMapKey(sKey, oKey), newMk = sendMapKey(sKey, nKey);
+    if (auto f = _sendFollowed.find(oldMk); f != _sendFollowed.end()) { _sendFollowed[newMk] = f->second; _sendFollowed.erase(f); }
     auto it = _bridgeSendMap.find(oldMk);
     if (it == _bridgeSendMap.end() || _bridgeSendMap.count(newMk)) return NO;
     auto* send = dynamic_cast<te::ObjBridgeSendPlugin*>(it->second.get());
@@ -7027,6 +7046,10 @@ static void objLayBridgeWires(te::Plugin& plugin) {
     if (!_edit) return NO;
     te::PluginList* pl = [self userPluginListForKey:key];
     if (!pl) return NO;
+
+    // The sends this object's window acts on from ABOVE (it is one of the groups on their way).
+    for (auto& [mk, f] : _sendFollowed)
+        if (std::find(f.groups.begin(), f.groups.end(), key) != f.groups.end()) [self applyFollowStepsForSend:mk];
 
     const std::string prefix = key + "|";
     std::vector<std::pair<std::string, te::Plugin::Ptr>> mine;
@@ -7171,8 +7194,59 @@ static void objLayBridgeWires(te::Plugin& plugin) {
         if (!bs) continue;
         const bool follows = bs->getTapPosition() != te::ObjBridgeSendPlugin::postFader || carriesPlugins(raw) || wetOnly;
         bs->setEnvelopeSource(follows ? te::ObjWindowFadePlugin::Ptr(windowPlugin) : te::ObjWindowFadePlugin::Ptr());
+        [self applyFollowStepsForSend:mk];
     }
     return moved;
+}
+
+- (std::shared_ptr<te::ObjFollowMix>)followMixForKey:(const std::string&)key {
+    auto& mix = _followMixes[key];
+    if (!mix) mix = std::make_shared<te::ObjFollowMix>();
+    return mix;
+}
+
+// A send taken after the fader has its object's mix upstream already: only the groups are left. The list is replaced only
+// when what it names has changed; the switch alone is hot, and glides.
+- (void)applyFollowStepsForSend:(const std::string&)mk {
+    auto fit = _sendFollowed.find(mk);
+    auto sit = _bridgeSendMap.find(mk);
+    if (fit == _sendFollowed.end() || sit == _bridgeSendMap.end()) return;
+    auto* bs = dynamic_cast<te::ObjBridgeSendPlugin*>(sit->second.get());
+    if (!bs) return;
+
+    te::ObjFollowSteps want;
+    auto add = [&](te::EditItemID group, const std::string& key, te::ObjWindowFadePlugin* window) {
+        auto s = std::make_shared<te::ObjFollowStep>();
+        s->group = group; s->mix = [self followMixForKey:key]; s->window = window; s->followed.store(fit->second.follows);
+        want.push_back(s);
+    };
+    if (bs->getTapPosition() != te::ObjBridgeSendPlugin::postFader) add({}, mk.substr(0, mk.find('|')), nullptr);
+    for (auto& g : fit->second.groups) {
+        auto cit = _containerClipMap.find(g);
+        if (cit == _containerClipMap.end() || !cit->second) continue;
+        auto wit = _windowFadeMap.find(g);
+        add(cit->second->itemID, g, wit != _windowFadeMap.end() ? dynamic_cast<te::ObjWindowFadePlugin*>(wit->second.get()) : nullptr);
+    }
+    const auto& have = bs->getSteps();
+    const bool same = have.size() == want.size()
+        && std::equal(have.begin(), have.end(), want.begin(), [](auto& a, auto& b) {
+               return a->group == b->group && a->mix == b->mix && a->window.get() == b->window.get(); });
+    if (same) for (auto& s : have) s->followed.store(fit->second.follows);
+    else      bs->setSteps(std::move(want));
+}
+
+- (void)setFollowMixForID:(NSString*)uuid gainDb:(float)gainDb pan:(float)pan
+               gainPoints:(NSArray<NSDictionary*>*)gainPoints panPoints:(NSArray<NSDictionary*>*)panPoints {
+    if (!uuid) return;
+    auto points = [](NSArray<NSDictionary*>* list) {
+        std::vector<te::ObjFollowMix::Point> out;
+        for (NSDictionary* p in list)
+            out.push_back({ juce::jmax(0.0, [p[@"t"] doubleValue]), [p[@"v"] floatValue], [p[@"c"] floatValue] });
+        return out;
+    };
+    auto mix = [self followMixForKey:[uuid UTF8String]];
+    mix->setValues(gainDb, pan);
+    mix->setCurves(points(gainPoints), points(panPoints));
 }
 
 // THE SOLO OF AN AUX — the objects heard ONLY through their sends (EditViewModel+Audibility,
@@ -7338,6 +7412,12 @@ static void objLayBridgeWires(te::Plugin& plugin) {
         it = _bridgeSendMap.erase(it);
         _bridgeDirty = true;
     }
+    for (auto it = _sendFollowed.begin(); it != _sendFollowed.end(); )
+        it = _bridgeSendMap.count(it->first) ? std::next(it) : _sendFollowed.erase(it);
+    std::unordered_set<std::string> mixed;        // the objects whose mix a send still reads
+    for (auto& [mk, f] : _sendFollowed) { mixed.insert(mk.substr(0, mk.find('|'))); mixed.insert(f.groups.begin(), f.groups.end()); }
+    for (auto it = _followMixes.begin(); it != _followMixes.end(); )
+        it = mixed.count(it->first) ? std::next(it) : _followMixes.erase(it);
     [self writeBridgeSendLists];
 
     // Where each send sits in its sender's list: one owner (-applySendPositionsForKey:), called here for
@@ -9244,7 +9324,13 @@ static float objDbToLinear(double db) { return (float) std::pow(10.0, db / 20.0)
     std::map<te::EditItemID, OBJSendLink> table;
     for (auto& [key, p] : _bridgeSendMap)
         if (auto* s = dynamic_cast<te::ObjBridgeSendPlugin*>(p.get()))
-            table[s->itemID] = OBJSendLink{ s->isGated(), s->getEnvelopeSourceID() };
+        {
+            OBJSendLink link { s->isGated(), s->getEnvelopeSourceID(), {} };
+            for (auto& step : s->getSteps())
+                link.steps.push_back({ step->group, step->window ? step->window->itemID : te::EditItemID(),
+                                       step->mix->copy(), step->followed.load() });
+            table[s->itemID] = std::move(link);
+        }
     return table;
 }
 
@@ -9260,6 +9346,14 @@ static float objDbToLinear(double db) { return (float) std::pow(10.0, db / 20.0)
         auto it = table.find(s->itemID);
         if (it == table.end()) continue;
         s->setGated(it->second.gated);
+        te::ObjFollowSteps steps;
+        for (auto& from : it->second.steps) {
+            auto step = std::make_shared<te::ObjFollowStep>();
+            step->group = from.group; step->mix = from.mix; step->followed.store(from.followed);
+            if (auto w = windows.find(from.window); from.window.isValid() && w != windows.end()) step->window = w->second;
+            steps.push_back(step);
+        }
+        s->setSteps(std::move(steps));
         if (!it->second.envelope.isValid()) continue;
         if (auto w = windows.find(it->second.envelope); w != windows.end()) s->setEnvelopeSource(w->second);
         else NSLog(@"[SEND] render: a send's window-fade is missing from the clone, its fades are lost");

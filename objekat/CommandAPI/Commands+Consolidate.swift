@@ -96,7 +96,7 @@ extension CommandRegistry {
                                     "Other objects to replace with a linked instance."),
                           ParamSpec("mid_chain_sends", "string", required: false,
                                     "What to do with the sends the bake breaks: the object's own that do not follow "
-                                  + "its fader (`input`, `chain`, `pre_fader`), and, for a group, those of its children "
+                                  + "its fader (`input`, `chain`, or `end` without `follows_mix`), and, for a group, those of its children "
                                   + "towards an aux outside it (`lost`: they go with the child, whatever the choice). "
                                   + "`refuse` (default) fails with invalid_state and lists them, nothing changed; "
                                   + "`fold` puts the object's own back to post-fader; `remove` deletes them. Both "

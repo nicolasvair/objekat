@@ -1380,7 +1380,7 @@ extension CommandRegistry {
                  """,
                  params: [ParamSpec("action", "string", "begin_send | refusal | commit | end | state."),
                           ParamSpec("id", "uuid", required: false, "begin_send: the sending object."),
-                          ParamSpec("position", "string", required: false, "begin_send: input | chain | pre_fader | post_fader."),
+                          ParamSpec("position", "string", required: false, "begin_send: input | chain | end."),
                           ParamSpec("index", "int", required: false, "begin_send, chain: before the top-level plugin i."),
                           ParamSpec("retargeting", "uuid", required: false, "begin_send: the aux whose send is re-aimed."),
                           ParamSpec("object", "uuid", required: false, "refusal / commit: the object under the cursor.")],
@@ -1399,7 +1399,7 @@ extension CommandRegistry {
                 guard let obj = vm.find(id: id) else {
                     throw CommandError(code: .invalid_state, message: "not a sender: \(id.uuidString)")
                 }
-                let position = try CommandAdapters.parseSendPosition(p, on: obj, fallback: .postFader)
+                let position = try CommandAdapters.parseSendPosition(p, on: obj, fallback: .end)
                 let retarget = p.raw["retargeting"] != nil ? try p.uuid("retargeting") : nil
                 vm.routePick = nil
                 vm.beginSendPick(sender: id, position: position, retargeting: retarget)

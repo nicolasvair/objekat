@@ -214,5 +214,6 @@ extension EditViewModel {
                                   target: t.target,
                                   targetKey: t.key,
                                   paramID: t.paramID)
+        if ref == .volume || ref == .pan { pushFollowMix(object) }
     }
 }

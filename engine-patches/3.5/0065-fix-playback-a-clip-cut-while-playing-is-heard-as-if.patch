@@ -1,4 +1,4 @@
-From a54fec2522188010a8df98c80826bb938f5e186b Mon Sep 17 00:00:00 2001
+From a7f2e26104482c8efdc9802e5fc44d66c86c9fb7 Mon Sep 17 00:00:00 2001
 From: vair <79313360+nicolasvair@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 12:31:54 +0100
 Subject: [PATCH] fix(playback): a clip cut while playing is heard as if it had
@@ -70,10 +70,10 @@ index 376ff0adb67..47b05e900b4 100644
      //==============================================================================
      /** Triggers a source or proxy render after a timeout. Call this if something changes that
 diff --git a/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.cpp b/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.cpp
-index 5ad21cd697d..ecbc90eab54 100644
+index 7bf2f12eae1..c20e91514a9 100644
 --- a/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.cpp
 +++ b/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.cpp
-@@ -91,30 +91,58 @@ std::vector<Node*> ContainerClipNode::getInternalNodes()
+@@ -94,30 +94,58 @@ std::vector<Node*> ContainerClipNode::getInternalNodes()
  
  void ContainerClipNode::prepareToPlay (const tracktion::graph::PlaybackInitialisationInfo& info)
  {
@@ -145,7 +145,7 @@ index 5ad21cd697d..ecbc90eab54 100644
                  {
                      if (auto ten = dynamic_cast<TracktionEngineNode*> (&node))
                          ten->setProcessState (*localProcessState);
-@@ -124,8 +152,71 @@ void ContainerClipNode::prepareToPlay (const tracktion::graph::PlaybackInitialis
+@@ -127,8 +155,71 @@ void ContainerClipNode::prepareToPlay (const tracktion::graph::PlaybackInitialis
                              ten->setProcessState (*localProcessState);
                  }, true);
  
@@ -219,7 +219,7 @@ index 5ad21cd697d..ecbc90eab54 100644
  }
  
  bool ContainerClipNode::isReadyToProcess()
-@@ -186,11 +277,9 @@ void ContainerClipNode::process (ProcessContext& pc)
+@@ -189,11 +280,9 @@ void ContainerClipNode::process (ProcessContext& pc)
      // Process buffer
      // Add an offset to ProcessState so the tempo positions can be synced up
  
@@ -232,7 +232,7 @@ index 5ad21cd697d..ecbc90eab54 100644
  
      // Calculate sample positions of clip as these will vary when the tempo changes
      const auto editStartBeatOfLocalTimeline = clipPosition.getStart() - clipOffset;
-@@ -222,7 +311,7 @@ void ContainerClipNode::process (ProcessContext& pc)
+@@ -225,7 +314,7 @@ void ContainerClipNode::process (ProcessContext& pc)
  
      // Syncronise positions
      const auto playheadOffset = toSamples (editStartTimeOfLocalTimeline, sampleRate);
@@ -241,15 +241,15 @@ index 5ad21cd697d..ecbc90eab54 100644
  
      // Lecture anticipée : +L AVANT le wrap de boucle, sinon l'avance sortirait de la plage
      // bouclée au lieu de repasser au début.
-@@ -271,7 +360,7 @@ void ContainerClipNode::process (ProcessContext& pc)
-     // Process
-     ProcessContext localPC { pc.numSamples, pc.referenceSampleRange,
-                              { pc.buffers.audio, pc.buffers.midi } };
--    player.process (localPC);
-+    player->process (localPC);
+@@ -279,7 +368,7 @@ void ContainerClipNode::process (ProcessContext& pc)
+         const BridgeTapSource::ContainerFrame frame { containerClipID, sectionEditSampleRange.getStart() + pluginLatencyNumSamples,
+                                                       pc.referenceSampleRange.getStart(), sampleRate, objCurrentContainerFrame };
+         const juce::ScopedValueSetter<const BridgeTapSource::ContainerFrame*> scope (objCurrentContainerFrame, &frame);
+-        player.process (localPC);
++        player->process (localPC);
+     }
  
      // Objekat 0049 (b) - follow what the content played, and in the LAST block we are called for,
-     // end what is still held: after it the chain around us is not processed any more.
 diff --git a/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.h b/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.h
 index e545a5d440a..4930f12c652 100644
 --- a/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.h

@@ -70,6 +70,8 @@ struct ProjectLoadOutcome: Equatable {
     /// NEVER repaired by the load itself: a hand is asked afterwards
     /// (@see `offerFXLinkDivergenceRepair`), a script calls `fxlink.repair_divergences`.
     var fxLinkDivergences: [FXLinkDivergence.Detail] = []
+    /// The objects whose sends a file older than format 57 played otherwise, by name (@see EditViewModel.sendsHeardDifferently).
+    var sendsHeardDifferently: [String] = []
 }
 
 /// What to do about plugin ids that more than one entry of a file carries, decided BEFORE the load
@@ -210,7 +212,7 @@ extension EditViewModel {
     ///   were re-keyed.
     private func performStructureSetup(_ doc: ProjectDocument, preservingClipboard: Bool = false,
                                        repairPluginIDs: Bool = false)
-        -> (duplicates: [PluginIDUniqueness.DuplicateDetail], repaired: Int) {
+        -> (duplicates: [PluginIDUniqueness.DuplicateDetail], repaired: Int, sends: [String]) {
         newerFormatVersion = doc.version > SessionSchema.formatVersion ? doc.version : nil
         var docStems = doc.stems ?? []
         StemFormat57.migrate(&docStems, from: doc.version)
@@ -310,7 +312,7 @@ extension EditViewModel {
         }
         items = migratedComments.items
         comments = migratedComments.comments
-        return (duplicates, fixed.repairs.count)
+        return (duplicates, fixed.repairs.count, Self.sendsHeardDifferently(items, from: doc.version).map(\.displayName))
     }
 
     /// What the dirty flag says once a load has succeeded (the places that used to write
@@ -322,6 +324,7 @@ extension EditViewModel {
     /// closing?" say it. Only to be called right after a SUCCESSFUL load.
     func settleDirtyAfterLoad() {
         isDirty = (lastProjectLoad?.repairedPluginIDs ?? 0) > 0
+        tellSendsHeardDifferently()
     }
 
     /// Settles a `PluginIDRepairChoice` into "repair or not", from the document as it was READ and
@@ -541,7 +544,8 @@ extension EditViewModel {
         lastProjectLoad = ProjectLoadOutcome(path: nil, success: true, durationMs: durationMs,
                                              repairedPluginIDs: pluginIDCheck.repaired,
                                              duplicatePluginIDs: pluginIDCheck.duplicates,
-                                             fxLinkDivergences: detectFXLinkDivergencesAfterLoad())
+                                             fxLinkDivergences: detectFXLinkDivergencesAfterLoad(),
+                                             sendsHeardDifferently: pluginIDCheck.sends)
         loadState = nil
     }
 
@@ -670,7 +674,8 @@ extension EditViewModel {
         lastProjectLoad = ProjectLoadOutcome(path: nil, success: true, durationMs: durationMs,
                                              repairedPluginIDs: pluginIDCheck.repaired,
                                              duplicatePluginIDs: pluginIDCheck.duplicates,
-                                             fxLinkDivergences: detectFXLinkDivergencesAfterLoad())
+                                             fxLinkDivergences: detectFXLinkDivergencesAfterLoad(),
+                                             sendsHeardDifferently: pluginIDCheck.sends)
         loadState = nil
         return true
     }

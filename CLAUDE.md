@@ -25,12 +25,12 @@ rule or a trap that applies beyond itself. Its story goes to the commit message,
 
 ## Current state (checked 22 December 2026)
 
-- `main`, open source at `github.com/nicolasvair/objekat`. Session format **56**
+- `main`, open source at `github.com/nicolasvair/objekat`. Session format **57**
   (`SessionSchema.formatVersion`), waveform cache `.wfc` format 4.
 - Engine: Tracktion 3.5 + JUCE 8 in the submodule `tracktion_engine/`, pointing at the fork
-  `nicolasvair/tracktion_engine_for_objekat`, branch `objekat-patches-3.5` (`237c1a93c5a`, up to `0062`). 60 patches in `engine-patches/3.5/`, `0001` → `0062` (`0004` and `0010` are set aside in
-  `pending/`).
-- The next free number is `0063`. Publish a new patch on the fork before pushing a `main` that points at it.
+  `nicolasvair/tracktion_engine_for_objekat`, branch `objekat-patches-3.5` (`237c1a93c5a`, up to `0062`). 63 patches in `engine-patches/3.5/`, `0001` → `0066` (`0004` and `0010` are set aside in
+  `pending/`; `0063` is on a local branch; `0064` to `0066`, local branch `delicat/tout`, `7f9bfa1cecd`, are NOT published).
+- The next free number is `0067`. Publish a new patch on the fork before pushing a `main` that points at it.
 - **Never `git push --mirror`**: a local graft (`refs/replace/`) hangs the private pre-publication history
   under the public first commit. A copy is in `../objekat-historique-avant-greffe-2026-09-04.bundle`.
 - In the local clone `tracktion_engine/`, never delete the branch `objekat-patches` (old 3.2 base): it is its

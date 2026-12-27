@@ -146,6 +146,7 @@ extension EditViewModel {
                                       targetKey: t.key,
                                       paramID: t.paramID)
         }
+        pushFollowMix(object)
     }
 
     /// The variant by id. No effect if the id is not that of a sound object (a stem bus,

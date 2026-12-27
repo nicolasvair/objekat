@@ -202,6 +202,7 @@ struct SynopticBoundView: View {
                                 isAutomated: viewModel.isAutomated(.send(auxID: snd.auxID), on: objectID),
                                 refusal: viewModel.sendCardRefusalText(from: objectID, to: snd.auxID),
                                 slot: EditViewModel.synopticSlot(obj?.sendPosition(auxID: snd.auxID)),
+                                followsMix: snd.followsMix,
                                 plugins: snd.plugins.map(sendPlugin))
         } : []
         let received: [SynopticSend] = (obj?.isAux ?? false)
@@ -440,6 +441,10 @@ struct SynopticBoundView: View {
             // sends it RECEIVES, the row carrying the SENDER's id: it is the sender we set (sender → this aux).
             onSetSendLevel: { auxID, db in setSendLevelFromRow(from: objectID, to: auxID, db: db) },
             onToggleSend: { auxID in toggleSendFromRow(from: objectID, to: auxID) },
+            onToggleSendFollow: { auxID in
+                guard let send = viewModel.sendEntry(from: objectID, to: auxID) else { return }
+                viewModel.edit { viewModel.setSendFollowsMix(from: objectID, to: auxID, !send.followsMix) }
+            },
             onSetReceivedSendLevel: { senderID, db in setSendLevelFromRow(from: senderID, to: objectID, db: db) },
             onToggleReceivedSend: { senderID in toggleSendFromRow(from: senderID, to: objectID) },
             // …a row of the aux's HEAD names a send of the SENDER's: the touch is recorded there.

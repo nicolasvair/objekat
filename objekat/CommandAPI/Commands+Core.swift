@@ -249,6 +249,7 @@ extension CommandRegistry {
                     "duration_ms": .int(last.durationMs),
                     "path": .stringOrNull(last.path),
                     "repaired_plugin_ids": .int(last.repairedPluginIDs),
+                    "sends_heard_differently": .array(last.sendsHeardDifferently.map { .string($0) }),
                     // What the file held as it was READ, repaired or not.
                     "duplicate_plugin_id_count": .int(last.duplicatePluginIDs.count),
                     // The instructions a language model can follow to fix the file (the alert's

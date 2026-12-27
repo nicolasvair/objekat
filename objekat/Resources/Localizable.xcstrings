@@ -13112,6 +13112,29 @@
         }
       }
     },
+    "hud.sendDrop.end": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send taken at the end of the chain"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envío tomado al final de la cadena"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoi pris en fin de chaîne"
+          }
+        }
+      }
+    },
     "hud.sendDrop.here": {
       "extractionState": "manual",
       "localizations": {
@@ -13223,52 +13246,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Un envoi ne se dépose pas sur un autre envoi"
-          }
-        }
-      }
-    },
-    "hud.sendDrop.postFader": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Send taken after the fader"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Envío tomado después del fader"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Envoi pris après le fader"
-          }
-        }
-      }
-    },
-    "hud.sendDrop.preFader": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Send taken before the fader"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Envío tomado antes del fader"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Envoi pris avant le fader"
           }
         }
       }
@@ -15385,6 +15362,52 @@
           "stringUnit": {
             "state": "translated",
             "value": "Retirer"
+          }
+        }
+      }
+    },
+    "load.sends57.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sends now follow the volume, pan, fades and edges of the groups that hold their object, and their plugins come before the volume. On these objects, what is sent may change:\n\n%@\n\nThe “Follow volume and pan” button of each send turns off following the volume and pan."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los envíos siguen ahora el volumen, el paneo, los fundidos y los bordes de los grupos que contienen su objeto, y sus plugins pasan antes del volumen. En estos objetos, el sonido enviado puede cambiar:\n\n%@\n\nEl botón «Seguir el volumen y el paneo» de cada envío permite dejar de seguir el volumen y el paneo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les envois suivent maintenant le volume, le pan, les fondus et les bords des groupes qui contiennent leur objet, et leurs plugins passent avant le volume. Sur ces objets, le son envoyé peut changer :\n\n%@\n\nLe bouton « Suivre le volume et le pan » de chaque envoi permet de couper le suivi du volume et du pan."
+          }
+        }
+      }
+    },
+    "load.sends57.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some sends may sound different"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Algunos envíos pueden sonar distinto"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Des envois peuvent sonner autrement"
           }
         }
       }
@@ -26061,25 +26084,25 @@
         }
       }
     },
-    "sendBake.at.preFader": {
+    "sendBake.at.unfollowed": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "before the fader"
+            "value": "without following the volume"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "antes del fader"
+            "value": "sin seguir el volumen"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "avant le fader"
+            "value": "sans suivre le volume"
           }
         }
       }
@@ -26090,19 +26113,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fold back to post-fader"
+            "value": "Take at the end of the chain, following the volume"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Volver a post-fader"
+            "value": "Tomar al final de la cadena, siguiendo el volumen"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Replacer après le fader"
+            "value": "Prendre en fin de chaîne, en suivant le volume"
           }
         }
       }
@@ -26113,19 +26136,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Consolidating bakes the chain into the wave: these sends can no longer tap where they are.\n\n%@\n\nFolding them back to post-fader keeps the send (its level and its curve); deleting removes it."
+            "value": "Consolidating bakes the chain and the volume into the wave: these sends can no longer tap where they are.\n\n%@\n\nTaking them at the end of the chain, following the volume, keeps the send (its level and its curve); deleting removes it."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Consolidar fija la cadena en la onda: estos envíos ya no pueden tomar su señal donde están.\n\n%@\n\nVolver a colocarlos después del fader conserva el envío (su nivel y su curva); eliminarlos lo quita."
+            "value": "Consolidar fija la cadena y el volumen en la onda: estos envíos ya no pueden tomar su señal donde están.\n\n%@\n\nTomarlos al final de la cadena, siguiendo el volumen, conserva el envío (su nivel y su curva); eliminarlos lo quita."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Consolider fige la chaîne dans l'onde : ces envois ne peuvent plus prendre leur signal là où ils sont.\n\n%@\n\nLes replacer après le fader garde l'envoi (son niveau et sa courbe) ; les supprimer le retire."
+            "value": "Consolider fige la chaîne et le volume dans l'onde : ces envois ne peuvent plus prendre leur signal là où ils sont.\n\n%@\n\nLes prendre en fin de chaîne, en suivant le volume, garde l'envoi (son niveau et sa courbe) ; les supprimer le retire."
           }
         }
       }
@@ -26274,19 +26297,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Some sends tap inside the chain"
+            "value": "Some sends cannot stay as they are"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hay envíos que toman su señal dentro de la cadena"
+            "value": "Algunos envíos no pueden quedarse como están"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Des envois prennent leur signal dans la chaîne"
+            "value": "Des envois ne survivent pas tels quels"
           }
         }
       }
@@ -30063,6 +30086,52 @@
         }
       }
     },
+    "synoptic.send.follow.off": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Does not follow the volume or pan. Click to follow those of the object and its groups."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No sigue el volumen ni el paneo. Haga clic para seguir los del objeto y de sus grupos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ne suit pas le volume ni le pan. Cliquez pour suivre ceux de l'objet et de ses groupes."
+          }
+        }
+      }
+    },
+    "synoptic.send.follow.on": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Follows the volume and pan of the object and its groups. Click to stop following them."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sigue el volumen y el paneo del objeto y de sus grupos. Haga clic para dejar de seguirlos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suit le volume et le pan de l'objet et de ses groupes. Cliquez pour ne plus les suivre."
+          }
+        }
+      }
+    },
     "synoptic.send.hasPlugins.help": {
       "extractionState": "manual",
       "localizations": {
@@ -30184,19 +30253,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fold to post-fader"
+            "value": "Move to the end of the chain"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Llevar después del fader"
+            "value": "Llevar al final de la cadena"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ramener après le fader"
+            "value": "Ramener en fin de chaîne"
           }
         }
       }
@@ -30293,6 +30362,29 @@
         }
       }
     },
+    "synoptic.send.pos.end": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Taken at the end of the chain"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tomado al final de la cadena"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pris en fin de chaîne"
+          }
+        }
+      }
+    },
     "synoptic.send.pos.input": {
       "extractionState": "manual",
       "localizations": {
@@ -30312,52 +30404,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pris à l'entrée, avant la chaîne"
-          }
-        }
-      }
-    },
-    "synoptic.send.pos.postFader": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Taken after the fader"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tomado después del fader"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pris après le fader"
-          }
-        }
-      }
-    },
-    "synoptic.send.pos.preFader": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Taken before the fader"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tomado antes del fader"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pris avant le fader"
           }
         }
       }
@@ -30404,29 +30450,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "ent."
-          }
-        }
-      }
-    },
-    "synoptic.send.pos.short.preFader": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "pre"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "pre"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "pré"
           }
         }
       }

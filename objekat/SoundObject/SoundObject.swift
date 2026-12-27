@@ -378,11 +378,12 @@ let sendResetDb: Float = sendMinDb
 let sendMaxDb: Float = 6.0
 
 /// Where a send takes its signal, when it is NOT written in the chain as a marker. Session format 22.
-/// `postFader` is the default and the oldest behaviour: after the object's fader and window (what is
-/// heard of it). The fourth position, "in the chain", is not a case here: it is a `SendMarker` entry of
-/// `plugins` (@see SoundObject.sendPosition(auxID:)).
+/// `end` is the default: the end of the chain. The third position, "in the chain", is not a case here: it
+/// is a `SendMarker` entry of `plugins` (@see SoundObject.sendPosition(auxID:)). Whether the volume and the
+/// pan act on what is taken is another question (`AuxSend.followsMix`): "before the fader" was a fourth
+/// place until format 57, it is the end of the chain without following.
 enum SendTapPoint: String, Codable, Equatable {
-    case postFader, preFader, input
+    case end, input
 }
 
 /// The place of a send on the trunk of its object's chain: a marker entry of `plugins`, named after the
@@ -392,8 +393,8 @@ struct SendMarker: Codable, Equatable {
 }
 
 /// A send from an object (clip or group) towards an AUX object, by its id. The level is in dB.
-/// Routing and time gating are handled on the aux's side (its in/out window). Taken POST-FADER unless
-/// `tap` or a chain marker says otherwise (@see SoundObject.sendPosition(auxID:)).
+/// Routing and time gating are handled on the aux's side (its in/out window). Taken at the END of the
+/// chain unless `tap` or a chain marker says otherwise (@see SoundObject.sendPosition(auxID:)).
 /// `enabled` = the user's intent (the inspector's toggle); the level is remembered even when
 /// off. The send is only audible/wired if `enabled && levelDb > sendMinDb`.
 struct AuxSend: Codable, Equatable, Identifiable {
@@ -404,8 +405,13 @@ struct AuxSend: Codable, Equatable, Identifiable {
     /// somebody turns it on. Encoded only when there is one.
     var refusal: String? = nil
     /// Where the signal is taken when the chain holds no marker for this send. Encoded ONLY when it is
-    /// not `.postFader`: a session of format 21 re-encodes without the key.
-    var tap: SendTapPoint = .postFader
+    /// not `.end`.
+    var tap: SendTapPoint = .end
+    /// The send follows the VOLUME and the PAN of its object, curves included, and those of every group
+    /// between the object and the aux (M-MIX-14, S-MIX-16) — wherever it is taken. The window and the
+    /// fades always act, this only cuts the volume and the pan. Always written (format 57): a send read without the key is
+    /// older, and keeps its sound (@see init(from:), SoundObject.init(from:)).
+    var followsMix: Bool = true
     /// The send's PLUGINS (INC 3, session format 23): a mini-chain processed on the send's copy, in
     /// this order, BEFORE the sender's window and fades (laid on the copy after them) and BEFORE `levelDb`. Leaves only
     /// (@see SendChain.sanitised). Encoded ONLY when non-empty: a session without any send plugin
@@ -420,24 +426,28 @@ struct AuxSend: Codable, Equatable, Identifiable {
     /// True if the send really has to be routed to the engine.
     var isRouted: Bool { enabled && !isSilent }
 
-    init(auxID: UUID, levelDb: Float = 0.0, enabled: Bool = true, tap: SendTapPoint = .postFader,
-         plugins: [ObjectPlugin] = []) {
+    init(auxID: UUID, levelDb: Float = 0.0, enabled: Bool = true, tap: SendTapPoint = .end,
+         followsMix: Bool = true, plugins: [ObjectPlugin] = []) {
         self.auxID = auxID
         self.levelDb = levelDb
         self.enabled = enabled
         self.tap = tap
+        self.followsMix = followsMix
         self.plugins = plugins
     }
 
     // Backwards-compatible decoding: `enabled` absent (old projects) ⇒ true; `tap` absent (or a value
-    // this build does not know) ⇒ post-fader; `plugins` absent (every session before format 23) ⇒ none.
-    enum CodingKeys: String, CodingKey { case auxID, levelDb, enabled, tap, plugins, refusal }
+    // this build does not know) ⇒ the end of the chain; `followsMix` absent (before format 57) ⇒ only what was
+    // taken after the fader follows; `plugins` absent (every session before format 23) ⇒ none.
+    enum CodingKeys: String, CodingKey { case auxID, levelDb, enabled, tap, followsMix, plugins, refusal }
     init(from decoder: Decoder) throws {
         let c   = try decoder.container(keyedBy: CodingKeys.self)
         auxID   = try c.decode(UUID.self, forKey: .auxID)
         levelDb = try c.decodeIfPresent(Float.self, forKey: .levelDb) ?? 0.0
         enabled = try c.decodeIfPresent(Bool.self,  forKey: .enabled) ?? true
-        tap     = ((try? c.decodeIfPresent(SendTapPoint.self, forKey: .tap)) ?? nil) ?? .postFader
+        let place = (try? c.decodeIfPresent(String.self, forKey: .tap)) ?? nil      // "preFader": before format 57
+        tap     = place.flatMap(SendTapPoint.init(rawValue:)) ?? .end
+        followsMix = try c.decodeIfPresent(Bool.self, forKey: .followsMix) ?? (place != "input" && place != "preFader")
         refusal = enabled ? nil : (try? c.decodeIfPresent(String.self, forKey: .refusal)) ?? nil
         let read = try c.decodeIfPresent([ObjectPlugin].self, forKey: .plugins) ?? []
         plugins  = SendChain.sanitised(read)
@@ -452,7 +462,8 @@ struct AuxSend: Codable, Equatable, Identifiable {
         try c.encode(levelDb, forKey: .levelDb)
         try c.encode(enabled, forKey: .enabled)
         try c.encodeIfPresent(refusal, forKey: .refusal)
-        if tap != .postFader { try c.encode(tap, forKey: .tap) }
+        if tap != .end { try c.encode(tap, forKey: .tap) }
+        try c.encode(followsMix, forKey: .followsMix)
         if !plugins.isEmpty { try c.encode(plugins, forKey: .plugins) }
     }
 }
@@ -1701,6 +1712,12 @@ struct SoundObject: Identifiable, Codable, Equatable {
             colorHex = nil
         }
         sends      = try c.decodeIfPresent([AuxSend].self, forKey: .sends) ?? []
+        // Before format 57 a send taken IN the chain did not follow the fader; only its marker tells.
+        struct Follows: Decodable { var followsMix: Bool? }
+        if let read = try? c.decodeIfPresent([Follows].self, forKey: .sends), read.count == sends.count {
+            for i in sends.indices where read[i].followsMix == nil
+                && ObjectPlugin.sendMarkerChainIndex(auxID: sends[i].auxID, in: plugins) != nil { sends[i].followsMix = false }
+        }
         baseBPM    = try c.decodeIfPresent(Double.self, forKey: .baseBPM)
         consolidateID = try c.decodeIfPresent(UUID.self, forKey: .consolidateID)
         legacyChainInGainDb  = try c.decodeIfPresent(Float.self, forKey: .chainInGainDb)  ?? 0

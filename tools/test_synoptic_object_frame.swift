@@ -261,7 +261,7 @@ struct Main {
         // trunk slots
         check(SynopticSendSlot.forTrunkInsert(index: 0, count: 3) == .input, "head ≡ input")
         check(SynopticSendSlot.forTrunkInsert(index: 1, count: 3) == .chain(1), "middle ≡ chain(i)")
-        check(SynopticSendSlot.forTrunkInsert(index: 3, count: 3) == .preFader, "tail ≡ pre-fader")
+        check(SynopticSendSlot.forTrunkInsert(index: 3, count: 3) == .end, "tail ≡ the end")
         check(SynopticSendSlot.forTrunkInsert(index: 0, count: 0) == .input, "the one '+' of an empty trunk ≡ input")
 
         // --- the cable points (a channel choice is written on a cable, session format 31) -----------------

@@ -104,7 +104,7 @@ extension CommandAdapters {
         if let i = after { return .chain(i + 1) }
         guard let named else {
             if let fallback { return fallback }
-            throw CommandError(code: .bad_params, message: "parameter 'position' required (input, chain, pre_fader, post_fader)")
+            throw CommandError(code: .bad_params, message: "parameter 'position' required (input, chain, end)")
         }
         let index = try p.optionalInt("index")
         if named == "chain" && index == nil {
@@ -112,18 +112,26 @@ extension CommandAdapters {
         }
         guard let position = SendPosition.named(named, index: index) else {
             throw CommandError(code: .bad_params,
-                               message: "unknown position '\(named)' (input, chain, pre_fader, post_fader)")
+                               message: "unknown position '\(named)' (input, chain, end)")
         }
         return position
     }
 
+    /// `follows_mix`, or what the two names of before format 57 meant: `pre_fader` = the end of the chain without following.
+    static func parseSendFollow(_ p: CommandParams) throws -> Bool? {
+        if p.raw["follows_mix"] != nil { return try p.bool("follows_mix") }
+        switch try p.optionalString("position") {
+        case "pre_fader"?:  return false
+        case "post_fader"?: return true
+        default:            return nil
+        }
+    }
+
     /// The position fields of a send, as `send.list` / `send.set_position` / `send.create` answer them.
     static func sendPositionFields(of object: SoundObject, send: AuxSend) -> [String: JSONValue] {
-        let position = object.sendPosition(auxID: send.auxID) ?? .postFader
+        let position = object.sendPosition(auxID: send.auxID) ?? .end
         var out: [String: JSONValue] = ["position": .string(position.name),
-                                        // A send that is not post-fader follows the object's fades and
-                                        // window but not its volume / pan (Q-U5).
-                                        "follows_window": .bool(position != .postFader),
+                                        "follows_mix": .bool(send.followsMix),
                                         "index": .null, "after_plugin": .null, "before_plugin": .null]
         if case .chain(let i) = position {
             out["index"] = .int(i)

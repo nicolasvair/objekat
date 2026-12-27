@@ -117,7 +117,7 @@ struct Main {
         check(none.sendCards.isEmpty, "no send, no column")
         check(none.addSendButton != nil, "a sender always has the + Send to... button")
         check(none.postFaderPlus != nil, "a sender has the post-fader '+'")
-        check(none.sendSlotDrops.map(\.slot) == [.postFader], "one fixed slot left: post-fader (the others are the trunk's '+')")
+        check(none.sendSlotDrops.map(\.slot) == [.end], "one fixed slot left: post-fader (the others are the trunk's '+')")
         let non = layout(trunk, enabled: false)
         check(non.addSendButton == nil && non.sendSlotDrops.isEmpty && non.sendCards.isEmpty && non.postFaderPlus == nil,
               "an object that does not send: no button, no slot, no post-fader '+'")
@@ -125,8 +125,10 @@ struct Main {
         check(none.outPill.minY > non.outPill.minY, "the post-fader '+' lengthens the wire mixer -> stems")
 
         // 2. Adding sends shifts the content right by the gutters only; nothing moves vertically.
+        var cut = send("pre", .end)
+        cut.followsMix = false
         let all: [SynopticSend] = [send("i", .input), send("c1", .chain(1)), send("c2", .chain(2)),
-                                   send("pre", .preFader), send("post", .postFader)]
+                                   cut, send("post", .end)]
         let full = layout(trunk, sends: all)
         let shift = SynopticLayout.sendGutterSpace(all.count)
         check(zip(full.placement.cards, none.placement.cards).allSatisfy {
@@ -143,8 +145,8 @@ struct Main {
         check(card(full, all[0])!.anchor == at(0), "input = the trunk's head '+'")
         check(card(full, all[1])!.anchor == at(1), "chain(1) = the '+' before the 2nd entry")
         check(card(full, all[2])!.anchor == at(2), "chain(2) = the '+' before the 3rd entry")
-        check(card(full, all[3])!.anchor == at(3), "pre-fader = the trunk's tail '+'")
-        check(card(full, all[4])!.anchor == full.postFaderPlus!.center, "post-fader = the '+' on the wire mixer -> stems")
+        check(card(full, all[3])!.anchor == at(3), "at the end without following = the trunk's tail '+', above the mixer")
+        check(card(full, all[4])!.anchor == full.postFaderPlus!.center, "at the end = the '+' on the wire mixer -> stems")
         check(full.postFaderPlus!.center.y > full.clipZone!.maxY && full.postFaderPlus!.center.y < full.outPill.minY,
               "the post-fader '+' lies between the mixer and the stems")
         for c in full.sendCards { check(c.tapDot == c.anchor, "\(c.send.name): the tap dot is the anchor") }
@@ -177,7 +179,7 @@ struct Main {
         check(checkWires(full, "five slots"), "five slots: no crossing, nothing run through")
 
         // 5. Several sends at one tap keep the order given, share the tap, and nest.
-        let stack = [send("s1", .chain(1)), send("s2", .chain(1)), send("s3", .chain(1)), send("s4", .postFader)]
+        let stack = [send("s1", .chain(1)), send("s2", .chain(1)), send("s3", .chain(1)), send("s4", .end)]
         let st = layout(trunk, sends: stack)
         let order = st.sendCards.sorted { $0.frame.minY < $1.frame.minY }.map(\.send.name)
         check(order == ["s4", "s1", "s2", "s3"], "post-fader first, then the shared tap in the order given (\(order))")
@@ -202,7 +204,7 @@ struct Main {
         }
 
         // 6. NO TWO WIRES CROSS for 1–6 sends at every slot mix: exhaustive up to 4, a seeded sweep for 5–6.
-        let slots: [SynopticSendSlot] = [.input, .chain(1), .chain(2), .preFader, .postFader]
+        let slots: [SynopticSendSlot] = [.input, .chain(1), .chain(2), .end]
         var mixes = 0, bad = 0
         func trial(_ chosen: [SynopticSendSlot], plugins: [Int], frame: Bool = true) {
             let ss = chosen.enumerated().map { send("s\($0)", $1, plugins: plugins[$0]) }
@@ -251,16 +253,16 @@ struct Main {
         // 9. The post-fader '+' offers the SEND only (D2); the trunk's '+' carry their slot.
         let pf = full.postFaderPlus!
         check(pf.allowedGestures == [.send], "the mixer -> stems '+' allows .send only")
-        check(pf.command(for: CGSize(width: 2, height: 2)) == .send(.postFader), "a click on it: the Send to... menu, post-fader")
-        check(pf.command(for: CGSize(width: -60, height: 0)) == .send(.postFader), "left: a post-fader send")
+        check(pf.command(for: CGSize(width: 2, height: 2)) == .send(.end), "a click on it: the Send to... menu, post-fader")
+        check(pf.command(for: CGSize(width: -60, height: 0)) == .send(.end), "left: a post-fader send")
         check(pf.command(for: CGSize(width: 60, height: -35)) == .none, "up-right: nothing any more")
         check(pf.command(for: CGSize(width: 60, height: 0)) == .none, "right: no gain there")
         check(pf.command(for: CGSize(width: 120, height: 0)) == .none, "far right: no gain there")
         check(pf.command(for: CGSize(width: 60, height: 35)) == .none, "down-right: no branch there")
         check(full.plusTarget(at: pf.center) == .postFader, "hovering its wire names it")
-        check(full.command(for: .postFader, translation: CGSize(width: -50, height: 6)) == .send(.postFader),
+        check(full.command(for: .postFader, translation: CGSize(width: -50, height: 6)) == .send(.end),
               "the diagram dispatches the post-fader key")
-        let expectedSlots: [Int: SynopticSendSlot] = [0: .input, 1: .chain(1), 2: .chain(2), 3: .preFader]
+        let expectedSlots: [Int: SynopticSendSlot] = [0: .input, 1: .chain(1), 2: .chain(2), 3: .end]
         for z in ri {
             check(z.sendSlot == expectedSlots[z.insertIndex], "trunk '+' \(z.insertIndex) carries its slot")
             check(z.command(for: CGSize(width: -60, height: 0)) == .send(expectedSlots[z.insertIndex]!),
@@ -337,7 +339,7 @@ struct Main {
         check(b2.plusRect(for: .sendChain(aux: two.id, index: 7)) == nil && b2.allowedGestures(for: .sendChain(aux: two.id, index: 7)).isEmpty,
               "a '+' that does not exist is not found")
         // insertion slots, counted from the top: the '+' nearest the pointer
-        let three = send("three", .postFader, plugins: 3)
+        let three = send("three", .end, plugins: 3)
         let d3 = layout(trunk, sends: [three])
         let c3 = card(d3, three)!
         let k3c = c3.chain.cards
@@ -356,7 +358,7 @@ struct Main {
               && cPlain.insertIndex(at: CGPoint(x: cPlain.axisX, y: zp.center.y)) == 0,
               "a send without plugin: a drop on its line or on its stub is slot 0")
         // a wide plugin name widens the column, never the line; the column stays left-aligned
-        var wide = send("wide", .postFader)
+        var wide = send("wide", .end)
         wide.plugins = [SynopticSendPlugin(id: UUID(), name: String(repeating: "W", count: 40))]
         let dw = layout(trunk, sends: [wide])
         let cw = card(dw, wide)!
@@ -382,10 +384,10 @@ struct Main {
               == .openBrowser(.sendChain(aux: three.id, index: 1)), "a click on a middle '+': the browser at THAT index")
 
         // 12. Without a clip zone, and without a frame, the layout still holds.
-        let bus = layout(trunk, sends: [send("b", .postFader), send("c", .input)], mix: false)
+        let bus = layout(trunk, sends: [send("b", .end), send("c", .input)], mix: false)
         check(bus.sendCards.count == 2 && bus.sendCards.allSatisfy { $0.frame.maxY <= bus.canvasSize.height }, "no mix: still laid")
         check(checkWires(bus, "no mix"), "no mix: no crossing")
-        let nf = layout(trunk, sends: [send("b", .postFader), send("c", .input)], frame: false)
+        let nf = layout(trunk, sends: [send("b", .end), send("c", .input)], frame: false)
         check(nf.objectFrame == nil && checkWires(nf, "no frame"), "no frame: still nested")
 
         print("\(total - failures)/\(total) send column checks passed (\(mixes) slot mixes swept)")

@@ -74,8 +74,8 @@ extension EditViewModel {
                 switch c.position {
                 case .input:     at = L("sendBake.at.input")
                 case .chain:     at = L("sendBake.at.chain")
-                case .preFader:  at = L("sendBake.at.preFader")
-                case .postFader: return "\u{2022} " + L("sendBake.line.plain", c.objectName, aux)
+                case .end where c.isLost: return "\u{2022} " + L("sendBake.line.plain", c.objectName, aux)
+                case .end:       at = L("sendBake.at.unfollowed")
                 }
                 return "\u{2022} " + L("sendBake.line", c.objectName, aux, at)
             }

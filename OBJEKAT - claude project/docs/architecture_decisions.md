@@ -757,12 +757,23 @@ inside a parallel block or a bin (the bins split around it; it is not FX-link el
 
 The position is decided in ONE place on each side (Swift `setSendPosition` / `SendPosition`; engine
 `applySendPositionsForKey:`); a plugin is moved only when it is not where it should be, so a re-sync is free.
-A send that taps before the fader must follow the sender's window and fades (Q-U5) but not its volume or pan: the
+A send that taps before the fader must follow the sender's window and fades (Q-U5; its volume and pan since E-MIX-18, below): the
 `ObjBridgeSendPlugin` gets an envelope source (`ObjWindowFadePlugin::applyEnvelope`, the same function, the same
 sample rounding) and applies it to the node's COPY of the signal before the level; the direct signal is never
 written. A rebuilt chain tail re-arms it. A sender silenced by mute, solo or a stem mute feeds no aux whatever its
 tap (Q-U12): the mute is a -96 dB push onto the fader, which sits downstream of a non-post-fader tap, so
 `sendIsGated` also fires for the sender itself.
+
+### Decision: a send follows the volume and the pan, its groups' included (E-MIX-18, E-MIX-19, December 2026)
+
+Replaces Q-U5 and Q-U1b (« neither its volume nor its pan », « the group's fader does not act »). Three tap points are left (input, a point of
+the chain, the end), and a switch, `AuxSend.followsMix`. The plain case (end, following, no plugin) is still taken after the
+fader, to the sample. Every other send does the work on its copy, from the MODEL's values (`OBJFollowMix.h`) and never from
+the objects' faders: a fader also carries the listening, and a solo of the aux pushes the groups to -96 dB while their
+children's sends must go on. One step per group on the way: its window, its fades, then its volume and pan; the group's time is
+the container's own (engine patch 0064), not the folded one its child reads. In the Rust engine the same way is a chain of
+`OP_SEND` nodes. An old session keeps its sound for the sends taken before the fader (they open cut); what does change
+(a group on the way with a mix, a fade or an edge; plugins on a send, now before the volume) is listed at opening.
 
 ### Decision: consolidating asks about the sends that tap inside the chain (Q-U6)
 
@@ -853,7 +864,7 @@ tap node at the time the signal was made (the mini-chain's latency included).
 *One envelope on every path.* Pre-fader, input and in-chain copies are taken before the object's window-fade: the
 send lays the envelope. A post-fader send WITHOUT plugins stays at the end of the list, after the window-fade, and
 lays nothing (INC 2 to the sample: 517 reference exports, 0 difference). A post-fader send that CARRIES plugins is
-laid by `-applySendPositionsForKey:` between the fader and the window-fade and lays the envelope itself. "Carries"
+laid by `-applySendPositionsForKey:` before the fader (since E-MIX-18: its volume comes after them) and lays the envelope itself. "Carries"
 = the engine's list is not empty, enabled or not: bypassing the last plugin does not go through the positioning
 and must not leave a copy without envelope. `debug.send_marker_audit` knows the rule (`chain_plugins` in the layout).
 

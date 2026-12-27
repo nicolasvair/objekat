@@ -68,7 +68,7 @@ struct Main {
             .openBrowser(k), .openBrowser(.sendChain(aux: aux, index: 0)),
             .insertGainStage(k, .gain), .insertGainStage(k, .gainPanMute),
             .insertGainStage(.sendChain(aux: aux, index: 2), .gain),
-            .branch(.series(el, 1)), .send(.chain(1)), .send(.postFader),
+            .branch(.series(el, 1)), .send(.chain(1)), .send(.end),
         ]
         for c in commands { check(P.available(c, all) == c, "\(c) is carried out when everything is wired") }
         check(P.available(.openBrowser(k), none) == .openBrowser(k), "a click on a series '+' is never lost (onInsertSeries)")

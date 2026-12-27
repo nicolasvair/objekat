@@ -121,13 +121,13 @@ enum SendChainTest {
             let bare = AuxSend(auxID: aux, levelDb: -6)
             check("codable: no `plugins` key when the send carries none", !json(bare).contains("plugins"), json(bare))
             let p = plugin("lowpass")
-            let carrying = AuxSend(auxID: aux, levelDb: -6, enabled: true, tap: .preFader, plugins: [p, plugin("sat")])
+            let carrying = AuxSend(auxID: aux, levelDb: -6, enabled: true, tap: .end, plugins: [p, plugin("sat")])
             check("codable: the key is written when it does", json(carrying).contains("\"plugins\""))
             let back = decode(AuxSend.self, json(carrying))
             check("codable: round trip (ids, order, level, tap)", back == carrying)
             let v22 = "{\"auxID\":\"\(aux.uuidString)\",\"levelDb\":-6,\"enabled\":true,\"tap\":\"preFader\"}"
             let old = decode(AuxSend.self, v22)
-            check("codable: a format-22 send decodes to an empty chain", old.plugins.isEmpty && old.tap == .preFader && old.levelDb == -6)
+            check("codable: a format-22 send decodes to an empty chain", old.plugins.isEmpty && old.tap == .end && old.levelDb == -6)
             check("codable: and re-encodes without the key (22 == 23 for it)", !json(old).contains("plugins"))
             let dirty = AuxSend(auxID: aux, plugins: [p])
             var raw = try! JSONSerialization.jsonObject(with: Data(json(dirty).utf8)) as! [String: Any]
@@ -152,7 +152,7 @@ enum SendChainTest {
             let auxA = UUID(), auxB = UUID()
             let s1 = plugin("s1"), s2 = plugin("s2"), t = plugin("t")
             let o = clip(plugins: [t], sends: [AuxSend(auxID: auxA, levelDb: -6, plugins: [s1, s2])])
-            for position in [SendPosition.input, .chain(0), .chain(1), .preFader, .postFader] {
+            for position in [SendPosition.input, .chain(0), .chain(1), .end] {
                 let moved = o.settingSendPosition(auxID: auxA, position)
                 check("settingSendPosition(\(position.name)): the plugins stay",
                       moved.sends.first?.plugins.map(\.id) == [s1.id, s2.id])
