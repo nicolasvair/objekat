@@ -141,3 +141,10 @@ Branche partie de `delicat/E-PRJ-04` (la consolidation d'une image vient de là)
 **Ce qui peut casser, et comment on le verrait.** Résultat posé dans le mauvais projet (l'autre fichier enregistré de nouveau : identique octet pour octet). Résultat perdu ou refusé à tort au retour (projet comparé au même travail sans changement d'onglet). Son changé (exports comparés). Deux versions du même projet, donc les mêmes objets, qui se mélangent (testé à part). Onglet fermé pendant le travail (refusé, avec un message).
 **Fait.** Voir la fiche.
 **À confirmer.** Le résultat est posé au retour dans l'onglet, pas pendant qu'on est ailleurs : le projet reste donc « à finir » jusque-là. Fermer l'onglet avant est refusé, avec un message. Les recalculs en chaîne : celui qui tourne finit, les suivants attendent le retour. Dans deux versions du même projet, le même objet ne se consolide pas deux fois en même temps : le second est refusé avec un message. Éjecter un disque et nettoyer le dossier du projet attendent aussi la fin du travail d'un autre onglet. Quitter l'app pendant un travail reste possible, comme avant.
+
+Chacun est sur sa branche `delicat/<numéro>`, partie de `feat/ecarts`. La fiche `essais_delicats.md` dit ce qui est prouvé.
+
+### E-VID-09 Vidéo dans la file d'export
+**Plan.** L'export d'une vidéo compose déjà depuis un index des images qui ne lit plus le projet. Il suffit de le geler avec la copie du son, au moment de l'ajout, et de le donner au rendu à son tour.
+**Ce qui peut casser, et comment on le verrait.** Un changement qui passe dans le fichier : comparer les octets d'image et de son à ceux d'un export où rien n'a bougé. Mauvaise image sur un autre élément : régions et file mélangées.
+**Fait.** Voir la fiche. Le test qui vérifiait le refus est remplacé.

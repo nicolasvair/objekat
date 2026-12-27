@@ -8190,29 +8190,6 @@
         }
       }
     },
-    "export.queue.error.video": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "An MP4 export cannot be queued: export it directly."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Una exportación MP4 no puede ir a la cola: expórtela directamente."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Un export MP4 ne peut pas aller dans la file : exportez-le directement."
-          }
-        }
-      }
-    },
     "export.queue.pause": {
       "extractionState": "manual",
       "localizations": {

@@ -5,7 +5,7 @@
     objekat.app/Contents/MacOS/objekat --headless --api --no-audio --no-recent --socket=/tmp/v.sock
     ./scenario_video_export.py /tmp/v.sock /path/to/scratch
 
-  * mp4 is refused with no picture object, and by the export queue;
+  * mp4 is refused with no picture object (the queue: scenario_video_export_queue.py);
   * an export of 0..4 s gives a file with one H.264 picture of the first video's size and rate, an
     audio track, and the right length;
   * the file re-imported shows, at each instant t, the frame round(t x fps) (barcode read back:
@@ -93,13 +93,6 @@ with ObjekatClient(SOCK) as c:
     r = S("video.import", {"path": os.path.join(FX, "aac_mp4.mp4"), "start": 0.0, "lane": 0}); idle()
     grp, pic = r["id"], r["picture_id"]
     S("project.save")
-
-    # (f) the queue refuses a video format.
-    try:
-        S("export.queue.add", {"path": os.path.join(OUT, "q.mp4"), "format": "mp4"}); qref = False
-    except ObjekatError:
-        qref = True
-    check("the export queue refuses mp4", qref)
 
     out1 = os.path.join(OUT, "a.mp4")
     res = run_mp4(out1, 0.0, 4.0)

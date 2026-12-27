@@ -33,7 +33,7 @@ Suivi : ☐ pas essayé · ✅ bon · ❌ problème.
 - ☐ Mettre une vidéo et un son dans la file, les réordonner, annuler la vidéo en cours : le son sort quand même.
 - ☐ Lire le projet pendant l'export : le son ne craque pas.
 
-**Fait par la nuit** : —
+**Fait par la nuit** (branche `delicat/E-VID-09`) : image et son identiques à l'octet, le projet modifié au hasard pendant l'attente ou l'écriture, onglet changé ; vidéo annulée, le son derrière sort ; régions ; rien ne traîne dans le dossier. **Pas prouvé** : la lecture qui craque ou non pendant l'export (à l'oreille), la fenêtre d'export.
 
 ## 3. E-MIX-18 et E-MIX-19 — Les envois suivent volume, pan et groupes
 
