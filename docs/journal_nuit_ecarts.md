@@ -134,3 +134,11 @@ Branche partie de `delicat/E-EDI-04`. Commencée la nuit, finie le 27 décembre.
 **Ce qui peut casser, et comment on le verrait.** Une autre carte prise à la place (carte ouverte relue après le débranchement). Réglages de la machine perdus (relus après chaque projet). Ouverture qui marque le projet modifié. Prise coupée. Choix d'un projet écrit dans les préférences (`Settings.xml` comparé).
 **Fait.** Voir la fiche. Pas vu, pas entendu, pas essayé sur une vraie carte.
 **À confirmer.** Fermer ou ouvrir un cadenas ne s'annule pas par ⌘Z, mais marque le projet modifié. Une fréquence ou un bloc que la carte n'offre pas : dit, et la carte garde les siens. Une fréquence changée ailleurs pendant qu'elle est verrouillée est suivie, pas combattue.
+
+### E-MID-06 Calage des prises
+Branche partie de `delicat/E-AUD-06` (elle touche la même carte simulée).
+**Plan.** Mesurer avant de corriger. Audio : un clic du projet revient par la carte simulée. MIDI : un joueur simulé pose une note au moment où chaque clic sort de la carte.
+**Ce qui peut casser, et comment on le verrait.** Toutes les prises décalées : chaque écart est mesuré, à trois tailles de bloc et avec une sortie lente.
+**Trouvé.** La façon de s'écouter et la latence du groupe ne changent rien, ni en audio ni en MIDI. L'audio était juste. Le MIDI, sous Tracktion, retirait une latence de sortie là où il en faut deux moins un tampon ; corrigé. Rust était juste.
+**Fait.** Voir la fiche. Rien d'entendu, aucune vraie carte.
+**À confirmer.** « Calée sur ce qu'on entendait » est lu comme : sur le son du projet entendu en jouant. Le retard de sa propre écoute n'est pas ajouté à la prise.

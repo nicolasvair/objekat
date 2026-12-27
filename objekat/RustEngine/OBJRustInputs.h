@@ -257,7 +257,7 @@
     if (![OBJEngineCore isVirtualMidi]) return @"the virtual MIDI input is not active (launch with --virtual-midi)";
     std::shared_ptr<OBJRustMidiInput> target; for (auto& d : _midiList) if (device.length > 0 ? d->id == rustJ(device) : d->name == "OBJ Virtual MIDI") target = d;
     if (!target) return @"no such MIDI input";
-    struct Ev { double ms; juce::MidiMessage m; }; std::vector<Ev> plan;
+    struct Ev { double ms; juce::MidiMessage m; int click; }; std::vector<Ev> plan;
     for (NSDictionary* e in events) {
         NSString* k = e[@"kind"]; const bool bend = [k isEqual:@"bend"];
         if (![@[ @"on", @"off", @"cc", @"bend", @"pressure", @"poly" ] containsObject:k ?: @""]) return @"unknown kind of event";
@@ -265,14 +265,15 @@
         if (note < 0 || note > 127 || vel < 0 || vel > (bend ? 16383 : 127) || ch < 1 || ch > 16) return @"note, velocity or channel out of range";
         using M = juce::MidiMessage;
         plan.push_back({ std::max(0.0, [e[@"delay_ms"] doubleValue]), bend ? M::pitchWheel(ch, vel) : [k isEqual:@"pressure"] ? M::channelPressureChange(ch, vel) : [k isEqual:@"poly"] ? M::aftertouchChange(ch, note, vel)
-                         : [k isEqual:@"cc"] ? M::controllerEvent(ch, note, vel) : [k isEqual:@"on"] ? M::noteOn(ch, note, (juce::uint8) vel) : M::noteOff(ch, note, (juce::uint8) vel) });
+                         : [k isEqual:@"cc"] ? M::controllerEvent(ch, note, vel) : [k isEqual:@"on"] ? M::noteOn(ch, note, (juce::uint8) vel) : M::noteOff(ch, note, (juce::uint8) vel), [e[@"click"] intValue] });
     }
-    std::stable_sort(plan.begin(), plan.end(), [](const Ev& a, const Ev& b) { return a.ms < b.ms; });
+    std::stable_sort(plan.begin(), plan.end(), [](const Ev& a, const Ev& b) { return a.click != b.click ? a.click < b.click : a.ms < b.ms; });
     _virtualPending += (int) plan.size(); __unsafe_unretained OBJRustEngine* me = self;       // lives as long as the process
     std::thread([me, target, mirror = target->name == "OBJ Virtual MIDI", plan = std::move(plan)] {
         const auto t0 = std::chrono::steady_clock::now();
+        const int64_t heard = objvirtual::state().clicks.load();       // `click` n: from the moment the n-th click to come is heard
         for (auto& ev : plan) {
-            std::this_thread::sleep_until(t0 + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double, std::milli>(ev.ms)));
+            objvirtual::waitExactly((ev.click > 0 ? objvirtual::waitForClick(heard + ev.click - 1) : t0) + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double, std::milli>(ev.ms)));
             @autoreleasepool { [me midiFrom:target.get() message:ev.m mirror:mirror]; }
             me->_virtualSent++; me->_virtualPending--;
         }

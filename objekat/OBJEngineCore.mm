@@ -13019,7 +13019,11 @@ NSString* const OBJInputsSeparateDeviceReason =
         auto& jdm = _engine->getDeviceManager().deviceManager;
         auto* dev = jdm.getCurrentAudioDevice();
         const double sr = dev != nullptr ? dev->getCurrentSampleRate() : 0.0;
-        const double outMs = (dev != nullptr && sr > 0.0) ? 1000.0 * dev->getOutputLatencyInSamples() / sr : 0.0;
+        // Twice, less a buffer: DeviceManager stamps with `streamTime + outputLatencyTime` (one latency too late already),
+        // and a playback context runs one buffer ahead of that stream (`resyncToReferenceSampleRange` lays the block that
+        // `updateReferenceSampleRange` then steps over). Measured by tools/scenario_take_alignment.py.
+        const double outMs = (dev != nullptr && sr > 0.0)
+            ? 1000.0 * (2 * dev->getOutputLatencyInSamples() - dev->getCurrentBufferSizeSamples()) / sr : 0.0;
         for (auto& mz : midiZones)
             if (auto device = [self midiDeviceForID:mz.second]) {
                 const std::string id(device->getDeviceID().toRawUTF8());
@@ -13393,7 +13397,7 @@ NSString* const OBJInputsSeparateDeviceReason =
     const bool viaAll = target->getName() == "OBJ Virtual MIDI" && all != nullptr;
     // The events are played by ONE thread sleeping to each deadline: `dispatch_after` has a leeway of ~10 % of the
     // delay (a note asked 2 s ahead came 0.2 s late), which a timing test cannot live with.
-    struct Ev { double ms; juce::MidiMessage m; };
+    struct Ev { double ms; juce::MidiMessage m; int click; };
     std::vector<Ev> plan;
     for (NSDictionary* e in events) {
         const bool on = [e[@"kind"] isEqual:@"on"];
@@ -13410,15 +13414,16 @@ NSString* const OBJInputsSeparateDeviceReason =
                             : poly ? juce::MidiMessage::aftertouchChange(ch, note, vel)
                             : cc ? juce::MidiMessage::controllerEvent(ch, note, vel)
                             : on ? juce::MidiMessage::noteOn(ch, note, (juce::uint8) vel)
-                                 : juce::MidiMessage::noteOff(ch, note, (juce::uint8) vel) });
+                                 : juce::MidiMessage::noteOff(ch, note, (juce::uint8) vel), [e[@"click"] intValue] });
     }
-    std::stable_sort(plan.begin(), plan.end(), [](const Ev& a, const Ev& b) { return a.ms < b.ms; });
+    std::stable_sort(plan.begin(), plan.end(), [](const Ev& a, const Ev& b) { return a.click != b.click ? a.click < b.click : a.ms < b.ms; });
     _virtualMidiPending += (int) plan.size();
     __unsafe_unretained OBJEngineCore* me = self;
     std::thread([me, target, all, viaAll, plan = std::move(plan)] {
         const auto t0 = std::chrono::steady_clock::now();
+        const int64_t heard = objvirtual::state().clicks.load();       // `click` n: from the moment the n-th click to come is heard
         for (auto& ev : plan) {
-            std::this_thread::sleep_until(t0 + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+            objvirtual::waitExactly((ev.click > 0 ? objvirtual::waitForClick(heard + ev.click - 1) : t0) + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
                                                    std::chrono::duration<double, std::milli>(ev.ms)));
             // Timestamp 0 = "now" for Tracktion (MidiInputDevice::handleIncomingMessage). The same road as a physical
             // device's message, filter included (patch 0052): the filter is asked ONCE, by the target's own door, and a

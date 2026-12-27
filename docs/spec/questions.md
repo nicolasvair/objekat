@@ -16,7 +16,6 @@
 | E-EDI-07 | S-EDI-08 | Couper pendant la lecture laisse un bloc audio de silence sur l'objet coupé (commentaire de `cutAsked`, jamais mesuré ici). Travail délicat dans le moteur. |
 | E-GRP-06 | M-GRP-10 | La boucle exclut l'inversion et la courbe de vitesse (`canLoop`, `canAutomateSpeed`). Inverser un clip en boucle l'éteint sans le dire et garde la longueur, donc une partie peut être silencieuse. Pas prioritaire. |
 | E-GRP-07 | M-GRP-08 | Couper un groupe en boucle, ou en retirer la tête, réordonne le contenu du morceau de droite depuis son bord (`loopedGroupRightHalf`, `LoopRetrim.rotation`). Remplace la décision du 15 décembre 2026. |
-| E-MID-06 | S-MID-04 | La correction ne regarde pas par où l'on s'écoute. À étudier : écoute par l'entrée, écoute par le groupe (latence de ses plugins et du reste du projet), en audio et en MIDI. |
 | E-CTL-04 | M-CTL-15 | Une extension peut ajouter une entrée de menu ou ouvrir une fenêtre le temps d'un travail ; ni outil, ni panneau permanent. |
 | E-CTL-05 | M-CTL-16 | Rien dans un projet ne dépend encore d'une extension : à prévoir avec E-CTL-04. |
 
@@ -43,7 +42,7 @@ Voulu, à étudier avant de décider :
 - S-EDI-09 : une édition pendant la lecture n'ajoute rien aux objets non concernés.
 - I-TIM-05 : relire les refus du reste de l'app (piano-roll, courbes, vidéo, entrées).
 - I-TIM-19, 33 à 37 : à regarder à l'écran (curseurs, formes d'onde, pastilles, nom, fichier introuvable).
-- S-MID-04 : mesurer le calage d'une prise sur une vraie carte, dans les deux cas d'écoute (E-MID-06).
+- S-MID-04 : mesurer le calage d'une prise sur une vraie carte, dans les deux cas d'écoute.
 - M-MID-21 : débrancher une vraie carte pendant une prise.
 - M-PLG-04 : écouter plusieurs instruments superposés sur un clip MIDI.
 - S-PLG-08 : écouter ce qui se passe quand un réglage change la latence d'un plugin pendant la lecture.

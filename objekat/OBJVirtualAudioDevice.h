@@ -173,9 +173,34 @@ struct State {
     bool secondOutPresent = true;
     /// The rate each output card runs at, kept while it is not open, like a real card's. 0 = the configuration's. Main thread.
     double cardRate[2] = { 0, 0 };
+    /// The clicks the card has let out on its first channel, and when each is HEARD (the buffer and the output latency later):
+    /// a player's note is laid on the sound, not on what the engine is computing (@see waitForClick).
+    std::atomic<int64_t> clicks { 0 };
+    std::array<std::atomic<int64_t>, 64> clickHeard {};     // steady_clock, by click number modulo 64
 };
 
 inline State& state() { static State s; return s; }
+
+/// Sleeps short, then spins the last millisecond and a half: a long sleep wakes up to a tenth of its length late.
+inline void waitExactly(std::chrono::steady_clock::time_point t)
+{
+    using ms = std::chrono::duration<double, std::milli>;
+    for (;;) {
+        const double left = ms(t - std::chrono::steady_clock::now()).count();
+        if (left <= 0) return;
+        if (left > 1.5) std::this_thread::sleep_for(ms(std::min(0.5, left - 1.5)));
+    }
+}
+
+/// The moment the click number `n` is heard (the first since the launch is 0); gives up after 30 s. Any thread but the audio's.
+inline std::chrono::steady_clock::time_point waitForClick(int64_t n)
+{
+    auto& st = state();
+    const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    while (st.clicks.load(std::memory_order_acquire) <= n && std::chrono::steady_clock::now() < limit)
+        std::this_thread::sleep_for(std::chrono::microseconds(200));
+    return std::chrono::steady_clock::time_point(std::chrono::steady_clock::duration(st.clickHeard[(size_t) (n % 64)].load()));
+}
 
 /// Samples between an output frame leaving the callback and coming back on a `loopback` input: two
 /// buffers (one each way) plus the announced latencies. @see the latency model in the file header.
@@ -343,6 +368,7 @@ private:
         auto anchor = clock::now();
         int64_t stream = 0;                      // frames produced since start
         int64_t blockIndex = 0;
+        int64_t lastClick = -(int64_t) sr;
 
         while (! self.threadShouldExit())
         {
@@ -408,6 +434,18 @@ private:
             if (nOut > 0)
                 for (int j = 0; j < bs; ++j)
                     ring[(size_t) ((stream + j) % ringSize)] = outBuf[0][(size_t) j];
+
+            if (nOut > 0 && hasOut)
+                for (int j = 0; j < bs; ++j)
+                    if (std::fabs(outBuf[0][(size_t) j]) > 0.1f && stream + j - lastClick > (int64_t) (0.05 * sr)) {
+                        lastClick = stream + j;
+                        const auto heard = anchor + std::chrono::duration_cast<clock::duration>(blockDur * blockIndex
+                            + std::chrono::duration<double>((double) (j + bs + config.outLatency) / sr));
+                        auto& st = state();
+                        const int64_t n = st.clicks.load(std::memory_order_relaxed);
+                        st.clickHeard[(size_t) (n % 64)].store((int64_t) heard.time_since_epoch().count());
+                        st.clicks.store(n + 1, std::memory_order_release);
+                    }
 
             stream += bs;
             ++blockIndex;

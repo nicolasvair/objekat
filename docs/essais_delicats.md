@@ -145,7 +145,12 @@ Suivi : ☐ pas essayé · ✅ bon · ❌ problème.
 - ☐ Clavier MIDI : les deux mêmes essais.
 - ☐ En boucle, trois tours : le 2ᵉ et le 3ᵉ sont calés comme le 1ᵉʳ.
 
-**Fait par la nuit** : —
+**Fait par la nuit** : sur carte simulée, sur les deux moteurs, à 64, 256 et 1024.
+- Audio, déjà juste : le clic revenu par le câble tombe à l'échantillon près, sans écoute, par l'entrée, par le groupe, par les deux, avec 20 ms de latence dans le groupe et dans l'entrée, à l'arrêt, en lecture et sur trois tours de boucle.
+- MIDI, corrigé sous Tracktion : les notes tombaient trop tard de la latence de sortie de la carte, tampon non compris (2 ms sur la carte simulée, 20 ms avec une sortie lente ; bien plus sur du Bluetooth). Elles tombent maintenant à moins de 0,6 ms du clic entendu, sur les deux moteurs.
+- Pas prouvé : une vraie carte, qui peut annoncer une latence fausse ; un vrai clavier, qui a son propre retard.
+- Commence par le clavier MIDI, au casque, puis avec une sortie Bluetooth.
+
 
 ## 10. E-EDI-07 — Couper pendant la lecture, sans silence
 
