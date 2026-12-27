@@ -81,6 +81,10 @@ final class ExportAudition {
     @discardableResult
     func start(source url: URL, from seconds: Double = 0) -> Bool {
         stop()
+        if let absent = AudioLockKeeper.shared.awaitedOutput {      // no other card in its place (M-AUD-08)
+            NSLog("[EXPORT-AUDITION] not played: the locked card %@ is not there", absent)
+            return false
+        }
         source = url
         guard let file = try? AVAudioFile(forReading: url) else { return false }
         let fmt = file.processingFormat

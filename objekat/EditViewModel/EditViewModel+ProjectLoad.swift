@@ -241,6 +241,7 @@ extension EditViewModel {
         oscSettings = doc.osc ?? OSCSettings()
         customScriptBindings = doc.customScripts ?? [:]
         setEditorLocks(doc.editorLocks)
+        showAudioLocks(doc.audioLocks ?? AudioLocks())   // before the engine builds anything: a card that changes would have it done twice
         consolidateEditStack.removeAll()
         resetTransientSessionState(preservingClipboard: preservingClipboard)
 

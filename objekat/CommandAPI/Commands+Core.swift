@@ -559,6 +559,10 @@ extension CommandRegistry {
             if let seconds = try p.optionalDouble("seconds") {
                 session.seek(to: seconds)
             }
+            if let absent = AudioLockKeeper.shared.awaitedOutput {
+                throw CommandError(code: .invalid_state,
+                                   message: "the output card locked to the project is not there: '\(absent)' (`audio.lock`)")
+            }
             session.play()
             return .object(["playing": .bool(true),
                             "position": .number(session.playheadPosition)])

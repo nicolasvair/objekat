@@ -7,6 +7,49 @@
 //  `-stopRecordingIfActive`, `-syncInputMonitors`, `gOBJAudioDisabled` and the variables of OBJCardIvars.h.
 //
 
+// MARK: The kinds of card, and the card locked to the project
+
+/// Before the first use of the manager: JUCE then never creates the kinds of card itself, and scans these like its own. The
+/// virtual one alone under `--virtual-audio`, so that such a run cannot reach a real card. The guard registers FIRST.
+- (void)installCardTypes {
+    auto& dm = [self cards];
+    std::unique_ptr<juce::AudioIODeviceType> type;
+    if (objvirtual::state().active) type = std::make_unique<objvirtual::OBJVirtualAudioDeviceType>(objvirtual::state().config);
+    else type.reset(juce::AudioIODeviceType::createAudioIODeviceType_CoreAudio());
+    if (type == nullptr) return;
+    _lockedCard.cards = &dm;
+    _lockedCard.type = type.get();
+    type->addListener(&_lockedCard);
+    dm.addAudioDeviceType(std::move(type));
+}
+
+- (void)setLockedOutputCard:(NSString* _Nullable)name {
+    _lockedCard.name = name != nil ? juce::String::fromUTF8([name UTF8String]) : juce::String();
+}
+
+- (void)setAwaitedInputCard:(NSString* _Nullable)name {
+    if (_awaitedInputCard != name) { [_awaitedInputCard release]; _awaitedInputCard = [name copy]; }
+}
+
+/// No card at all: the one locked to the project is not there.
+- (void)closeOutputCard {
+    auto& dm = [self cards];
+    if (dm.getCurrentAudioDevice() == nullptr) return;
+    NSLog(@"[OBJ] closeOutputCard");
+    [self stop];
+    [self closeAudioInputs];
+    dm.closeAudioDevice();
+    [self notifyAudioDeviceChanged];
+}
+
+- (NSString* _Nullable)systemOutputDeviceName {
+    auto* type = [self cards].getCurrentDeviceTypeObject();
+    if (type == nullptr) return nil;
+    const juce::StringArray names = type->getDeviceNames(false);
+    const juce::String n = names[type->getDefaultDeviceIndex(false)];
+    return n.isEmpty() || objIsAggregateName(n) ? nil : [NSString stringWithUTF8String:n.toRawUTF8()];
+}
+
 - (NSArray<NSString*>*)availableOutputDevices {
     auto& dm = [self cards];
     NSMutableArray* result = [NSMutableArray array];
@@ -318,7 +361,7 @@ static bool objOutputInputsAreSeparate(juce::AudioDeviceManager& dm)
     auto* type = dm.getCurrentDeviceTypeObject();
     const juce::String outName = objRealOutputName(dm.getAudioDeviceSetup());
     if (type == nullptr || outName.isEmpty()) return {};
-    if (type->getTypeName() == objvirtual::cardName()) return objvirtual::cardName();
+    if (type->getTypeName() == objvirtual::cardName()) return outName.toStdString();
     if (type->getTypeName() != "CoreAudio") return {};
     return objcoreaudio::outputUID(objcoreaudio::listDevices(), outName.toStdString());
 }
@@ -341,7 +384,7 @@ static bool objOutputInputsAreSeparate(juce::AudioDeviceManager& dm)
         auto& cfg = objvirtual::state().config;
         if (cfg.numIn > 0)
             [result addObject:@{ @"uid": @(objvirtual::cardName()), @"name": @(objvirtual::cardName()),
-                                 @"channels": @(cfg.numIn), @"same_as_output": @YES }];
+                                 @"channels": @(cfg.numIn), @"same_as_output": @(outUID.empty() || outUID == objvirtual::cardName()) }];
         if (cfg.numIn2 > 0 && objvirtual::state().secondPresent)
             [result addObject:@{ @"uid": @(objvirtual::secondCardName()), @"name": @(objvirtual::secondCardName()),
                                  @"channels": @(cfg.numIn2), @"same_as_output": @NO }];
@@ -397,6 +440,7 @@ static bool objOutputInputsAreSeparate(juce::AudioDeviceManager& dm)
     auto& dm = [self cards];
     auto* dev = dm.getCurrentAudioDevice();
     if (dev == nullptr || !dev->isOpen()) return @"no audio device is open";
+    if (_awaitedInputCard != nil) return OBJInputCardAwaitedReason;
     if ([self audioInputsOpen]) { [self ensureInputMeter]; return nil; }
     if (_inputDeviceUID != nil) return [self beginOpenInputsFor:_inputDeviceUID];
 
@@ -894,6 +938,8 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
         uids.push_back(objvirtual::cardName());
         if (objvirtual::state().config.numIn2 > 0 && objvirtual::state().secondPresent)
             uids.push_back(objvirtual::secondCardName());
+        if (objvirtual::state().config.numOut2 > 0 && objvirtual::state().secondOutPresent)
+            uids.push_back(objvirtual::secondOutCardName());
         return uids;
     }
     if (type->getTypeName() != "CoreAudio") return uids;
@@ -966,6 +1012,16 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
     if (st.config.numIn2 <= 0) return @"the virtual card has no second card (in2:N)";
     if (st.secondPresent == (bool) present) return nil;
     st.secondPresent = present;
+    if (st.fireDeviceChange) st.fireDeviceChange();
+    return nil;
+}
+
+- (NSString* _Nullable)setVirtualOutputCardPresent:(BOOL)present {
+    auto& st = objvirtual::state();
+    if (!st.active) return @"the virtual card is not active (launch with --virtual-audio)";
+    if (st.config.numOut2 <= 0) return @"the virtual card has no second output card (out2:N)";
+    if (st.secondOutPresent == (bool) present) return nil;
+    st.secondOutPresent = present;
     if (st.fireDeviceChange) st.fireDeviceChange();
     return nil;
 }

@@ -83,10 +83,12 @@ struct AudioSettingsMenu: View {
         .popover(isPresented: $shown, arrowEdge: .bottom) {
             WithPerceptionTracking {
                 TreePickerPopover(sections: { Self.sections(engine: viewModel.engine, inputError: inputError,
-                                                             lockedReason: viewModel.audioCardLock) },
+                                                             lockedReason: viewModel.audioCardLock,
+                                                             locks: viewModel.audioLocks) },
                                   closesOnChoose: false, minWidth: 260,
                                   accordion: true, opensCheckedBranches: false,
                                   onChoose: { choose($0) },
+                                  onPadlock: { togglePadlock($0) },
                                   dismiss: { shown = false })
             }
         }
@@ -98,7 +100,8 @@ struct AudioSettingsMenu: View {
     /// snapshot) are what redraw it when a card comes or goes or when the engine has changed something.
     @MainActor
     static func sections(engine: OBJEngineCore?, inputError: String? = nil,
-                         lockedReason: String? = nil) -> [TreePickerSection] {
+                         lockedReason: String? = nil, locks: AudioLocks = AudioLocks()) -> [TreePickerSection] {
+        let keeper = AudioLockKeeper.shared
         _ = AudioDeviceWatcher.shared.generation
         let snap = AudioDeviceStatus.shared.snapshot
         let notices = AudioDeviceStatus.shared.notices
@@ -111,7 +114,7 @@ struct AudioSettingsMenu: View {
             // JUCE falls back to another device and keeps it even once the original is replugged
             // (@see plan_titlebar_audio_device.md); `AudioOutputDevice.shared.name` is the fallback
             // only before any change message has landed (`snapshot.name == nil`, or `--no-audio`).
-            currentOutput: snap.name ?? AudioOutputDevice.shared.name,
+            currentOutput: keeper.awaitedOutput != nil ? nil : snap.name ?? AudioOutputDevice.shared.name,
             sampleRates: (engine?.availableSampleRates() ?? []).map { $0.doubleValue },
             currentSampleRate: snap.sampleRate,
             sampleRateNote: rateDecisionNote(snap),
@@ -127,11 +130,21 @@ struct AudioSettingsMenu: View {
             currentInput: snap.inputDeviceUID,
             inputNote: inputNote(snap, error: inputError ?? refusedInput),
             overloadNote: notices.cuts > 0 ? L("audio.menu.overload") : nil,
-            lockedReason: lockedReason)
+            lockedReason: lockedReason,
+            locks: locks, awaitedOutput: keeper.awaitedOutput, awaitedInput: keeper.awaitedInput, unmet: keeper.unmet)
         return AudioMenuModel.sections(state, labels: AudioMenuLabels(
             output: L("audio.menu.device"), input: L("audio.menu.input"),
             sameInputCard: L("audio.menu.input.same"), sampleRate: L("audio.menu.sampleRate"),
-            buffer: L("audio.menu.buffer"), noOutputDevice: L("audio.menu.noDevice")))
+            buffer: L("audio.menu.buffer"), noOutputDevice: L("audio.menu.noDevice"),
+            padlockOpen: L("audio.lock.help.open"), padlockClosed: L("audio.lock.help.closed"),
+            lockedRow: L("audio.lock.row"), absent: { L("audio.lock.absent", $0) },
+            absentOutputNote: L("audio.lock.absent.output.note"), absentInputNote: L("audio.lock.absent.input.note"),
+            unmetNote: { L("audio.lock.unmet.note", $0) }))
+    }
+
+    private func togglePadlock(_ branch: String) {
+        guard let setting = AudioMenuModel.setting(forBranch: branch) else { return }
+        if let why = viewModel.setAudioLock(setting, !viewModel.audioLocks.holds(setting)) { viewModel.refuse(why) }
     }
 
     // MARK: A click (apply and restart if needed)
@@ -141,7 +154,7 @@ struct AudioSettingsMenu: View {
         switch AudioMenuModel.action(forID: id) {
         case .output(let name):
             // `--virtual-audio` is a test fixture: it must not become the remembered choice.
-            OBJEngineCore.noteCardChosen(byScript: false, bufferOnly: false)
+            AudioLockKeeper.shared.noteChosen(byScript: false, bufferOnly: false)
             if !OBJEngineCore.isVirtualAudio() {
                 AudioOutputDevice.shared.name = name   // publishes and persists (previews aligned)
             }
@@ -158,7 +171,8 @@ struct AudioSettingsMenu: View {
         case .sampleRate(let hz):
             viewModel.engine?.setSampleRate(hz)
         case .buffer(let frames):
-            OBJEngineCore.noteCardChosen(byScript: false, bufferOnly: true)
+            AudioLockKeeper.shared.noteChosen(byScript: false, bufferOnly: true)
+            AudioLockKeeper.shared.noteBuffer(frames)
             if !OBJEngineCore.isVirtualAudio() { AudioOutputDevice.shared.rememberBufferSize(frames) }
             viewModel.engine?.setBufferSize(frames)
         case nil:

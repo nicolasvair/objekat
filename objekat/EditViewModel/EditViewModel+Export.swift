@@ -1084,6 +1084,7 @@ extension EditViewModel {
     func toggleExportAudition() {
         if exportAudition.isPlaying { exportAudition.stop(); return }
         guard let job = exportJob else { return }
+        if let why = playBlocker { refuse(why); return }
         let from = exportAudition.position < exportAuditionDuration - 0.05 ? exportAudition.position : 0
         exportAudition.start(source: job.previewSource, from: from)
     }

@@ -127,3 +127,10 @@ Branche partie de `feat/ecarts`.
 **Trouvé en route.** ① Certains VST3 (Pro-Q 4) n'apprennent une valeur qu'en jouant : à l'arrêt, leur état disait encore l'ancienne, et un enregistrement du projet perdait le réglage. Ils l'entendent maintenant avant la lecture de leur état, quand la main vient de leur fenêtre. ② Moteur Rust : une instance ajoutée à un FX link juste après un réglage recevait l'ancien ; corrigé.
 **Fait.** Voir la fiche. Pas vu à l'écran, pas entendu.
 **À confirmer.** Un réglage venu d'un contrôleur ou de l'automation ne fait pas de pas, comme avant ; et le défaut ① reste pour lui sur ces VST3, à l'arrêt. Un plugin isolé (moteur Rust) n'a pas la correction ①. Les effets internes font aussi un pas par geste, ce qu'ils ne faisaient pas. Un changement qu'un plugin n'annonce pas part avec le pas suivant.
+
+### E-AUD-06 Cadenas des réglages audio
+Branche partie de `delicat/E-EDI-04`. Commencée la nuit, finie le 27 décembre.
+**Plan.** Le projet porte ses cadenas (format 57). Une règle seule, sans moteur (`Shared/AudioLocks.swift`), dit la prochaine chose à faire pour que l'onglet affiché ait ses réglages ; `AudioLockKeeper` la fait et garde ceux de la machine pour les rendre. La carte verrouillée qui s'en va est fermée avant que JUCE n'en ouvre une autre.
+**Ce qui peut casser, et comment on le verrait.** Une autre carte prise à la place (carte ouverte relue après le débranchement). Réglages de la machine perdus (relus après chaque projet). Ouverture qui marque le projet modifié. Prise coupée. Choix d'un projet écrit dans les préférences (`Settings.xml` comparé).
+**Fait.** Voir la fiche. Pas vu, pas entendu, pas essayé sur une vraie carte.
+**À confirmer.** Fermer ou ouvrir un cadenas ne s'annule pas par ⌘Z, mais marque le projet modifié. Une fréquence ou un bloc que la carte n'offre pas : dit, et la carte garde les siens. Une fréquence changée ailleurs pendant qu'elle est verrouillée est suivie, pas combattue.

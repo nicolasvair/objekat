@@ -741,6 +741,8 @@ final class EditViewModel {
     /// The LOCKED editor windows (format 52), by plugin / ARA source / image effect id: where each one lives.
     /// Outside the undo. @see EditViewModel+EditorLocks.
     var editorLocks: [UUID: EditorWindowLock] = [:]
+    /// The audio settings locked to this project (@see EditViewModel+AudioLocks).
+    var audioLocks = AudioLocks()
     /// The locked editors that count as open although no window says so: closed by a tab switch, or read
     /// open in the file and not back yet (never back with `--headless`).
     @PerceptionIgnored var lockedEditorsHeldOpen: Set<UUID> = []

@@ -1122,6 +1122,14 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 // Device
 - (NSArray<NSString*>*)availableOutputDevices;
 - (void)setOutputDevice:(NSString*)name;
+/// The card the system takes by itself; nil when it has none.
+- (NSString* _Nullable)systemOutputDeviceName;
+/// The output card locked to the project in front (nil = none): if it goes away, it is closed and no other is taken.
+- (void)setLockedOutputCard:(NSString* _Nullable)name;
+/// No card open at all, while the locked one is waited for. `-setOutputDevice:` opens one again.
+- (void)closeOutputCard;
+/// The locked input card that is not there (its name; nil = none): the inputs do not open on another in its place.
+- (void)setAwaitedInputCard:(NSString* _Nullable)name;
 // Nom du device de sortie ACTUELLEMENT utilisé par le moteur (nil si aucun device ouvert).
 // Sert à initialiser le picker de la toolbar sur la vérité moteur (et non le 1er de la liste).
 // MENTIRA sous --no-audio (le device existe, non ouvert) : pour un AFFICHAGE, lire
@@ -1176,6 +1184,8 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 @property (nonatomic, copy, nullable) void (^onInputCardLost)(NSInteger kind, NSString* _Nonnull name, BOOL tookInterrupted);
 /// TEST HOOK (`audio.virtual.set_present`): "unplugs" or "plugs back" the virtual second card.
 - (NSString* _Nullable)setVirtualInputCardPresent:(BOOL)present;
+/// The same for the second OUTPUT card (`out2:N`).
+- (NSString* _Nullable)setVirtualOutputCardPresent:(BOOL)present;
 /// Why the last opening failed (the state machine gave up, the frequency rule refused, the system said no); nil otherwise.
 - (NSString* _Nullable)inputsFailureMessage;
 /// YES when the inputs listed under the output device's name belong to ANOTHER device (AirPods), which
@@ -1431,6 +1441,8 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 // annotation wakes -Wnullability-completeness for every line of the file that follows it.
 /// The reason `-openAudioInputs` answers when the inputs are a separate device (compare, do not parse).
 FOUNDATION_EXPORT NSString* _Nonnull const OBJInputsSeparateDeviceReason;
+/// The answer of `-openAudioInputs` while the input card locked to the project is not there.
+FOUNDATION_EXPORT NSString* _Nonnull const OBJInputCardAwaitedReason;
 
 // Declared down here with its annotations for the same reason as the constant above: a plain pointer
 // declaration earlier in the file would add a -Wnullability-completeness warning.

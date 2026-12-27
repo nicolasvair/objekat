@@ -161,9 +161,7 @@ static BOOL gOBJAudioDisabled = NO;
     _cards = std::make_unique<juce::AudioDeviceManager>(); _card.cards = _cards.get();
     _noCard = gOBJAudioDisabled = LaunchHasFlag(@"--no-audio"); if (_noCard) objvirtual::state().active = false;
     // The virtual card BEFORE the first use of the manager: JUCE then never creates the system's (@see OBJEngineCore -init).
-    if (objvirtual::state().active) {
-        _cards->addAudioDeviceType(std::make_unique<objvirtual::OBJVirtualAudioDeviceType>(objvirtual::state().config));
-    }
+    [self installCardTypes];
     __unsafe_unretained OBJRustEngine* me = self;
     _rack->leaving = [me](const juce::String& key) { [me closePluginEditor:rustNS(key)]; };
     _tender = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());

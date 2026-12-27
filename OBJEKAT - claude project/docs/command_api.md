@@ -2926,7 +2926,10 @@ file as it was — `tools/scenario_virtual_audio.py` asserts it by hash.
   `announced_output_latency` = `input_latency` / `output_latency` plus one buffer each, the way
   CoreAudio reports them; their sum equals `loopback_delay`). `{"active": false}` on a normal
   launch (and under `--no-audio`).
-* `audio.virtual.set_present {present}` — "unplugs" (`false`) or "plugs back" (`true`) the second card (`in2:N`): it leaves
+* `audio.lock {setting?, on?}` — the padlocks of the audio menu (`output`, `input`, `rate`, `buffer`): locks what is in
+  force now to the project, or gives it back to the machine. Under a lock, the matching `audio.set_*` is refused.
+  `audio.status.locks` carries the same answer (`awaited_output`: the locked card is not there, nothing plays).
+* `audio.virtual.set_present {present, card?}` (`card: output` = the second OUTPUT card, `out2:N`, at the rate `sr2:`) — "unplugs" (`false`) or "plugs back" (`true`) the second card (`in2:N`): it leaves
   or rejoins the list the audio system publishes, like a card pulled from the machine. `invalid_state` outside
   `--virtual-audio`. Answers like `audio.virtual.status`.
 * `audio.virtual.set_input {channel, signal, frequency?, amplitude?, period?}` — what input

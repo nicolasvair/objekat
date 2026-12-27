@@ -127,7 +127,10 @@ Suivi : ☐ pas essayé · ✅ bon · ❌ problème.
 - ☐ Après tout ça, Réglages Système ▸ Son : rien n'a changé tout seul, sauf la fréquence de la carte verrouillée.
 - ☐ Le cadenas presque transparent se voit-il assez ?
 
-**Fait par la nuit** : —
+**Fait par la nuit** : sur carte simulée, sur les deux moteurs. Aucune vraie carte touchée.
+- Prouvé : les quatre réglages écrits et repris ; ancien projet sans cadenas ; onglets à 44,1 et 96 kHz et onglet libre ; carte retirée en lecture (silence, dit, aucune autre prise), projet modifié, exporté (même fichier) et enregistré sans elle, reprise à son retour ; ouverture sans elle ; cadenas retiré ; entrée absente ; suites de cadenas, d'onglets et de débranchements au hasard, puis réglages de la machine rendus.
+- Pas prouvé : une vraie carte qui met du temps à revenir (cinq essais, un par seconde), une carte Bluetooth, le menu et le cadenas à l'écran, les Réglages Système.
+- Commence par l'Apollo éteinte pendant la lecture d'un projet verrouillé.
 
 ## 9. E-MID-06 — Calage des prises
 

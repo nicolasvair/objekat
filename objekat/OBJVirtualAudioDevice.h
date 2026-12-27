@@ -60,6 +60,9 @@ inline const char* cardName() { return "OBJ Virtual"; }
 /// not the output card. Its name is also its UID.
 inline const char* secondCardName() { return "OBJ Virtual In 2"; }
 
+/// The second OUTPUT card (`out2:N`): N outputs, no input, to test a change of card and a card that goes away.
+inline const char* secondOutCardName() { return "OBJ Virtual Out 2"; }
+
 constexpr int kMaxInputs = 64;
 
 /// What `--virtual-audio=...` asks for. Defaults are the plan's: 4 in, 2 out, 48 kHz, 256 frames,
@@ -70,7 +73,10 @@ struct Config {
     /// `in2:N`: an INPUT-ONLY second card of N channels ("OBJ Virtual In 2"). The signals of its channels
     /// follow those of the main card: channel c of the second card is `inputs[numIn + c]`.
     int    numIn2      = 0;
+    /// `out2:N`: an OUTPUT-ONLY second card of N channels ("OBJ Virtual Out 2"), at the rate `sr2:`.
+    int    numOut2     = 0;
     double sampleRate  = 48000.0;
+    double sampleRate2 = 48000.0;
     int    blockSize   = 256;
     int    inLatency   = 64;
     int    outLatency  = 96;
@@ -107,8 +113,9 @@ inline Config parseConfig(const std::string& spec)
         if (key == "in")          c.numIn      = std::max(0, std::min(kMaxInputs, (int) v));
         else if (key == "out")    c.numOut     = std::max(1, std::min(32, (int) v));
         else if (key == "in2")    c.numIn2     = std::max(0, std::min(kMaxInputs, (int) v));
-        else if (key == "sr") {
-            for (double r : availableRates()) if (std::fabs(r - v) < 0.5) c.sampleRate = r;
+        else if (key == "out2")   c.numOut2    = std::max(0, std::min(32, (int) v));
+        else if (key == "sr" || key == "sr2") {
+            for (double r : availableRates()) if (std::fabs(r - v) < 0.5) (key == "sr" ? c.sampleRate : c.sampleRate2) = r;
         }
         else if (key == "bs") {
             for (int b : availableBlocks()) if (b == (int) v) c.blockSize = b;
@@ -163,6 +170,9 @@ struct State {
     /// `audio.virtual.set_present`: the second card can be "unplugged" and "plugged back" (the list it publishes and
     /// the devices it creates follow). Main thread only.
     bool secondPresent = true;
+    bool secondOutPresent = true;
+    /// The rate each output card runs at, kept while it is not open, like a real card's. 0 = the configuration's. Main thread.
+    double cardRate[2] = { 0, 0 };
 };
 
 inline State& state() { static State s; return s; }
@@ -181,19 +191,21 @@ public:
     /// `inputCard`: 0 = no inputs, 1 = the main card's, 2 = the second card's (`in2:`). A device made with
     /// the main card as output and the second as input is the virtual equivalent of an aggregate: one
     /// device, one clock, the inputs of another card.
-    OBJVirtualAudioDevice(const Config& cfg, int inputCard, bool withOutputs)
-        : juce::AudioIODevice(cardName(), cardName()),
+    OBJVirtualAudioDevice(const Config& cfg, int inputCard, int outputCard)
+        : juce::AudioIODevice(outputCard == 2 ? secondOutCardName() : cardName(), cardName()),
           config(cfg),
+          outputCount(outputCard == 2 ? cfg.numOut2 : outputCard == 1 ? cfg.numOut : 0),
+          rateSlot(outputCard == 2 ? 1 : 0),
           inputBase(inputCard == 2 ? cfg.numIn : 0),
           inputCount(inputCard == 2 ? cfg.numIn2 : inputCard == 1 ? cfg.numIn : 0),
-          hasIn(inputCount > 0), hasOut(withOutputs),
-          rate(cfg.sampleRate), block(cfg.blockSize),
+          hasIn(inputCount > 0), hasOut(outputCount > 0),
+          rate(ownRate()), block(cfg.blockSize),
           inputPrefix(inputCard == 2 ? "In2 " : "In ") {}
 
     ~OBJVirtualAudioDevice() override { stop(); }
 
     //--------------------------------------------------------------------------
-    juce::StringArray getOutputChannelNames() override { return names("Out ", hasOut ? config.numOut : 0); }
+    juce::StringArray getOutputChannelNames() override { return names("Out ", outputCount); }
     juce::StringArray getInputChannelNames() override  { return names(inputPrefix, hasIn ? inputCount : 0); }
 
     juce::Array<double> getAvailableSampleRates() override
@@ -220,10 +232,11 @@ public:
         activeIn = inputChannels;
         activeIn.setRange(hasIn ? inputCount : 0, kMaxInputs, false);
         activeOut = outputChannels;
-        activeOut.setRange(hasOut ? config.numOut : 0, 256, false);
+        activeOut.setRange(outputCount, 256, false);
 
-        rate = config.sampleRate;
+        rate = ownRate();
         for (double r : availableRates()) if (std::fabs(r - sampleRate) < 0.5) rate = r;
+        if (hasOut) state().cardRate[rateSlot] = rate;
         block = config.blockSize;
         for (int b : availableBlocks()) if (b == bufferSizeSamples) block = b;
 
@@ -417,7 +430,14 @@ private:
     }
 
     //--------------------------------------------------------------------------
+    double ownRate() const
+    {
+        if (const double r = state().cardRate[rateSlot]; r > 0) return r;
+        return rateSlot == 1 ? config.sampleRate2 : config.sampleRate;
+    }
+
     const Config config;
+    const int  outputCount, rateSlot;
     const int  inputBase, inputCount;      // which signals, and how many channels, this device's inputs are
     const bool hasIn, hasOut;
     double rate;
@@ -450,8 +470,9 @@ public:
         if (wantInputNames) {
             if (config.numIn > 0)  names.add(cardName());
             if (config.numIn2 > 0 && state().secondPresent) names.add(secondCardName());
-        } else if (config.numOut > 0) {
-            names.add(cardName());
+        } else {
+            if (config.numOut > 0) names.add(cardName());
+            if (config.numOut2 > 0 && state().secondOutPresent) names.add(secondOutCardName());
         }
         return names;
     }
@@ -460,6 +481,8 @@ public:
 
     int getIndexOfDevice(juce::AudioIODevice* device, bool asInput) const override
     {
+        if (device != nullptr && device->getName() == secondOutCardName())
+            return asInput ? -1 : getDeviceNames(false).indexOf(secondOutCardName());
         if (device == nullptr || device->getName() != cardName()) return -1;
         return (asInput ? (config.numIn > 0 || config.numIn2 > 0) : config.numOut > 0) ? 0 : -1;
     }
@@ -469,13 +492,14 @@ public:
     juce::AudioIODevice* createDevice(const juce::String& outputDeviceName,
                                       const juce::String& inputDeviceName) override
     {
-        const juce::String mine(cardName()), second(secondCardName());
-        if (outputDeviceName.isNotEmpty() && outputDeviceName != mine) return nullptr;
+        const juce::String mine(cardName()), second(secondCardName()), out2(secondOutCardName());
+        if (outputDeviceName.isNotEmpty() && outputDeviceName != mine && outputDeviceName != out2) return nullptr;
+        if (outputDeviceName == out2 && (config.numOut2 <= 0 || !state().secondOutPresent)) return nullptr;
         if (inputDeviceName.isNotEmpty() && inputDeviceName != mine && inputDeviceName != second) return nullptr;
         if (inputDeviceName == second && !state().secondPresent) return nullptr;
         if (outputDeviceName.isEmpty() && inputDeviceName.isEmpty()) return nullptr;
         const int inputCard = inputDeviceName.isEmpty() ? 0 : inputDeviceName == second ? 2 : 1;
-        return new OBJVirtualAudioDevice(config, inputCard, outputDeviceName.isNotEmpty());
+        return new OBJVirtualAudioDevice(config, inputCard, outputDeviceName.isEmpty() ? 0 : outputDeviceName == out2 ? 2 : 1);
     }
 
 private:

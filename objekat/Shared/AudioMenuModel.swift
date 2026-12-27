@@ -30,6 +30,13 @@ struct AudioMenuState: Equatable {
     var overloadNote: String? = nil
     /// Why nothing can be changed for now (a recording is running, M-AUD-07): every row is greyed with it.
     var lockedReason: String? = nil
+    /// The settings locked to the project (M-AUD-08): their rows are greyed until the padlock is opened.
+    var locks = AudioLocks()
+    /// The locked card that is not there, when it is so.
+    var awaitedOutput: String? = nil
+    var awaitedInput: String? = nil
+    /// The locked rate or buffer the open card does not offer.
+    var unmet: Set<AudioLocks.Setting> = []
 }
 
 /// An input card of the menu: its UID is its identity (a name is not one — two identical interfaces).
@@ -45,6 +52,18 @@ struct AudioMenuLabels: Equatable {
     var sampleRate: String
     var buffer: String
     var noOutputDevice: String
+    /// The padlock's tooltips, and why the rows under a closed one are greyed.
+    var padlockOpen: String = ""
+    var padlockClosed: String = ""
+    var lockedRow: String = ""
+    /// « %@ » is absent: the detail, and the note under the rows.
+    var absent: (String) -> String = { $0 }
+    var absentOutputNote: String = ""
+    var absentInputNote: String = ""
+    /// The locked value (already formatted) is not offered by this card.
+    var unmetNote: (String) -> String = { $0 }
+
+    static func == (a: AudioMenuLabels, b: AudioMenuLabels) -> Bool { a.output == b.output && a.input == b.input }
 }
 
 /// What a click on a row of the menu asks for.
@@ -70,6 +89,17 @@ enum AudioMenuModel {
     static func rateID(_ hz: Double) -> String { ratePrefix + String(hz) }
     static func bufferID(_ frames: Int) -> String { bufferPrefix + String(frames) }
 
+    /// The setting a branch stands for: what its padlock locks.
+    static func setting(forBranch id: String) -> AudioLocks.Setting? {
+        switch id {
+        case "branch.output": return .output
+        case "branch.input":  return .input
+        case "branch.rate":   return .rate
+        case "branch.buffer": return .buffer
+        default: return nil
+        }
+    }
+
     /// The meaning of a row's id; nil for an id the menu does not know.
     static func action(forID id: String) -> AudioMenuAction? {
         if id.hasPrefix(outPrefix) { return .output(String(id.dropFirst(outPrefix.count))) }
@@ -92,8 +122,10 @@ enum AudioMenuModel {
             TreePickerNode(id: outputID($0), name: $0, checked: $0 == state.currentOutput)
         }
         if outputNodes.isEmpty { outputNodes = [.note("output.none", labels.noOutputDevice)] }
+        if state.awaitedOutput != nil { outputNodes.append(.note("output.absent", labels.absentOutputNote)) }
         branches.append(.branch("branch.output", labels.output,
-                                detail: state.currentOutput ?? labels.noOutputDevice, children: outputNodes))
+                                detail: state.awaitedOutput.map(labels.absent) ?? state.currentOutput ?? labels.noOutputDevice,
+                                startsOpen: state.awaitedOutput != nil, children: outputNodes))
 
         var inputNodes = [TreePickerNode(id: inputID(nil), name: labels.sameInputCard, checked: state.currentInput == nil)]
         inputNodes += state.inputCards.map {
@@ -101,21 +133,34 @@ enum AudioMenuModel {
         }
         if let note = state.inputNote { inputNodes.append(.note("input.note", note)) }
         // The ticked card's name; a choice no card carries (the engine resets it) reads as the default.
-        let inputDetail = state.inputCards.first { $0.uid == state.currentInput }?.name ?? labels.sameInputCard
+        let inputDetail = state.awaitedInput.map(labels.absent)
+            ?? state.inputCards.first { $0.uid == state.currentInput }?.name ?? labels.sameInputCard
+        if state.awaitedInput != nil {
+            inputNodes[0].checked = false
+            inputNodes.append(.note("input.absent", labels.absentInputNote))
+        }
         branches.append(.branch("branch.input", labels.input, detail: inputDetail,
-                                startsOpen: state.inputNote != nil, children: inputNodes))
+                                startsOpen: state.inputNote != nil || state.awaitedInput != nil, children: inputNodes))
 
-        if !state.sampleRates.isEmpty {
+        // A locked rate or buffer keeps its row with no card open: its padlock must stay within reach.
+        if !state.sampleRates.isEmpty || state.locks.sampleRate != nil {
             var nodes = state.sampleRates.map {
                 TreePickerNode(id: rateID($0), name: formatRate($0), checked: $0 == state.currentSampleRate)
             }
             if let note = state.sampleRateNote { nodes.append(.note("rate.note", note)) }
-            branches.append(.branch("branch.rate", labels.sampleRate, detail: state.currentSampleRate > 0 ? formatRate(state.currentSampleRate) : nil,
-                                    startsOpen: state.sampleRateNote != nil, children: nodes))
+            if state.unmet.contains(.rate), let r = state.locks.sampleRate {
+                nodes.append(.note("rate.unmet", labels.unmetNote(formatRate(r))))
+            }
+            branches.append(.branch("branch.rate", labels.sampleRate, detail: state.currentSampleRate > 0 ? formatRate(state.currentSampleRate) : state.locks.sampleRate.map(formatRate),
+                                    startsOpen: state.sampleRateNote != nil || state.unmet.contains(.rate), children: nodes))
         }
 
         let buffers = usefulBufferSizes(state.bufferSizes, current: state.currentBufferSize)
-        if !buffers.isEmpty {
+        if !buffers.isEmpty || state.locks.bufferSize != nil {
+            var notes = state.overloadNote.map { [TreePickerNode.note("buffer.note", $0)] } ?? []
+            if state.unmet.contains(.buffer), let b = state.locks.bufferSize {
+                notes.append(.note("buffer.unmet", labels.unmetNote(String(b))))
+            }
             let choices = buffers.map {
                 TreePickerNode(id: bufferID($0), name: formatBuffer($0, sampleRate: state.currentSampleRate),
                                checked: $0 == state.currentBufferSize)
@@ -123,12 +168,16 @@ enum AudioMenuModel {
             branches.append(.branch(
                 "branch.buffer", labels.buffer,
                 detail: state.currentBufferSize > 0
-                    ? formatBuffer(state.currentBufferSize, sampleRate: state.currentSampleRate) : nil,
-                startsOpen: state.overloadNote != nil,
-                children: choices + (state.overloadNote.map { [.note("buffer.note", $0)] } ?? [])))
+                    ? formatBuffer(state.currentBufferSize, sampleRate: state.currentSampleRate) : state.locks.bufferSize.map(String.init),
+                startsOpen: !notes.isEmpty, children: choices + notes))
         }
-        if let reason = state.lockedReason {
-            for b in branches.indices {
+        for b in branches.indices {
+            guard let setting = setting(forBranch: branches[b].id) else { continue }
+            let closed = state.locks.holds(setting)
+            branches[b].padlock = TreePickerPadlock(closed: closed,
+                                                    help: state.lockedReason ?? (closed ? labels.padlockClosed : labels.padlockOpen),
+                                                    enabled: state.lockedReason == nil && (closed || state.currentOutput != nil))
+            if let reason = state.lockedReason ?? (closed ? labels.lockedRow : nil) {
                 for r in branches[b].children.indices where branches[b].children[r].role == .choice {
                     branches[b].children[r].disabledReason = reason
                 }

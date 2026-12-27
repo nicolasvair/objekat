@@ -2609,13 +2609,12 @@ static BOOL gOBJAudioDisabled = NO;
         // types (createDeviceTypesIfNeeded only runs on an empty list), so this run cannot reach
         // a real card, whatever Settings.xml says.
         if (objvirtual::state().active) {
-            _engine->getDeviceManager().deviceManager.addAudioDeviceType(
-                std::make_unique<objvirtual::OBJVirtualAudioDeviceType>(objvirtual::state().config));
             NSLog(@"[OBJ] --virtual-audio : carte « %s » (%d in, %d out, %.0f Hz, %d frames, latences %d/%d)",
                   objvirtual::cardName(), objvirtual::state().config.numIn, objvirtual::state().config.numOut,
                   objvirtual::state().config.sampleRate, objvirtual::state().config.blockSize,
                   objvirtual::state().config.inLatency, objvirtual::state().config.outLatency);
         }
+        [self installCardTypes];
         _engine->getDeviceManager().initialise(0, gOBJAudioDisabled ? 0 : 2);
         // Veilleur du device audio : posé APRÈS initialise() (@see plan_titlebar_audio_device.md
         // §Step 1) — un changement diffusé avant qu'il existe (la restauration au démarrage)
@@ -12463,6 +12462,7 @@ static void objClearCurveBypass(juce::ValueTree& tree) {
           numChans < 2 ? "  ⚠️ MONO" : "", (int) outs.size());
 }
 
+NSString* const OBJInputCardAwaitedReason = @"the input card locked to the project is not there";
 NSString* const OBJInputsSeparateDeviceReason =
     @"the inputs of this device are a separate device (e.g. AirPods): not supported";
 
