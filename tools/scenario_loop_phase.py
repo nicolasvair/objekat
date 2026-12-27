@@ -15,7 +15,7 @@ Audit pont 2026-11-16, constats 0, 4 and 5 (@see docs/evaluation_audit_pont_2026
      outside its pattern where that pattern falls below zero (engine patch 0058 + bridge).
 
 The fixture is a RAMP (sample value = second of the source), so every point reads back the second
-of the file heard there; it is compared to the model's fold (@see WaveformDrawing.LoopFold):
+of the file heard there; it is compared to the model's fold (@see ClipReading.swift):
     source(u) = IN + ((max(0, so − IN) + u) mod L)       u = time since the MODEL's left edge.
 Points near a fold seam are avoided (a sample on either side of OUT is a legitimate reading).
 

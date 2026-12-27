@@ -11,7 +11,7 @@ loop by the speed but not its START: the right period, read from IN / speed.
 
 The source is a RAMP (sample value = second of the file), so every rendered sample reads back the
 second heard, finer than a sample. It is compared to what the waveform DRAWS
-(@see WaveformDrawing.LoopFold and its two callers):
+(@see ClipReading.swift):
     file second(u) = source_offset + (IN + ((u − min(0, IN)) mod P)) × speed       IN, P local.
 Speeds 0.5 / 0.8 / 1 / 1.22 / 1.5 / 2, IN at and away from the start of the clip, clip trimmed or not,
 trimmed INTO its loop, WAV and FLAC (played through a proxy), renders starting inside the loop, a

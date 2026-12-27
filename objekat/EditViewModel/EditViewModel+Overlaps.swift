@@ -90,9 +90,6 @@ extension EditViewModel {
 
     // ── A top-level item (clip or group) ─────────────────────────────────────────
 
-    /// The source offset of a piece that survived an overlap: its window is a trim of `ex`'s,
-    /// hence the same reverse mirroring as a trim or a cut
-    /// (@see WaveformShaping.retrimmedSourceOffset).
     /// Brings the fades of a piece that survived an overwrite back inside it.
     ///
     /// A trim shortens the window, and a fade longer than what is left starts the object PART-WAY
@@ -116,25 +113,6 @@ extension EditViewModel {
         o.fadeIn  = min(o.fadeIn, max(0, o.duration - o.fadeOut))
     }
 
-    private func overlapOffset(_ ex: SoundObject, newStart: Double, newDuration: Double) -> Double {
-        overlapWindow(ex, newStart: newStart, newDuration: newDuration).sourceOffset
-    }
-
-    /// What a piece of `ex` that survived an overwrite is made of: its source offset and, for a
-    /// LOOPING clip, its IN/OUT bounds — the piece is the same pattern seen through another window,
-    /// so a moved LEFT edge re-anchors both (@see loopAnchoredRetrim). The right edge never touches a
-    /// forwards clip's offset, so a piece trimmed on the right keeps everything.
-    func overlapWindow(_ ex: SoundObject, newStart: Double, newDuration: Double)
-        -> (sourceOffset: Double, loopStart: Double?, loopEnd: Double?) {
-        leftEdgeRetrim(of: ex, to: newStart) {
-            WaveformShaping.retrimmedSourceOffset(ex.sourceOffset,
-                                                  oldStart: ex.startTime, oldDuration: ex.duration,
-                                                  newStart: newStart, newDuration: newDuration,
-                                                  speedRatio: ex.speedRatio, warp: ex.speedCurveWarp,
-                                                  isReversed: ex.isReversed)
-        }
-    }
-
     private func _resolveTopLevel(new: SoundObject) {
         // The window an infinite bus stores is hidden: it neither overwrites nor is overwritten.
         guard !new.isInfiniteBus else { return }
@@ -143,10 +121,8 @@ extension EditViewModel {
         let minDur = Self.shortestRemnant
 
         struct Trim { let id: UUID; let startTime: Double
-                      let window: (sourceOffset: Double, loopStart: Double?, loopEnd: Double?)
                       let duration: Double
-                      var holeLeftPiece = false
-                      var sourceOffset: Double { window.sourceOffset } }
+                      var holeLeftPiece = false }
         var toDelete: [UUID]           = []
         var toTrim:   [Trim]           = []
         var toAdd:    [SoundObject]    = []
@@ -162,7 +138,7 @@ extension EditViewModel {
             // LANDS on this object has no such fades and still overwrites, policy untouched.
             if isCrossfadePair(new, ex) { continue }
 
-            guard case .clip(let exFP, _, let exFD, let exSR, let exRev) = ex.kind else {
+            guard ex.isClip else {
                 // An overlapped group: the same rules as clips.
                 groupOps.append(_groupOp(id: ex.id, es: es, ee: ee, ns: ns, ne: ne, minDur: minDur))
                 continue
@@ -174,18 +150,18 @@ extension EditViewModel {
             } else if ns <= es {
                 let d = ee - ne
                 if d < minDur { toDelete.append(ex.id) }
-                else { toTrim.append(Trim(id: ex.id, startTime: ne, window: overlapWindow(ex, newStart: ne, newDuration: d), duration: d)) }
+                else { toTrim.append(Trim(id: ex.id, startTime: ne, duration: d)) }
 
             } else if ne >= ee {
                 let d = ns - es
                 if d < minDur { toDelete.append(ex.id) }
-                else { toTrim.append(Trim(id: ex.id, startTime: es, window: overlapWindow(ex, newStart: es, newDuration: d), duration: d)) }
+                else { toTrim.append(Trim(id: ex.id, startTime: es, duration: d)) }
 
             } else {
                 let lDur = ns - es
                 let rDur = ee - ne
                 if lDur >= minDur {
-                    toTrim.append(Trim(id: ex.id, startTime: es, window: overlapWindow(ex, newStart: es, newDuration: lDur), duration: lDur,
+                    toTrim.append(Trim(id: ex.id, startTime: es, duration: lDur,
                                        holeLeftPiece: true))
                 } else {
                     toDelete.append(ex.id)
@@ -207,12 +183,9 @@ extension EditViewModel {
                         automation: ex.automation.shiftedInTime(by: -(ne - es)),
                         markers: ex.markers.shiftedInTime(by: -(ne - es)),
                         araSource: .some(copiedARASource(of: ex)),
-                        kind: .clip(filePath: exFP, sourceOffset: overlapOffset(ex, newStart: ne, newDuration: rDur),
-                                    fileDuration: exFD, speedRatio: exSR, isReversed: exRev)
+                        kind: ex.kind
                     ))
-                    // A LOOPING clip's right piece: the same pattern through another window — the
-                    // IN/OUT bounds follow its new left edge with the offset (@see overlapWindow).
-                    if let w = loopAnchoredRetrim(ex, newStart: ne) { adopt(w, in: &toAdd[toAdd.count - 1]) }
+                    toAdd[toAdd.count - 1].takeMatter(of: ex.reading, from: ne - es)
                 }
             }
         }
@@ -228,18 +201,8 @@ extension EditViewModel {
         }
         for t in toTrim {
             guard let i = items.firstIndex(where: { $0.id == t.id }) else { continue }
-            // The LEFT edge may have moved back: the curves realign on the matter, which has not
-            // moved (the same rule as `updateTrim`). A trim on the right → a null delta, a no-op.
-            let delta = t.startTime - items[i].startTime
-            items[i].automation   = items[i].automation.shiftedInTime(by: -delta)
-            items[i].markers      = items[i].markers.shiftedInTime(by: -delta)
-            items[i].startTime    = t.startTime
-            items[i].sourceOffset = t.sourceOffset
-            if let ls = t.window.loopStart, let le = t.window.loopEnd, items[i].loopEnabled {
-                items[i].loopRangeStart = ls
-                items[i].loopRangeEnd   = le
-            }
-            items[i].duration     = t.duration
+            // The LEFT edge may have moved: the curves realign on the matter, which has not moved.
+            Self.retrim(&items[i], start: t.startTime, duration: t.duration)
             Self.clampFades(&items[i], clearFadeOut: t.holeLeftPiece)
             syncPosition(items[i])
             engine?.updateFade(in: items[i].fadeIn, fadeOut: items[i].fadeOut,
@@ -262,10 +225,8 @@ extension EditViewModel {
         let minDur = Self.shortestRemnant
 
         struct Trim { let old: SoundObject; let startTime: Double
-                      let window: (sourceOffset: Double, loopStart: Double?, loopEnd: Double?)
                       let duration: Double
-                      var holeLeftPiece = false
-                      var sourceOffset: Double { window.sourceOffset } }
+                      var holeLeftPiece = false }
         var toDelete: [UUID]           = []
         var toTrim:   [Trim]           = []
         var toAdd:    [SoundObject]    = []
@@ -278,7 +239,7 @@ extension EditViewModel {
             // The same crossfade guard as at the top level, and for the same reason.
             if isCrossfadePair(child, ex) { continue }
 
-            guard case .clip(let exFP, _, let exFD, let exSR, let exRev) = ex.kind else {
+            guard ex.isClip else {
                 // An overlapped sibling sub-group: the same rules as clips.
                 groupOps.append(_groupOp(id: ex.id, es: es, ee: ee, ns: ns, ne: ne, minDur: minDur))
                 continue
@@ -290,18 +251,18 @@ extension EditViewModel {
             } else if ns <= es {
                 let d = ee - ne
                 if d < minDur { toDelete.append(ex.id) }
-                else { toTrim.append(Trim(old: ex, startTime: ne, window: overlapWindow(ex, newStart: ne, newDuration: d), duration: d)) }
+                else { toTrim.append(Trim(old: ex, startTime: ne, duration: d)) }
 
             } else if ne >= ee {
                 let d = ns - es
                 if d < minDur { toDelete.append(ex.id) }
-                else { toTrim.append(Trim(old: ex, startTime: es, window: overlapWindow(ex, newStart: es, newDuration: d), duration: d)) }
+                else { toTrim.append(Trim(old: ex, startTime: es, duration: d)) }
 
             } else {
                 let lDur = ns - es
                 let rDur = ee - ne
                 if lDur >= minDur {
-                    toTrim.append(Trim(old: ex, startTime: es, window: overlapWindow(ex, newStart: es, newDuration: lDur), duration: lDur,
+                    toTrim.append(Trim(old: ex, startTime: es, duration: lDur,
                                        holeLeftPiece: true))
                 } else {
                     toDelete.append(ex.id)
@@ -321,12 +282,9 @@ extension EditViewModel {
                         automation: ex.automation.shiftedInTime(by: -(ne - es)),
                         markers: ex.markers.shiftedInTime(by: -(ne - es)),
                         araSource: .some(copiedARASource(of: ex)),
-                        kind: .clip(filePath: exFP, sourceOffset: overlapOffset(ex, newStart: ne, newDuration: rDur),
-                                    fileDuration: exFD, speedRatio: exSR, isReversed: exRev)
+                        kind: ex.kind
                     ))
-                    // A LOOPING clip's right piece: the same pattern through another window — the
-                    // IN/OUT bounds follow its new left edge with the offset (@see overlapWindow).
-                    if let w = loopAnchoredRetrim(ex, newStart: ne) { adopt(w, in: &toAdd[toAdd.count - 1]) }
+                    toAdd[toAdd.count - 1].takeMatter(of: ex.reading, from: ne - es)
                 }
             }
         }
@@ -340,34 +298,17 @@ extension EditViewModel {
             selectedIDs.remove(uid)
         }
         for t in toTrim {
-            // The piece AS TRIMMED: the loop bounds that go with its new offset, not the old ones.
-            var trimmedPiece = t.old
-            trimmedPiece.sourceOffset = t.sourceOffset
-            if let ls = t.window.loopStart, let le = t.window.loopEnd, t.old.loopEnabled {
-                trimmedPiece.loopRangeStart = ls
-                trimmedPiece.loopRangeEnd   = le
-            }
-            let loopBounds = clipLoopFileBounds(trimmedPiece)
-            engine?.updatePosition(t.startTime, duration: t.duration,
-                                   sourceOffset: t.sourceOffset, loopEnabled: t.old.loopEnabled,
-                                   loopRangeStart: loopBounds.start, loopRangeEnd: loopBounds.end,
-                                   forID: t.old.id.uuidString)
-            // The fades of the piece AS TRIMMED, not as it was: a window that has just shrunk can
-            // no longer hold the fade it had (@see `clampFades`).
-            var faded = t.old
-            faded.duration = t.duration
-            Self.clampFades(&faded, clearFadeOut: t.holeLeftPiece)
-            engine?.updateFade(in: faded.fadeIn, fadeOut: faded.fadeOut, forID: t.old.id.uuidString)
+            // The piece AS TRIMMED: its curves realigned on the matter, what it reads, its fades — a window that has
+            // just shrunk can no longer hold the fade it had (@see `clampFades`).
+            var piece = t.old
+            Self.retrim(&piece, start: t.startTime, duration: t.duration)
+            Self.clampFades(&piece, clearFadeOut: t.holeLeftPiece)
+            pushWindow(piece)
+            engine?.updateFade(in: piece.fadeIn, fadeOut: piece.fadeOut, forID: piece.id.uuidString)
             // And its SHAPES, which `updateFade` says nothing of: the hole's left-hand piece has
             // just had its fade-out curve cleared, and this path goes through no `syncPosition`.
-            pushFadeCurveTree(faded)
-            // A trim without going through `syncPosition`: the trimmed sibling's curves, for their part,
-            // are in relative time. They follow its new start on the ENGINE side, and realign on the
-            // matter on the model side if it is the LEFT edge that moved (see `updateTrim`).
-            var trimmed = t.old
-            trimmed.automation = t.old.automation.shiftedInTime(by: -(t.startTime - t.old.startTime))
-            trimmed.startTime  = t.startTime
-            pushAutomation(trimmed)
+            pushFadeCurveTree(piece)
+            pushAutomation(piece)
         }
         for obj in toAdd {
             engineAddClip(obj)
@@ -383,17 +324,7 @@ extension EditViewModel {
             current.removeAll { deleteSet.contains($0.id) }
             for t in toTrim {
                 guard let i = current.firstIndex(where: { $0.id == t.old.id }) else { continue }
-                current[i].automation   = current[i].automation
-                    .shiftedInTime(by: -(t.startTime - current[i].startTime))
-                current[i].markers      = current[i].markers
-                    .shiftedInTime(by: -(t.startTime - current[i].startTime))
-                current[i].startTime    = t.startTime
-                current[i].sourceOffset = t.sourceOffset
-                if let ls = t.window.loopStart, let le = t.window.loopEnd, current[i].loopEnabled {
-                    current[i].loopRangeStart = ls
-                    current[i].loopRangeEnd   = le
-                }
-                current[i].duration     = t.duration
+                Self.retrim(&current[i], start: t.startTime, duration: t.duration)
                 Self.clampFades(&current[i], clearFadeOut: t.holeLeftPiece)
             }
             current.append(contentsOf: toAdd)

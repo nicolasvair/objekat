@@ -1,12 +1,14 @@
-// The loop-anchored retrim of a LOOPING clip (`Shared/LoopRetrim.swift`), asserted with no screen.
+// The loop-anchored retrim of a LOOPING clip (`Shared/ClipReading.swift`, `Shared/LoopRetrim.swift`), asserted with no screen.
 //
-//     swiftc -parse-as-library ../objekat/Shared/LoopRetrim.swift test_loop_retrim.swift -o /tmp/looptrim && /tmp/looptrim
+//     swiftc -parse-as-library ../objekat/Shared/LoopRetrim.swift ../objekat/Shared/ClipReading.swift \
+//         ../objekat/SoundObject/{SpeedWarp,Automation,AutomationCurveMath,AutomationCurveShape}.swift shim_send_range.swift \
+//         test_loop_retrim.swift -o /tmp/looptrim && /tmp/looptrim
 //
 // A model of what is HEARD stands in for the engine: at timeline instant `t`, a clip whose left
 // edge is at `startTime`, entering its file at `sourceOffset`, with IN/OUT bounds `a`/`b` (local
 // seconds) plays the file at
 //     fileIN + posmod(t − g, P)·v     with  g = startTime + min(0, a),  P = (b − a)
-// (the engine's loop reader and `WaveformDrawing.LoopFold`). The retrim must leave that function
+// (the engine's loop reader and the drawing, @see ClipReading). The retrim must leave that function
 // unchanged at every instant that stays inside the window.
 // Exit: 0 if every assertion passes, 1 otherwise.
 
@@ -41,10 +43,10 @@ struct Clip {
 
     /// The window's left edge goes to `newStart`.
     func retrimmed(to newStart: Double) -> Clip {
-        guard let w = LoopRetrim.anchored(startTime: start, sourceOffset: so, speedRatio: v,
-                                          fileLoopIn: fileIn, fileLoopOut: fileOut,
-                                          newStart: newStart) else { return self }
-        return Clip(start: newStart, so: w.sourceOffset, v: v, a: w.loopStart, b: w.loopEnd)
+        let w = ClipReading(sourceOffset: so, duration: 100, fileDuration: 0, warp: SpeedWarp(staticRate: v),
+                            isReversed: false, loopStart: a, loopEnd: b)
+            .window(movedBy: newStart - start, duration: 100 - (newStart - start), warp: SpeedWarp(staticRate: v))
+        return Clip(start: newStart, so: w.sourceOffset, v: v, a: w.loopStart!, b: w.loopEnd!)
     }
 }
 
@@ -127,9 +129,11 @@ func maxDiff(_ x: Clip, _ y: Clip, from: Double, to: Double) -> Double {
     check("T7 slice: identical", maxDiff(slice, t7, from: 1.1, to: 4) < 1e-6)
     check("T7 slice: stays within [fileIN, fileOUT)", t7.so >= 0.25 - 1e-9 && t7.so < 0.75, "\(t7.so)")
 
-    // ── no period → nil (the ordinary trim stays in charge) ──────────────────────────────────
-    check("degenerate loop: nil", LoopRetrim.anchored(startTime: 0, sourceOffset: 0, speedRatio: 1,
-                                                       fileLoopIn: 0.5, fileLoopOut: 0.5, newStart: 1) == nil)
+    // ── no period → no lap (the ordinary trim stays in charge) ───────────────────────────────
+    let flat = ClipReading(sourceOffset: 0, duration: 4, fileDuration: 0, warp: SpeedWarp(staticRate: 1),
+                           isReversed: false, loopStart: 0.5, loopEnd: 0.5)
+    check("degenerate loop: no lap, the offset follows the edge", flat.lap == nil
+          && near(flat.window(movedBy: 1, duration: 3, warp: SpeedWarp(staticRate: 1)).sourceOffset, 1))
 
     // ── a zero trim changes nothing ─────────────────────────────────────────────────────────
     let t0 = base.retrimmed(to: 2)

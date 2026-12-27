@@ -8,7 +8,7 @@ import Foundation
 //     touch follow their material (SpeedWarp.reflowed), the duration becomes the time the SAME
 //     source range takes at the new speed — `D' = W_new⁻¹(W_old(D))`, bounded by the neighbour
 //     (the matter is then cropped, decision of 10 December 2026) — and everything else stored in
-//     the object's time (the other curves, the markers, the fades) is carried by
+//     the object's time (the other curves, the markers, the fades, the loop's bounds) is carried by
 //     `t → W_new⁻¹(W_old(t))`, so it stays in front of what it named.
 //
 //   • THE ENGINE. The curve travels as a knot string (`SpeedWarp.engineString`) through
@@ -62,7 +62,12 @@ extension EditViewModel {
             obj.fadeOut = fo
             obj.duration = D2
             // Reverse: the window keeps its LEFT edge, i.e. the END of its source range.
-            let newSO = rev ? max(0, so + span - newWarp.source(at: D2)) : so
+            // Looping, it may start before the file (@see ClipReading.sourceOffset).
+            let entrySO = so + span - newWarp.source(at: D2)
+            let newSO = rev ? (obj.loopEnabled ? entrySO : max(0, entrySO)) : so
+            // The loop's bounds keep framing the same matter: the laps stay as many, each at the speed it falls on.
+            obj.loopRangeStart = before.loopRangeStart.map(carry)
+            obj.loopRangeEnd   = before.loopRangeEnd.map(carry)
             obj.kind = .clip(filePath: fp, sourceOffset: newSO, fileDuration: fd,
                              speedRatio: staticSpeed, isReversed: rev)
         }
@@ -110,6 +115,8 @@ extension EditViewModel {
             obj.fadeIn = origin.fadeIn
             obj.fadeOut = origin.fadeOut
             obj.kind = origin.kind
+            obj.loopRangeStart = origin.loopRangeStart
+            obj.loopRangeEnd = origin.loopRangeEnd
         }
         return (origin, true)
     }

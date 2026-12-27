@@ -70,7 +70,7 @@ enum MidiContentWindow {
 
     /// Where a looping clip's pattern goes when the clip's LEFT edge moves by `shift` beats (positive = in):
     /// the pattern stays anchored on the timeline, the edge only moves the window over it — the rule of a
-    /// looping audio clip (@see LoopRetrim.anchored) and of a group's porthole.
+    /// looping audio clip (@see ClipReading.window) and of a group's porthole.
     ///
     /// `loopIn` / `loopOut`: beats, local to the current edge. An IN inside the block plays ON the left
     /// edge (the existing convention), so the cycle under way starts at `min(0, IN)`. The result is the

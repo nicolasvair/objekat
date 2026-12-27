@@ -57,7 +57,7 @@ enum VideoThumbnailDrawing {
 
         /// Local time (0 = the picture's start) → source time, nil past the file (no frozen frame).
         func sourceTime(_ u: Double) -> Double? {
-            let folded = VideoResolver.foldPicture(localTime: u, loop: loop, isReversed: isReversed)
+            let folded = VideoResolver.foldPicture(localTime: u, loop: loop)
             let s = WaveformShaping.sourceTime(localTime: folded, sourceOffset: sourceOffset,
                                                duration: duration, speedRatio: speed, isReversed: isReversed)
             guard s >= 0, fileDuration <= 0 || s < fileDuration else { return nil }

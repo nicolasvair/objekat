@@ -170,7 +170,9 @@ Pas prouvé : la note MIDI tenue, une réverbe (le plugin du morceau droit est u
 - ☐ La forme d'onde montre-t-elle bien ce qu'on entend ?
 - ☐ Consolider le tout : même son.
 
-**Fait par la nuit** : —
+**Fait par la nuit** : codé, branche locale `delicat/E-GRP-06` (partie de `delicat/E-EDI-07` ; patch moteur 0066, non publié).
+Prouvé sur des exports relus, deux moteurs, contre un calcul Python à part : les 8 combinaisons sur 10 tours (et à 0,5, 1,07 et 1,5) ; bords tirés, repères déplacés, coupes, zones supprimées ou collées, clip recouvert, dans un groupe, dans un groupe en boucle, sous le zéro, enregistré puis rouvert, consolidé et rouvert ; lecture sur la carte simulée ; 6 séries de 30 gestes au hasard, tout annulé puis tout refait : même projet, même son. Le modèle de la forme d'onde dit la même place du fichier que le calcul, au repos et pendant qu'on tire un bord.
+Pas prouvé : le dessin lui-même (rien n'a été regardé), l'écoute, une vraie carte. Les 48 échantillons de fichier de chaque côté d'une jointure de tour (96 pour un consolidé et aux bouts du fichier) sont laissés de côté : les deux moteurs y arrondissent le saut.
 
 ## 12. E-EDI-06 — ⌘Z dans un consolidé ouvert
 

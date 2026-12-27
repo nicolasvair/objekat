@@ -434,7 +434,7 @@ struct AudioFileZoneView: View {
         Button { actions.onToggleLoop?() } label: {
             Text(L("synoptic.loop.label"))
                 .font(.system(size: 9, weight: .medium))
-                .foregroundStyle(file.isLooping ? Color.white : Color.secondary.opacity((file.isReversed || file.ara != nil) ? 0.4 : 1))
+                .foregroundStyle(file.isLooping ? Color.white : Color.secondary.opacity(file.ara != nil ? 0.4 : 1))
                 .padding(.horizontal, 6).frame(height: 16)
                 .background(RoundedRectangle(cornerRadius: 4)
                     .fill(file.isLooping ? Color.accentColor : Color.secondary.opacity(0.18)))
@@ -442,11 +442,8 @@ struct AudioFileZoneView: View {
                     .strokeBorder(Color.secondary.opacity(0.35)))
         }
         .buttonStyle(.plain)
-        .disabled(file.isReversed || file.ara != nil)
-        // Looping is not handled in reverse yet: the source anchor is recomputed from the
-        // length, which becomes unbounded precisely when looping (@see [[loop-item-plan]]).
+        .disabled(file.ara != nil)
         .help(file.ara != nil ? L("synoptic.ara.timeLocked")
-              : file.isReversed ? L("synoptic.loop.unavailableReversed")
               : file.isLooping ? L("synoptic.loop.on")
               : L("synoptic.loop.off"))
     }

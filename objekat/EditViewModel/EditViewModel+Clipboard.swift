@@ -511,7 +511,7 @@ extension EditViewModel {
 
             switch entry.item.kind {
 
-            case .clip(let fp, let so, let fd, let sr, let rev):
+            case .clip:
                 // The consolidated link is ALWAYS kept (even trimmed): any piece of an
                 // instance stays linked to its definition (consistent with the split).
                 var frag = entry.item.derivedCopy(
@@ -526,17 +526,10 @@ extension EditViewModel {
                     automation: fragAutomation,
                     markers: fragMarkers,
                     araSource: .some(copiedARASource(of: entry.item)),
-                    kind: .clip(filePath: fp, sourceOffset: so + (fragStart - s) * sr,
-                                fileDuration: fd, speedRatio: sr, isReversed: rev)
+                    kind: entry.item.kind
                 )
-                // A LOOPING clip's fragment is the same pattern seen through another window: the
-                // IN/OUT bounds follow the fragment's start with the offset (@see loopAnchoredRetrim).
-                // Read from the entry's ABSOLUTE start `s` (the frame `fragStart` lives in).
-                var whole = entry.item
-                whole.startTime = s
-                if fragStart != s, let w = loopAnchoredRetrim(whole, newStart: fragStart) {
-                    adopt(w, in: &frag)
-                }
+                // The same sound seen through the zone's window (@see ClipReading.window).
+                frag.takeMatter(of: entry.item.reading, from: fragStart - s)
                 fragments.append(frag)
 
             case .midiClip:
@@ -747,7 +740,9 @@ extension EditViewModel {
                     let fo = EditViewModel.fadeOutAnchoredAtStart(oldDuration: o.duration,
                                                                   oldFadeOut: o.fadeOut,
                                                                   newDuration: lo - s)
+                    let whole = o.reading
                     o.duration = lo - s
+                    o.takeMatter(of: whole, from: 0)
                     o.fadeOut  = fo
                     EditViewModel.clampFades(&o)
                 }
@@ -795,15 +790,11 @@ extension EditViewModel {
                     let fi = EditViewModel.fadeInAnchoredAtEnd(oldStart: s,
                                                                oldFadeIn: obj.fadeIn,
                                                                newStart: hi)
-                    // A LOOPING clip keeps its pattern anchored: the offset AND the IN/OUT bounds
-                    // follow the new left edge (@see loopAnchoredRetrim) — read before the start moves.
-                    let loopWindow = loopAnchoredRetrim(obj, newStart: obj.startTime + delta)
+                    let whole = obj.reading   // before the start moves
                     obj.startTime    += delta
                     // A MIDI clip has no source offset: its notes are relative to its start, so they
                     // are laid in the new frame (and a looping one's bounds with them).
                     if obj.isMIDI { adopt(midiPiece(of: obj, from: delta, freshIDs: false), in: &obj) }
-                    else if let loopWindow { adopt(loopWindow, in: &obj) }
-                    else { obj.sourceOffset += delta * obj.speedRatio }  // timeline delta → source = delta×speed
                     obj.duration      = e - hi
                     obj.fadeIn        = fi
                     EditViewModel.clampFades(&obj)   // the mirror of the branch above
@@ -811,6 +802,7 @@ extension EditViewModel {
                     // (the same rule as `updateTrim`).
                     obj.automation    = obj.automation.shiftedInTime(by: -delta)
                     obj.markers       = obj.markers.shiftedInTime(by: -delta)
+                    obj.takeMatter(of: whole, from: delta)
                     // A porthole: the block has just advanced without the pattern moving, so its
                     // bounds and its content are laid on the repeat under way at the new edge, which
                     // leaves the loop in phase. The bounds become negative, like the right half of a
@@ -845,7 +837,9 @@ extension EditViewModel {
                         let fo = EditViewModel.fadeOutAnchoredAtStart(oldDuration: o.duration,
                                                                       oldFadeOut: o.fadeOut,
                                                                       newDuration: lo - s)
+                        let whole = o.reading
                         o.duration = lo - s
+                        o.takeMatter(of: whole, from: 0)
                         o.fadeOut  = fo
                         EditViewModel.clampFades(&o)
                     }
@@ -858,7 +852,13 @@ extension EditViewModel {
                 // Both pieces survive (the hole sits BETWEEN them): the mappings aimed at the object follow the answer
                 // the gesture settled before it began (@see EditViewModel+MappingCut).
                 noteMappingSplit(before: beforeHole, id: id, newID: rightID, keeping: nil)
-                update(id: id) { $0.duration = lo - s; $0.fadeOut = 0; EditViewModel.clampFades(&$0) }
+                update(id: id) { o in
+                    let whole = o.reading
+                    o.duration = lo - s
+                    o.takeMatter(of: whole, from: 0)
+                    o.fadeOut = 0
+                    EditViewModel.clampFades(&o)
+                }
                 if let obj = find(id: id) {
                     syncPosition(obj)
                     if obj.isClip || obj.isMIDI {
@@ -939,7 +939,8 @@ extension EditViewModel {
             let tailIn = absEnd   <= cutHi + SliverFloor.duration
 
             switch child.kind {
-            case .clip(let fp, let so, let fd, let sr, let rev):
+            case .clip:
+                let whole = child.reading
                 if headIn && tailIn {
                     // entirely inside the range: deleted
                     engine?.removeSoundObject(withID: child.id.uuidString)
@@ -950,11 +951,8 @@ extension EditViewModel {
                     var c = child
                     c.duration = cutLo - absStart
                     c.fadeOut  = 0
-                    let loopBounds = clipLoopFileBounds(c)
-                    engine?.updatePosition(c.startTime, duration: c.duration,
-                                           sourceOffset: so, loopEnabled: c.loopEnabled,
-                                           loopRangeStart: loopBounds.start, loopRangeEnd: loopBounds.end,
-                                           forID: c.id.uuidString)
+                    c.takeMatter(of: whole, from: 0)
+                    pushWindow(c)
                     engine?.updateFade(in: c.fadeIn, fadeOut: 0, forID: c.id.uuidString)
                     pushAutomation(c)   // the start is unchanged, but the curve follows the geometry pushed
                     updated.append(c)
@@ -963,20 +961,13 @@ extension EditViewModel {
                     // overlaps cutHi: truncate the start at cutHi
                     let delta = cutHi - absStart
                     var c = child
-                    // A LOOPING clip keeps its pattern anchored: the offset AND the IN/OUT bounds follow
-                    // the new left edge (@see loopAnchoredRetrim); any other clip advances by delta × speed.
-                    if let w = loopAnchoredRetrim(child, newStart: cutHi) { adopt(w, in: &c) }
-                    else { c.sourceOffset += delta * sr }
                     c.startTime     = cutHi
                     c.duration      = absEnd - cutHi
                     c.fadeIn        = 0
                     c.automation    = child.automation.shiftedInTime(by: -delta)
                     c.markers       = child.markers.shiftedInTime(by: -delta)
-                    let loopBounds = clipLoopFileBounds(c)
-                    engine?.updatePosition(c.startTime, duration: c.duration,
-                                           sourceOffset: c.sourceOffset, loopEnabled: c.loopEnabled,
-                                           loopRangeStart: loopBounds.start, loopRangeEnd: loopBounds.end,
-                                           forID: c.id.uuidString)
+                    c.takeMatter(of: whole, from: delta)
+                    pushWindow(c)
                     engine?.updateFade(in: 0, fadeOut: c.fadeOut, forID: c.id.uuidString)
                     pushAutomation(c)   // the start has moved → so has the edit time of the points
                     updated.append(c)
@@ -993,11 +984,8 @@ extension EditViewModel {
                     left.fadeOutCurve = Self.freshCutCurve
                     left.automation = autoL
                     left.markers    = markL
-                    let loopBounds = clipLoopFileBounds(left)
-                    engine?.updatePosition(left.startTime, duration: left.duration,
-                                           sourceOffset: so, loopEnabled: left.loopEnabled,
-                                           loopRangeStart: loopBounds.start, loopRangeEnd: loopBounds.end,
-                                           forID: left.id.uuidString)
+                    left.takeMatter(of: whole, from: 0)
+                    pushWindow(left)
                     engine?.updateFade(in: left.fadeIn, fadeOut: 0, forID: left.id.uuidString)
                     pushAutomation(left)
                     // The cleared SHAPE too: the engine still holds the window plugin of the
@@ -1018,11 +1006,9 @@ extension EditViewModel {
                         automation: autoR.shiftedInTime(by: -(cutHi - cutLo)),
                         markers: markR.shiftedInTime(by: -(cutHi - cutLo)),
                         araSource: .some(copiedARASource(of: child)),
-                        kind: .clip(filePath: fp, sourceOffset: so + (cutHi - absStart) * sr,
-                                    fileDuration: fd, speedRatio: sr, isReversed: rev)
+                        kind: child.kind
                     )
-                    // A LOOPING clip's right half: the same pattern through another window.
-                    if let w = loopAnchoredRetrim(child, newStart: cutHi) { adopt(w, in: &right) }
+                    right.takeMatter(of: whole, from: cutHi - absStart)
                     engineAddClip(right)   // the clip is absolute on its track
                     engine?.assignObject(right.id.uuidString, toGroupFolder: groupID.uuidString)
                     syncSends(right)

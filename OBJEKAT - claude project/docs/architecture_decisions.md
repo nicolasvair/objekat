@@ -534,13 +534,25 @@ content was OUTSIDE its bounds, hence silent; cutting it emptied it. When the le
 local bounds rebase by `−delta` so as to leave the IN point at its **absolute** place: that is what
 keeps the phase, the engine reading `loopStart` in edit seconds.
 
-### Decision: reverse is EXCLUDED, not "not done yet"
+### Decision: an audio clip loops, plays backwards and carries a speed curve, in any combination (27 December 2026)
 
-`offsetSourceSecs` serves as the anchor both for the offset and for the loop, and is recomputed in
-reverse from `duration` — and it is precisely `duration` that becomes unlimited under a loop. Once
-the material is exhausted, the period computed equals the window itself: the "loop" never loops.
-Guarded at two levels (the model's `canLoop`, and the engine), and switching to reverse cuts an active
-loop. Repairable by giving the anchor a fixed point independent of `duration`; not done.
+Reverse was EXCLUDED at first, "repairable by giving the anchor a fixed point independent of
+`duration`". That fixed point is the clip's ENTRY: the place of the file read at its left edge
+(`sourceOffset` forwards, `sourceOffset + W(duration)` backwards). The pattern [IN, OUT] is folded in
+**source seconds consumed since the edge**, `x = W(t)`, never in clip time: a speed curve then runs over
+the laps without cutting them, and the laps of a reversed clip go from the pattern's end to its start.
+One unit says it all, `Shared/ClipReading.swift` (pure, `tools/test_clip_reading.swift`), read by the
+drawing, the trims, the cuts, the overwrites, the consolidation; the two engines have their own copy
+of the same arithmetic, held to it by `tools/scenario_loop_reverse_speed.py`.
+
+Three things follow:
+
+- **`sourceOffset` may be negative** on a looping reversed clip: the window is longer than what
+  precedes its entry. Only the pattern has to be inside the file.
+- **Turning a looping clip round turns each lap in its place**: edges, seams, curves and marks do
+  not move. (Without a loop, the whole window is mirrored, its curves and marks with it.)
+- **The curve belongs to the window, not to the pattern**: each lap has the speed of the moment it
+  is played at, and two laps may not last the same time.
 
 ### The engine patch that came out of it (`0030`)
 
@@ -1238,8 +1250,6 @@ and the rendering of the timeline blocks moved to SwiftUI's `Canvas`.*
 - **Real-time MIDI recording** — a `ContainerClip` is not an input destination: it
   will take a buffer track then a move of the clip. It is the only step of the MIDI plan left
   open.
-- **A loop in reverse** — deliberately excluded (see "An object's loop"); to be reopened by giving the
-  anchor a fixed point independent of `duration`.
 - **Multi-threading the containers** — feasible, set aside. Three obstacles not to underestimate: a
   pool of real threads per container (unthinkable with "1000 groups"), nested pools,
   and propagating the sound card's `AudioWorkgroup`. Only to be reopened if a profile shows

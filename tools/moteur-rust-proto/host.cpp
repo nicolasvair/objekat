@@ -430,13 +430,16 @@ static void addItem (Plan& p, const juce::var& it, int parent, bool underHost = 
     if (type == "clip") {
         n.kind = OP_CLIP; n.offset = num (kind, "sourceOffset"); n.speed = num (kind, "speedRatio", 1); n.reversed = (bool) kind["isReversed"];
         if (auto k = speedKnots (laneOf (p, "speed")); ! k.empty()) { p.warps.push_back (std::move (k)); n.warp = p.warps.back().data(); n.num_warp = (int32_t) p.warps.back().size(); n.speed = 1; }
-        if ((bool) it["loopEnabled"] && ! n.reversed) {
+        // La source parcourue depuis le bord gauche, courbe de vitesse comprise.
+        auto travelled = [&n] (double t) { return n.num_warp ? op_warp_source (n.warp, n.num_warp, t) : t * n.speed; };
+        const bool looped = (bool) it["loopEnabled"]; const double from = n.offset;
+        if (looped && ! n.reversed) {
             // Bornes en secondes LOCALES à l'objet dans le projet, en secondes du FICHIER dans le moteur
             // (même conversion que EditViewModel.clipLoopFileBounds) ; la phase au bord gauche est offset - IN.
-            const double so = n.offset, len = num (kind, "fileDuration", 1e9);
-            n.loop_in = std::max (0.0, so + num (it, "loopRangeStart") * n.speed);
-            n.loop_out = std::min (len, so + num (it, "loopRangeEnd", n.duration) * n.speed);
-            if (n.loop_out > n.loop_in) n.offset = std::max (0.0, so - n.loop_in);
+            const double len = num (kind, "fileDuration", 1e9);
+            n.loop_in = std::max (0.0, from + travelled (num (it, "loopRangeStart")));
+            n.loop_out = std::min (len, from + travelled (num (it, "loopRangeEnd", n.duration)));
+            if (n.loop_out > n.loop_in) n.offset = std::max (0.0, from - n.loop_in);
         }
         const auto path = kind["filePath"].toString();
         auto found = p.soundIndex.find (path);
@@ -466,7 +469,13 @@ static void addItem (Plan& p, const juce::var& it, int parent, bool underHost = 
         // À rebours, l'entrée se compte depuis la fin du fichier, et c'est le bord DROIT de l'objet qui la fixe.
         if (n.reversed && p.loadAudio) {
             const auto& s = *p.sounds[(size_t) n.source];
-            n.offset = std::max (0.0, (double) s.frames / s.sr - n.offset - (n.num_warp ? op_warp_source (n.warp, n.num_warp, n.duration) : n.duration * n.speed));
+            const double len = (double) s.frames / s.sr, entry = from + travelled (n.duration);
+            n.offset = std::max (0.0, len - entry);
+            // Bouclé, le motif est joué depuis sa fin : compté de là, il va de len - OUT à len - IN, et la phase est OUT - entrée.
+            if (looped) {
+                const double in = std::max (0.0, entry - travelled (num (it, "loopRangeEnd", n.duration))), out = std::min (len, entry - travelled (num (it, "loopRangeStart")));
+                if (out > in) { n.loop_in = len - out; n.loop_out = len - in; n.offset = std::max (0.0, out - entry); }
+            }
         }
     } else if (type == "group") {
         n.kind = OP_GROUP;

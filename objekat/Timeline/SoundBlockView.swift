@@ -219,7 +219,7 @@ struct SoundBlockView: View {
                     clipDuration: effectiveDuration,
                     speedRatio: object.speedRatio,
                     isReversed: object.isReversed,
-                    speedWarp: object.speedCurveWarp,
+                    speedWarp: geo.effectiveSpeedWarp,
                     gain: waveformGain.from(previewTrimDX / pixelsPerSecond),
                     fadeIn: effectiveFadeIn,
                     fadeOut: effectiveFadeOut,

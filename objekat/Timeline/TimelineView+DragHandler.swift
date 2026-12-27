@@ -1567,13 +1567,15 @@ extension TimelineView {
         var minDt = -Double.infinity
         var maxDt =  Double.infinity
         for c in clips {
-            let sp = max(c.speedRatio, 0.0001)
+            // The rate the matter is heard at on the left edge: under a speed curve there is no single one, and the
+            // hand holds the clip by its entry.
+            let sp = max(c.speedWarp.rate(at: 0), 0.0001)
             anchors[c.id] = (c.sourceOffset, sp, c.isReversed)
-            // Pulling the content to the right consumes what is available BEFORE the left edge,
-            // and the other way round — both margins already know how to swap in reverse
-            // (@see contentRoomBefore/After).
-            maxDt = min(maxDt, c.contentRoomBefore)
-            minDt = max(minDt, -c.contentRoomAfter)
+            // How far the content slides before its file runs out on one side (@see EditViewModel.slipRange).
+            guard let range = EditViewModel.slipRange(c) else { continue }
+            let before = (c.sourceOffset - range.lowerBound) / sp, after = (range.upperBound - c.sourceOffset) / sp
+            maxDt = min(maxDt, c.isReversed ? after : before)
+            minDt = max(minDt, c.isReversed ? -before : -after)
         }
         slipDrag = SlipDragState(anchors: anchors, minDt: minDt, maxDt: maxDt)
         return true

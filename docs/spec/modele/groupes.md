@@ -16,7 +16,7 @@ Interface : [../interface/groupes.md](../interface/groupes.md) · Son : [../mote
 - **M-GRP-07** Un clip, un clip MIDI ou un groupe peut boucler. Sa fenêtre est un hublot sur un motif répété, sans bord propre.
 - **M-GRP-08** Couper donne deux hublots sur le même motif. Le contenu garde son ordre : dans un groupe, ce qui précède le nouveau bord reste là, caché. **[écart E-GRP-07]**
 - **M-GRP-09** Rogner la tête laisse les tours à leur place.
-- **M-GRP-10** Un clip peut à la fois boucler, être inversé et porter une courbe de vitesse. **[écart E-GRP-06]**
+- **M-GRP-10** Un clip peut à la fois boucler, être inversé et porter une courbe de vitesse.
 - **M-GRP-11** Changer la vitesse d'un objet en boucle garde le nombre de répétitions.
 
 ## Infini

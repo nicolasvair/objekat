@@ -705,7 +705,15 @@ Checked as still biting: `develop` still had the linear `std::find`.
   the next graph, which gave the new content to the old graph (it now hands over its time only); a reversed or proxied clip
   released its file 600 ms after ANY change, silencing every clip that reads it; and nobody could tell when the audio thread had
   taken the new graph (`isNewPlaybackGraphPending`). Commit `a54fec25221` (local branch `delicat/0065-coupe-en-lecture`, on top of
-  0062), **not published**. `0063` and `0064` are reserved by other local branches. The next free number is `0066`.
+  0062), **not published**. `0063` and `0064` are reserved by other local branches.
+- `0066` — **a clip under a speed curve keeps to the curve, and an abandoned reversal leaves no file** (27 December 2026;
+  `tools/scenario_loop_reverse_speed.py`). The resampler slides from the ratio of one block to the next one's over the block, so
+  under a curve it read less than the block spans and lagged by some 130 samples x (speed - 1): the block is now read in slices of
+  16 to 32 frames, each at its own mean speed and from its own place in the file. And a `ReverseRenderJob` cancelled because its
+  last clip had gone (grouped, undone, another project opened) took the cancellation for a failure and copied the FORWARD file in
+  place of the reversed one: every later clip on that file, played backwards, was heard forwards for the whole session. **A project
+  with a speed curve sounds a few milliseconds at most away from before.** Commit `d008a77a036` (local branch
+  `delicat/0066-courbe-a-l-heure`, on top of 0065), **not published**. The next free number is `0067`.
 
 **Not carried over:** the 3.2 series' `0002-wavenode-dynamic-offset-time-for-varispeed` (the
 `.patch` file no longer exists anywhere; the commit it carried survives only on the local engine
@@ -748,8 +756,8 @@ does not go through the script. Patch `0031` settles it in the branch itself: ju
 HTTPS, same repository, same commit.
 
 Verification: `git -C tracktion_engine log --oneline 494e91d2ff5..HEAD | wc -l`
-must give as many as there are archives in the active series — today **61** (`0001`→`0065`, holes at
-`0004`, `0010`, `0063` and `0064`). On THIS machine's branch it gives **63**: the history there also
+must give as many as there are archives in the active series — today **62** (`0001`→`0066`, holes at
+`0004`, `0010`, `0063` and `0064`). On THIS machine's branch it gives **64**: the history there also
 holds a perf patch and its revert (`a1d7c5b13ae`, `43f32a1e866`), whose sum is nothing. That number moves
 with every patch added and with every one set aside; `ls engine-patches/3.5/0*.patch | wc -l`
 says it without getting it wrong.

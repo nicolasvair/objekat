@@ -203,8 +203,8 @@ with ObjekatClient(SOCK) as c:
         check("reverse export: %.0f Hz at %.1f s (got %.1f)" % (expect, t, f), abs(f - expect) / expect < 0.02, f)
     cmd("edit.undo")
 
-    st = cmd("object.get", id=a)
-    check("loop refused under a curve", st.get("can_loop") in (None, False), st.get("can_loop"))
+    cmd("object.set_loop", id=a, enabled=True)
+    check("a loop and a curve live together", obj(a).get("loop") is True, obj(a))      # (@see scenario_loop_reverse_speed.py)
 
 print("ALL PASS" if not fails else "%d FAIL" % len(fails))
 sys.exit(1 if fails else 0)

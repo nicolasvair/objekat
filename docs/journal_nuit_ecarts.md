@@ -129,3 +129,32 @@ Choix que la spec ne tranchait pas. Le plus réversible a été pris.
 - **Vu, pas corrigé** : le moteur Rust démarre la lecture d'un objet en boucle avec un petit trou (moins de 300 échantillons, dans les 100 premières ms). Sans rapport avec la coupe ; le test laisse ces 100 ms de côté.
 - **Non-régressions** : 36 scénarios, deux moteurs : 34 verts ; `resample_quality`, trop long pour le lanceur, passe seul (307 sur 307, en direct et sur copie, deux moteurs). `midi_mute` sous Tracktion rate 2 à 5 comparaisons « bit pour bit », jamais les mêmes ; il en rate autant sans ce patch (2 et 3 sur deux passages).
 - **Pour l'union** : le patch 0064 (E-MIX-18) touche aussi `ContainerClipNode` ; les deux branches moteur sont à réunir. `OBJVirtualAudioDevice.h` est aussi modifié par E-AUD-06 et E-MID-06.
+
+### E-GRP-06 : boucle, inversion et courbe de vitesse ensemble (branche locale `delicat/E-GRP-06`, partie de `delicat/E-EDI-07`)
+- **Pourquoi cette base** : E-EDI-07 change le lecteur de fichier du moteur (patch 0065), dont ce travail a besoin.
+- **Peut casser** : tout ce qui calcule où un clip lit son fichier : bords, coupes, zones, clips recouverts, consolidés, forme d'onde, vignettes vidéo. **On le verrait** : l'export comparé, échantillon par échantillon, à un calcul fait à part.
+- **Trouvé** :
+  - (1) boucle refusée en inversé et sous une courbe, par le modèle et par les deux moteurs ;
+  - (2) Tracktion : sous une courbe de vitesse, le son était en retard sur la courbe, d'environ 130 échantillons × (vitesse − 1) ;
+  - (3) Tracktion : un clip inversé puis groupé, annulé ou fermé aussitôt laissait un faux fichier inversé, et le son se jouait **à l'endroit** jusqu'à la fermeture ;
+  - (4) consolider un clip à courbe de vitesse appliquait la courbe deux fois ;
+  - (5) Tracktion : rouvrir puis fermer un consolidé en boucle cuisait la boucle dans son fichier ;
+  - (6) supprimer ou copier une zone d'un clip inversé ou à courbe ignorait l'inversion et la courbe ;
+  - (7) réparer le lien d'un clip en boucle, ou refermer un consolidé en boucle, coupait les tours ;
+  - (8) après un bord gauche tiré, une vidéo en boucle ne montrait pas le tour qu'on entend.
+- **Fait** : une seule règle pour tous, `Shared/ClipReading.swift` : la boucle replie la source consommée, pas le temps. Patch moteur 0066 pour (2) et (3). Bouton Boucle actif en inversé. Nouvelle commande de test `debug.waveform_reading`.
+- **Testé** : `scenario_loop_reverse_speed.py`, 13 parties, 374 vérifications par moteur, toutes vertes sur les deux. `test_clip_reading.swift`, 200 000 vérifications contre une marche pas à pas dans le fichier. Ni vu ni écouté.
+- **À confirmer** :
+  - inverser un clip en boucle retourne chaque tour à sa place ; courbes et marqueurs ne bougent pas (sans boucle, tout est retourné comme avant) ;
+  - éteindre la boucle garde le bord gauche et raccourcit à la matière qui reste, dans les deux sens ;
+  - changer la courbe garde le nombre de tours, donc change la longueur ;
+  - glisser le contenu d'un clip en boucle déplace le motif dans le fichier ;
+  - le patch change de quelques millisecondes au plus le son des projets qui ont une courbe de vitesse ;
+  - un clip à courbe **déjà consolidé** garde la double application : seuls les nouveaux sont justes.
+- **Vu, pas corrigé** :
+  - une boucle dont la durée n'est pas un nombre entier d'échantillons est arrondie : jusqu'à un demi-échantillon de dérive par tour, deux moteurs, comme avant ;
+  - une courbe de vitesse posée sur un consolidé : l'ouvrir la montre à vitesse 1 avec la longueur de la courbe, et son recalage après un changement de contenu ignore la courbe ;
+  - couper un clip partage ses courbes : tirer ensuite un morceau au-delà de la coupe ne retrouve pas la courbe de l'autre (règle de toutes les courbes) ;
+  - une image dont les repères de boucle dépassent le fichier ne raccourcit pas son motif comme le son.
+- **Non-régressions** : 63 scénarios, deux moteurs. Rouges, tous dans la liste de référence ci-dessus : `consolidate`, `group_heal`, `insert_time`, `nested_group_waveform`, `waveform_open_spill`, `export_regions` (Rust) ; pour les deux premiers, les mêmes vérifications échouent sur l'app du 25 décembre. `ara` dépasse le délai sous Tracktion, comme avant. Pas jouables par ce lanceur : `waveform_cache` et `canvas_nested` (il leur faut une fenêtre ou une scène). `export_queue`, `group_loop_cut` et `video_group_sync`, ratés ou trop longs à cinq de front, passent seuls. Tests Swift : `cross_project_import` et `video_model` ne se compilent pas, leur ligne de compilation oublie des fichiers sans rapport avec ce travail.
+- **Pour l'union** : le patch 0066 est posé sur 0065 et touche `tracktion_WaveNode.cpp`. Tout calcul de `sourceOffset` ou de bornes de boucle passe par `takeMatter(of:from:)` ; `loopAnchoredRetrim`, `adopt` et `splitSourceOffsets` n'existent plus. `sourceOffset` peut être négatif (clip en boucle inversé). `tools/sound_object.files` a deux lignes de plus.

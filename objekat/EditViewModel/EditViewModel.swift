@@ -2372,12 +2372,22 @@ final class EditViewModel {
         update(id: id) { obj in
             guard case .clip(let fp, let so, let fd, let sr, let was) = obj.kind else { return }
             guard was != reversed else { return }
+            // LOOPING: each lap is heard backwards in its own place (@see ClipReading.reversedInPlace). Nothing turns
+            // inside the window: its curves and its marks were laid on the laps, which have not moved.
+            if let turned = obj.reading?.reversedInPlace() {
+                obj.kind = .clip(filePath: fp, sourceOffset: turned.sourceOffset, fileDuration: fd,
+                                 speedRatio: sr, isReversed: reversed)
+                obj.loopRangeStart = turned.loopStart
+                obj.loopRangeEnd   = turned.loopEnd
+                return
+            }
             obj.kind = .clip(filePath: fp, sourceOffset: so, fileDuration: fd,
                              speedRatio: sr, isReversed: reversed)
-            // The loop is not handled in reverse (@see SoundObject.canLoop, [[loop-item-plan]]):
-            // if the loop has to be cut in order to reverse, cut it for good rather than
-            // leave it active on the model side but ignored on the engine side.
-            if reversed { obj.loopEnabled = false }
+            // The bounds of a loop that is OFF go with the matter they frame.
+            if let a = obj.loopRangeStart, let b = obj.loopRangeEnd {
+                obj.loopRangeStart = obj.duration - b
+                obj.loopRangeEnd   = obj.duration - a
+            }
             // The matter turns round inside the window: what was heard at `t` is now
             // heard at `duration - t`. The curves follow, curvature included (@see
             // AutomationLane.mirrored) — otherwise a fade drawn on the end of a sound would
@@ -2425,12 +2435,14 @@ final class EditViewModel {
             // the clip kept its length and played silence past the file's end. The duration goes
             // through `applyDuration`, as the crop of the right edge does (fades recalled), in the
             // one undo step of the toggle. A group or a MIDI clip keeps its window.
-            if wasLooping, !enabled, case .clip(_, let so, let fd, let sr, _) = obj.kind {
-                let matter = (fd - so) / max(sr, 0.0001)
+            // Reversed, that matter lies BEFORE the entry in the file.
+            if wasLooping, !enabled, let r = obj.reading {
+                let matter = r.warp.time(atSource: r.isReversed ? r.entry : r.fileDuration - r.entry)
                 if matter > 0.01, obj.duration > matter + 1e-9 {
                     applyDuration(to: &obj, duration: matter)
                     cropped = true
                 }
+                obj.sourceOffset = max(0, obj.sourceOffset)   // negative only while a reversed clip loops
             }
         }
         guard let obj = find(id: id) else { return }
@@ -2479,17 +2491,14 @@ final class EditViewModel {
 
     /// The IN/OUT bounds of a looping audio clip, converted from the LOCAL frame (object seconds,
     /// @see SoundObject.loopRangeStart) to the FILE frame the engine expects — through
-    /// `sourceOffset ± ×speedRatio`, like the rest of the clip↔file conversions. It can overrun
+    /// the clip's reading (@see ClipReading.fileSlice), speed curve and reversal included. It can overrun
     /// `[0, duration]` (a sampler-style loop point, @see [[loop-item-plan]]); bounded to
     /// `[0, fileDuration]`.
     func clipLoopFileBounds(_ obj: SoundObject) -> (start: Double, end: Double) {
-        guard case .clip(_, let sourceOffset, let fileDuration, let speedRatio, _) = obj.kind
-        else { return (0, 0) }
-        let localStart = obj.loopRangeStart ?? 0
-        let localEnd   = obj.loopRangeEnd ?? obj.duration
-        let fileStart = max(0, sourceOffset + localStart * speedRatio)
-        let fileEnd   = min(fileDuration, sourceOffset + localEnd * speedRatio)
-        return (fileStart, fileEnd)
+        guard var r = obj.reading else { return (0, 0) }
+        r.loopStart = obj.loopRangeStart ?? 0
+        r.loopEnd   = obj.loopRangeEnd ?? obj.duration
+        return r.fileSlice ?? (0, 0)
     }
 
     /// The maximum duration of a clip before it touches the next clip/group on its lane
@@ -2558,8 +2567,10 @@ final class EditViewModel {
             // The window keeps its LEFT edge: the content heard at the clip's entry does not
             // move. Played forwards that is the offset itself; in reverse, the entry is the END
             // of the source range, which therefore has to be held by moving the offset back by as much as
-            // the range lengthens (@see WaveformShaping.retrimmedSourceOffset).
-            let newSO = rev ? max(0, so + oldSourceSpan - D * newSpeed) : so
+            // the range lengthens (@see ClipReading.entry).
+            // Looping, that range may start before the file: it only names the entry (@see ClipReading.sourceOffset).
+            let entrySO = so + oldSourceSpan - D * newSpeed
+            let newSO = rev ? (obj.loopEnabled ? entrySO : max(0, entrySO)) : so
             obj.kind = .clip(filePath: fp, sourceOffset: newSO, fileDuration: fd,
                              speedRatio: newSpeed, isReversed: rev)
             // Timeline time stretches by `oldSpeed / newSpeed` in front of the same source

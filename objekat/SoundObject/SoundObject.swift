@@ -728,13 +728,11 @@ struct SoundObject: Identifiable, Codable, Equatable {
     var isConsolidateInstance: Bool { consolidateID != nil }
     /// True if the object CAN be made infinite (an aux or a group only).
     var canBeInfinite: Bool { isAux || isGroup }
-    /// True if the object CAN be looped: an audio clip NOT reversed, a group NOT infinite (an
-    /// infinite one has no window left — nothing to go beyond), or a MIDI clip. Reverse is ruled out
-    /// for a clip: its anchor (`sourceOffset`, a FIXED point when the right edge is extended) is
-    /// recomputed from `duration`, which becomes unbounded precisely when looping — the period
-    /// degenerates (see OBJEngineCore.mm, updatePosition). @see [[loop-item-plan]]
+    /// True if the object CAN be looped: an audio clip, reversed or under a speed curve included (M-GRP-10,
+    /// @see ClipReading), a group NOT infinite (an infinite one has no window left — nothing to go beyond), or a
+    /// MIDI clip. @see [[loop-item-plan]]
     var canLoop: Bool {
-        if isClip { return !isReversed && !hasSpeedCurve }   // a speed curve excludes the loop (@see canAutomateSpeed)
+        if isClip { return true }
         if isGroup { return !isInfinite }
         return isMIDI
     }
@@ -1125,13 +1123,13 @@ struct SoundObject: Identifiable, Codable, Equatable {
     /// already divided by the speed): how much room there is to open the edge leftwards.
     /// `.infinity` for anything with no source file (a group, an aux, MIDI) or no known length.
     /// In reverse, the window runs back up the source range: what bounds the opening on the left
-    /// is then the material located AFTER the range (@see WaveformShaping.retrimmedSourceOffset).
+    /// is then the material located AFTER the range (@see ClipReading).
     var contentRoomBefore: Double {
         guard case .clip(_, let so, let fd, let sr, let rev) = kind, fd > 0 else { return .infinity }
         // A LOOPING clip has no edge on the left either: opening it shows the previous repeats of
-        // the pattern, which is anchored (@see LoopRetrim); only the floor at 0 bounds it
+        // the pattern, which is anchored (@see ClipReading.window); only the floor at 0 bounds it
         // (@see ZeroFloor.trimLimit). The mirror of `contentRoomAfter`.
-        if loopEnabled && !rev { return .infinity }
+        if loopEnabled { return .infinity }
         if let w = speedCurveWarp {
             // Under a speed curve: the time the material beyond the edge takes at the speed the
             // curve holds there (its plateau before the first point, @see SpeedWarp).
@@ -1282,6 +1280,8 @@ struct SoundObject: Identifiable, Codable, Equatable {
     /// laid on a plugin BELONGING to the instance (added over the baked content) while its content
     /// is open for editing — it belongs to the instance and has to follow it.
     func automationTargetIsBakedIntoRender(_ ref: ParamRef) -> Bool {
+        // The speed of a clip is how it READS its file: heard in the wave, it must not be applied a second time.
+        if ref == .speed { return true }
         guard case .plugin(let pluginKey, _) = ref else { return false }
         // A plugin laid ON A SEND is not rendered: the send is carried over to the placement with its
         // plugins, and a curve driving one of them stays alive there, like the send's level curve.

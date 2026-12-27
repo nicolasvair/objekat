@@ -3084,6 +3084,8 @@ struct TimelineView: View {
         var trimDX: Double
         /// Where a MIDI clip's notes are drawn from (@see BlockPreviewGeometry.midiContentDX).
         var midiContentDX: Double = 0
+        /// The speed curve, nil when the static speed rules — told from the edge a trim is pulling.
+        var speedWarp: SpeedWarp? = nil
         var w: Double { rect.width }
     }
 
@@ -3492,14 +3494,16 @@ struct TimelineView: View {
                             fadeIn: g.effectiveFadeIn, fadeOut: g.effectiveFadeOut,
                             curveIn: g.effectiveFadeInCurve, curveOut: g.effectiveFadeOutCurve,
                             loopRange: g.effectiveLoopRange, loopMarkers: g.loopMarkerRange,
-                            trimDX: g.trimDX, midiContentDX: g.midiContentDX)
+                            trimDX: g.trimDX, midiContentDX: g.midiContentDX,
+                            speedWarp: g.effectiveSpeedWarp)
                     }
                     return CanvasBlockLook(
                         rect: rectFor(entry), sourceOffset: item.sourceOffset, duration: item.duration,
                         fadeIn: item.fadeIn, fadeOut: item.fadeOut,
                         curveIn: item.fadeInCurve, curveOut: item.fadeOutCurve,
                         loopRange: item.loopMarkerLocalRange,
-                        loopMarkers: item.loopMarkerDisplay.map { ($0.start, $0.end) }, trimDX: 0)
+                        loopMarkers: item.loopMarkerDisplay.map { ($0.start, $0.end) }, trimDX: 0,
+                        speedWarp: item.speedCurveWarp)
                 }
 
                 // ── The names (declared ahead of phase 1: the STICKY pass below needs them) ──
@@ -3825,7 +3829,7 @@ struct TimelineView: View {
                             scrollOffsetX: cullScrollX, viewportWidth: cullViewportWidth, xPos: x,
                             stemColor: stem, isSelected: selected,
                             clipDuration: blockLook.duration, speedRatio: item.speedRatio,
-                            isReversed: item.isReversed, speedWarp: item.speedCurveWarp, gain: drawnGain,
+                            isReversed: item.isReversed, speedWarp: blockLook.speedWarp, gain: drawnGain,
                             fadeIn: blockLook.fadeIn, fadeOut: blockLook.fadeOut,
                             curveIn: blockLook.curveIn, curveOut: blockLook.curveOut,
                             isMuted: isMutedItem(item), waveformDisplayDB: waveformDisplayDB,
@@ -3847,7 +3851,7 @@ struct TimelineView: View {
                         sourceOffset: blockLook.sourceOffset, pixelsPerSecond: pixelsPerSecond,
                         scrollOffsetX: cullScrollX, viewportWidth: cullViewportWidth,
                         clipDuration: blockLook.duration, speedRatio: item.speedRatio,
-                        isReversed: item.isReversed, speedWarp: item.speedCurveWarp, gain: drawnGain,
+                        isReversed: item.isReversed, speedWarp: blockLook.speedWarp, gain: drawnGain,
                         fadeIn: blockLook.fadeIn, fadeOut: blockLook.fadeOut,
                         curveIn: blockLook.curveIn, curveOut: blockLook.curveOut,
                         waveformDisplayDB: waveformDisplayDB, loopRange: blockLook.loopRange,
@@ -3862,7 +3866,7 @@ struct TimelineView: View {
                             scrollOffsetX: cullScrollX, viewportWidth: cullViewportWidth, xPos: x,
                             stemColor: stem, isSelected: selected,
                             clipDuration: blockLook.duration, speedRatio: item.speedRatio,
-                            isReversed: item.isReversed, speedWarp: item.speedCurveWarp, gain: drawnGain,
+                            isReversed: item.isReversed, speedWarp: blockLook.speedWarp, gain: drawnGain,
                             fadeIn: blockLook.fadeIn, fadeOut: blockLook.fadeOut,
                             curveIn: blockLook.curveIn, curveOut: blockLook.curveOut,
                             isMuted: isMutedItem(item), waveformDisplayDB: waveformDisplayDB,
@@ -3877,8 +3881,11 @@ struct TimelineView: View {
                             to: &block, blockOriginX: x, size: CGSize(width: w, height: blockHeight),
                             pixelsPerSecond: pixelsPerSecond,
                             scrollOffsetX: cullScrollX, viewportWidth: cullViewportWidth,
-                            clipDuration: blockLook.duration, isReversed: item.isReversed,
-                            loopRange: loopLocal)
+                            clip: WaveformDrawing.reader(
+                                sourceOffset: blockLook.sourceOffset, clipDuration: blockLook.duration,
+                                fileDuration: item.fileDuration, speedRatio: item.speedRatio,
+                                speedWarp: blockLook.speedWarp, isReversed: item.isReversed,
+                                loopRange: loopLocal).clip)
                         let placed = block.applying(CGAffineTransform(translationX: x, y: y))
                         if selected { loopMarkersSel[separatorColor, default: Path()].addPath(placed) }
                         else        { loopMarkers.addPath(placed) }
@@ -3930,7 +3937,7 @@ struct TimelineView: View {
                     // The loop's grips (a bar and a flag at each bound) belong to a SELECTED clip, as
                     // they do in its rich view: they are what one takes hold of to move IN / OUT.
                     // A MIDI clip shows them whether selected or not, as its rich view always did.
-                    let loopGrips = (selectedIDs.contains(item.id) || item.isMIDI) && !item.isReversed
+                    let loopGrips = (selectedIDs.contains(item.id) || item.isMIDI)
                         ? blockLook.loopMarkers : nil
                     let consolidatedBadge = consolidated[item.id]
                     guard needsLabel || needsFade || needsMute || loopGrips != nil || toolOverlay != nil
