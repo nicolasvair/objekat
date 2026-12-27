@@ -2229,7 +2229,7 @@ struct OBJExportSnapshot {
     //
     // La traduction est faite à l'entrée (@see updatePosition:) : le début se pose à 0 et c'est
     // l'OFFSET SOURCE qui absorbe la coupe, exactement comme un rognage du bord gauche
-    // (@see WaveformShaping.retrimmedSourceOffset, même convention, reverse compris). Ce qui
+    // (@see ClipReading.window, même convention, reverse compris). Ce qui
     // reste ici est ce que l'offset ne dit pas — de combien la fenêtre a été raccourcie en tête —
     // et sert à poser les fondus (@see setWindowForKey:) et à rendre au modèle sa vérité
     // (@see getClipStartTimeForID:). Absent = l'objet commence à 0 ou après.
@@ -2877,6 +2877,11 @@ static BOOL gOBJAudioDisabled = NO;
     if (_edit && _edit->getTransport().isPlaying()) {
         _edit->restartPlayback();
         _edit->dispatchPendingUpdatesSynchronously();
+        // The new graph is only POSTED: the card takes it at its next block. Closing the windows before that
+        // silenced the object for the block the old graph still had to play. Bounded, for a card that has stopped.
+        if (auto* context = _edit->getCurrentPlaybackContext(); context && !_heldWindows.empty())
+            for (int ms = 0; ms < 100 && context->isNewPlaybackGraphPending(); ++ms)
+                juce::Thread::sleep(1);
     }
     for (auto& [key, w] : _heldWindows)
         if (auto it = _windowFadeMap.find(key); it != _windowFadeMap.end())
@@ -4666,7 +4671,7 @@ static bool moveClipToOwner(te::Clip& clip, te::ClipOwner& dest) {
     // fichier au zéro — tout son contenu en avance de la coupe, et sa queue jamais atteinte.
     //
     // On traduit donc nous-mêmes, et la traduction est celle d'un ROGNAGE du bord gauche jusqu'à
-    // 0 : même convention que `WaveformShaping.retrimmedSourceOffset` côté modèle, reverse
+    // 0 : même convention que `ClipReading.window` côté modèle, reverse
     // compris — à l'endroit c'est le bord GAUCHE qui commande la plage source (l'offset avance de
     // la coupe × la vitesse), à l'envers c'est le bord DROIT, qui ne bouge pas (l'offset reste,
     // et la formule proxy plus bas se recale seule sur la durée raccourcie).
@@ -4715,6 +4720,8 @@ static bool moveClipToOwner(te::Clip& clip, te::ClipOwner& dest) {
         // un instant donné. En reverse la branche ci-dessous écrase ce calcul : là c'est le bord
         // DROIT qui commande la plage, il n'a pas bougé, et la durée raccourcie suffit.
         double offsetSourceSecs = sourceOffset + headCut * speed;
+        double headSource  = headCut * speed;                   // source passée sous le zéro
+        double rangeSource = (duration + headCut) * speed;      // source lue par la fenêtre du modèle
         if (acb && acb->getIsReversed()) {
             const double srcLen = acb->getSourceLength().inSeconds();   // fichier d'ORIGINE
             offsetSourceSecs = srcLen - sourceOffset - duration * speed;
@@ -4727,10 +4734,11 @@ static bool moveClipToOwner(te::Clip& clip, te::ClipOwner& dest) {
         // se lit depuis srcLen − so − W(durée MODÈLE), la coupe avançant d'autant.
         if (auto wit = _speedWarpMap.find(key); wit != _speedWarpMap.end() && wit->second && acb) {
             const auto& w = *wit->second;
-            const double modelDuration = duration + headCut;
+            headSource  = w.sourceAt(headCut);
+            rangeSource = w.sourceAt(duration + headCut);
             offsetSourceSecs = acb->getIsReversed()
-                ? acb->getSourceLength().inSeconds() - sourceOffset - w.sourceAt(modelDuration) + w.sourceAt(headCut)
-                : sourceOffset + w.sourceAt(headCut);
+                ? acb->getSourceLength().inSeconds() - sourceOffset - rangeSource + headSource
+                : sourceOffset + headSource;
             juce::String shifted;
             for (size_t i = 0; i < w.times.size(); ++i) {
                 if (i) shifted << ";";
@@ -4754,18 +4762,26 @@ static bool moveClipToOwner(te::Clip& clip, te::ClipOwner& dest) {
         // point IN, et la tranche [IN,OUT] se répète ensuite. Même règle côté groupe
         // (@see refreshContainerSpanForKey:). La phase au bord gauche du MODÈLE est
         // `max(0, sourceOffset − IN)` (0 = IN au bord ; > 0 après un rognage dans la boucle, motif
-        // ancré, @see WaveformDrawing.LoopFold), et la tête passée sous le zéro l'avance encore de
-        // sa longueur en secondes fichier (`offsetSourceSecs − sourceOffset`, courbe de vitesse
-        // comprise). Avant (audit pont 2026-11-16, constat 4) la tête coupée était retranchée de IN
+        // ancré, @see ClipReading.swift), et la tête passée sous le zéro l'avance encore de la
+        // source qu'elle consomme (`headSource`, courbe de vitesse comprise). Avant (audit pont 2026-11-16, constat 4) la tête coupée était retranchée de IN
         // puis bornée à 0 : la boucle repartait d'IN au zéro au lieu d'être déjà avancée.
         // Le moteur replie aussi une position jamais posée (patch 0057, constat 0), donc une phase
         // nulle joue bien IN quel que soit le point de départ de la lecture.
-        const bool loopingClip = loopEnabled && loopRangeEnd > loopRangeStart
-                              && acb && !acb->getIsReversed();
-        const double offsetForRead = loopingClip
-            ? juce::jmax(0.0, sourceOffset - loopRangeStart)
-                + juce::jmax(0.0, offsetSourceSecs - sourceOffset)
-            : offsetSourceSecs;
+        //
+        // À L'ENVERS, le motif est joué depuis sa FIN : dans le proxy (compté depuis la fin du
+        // fichier) il va de `srcLen − OUT` à `srcLen − IN`, et la phase au bord gauche est ce qui
+        // sépare OUT de l'entrée du clip, `sourceOffset + rangeSource`. `sourceOffset` peut alors
+        // être négatif : la fenêtre est plus longue que ce qui précède l'entrée (M-GRP-10).
+        const bool loopingClip = loopEnabled && loopRangeEnd > loopRangeStart && acb;
+        double phase = sourceOffset - loopRangeStart;
+        if (loopingClip && acb->getIsReversed()) {
+            const double srcLen = acb->getSourceLength().inSeconds();
+            const double fileIn = loopRangeStart, fileOut = loopRangeEnd;
+            phase          = fileOut - (sourceOffset + rangeSource);
+            loopRangeStart = juce::jmax(0.0, srcLen - fileOut);
+            loopRangeEnd   = srcLen - fileIn;
+        }
+        const double offsetForRead = loopingClip ? juce::jmax(0.0, phase) + headSource : offsetSourceSecs;
         clip->setOffset(te::TimeDuration::fromSeconds(offsetForRead / speed));
 
         // Boucle — le motif [loopRangeStart, loopRangeEnd] (secondes FICHIER, posées par
@@ -4775,9 +4791,6 @@ static bool moveClipToOwner(te::Clip& clip, te::ClipOwner& dest) {
         // que `offset` ci-dessus — temps-CLIP, pré-vitesse — c'est WaveNode qui reconvertit en
         // temps-fichier en multipliant par la vitesse, exactement comme il le fait pour l'offset.
         // Donc les bornes FICHIER se convertissent en divisant par la vitesse, comme offset.
-        // Exclu en reverse : `offsetSourceSecs` s'y recalcule depuis `duration`, qui devient
-        // justement illimitée sous boucle — la période dégénère. `SoundObject.canLoop` l'exclut
-        // déjà côté modèle ; ce garde couvre l'ordre inverse (boucle activée PUIS reverse).
         // @see [[loop-item-plan]]
         if (acb) {
             if (loopingClip) {
@@ -5695,6 +5708,9 @@ static void collectContainedClipIDs(te::ContainerClip& cc, std::vector<te::EditI
                                      for (auto* p : *pl)
                                          if (!(hostInstrument.isValid() && p->itemID == hostInstrument))
                                              p->setEnabled(false);
+                                 // Sa boucle non plus n'est pas à la cible : elle répéterait le contenu
+                                 // dans le wave (la scène ouverte d'une instance qui boucle).
+                                 if (auto* cc = dynamic_cast<te::ContainerClip*>(c)) cc->setLoopRange({});
                                  openContainer(c);
                              }
                          }

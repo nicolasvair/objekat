@@ -34,7 +34,7 @@ enum ParamRef: Codable, Equatable, Hashable {
     /// The SPEED of an audio clip, in semitones (varispeed: 2^(st/12) — duration AND pitch). Unlike
     /// every other target it moves the object's GEOMETRY: the clip's length is the time its source
     /// range takes at the speed drawn, and an edit makes the untouched points follow their
-    /// material (@see SpeedWarp, EditViewModel.reflowSpeed). Audio clips only, never looping.
+    /// material (@see SpeedWarp, EditViewModel.reflowSpeed). Audio clips only.
     case speed
     /// A parameter of an IMAGE effect (@see VideoEffect): `effectID` = the effect's id, `key` = the
     /// parameter's key. Normalised 0…1 like a plugin's; never pushed to the engine — the picture is drawn

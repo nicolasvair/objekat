@@ -194,7 +194,7 @@ enum GroupWaveformDrawing {
         // The GROUP's loop: how many times to redraw the whole composite, and at what pitch.
         // The period = the [IN,OUT] slice the model set; it repeats FROM THE BLOCK'S LEFT EDGE
         // (the left edge plays the part of the IN point), exactly like the engine's folding —
-        // @see refreshContainerSpanForKey:, WaveformDrawing.LoopFold.
+        // @see refreshContainerSpanForKey:, ClipReading.
         var groupPeriod = 0.0
         var loopStart = 0.0
         var loopOrigin = 0.0
@@ -282,49 +282,19 @@ enum GroupWaveformDrawing {
             let xEnd   = min(min(Int(size.width), Int(inst.winHi * pixelsPerSecond)), visEnd)
             guard xEnd > xStart else { continue }
 
-            // The child's OWN loop (independent of the group's): the same rule as
-            // WaveformDrawing (@see [[loop-item-plan]]).
-            let loopPeriod = (child.loopEnabled && !isReversed && fileDuration > sourceOffset)
-                ? fileDuration - sourceOffset : nil
-
-            // A speed CURVE on the child (@see SpeedWarp): built once per child per frame.
-            let childWarp = child.speedCurveWarp
-            // The file time at a local pixel's left edge (the child's own loop folded in).
-            func fileTime(_ i: Int) -> Double {
-                let timeInChild = Double(i) / pixelsPerSecond - relStart
-                var t = childWarp.map {
-                    WaveformShaping.sourceTime(localTime: timeInChild, sourceOffset: sourceOffset,
-                                               duration: child.duration, warp: $0, isReversed: isReversed)
-                } ?? WaveformShaping.sourceTime(
-                    localTime: timeInChild, sourceOffset: sourceOffset,
-                    duration: child.duration, speedRatio: speedRatio, isReversed: isReversed)
-                if let period = loopPeriod, period > 0, t >= fileDuration {
-                    t = sourceOffset + (t - sourceOffset).truncatingRemainder(dividingBy: period)
-                }
-                return t
-            }
-            // A column's file span, unfolded — @see WaveformDrawing.appendPeaksFill.
-            let srcStep = (isReversed ? -speedRatio : speedRatio) / pixelsPerSecond
+            // The child's own loop, reversal and speed curve (@see ClipReading), built once per child per frame.
+            let reader = WaveformDrawing.reader(
+                sourceOffset: sourceOffset, clipDuration: child.duration, fileDuration: fileDuration,
+                speedRatio: speedRatio, speedWarp: child.speedCurveWarp, isReversed: isReversed,
+                loopRange: child.loopMarkerLocalRange)
+            func timeInChild(_ i: Int) -> Double { Double(i) / pixelsPerSecond - relStart }
 
             // The file window on screen, for the samples region past the threshold — the SAME
             // path a top-level clip takes, which is the whole point: the composite used to read
-            // peaks only, capped at 1 000/s, and showed steps where the clip was smooth. Under
-            // the child's own loop the folded times are not monotonic, so the window is the
-            // span actually visited, measured rather than taken from the two ends.
-            var window: (lo: Double, hi: Double)? = nil
-            if pixelsPerSecond >= WaveformCache.sampleModeThreshold {
-                var lo = Double.infinity, hi = -Double.infinity
-                if loopPeriod != nil {
-                    for i in xStart...xEnd {
-                        let a = fileTime(i)
-                        lo = min(lo, a, a + srcStep); hi = max(hi, a, a + srcStep)
-                    }
-                } else {
-                    let a = fileTime(xStart), b = fileTime(xEnd) + srcStep
-                    lo = min(a, b); hi = max(a, b)
-                }
-                window = (lo, hi)
-            }
+            // peaks only, capped at 1 000/s, and showed steps where the clip was smooth. The span
+            // actually visited: under the child's own loop it is not the one between the two ends.
+            let window = pixelsPerSecond >= WaveformCache.sampleModeThreshold
+                ? reader.visited(from: timeInChild(xStart), to: timeInChild(xEnd + 1)) : nil
             guard let source = WaveformDrawing.envelopeSource(
                 waveformCache: waveformCache, filePath: filePath,
                 pixelsPerSecond: pixelsPerSecond, window: window) else { continue }
@@ -333,13 +303,13 @@ enum GroupWaveformDrawing {
             WaveformDrawing.appendEnvelopeFill(
                 to: &path, from: xStart, through: xEnd,
                 x: { Double($0) }, y0: waveY0, h: waveH, mid: waveMid, vScale: waveVScale) { i in
-                let a = fileTime(i)
+                let c = reader.span(from: timeInChild(i), to: timeInChild(i + 1))
                 // MERGED, even for a stereo child: the composite stays ONE silhouette. It is
                 // many clips laid over each other at half opacity, and its band is the group's
                 // — a left/right split there would stack every child's left over every other
                 // child's, a picture of no channel anybody hears. The clip's own block is where
                 // its two lanes are read (@see WaveformDrawing.appendLanesFill).
-                let e = source.mergedEnvelope(fileA: a, fileB: childWarp != nil ? fileTime(i + 1) : a + srcStep)
+                let e = source.mergedEnvelope(fileA: c.0, fileB: c.1)
                 let t = groupStartTime + Double(i) / pixelsPerSecond
                 let m = WaveformShaping.combinedMultiplier(mods, atAbsTime: t)
                 return (Double(e.lo) * m, Double(e.hi) * m)
@@ -348,7 +318,7 @@ enum GroupWaveformDrawing {
             // Under one sample per pixel the envelope degenerates to a line (lo == hi, @see
             // WaveformPeaks.sampleEnvelope): a fill with no area draws nothing, so the outline
             // carries it — what the clip's own stroke does in WaveformDrawing.draw.
-            if let r = source.region, r.sampleRate * abs(srcStep) < 2 {   // the same rule as WaveformDrawing.draw
+            if let r = source.region, r.sampleRate * speedRatio / pixelsPerSecond < 2 {   // the same rule as WaveformDrawing.draw
                 ctx.stroke(path, with: .color(fillColor), lineWidth: 1)
             }
         }

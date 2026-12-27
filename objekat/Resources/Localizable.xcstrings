@@ -29166,29 +29166,6 @@
         }
       }
     },
-    "synoptic.loop.unavailableReversed": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Loop unavailable in reverse playback"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Loop no disponible en reproducción invertida"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Boucle indisponible en lecture inversée"
-          }
-        }
-      }
-    },
     "synoptic.menu.channels": {
       "extractionState": "manual",
       "localizations": {

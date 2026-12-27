@@ -328,6 +328,31 @@ enum ConsolidateRealignTest {
         check("another instance at speed 2 keeps its speed through a realignment",
               near(spd(otherFast), 2) && near(otherFast.startTime, 10.5))
 
+        // ── An instance that LOOPS: longer than its wave on purpose, each lap where it was ─────────
+        for reversed in [false, true] {
+            let what = reversed ? "looping, reversed" : "looping"
+            // 14 s of laps [2, 4.5] of a wave of 10 s, entered at 3 (forwards) / 4 (backwards).
+            var l = inst(start: 10, dur: 14, so: reversed ? 4 - 14 : 3, rev: reversed)
+            l.loopEnabled = true
+            l.loopRangeStart = reversed ? -0.5 : -1
+            l.loopRangeEnd   = l.loopRangeStart! + 2.5
+            func same(_ o: SoundObject, by d: Double) -> Bool {
+                stride(from: 0.1, to: 13.9, by: 0.37).allSatisfy {
+                    let p = o.reading!.source(at: $0) + d, q = l.reading!.source(at: $0)
+                    return min(abs(p - q), abs(abs(p - q) - 2.5)) < 1e-9
+                }
+            }
+            let moved = l.realignedInstance(delta: 1.5, wavePath: "n.wav", waveLength: 5)
+            check("\(what): onto a shorter wave that still holds the pattern, not one lap is cut",
+                  near(moved.duration, 14) && near(moved.startTime, 10) && same(moved, by: 1.5), "\(moved.duration)")
+            let gone = l.realignedInstance(delta: 6, wavePath: "n.wav", waveLength: 4)
+            check("\(what): nothing of the pattern left: place and length kept, silence",
+                  near(gone.duration, 14) && near(gone.startTime, 10) && near(so(gone), 4), "\(so(gone))")
+            let back = roundTrip(l)
+            check("\(what): open then close gives it back", rv(back) == reversed && near(back.duration, 14) && same(back, by: 0),
+                  "\(back.duration) \(so(back)) \(back.loopRangeStart ?? .nan)")
+        }
+
         // A stage with no history (the loading guard): speed 1, forwards — unchanged behaviour.
         let noHistory = SoundObject.closedInstance(fromStage: stage, wavePath: "n.wav", waveLength: L,
                                                    waveZero: waveZero, definitionID: defID, automationOpen: false)

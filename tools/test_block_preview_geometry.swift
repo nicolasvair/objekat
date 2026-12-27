@@ -6,7 +6,7 @@
 //     swiftc -parse-as-library \
 //         ../objekat/SoundObject/FadeCurve.swift ../objekat/Shared/WaveformShaping.swift ../objekat/SoundObject/DrawnGain.swift \
 //         ../objekat/SoundObject/{SpeedWarp,Automation,AutomationCurveMath,AutomationCurveShape}.swift shim_send_range.swift \
-//         ../objekat/Shared/LoopRetrim.swift ../objekat/Timeline/BlockPreviewGeometry.swift \
+//         ../objekat/Shared/LoopRetrim.swift ../objekat/Shared/ClipReading.swift ../objekat/Timeline/BlockPreviewGeometry.swift \
 //         test_block_preview_geometry.swift -o /tmp/bpg && /tmp/bpg
 //
 // Exit: 0 if every assertion passes, 1 otherwise.

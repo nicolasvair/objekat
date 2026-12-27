@@ -562,6 +562,34 @@ extension CommandRegistry {
                             "duration": .number(after.duration)])
         }
 
+        register("debug.waveform_reading",
+                 summary: "DEBUG. What the DRAWING of an audio clip reads of its file: the file second shown at each of "
+                        + "`times` (seconds local to the block), and where its laps start. With `trim` / `resize`, "
+                        + "what it shows while the hand holds an edge that far, before the release. Nothing is changed.",
+                 params: [ParamSpec("id", "uuid", "An audio clip."),
+                          ParamSpec("times", "array", "Seconds local to the block (to the edge being held, with `trim`)."),
+                          ParamSpec("trim", "number", required: false, "The left edge's travel, seconds."),
+                          ParamSpec("resize", "number", required: false, "The right edge's travel, seconds.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id")
+            guard let clip = vm.find(id: id), clip.isClip else {
+                throw CommandError(code: .not_found, message: "unknown audio clip: \(id.uuidString)")
+            }
+            let times = try p.array("times").compactMap(\.doubleValue)
+            let pps = 1000.0
+            let g = BlockPreviewGeometry(object: clip, pixelsPerSecond: pps,
+                                         resizeDX: try p.double("resize", or: 0) * pps,
+                                         trimDX: try p.double("trim", or: 0) * pps,
+                                         previewLoopRange: clip.loopMarkerLocalRange)
+            let reader = WaveformDrawing.reader(sourceOffset: g.effectiveSourceOffset, clipDuration: g.effectiveDuration,
+                                                fileDuration: clip.fileDuration, speedRatio: clip.speedRatio,
+                                                speedWarp: g.effectiveSpeedWarp, isReversed: clip.isReversed,
+                                                loopRange: g.effectiveLoopRange)
+            return .object(["file": .array(times.map { .number(reader.source(at: $0)) }),
+                            "laps": .array(reader.clip.lapStarts(in: 0 ... g.effectiveDuration).map { .number($0) })])
+        }
+
         register("object.set_source_offset",
                  summary: "Slips the content of a clip inside its window.",
                  params: [ParamSpec("id", "uuid", "Target clip."),

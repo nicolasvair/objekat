@@ -51,7 +51,25 @@ extension SoundObject {
     /// on when the instance is opened (the content root starts exactly there — @see `consolidateStage`).
     /// Seconds of the wave, so the speed does not enter: a window `d` long at speed `s` shows `d·s`
     /// seconds of wave, but its first instant is at `sourceOffset` all the same.
-    var consolidateWaveZero: Double { startTime - sourceOffset }
+    /// A REVERSED instance that LOOPS is opened as its laps played forwards in their own places (@see `turnedForStage`).
+    var consolidateWaveZero: Double { startTime - (turnedForStage ?? self).sourceOffset }
+
+    /// A reversed instance that loops, played forwards with its laps where they are (@see ClipReading.reversedInPlace);
+    /// nil for any other. Its curves and marks are laid on the laps: they do not turn.
+    private var turnedForStage: SoundObject? {
+        guard isReversed, let r = reading?.reversedInPlace() else { return nil }
+        return playing(r)
+    }
+
+    /// `self` reading its file as `r` does: direction, offset, loop.
+    private func playing(_ r: ClipReading) -> SoundObject {
+        guard case .clip(let fp, _, let fd, let sr, _) = kind else { return self }
+        var o = self
+        o.kind = .clip(filePath: fp, sourceOffset: r.sourceOffset, fileDuration: fd, speedRatio: sr, isReversed: r.isReversed)
+        o.loopRangeStart = r.loopStart
+        o.loopRangeEnd   = r.loopEnd
+        return o
+    }
 
     /// The OPEN form of the closed instance `placement`: a group (the stage) holding `content`.
     ///
@@ -73,8 +91,9 @@ extension SoundObject {
     /// `definitionID`: the link kept while a session (or a mirror) is on, nil for a de-consolidation.
     ///
     /// The stage is expanded (the content has to be visible and clickable), and so is the content root.
-    static func consolidateStage(placement p: SoundObject, content: SoundObject,
+    static func consolidateStage(placement: SoundObject, content: SoundObject,
                                  definitionID: UUID?, waveZero: Double) -> SoundObject {
+        let p = placement.turnedForStage ?? placement
         var a = content.movedInTime(by: waveZero - content.startTime).onStem(p.stemID)
         a.lane = 0
         a.consolidateID = nil
@@ -144,14 +163,20 @@ extension SoundObject {
             c.loopRangeStart = s.loopRangeStart.map { $0 / spd }
             c.loopRangeEnd   = s.loopRangeEnd.map   { $0 / spd }
         }
-        if instanceReversed {
+        // Looping, it is its laps that turn, each in its own place, and nothing else (@see `turnedForStage`).
+        let lapsTurn = instanceReversed && c.loopEnabled && c.loopRangeStart != nil
+        if instanceReversed, !lapsTurn {
             c.automation = c.automation.mirroredInTime(over: c.duration)
             c.markers    = c.markers.mirroredInTime(over: c.duration)
         }
         c.consolidateID   = definitionID
         c.automationOpen  = automationOpen && !c.automation.isEmpty
         c.kind = .clip(filePath: wavePath, sourceOffset: s.startTime - waveZero, fileDuration: waveLength,
-                       speedRatio: spd, isReversed: instanceReversed)
+                       speedRatio: spd, isReversed: instanceReversed && !lapsTurn)
+        if lapsTurn, var r = c.reading {
+            r.fileDuration = .infinity      // still told against the wave of the opening: `realignedInstance` bounds it
+            if let turned = r.reversedInPlace() { c = c.playing(turned) }
+        }
         return c
     }
 

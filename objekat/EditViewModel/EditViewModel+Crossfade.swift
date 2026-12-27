@@ -71,13 +71,13 @@ extension EditViewModel {
     /// which is a real answer and not an error: the seam was opened where it was asked for.
     func windowHeadroom(_ o: SoundObject) -> (left: Double, right: Double) {
         guard case .clip = o.kind, o.fileDuration > 0 else { return (.infinity, .infinity) }
-        // Under a speed curve the two margins are what `contentRoomBefore/After` integrate.
-        if o.hasSpeedCurve { return (o.contentRoomBefore, o.contentRoomAfter) }
+        // Under a speed curve the two margins are what `contentRoomBefore/After` integrate; a looping clip has none to reach.
+        if o.hasSpeedCurve || o.loopEnabled { return (o.contentRoomBefore, o.contentRoomAfter) }
         let speed = max(1e-6, o.speedRatio)
         let usedEnd = o.sourceOffset + o.duration * speed
         let beforeWindow = max(0, o.sourceOffset) / speed
         let afterWindow  = max(0, o.fileDuration - usedEnd) / speed
-        // Reversed, `sourceOffset` is anchored to the RIGHT edge (@see retrimmedSourceOffset): the
+        // Reversed, `sourceOffset` is anchored to the RIGHT edge (@see ClipReading.entry): the
         // file material sitting BEFORE the window is what lets the right edge travel, and the
         // material after it is what lets the left edge travel. An exact mirror, hence one swap.
         return o.isReversed ? (left: afterWindow, right: beforeWindow)

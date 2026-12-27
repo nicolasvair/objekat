@@ -24,10 +24,10 @@ extension BlockPreviewGeometry {
                   previewFadeIn: previewFadeIn, previewFadeOut: previewFadeOut,
                   previewFadeInCurve: previewFadeInCurve, previewFadeOutCurve: previewFadeOutCurve,
                   previewLoopRange: previewLoopRange,
-                  anchorsLoopOnTrim: (object.isClip && object.loopEnabled && !object.isReversed)
-                      || (object.isMIDI && object.loopEnabled),
+                  anchorsLoopOnTrim: (object.isClip || object.isMIDI) && object.loopEnabled,
                   previewLoopShift: previewLoopShift, previewLoopPinned: previewLoopPinned,
                   anchorsGroupLoopOnTrim: object.isGroup && object.loopEnabled && object.canLoop)
         speedWarp = object.speedCurveWarp
+        fileDuration = object.isMIDI ? .infinity : object.fileDuration
     }
 }

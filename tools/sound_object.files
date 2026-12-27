@@ -16,6 +16,7 @@
 ../objekat/Inspector/Synoptic/SynopticWidthFlow.swift
 ../objekat/Shared/BridgeScope.swift
 ../objekat/Shared/ClipEditZone.swift
+../objekat/Shared/ClipReading.swift
 ../objekat/Shared/Compat/CompatPolicy.swift
 ../objekat/Shared/EditorWindowLock.swift
 ../objekat/Shared/ExtensionCanvasMemory.swift
@@ -53,6 +54,7 @@
 ../objekat/SoundObject/RecordInputs.swift
 ../objekat/SoundObject/SendMarkerAudit.swift
 ../objekat/SoundObject/SendPosition.swift
+../objekat/SoundObject/SoundObject+Reading.swift
 ../objekat/SoundObject/SoundObject+Speed.swift
 ../objekat/SoundObject/SoundObject.swift
 ../objekat/SoundObject/SpeedWarp.swift

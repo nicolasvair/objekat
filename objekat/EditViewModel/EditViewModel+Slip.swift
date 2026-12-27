@@ -11,18 +11,26 @@ import Foundation
 
 extension EditViewModel {
 
-    /// Repositions a clip's content within its window. The offset is bounded by the file:
-    /// [0, file duration − duration played in source seconds].
+    /// Repositions a clip's content within its window. The offset is bounded by the file (@see `slipRange`).
     func setSourceOffset(id: UUID, to offset: Double) {
         update(id: id) { obj in
-            guard case .clip(let fp, _, let fd, let sr, let rev) = obj.kind else { return }
-            let maxOffset = max(0, fd - obj.duration * sr)
-            obj.kind = .clip(filePath: fp,
-                             sourceOffset: min(max(0, offset), maxOffset),
-                             fileDuration: fd, speedRatio: sr, isReversed: rev)
+            guard let range = Self.slipRange(obj) else { return }
+            obj.sourceOffset = min(max(range.lowerBound, offset), range.upperBound)
         }
         if let obj = find(id: id) { syncPosition(obj) }
         isDirty = true
+    }
+
+    /// The offsets the content can slide through: what is PLAYED stays inside the file — the whole range the window
+    /// covers, or, looping, the pattern alone (the window is longer than its matter on purpose). nil without a file.
+    static func slipRange(_ obj: SoundObject) -> ClosedRange<Double>? {
+        guard let r = obj.reading else { return nil }
+        guard r.lap != nil, let s = r.fileSlice else {
+            return 0 ... max(0, r.fileDuration - r.warp.source(at: r.duration))
+        }
+        let lo = min(0, -(r.isReversed ? s.start : min(s.start, r.sourceOffset)))
+        let hi = max(0, r.fileDuration - (r.isReversed ? max(s.end, r.entry) : s.end))
+        return r.sourceOffset + lo ... r.sourceOffset + hi
     }
 
     /// Clips (leaves with a file) touched by a time selection, at any depth of nesting.

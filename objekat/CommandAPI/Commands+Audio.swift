@@ -178,6 +178,24 @@ extension CommandRegistry {
             return JSONValue.fromFoundation(engine.virtualAudioStatus())
         }
 
+        register("audio.virtual.capture",
+                 summary: """
+                 TEST HOOK: keeps what the virtual card PLAYS (`on: true`, for `seconds` at most), then writes it to `path` \
+                 (`on: false`; stereo, 32-bit float). The only proof of what is heard while playing: an export renders again.
+                 """,
+                 params: [ParamSpec("on", "bool", "Start, or stop and write."),
+                          ParamSpec("seconds", "number", required: false, "The longest it keeps. Default 30, at most 120."),
+                          ParamSpec("path", "string", required: false, "The file to write, on `on: false`.")],
+                 undo: .none) { p in
+            let engine = try CommandContext.shared.requireEngine()
+            let on = try p.bool("on")
+            let path = on ? nil : try p.string("path")
+            if let why = engine.captureVirtualOutput(on, seconds: try p.optionalDouble("seconds") ?? 30, to: path) {
+                throw CommandError(code: .invalid_state, message: why)
+            }
+            return JSONValue.fromFoundation(engine.virtualAudioStatus())
+        }
+
         register("audio.virtual.set_input",
                  summary: """
                  Chooses what input `channel` of the virtual card carries: `silence` (the default), \

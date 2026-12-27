@@ -460,11 +460,12 @@ nonisolated enum VideoResolver {
         return inAbs + max(0, t - origin).truncatingRemainder(dividingBy: r.length)
     }
 
-    /// The picture's own loop: the local time `u` (0 = its start) read at `IN + (u mod period)`.
-    /// Mirrors `WaveformDrawing.LoopFold`.
-    static func foldPicture(localTime u: Double, loop: VideoLoopRange?, isReversed: Bool) -> Double {
-        guard !isReversed, let r = loop, r.length > 0.0001 else { return u }
-        return r.start + max(0, u).truncatingRemainder(dividingBy: r.length)
+    /// The picture's own loop: the local time `u` (0 = its start) read at `IN + (u − origin) mod period`, the origin
+    /// being the left edge, or IN when it lies before it. The sound's own fold (@see ClipReading), played backwards or
+    /// not: a reversed picture reads the folded time back from its entry (@see WaveformShaping.sourceTime).
+    static func foldPicture(localTime u: Double, loop: VideoLoopRange?) -> Double {
+        guard let r = loop, r.length > 0.0001 else { return u }
+        return r.start + max(0, max(0, u) - min(0, r.start)).truncatingRemainder(dividingBy: r.length)
     }
 
     // MARK: One picture
@@ -502,7 +503,7 @@ nonisolated enum VideoResolver {
         guard T >= p.start, T < p.start + p.duration else { return nil }
         guard let o = Presence.picture(p, at: T - p.start) else { return nil }
         opacity *= o
-        let folded = foldPicture(localTime: T - p.start, loop: p.loop, isReversed: p.isReversed)
+        let folded = foldPicture(localTime: T - p.start, loop: p.loop)
         let s = WaveformShaping.sourceTime(localTime: folded, sourceOffset: p.sourceOffset,
                                            duration: p.duration, speedRatio: p.speedRatio,
                                            isReversed: p.isReversed)
@@ -562,8 +563,8 @@ nonisolated enum VideoResolver {
         }
         // A Hydra card remembers one picture, from the moment it comes in (its loop's turn included).
         if shows {
-            let folded = foldPicture(localTime: T - p.start, loop: p.loop, isReversed: p.isReversed)
-            let turn = p.isReversed ? cut : p.loop.map { t - (folded - $0.start) } ?? cut
+            let folded = foldPicture(localTime: T - p.start, loop: p.loop)
+            let turn = p.loop.map { t - (folded - $0.start) } ?? cut
             // A group that is one image remembers from its own opening, whatever comes and goes inside.
             let origin = p.isStage ? (floor.isFinite ? floor : min(0, t)) : max(cut, turn)
             for e in VideoEffect.leaves(p.effects) + p.ancestors[depth...].flatMap({ VideoEffect.leaves($0.effects) })

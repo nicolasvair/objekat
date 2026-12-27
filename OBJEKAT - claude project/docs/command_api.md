@@ -2168,10 +2168,20 @@ a looping **group** in `bpm` mode and a **MIDI clip** in both modes have them mu
 duration (the bounds name a place in musical content; without it the period handed to the engine stayed the old one on a
 stretched content). A looping **audio** clip keeps its bounds (the loop reads seconds of the file). Undo restores them.
 
-### An object's loop: three edits that change its window
+### An object's loop: the edits that change its window
+
+An audio clip can loop, be reversed and carry a speed curve at once, in whatever order the three are set. `source_offset`
+may then be NEGATIVE on a looping reversed clip (its window is longer than what precedes the place it enters the file at).
+
+- `object.set_reversed` on a looping **audio clip** turns each lap round in its own place: edges, laps, curves and
+  markers do not move. Without a loop the whole window is mirrored, its curves and markers with it.
+- `object.set_source_offset` on a looping **audio clip** slides the pattern inside the file, its bounds with it.
+- `debug.waveform_reading {id, times, trim?, resize?}` = what the DRAWING of an audio clip reads: `file` (the second of the
+  file shown at each of `times`, local seconds) and `laps` (where a lap starts). With `trim` / `resize` (seconds), what is
+  shown while the hand holds an edge that far, before the release. Changes nothing.
 
 - `object.set_loop {enabled: false}` on a looping **audio clip** crops it onto its matter: `duration` becomes
-  `min(duration, (file_duration - source_offset) / speed)` — the left edge and the offset stay where they are, what lay
+  `min(duration, (file_duration - source_offset) / speed)` (what is left of the file from its entry, whatever the direction and the curve) — the left edge and the offset stay where they are, what lay
   beyond the end of the file (the loop was filling it) goes, the fades are recalled as the right-edge crop recalls them.
   The same undo step as the toggle. A group and a MIDI clip keep their window.
 - `object.trim` (and the mouse's left-edge trim) on a looping **group** crops INTO the loop, as it does for a clip: the
@@ -2936,6 +2946,8 @@ file as it was — `tools/scenario_virtual_audio.py` asserts it by hash.
   `announced_output_latency` = `input_latency` / `output_latency` plus one buffer each, the way
   CoreAudio reports them; their sum equals `loopback_delay`). `{"active": false}` on a normal
   launch (and under `--no-audio`).
+* `audio.virtual.capture {on, seconds?, path?}` — keeps what the card PLAYS (`on: true`, 30 s by default, 120 at most), then
+  writes it to `path` (`on: false`; stereo, 32-bit float). The only proof of what is heard while playing: an export renders again.
 * `audio.virtual.set_present {present}` — "unplugs" (`false`) or "plugs back" (`true`) the second card (`in2:N`): it leaves
   or rejoins the list the audio system publishes, like a card pulled from the machine. `invalid_state` outside
   `--virtual-audio`. Answers like `audio.virtual.status`.

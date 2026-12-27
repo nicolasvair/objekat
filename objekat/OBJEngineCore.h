@@ -1167,6 +1167,8 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 @property (nonatomic, copy, nullable) void (^onInputCardLost)(NSInteger kind, NSString* _Nonnull name, BOOL tookInterrupted);
 /// TEST HOOK (`audio.virtual.set_present`): "unplugs" or "plugs back" the virtual second card.
 - (NSString* _Nullable)setVirtualInputCardPresent:(BOOL)present;
+/// TEST HOOK (`audio.virtual.capture`): keeps what the virtual card plays, then writes it.
+- (NSString* _Nullable)captureVirtualOutput:(BOOL)on seconds:(double)seconds to:(NSString* _Nullable)path;
 /// Why the last opening failed (the state machine gave up, the frequency rule refused, the system said no); nil otherwise.
 - (NSString* _Nullable)inputsFailureMessage;
 /// YES when the inputs listed under the output device's name belong to ANOTHER device (AirPods), which

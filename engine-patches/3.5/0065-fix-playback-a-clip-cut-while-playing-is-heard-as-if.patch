@@ -1,0 +1,663 @@
+From a54fec2522188010a8df98c80826bb938f5e186b Mon Sep 17 00:00:00 2001
+From: vair <79313360+nicolasvair@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 12:31:54 +0100
+Subject: [PATCH] fix(playback): a clip cut while playing is heard as if it had
+ not been cut (objekat 0065)
+
+- the sinc reader lands on a position with its filter already full of what precedes it
+- a wave node that takes up exactly where another left the same matter does not fade in
+- a container keeps its time from one graph to the next, but no longer its player: the new content was
+  given to the old graph, still playing
+- a clip whose playback file has not changed no longer releases it 600 ms after any change
+- the app can ask whether the audio thread has taken the new graph
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ .../model/clips/tracktion_AudioClipBase.cpp   |   9 +
+ .../model/clips/tracktion_AudioClipBase.h     |   1 +
+ .../graph/tracktion_ContainerClipNode.cpp     | 129 +++++++++++---
+ .../graph/tracktion_ContainerClipNode.h       |  13 +-
+ .../graph/tracktion_TracktionNodePlayer.h     |  11 ++
+ .../playback/graph/tracktion_WaveNode.cpp     | 164 ++++++++++++++++--
+ .../playback/graph/tracktion_WaveNode.h       |  17 ++
+ .../tracktion_EditPlaybackContext.cpp         |   7 +
+ .../playback/tracktion_EditPlaybackContext.h  |   3 +
+ ...racktion_LockFreeMultiThreadedNodePlayer.h |  13 ++
+ .../utilities/tracktion_LockFreeObject.h      |   7 +
+ 11 files changed, 333 insertions(+), 41 deletions(-)
+
+diff --git a/modules/tracktion_engine/model/clips/tracktion_AudioClipBase.cpp b/modules/tracktion_engine/model/clips/tracktion_AudioClipBase.cpp
+index 744da2dc212..0eae6a255f1 100644
+--- a/modules/tracktion_engine/model/clips/tracktion_AudioClipBase.cpp
++++ b/modules/tracktion_engine/model/clips/tracktion_AudioClipBase.cpp
+@@ -2485,6 +2485,7 @@ void AudioClipBase::timerCallback()
+ 
+         if (! getAudioFile().isValid())
+         {
++            waitingForPlaybackFile = true;
+             createNewProxyAsync();
+             return;
+         }
+@@ -2523,10 +2524,18 @@ void AudioClipBase::timerCallback()
+         }
+ 
+         // poll until the proxy is ready..
++        waitingForPlaybackFile = true;
+         startTimer (100);
+         return;
+     }
+ 
++    // objekat 0065: the same file, there all along: it is the one being played. Releasing it here, 600 ms after ANY
++    // change of the clip, left every clip that reads it silent until the cache had mapped it again.
++    if (! proxyChanged && ! waitingForPlaybackFile)
++        return;
++
++    waitingForPlaybackFile = false;
++
+     // Proxy file exists — restart playback to use it
+     if (! proxyChanged)
+         edit.engine.getAudioFileManager().releaseFile (newProxy);
+diff --git a/modules/tracktion_engine/model/clips/tracktion_AudioClipBase.h b/modules/tracktion_engine/model/clips/tracktion_AudioClipBase.h
+index 376ff0adb67..47b05e900b4 100644
+--- a/modules/tracktion_engine/model/clips/tracktion_AudioClipBase.h
++++ b/modules/tracktion_engine/model/clips/tracktion_AudioClipBase.h
+@@ -742,6 +742,7 @@ protected:
+ 
+     RenderManager::Job::Ptr renderJob;
+     AudioFile lastProxy;
++    bool waitingForPlaybackFile = false;     // objekat 0065: asked for, not there yet
+ 
+     //==============================================================================
+     /** Triggers a source or proxy render after a timeout. Call this if something changes that
+diff --git a/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.cpp b/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.cpp
+index 5ad21cd697d..ecbc90eab54 100644
+--- a/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.cpp
++++ b/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.cpp
+@@ -91,30 +91,58 @@ std::vector<Node*> ContainerClipNode::getInternalNodes()
+ 
+ void ContainerClipNode::prepareToPlay (const tracktion::graph::PlaybackInitialisationInfo& info)
+ {
++    if (! input)
++    {
++        assert (player != nullptr && player->getSampleRate() == info.sampleRate);
++        return;
++    }
++
++    ContainerClipNode* oldNode = nullptr;
++
++    const auto now = TimePosition::fromSamples (getPlayHead().getPosition(), info.sampleRate);
++    constexpr auto margin = TimeDuration::fromSeconds (1.0);
++    const bool isUnderHead = getPlayHead().isPlaying()
++                              && now + margin >= tempoPosition->set (clipPosition.getStart())
++                              && now - margin <= tempoPosition->set (clipPosition.getEnd());
++
+     if (info.nodeGraphToReplace != nullptr)
+-        if (auto oldNode = findNodeWithID<ContainerClipNode> (*info.nodeGraphToReplace, getNodeProperties().nodeID))
+-            playerContext = oldNode->playerContext;
++    {
++        oldNode = findNodeWithID<ContainerClipNode> (*info.nodeGraphToReplace, getNodeProperties().nodeID);
++
++        if (oldNode != nullptr)
++            transport = oldNode->transport;
++        else if (isUnderHead)
++            oldNode = findWhatThisContinues (*info.nodeGraphToReplace, now);
++    }
+ 
+-    if (! playerContext)
++    if (! transport)
+     {
+-        playerContext = std::make_shared<PlayerContext>();
+-        playerContext->player.setNumThreads (0);
++        transport = std::make_shared<LocalTransport>();
++
++        // The nodes inside look for what they continue at the head's position, @see process()
++        if (isUnderHead)
++        {
++            const auto origin = tempoPosition->set (clipPosition.getStart() - clipOffset);
++            const auto loopStart = tempoPosition->set (loopRange.getStart());
++            const auto loopLength = (tempoPosition->set (loopRange.getEnd()) - loopStart).inSeconds();
++            auto local = (now - origin).inSeconds() + pluginLatencyNumSamples / info.sampleRate;
++
++            if (loopLength > 0.0)
++                local = std::fmod (std::max (0.0, local), loopLength);
++
++            transport->playHead.play();
++            transport->playHead.overridePosition ((int64_t) std::llround ((loopStart.inSeconds() + local) * info.sampleRate));
++        }
+ 
+         // We need to create our own Tempo::Position as we'll apply an offset so it stays in sync with the Edit's tempo sequence
+         // Make sure we do this before we overwrite the default ProcessState
+         if (auto tempoSequence = getProcessState().getTempoSequence())
+-            playerContext->processState.setTempoSequence (tempoSequence);
+-    }
+-
+-    if (! input)
+-    {
+-        assert (playerContext->player.getSampleRate() == info.sampleRate);
+-        return;
++            transport->processState.setTempoSequence (tempoSequence);
+     }
+ 
+     // Set the ProcessState used for all the child nodes so they use the local time, not the Edit time
+     visitNodes (*input,
+-                [localProcessState = &playerContext->processState] (auto& node)
++                [localProcessState = &transport->processState] (auto& node)
+                 {
+                     if (auto ten = dynamic_cast<TracktionEngineNode*> (&node))
+                         ten->setProcessState (*localProcessState);
+@@ -124,8 +152,71 @@ void ContainerClipNode::prepareToPlay (const tracktion::graph::PlaybackInitialis
+                             ten->setProcessState (*localProcessState);
+                 }, true);
+ 
+-    playerContext->player.setNode (std::move (input),
+-                                   info.sampleRate, info.blockSize);
++    player = std::make_unique<TracktionNodePlayer> (transport->processState);
++    player->setNumThreads (0);
++    player->setNodeContinuing (std::move (input),
++                               oldNode != nullptr && oldNode->player != nullptr ? oldNode->player->getLastGraph() : nullptr,
++                               info.sampleRate, info.blockSize);
++}
++
++/** The wave nodes under a node, those a CombiningNode keeps to itself included. */
++static void collectWaveNodes (Node& root, std::vector<WaveNodeRealTime*>& found)
++{
++    visitNodes (root, [&found] (auto& node)
++    {
++        if (auto wave = dynamic_cast<WaveNodeRealTime*> (&node))
++            found.push_back (wave);
++
++        for (auto internal : node.getInternalNodes())
++            if (internal != nullptr)
++                collectWaveNodes (*internal, found);
++    }, true);
++}
++
++/** objekat 0065: the piece a cut has just made carries on what another container was playing. The two do not share an ID,
++    nor even a local time (the children of the right piece are moved to its start): they are told by what they play. */
++ContainerClipNode* ContainerClipNode::findWhatThisContinues (NodeGraph& oldGraph, TimePosition now)
++{
++    std::vector<WaveNodeRealTime*> ours;
++    collectWaveNodes (*input, ours);
++
++    // The one that is playing: the pieces already cut from the same group play the same matter too, before and after.
++    const auto distanceFromHead = [&] (ContainerClipNode& n)
++    {
++        return std::max ({ 0.0, (n.tempoPosition->set (n.clipPosition.getStart()) - now).inSeconds(),
++                                (now - n.tempoPosition->set (n.clipPosition.getEnd())).inSeconds() });
++    };
++
++    ContainerClipNode* best = nullptr;
++    int bestCount = 0;
++    double bestDistance = 0.0;
++
++    for (auto& entry : oldGraph.sortedNodes)
++    {
++        auto other = dynamic_cast<ContainerClipNode*> (entry.node);
++
++        if (other == nullptr || other->player == nullptr || other->player->getLastGraph() == nullptr)
++            continue;
++
++        int count = 0;
++
++        for (auto& inner : other->player->getLastGraph()->sortedNodes)
++            if (auto wave = dynamic_cast<WaveNodeRealTime*> (inner.node))
++                count += std::any_of (ours.begin(), ours.end(), [wave] (auto w) { return w->playsSameMatterAs (*wave); }) ? 1 : 0;
++
++        if (count == 0)
++            continue;
++
++        if (const auto distance = distanceFromHead (*other);
++            best == nullptr || distance < bestDistance || (distance == bestDistance && count > bestCount))
++        {
++            best = other;
++            bestCount = count;
++            bestDistance = distance;
++        }
++    }
++
++    return best;
+ }
+ 
+ bool ContainerClipNode::isReadyToProcess()
+@@ -186,11 +277,9 @@ void ContainerClipNode::process (ProcessContext& pc)
+     // Process buffer
+     // Add an offset to ProcessState so the tempo positions can be synced up
+ 
+-    auto& player = playerContext->player;
+-
+     auto& editPlayHead = getPlayHead();
+     auto& editPlayHeadState = getPlayHeadState();
+-    auto& localPlayHead = playerContext->playHead;
++    auto& localPlayHead = transport->playHead;
+ 
+     // Calculate sample positions of clip as these will vary when the tempo changes
+     const auto editStartBeatOfLocalTimeline = clipPosition.getStart() - clipOffset;
+@@ -222,7 +311,7 @@ void ContainerClipNode::process (ProcessContext& pc)
+ 
+     // Syncronise positions
+     const auto playheadOffset = toSamples (editStartTimeOfLocalTimeline, sampleRate);
+-    playerContext->processState.setPlaybackSpeedRatio (getPlaybackSpeedRatio());
++    transport->processState.setPlaybackSpeedRatio (getPlaybackSpeedRatio());
+ 
+     // Lecture anticipée : +L AVANT le wrap de boucle, sinon l'avance sortirait de la plage
+     // bouclée au lieu de repasser au début.
+@@ -271,7 +360,7 @@ void ContainerClipNode::process (ProcessContext& pc)
+     // Process
+     ProcessContext localPC { pc.numSamples, pc.referenceSampleRange,
+                              { pc.buffers.audio, pc.buffers.midi } };
+-    player.process (localPC);
++    player->process (localPC);
+ 
+     // Objekat 0049 (b) - follow what the content played, and in the LAST block we are called for,
+     // end what is still held: after it the chain around us is not processed any more.
+diff --git a/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.h b/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.h
+index e545a5d440a..4930f12c652 100644
+--- a/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.h
++++ b/modules/tracktion_engine/playback/graph/tracktion_ContainerClipNode.h
+@@ -56,15 +56,22 @@ private:
+     std::unique_ptr<tracktion::graph::Node> input;
+     NodeProperties nodeProperties { input->getNodeProperties() };
+ 
+-    struct PlayerContext
++    /** The container's own time: it outlives the graphs, so that a rebuild is not a jump. */
++    struct LocalTransport
+     {
+         graph::PlayHead playHead;
+         graph::PlayHeadState playHeadState { playHead };
+         ProcessState processState { playHeadState };
+-        TracktionNodePlayer player { processState };
+     };
+ 
+-    std::shared_ptr<PlayerContext> playerContext;
++    std::shared_ptr<LocalTransport> transport;
++
++    /** objekat 0065: one player per node, never handed from one graph to the next. Handed over, it received the NEW
++        content as soon as this node was prepared, while the old graph was still playing it: a group cut behind the
++        head fell silent for as long as the rest of the project took to build. */
++    std::unique_ptr<TracktionNodePlayer> player;
++
++    ContainerClipNode* findWhatThisContinues (NodeGraph&, TimePosition now);
+ 
+     // Objekat 0049 (b) - the notes this node has handed to the chain around it and not yet ended.
+     // The chain (an instrument mounted on the group) is only called while this node is inside its
+diff --git a/modules/tracktion_engine/playback/graph/tracktion_TracktionNodePlayer.h b/modules/tracktion_engine/playback/graph/tracktion_TracktionNodePlayer.h
+index fb9e5c332e2..02d3ba18bf9 100644
+--- a/modules/tracktion_engine/playback/graph/tracktion_TracktionNodePlayer.h
++++ b/modules/tracktion_engine/playback/graph/tracktion_TracktionNodePlayer.h
+@@ -115,6 +115,17 @@ public:
+         nodePlayer.releaseStaleGraph();
+     }
+ 
++    /** @see LockFreeMultiThreadedNodePlayer::setNodeContinuing (objekat 0065) */
++    void setNodeContinuing (std::unique_ptr<tracktion::graph::Node> newNode, tracktion::graph::NodeGraph* graphToContinue,
++                            double sampleRateToUse, int blockSizeToUse)
++    {
++        nodePlayer.setNodeContinuing (std::move (newNode), graphToContinue, sampleRateToUse, blockSizeToUse);
++    }
++
++    tracktion::graph::NodeGraph* getLastGraph() const   { return nodePlayer.getLastGraph(); }
++
++    bool isNewGraphPending() const      { return nodePlayer.isNewGraphPending(); }   // objekat 0065
++
+     /** Returns the current sample rate. */
+     double getSampleRate() const
+     {
+diff --git a/modules/tracktion_engine/playback/graph/tracktion_WaveNode.cpp b/modules/tracktion_engine/playback/graph/tracktion_WaveNode.cpp
+index c3b5905f0ce..18cb306a418 100644
+--- a/modules/tracktion_engine/playback/graph/tracktion_WaveNode.cpp
++++ b/modules/tracktion_engine/playback/graph/tracktion_WaveNode.cpp
+@@ -409,9 +409,9 @@ public:
+             {
+                 switch (resamplingQuality)
+                 {
+-                    case ResamplingQuality::sincFast:   return src::SRC_SINC_FASTEST;
+-                    case ResamplingQuality::sincMedium: return src::SRC_SINC_MEDIUM_QUALITY;
+-                    case ResamplingQuality::sincBest:   return src::SRC_SINC_BEST_QUALITY;
++                    case ResamplingQuality::sincFast:   filterReach = 24;  return src::SRC_SINC_FASTEST;
++                    case ResamplingQuality::sincMedium: filterReach = 48;  return src::SRC_SINC_MEDIUM_QUALITY;
++                    case ResamplingQuality::sincBest:   filterReach = 150; return src::SRC_SINC_BEST_QUALITY;
+                     case ResamplingQuality::lagrange:   [[ fallthrough ]];
+                     default: assert (false); return src::SRC_SINC_FASTEST;
+                 }
+@@ -435,19 +435,14 @@ public:
+ 
+     void setPosition (SampleCount t) override
+     {
+-        if (std::abs (t - getReadPosition()) <= 1)
+-            return;
+-
+-        readPosition = (double) t;
+-
+-        source->setPosition (TimePosition::fromSamples (t, destSampleRate));
+-
+-        src_reset (src_state);
++        if (std::abs (t - getReadPosition()) > 1)
++            seek ((double) t);
+     }
+ 
+     void setPosition (TimePosition t) override
+     {
+-        setPosition (toSamples (t, destSampleRate));
++        if (std::abs (toSamples (t, destSampleRate) - getReadPosition()) > 1)
++            seek (t.inSeconds() * destSampleRate);
+     }
+ 
+     double getSampleRate() override
+@@ -519,12 +514,55 @@ public:
+     double speedRatio = 1.0, readPosition = 0.0;
+     float gains[2] = { 1.0f, 1.0f };
+     bool failedToRead = false;
++    int filterReach = 48;       // half the filter's length, in samples of the slower of the two rates
+ 
+     SampleCount getReadPosition() const
+     {
+         return static_cast<SampleCount> (readPosition + 0.5);
+     }
+ 
++    /** objekat 0065: a jump lands with the filter already FULL of what precedes the position. Started empty, the
++        filter gave some 25 wrong samples, so a clip cut while playing, or read from its middle, was not the clip.
++        The source starts a little earlier and what comes out before the position is thrown away. How much earlier
++        is chosen so that the source position is a whole sample: the phase is then the one a reader that had never
++        jumped would have, whatever the two rates and the speed.
++    */
++    void seek (double newPosition)
++    {
++        readPosition = newPosition;
++
++        const auto ratio = sampleRatio * speedRatio;
++        const auto sourcePosition = newPosition * sampleRatio;
++        const auto fewest = (int) std::min (2048.0, std::ceil (filterReach * std::max (1.0, 1.0 / ratio)));
++
++        int framesToSkip = fewest;
++        double bestError = 1.0;
++
++        for (int n = fewest; n < fewest + 160 && bestError > 1.0e-6; ++n)
++        {
++            const auto p = sourcePosition - n * ratio;
++
++            if (const auto error = std::abs (p - std::round (p)); error < bestError - 1.0e-9)
++            {
++                bestError = error;
++                framesToSkip = n;
++            }
++        }
++
++        source->setPosition (static_cast<SampleCount> (std::llround (sourcePosition - framesToSkip * ratio)));
++        src_reset (src_state);
++
++        for (int left = framesToSkip; left > 0;)
++        {
++            const auto n = std::min (left, (int) chunkSize);
++
++            if (src_callback_read (src_state, 1.0 / ratio, n, interleavedOutputScratchBuffer.getView().data.data) != n)
++                break;
++
++            left -= n;
++        }
++    }
++
+     static long srcReadCallback (void* data, float** destInterleavedSampleData)
+     {
+         return static_cast<HighQualityResamplerReader*> (data)->srcReadCallback (destInterleavedSampleData);
+@@ -2336,6 +2374,80 @@ void WaveNodeRealTime::replaceStateIfPossible (NodeGraph* nodeGraphToReplace)
+ 
+     if (auto oldWaveNode = findNodeWithID<WaveNodeRealTime> (*nodeGraphToReplace, (size_t) editItemID.getRawID()))
+         replaceStateIfPossible (*oldWaveNode);
++
++    if (! editReader)
++        findWhatThisContinues (*nodeGraphToReplace);
++}
++
++TimePosition WaveNodeRealTime::getFileTime (TimePosition editTime) const
++{
++    const auto intoClip = editTime - editPositionTime.getStart();
++
++    if (timeWarp != nullptr)   // objekat 0055 : même correspondance que le lecteur
++        return TimePosition::fromSeconds ((timeWarp->sourceAt (intoClip.inSeconds()) + offsetTime.inSeconds()) * speedRatio);
++
++    return TimePosition::fromSeconds ((intoClip + offsetTime).inSeconds() * speedRatio);
++}
++
++bool WaveNodeRealTime::playsSameMatterAs (const WaveNodeRealTime& other) const
++{
++    const auto near = [] (TimePosition a, TimePosition b) { return std::abs ((a - b).inSeconds()) < 2.0e-6; };
++    const auto isPlain = [] (const WaveNodeRealTime& n)
++    {
++        return n.syncTempo == SyncTempo::no && n.syncPitch == SyncPitch::no
++            && n.timeStretcherMode == TimeStretcher::Mode::disabled;
++    };
++
++    return isPlain (*this) && isPlain (other)
++        && other.audioFile == audioFile
++        && near (other.loopSectionTime.getStart(), loopSectionTime.getStart())
++        && near (other.loopSectionTime.getEnd(), loopSectionTime.getEnd());
++}
++
++double WaveNodeRealTime::fileDistance (double a, double b) const
++{
++    const auto lap = loopSectionTime.getLength().inSeconds();
++    return std::abs (lap > 0.0 ? std::remainder (a - b, lap) : a - b);
++}
++
++void WaveNodeRealTime::findWhatThisContinues (NodeGraph& oldGraph)
++{
++    // objekat 0065: under the playhead only. Everywhere else the first block is the clip's own start, and this
++    // search reads the whole old graph: it must not be paid once per clip of the project.
++    if (! getPlayHead().isPlaying())
++        return;
++
++    const auto now = TimePosition::fromSamples (getPlayHead().getPosition(), outputSampleRate);
++    constexpr auto margin = TimeDuration::fromSeconds (1.0);
++
++    if (now + margin < editPositionTime.getStart() || now - margin > editPositionTime.getEnd())
++        return;
++
++    // The audio thread goes on meanwhile: this only picks the likeliest, processSection() checks it to the sample.
++    // The one that is PLAYING first (a piece of an earlier lap ended near here too), then the nearest in the file.
++    constexpr int64_t aFewBlocks = 8192;
++    auto latest = std::numeric_limits<int64_t>::min();
++    double nearest = 0.25;
++
++    for (auto& entry : oldGraph.sortedNodes)
++        if (auto other = dynamic_cast<WaveNodeRealTime*> (entry.node); other != nullptr && playsSameMatterAs (*other))
++            for (auto& t : { other->trail, other->continues })
++            {
++                const auto end = t != nullptr ? t->streamEnd.load() : std::numeric_limits<int64_t>::min();
++
++                if (end == std::numeric_limits<int64_t>::min())
++                    continue;
++
++                const auto d = fileDistance (t->fileEnd.load(), getFileTime (now).inSeconds());
++                const bool isLater = latest == std::numeric_limits<int64_t>::min() || end > latest + aFewBlocks;
++
++                if (d < 0.25 && (isLater || (end > latest - aFewBlocks && d < nearest)))
++                {
++                    latest = end;
++                    nearest = d;
++                    continues = t;
++                }
++            }
+ }
+ 
+ void WaveNodeRealTime::replaceStateIfPossible (WaveNodeRealTime& other)
+@@ -2345,6 +2457,8 @@ void WaveNodeRealTime::replaceStateIfPossible (WaveNodeRealTime& other)
+ 
+     // This will be used to fade out the last block if the state hash is different
+     channelState = other.channelState;
++    trail = other.trail;
++    continues = other.continues;
+ 
+     if (other.stateHash != stateHash)
+         return;
+@@ -2395,11 +2509,7 @@ void WaveNodeRealTime::processSection (ProcessContext& pc)
+     {
+         if (editReader->isTimeBased())
+         {
+-            auto fileTime = (sectionEditTime.getStart() - toDuration (editPositionTime.getStart()) + offsetTime) * speedRatio;
+-
+-            if (timeWarp != nullptr)   // objekat 0055 : même correspondance que le lecteur
+-                fileTime = TimePosition::fromSeconds ((timeWarp->sourceAt ((sectionEditTime.getStart() - editPositionTime.getStart()).inSeconds())
+-                                                       + offsetTime.inSeconds()) * speedRatio);
++            auto fileTime = getFileTime (sectionEditTime.getStart());
+ 
+             if (! loopSectionTime.isEmpty() && fileTime >= loopSectionTime.getStart())
+             {
+@@ -2456,13 +2566,31 @@ void WaveNodeRealTime::processSection (ProcessContext& pc)
+     uint32_t lastSampleFadeLength = (isFirstBlock && ! sectionContainsStartOfClip) ? std::min (numFrames, 10u) : 0;
+     isFirstBlock = false;
+ 
++    // objekat 0065: a new reader that takes up exactly where another left the same matter has nothing to soften.
++    // That holds for a jump too: the piece cut from a group has a playhead of its own, which has just "jumped".
++    const auto carriesOnFrom = [&] (const std::shared_ptr<Trail>& t)
++    {
++        return t != nullptr && editReader->isTimeBased()
++            && t->streamEnd.load() == pc.referenceSampleRange.getStart()
++            && fileDistance (t->fileEnd.load(), getFileTime (sectionEditTime.getStart()).inSeconds()) * outputSampleRate < 0.5;
++    };
++
++    const bool carriesOn = carriesOnFrom (trail) || carriesOnFrom (continues);
++
++    if (carriesOn)
++        lastSampleFadeLength = 0;
++
+     if (editReader->read (sectionEditBeats, sectionEditTime, pc.buffers.audio, isContiguous, getPlaybackSpeedRatio()))
+     {
+-        if (! isContiguous && (! getPlayHeadState().isFirstBlockOfLoop()) && (! sectionContainsStartOfClip))
++        if (! carriesOn && ! isContiguous && (! getPlayHeadState().isFirstBlockOfLoop()) && (! sectionContainsStartOfClip))
+             lastSampleFadeLength = std::min (numFrames, 40u);
++
++        trail->fileEnd.store (getFileTime (sectionEditTime.getEnd()).inSeconds());
++        trail->streamEnd.store (pc.referenceSampleRange.getEnd());
+     }
+     else
+     {
++        trail->streamEnd.store (std::numeric_limits<int64_t>::min());
+         lastSampleFadeLength = std::min (numFrames, 40u);
+         isFirstBlock = true; // Fade in the next block to avoid clicks
+     }
+diff --git a/modules/tracktion_engine/playback/graph/tracktion_WaveNode.h b/modules/tracktion_engine/playback/graph/tracktion_WaveNode.h
+index ff946a4f83e..d669a01c8d0 100644
+--- a/modules/tracktion_engine/playback/graph/tracktion_WaveNode.h
++++ b/modules/tracktion_engine/playback/graph/tracktion_WaveNode.h
+@@ -220,6 +220,9 @@ public:
+     bool isReadyToProcess() override;
+     void process (ProcessContext&) override;
+ 
++    /** The same file read the same way, wherever the clip lies (objekat 0065). */
++    bool playsSameMatterAs (const WaveNodeRealTime&) const;
++
+ private:
+     //==============================================================================
+     BeatRange editPositionBeats, loopSectionBeats;
+@@ -254,6 +257,17 @@ private:
+     std::shared_ptr<std::vector<float>> channelState;
+     std::shared_ptr<BeatDuration> dynamicOffsetBeats = std::make_shared<BeatDuration>();
+ 
++    /** objekat 0065: where the last block played ended, in the player's own count of samples and in the file. The node
++        that plays the same matter in the next graph (the clip itself, a piece cut from it, the clip an undo puts back)
++        reads it: when it starts at that very sample of both, it carries on and nothing has to be softened. */
++    struct Trail
++    {
++        std::atomic<int64_t> streamEnd { std::numeric_limits<int64_t>::min() };
++        std::atomic<double> fileEnd { 0.0 };
++    };
++
++    std::shared_ptr<Trail> trail = std::make_shared<Trail>(), continues;
++
+     std::shared_ptr<tempo::Sequence> fileTempoSequence;
+     std::shared_ptr<tempo::Sequence::Position> fileTempoPosition;
+     SyncTempo syncTempo = SyncTempo::no;
+@@ -264,6 +278,9 @@ private:
+     bool buildAudioReaderGraph();
+     void replaceStateIfPossible (NodeGraph*);
+     void replaceStateIfPossible (WaveNodeRealTime&);
++    void findWhatThisContinues (NodeGraph&);
++    double fileDistance (double, double) const;
++    TimePosition getFileTime (TimePosition editTime) const;
+     void processSection (ProcessContext&);
+     tempo::Key getKeyToSyncTo (TimePosition) const;
+ 
+diff --git a/modules/tracktion_engine/playback/tracktion_EditPlaybackContext.cpp b/modules/tracktion_engine/playback/tracktion_EditPlaybackContext.cpp
+index 13af8de00d1..82a0efc4cf7 100644
+--- a/modules/tracktion_engine/playback/tracktion_EditPlaybackContext.cpp
++++ b/modules/tracktion_engine/playback/tracktion_EditPlaybackContext.cpp
+@@ -219,6 +219,8 @@ struct EditPlaybackContext::NodePlaybackContext
+         player.releaseStaleGraph();
+     }
+ 
++    bool isNewGraphPending() const      { return player.isNewGraphPending(); }   // objekat 0065
++
+     int getLatencySamples() const
+     {
+         return latencySamples;
+@@ -838,6 +840,11 @@ void EditPlaybackContext::clearNodes()
+     }
+ }
+ 
++bool EditPlaybackContext::isNewPlaybackGraphPending() const
++{
++    return nodePlaybackContext != nullptr && nodePlaybackContext->isNewGraphPending();
++}
++
+ void EditPlaybackContext::releaseStalePlaybackGraph()
+ {
+     if (nodePlaybackContext)
+diff --git a/modules/tracktion_engine/playback/tracktion_EditPlaybackContext.h b/modules/tracktion_engine/playback/tracktion_EditPlaybackContext.h
+index 73b4d260024..3f43a6e29b8 100644
+--- a/modules/tracktion_engine/playback/tracktion_EditPlaybackContext.h
++++ b/modules/tracktion_engine/playback/tracktion_EditPlaybackContext.h
+@@ -33,6 +33,9 @@ public:
+         (a volume about to be unmounted) calls this after rebuilding the graph. Message thread. (objekat 0054) */
+     void releaseStalePlaybackGraph();
+ 
++    /** True while the audio thread is still playing the graph before the last rebuild (objekat 0065). */
++    bool isNewPlaybackGraphPending() const;
++
+     void createPlayAudioNodes (TimePosition startTime);
+     void createPlayAudioNodesIfNeeded (TimePosition startTime);
+     void reallocate();
+diff --git a/modules/tracktion_graph/tracktion_graph/tracktion_LockFreeMultiThreadedNodePlayer.h b/modules/tracktion_graph/tracktion_graph/tracktion_LockFreeMultiThreadedNodePlayer.h
+index 87aad4355c9..f3e5108c167 100644
+--- a/modules/tracktion_graph/tracktion_graph/tracktion_LockFreeMultiThreadedNodePlayer.h
++++ b/modules/tracktion_graph/tracktion_graph/tracktion_LockFreeMultiThreadedNodePlayer.h
+@@ -244,6 +244,19 @@ public:
+         preparedNodeObject.releaseStaleNonRealTime();
+     }
+ 
++    /** Sets the Node to play, prepared as the successor of ANOTHER player's graph (objekat 0065): the state its
++        nodes can take over is there, and that player goes on playing it meanwhile. */
++    void setNodeContinuing (std::unique_ptr<Node> newNode, NodeGraph* graphToContinue, double sampleRateToUse, int blockSizeToUse)
++    {
++        postNewGraph (prepareToPlay (std::move (newNode), graphToContinue, sampleRateToUse, blockSizeToUse,
++                                     useMemoryPool, disableLatencyComp));
++    }
++
++    /** The last graph handed over, taken by the real-time thread or not. Message thread (objekat 0065). */
++    NodeGraph* getLastGraph() const     { return lastGraphPosted; }
++
++    bool isNewGraphPending() const      { return preparedNodeObject.isPushPending(); }   // objekat 0065
++
+     /** Returns the current sample rate. */
+     double getSampleRate() const
+     {
+diff --git a/modules/tracktion_graph/utilities/tracktion_LockFreeObject.h b/modules/tracktion_graph/utilities/tracktion_LockFreeObject.h
+index 29f8fbb3cb9..1d67143f583 100644
+--- a/modules/tracktion_graph/utilities/tracktion_LockFreeObject.h
++++ b/modules/tracktion_graph/utilities/tracktion_LockFreeObject.h
+@@ -85,6 +85,13 @@ public:
+             pendingObjectStorage = {};
+     }
+ 
++    /** True while a pushed object has not been taken by the real-time thread yet: until then it is still using the
++        one before (objekat 0065). */
++    bool isPushPending() const
++    {
++        return pendingObject.load() != nullptr;
++    }
++
+     /** Retains the object for use in a real time thread.
+         If a previous push call has finished, this will update and use the newly pushed object.
+         If a clear call is in progress this will return nullptr.
+-- 
+2.50.1 (Apple Git-155)
+

@@ -972,6 +972,34 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
 
 // MARK: Virtual card (--virtual-audio)
 
+/// Test hook (`audio.virtual.capture`): starts keeping what the card plays, or stops and writes it (32-bit float, stereo).
+- (NSString* _Nullable)captureVirtualOutput:(BOOL)on seconds:(double)seconds to:(NSString* _Nullable)path {
+    auto& st = objvirtual::state();
+    if (!st.active) return @"the virtual card is not active (launch with --virtual-audio)";
+    auto* dev = [self cards].getCurrentAudioDevice();
+    if (dev == nullptr) return @"no card is open";
+    if (on) {
+        if (st.capturing.load()) return @"already capturing";
+        st.capture.assign((size_t) (2 * std::clamp(seconds, 1.0, 120.0) * dev->getCurrentSampleRate()), 0.0f);
+        st.captureAt = 0;
+        st.capturing.store(true, std::memory_order_release);
+        return nil;
+    }
+    if (!st.capturing.exchange(false)) return @"nothing is being captured";
+    juce::Thread::sleep(2 + (int) (1000.0 * dev->getCurrentBufferSizeSamples() / dev->getCurrentSampleRate()));   // the block under way
+    juce::File f(juce::String::fromUTF8([path UTF8String])); f.deleteFile();
+    std::unique_ptr<juce::OutputStream> out = f.createOutputStream();
+    if (out == nullptr) return @"the file cannot be written";
+    const int n = (int) st.captureAt.load();
+    juce::AudioBuffer<float> b(2, std::max(1, n));
+    for (int i = 0; i < n; ++i) { b.setSample(0, i, st.capture[(size_t) (2 * i)]); b.setSample(1, i, st.capture[(size_t) (2 * i + 1)]); }
+    std::unique_ptr<juce::AudioFormatWriter> w(juce::WavAudioFormat().createWriterFor(out.get(), dev->getCurrentSampleRate(), 2, 32, {}, 0));
+    if (w == nullptr) return @"the file cannot be written";
+    out.release();
+    w->writeFromAudioSampleBuffer(b, 0, n);
+    return nil;
+}
+
 - (NSDictionary<NSString*, id>*)virtualAudioStatus {
     auto& st = objvirtual::state();
     if (!st.active) return @{ @"active": @NO };

@@ -14,7 +14,7 @@
 // From `tools/`:
 //
 //     swiftc -parse-as-library \
-//         ../objekat/Shared/VideoHydra.swift ../objekat/Shared/VideoCurves.swift ../objekat/Shared/VideoTimeMap.swift ../objekat/Shared/VideoTransform.swift ../objekat/Shared/WaveformShaping.swift ../objekat/SoundObject/DrawnGain.swift \
+//         ../objekat/Shared/LoopRetrim.swift ../objekat/Shared/ClipReading.swift ../objekat/Shared/VideoHydra.swift ../objekat/Shared/VideoCurves.swift ../objekat/Shared/VideoTimeMap.swift ../objekat/Shared/VideoTransform.swift ../objekat/Shared/WaveformShaping.swift ../objekat/SoundObject/DrawnGain.swift \
 //         ../objekat/SoundObject/FadeCurve.swift ../objekat/SoundObject/SpeedWarp.swift \
 //         ../objekat/SoundObject/Automation.swift ../objekat/SoundObject/AutomationCurveMath.swift \
 //         ../objekat/SoundObject/AutomationCurveShape.swift shim_send_range.swift \
@@ -161,6 +161,18 @@ enum VideoTimeMapTest {
     let ownLoop = pic(14, start: 0, duration: 30, offset: 10, loop: VideoLoopRange(start: 1, end: 4))
     check("own loop: first read at IN", near(VideoResolver.layer(of: ownLoop, at: 0)?.sourceTime, 11))
     check("own loop: folds", near(VideoResolver.layer(of: ownLoop, at: 4)?.sourceTime, 12))
+    // Trimmed at the left (IN behind the edge), then played backwards: the laps of the sound that goes with it (@see ClipReading).
+    for reversed in [false, true] {
+        let start = reversed ? 20 - 30.0 : 10.0                      // entered at 10 s of file, or at 20 backwards
+        var looped = pic(15, start: 0, duration: 30, offset: start, loop: VideoLoopRange(start: -1, end: 2))
+        looped.isReversed = reversed
+        let sound = ClipReading(sourceOffset: start, duration: 30, fileDuration: 100, warp: SpeedWarp(staticRate: 1),
+                                isReversed: reversed, loopStart: -1, loopEnd: 2)
+        check("own loop trimmed\(reversed ? ", reversed" : ""): the picture reads what the sound does",
+              stride(from: 0.05, to: 29, by: 0.31).allSatisfy {
+                  near(VideoResolver.layer(of: looped, at: $0)?.sourceTime, sound.source(at: $0))
+              })
+    }
     let ownLoopFast = pic(15, start: 0, duration: 30, offset: 0, speed: 2, loop: VideoLoopRange(start: 0, end: 3))
     check("own loop at speed 2 folds the LOCAL time, then reads at speed",
           near(VideoResolver.layer(of: ownLoopFast, at: 4)?.sourceTime, 2))
