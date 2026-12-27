@@ -1,6 +1,51 @@
 # Journal de la nuit : les écarts
 
-<!-- RESUME -->
+## À lire d'abord
+
+Tout est sur ton Mac, rien n'est publié ni ajouté à `main`. **Rien n'a été vu à l'écran ni écouté** : le son n'a été que comparé, sur des fichiers exportés, avec Tracktion et avec Rust.
+
+**Fait** : tous les écarts sauf deux.
+- Les 13 « délicats » sont réunis dans la branche **`feat/ecarts-tout`**. Chacun reste aussi seul sur sa branche `delicat/<numéro>`.
+- On consolide une vidéo ; elle s'exporte dans la file. On débranche et rebranche un disque sans rien perdre. On change d'onglet pendant un travail.
+- Couper en lecture ne s'entend plus. Un groupe en boucle se coupe sans décalage. Boucle, inversion et courbe de vitesse vont ensemble.
+- Les envois suivent volume, pan et groupes. ⌘Z marche dans un consolidé ouvert et dans la fenêtre d'un plugin.
+- Cadenas des réglages audio, calage des prises, extensions qui restent ouvertes.
+
+**Pas fait**
+- E-MIX-07, deux groupes qui s'envoient l'un à l'autre : Tracktion ne sait pas le jouer.
+- E-MIX-04 : corrigé à part, sur une branche locale ; il manque un patch du moteur publié.
+
+**Tests** : tout ce qui se lance sans fenêtre et sans vraie carte est passé avec les deux moteurs ; les rouges qui restent l'étaient déjà avant les délicats. Détail tout en bas.
+
+**À confirmer** (d'abord ce qui change le son)
+- Les réverbes d'anciens projets changent de niveau : les envois suivent maintenant volume, pan et groupes. Leurs plugins passent avant le volume.
+- Un projet avec une courbe de vitesse bouge de quelques millisecondes. Un son lu depuis son milieu change sur ses 25 premiers échantillons.
+- Inverser un clip en boucle retourne chaque tour à sa place.
+- Dissoudre un morceau de groupe en boucle donne le motif au premier tour entier, donc un peu après son bord.
+- Ouvrir un consolidé compte pour un pas de ⌘Z. Une fois refermé, un seul ⌘Z annule tout ce qu'on y a fait.
+- Tourner un bouton dans un plugin est un pas ; un contrôleur ou une automation, non. Ouvrir ou fermer un cadenas ne s'annule pas.
+- Une vidéo consolidée fait deux fichiers, un son et une image. Les anciennes gardent leur son seul, tant qu'on ne les rouvre pas.
+- Un travail fini pendant qu'on est dans un autre onglet se pose au retour. Ouvrir un projet relance ses panneaux d'extension.
+- Une prise est calée sur le son du projet entendu en jouant.
+
+**À essayer**, sur une copie de projet : `feat/ecarts-tout`. Si quelque chose gêne : `feat/ecarts`, sans les délicats.
+
+**À écouter et regarder d'abord**
+1. Un ancien projet avec des réverbes, puis un avec une courbe de vitesse.
+2. Couper pendant la lecture, dans un clip, un groupe, un groupe en boucle.
+3. Ouvrir un consolidé, tourner un bouton de plugin, ⌘Z plusieurs fois, fermer, ⌘Z.
+4. Une vidéo consolidée, puis exportée. Un disque débranché.
+5. Une prise avec ta vraie carte : jamais essayée.
+
+**Vu, pas corrigé** (travail perdu ou son changé)
+- Un geste fait dans un consolidé pendant qu'il se ferme est accepté, puis perdu sans rien dire.
+- Un son sorti d'un consolidé et posé sur un autre exemplaire le coupe ; posé sur l'objet ouvert, il l'efface.
+- Une ancienne version d'Objekat perd les données des extensions en enregistrant.
+- À l'arrêt, certains VST3 (Pro-Q 4) perdent un réglage venu d'un contrôleur ; un plugin isolé (Rust) le perd aussi depuis sa fenêtre.
+- Avec deux consolidés ouverts l'un dans l'autre, ou un exemplaire inversé ou à une autre vitesse, le son ouvert n'est pas celui une fois fermé.
+- Boucles : petit trou au départ de la lecture (Rust), attaque adoucie de moins de 1 ms à la coupe d'un groupe en boucle (Tracktion), dérive d'un échantillon environ par tour sous une courbe de vitesse.
+- Enregistrement avec Rust : si l'app se fige un instant au départ, la prise perd environ 0,3 s.
+- Quitter l'app pendant un rendu ou un import reste possible.
 
 ---
 
@@ -285,3 +330,20 @@ Branche partie de `delicat/E-AUD-06` (elle touche la même carte simulée).
   - `ActiveTool` gagne un cas : tout `switch` ajouté ailleurs doit le connaître ;
   - `JSONValue.swift` rejoint `tools/sound_object.files` ;
   - rejouer `scenario_extensions_stay.py` après l'union.
+
+## L'union : `feat/ecarts-tout`
+
+Partie de `feat/ecarts`, moteur sur la branche locale `delicat/tout` (patchs 0064, 0065 et 0066, non publiés). Les 13 délicats y sont, aucun n'a été laissé dehors.
+
+- **Choix faits en réunissant** : un fichier relancé qui est resté le même n'est pas recadré (E-PRJ-04), sinon sa boucle est respectée (E-GRP-06). Une courbe de vitesse peut aller avec une boucle, jamais avec une image. ⌘Z pendant la fermeture d'un consolidé vidéo arrête aussi l'écriture de l'image : aucune des deux branches ne le faisait seule.
+- **Croisements** : `scenario_crossings.py`, vert sur les deux moteurs. Dans un consolidé ouvert : bouton de plugin, extension, clip inversé en boucle, changement d'onglet, tout annuler, tout refaire, fermer, enregistrer, rouvrir. Un groupe en boucle qui contient un clip en boucle, inversé, sous une courbe, avec un envoi : cinq coupes, bords tirés, tête supprimée. Une image consolidée en boucle, inversée, accélérée.
+- **Suite complète** : 211 scénarios par moteur. Verts : 198 avec Tracktion, 196 avec Rust. Tests Swift : 176 sur 176 (3 demandent un film donné à la main). Tests du moteur Rust : 17 sur 17. Debug, Release, macOS 12 : bons. Traductions : comme avant (rien de nouveau ne manque). `scenario_undo_in_consolidate.py` avec ses 17 suites au hasard : vert, deux moteurs.
+- **Rouges, tous rejoués sur l'app d'avant les délicats avec le même résultat** :
+  - le test attend une ancienne règle ou un ancien format : `consolidate` (une vérification), `group_comments`, `group_heal`, `insert_time`, `mix_batch`, `selection_send_scope` ; `empty_undo` s'arrête sur une erreur à lui ;
+  - la façon de lancer ou la machine : `breath_eval` (préférences déjà écrites), `computer_keyboard`, `export_background` et `virtual_audio` (journal et carte simulée du lanceur), `midi_record` (dates du cache de plugins dans les préférences) ;
+  - `mapping_render_inert` : délai dépassé avec Tracktion seulement ;
+  - Rust seulement : `export_regions` (l'avancement recule), `volume_eject` (son contrôle ne vaut que pour Tracktion), `record` (voir plus bas).
+- **Test changé** : `consolidate` compte neuf commandes `consolidate.*` au lieu de huit ; la neuvième est venue avec l'image des consolidés.
+- **Rouges une fois, verts ensuite**, tout en charge : `loop_speed_in_point` (Tracktion, sons FLAC faux ; 28 passages verts depuis, cause non trouvée), `ara_engines` (Tracktion, une source sur sept), `spec_mix`, `video_export_queue` (Rust), `live_cut`. Pour ce dernier, avec des blocs de 64, une lecture **sans aucune coupe** différait parfois de la précédente ; seul et sur machine calme : une fois raté, six fois vert.
+- **Pas joués** : `audio_device` et `input_device_real` (vraie carte, interdit) ; `rust_engine` (demande le prototype recompilé) ; onze qui ouvrent une fenêtre : `reveal`, `shortcut_catalog_ui`, `group_move_snap_drag`, `modifiers`, `navigation`, `waveform_cache`, `canvas_nested`, `zoom_out`, `vertical_snap`, `nested_group_waveform`, `waveform_open_spill`.
+- **Vu, pas corrigé** : avec Rust, si l'app se fige un instant au départ d'une prise, la prise perd environ 0,3 s (déjà avant). Avec Tracktion, le morceau de droite d'un groupe en boucle coupé s'ouvre sur 40 échantillons. Une courbe de vitesse sur un clip en boucle : jusqu'à 0,7 échantillon de décalage par tour après une coupe, deux moteurs.
