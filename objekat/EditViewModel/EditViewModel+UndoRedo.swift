@@ -204,6 +204,7 @@ extension EditViewModel {
                                     comments: comments,
                                     fxLinks: fxLinks,
                                     inputChains: inputChainsWithCapturedPluginStates(),
+                                    extensionData: extensionData,
                                     sessions: consolidateEditStack)
         let ms = (CFAbsoluteTimeGetCurrent() - t0) * 1000
         if ms >= 1 {
@@ -334,6 +335,7 @@ extension EditViewModel {
         // than assigning them.
         if let lanes = snapshot.markerLanes { markerLanes = lanes }
         if let cs = snapshot.comments { comments = cs }
+        if let kept = snapshot.extensionData, kept != extensionData { extensionData = kept }
         pruneAnnotationSelection()
         pruneExtensionOverlays()
         // The automation points selected: dropped WHOLESALE rather than pruned. They are named by

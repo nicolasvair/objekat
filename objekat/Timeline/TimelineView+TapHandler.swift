@@ -180,6 +180,16 @@ extension TimelineView {
             handleFXTap(at: point, isDoubleTap: isDoubleTap)
             return
         }
+        // An extension's tool: its program is launched on what was clicked (M-CTL-15).
+        if case .toolExtension = viewModel.activeTool {
+            guard point.y > rulerHeight else { return }
+            if let refusal = viewModel.clickExtensionTool(clicked: stemPaintHitTest(at: point),
+                                                          time: viewModel.snapTime(max(0, point.x / pixelsPerSecond)),
+                                                          lane: Int((point.y - rulerHeight) / laneStep)) {
+                viewModel.refuse(refusal)
+            }
+            return
+        }
         guard viewModel.activeTool == .toolSelection else { return }
         guard point.y > rulerHeight else { return }
 

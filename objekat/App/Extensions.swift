@@ -39,8 +39,25 @@ struct ExtensionManifest: Codable, Sendable {
     /// alone, overriding the manifest's).
     var context: String?
 
-    /// Menu entries. Absent ⇒ a single entry, carrying the script's name.
+    /// Menu entries. Absent ⇒ a single entry, carrying the script's name — none at all when the
+    /// extension brings a tool or a panel.
     var menu: [MenuEntry]?
+
+    /// One tool in the timeline's bar, and one permanent panel (M-CTL-15). @see EditViewModel+ExtensionParts
+    var tool: Tool?
+    var panel: Panel?
+
+    struct Tool: Codable, Sendable {
+        var title: String
+        /// One letter. Never one of Objekat's (@see ExtensionToolKeys).
+        var key: String?
+        var arguments: [String]?
+    }
+
+    struct Panel: Codable, Sendable {
+        var title: String
+        var arguments: [String]?
+    }
 
     struct MenuEntry: Codable, Sendable {
         var title: String
@@ -58,6 +75,8 @@ struct AppExtension: Identifiable, Sendable {
     let manifest: ExtensionManifest
 
     var displayName: String { manifest.name ?? folder.lastPathComponent }
+    /// What the project and the API call it: its folder's name.
+    var key: String { folder.lastPathComponent }
 
     /// Non-nil = the script cannot run, and here is why (shown as a tooltip).
     var unavailableReason: String?
@@ -66,6 +85,7 @@ struct AppExtension: Identifiable, Sendable {
 
     var entries: [ExtensionManifest.MenuEntry] {
         if let menu = manifest.menu, !menu.isEmpty { return menu }
+        if manifest.tool != nil || manifest.panel != nil { return [] }
         return [.init(title: displayName, arguments: nil, context: nil)]
     }
 
@@ -126,7 +146,12 @@ final class ExtensionRegistry {
     /// `(title, message)`.
     var onFailure: ((String, String) -> Void)?
 
+    /// The manifests were read again: the tool in hand and the open panels follow.
+    @PerceptionIgnored var onReload: (() -> Void)?
+
     private(set) var plugins: [AppExtension] = []
+    /// What came of the key each tool asks for, by folder. Only the extensions that can run take part.
+    private(set) var toolKeys: [String: ExtensionToolKey] = [:]
     /// The last loading error (an unreadable manifest), kept so as to show it on first use rather
     /// than lose it in the console.
     private(set) var loadErrors: [String] = []
@@ -180,6 +205,9 @@ final class ExtensionRegistry {
                 loadErrors.append("\(folder.lastPathComponent): \(error.localizedDescription)")
             }
         }
+        toolKeys = ExtensionToolKey.resolve(plugins.compactMap { plugin in
+            plugin.isAvailable ? plugin.manifest.tool.map { (folder: plugin.key, key: $0.key) } : nil
+        })
         NSLog("[EXTENSIONS] %d script(s) loaded, %d unreadable manifest(s)",
               plugins.count, loadErrors.count)
         // The detail is logged, not only the count: a script greyed out in the menu must be able to
@@ -189,6 +217,7 @@ final class ExtensionRegistry {
                   plugin.displayName, plugin.unavailableReason ?? "?")
         }
         for error in loadErrors { NSLog("[EXTENSIONS] unreadable manifest — %@", error) }
+        onReload?()
     }
 
     /// Checks what can be checked WITHOUT launching the script: is the executable there, is it
@@ -247,17 +276,32 @@ final class ExtensionRegistry {
     @discardableResult
     func run(_ plugin: AppExtension, entry: ExtensionManifest.MenuEntry,
              objectIDs: [UUID] = []) -> String? {
-        if let reason = plugin.unavailableReason { return reason }
+        var environment: [String: String] = [:]
+        if !objectIDs.isEmpty {
+            environment["OBJEKAT_OBJECT_IDS"] = objectIDs.map(\.uuidString).joined(separator: ",")
+        }
+        let title = entry.title
+        return start(plugin, title: title, arguments: plugin.arguments(for: entry), environment: environment) { code, reason in
+            guard code != 0 else { return }
+            ExtensionRegistry.shared.onFailure?(L("extension.run.failed", title), reason)
+        }.error
+    }
+
+    /// The one place an extension's process is started, whatever for (a menu entry, a click of its tool, its panel).
+    /// `ended` (main thread): the exit code, and what it wrote on stderr — or the code in words when it wrote nothing.
+    func start(_ plugin: AppExtension, title: String, arguments: [String], environment extra: [String: String],
+               ended: @escaping @MainActor (Int32, String) -> Void) -> (process: Process?, error: String?) {
+        if let reason = plugin.unavailableReason { return (nil, reason) }
         guard let socketPath = CommandServer.shared.socketPath, CommandServer.shared.isRunning else {
             // With no socket, the script has nothing to drive. Saying so here is far more useful than
             // letting it fail on a 'connection refused' in its own error output.
-            return L("extension.error.apiDisabled")
+            return (nil, L("extension.error.apiDisabled"))
         }
 
         let executable = plugin.folder.appendingPathComponent(plugin.manifest.executable)
         let process = Process()
         process.executableURL = executable
-        process.arguments = plugin.arguments(for: entry)
+        process.arguments = arguments
         process.currentDirectoryURL = plugin.folder
 
         // The script learns WHERE to connect from the environment, never from a hard-coded path:
@@ -266,10 +310,8 @@ final class ExtensionRegistry {
         environment["OBJEKAT_SOCKET"] = socketPath
         environment["OBJEKAT_EXTENSION_DIR"] = plugin.folder.path
         environment["OBJEKAT_PLUGIN_DIR"] = plugin.folder.path            // its name before 2026-12-11
-        if !objectIDs.isEmpty {
-            environment["OBJEKAT_OBJECT_IDS"] = objectIDs.map(\.uuidString).joined(separator: ",")
-        }
         environment["OBJEKAT_LANGUAGE"] = Localization.current
+        environment.merge(extra) { $1 }
         process.environment = environment
 
         let errPipe = Pipe()
@@ -277,21 +319,20 @@ final class ExtensionRegistry {
         let tail = StderrTail()
         errPipe.fileHandleForReading.readabilityHandler = { handle in
             let chunk = handle.availableData
-            guard !chunk.isEmpty else { return }
+            guard !chunk.isEmpty else { handle.readabilityHandler = nil; return }     // its end: nothing more will come
             tail.append(chunk)
         }
 
-        let title = entry.title
         process.terminationHandler = { finished in
             ChildReaper.shared.release(finished.processIdentifier)
             errPipe.fileHandleForReading.readabilityHandler = nil
             let code = finished.terminationStatus
             NSLog("[EXTENSIONS] '%@' finished, code %d", title, code)
-            guard code != 0 else { return }
             let stderrText = tail.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            let message = stderrText.isEmpty ? L("extension.error.exitCode", Int(code)) : stderrText
             DispatchQueue.main.async {
-                ExtensionRegistry.shared.onFailure?(L("extension.run.failed", title), message)
+                MainActor.assumeIsolated {
+                    ended(code, stderrText.isEmpty ? L("extension.error.exitCode", Int(code)) : stderrText)
+                }
             }
         }
 
@@ -299,10 +340,10 @@ final class ExtensionRegistry {
             try process.run()
             ChildReaper.shared.adopt(process.processIdentifier)    // dies with the app, even on a crash
             NSLog("[EXTENSIONS] launched: %@ (%@)", title, executable.lastPathComponent)
-            return nil
+            return (process, nil)
         } catch {
             errPipe.fileHandleForReading.readabilityHandler = nil
-            return L("extension.error.launchFailed", error.localizedDescription)
+            return (nil, L("extension.error.launchFailed", error.localizedDescription))
         }
     }
 

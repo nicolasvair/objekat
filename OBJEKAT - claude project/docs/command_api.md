@@ -4145,7 +4145,9 @@ would cost the sound. Here, the worst a script can do is die.
 | `executable` | **relative to the script's folder**, must stay in it (`..` refused) and carry the execute bit |
 | `requires` | the commands needed, checked against the registry **at load time**: an entry one of whose commands is missing is greyed out, with the reason in a tooltip |
 | `context` | `"app"` (the default, absent = `"app"`) or `"object"` — where the entry shows (see below). Set on the manifest (every entry) or on one `menu` entry (that entry alone, overriding the manifest's) |
-| `menu` | absent ⇒ a single entry, carrying the script's name |
+| `menu` | absent ⇒ a single entry, carrying the script's name (none when there is a `tool` or a `panel`) |
+| `tool` | `{ "title", "key"?, "arguments"? }` — one tool in the timeline's bar (see "What stays" below) |
+| `panel` | `{ "title", "arguments"? }` — one permanent panel (same) |
 
 The app reads the manifests **at launch**; Scripts ▸ "Reload the scripts" reads them again.
 
@@ -4180,6 +4182,38 @@ pipe close and sends SIGTERM to the extension's whole process group, then SIGKIL
 scripts and extensions are both covered. On its side, a script **exits when its socket closes**: a
 `recv` returning empty bytes means the app is gone — never loop on it (incident 2026-12-11: a probe
 that did spun 15 h at 100 % CPU).
+
+### What stays: a tool, a panel, data in the project
+
+Still a separate process each time, with one more variable: `OBJEKAT_EXTENSION_TOKEN`, which says whose it is. It is void as
+soon as the process is stopped, and the connections it was shown on are cut. Examples to copy:
+`tools/example-tool-extension/`, `tools/example-panel-extension/`. Test: `tools/scenario_extensions_stay.py`.
+
+**A tool.** `"tool": { "title": "Number", "key": "n" }` adds a button after Objekat's own. A click on the timeline launches the
+program ONCE, with `OBJEKAT_OBJECT_IDS` (the object clicked, or the whole selection when it is part of it, in the order it
+plays; absent = a click in the void), `OBJEKAT_TOOL_TIME` (seconds, on the grid) and `OBJEKAT_TOOL_LANE`. While it works,
+another click of that tool is refused; Esc gives the selection tool back and stops it (SIGTERM, SIGKILL 2 s later).
+`key` is ONE letter a–z: held = the tool for the hold, ⇧ = locked. Objekat's keys always win, then the project's control
+mappings; between two extensions the first by folder name has it. Who loses keeps its button, whose tooltip says why.
+
+**A panel.** `"panel": { "title": "Checklist" }` adds a tick to the extension's menu. The program is launched when it opens and
+runs for as long as it stays open; it declares its controls with `extension.panel.open {token, controls}` (no Validate, no
+Cancel), then loops on `extension.panel.wait`. The project keeps whether it is open, and opens it again. A program that ends
+leaves its window greyed, with the reason; it is not launched again by itself.
+
+**Data.** `extension.data.set {token, values}` keeps up to 1 MB of JSON in the project for THIS extension: saved, undone and
+redone with the objects. Put it in one `batch` with the edits it goes with: one ⌘Z takes back the whole. In the file: the key
+`extensions`, `{folder: {name, tool?, panel?, data?}}`. When the extension is not installed, its button and its panel are
+greyed with its name, and the entry is written back as it was read.
+
+- **`extension.data.get {token}`** → `{data, data_rev}`; **`extension.data.set {token, values}`** → `{data_rev}` (null removes a
+  key, the others stay). `data_rev` moves at every change, an undo included; `extension.panel.get` / `wait` answer it too, and a
+  change the panel did not make itself wakes its `wait`. `invalid_state` once the token is void.
+- **`extension.project`** → `{tools: [{script, title, name, key, key_reason, reason, running}], panels: [{script, title, name,
+  state: running|stopped|absent, reason, panel_id}], absent, stored}`.
+- **`extension.tool.click {id?, time?, lane?}`** — a click with the tool in hand (`tool.set` `extension:<folder>`, or its key by
+  `mapping.key`, outcome `extension_tool`); not waited for.
+- **`extension.panel.show {script, shown?}`** — the menu's tick, the window's ✕. **`extension.reload`** — reads the manifests again.
 
 ### A failure is surfaced, not merely logged
 
@@ -4255,7 +4289,7 @@ real menu, which `--headless` has none of.
 
 - **`extension.list`** — the installed scripts (manifests read at launch, or since the last reload):
   `{"scripts": [{"name", "display_name", "available", "unavailable_reason", "entries": [{"title",
-  "context"}]}]}`.
+  "context"}], "tool", "panel"}]}`.
 - **`extension.run {script, entry?, ids?}`** — launches a script exactly as a menu click would: a
   **separate process**, not waited for (`{"started": true}` on success — no `pid`, nothing here
   tracks the launch beyond that; a failure is reported through `app.dialogs`, never by this call's

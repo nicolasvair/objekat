@@ -1263,6 +1263,15 @@ wire leaves the first one, exactly as for any object; with the last send removed
 (`SoundObject.showsSendButtons`). Session format **42**, no migration (a build before 42 keeps such sends written and
 silent).
 
+### Decision: what stays of an extension is still a process, and the project only names it
+
+An extension's tool is one launch per click, its permanent panel one process for as long as it is open: the socket, the
+declared panels and the menu's launcher serve them, nothing is run inside the app. What an extension keeps in a project goes
+through the app (`extension.data.set`), so that it is undone with the objects and written back untouched when the extension is
+not there. A project holds a folder's NAME, looked up among the installed extensions, never a path. A process shows a token to
+reach its data; when the document changes its token is void and its connections are cut, so that a late write cannot land in
+another project. The key `extensions` was added within format 57: a build before it ignores the key and loses it at its next save.
+
 ## The phases to come — decisions to take
 
 *The three entries that stood here are settled and were removed on 2026-08-31: fades and automation

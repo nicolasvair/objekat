@@ -10053,6 +10053,52 @@
         }
       }
     },
+    "extension.absent": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” is not installed. What it keeps in the project stays there."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» no está instalada. Lo que guarda en el proyecto se conserva."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« %@ » n’est pas installée. Ce qu’elle garde dans le projet y reste."
+          }
+        }
+      }
+    },
+    "extension.absent.menu": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (not installed)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (no instalada)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (non installée)"
+          }
+        }
+      }
+    },
     "extension.error.apiDisabled": {
       "extractionState": "manual",
       "localizations": {
@@ -10214,6 +10260,144 @@
         }
       }
     },
+    "extension.key.app": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The key %@ is already used: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tecla %@ ya se usa: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La touche %@ est déjà prise : %@"
+          }
+        }
+      }
+    },
+    "extension.key.invalid": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” cannot be a tool’s key: one letter is needed"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» no puede ser la tecla de una herramienta: hace falta una letra"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« %@ » ne peut pas être la touche d’un outil : il faut une lettre"
+          }
+        }
+      }
+    },
+    "extension.key.mapped": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The key %@ drives one of this project’s controls"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tecla %@ controla un ajuste de este proyecto"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La touche %@ pilote un réglage de ce projet"
+          }
+        }
+      }
+    },
+    "extension.key.other": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The key %@ goes to “%@”"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tecla %@ es de «%@»"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La touche %@ va à « %@ »"
+          }
+        }
+      }
+    },
+    "extension.panel.ended": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The extension has ended. Close the panel and open it again to restart it."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La extensión ha terminado. Cierra el panel y vuelve a abrirlo para reiniciarla."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’extension s’est terminée. Fermez le panneau et rouvrez-le pour la relancer."
+          }
+        }
+      }
+    },
+    "extension.panel.starting": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” is starting…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» se está iniciando…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« %@ » démarre…"
+          }
+        }
+      }
+    },
     "extension.run.failed": {
       "extractionState": "manual",
       "localizations": {
@@ -10233,6 +10417,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Extension « %@ »"
+          }
+        }
+      }
+    },
+    "extension.tool.busy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” is still working. Esc stops it."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» sigue trabajando. Esc la detiene."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« %@ » travaille encore. Échap l’arrête."
           }
         }
       }

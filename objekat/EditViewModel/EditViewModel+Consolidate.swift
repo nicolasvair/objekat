@@ -1467,7 +1467,7 @@ extension EditViewModel {
                                   stems: snap.stems, consolidateDefinitions: snap.consolidateDefinitions,
                                   tempo: snap.tempo, timeSigNumerator: snap.timeSigNumerator,
                                   timeSigDenominator: snap.timeSigDenominator,
-                                  markerLanes: snap.markerLanes, comments: snap.comments,
+                                  markerLanes: snap.markerLanes, comments: snap.comments, extensionData: snap.extensionData,
                                   sessions: Array(consolidateEditStack.dropLast()))
         }
         closeSessionUndo(pushing: before)
@@ -1504,7 +1504,7 @@ extension EditViewModel {
                             stems: snap.stems, consolidateDefinitions: snap.consolidateDefinitions,
                             tempo: snap.tempo, timeSigNumerator: snap.timeSigNumerator,
                             timeSigDenominator: snap.timeSigDenominator,
-                            markerLanes: snap.markerLanes, comments: snap.comments,
+                            markerLanes: snap.markerLanes, comments: snap.comments, extensionData: snap.extensionData,
                             sessions: Array(consolidateEditStack.dropLast()))
     }
 

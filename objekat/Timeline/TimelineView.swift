@@ -1615,6 +1615,8 @@ struct TimelineView: View {
             TimelineCursorKeeper.set(NSCursor.resizeUpDown)   // pan is set vertically (see handlePanDrag)
         case .toolFX:
             TimelineCursorKeeper.set(NSCursor.arrow)          // the mini signal view's boxes are buttons
+        case .toolExtension:
+            TimelineCursorKeeper.set(NSCursor.pointingHand)   // a click, and nothing else
         case .toolAux:
             if let hit = sendRowHit(at: pos), (pos.y - hit.by) >= blockHeight - sendToggleZoneHeight - 4 {
                 TimelineCursorKeeper.set(NSCursor.pointingHand)
@@ -4949,6 +4951,7 @@ struct TimelineView: View {
         case .toolAux:      return FeatureIcons.auxSend
         case .toolStemAssign: return "paintbrush.pointed"
         case .toolFX:        return "fx"
+        case .toolExtension: return "puzzlepiece.extension"
         }
     }
 
@@ -4961,6 +4964,9 @@ struct TimelineView: View {
         case .toolPan:       return permanent ? "P⊙" : "P"
         case .toolAux:      return permanent ? "A⊙" : "A"
         case .toolFX:       return permanent ? "F⊙" : "F"
+        case .toolExtension(let folder):
+            guard let tool = viewModel.extensionTools.first(where: { $0.folder == folder }) else { return "" }
+            return (tool.letter?.uppercased() ?? tool.title) + (permanent ? "⊙" : "")
         case .toolStemAssign:
             let n = viewModel.stemAssignIndex ?? 0
             return permanent ? "\(n)⊙" : "\(n)"

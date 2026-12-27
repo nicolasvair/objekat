@@ -1157,6 +1157,9 @@ extension TimelineView {
                 InputProbe.shared.noteUserKey(served.mappingIDs.first)
                 return nil
             }
+            // Then, last of all, the tools of the extensions (M-CTL-15).
+            if vm.extensionToolKeyDown(keyCode: event.keyCode, modifiers: KeyModifiers(event.modifierFlags),
+                                       isRepeat: event.isARepeat) { return nil }
             return afterApp
         }
 
@@ -1217,13 +1220,7 @@ extension TimelineView {
                 if chord.fKeyCode == event.keyCode { chord.fKeyCode = nil }
                 if chord.digit?.keyCode == event.keyCode { chord.digit = nil }
                 if let held = vm.heldToolKeyCode, held == event.keyCode {
-                    DispatchQueue.main.async {
-                        vm.heldToolKeyCode = nil
-                        if !vm.isToolPermanent {
-                            vm.activeTool = .toolSelection
-                            vm.isToolPermanent = true
-                        }
-                    }
+                    DispatchQueue.main.async { vm.releaseHeldTool(keyCode: held) }
                 }
                 return event
             }

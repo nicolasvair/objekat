@@ -232,4 +232,4 @@ Pas prouvé : le dessin lui-même (rien n'a été regardé), l'écoute, une vrai
 - ☐ Deux extensions qui veulent la même touche.
 - ☐ Le geste est-il celui que tu imaginais ? C'est le moment de le dire, avant d'en écrire d'autres.
 
-**Fait par la nuit** : —
+**Fait par la nuit** : codé, branche locale `delicat/E-CTL-04`. Deux exemples à copier dans le dossier des extensions : `tools/example-tool-extension` (touche N, numérote les objets cliqués) et `tools/example-panel-extension` (une liste à cocher, gardée dans le projet). Prouvé sur les deux moteurs, sans fenêtre : extension tuée, bloquée ou incohérente ; projet enregistré sans elle, mêmes données au retour ; deux extensions pour une touche. Pas prouvé : le bouton, la fenêtre du panneau et le vrai clic, jamais vus.

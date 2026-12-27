@@ -461,6 +461,7 @@ final class CommandRegistry {
             let beforeItems = vm.items
             let beforeStems = vm.stems
             let beforeDefs  = vm.consolidateDefinitions
+            let beforeExtensions = vm.extensionData
             let beforeDirty = vm.isDirty
 
             vm.pushUndo()
@@ -469,7 +470,8 @@ final class CommandRegistry {
             @discardableResult func rollbackUndoIfUnchanged() -> Bool {
                 guard vm.items == beforeItems,
                       vm.stems == beforeStems,
-                      vm.consolidateDefinitions == beforeDefs else { return false }
+                      vm.consolidateDefinitions == beforeDefs,
+                      vm.extensionData == beforeExtensions else { return false }
                 vm.dropUndoPoint()          // gives the redo back too
                 vm.isDirty = beforeDirty
                 return true

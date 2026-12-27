@@ -76,6 +76,10 @@ struct ProjectDocument: Codable {
     var osc: OSCSettings?
     /// The project's custom-script bindings (format 47), by script folder. nil/absent ⇒ none. See `CustomScriptBinding`.
     var customScripts: [String: CustomScriptBinding]?
+    /// What the extensions keep in the project (M-CTL-16), by folder: { name, tool?, panel?, data? }. Raw JSON, so that nothing
+    /// an extension wrote is lost, or stops a project from opening, when it is not there. Added within format 57 (an older
+    /// build ignores the key). nil/absent ⇒ none. See `EditViewModel+ExtensionParts`.
+    var extensions: JSONValue?
     /// The locked editor windows (format 52), by plugin / ARA source / image effect id. nil/absent ⇒ none.
     /// See `EditorWindowLock`.
     var editorLocks: [String: EditorWindowLock]?
@@ -86,7 +90,7 @@ struct ProjectDocument: Codable {
     enum CodingKeys: String, CodingKey {
         case schemaNote = "_readme"
         case version, items, listening, stems, tempo, timeSigNumerator, timeSigDenominator
-        case gridMode, snapEnabled, timeLocked, viewport, leftPanel, markerLanes, comments, fxLinks, canvasSettings, recordInputs, inputChains, midiSequences, controlMappings, exportPrefs, osc, customScripts, editorLocks, audioLocks
+        case gridMode, snapEnabled, timeLocked, viewport, leftPanel, markerLanes, comments, fxLinks, canvasSettings, recordInputs, inputChains, midiSequences, controlMappings, exportPrefs, osc, customScripts, extensions, editorLocks, audioLocks
         // The Swift identifier is "consolidated" (@see plan_consolidate.md); the JSON key stays
         // "objectDefinitions" — every session on disk already carries the registry under that
         // key (cas E7: rename the code, never the key).
@@ -114,6 +118,7 @@ struct ProjectDocument: Codable {
          exportPrefs: ExportProjectPrefs? = nil,
          osc: OSCSettings? = nil,
          customScripts: [String: CustomScriptBinding]? = nil,
+         extensions: JSONValue? = nil,
          editorLocks: [String: EditorWindowLock]? = nil,
          audioLocks: AudioLocks? = nil) {
         self.schemaNote = SessionSchema.note
@@ -139,6 +144,7 @@ struct ProjectDocument: Codable {
         self.exportPrefs = exportPrefs
         self.osc = osc
         self.customScripts = customScripts
+        self.extensions = extensions
         self.editorLocks = editorLocks
         self.audioLocks = audioLocks
     }
@@ -238,6 +244,8 @@ struct EditSnapshot {
     var fxLinks: [FXLink]? = nil
     // The chains of the inputs (plan_groupes_midi.md, E9). Optional = the snapshots that do not carry them leave the live ones.
     var inputChains: InputChains? = nil
+    // What the extensions keep in the project (M-CTL-16): theirs is undone with what they did to the objects.
+    var extensionData: [String: JSONValue]? = nil
     // What the gesture that FOLLOWS this point did to the mappings (docs/plan_midi_mapping.md 2.17): a cut re-aims, copies or
     // removes the ones aimed at the object it cuts, a hand makes, changes or removes one, and ⌘Z must give them back. Carried by the point TAKEN BEFORE the gesture, applied backwards
     // by an undo and forwards by a redo (the live snapshot a step leaves behind carries the same list, so the opposite
@@ -259,7 +267,7 @@ struct EditSnapshot {
             && stems == other.stems && consolidateDefinitions == other.consolidateDefinitions
             && tempo == other.tempo && timeSigNumerator == other.timeSigNumerator && timeSigDenominator == other.timeSigDenominator
             && markerLanes == other.markerLanes && comments == other.comments && fxLinks == other.fxLinks
-            && inputChains == other.inputChains && mappingCuts.isEmpty && other.mappingCuts.isEmpty
+            && inputChains == other.inputChains && extensionData == other.extensionData && mappingCuts.isEmpty && other.mappingCuts.isEmpty
             && loop == nil && other.loop == nil
     }
 
@@ -360,6 +368,8 @@ enum ActiveTool: Equatable {
     /// The "FX" tool (F): hovering an object shows its plugins as a strip of boxes — on/off and
     /// the double click that opens a plugin's window (@see FXStripLayout).
     case toolFX
+    /// The tool of an extension, by its folder (@see EditViewModel+ExtensionParts): a click launches its program.
+    case toolExtension(String)
 }
 
 // MARK: - The Send tool

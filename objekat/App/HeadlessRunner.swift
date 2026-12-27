@@ -26,6 +26,7 @@ enum HeadlessRunner {
         // Third-party scripts, for `extension.run`/`extension.list` to have something to drive headless
         // (@see plan_separateur_voix.md, T2.5) — the windowed launch does the same in
         // `AppDelegate.applicationDidFinishLaunching`.
+        ExtensionRegistry.shared.onReload = { CommandContext.shared.viewModel?.extensionsReloaded() }
         ExtensionRegistry.shared.reload()
         ExtensionRegistry.shared.onFailure = { title, message in
             CommandContext.shared.viewModel?.notify(title, message)

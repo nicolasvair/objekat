@@ -20,7 +20,7 @@ Interface : [../interface/controle.md](../interface/controle.md)
 ## Scripts et extensions
 
 - **M-CTL-11** Un script tourne en fond tant que le projet l'utilise et qu'au moins une de ses entrées est présente (appareil, OSC, port série).
-- **M-CTL-15** Une extension fait un travail et se termine, ou ajoute des fonctions qui restent : un outil dans la barre de la timeline, avec sa touche, ou un panneau permanent. **[écart E-CTL-04]**
-- **M-CTL-16** Un projet qui utilise une extension absente s'ouvre quand même : ce qui vient d'elle est grisé, avec son nom, et n'est pas perdu à l'enregistrement. **[écart E-CTL-05]**
+- **M-CTL-15** Une extension fait un travail et se termine, ou ajoute des fonctions qui restent : un outil dans la barre de la timeline, avec sa touche, ou un panneau permanent.
+- **M-CTL-16** Un projet qui utilise une extension absente s'ouvre quand même : ce qui vient d'elle est grisé, avec son nom, et n'est pas perdu à l'enregistrement.
 - **M-CTL-12** Les deux agissent sur Objekat par l'API seulement, mais ont sur le Mac les mêmes droits que tout programme du compte. Un script qui plante n'arrête ni l'application ni le son.
 - **M-CTL-13** Un script ou une extension est grisé, avec la raison, si une commande qu'il déclare manque ou si son programme est absent.

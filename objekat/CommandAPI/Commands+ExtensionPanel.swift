@@ -11,13 +11,15 @@ extension CommandRegistry {
 
     func registerExtensionPanelCommands() {
 
-        func panelPayload(_ p: ExtensionPanel) -> JSONValue {
-            .object(["panel_id": .string(p.id.uuidString), "rev": .int(p.rev),
+        func panelPayload(_ p: ExtensionPanel, _ vm: EditViewModel) -> JSONValue {
+            let folder = p.permanent ? vm.extensionPanelSlots.first { $0.value.id == p.id }?.key : nil
+            return .object(["panel_id": .string(p.id.uuidString), "rev": .int(p.rev),
                      "state": .string(p.state.rawValue),
                      "values": .object(p.values),
                      "events": .array(p.pendingEvents.map { .object(["button": .string($0)]) }),
                      "status": .string(p.status), "busy": .bool(p.busy),
-                     "remember": .stringOrNull(p.rememberKey)])
+                     "remember": .stringOrNull(p.rememberKey),
+                     "data_rev": folder.map { .int(vm.extensionDataRevs[$0] ?? 0) } ?? .null])
         }
 
         register("extension.panel.open",
@@ -35,10 +37,29 @@ extension CommandRegistry {
                           ParamSpec("remember", "string|true", required: false,
                                     "A key: the panel opens on the values last VALIDATED under it "
                                   + "(those that still fit), Validate stores them, and the app adds a "
-                                  + "Reset button. `true` = a key derived from the title.")],
+                                  + "Reset button. `true` = a key derived from the title."),
+                          ParamSpec("token", "string", required: false,
+                                    "OBJEKAT_EXTENSION_TOKEN, given by the extension's PERMANENT panel to declare its controls: "
+                                  + "neither Validate nor Cancel, `title`, `object` and `remember` do not apply.")],
                  undo: .none) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let (controls, values) = try ExtensionControls.parse(try p.array("controls"))
+            if let token = try p.optionalString("token") {
+                let job = try vm.extensionJob(token: token)
+                guard job.part == .panel, let slot = vm.extensionPanelSlots[job.folder], slot.token == token else {
+                    throw CommandError(code: .invalid_state, message: "this token is not a permanent panel's")
+                }
+                guard p.raw["object"] == nil, p.raw["remember"] == nil else {
+                    throw CommandError(code: .bad_params, message: "'object' and 'remember' do not go with a permanent panel")
+                }
+                var panel = ExtensionPanel(id: slot.id, owner: CommandCallContext.caller, objectID: nil, title: slot.title,
+                                           controls: controls, values: values)
+                panel.permanent = true
+                panel.status = try p.string("status", or: "")
+                panel.busy = try p.bool("busy", or: false)
+                vm.scriptPanels.open(panel)
+                return .object(["panel_id": .string(panel.id.uuidString), "rev": .int(0)])
+            }
             let object = try p.optionalUUID("object")
             if let object, vm.find(id: object) == nil {
                 throw CommandError(code: .not_found, message: "no object \(object.uuidString)")
@@ -63,7 +84,7 @@ extension CommandRegistry {
                  params: [ParamSpec("panel_id", "uuid", "The panel.")],
                  undo: .none) { p in
             let vm = try CommandContext.shared.requireViewModel()
-            return panelPayload(try vm.scriptPanels.read(try p.uuid("panel_id")))
+            return panelPayload(try vm.scriptPanels.read(try p.uuid("panel_id")), vm)
         }
 
         register("extension.panel.wait",
@@ -84,7 +105,7 @@ extension CommandRegistry {
                     throw CommandError(code: .not_found, message: "no panel \(id.uuidString)")
                 }
                 if cur.rev > since || cur.state != .open || CompatClock.now - started >= budget {
-                    return panelPayload(try vm.scriptPanels.read(id))
+                    return panelPayload(try vm.scriptPanels.read(id), vm)
                 }
                 try? await Task.compatSleep(.milliseconds(10))
             }
