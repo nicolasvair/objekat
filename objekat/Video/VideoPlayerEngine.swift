@@ -67,10 +67,10 @@ nonisolated final class VideoPlayerSlot: @unchecked Sendable {
     private let asset: AVURLAsset
     private let player = AVPlayer()
     private let item: AVPlayerItem
-    private let output: AVPlayerItemVideoOutput
     private let lock = NSRecursiveLock()
 
     // Everything below is guarded by `lock`.
+    private var output: AVPlayerItemVideoOutput
     private var orientation: CGImagePropertyOrientation = .up
     private var orientationLoaded = false
     private var cover: VideoCover.Source?
@@ -99,10 +99,7 @@ nonisolated final class VideoPlayerSlot: @unchecked Sendable {
         self.path = path
         asset = AVURLAsset(url: URL(fileURLWithPath: path))
         item = AVPlayerItem(asset: asset)
-        output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
-            kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any],
-            kCVPixelBufferMetalCompatibilityKey as String: true])
-        output.suppressesPlayerRendering = true
+        output = Self.makeOutput(holdsAlpha: false)
         item.add(output)
         player.automaticallyWaitsToMinimizeStalling = false
         player.isMuted = true
@@ -115,8 +112,28 @@ nonisolated final class VideoPlayerSlot: @unchecked Sendable {
                 if let t = try? await track.load(.preferredTransform) { o = Self.orientation(of: t) }
                 cover = await Self.coverSource(of: track)
             }
+            if cover?.isOpaque == false { self?.askForAlpha() }
             self?.setOrientation(o, cover)
         }
+    }
+
+    /// The player's own format drops the alpha: a file that has some is asked for in BGRA.
+    private static func makeOutput(holdsAlpha: Bool) -> AVPlayerItemVideoOutput {
+        var attributes: [String: Any] = [kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any],
+                                         kCVPixelBufferMetalCompatibilityKey as String: true]
+        if holdsAlpha { attributes[kCVPixelBufferPixelFormatTypeKey as String] = kCVPixelFormatType_32BGRA }
+        let output = AVPlayerItemVideoOutput(pixelBufferAttributes: attributes)
+        output.suppressesPlayerRendering = true
+        return output
+    }
+
+    /// Before the slot is ready: nothing has been read from the first output.
+    private func askForAlpha() {
+        lock.lock(); defer { lock.unlock() }
+        guard !invalid else { return }
+        item.remove(output)
+        output = Self.makeOutput(holdsAlpha: true)
+        item.add(output)
     }
 
     /// The EXIF-style orientation a track's `preferredTransform` asks for. Only the four rotations —
@@ -171,6 +188,7 @@ nonisolated final class VideoPlayerSlot: @unchecked Sendable {
     /// kept. nil until the first frame has arrived.
     func frame(forSource s: Double) -> (buffer: CVPixelBuffer, orientation: CGImagePropertyOrientation, serial: UInt64)? {
         let t = cm(max(0, s) + Self.frameEpsilon)
+        lock.lock(); let output = self.output; lock.unlock()
         if output.hasNewPixelBuffer(forItemTime: t) {
             var shown = CMTime.invalid
             if let pb = output.copyPixelBuffer(forItemTime: t, itemTimeForDisplay: &shown) {

@@ -252,10 +252,10 @@ extension EditViewModel {
                         return plain
                     }
                     let length = audioFileDuration(wave) ?? 0
-                    return SoundObject
+                    return withConsolidatePicture(SoundObject
                         .closedInstance(fromStage: o, wavePath: wave.path, waveLength: length,
                                         waveZero: a.startTime, definitionID: defID, automationOpen: false)
-                        .realignedInstance(delta: 0, wavePath: wave.path, waveLength: length)
+                        .realignedInstance(delta: 0, wavePath: wave.path, waveLength: length))
                 }
                 var n = o
                 n.kind = .group(children: walkList(children), isExpanded: e)

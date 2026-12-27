@@ -122,6 +122,7 @@ extension EditViewModel {
             NSLog("[OBJECT] consolidation of \(id): " + (tell ? "content edited" : "object gone")
                   + " during the render — render stopped")
             engine?.cancelRender(forObject: (bakeRenderKeys[id] ?? id).uuidString)
+            pictureBakes[id]?.flag.cancel()
         }
     }
 
@@ -130,7 +131,7 @@ extension EditViewModel {
     func endCancelledBake(_ id: UUID, wav: URL, name: String?) -> Bool {
         bakeLaunchModelPrints[id] = nil
         guard let tell = cancelledBakes.removeValue(forKey: id) else { return false }
-        try? FileManager.default.removeItem(at: wav)
+        discardBake(wav)
         if tell {
             bakeAlert(L("consolidate.cancelled.changed.title"),
                       L("consolidate.cancelled.changed.info", name ?? ""))

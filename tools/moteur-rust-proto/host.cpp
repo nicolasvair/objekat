@@ -415,7 +415,7 @@ static bool isRepeated (const juce::var& it, std::set<juce::String>& heard) { co
 
 static void addItem (Plan& p, const juce::var& it, int parent, bool underHost = false) {
     const auto kind = it["kind"]; const auto type = kind["type"].toString();
-    if (it["video"].isObject()) return;     // l'IMAGE d'une vidéo : son fichier porte aussi du son (.mp4), que l'import a déjà extrait à côté
+    if (it["video"].isObject() && ! it.hasProperty ("definitionID")) return;     // l'IMAGE d'une vidéo : son fichier porte aussi du son (.mp4), que l'import a déjà extrait à côté. Un consolidé qui montre une image joue sa wave
     OPNode n {};
     n.parent = parent; n.start = num (it, "startTime"); n.duration = num (it, "duration");
     n.muted = (bool) it["isMuted"] ? 1 : p.wetOnly.contains (it["id"].toString()) ? 2 : 0; n.gain_db = (float) num (it, "volume"); n.pan = (float) num (it, "pan");

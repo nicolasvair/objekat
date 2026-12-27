@@ -120,3 +120,10 @@ Choix que la spec ne tranchait pas. Le plus réversible a été pris.
 
 ## Les délicats
 
+Chacun est sur sa branche `delicat/<numéro>`, partie de `feat/ecarts`. La fiche `essais_delicats.md` dit ce qui est prouvé.
+
+### E-VID-03 Consolider une vidéo
+**Plan.** Le rendu du consolidé écrit le son, puis le moteur d'export compose l'image du contenu seul, sur la même plage. Les exemplaires portent l'image comme une vidéo ordinaire : coupe, vitesse, inversion, effets la suivent sans code à part.
+**Ce qui peut casser, et comment on le verrait.** Image décalée (code-barres lu dans l'image : même numéro avant et après). Trou noir (une autre vidéo derrière : on doit la voir). Couleurs (écart moyen par image). Fichiers laissés après un arrêt (dossier listé).
+**Fait.** Voir la fiche. Une vidéo sans son ne se consolidait pas du tout sous Tracktion : elle reçoit un silence. Le lecteur vidéo perdait la transparence du ProRes 4444 : corrigé. Le moteur Rust prenait un consolidé avec image pour une image muette : corrigé.
+**À confirmer.** La règle dit « un seul fichier » ; il y en a deux (`.wav` lu par les moteurs, `.mov` complet à côté). Un seul demanderait un patch du moteur. Les consolidés faits avant gardent leur son seul ; les rouvrir et fermer (✓) écrit l'image.

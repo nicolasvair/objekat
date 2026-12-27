@@ -49,12 +49,12 @@ extension VideoObjectIndex {
     /// (`previewing(replacing:)`) both go through it, so they cannot disagree about a field.
     static func pictureEntry(of o: SoundObject, isMuted: Bool,
                              ancestors: [VideoGroupWindow]) -> VideoPictureEntry? {
-        guard case .clip(let filePath, let sourceOffset, let fileDuration, let speed, let reversed) = o.kind,
+        guard case .clip(_, let sourceOffset, let fileDuration, let speed, let reversed) = o.kind,
               let facet = o.video else { return nil }
         var loop: VideoLoopRange? = nil
         if let r = o.loopMarkerLocalRange { loop = VideoLoopRange(start: r.start, end: r.end) }
         var entry = VideoPictureEntry(
-            id: o.id, filePath: filePath, lane: o.lane, start: o.startTime, duration: o.duration,
+            id: o.id, filePath: o.pictureFilePath, lane: o.lane, start: o.startTime, duration: o.duration,
             sourceOffset: sourceOffset, speedRatio: speed, isReversed: reversed,
             fileDuration: fileDuration, loop: loop, nominalFPS: facet.nominalFPS,
             isMuted: isMuted,
@@ -90,7 +90,7 @@ extension VideoObjectIndex {
 
     private static func holdsPicture(_ o: SoundObject) -> Bool {
         if case .group(let children, _) = o.kind { return children.contains(where: holdsPicture) }
-        return o.isPicture
+        return o.showsPicture
     }
 
     /// True when the index holds one of these objects, as a picture or as a group above a picture: the

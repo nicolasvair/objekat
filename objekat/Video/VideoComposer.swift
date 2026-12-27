@@ -125,12 +125,12 @@ nonisolated final class VideoComposer: @unchecked Sendable {
             .transformed(by: CGAffineTransform(translationX: ((size.width - w) / 2).rounded(), y: ((size.height - h) / 2).rounded()))
     }
 
-    /// The finished image in a `size` canvas, black behind, layers fitted (aspect kept) and centred,
+    /// The finished image in a `size` canvas, black behind (nothing when `isTransparent`), layers fitted (aspect kept) and centred,
     /// already flipped for a texture. `inputs` are BOTTOM first.
-    func image(for inputs: [Input], size: CGSize) -> CIImage {
+    func image(for inputs: [Input], size: CGSize, isTransparent: Bool = false) -> CIImage {
         let canvas = CGRect(origin: .zero, size: size)
-        let black = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 1)).cropped(to: canvas)
-        let out = lay(inputs, over: black, size: size)
+        let ground = CIImage(color: isTransparent ? .clear : CIColor(red: 0, green: 0, blue: 0, alpha: 1)).cropped(to: canvas)
+        let out = lay(inputs, over: ground, size: size)
         // Back to the working space (the context's output conversion re-encodes it), and CoreImage draws
         // into a texture upside down (V0, measured): one flip, here.
         return (out.cropped(to: canvas).matchedToWorkingSpace(from: colorSpace) ?? out.cropped(to: canvas))

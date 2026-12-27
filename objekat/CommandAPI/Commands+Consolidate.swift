@@ -27,6 +27,12 @@ extension CommandRegistry {
                     "revision": .int(def.revision),
                     "was_group": .bool(def.wasGroup),
                     "wave": .string(def.wave),
+                    // The image of the content (M-VID-08): the movie beside the wave, null when it shows none.
+                    "picture": def.picture.map { v in
+                        .object(["file": .string(ProjectFileUsage.pictureName(forWave: def.wave)),
+                                 "width": .int(v.pixelSize.width), "height": .int(v.pixelSize.height),
+                                 "fps": .number(v.nominalFPS)])
+                    } ?? .null,
                     // What closing an edit session does to the other instances: ask | propagate | variant.
                     "close_mode": .string(def.closeMode.rawValue),
                     // Placements + definitions whose content holds this one (nested instances).
@@ -46,6 +52,19 @@ extension CommandRegistry {
                 ])
             }
             return .object(["definitions": .array(definitions), "count": .int(definitions.count)])
+        }
+
+        register("consolidate.video_format",
+                 summary: "The ProRes a consolidated object's image is written in, for every project (a preference): lt, "
+                        + "422 or hq. ProRes 4444 is used instead when the content has holes or fades. Without `format`, reads it.",
+                 params: [ParamSpec("format", "string", required: false, "lt, 422 or hq.")]) { p in
+            if let name = try p.optionalString("format") {
+                guard let choice = VideoEncoding.ProRes(rawValue: name) else {
+                    throw CommandError(code: .bad_params, message: "format: lt, 422 or hq (got '\(name)')")
+                }
+                ObjekatPreferences.shared.consolidatedProRes = choice
+            }
+            return .object(["format": .string(ObjekatPreferences.shared.consolidatedProRes.rawValue)])
         }
 
         register("consolidate.set_close_mode",

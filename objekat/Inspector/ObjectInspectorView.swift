@@ -92,7 +92,7 @@ struct ObjectInspectorView: View {
         // A group gets the Image / Sound switch, whatever it holds, ABOVE the scroll
         // view, centred on the visible width: it does not scroll away with the chain.
         VStack(spacing: 0) {
-            if obj.isGroup {
+            if obj.isGroup || obj.showsPicture && !obj.isPicture {
                 MediaModeSwitch(showsImage: Binding(get: { showsImageSynoptic }, set: { image in
                     // The cards selected leave the screen: ⌫ must not reach them there. The keyboard stays
                     // with the signal view, empty-handed, so that it does not fall on the group either.
@@ -126,7 +126,7 @@ struct ObjectInspectorView: View {
         VStack(alignment: .leading, spacing: 6) {
             if obj.isPicture {
                 VideoSynopticView(viewModel: viewModel, objectID: id, embeddedViewport: viewport)
-            } else if obj.isGroup {
+            } else if obj.isGroup || obj.showsPicture {
                 // The switch itself sits above the scroll view (@see singleObjectColumns).
                 if showsImageSynoptic {
                     VideoSynopticView(viewModel: viewModel, objectID: id, embeddedViewport: viewport)

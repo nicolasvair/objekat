@@ -20,7 +20,7 @@ Suivi : ☐ pas essayé · ✅ bon · ❌ problème.
 - ☐ Comparer les couleurs avant et après, sur un visage et dans les noirs.
 - ☐ Rouvrir, changer un effet, refermer. Puis ⌘Z jusqu'au début.
 
-**Fait par la nuit** : —
+**Fait par la nuit** (branche `delicat/E-VID-03`) : mêmes numéros d'image au début, au milieu et à la fin ; couleurs à moins de 2/255 (arrondi du ProRes) ; trous et fondus transparents ; consolidé dans un consolidé ; Hydra seul ; ⌘Z jusqu'au début puis tout refaire ; gestes au hasard comparés à une vidéo non consolidée ; arrêt pendant l'écriture ; nettoyage, copie, FLAC. **Change du plan** : deux fichiers du même nom, le `.wav` et un `.mov` complet, parce que le moteur ne sait pas lire le son d'un `.mov`. **Pas prouvé** : rien vu à l'écran (vignettes au-dessus de l'onde, réglage au menu), synchro à l'oreille.
 
 ## 2. E-VID-09 — Vidéo dans la file d'export
 

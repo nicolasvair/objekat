@@ -424,6 +424,11 @@ struct ObjekatMenus {
                 Text(L("copiedPlugins.ask")).tag(CopiedPluginsChoice?.none)
                 ForEach(CopiedPluginsChoice.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
             }
+            Picker(L("consolidatedVideo.menu"), selection: Binding(
+                get: { ObjekatPreferences.shared.consolidatedProRes },
+                set: { ObjekatPreferences.shared.consolidatedProRes = $0 })) {
+                ForEach(VideoEncoding.ProRes.allCases) { Text(verbatim: "ProRes 422\($0 == .standard ? "" : " " + $0.label)").tag($0) }
+            }
             Menu(L("diag.menu.title")) {
                 Toggle(L("diag.menu.log"), isOn: Binding(
                     get: { ObjekatPreferences.shared.diagnosticLog },

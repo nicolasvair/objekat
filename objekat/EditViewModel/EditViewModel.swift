@@ -380,6 +380,10 @@ final class EditViewModel {
     /// The project's consolidated registry: an instance (`SoundObject.consolidateID`)
     /// resolves its content through this UID. See EditViewModel+Consolidate.
     var consolidateDefinitions: [UUID: ConsolidateDefinition] = [:]
+    /// The images being written by a bake, by the id that wears the circle (@see EditViewModel+ConsolidatePicture).
+    @PerceptionIgnored var pictureBakes: [UUID: PictureBake] = [:]
+    /// The images just written, by the name of their wave, until their definition is recorded.
+    @PerceptionIgnored var bakedPictures: [String: VideoFacet] = [:]
     /// The project's FX links (bins of shared plugins). A chain's `fxBlock` entry names its bin
     /// through `linkID`; the definition, the common on/off and the output section live HERE.
     /// See `FXLink` and EditViewModel+FXLink.

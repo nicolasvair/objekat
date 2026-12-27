@@ -13,7 +13,7 @@ extension EditViewModel {
 
     /// True for a group holding a picture, at any depth.
     private static func holdsPicture(_ o: SoundObject) -> Bool {
-        if o.isPicture { return true }
+        if o.showsPicture { return true }
         if case .group(let children, _) = o.kind { return children.contains(where: holdsPicture) }
         return false
     }
@@ -22,13 +22,13 @@ extension EditViewModel {
     /// nothing.
     func canHaveVideoEffects(_ id: UUID) -> Bool {
         guard let o = find(id: id) else { return false }
-        return o.isPicture || o.isGroup
+        return o.showsPicture || o.isGroup
     }
 
-    /// A MIXED object — a group holding a picture.
+    /// A MIXED object — a group holding a picture, or a consolidated one.
     func isMixedVideoObject(_ id: UUID) -> Bool {
         guard let o = find(id: id) else { return false }
-        return o.isGroup && Self.holdsPicture(o)
+        return !o.isPicture && Self.holdsPicture(o)
     }
 
     /// The object's image chain (a tree: read it through `VideoEffectChain`).

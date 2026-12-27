@@ -3790,9 +3790,13 @@ struct TimelineView: View {
                             visibleX: (Double(cullScrollX) - x - 1)...(Double(cullScrollX) + Double(cullViewportWidth) - x + 1))
                         continue
                     }
-                    if item.isPicture {
-                        // No waveform: the movie's thumbnails, below the name band, bounded to the
+                    // Where the waveform starts in the block: below the thumbnails of a consolidated object with an image.
+                    var waveTop = 0.0
+                    if item.showsPicture {
+                        // A picture has no waveform: the movie's thumbnails, below the name band, bounded to the
                         // viewport's columns and rows (@see VideoThumbnailDrawing).
+                        let band = VideoThumbnailDrawing.band(blockHeight: blockHeight)
+                        if !item.isPicture { waveTop = band.waveY }
                         guard w >= 3, rect.maxY >= rows.y0, rect.minY <= rows.y1,
                               let pic = VideoThumbnailDrawing.Picture(
                                 item, sourceOffset: blockLook.sourceOffset, duration: blockLook.duration,
@@ -3805,21 +3809,21 @@ struct TimelineView: View {
                         VideoThumbnailDrawing.draw(
                             into: vc, picture: pic, originX: x,
                             bandY: y + VideoThumbnailDrawing.nameBand,
-                            bandH: blockHeight - VideoThumbnailDrawing.nameBand - 2,
+                            bandH: item.isPicture ? blockHeight - VideoThumbnailDrawing.nameBand - 2 : band.height,
                             clipLo: x, clipHi: x + w,
                             visibleLo: Double(cullScrollX) - 1,
                             visibleHi: Double(cullScrollX) + Double(cullViewportWidth) + 1,
                             pixelsPerSecond: pixelsPerSecond, opacity: isDim(item) ? 0.25 : 1)
-                        continue
+                        if item.isPicture { continue }
                     }
                     guard w >= 3 else { continue }
                     let drawnGain = item.drawnGain(offBins: offBins).from(blockLook.trimDX / pixelsPerSecond)
 
                     if isDim(item) {
                         // Filtered: an individual opacity → drawn directly.
-                        var wc = ctx; wc.opacity = 0.25; wc.translateBy(x: x, y: y)
+                        var wc = ctx; wc.opacity = 0.25; wc.translateBy(x: x, y: y + waveTop)
                         WaveformDrawing.draw(
-                            into: wc, size: CGSize(width: w, height: blockHeight),
+                            into: wc, size: CGSize(width: w, height: blockHeight - waveTop),
                             waveformCache: waveformCache, filePath: item.filePath,
                             sourceOffset: blockLook.sourceOffset, pixelsPerSecond: pixelsPerSecond,
                             scrollOffsetX: cullScrollX, viewportWidth: cullViewportWidth, xPos: x,
@@ -3842,7 +3846,7 @@ struct TimelineView: View {
                     let handled = WaveformDrawing.appendPeaksFill(
                         to: &waveFills[fillColor, default: Path()],
                         separators: &laneSeparators[separatorColor, default: Path()],
-                        originX: x, originY: y, size: CGSize(width: w, height: blockHeight),
+                        originX: x, originY: y + waveTop, size: CGSize(width: w, height: blockHeight - waveTop),
                         waveformCache: waveformCache, filePath: item.filePath,
                         sourceOffset: blockLook.sourceOffset, pixelsPerSecond: pixelsPerSecond,
                         scrollOffsetX: cullScrollX, viewportWidth: cullViewportWidth,
@@ -3854,9 +3858,9 @@ struct TimelineView: View {
                         channelMode: item.channelMode)
                     if !handled {
                         // Samples mode (extreme zoom, few blocks) → drawn individually and in full.
-                        var wc = ctx; wc.translateBy(x: x, y: y)
+                        var wc = ctx; wc.translateBy(x: x, y: y + waveTop)
                         WaveformDrawing.draw(
-                            into: wc, size: CGSize(width: w, height: blockHeight),
+                            into: wc, size: CGSize(width: w, height: blockHeight - waveTop),
                             waveformCache: waveformCache, filePath: item.filePath,
                             sourceOffset: blockLook.sourceOffset, pixelsPerSecond: pixelsPerSecond,
                             scrollOffsetX: cullScrollX, viewportWidth: cullViewportWidth, xPos: x,
@@ -3874,12 +3878,12 @@ struct TimelineView: View {
                         // 'samples' drawing already does.
                         var block = Path()
                         WaveformDrawing.appendLoopMarkers(
-                            to: &block, blockOriginX: x, size: CGSize(width: w, height: blockHeight),
+                            to: &block, blockOriginX: x, size: CGSize(width: w, height: blockHeight - waveTop),
                             pixelsPerSecond: pixelsPerSecond,
                             scrollOffsetX: cullScrollX, viewportWidth: cullViewportWidth,
                             clipDuration: blockLook.duration, isReversed: item.isReversed,
                             loopRange: loopLocal)
-                        let placed = block.applying(CGAffineTransform(translationX: x, y: y))
+                        let placed = block.applying(CGAffineTransform(translationX: x, y: y + waveTop))
                         if selected { loopMarkersSel[separatorColor, default: Path()].addPath(placed) }
                         else        { loopMarkers.addPath(placed) }
                     }

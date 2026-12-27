@@ -3843,6 +3843,29 @@
         }
       }
     },
+    "consolidatedVideo.menu": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video of consolidated objects"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vídeo de los consolidados"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vidéo des consolidés"
+          }
+        }
+      }
+    },
     "copiedPlugins.ask": {
       "extractionState": "manual",
       "localizations": {

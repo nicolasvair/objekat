@@ -185,6 +185,10 @@ re-baked, no cascade). The setting belongs to the object (its definition), not t
   nothing on the timeline shows it), `linked` (the placements the violet link traits join together) and
   `variant_available` (`instance_count > 1`: a closing needs somebody else to answer to. The name is
   historical: it now drives the greying of the WHOLE 3-position selector, not the "Variant" position alone).
+- `consolidate.list` — `picture` `{file, width, height, fps}` of a definition whose content shows an image: the
+  ProRes movie written beside its wave (same name, `.mov`). null without an image.
+- `consolidate.video_format {format?}` — reads, or sets, the ProRes flavour of those movies: `lt`, `422`, `hq` (a
+  preference of the app). A content with holes or fades is written in 4444 whatever the choice.
 - `consolidate.state` — gains `close_mode`, `instance_count` and `variant_available` of the open object, and `linked_with`
   (what the open instance is joined to; EMPTY while the object closes in `variant`: that instance is on
   its way out of the group).
