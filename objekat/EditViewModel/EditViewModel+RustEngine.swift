@@ -66,15 +66,16 @@ extension EditViewModel {
     }
 
     /// An object whose volume leaves has no engine clip any more, but the model keeps its path: here it loses it, so that
-    /// the file closes (an open one holds the disk back).
+    /// the file closes (an open one holds the disk back). A file found missing loses it too: the engine may still have it
+    /// open from the project before, and would go on playing it (S-EDI-04).
     private func withoutLetGoFiles(_ doc: ProjectDocument) -> ProjectDocument {
         let gone = objectsWithoutTheirFile
-        guard !gone.isEmpty else { return doc }
+        guard !gone.isEmpty || !missingPaths.isEmpty else { return doc }
         func walk(_ list: [SoundObject]) -> [SoundObject] {
             list.map { o in
                 var r = o
                 switch o.kind {
-                case .clip(_, let offset, let length, let speed, let reversed) where gone.contains(o.id):
+                case .clip(let path, let offset, let length, let speed, let reversed) where gone.contains(o.id) || missingPaths[path] != nil:
                     r.kind = .clip(filePath: "", sourceOffset: offset, fileDuration: length, speedRatio: speed, isReversed: reversed)
                 case .group(let children, let open): r.kind = .group(children: walk(children), isExpanded: open)
                 default: break
