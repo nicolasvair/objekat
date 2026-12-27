@@ -495,15 +495,18 @@ extension EditViewModel {
 
         var length = oldLength
         if let fileLength, fileLength > 0 { length = fileLength }
-        let fitted = Self.fittedWindow(sourceOffset: sourceOffset, duration: before.duration,
-                                       speedRatio: speed, fileLength: length)
+        // The same file back (a disk plugged in again) leaves nothing to fit, and a LOOPING window has no length to fit
+        // in its file: it may be longer.
+        let fitted = before.loopEnabled || abs(length - oldLength) < 0.001
+            ? FittedWindow(sourceOffset: sourceOffset, duration: before.duration)
+            : Self.fittedWindow(sourceOffset: sourceOffset, duration: before.duration, speedRatio: speed, fileLength: length)
         let live: SoundObject? = capturingLiveState ? withCapturedPluginStates(before) : nil
 
         removeFromEngine(before)
         update(id: id) { obj in
             obj.kind = .clip(filePath: newPath, sourceOffset: fitted.sourceOffset,
                              fileDuration: length, speedRatio: speed, isReversed: reversed)
-            obj.fileSize = size
+            if newPath != before.filePath || before.fileSize != nil { obj.fileSize = size }   // nothing to add to the same file
             if let live {
                 obj.plugins = live.plugins
                 obj.instruments = live.instruments

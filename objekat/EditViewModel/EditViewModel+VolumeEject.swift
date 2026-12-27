@@ -35,14 +35,13 @@ import AppKit
 // touched since the last save, an ARA archive) is written back into the MODEL before an object is released,
 // so the ghost carries the truth — otherwise the object would come back at the state of the last save.
 //
-// WHAT IS NOT RELAUNCHED, and why: an object carrying an ARA source (`removeFromEngine` forgets the ARA
-// document; a relaunch lays a plain file clip, which would play the file unprocessed under the retouch the
-// model still describes) and an INSTANCE of a consolidated object (the relink refuses it for the same family
-// of reasons: its content is the definition's, not its own). Neither has been proven safe to relaunch, so
-// they stay silent until the project is reopened, and the journal says so.
+// EVERYTHING COMES BACK (E-PRJ-04, M-PRJ-13): an object under Melodyne is relaunched like the others, its archive written
+// into the model as it left and set again by `engineAddClip` (the project load's own sequence); an INSTANCE of a
+// consolidated object is a clip on a wave, relaunched on that wave. A PICTURE has no engine clip: what is let go is the
+// preview's players and the thumbnails' generators (`videoFilesHook`), which skip it for as long as its file is away
+// (`picturesWithoutTheirFile`).
 //
-// Not covered (and said so in the plan): a VIDEO object (no engine clip to release), a third-party plugin
-// that streams its own samples from the volume, a project whose own folder is on the volume.
+// Not covered: a third-party plugin that streams its own samples from the volume.
 
 // MARK: - State
 
@@ -51,8 +50,6 @@ import AppKit
 @MainActor private final class VolumeEjectBook {
     /// volume → the objects released from it that a relaunch can bring back.
     var released: [String: [UUID]] = [:]
-    /// volume → the objects released from it that stay silent until the project is reopened.
-    var silenced: [String: [UUID]] = [:]
     /// path → volume it was recovered on, waiting for a good moment to relaunch.
     var pendingRestore: [String: String] = [:]
     var restoreRetryArmed = false
@@ -87,7 +84,6 @@ extension EditViewModel {
     /// What `debug.volume_eject_state` reads.
     struct VolumeEjectSnapshot {
         let released: [UUID]
-        let silenced: [UUID]
         let pendingRestore: [String]
         let last: VolumeApprovalRecord?
     }
@@ -138,7 +134,7 @@ extension EditViewModel {
         return path == root || path.hasPrefix(root + "/")
     }
 
-    /// The clips (never a picture) whose file lies on `volume`, by their path as written AND by the path the
+    /// The clips and the pictures whose file lies on `volume`, by their path as written AND by the path the
     /// file system resolves it to — a project can reach a drive through a symlink (`~/Music/SSD → /Volumes/…`).
     /// One resolution per DISTINCT path. Ids and paths only are meant to be read from the result: `allClips`
     /// hands back copies.
@@ -146,7 +142,7 @@ extension EditViewModel {
         let resolvedVolume = URL(fileURLWithPath: volume).resolvingSymlinksInPath().path
         var verdict: [String: Bool] = [:]
         return allClips.filter { clip in
-            guard case .clip(let path, _, _, _, _) = clip.kind, !path.isEmpty, !clip.isPicture else { return false }
+            guard case .clip(let path, _, _, _, _) = clip.kind, !path.isEmpty else { return false }
             if let known = verdict[path] { return known }
             var on = Self.path(path, isUnder: volume)
             if !on { on = Self.path(URL(fileURLWithPath: path).resolvingSymlinksInPath().path, isUnder: resolvedVolume) }
@@ -176,13 +172,20 @@ extension EditViewModel {
     }
 
     /// The objects that gave their file back to a volume that leaves or left: silent, their engine clip gone.
-    var objectsWithoutTheirFile: Set<UUID> { Set(ejectBook.released.values.joined()).union(ejectBook.silenced.values.joined()) }
+    var objectsWithoutTheirFile: Set<UUID> { Set(ejectBook.released.values.joined()) }
+
+    /// The pictures whose movie cannot be read now: the preview shows nothing for them and opens no file.
+    /// (A consolidated group's movie lies beside its wave, on the same volume.)
+    var picturesWithoutTheirFile: Set<UUID> {
+        let away = objectsWithoutTheirFile
+        guard !away.isEmpty || !missingPaths.isEmpty else { return [] }
+        return Set(allClips.lazy.filter { $0.showsPicture && (away.contains($0.id) || self.missingReason(for: $0) != nil) }.map(\.id))
+    }
 
     /// For the test command (Debug).
     func volumeEjectSnapshot(for volume: String) -> VolumeEjectSnapshot {
         let book = ejectBook
         return VolumeEjectSnapshot(released: book.released[volume] ?? [],
-                                   silenced: book.silenced[volume] ?? [],
                                    pendingRestore: book.pendingRestore.filter { Self.path($0.key, isUnder: volume) }.keys.sorted(),
                                    last: book.last)
     }
@@ -202,6 +205,7 @@ extension EditViewModel {
             return "consolidation ou rendu en cours"
         }
         if isRecording || (engine?.isRecordingNow() ?? false) { return "enregistrement en cours" }
+        if isImportingVideo { return "import vidéo en cours" }
         if fileChanges.documentParked { return "changement d'onglet en cours" }
         return nil
     }
@@ -211,7 +215,7 @@ extension EditViewModel {
     func prepareVolumeForUnmount(_ volume: String, completion: @escaping @MainActor (VolumeEjectDecision) -> Void) {
         let started = CFAbsoluteTimeGetCurrent()
         let book = ejectBook
-        let alreadyLetGo = Set((book.released[volume] ?? []) + (book.silenced[volume] ?? []))
+        let alreadyLetGo = Set(book.released[volume] ?? [])
         let affected = clipsOnVolume(volume).filter {
             !alreadyLetGo.contains($0.id) && missingReason(for: $0) == nil
         }
@@ -249,6 +253,7 @@ extension EditViewModel {
             // The graph a rebuild replaced lingers in the player's lock-free slot until the audio thread has
             // swapped to the new one and somebody frees it (engine patch 0054): try again at every tick.
             engine?.releaseStalePlaybackGraph()
+            videoFilesHook?(volume)   // a frame that was being drawn may have opened its player again
             open = openFileCount(under: volume)
         }
         if open == 0 || Date() >= deadline { then(open); return }
@@ -282,22 +287,12 @@ extension EditViewModel {
             }
             removeFromEngine(object)
             paths.insert(path)
-            if Self.canRelaunchAfterRemount(object) {
-                book.released[volume, default: []].append(object.id)
-            } else {
-                book.silenced[volume, default: []].append(object.id)
-            }
+            book.released[volume, default: []].append(object.id)
             count += 1
         }
         engine?.releaseAudioReaders(forPaths: Array(paths))
+        videoFilesHook?(volume)
         return count
-    }
-
-    /// An object a remount may relaunch. ARA and an instance of a consolidated object are not (see the head
-    /// of this file): they have not been proven safe to relaunch, and a wrong relaunch is worse than a silence
-    /// the journal explains. The ONE place to widen the day they are.
-    private static func canRelaunchAfterRemount(_ object: SoundObject) -> Bool {
-        object.araSource == nil && object.consolidateID == nil
     }
 
     /// 5 s after an approval: is the volume still there? Another process may have refused the unmount
@@ -327,7 +322,7 @@ extension EditViewModel {
     func volumeDidUnmount(_ volume: String) {
         guard !isLoadingProject else { return }
         let book = ejectBook
-        let alreadyLetGo = Set((book.released[volume] ?? []) + (book.silenced[volume] ?? []))
+        let alreadyLetGo = Set(book.released[volume] ?? [])
         let affected = clipsOnVolume(volume).filter {
             !alreadyLetGo.contains($0.id) && missingReason(for: $0) == nil
         }
@@ -376,7 +371,6 @@ extension EditViewModel {
         book.pendingRestore = [:]
 
         var relaunched: [String: Int] = [:]       // by volume
-        var silent: [String: Int] = [:]
         var relaunchedIDs = Set<UUID>()
         let fm = FileManager.default
         for path in waiting.keys.sorted() {
@@ -385,25 +379,20 @@ extension EditViewModel {
             // mount recovers it (its path is offline again).
             guard fm.fileExists(atPath: path) else { continue }
             let clips = allClips.filter { clip in
-                guard case .clip(let p, _, _, _, _) = clip.kind, p == path else { return false }
-                return !clip.isPicture
+                guard case .clip(let p, _, _, _, _) = clip.kind else { return false }
+                return p == path
             }
             guard !clips.isEmpty else { continue }
             // Read ONCE per path however many objects share it (the repair's own rule).
-            let length = audioFileDuration(URL(fileURLWithPath: path))
+            // Never for a movie: it has no sound of its own to measure, and macOS keeps a `.mov` opened by
+            // `AVAudioFile` open for good, so the disk could not be ejected any more.
+            let length = clips.contains { !$0.isPicture } ? audioFileDuration(URL(fileURLWithPath: path)) : nil
             let size = Self.fileSize(atPath: path)
             for clip in clips {
-                if Self.canRelaunchAfterRemount(clip) {
-                    if relaunchClip(id: clip.id, onFile: path, fileLength: length, size: size,
-                                    capturingLiveState: false) {
-                        relaunched[volume, default: 0] += 1
-                        relaunchedIDs.insert(clip.id)
-                    }
-                } else {
-                    silent[volume, default: 0] += 1
-                    if !(book.silenced[volume] ?? []).contains(clip.id) {
-                        book.silenced[volume, default: []].append(clip.id)
-                    }
+                if relaunchClip(id: clip.id, onFile: path, fileLength: length, size: size,
+                                capturingLiveState: false) {
+                    relaunched[volume, default: 0] += 1
+                    relaunchedIDs.insert(clip.id)
                 }
             }
         }
@@ -416,10 +405,9 @@ extension EditViewModel {
                 }
             }
         }
-        for volume in Set(relaunched.keys).union(silent.keys).sorted() {
-            let muted = silent[volume] ?? 0
-            Diag.log(.proj, "volume \(volume) : remonté — \(relaunched[volume] ?? 0) objets relancés, "
-                     + "\(muted) laissés muets" + (muted > 0 ? " (ARA ou instance consolidée : à rouvrir le projet)" : ""))
+        for volume in Set(waiting.values) { videoFilesHook?(volume) }
+        for volume in relaunched.keys.sorted() {
+            Diag.log(.proj, "volume \(volume) : remonté — \(relaunched[volume] ?? 0) objets relancés")
         }
     }
 

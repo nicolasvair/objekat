@@ -44,10 +44,17 @@ enum ClipChannels {
     nonisolated(unsafe) private static var known: [String: Int] = [:]
     nonisolated private static let lock = NSLock()
 
+    /// True for a `.mov`: macOS keeps one opened by `AVAudioFile` in a pool of open files for as long as the
+    /// app runs, and the disk it is on can then no longer be ejected. Nothing is lost by not reading it: the
+    /// engine cannot play the sound of a `.mov` either, an import always takes it out into a file of its own.
+    nonisolated static func staysOpenOnceRead(_ path: String) -> Bool {
+        (path as NSString).pathExtension.lowercased() == "mov"
+    }
+
     /// The channel count of the file at `path`, or nil if it cannot be opened. Only a SUCCESS is
     /// remembered: a file that is missing now may be back after a relink, and must be read again.
     nonisolated static func count(atPath path: String) -> Int? {
-        guard !path.isEmpty else { return nil }
+        guard !path.isEmpty, !staysOpenOnceRead(path) else { return nil }
         lock.lock()
         if let n = known[path] { lock.unlock(); return n }
         lock.unlock()

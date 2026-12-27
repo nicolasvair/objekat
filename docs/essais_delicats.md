@@ -76,7 +76,10 @@ Suivi : ☐ pas essayé · ✅ bon · ❌ problème.
 - ☐ Éjecter pendant un export : refusé, avec la raison.
 - ☐ Enregistrer le projet disque absent, puis rebrancher.
 
-**Fait par la nuit** : —
+**Fait par la nuit** : codé, sur `delicat/E-PRJ-04` (partie de `delicat/E-VID-03`).
+- Prouvé sur une image disque qui porte tout le projet, avec les deux moteurs : éjectée au repos, arrachée au repos et en lecture, absente à l'ouverture. Au retour, son et images identiques : clip simple, Melodyne seul et dans un groupe, consolidé, exemplaire inversé et accéléré, exemplaire en boucle, vidéo, consolidé avec image.
+- Prouvé : disque absent, enregistrer sur ce disque est refusé et annoncé ; enregistrer un projet du Mac dont les sons sont sur le disque garde tout. Annuler et refaire marchent par-dessus un aller-retour.
+- Pas prouvé : un vrai disque, un vrai câble. Des retouches faites à la main dans Melodyne : l'essai relit l'analyse, pas une note déplacée. L'aperçu vidéo n'a été vu par personne.
 
 ## 6. E-PRJ-06 — Changer d'onglet pendant un travail
 

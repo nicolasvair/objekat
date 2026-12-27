@@ -373,7 +373,9 @@ extension EditViewModel {
             guard let identity = identities[path] ?? nil else { continue }
             // A file the app cannot open (caught while its writer is still at it) is left alone
             // and NOT learned: the next scan sees it changed again and tries again.
-            guard let length = audioFileDuration(URL(fileURLWithPath: path)) else {
+            // A movie has no sound to measure (@see `ClipChannels.count`): being there is enough.
+            let isMovie = ClipChannels.staysOpenOnceRead(path)
+            guard let length = isMovie ? 0 : audioFileDuration(URL(fileURLWithPath: path)) else {
                 unreadable.append(path)
                 continue
             }

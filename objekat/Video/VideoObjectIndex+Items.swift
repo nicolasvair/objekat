@@ -102,6 +102,14 @@ extension VideoObjectIndex {
         }
     }
 
+    /// The index without these pictures; the groups above them stay.
+    func without(_ ids: Set<UUID>) -> VideoObjectIndex {
+        guard !ids.isEmpty else { return self }
+        var out = self
+        out.entries.removeAll { !$0.isStage && ids.contains($0.id) }
+        return out
+    }
+
     /// The index as it would be with these objects REPLACED by their edited copies: what the preview
     /// shows while a gesture that has not written the model yet moves their edges and fades (a
     /// crossfade being dragged or created). A picture takes its window, its source offset and speed,

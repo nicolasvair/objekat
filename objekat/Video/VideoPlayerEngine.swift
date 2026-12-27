@@ -337,6 +337,9 @@ nonisolated final class VideoPlayerSlot: @unchecked Sendable {
         pendingSeek = nil
         player.pause()
         player.replaceCurrentItem(with: nil)
+        // A reading left unanswered (the disk pulled out under it) would keep the file open for good.
+        item.cancelPendingSeeks()
+        asset.cancelLoading()
         lastBuffer = nil
     }
 
@@ -498,6 +501,16 @@ nonisolated final class VideoPlayerEngine: @unchecked Sendable {
         for s in slots { s.invalidate() }
         slots.removeAll()
         mosh = nil
+    }
+
+    /// Ends the players of some movies (their disk leaves, or it is back with other files).
+    func flush(where leaves: (String) -> Bool) {
+        lock.lock(); defer { lock.unlock() }
+        slots.removeAll { s in
+            guard leaves(s.path) else { return false }
+            s.invalidate()
+            return true
+        }
     }
 
     var activeSlotCount: Int {

@@ -649,6 +649,10 @@ final class EditViewModel {
     /// `endFadePreview`, makes the controller carry the model's own index across again.
     @PerceptionIgnored var videoFadePreviewSink: ((VideoObjectIndex) -> Void)? = nil
 
+    /// The volume whose movies must be let go of, or read again: they are leaving with it, or back
+    /// (@see EditViewModel+VolumeEject). Installed by `VideoPreviewController`.
+    @PerceptionIgnored var videoFilesHook: ((String) -> Void)? = nil
+
     var engine: OBJEngineCore? = nil {
         didSet {
             guard engine != nil else { return }
