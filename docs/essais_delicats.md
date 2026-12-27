@@ -20,7 +20,7 @@ Suivi : ☐ pas essayé · ✅ bon · ❌ problème.
 - ☐ Comparer les couleurs avant et après, sur un visage et dans les noirs.
 - ☐ Rouvrir, changer un effet, refermer. Puis ⌘Z jusqu'au début.
 
-**Fait par la nuit** : —
+**Fait par la nuit** (branche `delicat/E-VID-03`) : mêmes numéros d'image au début, au milieu et à la fin ; couleurs à moins de 2/255 (arrondi du ProRes) ; trous et fondus transparents ; consolidé dans un consolidé ; Hydra seul ; ⌘Z jusqu'au début puis tout refaire ; gestes au hasard comparés à une vidéo non consolidée ; arrêt pendant l'écriture ; nettoyage, copie, FLAC. **Change du plan** : deux fichiers du même nom, le `.wav` et un `.mov` complet, parce que le moteur ne sait pas lire le son d'un `.mov`. **Pas prouvé** : rien vu à l'écran (vignettes au-dessus de l'onde, réglage au menu), synchro à l'oreille.
 
 ## 2. E-VID-09 — Vidéo dans la file d'export
 
@@ -76,7 +76,10 @@ Suivi : ☐ pas essayé · ✅ bon · ❌ problème.
 - ☐ Éjecter pendant un export : refusé, avec la raison.
 - ☐ Enregistrer le projet disque absent, puis rebrancher.
 
-**Fait par la nuit** : —
+**Fait par la nuit** : codé, sur `delicat/E-PRJ-04` (partie de `delicat/E-VID-03`).
+- Prouvé sur une image disque qui porte tout le projet, avec les deux moteurs : éjectée au repos, arrachée au repos et en lecture, absente à l'ouverture. Au retour, son et images identiques : clip simple, Melodyne seul et dans un groupe, consolidé, exemplaire inversé et accéléré, exemplaire en boucle, vidéo, consolidé avec image.
+- Prouvé : disque absent, enregistrer sur ce disque est refusé et annoncé ; enregistrer un projet du Mac dont les sons sont sur le disque garde tout. Annuler et refaire marchent par-dessus un aller-retour.
+- Pas prouvé : un vrai disque, un vrai câble. Des retouches faites à la main dans Melodyne : l'essai relit l'analyse, pas une note déplacée. L'aperçu vidéo n'a été vu par personne.
 
 ## 6. E-PRJ-06 — Changer d'onglet pendant un travail
 
@@ -91,7 +94,14 @@ Suivi : ☐ pas essayé · ✅ bon · ❌ problème.
 - ☐ Fermer l'onglet pendant le travail : que se passe-t-il, est-ce clair ?
 - ☐ Deux onglets qui sont deux versions du **même** projet.
 
-**Fait par la nuit** : —
+**Fait par la nuit** : sur les deux moteurs, `scenario_tab_work.py`.
+- Prouvé : consolidation, fermeture d'un consolidé, recalculs en chaîne et import vidéo finissent dans leur projet ; l'autre fichier, enregistré de nouveau, est identique octet pour octet ; le son est celui du même travail sans changement d'onglet.
+- Prouvé : un consolidé ouvert, même dans un autre, est retrouvé ouvert avec ses modifications ; enregistrer, fermer, abandonner, ⌘Z marchent après le retour.
+- Prouvé : trois suites de 26 gestes au hasard sur deux projets, avec et sans changement d'onglet, donnent les mêmes projets et les mêmes sons, puis tout annuler et tout refaire aussi.
+- Prouvé : deux versions du même projet ne se mélangent pas. Le même objet n'est pas consolidé dans les deux en même temps : la seconde demande est refusée, avec un message.
+- Fermer l'onglet pendant le travail est **refusé**, avec un message. Le résultat est posé au retour dans l'onglet, pas avant.
+- Pas prouvé : l'écran (messages, points sur les onglets, consolidé retrouvé ouvert), et de vrais plugins lourds dans l'onglet quitté.
+- Changé par rapport au plan : éjecter un disque et nettoyer le dossier attendent aussi le travail d'un autre onglet.
 
 ## 7. E-EDI-04 — Un réglage dans un plugin devient un pas de ⌘Z
 

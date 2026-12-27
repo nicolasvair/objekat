@@ -101,6 +101,7 @@ extension SoundObject {
         s.consolidateID  = definitionID
         // What only a clip has.
         s.fileSize       = nil
+        s.video          = nil
         s.araSource      = nil
         s.channelMode    = .lr
         s.isInfinite     = false

@@ -261,7 +261,7 @@ struct ObjekatMenus {
         }
     }
 
-    /// A tab switch refused by `tabSwitchBlocker` (export/render/consolidate edit under way) is
+    /// A tab switch refused by `tabSwitchBlocker` (an export, a recording or a load under way) is
     /// told through `notify` rather than silently ignored — the same doctrine as every other
     /// refusal in this app.
     private func selectTab(_ id: UUID) {
@@ -423,6 +423,11 @@ struct ObjekatMenus {
                 set: { ObjekatPreferences.shared.copiedPlugins = $0 })) {
                 Text(L("copiedPlugins.ask")).tag(CopiedPluginsChoice?.none)
                 ForEach(CopiedPluginsChoice.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
+            }
+            Picker(L("consolidatedVideo.menu"), selection: Binding(
+                get: { ObjekatPreferences.shared.consolidatedProRes },
+                set: { ObjekatPreferences.shared.consolidatedProRes = $0 })) {
+                ForEach(VideoEncoding.ProRes.allCases) { Text(verbatim: "ProRes 422\($0 == .standard ? "" : " " + $0.label)").tag($0) }
             }
             Menu(L("diag.menu.title")) {
                 Toggle(L("diag.menu.log"), isOn: Binding(

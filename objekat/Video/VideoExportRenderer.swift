@@ -30,6 +30,10 @@ nonisolated enum VideoExportRenderer {
         var encoding = VideoEncoding()
         /// A MOV, in ProRes; else an MP4.
         var isMovie = false
+        /// A MOV whose empty places stay transparent (ProRes 4444), instead of black.
+        var keepsTransparency = false
+        /// A MOV whose sound is written in 32-bit float, as the wave holds it, instead of 24 bits.
+        var keepsFloatSound = false
         /// The rendered mix (a wave): becomes the sound of the file.
         var audio: URL
         /// Where the file is written (a working file: the caller puts it in place).
@@ -69,6 +73,28 @@ nonisolated enum VideoExportRenderer {
         return CMTime(value: 1, timescale: CMTimeScale(max(1, f.rounded())))
     }
 
+    /// The rate a file asked for `fps` really has.
+    static func exactRate(_ fps: Double) -> Double {
+        let d = frameDuration(fps)
+        return Double(d.timescale) / Double(d.value)
+    }
+
+    /// True when at every frame of `job` an opaque picture fills the canvas: no hole, no fade, nothing to see through.
+    static func isOpaque(_ job: Job) async -> Bool {
+        let canvas = CGSize(width: max(16, job.width & ~1), height: max(16, job.height & ~1))
+        let fps = exactRate(job.fps)
+        let count = max(1, Int(((job.range.upperBound - job.range.lowerBound) * fps - 1e-6).rounded(.up)))
+        var covers: [String: VideoCover.Source?] = [:]
+        for n in 0..<count {
+            let layers = VideoResolver.layers(at: job.range.lowerBound + Double(n) / fps, in: job.index)
+            for l in layers.pictures where covers[l.filePath] == nil {
+                covers[l.filePath] = .some(await SourceReader.make(path: l.filePath)?.cover)
+            }
+            guard layers.contains(where: { VideoCover.fills($0, covers[$0.filePath] ?? nil, canvas: canvas) }) else { return false }
+        }
+        return true
+    }
+
     /// Writes the file. Blocking work inside: call it from a detached task. `progress` gets 0…1 (the
     /// frames written), `isCancelled` is read every frame; a cancelled or failed export leaves no file.
     static func render(_ job: Job, progress: @escaping @Sendable (Double) -> Void,
@@ -102,6 +128,7 @@ nonisolated enum VideoExportRenderer {
         let codec: AVVideoCodecType
         if job.isMovie {
             switch job.encoding.proRes {
+            case _ where job.keepsTransparency: codec = .proRes4444
             case .lt: codec = .proRes422LT
             case .standard: codec = .proRes422
             case .hq: codec = .proRes422HQ
@@ -150,13 +177,13 @@ nonisolated enum VideoExportRenderer {
         let audioReader: AVAssetReader
         do { audioReader = try AVAssetReader(asset: audioAsset) }
         catch { throw Failure.writer(error.localizedDescription) }
-        let pcm24: [String: Any] = [
+        let pcm: [String: Any] = [
             AVFormatIDKey: kAudioFormatLinearPCM,
-            AVLinearPCMBitDepthKey: 24,
-            AVLinearPCMIsFloatKey: false,
+            AVLinearPCMBitDepthKey: job.keepsFloatSound ? 32 : 24,
+            AVLinearPCMIsFloatKey: job.keepsFloatSound,
             AVLinearPCMIsBigEndianKey: false,
             AVLinearPCMIsNonInterleaved: false]
-        let audioOutput = AVAssetReaderTrackOutput(track: audioTrack, outputSettings: job.isMovie ? pcm24 : [
+        let audioOutput = AVAssetReaderTrackOutput(track: audioTrack, outputSettings: job.isMovie ? pcm : [
             AVFormatIDKey: kAudioFormatLinearPCM,
             AVLinearPCMBitDepthKey: 32,
             AVLinearPCMIsFloatKey: true,
@@ -166,7 +193,7 @@ nonisolated enum VideoExportRenderer {
         guard audioReader.canAdd(audioOutput) else { throw Failure.writer("audio reader") }
         audioReader.add(audioOutput)
         let audioInput = AVAssetWriterInput(mediaType: .audio, outputSettings: job.isMovie
-            ? pcm24.merging([AVSampleRateKey: sampleRate, AVNumberOfChannelsKey: channels]) { a, _ in a } : [
+            ? pcm.merging([AVSampleRateKey: sampleRate, AVNumberOfChannelsKey: channels]) { a, _ in a } : [
             AVFormatIDKey: kAudioFormatMPEG4AAC,
             AVSampleRateKey: sampleRate,
             AVNumberOfChannelsKey: channels,
@@ -213,11 +240,14 @@ nonisolated enum VideoExportRenderer {
                     let inputs = await walker.inputs(at: t)
                     // The composer flips its image once for a Metal texture; a pixel buffer is drawn
                     // upright, so the flip is undone here.
-                    let image = composer.image(for: inputs, size: size).transformed(by: flip)
+                    let image = composer.image(for: inputs, size: size, isTransparent: job.keepsTransparency).transformed(by: flip)
                     guard let pool = adaptor.pixelBufferPool else { throw Failure.writer("pixel buffer pool") }
                     var pb: CVPixelBuffer?
                     guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pb) == kCVReturnSuccess, let pb else {
                         throw Failure.writer("pixel buffer")
+                    }
+                    if job.keepsTransparency {
+                        CVBufferSetAttachment(pb, kCVImageBufferAlphaChannelModeKey, kCVImageBufferAlphaChannelMode_PremultipliedAlpha, .shouldPropagate)
                     }
                     composer.context.render(image, to: pb, bounds: bounds, colorSpace: fileSpace)
                     guard adaptor.append(pb, withPresentationTime: CMTimeMultiply(frameDur, multiplier: Int32(n))) else {

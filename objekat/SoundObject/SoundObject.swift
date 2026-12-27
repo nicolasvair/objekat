@@ -1015,7 +1015,15 @@ struct SoundObject: Identifiable, Codable, Equatable {
     var isClip: Bool { if case .clip = kind { return true }; return false }
     /// The picture of an imported video: a `.clip` with no sound and no engine clip (@see VideoFacet).
     /// The ONE question every door that would act on a clip's sound asks first.
-    var isPicture: Bool { video != nil }
+    var isPicture: Bool { video != nil && consolidateID == nil }
+    /// A clip that shows an image: a picture, or a consolidated instance whose content shows one (M-VID-08), which has
+    /// a sound as well.
+    var showsPicture: Bool { video != nil }
+    /// The movie the image is read from: the file of a picture, the one beside its wave for an instance.
+    var pictureFilePath: String { consolidateID == nil ? filePath : Self.consolidatePicturePath(forWave: filePath) }
+    static func consolidatePicturePath(forWave path: String) -> String {
+        (path as NSString).deletingPathExtension + ".mov"
+    }
     /// A clip that has a file to PLAY (not a picture): what the engine, the waveform, the plugins, the
     /// sends and the gain act on.
     var isSoundClip: Bool { isClip && !isPicture }
@@ -1282,6 +1290,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
     /// laid on a plugin BELONGING to the instance (added over the baked content) while its content
     /// is open for editing — it belongs to the instance and has to follow it.
     func automationTargetIsBakedIntoRender(_ ref: ParamRef) -> Bool {
+        if case .videoEffect = ref { return resolvesAutomationTarget(ref) }   // drawn into the consolidated image
         guard case .plugin(let pluginKey, _) = ref else { return false }
         // A plugin laid ON A SEND is not rendered: the send is carried over to the placement with its
         // plugins, and a curve driving one of them stays alive there, like the send's level curve.

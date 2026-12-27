@@ -46,6 +46,13 @@ final class VideoPreviewController {
         self.session = session
         clock = VideoClock(engine: session.engine)
         composer = VideoComposer()
+        session.viewModel.videoFilesHook = { [weak self] volume in
+            guard let self else { return }
+            // The render thread stops asking for them before their players are ended.
+            self.display?.setIndex(self.shownIndex)
+            self.engine.flush { EditViewModel.path($0, isUnder: volume) }
+            VideoThumbnailCache.shared.letGo { EditViewModel.path($0, isUnder: volume) }
+        }
         clock.stoppedPosition = { [weak session] in session?.displayedPosition ?? 0 }
         if let composer {
             DispatchQueue.global(qos: .utility).async { composer.prewarm() }
@@ -53,6 +60,11 @@ final class VideoPreviewController {
     }
 
     var isOpen: Bool { attachedLayer != nil }
+
+    /// The document's pictures, less those whose movie is away with its disk.
+    private var shownIndex: VideoObjectIndex {
+        session.viewModel.videoObjectIndex.without(session.viewModel.picturesWithoutTheirFile)
+    }
 
     // MARK: Watching
 
@@ -90,7 +102,7 @@ final class VideoPreviewController {
         lastWrites = vm.itemsWriteCount
         lastAudibility = vm.videoAudibilityRevision
         let index = vm.videoObjectIndex
-        display?.setIndex(index)
+        display?.setIndex(shownIndex)
         let has = !index.isEmpty
         if has && !hadPicture && !isOpen { showRequest?() }
         hadPicture = has
@@ -109,9 +121,12 @@ final class VideoPreviewController {
         layer.displaySyncEnabled = true
         attachedLayer = layer
         let d = VideoDisplay(layer: layer, composer: composer, engine: engine, anchor: clock.anchor)
-        d.setIndex(session.viewModel.videoObjectIndex)
+        d.setIndex(shownIndex)
         display = d
-        session.viewModel.videoFadePreviewSink = { [weak self] index in self?.display?.setIndex(index) }
+        session.viewModel.videoFadePreviewSink = { [weak self] index in
+            guard let self else { return }
+            self.display?.setIndex(index.without(self.session.viewModel.picturesWithoutTheirFile))
+        }
         clock.start()
         d.start()
     }

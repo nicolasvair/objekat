@@ -709,14 +709,45 @@ final class SoundLibraryViewModel {
         } catch { return 0 }
     }
 
-    private nonisolated static func computePeaks(path: String, count: Int) -> [Float] {
-        let url = URL(fileURLWithPath: path)
+    /// The first channel of the file, whole. A `.mov` is read through its asset (@see `ClipChannels.staysOpenOnceRead`).
+    private nonisolated static func firstChannel(of url: URL) -> [Float] {
+        if ClipChannels.staysOpenOnceRead(url.path) { return firstChannelOfMovie(url) }
         guard let f = try? AVAudioFile(forReading: url) else { return [] }
-        let fmt = f.processingFormat
         let fc = AVAudioFrameCount(f.length)
-        guard fc > 0, let buf = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: fc) else { return [] }
-        guard (try? f.read(into: buf)) != nil, let ch = buf.floatChannelData?[0] else { return [] }
-        let total = Int(buf.frameLength)
+        guard fc > 0, let buf = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: fc),
+              (try? f.read(into: buf)) != nil, let ch = buf.floatChannelData?[0] else { return [] }
+        return Array(UnsafeBufferPointer(start: ch, count: Int(buf.frameLength)))
+    }
+
+    private nonisolated static func firstChannelOfMovie(_ url: URL) -> [Float] {
+        let asset = AVURLAsset(url: url)
+        guard let track = asset.tracks(withMediaType: .audio).first,
+              let reader = try? AVAssetReader(asset: asset) else { return [] }
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 32,
+            AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
+        guard reader.canAdd(output) else { return [] }
+        reader.add(output)
+        guard reader.startReading() else { return [] }
+        var out: [Float] = []
+        while let sample = output.copyNextSampleBuffer() {
+            guard let block = CMSampleBufferGetDataBuffer(sample),
+                  let format = CMSampleBufferGetFormatDescription(sample),
+                  let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(format) else { continue }
+            var values = [Float](repeating: 0, count: CMBlockBufferGetDataLength(block) / 4)
+            let read = values.withUnsafeMutableBytes {
+                CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: $0.count, destination: $0.baseAddress!)
+            }
+            guard read == kCMBlockBufferNoErr else { return [] }
+            let channels = max(1, Int(asbd.pointee.mChannelsPerFrame))
+            for i in stride(from: 0, to: values.count, by: channels) { out.append(values[i]) }
+        }
+        return out
+    }
+
+    private nonisolated static func computePeaks(path: String, count: Int) -> [Float] {
+        let ch = firstChannel(of: URL(fileURLWithPath: path))
+        let total = ch.count
         guard total > 0 else { return [] }
         var peaks = [Float](repeating: 0, count: count)
         let step = Double(total) / Double(count)

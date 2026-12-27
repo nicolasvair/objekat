@@ -193,20 +193,22 @@ struct SoundBlockView: View {
                                  loopRange: geo.effectiveLoopRange)
                     .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
                     .allowsHitTesting(false)
-            } else if object.isPicture {
-                // A picture: the movie's thumbnails, the same drawing as the batched Canvas's.
-                PictureThumbnailsView(
+            } else {
+                // An image: the movie's thumbnails, the same drawing as the batched Canvas's. With the waveform below
+                // when the object has a sound as well.
+                let waveTop = object.showsPicture && !object.isPicture
+                    ? VideoThumbnailDrawing.band(blockHeight: blockHeight).waveY : 0
+                if object.showsPicture { PictureThumbnailsView(
                     picture: VideoThumbnailDrawing.Picture(
                         object, sourceOffset: effectiveSourceOffset, duration: effectiveDuration,
                         fadeIn: effectiveFadeIn, fadeOut: effectiveFadeOut,
                         curveIn: effectiveFadeInCurve, curveOut: effectiveFadeOutCurve,
                         loop: .some(geo.effectiveLoopRange), isMuted: object.isMuted || isMutedInMix),
                     xPos: xPos, scrollOffsetX: scrollOffsetX, viewportWidth: viewportWidth,
-                    pixelsPerSecond: pixelsPerSecond)
+                    pixelsPerSecond: pixelsPerSecond, isBand: !object.isPicture)
                 .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
-                .allowsHitTesting(false)
-            } else {
-                TimelineWaveformView(
+                .allowsHitTesting(false) }
+                if !object.isPicture { TimelineWaveformView(
                     waveformCache: waveformCache,
                     filePath: object.filePath,
                     sourceOffset: effectiveSourceOffset,
@@ -230,9 +232,10 @@ struct SoundBlockView: View {
                     loopRange: geo.effectiveLoopRange,
                     channelMode: object.channelMode
                 )
+                .padding(.top, waveTop)
                 // The same radius as the block: a block with a large radius carries its waveform, which
                 // starts at x=0, and would otherwise spill out of the corners.
-                .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+                .clipShape(RoundedRectangle(cornerRadius: cornerRadius)) }
             }
 
             // Fades — the veil's lower edge IS the curve (@see FadeVeilShape).
@@ -603,6 +606,8 @@ struct PictureThumbnailsView: View {
     let scrollOffsetX: CGFloat
     let viewportWidth: CGFloat
     let pixelsPerSecond: Double
+    /// Above a waveform, instead of filling the block.
+    var isBand = false
 
     var body: some View {
         PerceivedCanvas { ctx, size in
@@ -610,7 +615,8 @@ struct PictureThumbnailsView: View {
             VideoThumbnailDrawing.draw(
                 into: ctx, picture: picture, originX: 0,
                 bandY: VideoThumbnailDrawing.nameBand,
-                bandH: size.height - VideoThumbnailDrawing.nameBand - 2,
+                bandH: isBand ? VideoThumbnailDrawing.band(blockHeight: size.height).height
+                              : size.height - VideoThumbnailDrawing.nameBand - 2,
                 clipLo: 0, clipHi: size.width,
                 visibleLo: Double(scrollOffsetX) - xPos - 1,
                 visibleHi: Double(scrollOffsetX + viewportWidth) - xPos + 1,

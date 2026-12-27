@@ -341,28 +341,35 @@ final class EditViewModel {
     /// The `didSet` arms (or stops) the poll that fills the render's circle — here rather than at
     /// each insert/remove, which are spread over the bake's several entry points and completions.
     /// @see EditViewModel+RenderProgress
-    var bakingIDs: Set<UUID> = [] {
-        didSet { updateRenderProgressPolling() }
+    var bakingIDs: Set<UUID> {
+        get { work.bakingIDs }
+        set { work.bakingIDs = newValue; updateRenderProgressPolling() }
     }
+    /// What this document has under way, taken along when its tab leaves the front (@see DocumentWork). The
+    /// properties below that only read and write it keep their place here, where their role is described.
+    var work = DocumentWork()
+    /// The document being loaded is a tab coming back with a consolidated object open: its stages stay open.
+    @PerceptionIgnored var openStagesComeBack = false
+    /// Set by `Workspace`: the work of the documents whose tab is not in front.
+    @PerceptionIgnored var parkedWorkHook: (() -> [DocumentWork])?
     /// A consolidation's object as its render started, from the MODEL alone (no engine read): watched
     /// on every write of `items`, so a content edit stops the render at once. @see EditViewModel+ConsolidateDuringRender
-    @PerceptionIgnored var bakeLaunchModelPrints: [UUID: RenderLaunchPrint] = [:]
+    var bakeLaunchModelPrints: [UUID: RenderLaunchPrint] { get { work.bakeLaunchModelPrints } set { work.bakeLaunchModelPrints = newValue } }
     /// Consolidations interrupted by that watch: id → true when the user must be told (content edited),
     /// false when the object simply went (deleted, undone away). Read by `finishConsolidate`.
-    @PerceptionIgnored var cancelledBakes: [UUID: Bool] = [:]
+    var cancelledBakes: [UUID: Bool] { get { work.cancelledBakes } set { work.cancelledBakes = newValue } }
     @PerceptionIgnored var bakeWatchScheduled = false
     /// Video imports under way (@see EditViewModel+VideoImport): the audio of a movie is extracted OFF
-    /// the model, so the document must stay in place for as long as one runs (`tabSwitchBlocker`,
-    /// `Quiescence`). The cancel switches are kept by job so that `video.import_cancel` stops them all.
-    var videoImportsInFlight = 0
+    /// the model, and laid once its document is in front (`DocumentWork.land`, `Quiescence`). The cancel switches are kept by job so that `video.import_cancel` stops them all.
+    var videoImportsInFlight: Int { work.videoImportsInFlight }
     /// Width decisions waiting for a freshly inserted plugin to finish loading (@see EditViewModel+InsertionWidth);
     /// `Quiescence` reports them so a script's `wait_idle` covers the decision.
     var insertionWidthsPending = 0
-    var videoImportCancels: [UUID: VideoImportCancel] = [:]
+    var videoImportCancels: [UUID: VideoImportCancel] { work.videoImportCancels }
     /// What the timeline shows of them: one veiled block per import, where the video will land
     /// (@see VideoImportOverlay). How far each has got lives in `videoImportProgress`, keyed by the
     /// job's id, for the reason `renderProgress` is a store of its own.
-    var videoImportJobs: [VideoImportJob] = []
+    var videoImportJobs: [VideoImportJob] { work.videoImportJobs }
     let videoImportProgress = RenderProgressStore()
     /// The dialogue policy: what the view-model does when it has to ask a question or
     /// report something. `.ask` (the default) = the historical behaviour, the modal shows.
@@ -380,6 +387,10 @@ final class EditViewModel {
     /// The project's consolidated registry: an instance (`SoundObject.consolidateID`)
     /// resolves its content through this UID. See EditViewModel+Consolidate.
     var consolidateDefinitions: [UUID: ConsolidateDefinition] = [:]
+    /// The images being written by a bake, by the id that wears the circle (@see EditViewModel+ConsolidatePicture).
+    var pictureBakes: [UUID: PictureBake] { work.pictureBakes }
+    /// The images just written, by the name of their wave, until their definition is recorded.
+    var bakedPictures: [String: VideoFacet] { get { work.bakedPictures } set { work.bakedPictures = newValue } }
     /// The project's FX links (bins of shared plugins). A chain's `fxBlock` entry names its bin
     /// through `linkID`; the definition, the common on/off and the output section live HERE.
     /// See `FXLink` and EditViewModel+FXLink.
@@ -397,18 +408,19 @@ final class EditViewModel {
     /// instances, replacing the manual "Refresh" action. See
     /// EditViewModel+Consolidate (`cascadeRebakeStaleFixpoint`).
     /// The same `didSet` as `bakingIDs`, for the same circle. @see EditViewModel+RenderProgress
-    var recomputingConsolidateIDs: Set<UUID> = [] {
-        didSet { updateRenderProgressPolling() }
+    var recomputingConsolidateIDs: Set<UUID> {
+        get { work.recomputingConsolidateIDs }
+        set { work.recomputingConsolidateIDs = newValue; updateRenderProgressPolling() }
     }
     /// For each definition being re-baked automatically, the id of the ENGINE TEMPORARY that is
     /// actually rendered (`rebakeConsolidateInBackground` instantiates the sidecar under fresh
     /// ids): the indicator is keyed by the definition, the engine knows only the temporary.
     /// Laid before the render, removed in its completion. @see pollRenderProgress
-    @PerceptionIgnored var recomputeRenderKeys: [UUID: UUID] = [:]
+    var recomputeRenderKeys: [UUID: UUID] { get { work.recomputeRenderKeys } set { work.recomputeRenderKeys = newValue } }
     /// For a bake whose veil is worn by one object and whose render runs under ANOTHER id: the
     /// closing of an editing session renders the content root, while the circle sits on the open
     /// placement (the stage). Laid before the render, removed in its completion. @see pollRenderProgress
-    @PerceptionIgnored var bakeRenderKeys: [UUID: UUID] = [:]
+    var bakeRenderKeys: [UUID: UUID] { get { work.bakeRenderKeys } set { work.bakeRenderKeys = newValue } }
     /// How far each consolidated render on screen has got, read by the filling circle on the
     /// blocks. A `let` holding its OWN observable object, so that the ten ticks a second reach the
     /// circles and not the timeline's body. @see RenderProgressStore
@@ -486,14 +498,14 @@ final class EditViewModel {
     @PerceptionIgnored var liveMirrorSuppressed: Bool = false
     /// True while a transitive re-bake cascade is running (a re-entrance guard). See
     /// EditViewModel+Consolidate (`cascadeRebakeStaleFixpoint`).
-    @PerceptionIgnored var isCascadingRebake: Bool = false
+    var isCascadingRebake: Bool { get { work.isCascadingRebake } set { work.isCascadingRebake = newValue } }
     /// The definitions whose re-bake FAILED during the current cascade: excluded from the selection
     /// so as not to pick them again in a loop (they stay out of date). Reset at every
     /// new cascade.
-    @PerceptionIgnored var cascadeFailedDefs: Set<UUID> = []
+    var cascadeFailedDefs: Set<UUID> { get { work.cascadeFailedDefs } set { work.cascadeFailedDefs = newValue } }
     /// The number of re-bakes done in the current cascade: a safety ceiling against loops
     /// (abnormal cyclic dependencies). Reset at every new cascade.
-    @PerceptionIgnored var cascadeRebakeCount: Int = 0
+    var cascadeRebakeCount: Int { get { work.cascadeRebakeCount } set { work.cascadeRebakeCount = newValue } }
     var renamingID: UUID? = nil
     /// The Inputs tab's row being renamed, if any. Same doors as `renamingID` (a click on the canvas, a tab
     /// switch, a click on another row or on the panel's void close it) and the same rule: leaving
@@ -644,6 +656,10 @@ final class EditViewModel {
     /// by `VideoPreviewController` while its window is open, nil otherwise. The revision above, bumped by
     /// `endFadePreview`, makes the controller carry the model's own index across again.
     @PerceptionIgnored var videoFadePreviewSink: ((VideoObjectIndex) -> Void)? = nil
+
+    /// The volume whose movies must be let go of, or read again: they are leaving with it, or back
+    /// (@see EditViewModel+VolumeEject). Installed by `VideoPreviewController`.
+    @PerceptionIgnored var videoFilesHook: ((String) -> Void)? = nil
 
     var engine: OBJEngineCore? = nil {
         didSet {

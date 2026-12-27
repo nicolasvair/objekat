@@ -57,6 +57,12 @@ final class ObjekatPreferences {
     }
     private static let copiedPluginsKey = "pref.copiedPlugins"
 
+    /// The ProRes a consolidated object's image is written in, when it has no transparency (I-VID-09).
+    var consolidatedProRes: VideoEncoding.ProRes {
+        didSet { UserDefaults.standard.set(consolidatedProRes.rawValue, forKey: Self.consolidatedProResKey) }
+    }
+    private static let consolidatedProResKey = "pref.consolidatedProRes"
+
     private static let soundLibraryFolderKey = "pref.soundLibraryFolder"
     /// The old name. To be removed when nobody comes from a version that wrote it any more.
     private static let legacySoundLibraryFolderKey = "pref.sonoth\u{00E8}queFolder"
@@ -79,6 +85,8 @@ final class ObjekatPreferences {
         mappingDocked = UserDefaults.standard.object(forKey: Self.mappingDockedKey) as? Bool ?? true
         mappingPanelHeight = UserDefaults.standard.object(forKey: Self.mappingPanelHeightKey) as? Double
         copiedPlugins = UserDefaults.standard.string(forKey: Self.copiedPluginsKey).flatMap(CopiedPluginsChoice.init)
+        consolidatedProRes = UserDefaults.standard.string(forKey: Self.consolidatedProResKey)
+            .flatMap(VideoEncoding.ProRes.init) ?? .standard
         previewVolume = (UserDefaults.standard.object(forKey: Self.previewVolumeKey) as? Double)
             .map { min(max($0, 0), 1) } ?? 1
         soundLibraryFolder = UserDefaults.standard.string(forKey: Self.soundLibraryFolderKey)

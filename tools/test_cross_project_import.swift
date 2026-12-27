@@ -57,6 +57,20 @@
 //         ../objekat/SoundObject/PluginIDReport.swift \
 //         ../objekat/Shared/BridgeScope.swift \
 //         ../objekat/Shared/ExtensionCanvasMemory.swift \
+//         ../objekat/Shared/VideoTimeMap.swift \
+//         ../objekat/SoundObject/HeldLength.swift \
+//         ../objekat/SoundObject/SoundObject+Speed.swift \
+//         ../objekat/Video/VideoEffectChain.swift \
+//         ../objekat/SoundObject/SpeedWarp.swift \
+//         ../objekat/ControlMapping/CustomScriptBinding.swift \
+//         ../objekat/ControlMapping/OSCSettings.swift \
+//         ../objekat/Shared/EditorWindowLock.swift \
+//         ../objekat/Shared/VideoCurves.swift \
+//         ../objekat/Shared/VideoHydra.swift \
+//         ../objekat/Shared/VideoTransform.swift \
+//         ../objekat/Shared/WaveformShaping.swift \
+//         ../objekat/Inspector/Synoptic/SynopticBranchRun.swift \
+//         ../objekat/Shared/SeriesLocation.swift \
 //         test_cross_project_import.swift \
 //         -o /tmp/cpi && /tmp/cpi
 //

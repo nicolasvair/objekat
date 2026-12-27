@@ -94,8 +94,20 @@ extension EditViewModel {
     /// may be a `.flac` (the FLAC renders of 18 October 2026, or a project archived by "convert to
     /// FLAC"): the definition records its wave by NAME and the engine reads either.
     func consolidateRenderURL(base: String, in folder: URL) -> URL {
-        folder.appendingPathComponent("\(base).\(ConsolidateFolders.renderExtension)")
+        // Two versions of a project share their folder and their definitions' ids: the revision each writes would have
+        // the same name, and the second would take the first one's sound.
+        var name = base, n = 2
+        func taken(_ name: String) -> Bool {
+            let path = folder.appendingPathComponent("\(name).\(ConsolidateFolders.renderExtension)").path
+            return Self.givenRenderPaths.contains(path) || FileManager.default.fileExists(atPath: path)
+        }
+        while taken(name) { name = "\(base)_\(n)"; n += 1 }
+        let url = folder.appendingPathComponent("\(name).\(ConsolidateFolders.renderExtension)")
+        Self.givenRenderPaths.insert(url.path)
+        return url
     }
+    /// The names given since the launch: a render's file only exists once it has begun to be written.
+    private static var givenRenderPaths: Set<String> = []
 
     /// The path of the sidecar (the original editable sub-tree) associated with a definition's current wave.
     func consolidateSidecarURL(forWave wave: String, in folder: URL) -> URL {
@@ -346,6 +358,7 @@ extension EditViewModel {
             let waveLen = audioFileDuration(wav) ?? 0
             o.kind = .clip(filePath: wav.path, sourceOffset: so, fileDuration: waveLen,
                            speedRatio: sr, isReversed: rev)
+            o.video = def.picture
         }
         if case .group(let children, let isExpanded) = o.kind {
             o.kind = .group(children: children.map { refreshConsolidateReferences(in: $0) }, isExpanded: isExpanded)
@@ -487,6 +500,8 @@ extension EditViewModel {
         let restored = deepFreshCopy(Self.shiftingStarts(content, by: bakeShift(from: content.bakeSpan.start)))
 
         // Instantiates in the engine ALONE (not in `items`) and mutes so as to stay silent live.
+        let work = self.work
+        work.engineCopies[restored.id] = restored
         syncAdd(restored)
         engine.updateVolume(-96, pan: restored.pan, forID: restored.id.uuidString)
         // The circle on the instances is keyed by the DEFINITION; the engine renders the
@@ -501,7 +516,7 @@ extension EditViewModel {
         let renderEnd   = restored.startTime + restored.duration
         guard renderEnd > renderStart else {
             recomputeRenderKeys[defID] = nil
-            removeFromEngine(restored)
+            dropEngineCopy(restored.id, of: work)
             NSLog("[OBJECT] headless rebake \(defID): empty content — skipped")
             completion(false); return
         }
@@ -509,7 +524,7 @@ extension EditViewModel {
         let finish: (Bool) -> Void = { [weak self] ok in
             guard let self else { completion(false); return }
             self.recomputeRenderKeys[defID] = nil
-            self.removeFromEngine(restored)   // takes the engine temporary down
+            self.dropEngineCopy(restored.id, of: work)
             // The project was closed/changed during the render → give up (do not write into another registry).
             guard self.consolidateFolder == folder, self.consolidateDefinitions[defID] != nil else {
                 completion(false); return
@@ -526,7 +541,7 @@ extension EditViewModel {
                     .write(to: newSidecar, options: .atomic)
             } catch {
                 NSLog("[OBJECT] headless rebake \(defID): sidecar write failed — \(error.localizedDescription)")
-                try? FileManager.default.removeItem(at: wav)
+                discardBake(wav)
                 completion(false); return
             }
             let waveLen = self.audioFileDuration(wav) ?? (renderEnd - renderStart)
@@ -534,6 +549,7 @@ extension EditViewModel {
             self.consolidateDefinitions[defID] = ConsolidateDefinition(
                 id: defID, name: prev?.name ?? restored.displayName, wave: wav.lastPathComponent,
                 revision: nextRevision, wasGroup: prev?.wasGroup ?? restored.isGroup, rootIsContent: true,
+                picture: self.takeBakedPicture(for: wav),
                 dependsOn: self.collectConsolidateDependencies(restored),
                 closeMode: prev?.closeMode ?? .ask)
             // Propagates the new wave to ALL the placements of this definition (model + engine).
@@ -546,7 +562,9 @@ extension EditViewModel {
         if OBJRustEngine.current() != nil { rustRenderContent[restored.id] = restored }
         engine.renderConsolidateContent(toFileAsync: restored.id.uuidString, filePath: wav.path,
                                         start: renderStart, end: renderEnd,
-                                        faders: contentRenderFaders(of: restored), completion: finish)
+                                        faders: contentRenderFaders(of: restored),
+                                        completion: withBakedPicture(of: restored, key: defID, wav: wav,
+                                                                     start: renderStart, end: renderEnd, then: finish))
     }
 
     // MARK: - Creating a consolidated object ("make object")
@@ -564,7 +582,7 @@ extension EditViewModel {
                      midChainSends: SendBakePolicy.Choice? = nil) {
         guard let engine, let group = find(id: groupID), group.isGroup,
               !group.isConsolidateInstance else { return }
-        guard !isBaking(groupID) else { return }
+        guard !isBaking(groupID), !refusesTwinBake(groupID) else { return }
         if refusedBySession(.consolidate, ids: [groupID]) { return }
         if refusesConsolidating(groupID) { return }
         guard let folder = consolidateFolder else {
@@ -600,18 +618,18 @@ extension EditViewModel {
         let sourceOffset = max(0, group.startTime - renderStart)
         // What the content looks like as the render starts: compared at the end, a content edited in
         // the meantime is not baked into an instance that would hide the edit (@see RenderLaunchPrint).
-        let launchPrints = renderLaunchPrints(of: [groupID] + alsoLinkIDs)
+        work.launchPrints.merge(renderLaunchPrints(of: [groupID] + alsoLinkIDs)) { $1 }
 
         bakingIDs.insert(groupID)
         watchBakeContent(groupID)   // a content edit stops the render at once
-        let completion: (Bool) -> Void = { [weak self] ok in
+        let completion = withBakedPicture(of: original, key: groupID, wav: wav, start: renderStart, end: renderEnd) { [weak self] ok in
             guard let self else { return }
             self.bakingIDs.remove(groupID)
             self.finishConsolidate(objectID: groupID, ok: ok, wav: wav, folder: folder,
                                             defID: defID, original: original,
                                             sourceOffset: sourceOffset,
                                             renderStart: renderStart, renderEnd: renderEnd,
-                                            alsoLinkIDs: alsoLinkIDs, launchPrints: launchPrints)
+                                            alsoLinkIDs: alsoLinkIDs)
         }
         if renderStart < 0, let live = find(id: groupID) {
             renderShiftedCopy(of: live, liveID: groupID, asContent: false, to: wav,
@@ -633,7 +651,7 @@ extension EditViewModel {
     func consolidateClip(clipID: UUID, alsoLinkIDs: [UUID] = [],
                          midChainSends: SendBakePolicy.Choice? = nil) {
         guard let engine, let firstRead = find(id: clipID), (firstRead.isClip || firstRead.isMIDI),
-              !firstRead.isConsolidateInstance, !isBaking(clipID) else { return }
+              !firstRead.isConsolidateInstance, !isBaking(clipID), !refusesTwinBake(clipID) else { return }
         if refusedBySession(.consolidate, ids: [clipID]) { return }
         if refusesConsolidating(clipID) { return }
         guard let folder = consolidateFolder else {
@@ -667,20 +685,20 @@ extension EditViewModel {
         // The render clones the Edit with the clip's fades as they are in the engine: they are the
         // instance's, so they are taken off the live clip for the length of the render and put back
         // after it (the model never changes — the placement takes them from it).
-        let launchPrints = renderLaunchPrints(of: [clipID] + alsoLinkIDs)   // @see RenderLaunchPrint
+        work.launchPrints.merge(renderLaunchPrints(of: [clipID] + alsoLinkIDs)) { $1 }   // @see RenderLaunchPrint
         let fadeIn = clip.fadeIn, fadeOut = clip.fadeOut
         let hasFades = fadeIn > 0 || fadeOut > 0
         if hasFades { engine.updateFade(in: 0, fadeOut: 0, forID: clipID.uuidString) }
         bakingIDs.insert(clipID)
         watchBakeContent(clipID)
-        let completion: (Bool) -> Void = { [weak self] ok in
+        let completion = withBakedPicture(of: content, key: clipID, wav: wav, start: renderStart, end: renderEnd) { [weak self] ok in
             guard let self else { return }
             self.bakingIDs.remove(clipID)
             if hasFades { self.engine?.updateFade(in: fadeIn, fadeOut: fadeOut, forID: clipID.uuidString) }
             self.finishConsolidate(objectID: clipID, ok: ok, wav: wav, folder: folder,
                                    defID: defID, original: content, sourceOffset: 0,
                                    renderStart: renderStart, renderEnd: renderEnd,
-                                   alsoLinkIDs: alsoLinkIDs, launchPrints: launchPrints)
+                                   alsoLinkIDs: alsoLinkIDs)
         }
         if renderStart < 0 {
             renderShiftedCopy(of: content, liveID: clipID, asContent: true, to: wav,
@@ -730,7 +748,9 @@ extension EditViewModel {
         // Q-U6: ONE question for the whole selection, asked before the first render starts (hence
         // `.fold` below: what could be put right already is, only the lost sends of children remain).
         guard resolveMidChainSends(for: consolidateTargets()) else { return }
+        let work = self.work   // the rest of the selection waits for this document to be in front
         for id in consolidateTargets() {
+            guard await work.inFront() else { return }
             // Re-resolved on each round: the previous round may have moved/wrapped the element.
             guard let o = find(id: id), !o.isConsolidateInstance, !isBaking(id) else { continue }
             if o.isGroup {
@@ -740,15 +760,16 @@ extension EditViewModel {
             } else {
                 continue
             }
-            await waitForBakesToSettle()
+            await waitForBakesToSettle(of: work)
         }
     }
 
     /// Waits until no object render is under way any more. Bounded in time: a render that
     /// fails without calling its completion back must not block the queue for ever.
-    private func waitForBakesToSettle(timeout: Double = 300) async {
-        let deadline = Date().addingTimeInterval(timeout)
-        while !bakingIDs.isEmpty, Date() < deadline {
+    private func waitForBakesToSettle(of work: DocumentWork, timeout: Double = 300) async {
+        var deadline = Date().addingTimeInterval(timeout)
+        while !work.bakingIDs.isEmpty, Date() < deadline {
+            if work.place == .away { deadline = Date().addingTimeInterval(timeout) }   // laid at the tab's return only
             try? await Task.sleep(nanoseconds: 40_000_000)
         }
     }
@@ -808,8 +829,9 @@ extension EditViewModel {
     private func finishConsolidate(objectID: UUID, ok: Bool, wav: URL, folder: URL,
                                             defID: UUID, original: SoundObject,
                                             sourceOffset: Double, renderStart: Double, renderEnd: Double,
-                                            alsoLinkIDs: [UUID] = [],
-                                            launchPrints: [UUID: RenderLaunchPrint] = [:]) {
+                                            alsoLinkIDs: [UUID] = []) {
+        let launchPrints = work.launchPrints
+        for id in [objectID] + alsoLinkIDs { work.launchPrints[id] = nil }
         // Stopped by the watch (content edited, object gone): no "render failed", nothing swapped.
         if endCancelledBake(objectID, wav: wav, name: find(id: objectID)?.displayName) { return }
         guard let engine else { return }
@@ -819,7 +841,7 @@ extension EditViewModel {
         }
         guard let live = find(id: objectID), !live.isConsolidateInstance else {
             NSLog("[OBJECT] object \(objectID) gone during the render — orphan wave")
-            try? FileManager.default.removeItem(at: wav)
+            discardBake(wav)
             return
         }
         // The content was edited WHILE it rendered (a child moved, a volume, a plugin, a trim…): the wave
@@ -829,7 +851,7 @@ extension EditViewModel {
         // lane), renaming or recolouring it are not content and do not cancel.
         if let print = launchPrints[objectID], print != renderLaunchPrint(of: live) {
             NSLog("[OBJECT] object \(objectID) edited during its consolidation render — cancelled, wave removed")
-            try? FileManager.default.removeItem(at: wav)
+            discardBake(wav)
             bakeAlert(L("consolidate.cancelled.changed.title"),
                       L("consolidate.cancelled.changed.info", live.displayName))
             return
@@ -841,7 +863,7 @@ extension EditViewModel {
         } catch {
             bakeAlert(L("consolidate.error.failed2.title"),
                         L("consolidate.error.sidecarWrite.info", error.localizedDescription))
-            try? FileManager.default.removeItem(at: wav)
+            discardBake(wav)
             return
         }
 
@@ -854,7 +876,7 @@ extension EditViewModel {
         let waveLen = audioFileDuration(wav) ?? (renderEnd - renderStart)
         consolidateDefinitions[defID] = ConsolidateDefinition(
             id: defID, name: live.displayName, wave: wav.lastPathComponent,
-            revision: 0, wasGroup: live.isGroup, rootIsContent: true,
+            revision: 0, wasGroup: live.isGroup, rootIsContent: true, picture: takeBakedPicture(for: wav),
             dependsOn: collectConsolidateDependencies(original))
 
         // Automation: what the render has BAKED IN goes with the content (the children's curves
@@ -873,6 +895,7 @@ extension EditViewModel {
             automationTouchOrder: live.automationTouchOrder,
             kind: .clip(filePath: wav.path, sourceOffset: sourceOffset, fileDuration: waveLen,
                         speedRatio: 1.0, isReversed: false))
+        placement = withConsolidatePicture(placement)
         placement.automation     = live.automationSurvivingBake
         placement.automationOpen = live.automationOpen && !placement.automation.isEmpty
 
@@ -912,6 +935,7 @@ extension EditViewModel {
             // Those objects are NOT rendered (their content is deemed identical to the baked one):
             // they go through the same sharing all the same, their internal FX disappearing with
             // the content they replace.
+            inst = withConsolidatePicture(inst)
             inst.automation     = other.automationSurvivingBake
             inst.automationOpen = other.automationOpen && !inst.automation.isEmpty
             update(id: other.id) { $0 = inst }
@@ -1104,7 +1128,7 @@ extension EditViewModel {
               let engine, find(id: placementID) != nil, let content = find(id: contentID),
               let def = consolidateDefinitions[defID] else { return }
         guard let folder = consolidateFolder else { return }
-        guard !isBaking(placementID) else { return }
+        guard !isBaking(placementID), !refusesTwinBake(placementID) else { return }
         // Cas E3: an old project may never have had samples/consolidate/ — create it before the
         // render about to write the new revision's wave there. Cas E17: a read-only volume stops
         // the commit HERE, with the reason; the session stays open (nothing has been torn down yet),
@@ -1181,7 +1205,7 @@ extension EditViewModel {
 
         bakingIDs.insert(placementID)
         bakeRenderKeys[placementID] = contentID   // the veil is the stage's, the render the root's
-        let completion: (Bool) -> Void = { [weak self] ok in
+        let completion = withBakedPicture(of: content, key: placementID, wav: wav, start: renderStart, end: renderEnd) { [weak self] ok in
             guard let self else { return }
             self.bakingIDs.remove(placementID)
             self.bakeRenderKeys[placementID] = nil
@@ -1257,11 +1281,11 @@ extension EditViewModel {
                                 instanceSpeed: Double = 1.0, instanceReversed: Bool = false) -> SoundObject {
         var source = withCapturedPluginStates(stage)
         source.sends = sendsWithLiveStates(of: stage)
-        return SoundObject
+        return withConsolidatePicture(SoundObject
             .closedInstance(fromStage: source, wavePath: wavePath, waveLength: waveLength,
                             waveZero: oldWaveZero, definitionID: defID, automationOpen: automationOpen,
                             instanceSpeed: instanceSpeed, instanceReversed: instanceReversed)
-            .realignedInstance(delta: delta, wavePath: wavePath, waveLength: waveLength)
+            .realignedInstance(delta: delta, wavePath: wavePath, waveLength: waveLength))
     }
 
     /// Replaces the open stage by `placement` — a closed instance — in the model and in the engine,
@@ -1295,7 +1319,7 @@ extension EditViewModel {
         }
         guard let stage = find(id: placementID) else {
             NSLog("[OBJECT] placement \(placementID) gone during the render — orphan wave")
-            try? FileManager.default.removeItem(at: wav)
+            discardBake(wav)
             return
         }
 
@@ -1307,7 +1331,7 @@ extension EditViewModel {
         } catch {
             bakeAlert(L("consolidate.error.closeFailed.title"),
                         L("consolidate.error.sidecarWrite.info", error.localizedDescription))
-            try? FileManager.default.removeItem(at: wav)
+            discardBake(wav)
             armConsolidateEditParamWatch()   // the same: the session is still open
             return
         }
@@ -1337,19 +1361,20 @@ extension EditViewModel {
         // The definition's old wave/sidecar: no longer referenced, left on disk (no GC).
         let waveLen = audioFileDuration(wav) ?? (renderEnd - renderStart)
         // The definition carries no mix: volume/pan/mute belong to each instance.
+        let bakedPicture = takeBakedPicture(for: wav)
         // A variant is a definition of its own: the old one stays exactly as it was, and what is
         // laid back below points at the new one.
         let resultDefID = variant?.id ?? defID
         if let variant {
             consolidateDefinitions[variant.id] = ConsolidateDefinition(
                 id: variant.id, name: variant.name, wave: wav.lastPathComponent,
-                revision: 1, wasGroup: original.isGroup, rootIsContent: true,
+                revision: 1, wasGroup: original.isGroup, rootIsContent: true, picture: bakedPicture,
                 dependsOn: collectConsolidateDependencies(original),
                 closeMode: consolidateDefinitions[defID]?.closeMode ?? .ask)
         } else {
             consolidateDefinitions[defID] = ConsolidateDefinition(
                 id: defID, name: stage.displayName, wave: wav.lastPathComponent,
-                revision: nextRevision, wasGroup: original.isGroup, rootIsContent: true,
+                revision: nextRevision, wasGroup: original.isGroup, rootIsContent: true, picture: bakedPicture,
                 dependsOn: collectConsolidateDependencies(original),
                 closeMode: consolidateDefinitions[defID]?.closeMode ?? .ask)
         }
@@ -1640,7 +1665,8 @@ extension EditViewModel {
         for tid in placementIDs(forConsolidate: defID, excluding: excluding) {
             guard let obj = find(id: tid), case .clip = obj.kind else { continue }
             removeFromEngine(obj)
-            let refreshed = obj.realignedInstance(delta: delta, wavePath: waveURL.path, waveLength: waveLen)
+            let refreshed = withConsolidatePicture(
+                obj.realignedInstance(delta: delta, wavePath: waveURL.path, waveLength: waveLen))
             update(id: tid) { $0 = refreshed }
             engineAddClip(refreshed, lane: carrierLane(for: tid, fallback: refreshed.lane))
             if let parent = parentGroup(for: tid) {
@@ -1932,7 +1958,7 @@ extension EditViewModel {
 
     /// Cuts the parameter listening and the pending re-mirroring. Does NOT touch the mirrors already laid:
     /// it is `restoreLiveMirrors` that decides when they become baked clips again.
-    private func teardownLiveMirroring() {
+    func teardownLiveMirroring() {
         liveMirrorSuppressed = true
         liveMirrorWorkItem?.cancel(); liveMirrorWorkItem = nil
         engine?.onConsolidateEditParamChanged = nil

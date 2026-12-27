@@ -107,8 +107,6 @@ struct VideoImportJob: Identifiable, Equatable {
     let fileName: String
     let lane: Int
     let start: Double
-    /// The project it was started in (@see EditViewModel.projectLoadToken): nothing is drawn in another.
-    let loadToken: Int
     /// The movie's length, known once the probe has answered AND an audio track is being copied: nil
     /// until then, and nothing is drawn.
     var duration: Double? = nil
@@ -174,8 +172,8 @@ extension EditViewModel {
     }
 
     /// nil takes the job off the store. A tick that comes in after its job has ended is dropped.
-    private func setVideoImportProgress(_ fraction: Double?, for jobID: UUID) {
-        guard fraction == nil || videoImportCancels[jobID] != nil else { return }
+    private func setVideoImportProgress(_ fraction: Double?, for jobID: UUID, of work: DocumentWork) {
+        guard fraction == nil || work.videoImportCancels[jobID] != nil else { return }
         var next = videoImportProgress.fractions
         next[jobID] = fraction
         videoImportProgress.replace(with: next)
@@ -185,8 +183,8 @@ extension EditViewModel {
 
     /// Imports `url` at `baseLane` (a DISPLAY lane, the way a drop gives it) and `start` seconds.
     ///
-    /// Asynchronous because the extraction is: the main actor is free meanwhile, and the document is
-    /// held in place by `tabSwitchBlocker` (`isImportingVideo`). Throws `VideoImportError`; on any
+    /// Asynchronous because the extraction is: the main actor is free meanwhile, and the hand may go to another
+    /// tab. The movie is laid in the document it was asked in, once it is in front again (@see DocumentWork). Throws `VideoImportError`; on any
     /// throw the model, the undo stack and the project folder are exactly as they were.
     /// `rank` / `count`: its place in a drop of several videos, for the text shown meanwhile.
     @discardableResult
@@ -200,19 +198,19 @@ extension EditViewModel {
         // slow volume, an `await` that returns the main actor), and a `video.import_cancel` or a click
         // on Cancel that arrives during it must find something to cancel. It is looked at again when
         // the probe returns.
-        let token = projectLoadToken
+        let work = self.work
         let projectURLAtStart = projectURL
         let jobID = UUID()
         let cancel = VideoImportCancel()
-        videoImportCancels[jobID] = cancel
-        videoImportsInFlight += 1
-        videoImportJobs.append(VideoImportJob(id: jobID, fileName: fileName, lane: max(0, baseLane), start: start,
-                                              loadToken: token, rank: rank, count: count))
+        work.videoImportCancels[jobID] = cancel
+        work.videoImportsInFlight += 1
+        work.videoImportJobs.append(VideoImportJob(id: jobID, fileName: fileName, lane: max(0, baseLane), start: start,
+                                              rank: rank, count: count))
         defer {
-            videoImportCancels[jobID] = nil
-            videoImportsInFlight -= 1
-            videoImportJobs.removeAll { $0.id == jobID }
-            setVideoImportProgress(nil, for: jobID)
+            work.videoImportCancels[jobID] = nil
+            work.videoImportsInFlight -= 1
+            work.videoImportJobs.removeAll { $0.id == jobID }
+            setVideoImportProgress(nil, for: jobID, of: work)
         }
 
         // The cheap refusals first, before any byte is written.
@@ -225,12 +223,15 @@ extension EditViewModel {
         if cancel.isCancelled { throw VideoImportError.cancelled }
         // An instrument group takes no audio (E5): refused before any extraction.
         let lane = max(0, baseLane)
-        if let gid = placementGroupID(forDisplayLane: lane, snapshot: laneEntries) {
-            let probe = SoundObject(id: UUID(), startTime: start, duration: info.movieDuration, lane: 0,
-                                    kind: .clip(filePath: url.path, sourceOffset: 0, fileDuration: info.movieDuration,
-                                                speedRatio: 1, isReversed: false))
-            if refusesAdding([probe], toGroup: gid) { throw VideoImportError.instrumentGroup }
-        } else if refusesInfiniteRow([baseLaneForDisplay(lane)]) { throw VideoImportError.infiniteRow }
+        func checkPlace() throws {
+            if let gid = placementGroupID(forDisplayLane: lane, snapshot: laneEntries) {
+                let probe = SoundObject(id: UUID(), startTime: start, duration: info.movieDuration, lane: 0,
+                                        kind: .clip(filePath: url.path, sourceOffset: 0, fileDuration: info.movieDuration,
+                                                    speedRatio: 1, isReversed: false))
+                if refusesAdding([probe], toGroup: gid) { throw VideoImportError.instrumentGroup }
+            } else if refusesInfiniteRow([baseLaneForDisplay(lane)]) { throw VideoImportError.infiniteRow }
+        }
+        if work.place == .front { try checkPlace() }   // its rows cannot be read while it is away: asked again at the end
         if cancel.isCancelled { throw VideoImportError.cancelled }
 
         // 1. Extract every audio track, off the model, into a staging folder of the project.
@@ -249,8 +250,8 @@ extension EditViewModel {
         let asset = AVURLAsset(url: url)
         let total = max(1, info.audioTracks.count)
         // From here on the timeline shows it. A video without sound has nothing to copy: no block.
-        if !info.audioTracks.isEmpty, let i = videoImportJobs.firstIndex(where: { $0.id == jobID }) {
-            videoImportJobs[i].duration = info.movieDuration
+        if !info.audioTracks.isEmpty, let i = work.videoImportJobs.firstIndex(where: { $0.id == jobID }) {
+            work.videoImportJobs[i].duration = info.movieDuration
         }
         let ticker = VideoImportTicker()
         do {
@@ -267,7 +268,7 @@ extension EditViewModel {
                     isCancelled: { cancel.isCancelled },
                     progress: { f in
                         guard let step = ticker.step((done + f) / Double(total)) else { return }
-                        Task { @MainActor in vm.setVideoImportProgress(step, for: jobID) }
+                        Task { @MainActor in vm.setVideoImportProgress(step, for: jobID, of: work) }
                     })
                 extracted.append(e)
             }
@@ -287,11 +288,14 @@ extension EditViewModel {
         }
         if cancel.isCancelled { discardStaging(); throw VideoImportError.cancelled }
 
-        // 2. The document must still be the one the import started in.
-        guard projectLoadToken == token, projectURL == projectURLAtStart, self.projectFolder == projectFolder else {
+        // 2. The document must still be the one the import started in, and in front.
+        let stillThere = await work.inFront()
+        if cancel.isCancelled { discardStaging(); throw VideoImportError.cancelled }
+        guard stillThere, projectURL == projectURLAtStart, self.projectFolder == projectFolder else {
             discardStaging()
             throw VideoImportError.projectChanged
         }
+        do { try checkPlace() } catch { discardStaging(); throw error }
 
         // Move the files to their place. A file that is already there (the same video imported
         // again: the name carries the source's identity, so the content is the same) is reused.
@@ -391,7 +395,10 @@ extension EditViewModel {
         let count = urls.filter(Self.isVideoDropCandidate).count
         var rank = 0
         var cancelled = false
+        // The whole drop belongs to the document it was let go of on, its sounds included.
+        let work = self.work
         for url in urls {
+            guard await work.inFront() else { return [] }
             guard Self.isVideoDropCandidate(url) else { rest.append(url); continue }
             if cancelled { continue }
             rank += 1
@@ -408,7 +415,7 @@ extension EditViewModel {
                 notify(L("video.import.refused.title"), error.localizedDescription)
             }
         }
-        return rest
+        return await work.inFront() ? rest : []
     }
 
     /// An extension that says "this is a video": the two taken, and the ones named in a refusal.

@@ -245,10 +245,10 @@ enum GroupWaveformDrawing {
         var waveY0 = 0.0, waveH = h
         // The band is decided by what the group HOLDS (not by what is on screen), so the composite
         // does not jump as one scrolls a picture in and out of view.
-        let pictureInstances = instances.filter { $0.clip.isPicture }
+        let pictureInstances = instances.filter { $0.clip.showsPicture }
         if Self.holdsPicture(children) {
-            let bandY = VideoThumbnailDrawing.nameBand
-            let bandH = max(0, (h - bandY) * 0.45)
+            let band = VideoThumbnailDrawing.band(blockHeight: h)
+            let bandY = band.y, bandH = band.height
             for inst in pictureInstances {
                 guard let pic = VideoThumbnailDrawing.Picture(inst.clip) else { continue }
                 let relStart = inst.clip.startTime - groupStartTime + inst.shift
@@ -260,7 +260,7 @@ enum GroupWaveformDrawing {
                     visibleLo: Double(visStart), visibleHi: Double(visEnd),
                     pixelsPerSecond: pixelsPerSecond, opacity: rootMuted ? 0.5 : 1)
             }
-            waveY0 = bandY + bandH + 1
+            waveY0 = band.waveY
             waveH = max(0, h - waveY0)
         }
         // the band's edge = 0 dBFS; waveform zoom (display dB, without touching the sound).
@@ -378,7 +378,7 @@ enum GroupWaveformDrawing {
     /// A picture at any depth (muted ones included: the band must not come and go with a mute).
     private static func holdsPicture(_ objs: [SoundObject]) -> Bool {
         objs.contains { o in
-            if o.isPicture { return true }
+            if o.showsPicture { return true }
             if case .group(let sub, _) = o.kind { return holdsPicture(sub) }
             return false
         }

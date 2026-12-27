@@ -54,6 +54,8 @@ struct ConsolidateDefinition: Codable, Identifiable, Equatable {
     /// old build made it, with the instance's fader / fades / sends on it: the content-root
     /// normalisation neutralises them when it reads the sidecar. Written `true` by every NEW bake.
     var rootIsContent: Bool = false
+    /// The image of the content, when it shows one: a movie next to the wave, of the same base name (M-VID-08).
+    var picture: VideoFacet?
     /// Other definitions captured in THIS bake, at their revision in force at bake time.
     /// Used to detect the staleness of a 'group' definition that itself holds a consolidated object
     /// (`EditViewModel.isStale`).
@@ -62,7 +64,7 @@ struct ConsolidateDefinition: Codable, Identifiable, Equatable {
     var closeMode: ConsolidateCloseMode = .ask
 
     init(id: UUID, name: String, wave: String, revision: Int = 0, wasGroup: Bool = false,
-         rootIsContent: Bool = false,
+         rootIsContent: Bool = false, picture: VideoFacet? = nil,
          dependsOn: [ConsolidateDependency] = [],
          closeMode: ConsolidateCloseMode = .ask) {
         self.id = id
@@ -71,6 +73,7 @@ struct ConsolidateDefinition: Codable, Identifiable, Equatable {
         self.revision = revision
         self.wasGroup = wasGroup
         self.rootIsContent = rootIsContent
+        self.picture = picture
         self.dependsOn = dependsOn
         self.closeMode = closeMode
     }
@@ -80,7 +83,7 @@ struct ConsolidateDefinition: Codable, Identifiable, Equatable {
     // (and dropped at the next save). Nothing is rewritten — an instance already holds its own
     // volume/pan/mute, which the old synchronisation kept equal to them.
     enum CodingKeys: String, CodingKey {
-        case id, name, wave, revision, wasGroup, rootIsContent, dependsOn, closeMode
+        case id, name, wave, revision, wasGroup, rootIsContent, picture, dependsOn, closeMode
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -90,6 +93,7 @@ struct ConsolidateDefinition: Codable, Identifiable, Equatable {
         revision  = try c.decodeIfPresent(Int.self, forKey: .revision) ?? 0
         wasGroup  = try c.decodeIfPresent(Bool.self, forKey: .wasGroup) ?? false
         rootIsContent = try c.decodeIfPresent(Bool.self, forKey: .rootIsContent) ?? false
+        picture = try? c.decodeIfPresent(VideoFacet.self, forKey: .picture)
         dependsOn = try c.decodeIfPresent([ConsolidateDependency].self, forKey: .dependsOn) ?? []
         // Tolerant: absent (a file before format 38) or unknown value ⇒ ask.
         closeMode = (try? c.decodeIfPresent(ConsolidateCloseMode.self, forKey: .closeMode)) ?? .ask

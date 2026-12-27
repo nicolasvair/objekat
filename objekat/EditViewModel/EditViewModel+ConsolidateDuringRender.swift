@@ -16,8 +16,10 @@ import Foundation
 //   • deleting it, undoing it away: the render is stopped the same way, silently, and its wave removed;
 //   • saving into the same folder: fine; a Save As into ANOTHER folder: refused for the length of the
 //     render (`refusesSaveAsDuringRender`) — the wave being written belongs to the folder being left;
-//   • replacing the document (New / Open / Recent) or switching tab: REFUSED for the length of the
-//     render (`consolidateRenderRunning`, read by `exportPinsActiveDocument` and `tabSwitchBlocker`).
+//   • replacing the document (New / Open / Recent): REFUSED for the length of the render
+//     (`consolidateRenderRunning`, read by `exportPinsActiveDocument`);
+//   • switching tab: fine, the render goes on and its result waits for the tab to be back
+//     (@see DocumentWork); closing that tab is refused until then.
 
 /// What a consolidation's object looked like when its render started: the CONTENT (as the sidecar
 /// holds it, brought back to time 0 and lane 0, without name or colour) and the object's window
@@ -37,8 +39,23 @@ struct RenderLaunchPrint: Equatable {
 extension EditViewModel {
 
     /// A render of a consolidated object (creation, closing of an edit, re-bake cascade) is running.
-    var consolidateRenderRunning: Bool {
-        !bakingIDs.isEmpty || !recomputingConsolidateIDs.isEmpty || isCascadingRebake
+    var consolidateRenderRunning: Bool { work.isRendering }
+
+    /// Takes a render's own copy out of the engine, once: a tab switch may have done it already.
+    func dropEngineCopy(_ id: UUID, of work: DocumentWork) {
+        if let copy = work.engineCopies.removeValue(forKey: id) { removeFromEngine(copy) }
+    }
+
+    /// True while another version of this project, in another tab, renders the object of the same id: the engine
+    /// names a render by the object, and could not tell them apart.
+    func isBakingInAnotherTab(_ id: UUID) -> Bool {
+        parkedWorkHook?().contains { $0.bakingIDs.contains(id) } ?? false
+    }
+
+    func refusesTwinBake(_ id: UUID) -> Bool {
+        guard isBakingInAnotherTab(id) else { return false }
+        bakeAlert(L("consolidate.refused.twin.title"), L("consolidate.refused.twin.info"))
+        return true
     }
 
     func renderLaunchPrints(of ids: [UUID]) -> [UUID: RenderLaunchPrint] {
@@ -122,6 +139,7 @@ extension EditViewModel {
             NSLog("[OBJECT] consolidation of \(id): " + (tell ? "content edited" : "object gone")
                   + " during the render — render stopped")
             engine?.cancelRender(forObject: (bakeRenderKeys[id] ?? id).uuidString)
+            pictureBakes[id]?.flag.cancel()
         }
     }
 
@@ -130,7 +148,7 @@ extension EditViewModel {
     func endCancelledBake(_ id: UUID, wav: URL, name: String?) -> Bool {
         bakeLaunchModelPrints[id] = nil
         guard let tell = cancelledBakes.removeValue(forKey: id) else { return false }
-        try? FileManager.default.removeItem(at: wav)
+        discardBake(wav)
         if tell {
             bakeAlert(L("consolidate.cancelled.changed.title"),
                       L("consolidate.cancelled.changed.info", name ?? ""))

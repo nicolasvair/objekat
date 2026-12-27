@@ -120,3 +120,24 @@ Choix que la spec ne tranchait pas. Le plus réversible a été pris.
 
 ## Les délicats
 
+Chacun est sur sa branche `delicat/<numéro>`, partie de `feat/ecarts`. La fiche `essais_delicats.md` dit ce qui est prouvé.
+
+### E-VID-03 Consolider une vidéo
+**Plan.** Le rendu du consolidé écrit le son, puis le moteur d'export compose l'image du contenu seul, sur la même plage. Les exemplaires portent l'image comme une vidéo ordinaire : coupe, vitesse, inversion, effets la suivent sans code à part.
+**Ce qui peut casser, et comment on le verrait.** Image décalée (code-barres lu dans l'image : même numéro avant et après). Trou noir (une autre vidéo derrière : on doit la voir). Couleurs (écart moyen par image). Fichiers laissés après un arrêt (dossier listé).
+**Fait.** Voir la fiche. Une vidéo sans son ne se consolidait pas du tout sous Tracktion : elle reçoit un silence. Le lecteur vidéo perdait la transparence du ProRes 4444 : corrigé. Le moteur Rust prenait un consolidé avec image pour une image muette : corrigé.
+**À confirmer.** La règle dit « un seul fichier » ; il y en a deux (`.wav` lu par les moteurs, `.mov` complet à côté). Un seul demanderait un patch du moteur. Les consolidés faits avant gardent leur son seul ; les rouvrir et fermer (✓) écrit l'image.
+
+### E-PRJ-04 Disque débranché puis rebranché
+Branche partie de `delicat/E-VID-03` (l'image d'un consolidé vient de là).
+**Plan.** Au départ du disque, tout objet lâche son fichier après avoir écrit son état dans le projet ; au retour, tout est relancé par la même porte que le chargement d'un projet, Melodyne et consolidés compris. L'aperçu vidéo et les vignettes ferment leurs lecteurs et ne rouvrent rien tant que le fichier manque.
+**Ce qui peut casser, et comment on le verrait.** Retouches perdues, son décalé (export comparé échantillon par échantillon avant et après). Fichier resté ouvert, donc éjection refusée (fichiers ouverts comptés). Plantage au débranchement forcé en lecture. Projet changé par l'aller-retour (documents comparés).
+**Fait.** Voir la fiche. Trouvé en chemin : une vidéo dont la lecture restait sans réponse au débranchement gardait son fichier ouvert et empêchait l'éjection suivante, une fois sur trois ; corrigé. Autre cause, plus rare : macOS garde ouvert pour toujours un `.mov` dont on lit le son par `AVAudioFile` ; l'app ne lit plus un `.mov` ainsi (durée au retour, largeur du synoptique, sonothèque). Un exemplaire en boucle plus long que son fichier était raccourci au retour ; corrigé. L'éjection est aussi refusée pendant un import vidéo.
+**À confirmer.** Melodyne réécrit ses données à chaque relecture : après un rebranchement, le projet peut s'afficher modifié alors que rien n'a changé.
+
+### E-PRJ-06 Changer d'onglet pendant un travail
+Branche partie de `delicat/E-PRJ-04` (la consolidation d'une image vient de là).
+**Plan.** Chaque projet a son propre « travail en cours » (`DocumentWork`) : ce qui tourne, et les résultats qui attendent d'être posés. L'onglet qu'on quitte l'emporte ; le rendu ou l'import continue, et son résultat est posé quand l'onglet revient devant. Un consolidé ouvert repart avec l'onglet et revient ouvert.
+**Ce qui peut casser, et comment on le verrait.** Résultat posé dans le mauvais projet (l'autre fichier enregistré de nouveau : identique octet pour octet). Résultat perdu ou refusé à tort au retour (projet comparé au même travail sans changement d'onglet). Son changé (exports comparés). Deux versions du même projet, donc les mêmes objets, qui se mélangent (testé à part). Onglet fermé pendant le travail (refusé, avec un message).
+**Fait.** Voir la fiche.
+**À confirmer.** Le résultat est posé au retour dans l'onglet, pas pendant qu'on est ailleurs : le projet reste donc « à finir » jusque-là. Fermer l'onglet avant est refusé, avec un message. Les recalculs en chaîne : celui qui tourne finit, les suivants attendent le retour. Dans deux versions du même projet, le même objet ne se consolide pas deux fois en même temps : le second est refusé avec un message. Éjecter un disque et nettoyer le dossier du projet attendent aussi la fin du travail d'un autre onglet. Quitter l'app pendant un travail reste possible, comme avant.

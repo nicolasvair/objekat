@@ -13,8 +13,7 @@ extension CommandRegistry {
                  summary: """
                  DEBUG, read-only. What the eject bookkeeping holds for `volume` (its mount point, e.g. \
                  `/Volumes/NAME`): `released` (ids of the objects OBJEKAT let go of — ghosts a remount relaunches), \
-                 `silenced` (let go of and NOT relaunchable: ARA, instance of a consolidated object — silent until the \
-                 project is reopened), `pending_restore` (paths recovered by a mount, waiting for a good moment: the \
+                 `pending_restore` (paths recovered by a mount, waiting for a good moment: the \
                  transport stopped, no load / export / bake), `open_files` (file descriptors this process holds under \
                  the volume right now), `last_approval` (the last DiskArbitration approval: `volume`, `decision` = \
                  `nothing_to_do` | `refused` | `released`, `reason`, `ms`; null before the first). Not present in Release builds.
@@ -33,7 +32,6 @@ extension CommandRegistry {
             }
             return .object(["volume": .string(volume),
                             "released": .array(snapshot.released.map { .string($0.uuidString) }),
-                            "silenced": .array(snapshot.silenced.map { .string($0.uuidString) }),
                             "pending_restore": .array(snapshot.pendingRestore.map { .string($0) }),
                             "open_files": .int(vm.volumeOpenFileCount(volume)),
                             "last_approval": last])
