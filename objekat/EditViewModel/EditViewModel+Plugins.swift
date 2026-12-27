@@ -518,9 +518,7 @@ extension EditViewModel {
             noteInstruments(object, laid: engine.setInstruments(infos, forObjectID: object.id.uuidString))
             let ms = (CFAbsoluteTimeGetCurrent() - t0) * 1000
             if ms >= 1 { NSLog("[PERF] %d instruments instantiated in %.0f ms", object.instruments.count, ms) }
-            for inst in object.instruments where !inst.isEnabled {
-                engine.setPlugin(inst.id.uuidString, enabled: false, forObjectID: object.id.uuidString)
-            }
+            pushInstrumentSwitches(object)
             if rewireLinks, object.instruments.contains(where: { $0.linkGroupID != nil }) { rewireLinkGroups() }
         } else if let inst = object.instruments.first {
             var info: [String: Any] = [
@@ -536,6 +534,7 @@ extension EditViewModel {
             let t0 = CFAbsoluteTimeGetCurrent()
             noteInstruments(object, laid: [engine.setInstrument(info, forObjectID: object.id.uuidString,
                                                                 stateXML: inst.stateXML)].compactMap { $0 })
+            pushInstrumentSwitches(object)
             let ms = (CFAbsoluteTimeGetCurrent() - t0) * 1000
             if ms >= 1 { NSLog("[PERF] instrument \"%@\" instantiated in %.0f ms", inst.name, ms) }
             // A LINKED instrument: the link arms on the instance that has just been born — otherwise a
@@ -545,6 +544,14 @@ extension EditViewModel {
             if rewireLinks, inst.linkGroupID != nil { rewireLinkGroups() }
         } else {
             engine.removeInstrument(forObjectID: object.id.uuidString)
+        }
+    }
+
+    /// On or off, as the model says it: an instance taken back from the parking (an undo) still wears the switch it
+    /// was put away with.
+    private func pushInstrumentSwitches(_ object: SoundObject) {
+        for inst in object.instruments {
+            engine?.setPlugin(inst.id.uuidString, enabled: inst.isEnabled, forObjectID: object.id.uuidString)
         }
     }
 
