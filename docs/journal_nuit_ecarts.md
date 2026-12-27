@@ -15,7 +15,7 @@ Tout est sur ton Mac, rien n'est publié ni ajouté à `main`. **Rien n'a été 
 - E-MIX-07, deux groupes qui s'envoient l'un à l'autre : Tracktion ne sait pas le jouer.
 - E-MIX-04 : corrigé à part, sur une branche locale ; il manque un patch du moteur publié.
 
-**Tests** : tout ce qui se lance sans fenêtre et sans vraie carte est passé avec les deux moteurs ; les rouges qui restent l'étaient déjà avant les délicats. Détail tout en bas.
+**Tests** : tout ce qui se lance sans fenêtre et sans vraie carte est passé avec les deux moteurs ; les échecs qui restent existaient déjà avant les délicats, sauf deux ou trois passagers qu'on n'a pas su reproduire. Détail tout en bas.
 
 **À confirmer** (d'abord ce qui change le son)
 - Les réverbes d'anciens projets changent de niveau : les envois suivent maintenant volume, pan et groupes. Leurs plugins passent avant le volume.
@@ -45,6 +45,7 @@ Tout est sur ton Mac, rien n'est publié ni ajouté à `main`. **Rien n'a été 
 - Avec deux consolidés ouverts l'un dans l'autre, ou un exemplaire inversé ou à une autre vitesse, le son ouvert n'est pas celui une fois fermé.
 - Boucles : petit trou au départ de la lecture (Rust), attaque adoucie de moins de 1 ms à la coupe d'un groupe en boucle (Tracktion), dérive d'un échantillon environ par tour sous une courbe de vitesse.
 - Enregistrement avec Rust : si l'app se fige un instant au départ, la prise perd environ 0,3 s.
+- Avec un tampon de 64, la lecture saute parfois un tout petit morceau, déjà avant. Vu sur la carte simulée seulement : à écouter avec la tienne.
 - Quitter l'app pendant un rendu ou un import reste possible.
 
 ---
@@ -337,13 +338,14 @@ Partie de `feat/ecarts`, moteur sur la branche locale `delicat/tout` (patchs 006
 
 - **Choix faits en réunissant** : un fichier relancé qui est resté le même n'est pas recadré (E-PRJ-04), sinon sa boucle est respectée (E-GRP-06). Une courbe de vitesse peut aller avec une boucle, jamais avec une image. ⌘Z pendant la fermeture d'un consolidé vidéo arrête aussi l'écriture de l'image : aucune des deux branches ne le faisait seule.
 - **Croisements** : `scenario_crossings.py`, vert sur les deux moteurs. Dans un consolidé ouvert : bouton de plugin, extension, clip inversé en boucle, changement d'onglet, tout annuler, tout refaire, fermer, enregistrer, rouvrir. Un groupe en boucle qui contient un clip en boucle, inversé, sous une courbe, avec un envoi : cinq coupes, bords tirés, tête supprimée. Une image consolidée en boucle, inversée, accélérée.
-- **Suite complète** : 211 scénarios par moteur. Verts : 198 avec Tracktion, 196 avec Rust. Tests Swift : 176 sur 176 (3 demandent un film donné à la main). Tests du moteur Rust : 17 sur 17. Debug, Release, macOS 12 : bons. Traductions : comme avant (rien de nouveau ne manque). `scenario_undo_in_consolidate.py` avec ses 17 suites au hasard : vert, deux moteurs.
+- **Suite complète** : 210 scénarios joués par moteur, plus `scenario_crossings.py`. Verts : 197 avec Tracktion, 195 avec Rust. Tests Swift : 176 sur 176 (3 demandent un film donné à la main). Tests du moteur Rust : 17 sur 17. Debug, Release, macOS 12 : bons. Traductions : comme avant (rien de nouveau ne manque). `scenario_undo_in_consolidate.py` avec ses 17 suites au hasard : vert, deux moteurs.
 - **Rouges, tous rejoués sur l'app d'avant les délicats avec le même résultat** :
   - le test attend une ancienne règle ou un ancien format : `consolidate` (une vérification), `group_comments`, `group_heal`, `insert_time`, `mix_batch`, `selection_send_scope` ; `empty_undo` s'arrête sur une erreur à lui ;
   - la façon de lancer ou la machine : `breath_eval` (préférences déjà écrites), `computer_keyboard`, `export_background` et `virtual_audio` (journal et carte simulée du lanceur), `midi_record` (dates du cache de plugins dans les préférences) ;
   - `mapping_render_inert` : délai dépassé avec Tracktion seulement ;
   - Rust seulement : `export_regions` (l'avancement recule), `volume_eject` (son contrôle ne vaut que pour Tracktion), `record` (voir plus bas).
 - **Test changé** : `consolidate` compte neuf commandes `consolidate.*` au lieu de huit ; la neuvième est venue avec l'image des consolidés.
-- **Rouges une fois, verts ensuite**, tout en charge : `loop_speed_in_point` (Tracktion, sons FLAC faux ; 28 passages verts depuis, cause non trouvée), `ara_engines` (Tracktion, une source sur sept), `spec_mix`, `video_export_queue` (Rust), `live_cut`. Pour ce dernier, avec des blocs de 64, une lecture **sans aucune coupe** différait parfois de la précédente ; seul et sur machine calme : une fois raté, six fois vert.
+- **Rouges une fois, verts ensuite**, tous sur une machine chargée : `loop_speed_in_point` (Tracktion, sons FLAC faux ; 28 passages verts depuis, cause non trouvée), `ara_engines` (Tracktion, une source sur sept), `spec_mix`, `video_export_queue` (Rust), `input_monitor`.
+- **Rouge de temps en temps, même au calme** : `live_cut`, avec des blocs de 64 (3 lancements sur 8 avec Tracktion). La lecture se décale en route (un bloc sauté, semble-t-il), coupe ou pas. L'app d'avant les délicats le fait aussi, sans qu'on touche à rien (vérifié en lui ajoutant la seule commande qui garde le son joué). Cause non cherchée : le moteur ou la carte simulée.
 - **Pas joués** : `audio_device` et `input_device_real` (vraie carte, interdit) ; `rust_engine` (demande le prototype recompilé) ; onze qui ouvrent une fenêtre : `reveal`, `shortcut_catalog_ui`, `group_move_snap_drag`, `modifiers`, `navigation`, `waveform_cache`, `canvas_nested`, `zoom_out`, `vertical_snap`, `nested_group_waveform`, `waveform_open_spill`.
 - **Vu, pas corrigé** : avec Rust, si l'app se fige un instant au départ d'une prise, la prise perd environ 0,3 s (déjà avant). Avec Tracktion, le morceau de droite d'un groupe en boucle coupé s'ouvre sur 40 échantillons. Une courbe de vitesse sur un clip en boucle : jusqu'à 0,7 échantillon de décalage par tour après une coupe, deux moteurs.
