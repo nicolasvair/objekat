@@ -587,7 +587,7 @@ def case_sibling_groups_shared_rows():
     return check_invariants()
 
 
-# ── ⌘G on a zone over GROUPS, and the rotation of a cut looping group (2026-12-15) ──────────
+# ── ⌘G on a zone over GROUPS, and the content of a cut looping group (2026-12-15, 2026-12-27) ──────────
 
 def find_obj(i, items=None):
     for o, _, _ in walk(model() if items is None else items):
@@ -607,21 +607,19 @@ def zone_group(start, end, lanes):
     return cmd("timesel.group")["id"]
 
 
-def check_rotated(g, P, label):
-    """A cut looping group's right piece: IN = 0, OUT = P on its own edge, and the material of its
-    first repeat INSIDE its window (not behind the edge)."""
+def check_ordered(g, P, label):
+    """A cut looping group's right piece (M-GRP-08): the pattern whole, in one piece as it was, IN at most one period
+    before its own edge, OUT = IN + P."""
     bad = []
     o = find_obj(g)
     if o is None:
         return ["%s: %s missing" % (label, g[:8])]
     a, b = o.get("loopRangeStart"), o.get("loopRangeEnd")
-    if a is None or abs(a) > EPS or abs(b - P) > EPS:
-        bad.append("%s: IN/OUT %s/%s, expected 0/%.3f" % (label, a, b, P))
-    s = o["startTime"]
+    if a is None or not -P < a <= EPS or abs(b - a - P) > EPS:
+        bad.append("%s: IN/OUT %s/%s, expected IN in ]-%.3f, 0] and OUT one period later" % (label, a, b, P))
     kids = children(o)
-    covered = sum(max(0.0, min(end_of(c), s + P) - max(c["startTime"], s)) for c in kids if c["lane"] == 0)
-    if covered < min(P, o["duration"]) - 1e-3:
-        bad.append("%s: only %.3f s of the first repeat [%.3f, %.3f] lies inside the window" % (label, covered, s, s + P))
+    if len(kids) != 1 or abs(kids[0]["duration"] - 4.0) > EPS or abs(kids[0]["startTime"] - o["startTime"] - (a or 0)) > EPS:
+        bad.append("%s: the content was cut or moved off its IN: %s" % (label, [(c["startTime"], c["duration"]) for c in kids]))
     return bad
 
 
@@ -659,8 +657,8 @@ def case_zone_over_groups():
 
 def case_zone_over_looping_group(cut_lo, cut_hi, tag):
     def run_case():
-        """A zone over a LOOPING group: the zone's piece and the piece after it are rotated onto their
-        edge (IN = 0), and an undo gives the group back."""
+        """A zone over a LOOPING group: the zone's piece and the piece after it keep the whole
+        pattern in its order, and an undo gives the group back."""
         fresh(tag)
         P = 1.0
         lg = looping_group(0.0, P, 10.0)
@@ -671,13 +669,13 @@ def case_zone_over_looping_group(cut_lo, cut_hi, tag):
         if len(kids) != 1:
             bad.append("the zone's group holds %d pieces, expected 1" % len(kids))
         else:
-            bad += check_rotated(kids[0]["id"], P, "zone piece")
+            bad += check_ordered(kids[0]["id"], P, "zone piece")
         after = [o for o in model() if o["id"] not in (g, lg) and kind_of(o) == "group"
                  and abs(o["startTime"] - cut_hi) < EPS]
         if len(after) != 1:
             bad.append("no piece after the zone")
         else:
-            bad += check_rotated(after[0]["id"], P, "piece after the zone")
+            bad += check_ordered(after[0]["id"], P, "piece after the zone")
         left = find_obj(lg)
         if left is None or abs(end_of(left) - cut_lo) > EPS or abs(left.get("loopRangeStart", 0)) > EPS:
             bad.append("the piece before the zone changed: %s" % left)
@@ -689,7 +687,7 @@ def case_zone_over_looping_group(cut_lo, cut_hi, tag):
 
 
 def case_nested_looping_group_cut():
-    """A LOOPING group inside a group, cut with the scissors through its parent: rotated too."""
+    """A LOOPING group inside a group, cut with the scissors through its parent: its order kept too."""
     fresh("nested_looping_cut")
     P = 1.0
     inner = looping_group(0.0, P, 6.0)
@@ -702,7 +700,7 @@ def case_nested_looping_group_cut():
     if len(right) != 1 or len(children(right[0])) != 1:
         bad.append("no right half of the outer group holding the inner one: %s" % right)
     else:
-        bad += check_rotated(children(right[0])[0]["id"], P, "inner right half")
+        bad += check_ordered(children(right[0])[0]["id"], P, "inner right half")
     cmd("edit.undo"); settle()
     if signature() != before:
         bad.append("undo does not give the nested group back whole")
@@ -752,7 +750,7 @@ def case_delete_looping_head(cut_hi, fade_in, tag):
         if len(left) != 1 or abs(left[0]["startTime"] - cut_hi) > EPS or abs(end_of(left[0]) - 10.0) > EPS:
             bad.append("expected ONE group [%.2f, 10]: %s" % (cut_hi, [(o["startTime"], end_of(o)) for o in left]))
         else:
-            bad += check_rotated(left[0]["id"], P, "survivor")
+            bad += check_ordered(left[0]["id"], P, "survivor")
             want = max(0.0, fade_in - cut_hi)
             if abs(left[0].get("fadeIn", 0.0) - want) > EPS:
                 bad.append("fade-in %.3f, expected %.3f" % (left[0].get("fadeIn", 0.0), want))

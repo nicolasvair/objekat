@@ -62,7 +62,10 @@ Suivi : ☐ pas essayé · ✅ bon · ❌ problème.
 - ☐ Tirer les deux bords du morceau, le recouper, déplacer sa partie droite.
 - ☐ Changer la vitesse d'un enfant, puis couper.
 
-**Fait par la nuit** : —
+**Fait par la nuit** : codé, branche `delicat/E-GRP-07`.
+Prouvé sur exports, deux moteurs : coupe à toute position, IN avant, dans et après le bord, deux enfants, sous-groupe coupé par son parent, enfant à vitesse 1,5, recoupes, bords tirés, morceau déplacé, tête retirée, objet posé dedans, projet rouvert ; 20 coupes au hasard, annulées puis refaites. Le contenu des deux morceaux est identique, dans le même ordre.
+Pas prouvé : l'aspect du morceau de droite ouvert.
+Ajouté au plan : poser un objet au milieu d'un groupe en boucle ne troue plus son contenu ; dissoudre un morceau de droite rend le motif entier.
 
 ## 5. E-PRJ-04 — Disque débranché puis rebranché
 
