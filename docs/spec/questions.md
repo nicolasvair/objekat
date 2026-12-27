@@ -6,10 +6,7 @@
 |---|---|---|
 | E-MIX-04 | S-MIX-30 | La fin d'un groupe est coupée de la latence de ses plugins. Corrigé sur `fix/fin-groupe-envoi-courbe`, pas mergé. |
 | E-MIX-07 | M-MIX-19, M-MIX-20 | Les boucles sont jugées entre groupes entiers : deux groupes qui s'envoient l'un à l'autre, ou un aux qui envoie vers un aux contenu dans un groupe de son niveau, sont refusés même sans vraie boucle. |
-| E-EDI-04 | M-EDI-30 | Un réglage dans un plugin externe ne crée pas de pas : ⌘Z l'annule avec le geste d'avant. Limite : certains changements ne sont pas annoncés à Objekat. |
 | E-EDI-06 | I-EDI-12 | Dans un consolidé ouvert, ⌘Z abandonne toute l'édition et le referme (`performUndoShortcut`), comme Échap. Travail délicat. |
-| E-MID-06 | S-MID-04 | La correction ne regarde pas par où l'on s'écoute. À étudier : écoute par l'entrée, écoute par le groupe (latence de ses plugins et du reste du projet), en audio et en MIDI. |
-| E-AUD-06 | M-AUD-08, M-AUD-09, I-AUD-09 | Rien n'est verrouillable : tous les choix sont ceux de la machine. |
 | E-CTL-04 | M-CTL-15 | Une extension peut ajouter une entrée de menu ou ouvrir une fenêtre le temps d'un travail ; ni outil, ni panneau permanent. |
 | E-CTL-05 | M-CTL-16 | Rien dans un projet ne dépend encore d'une extension : à prévoir avec E-CTL-04. |
 
@@ -36,7 +33,7 @@ Voulu, à étudier avant de décider :
 - S-EDI-09 : une édition pendant la lecture n'ajoute rien aux objets non concernés.
 - I-TIM-05 : relire les refus du reste de l'app (piano-roll, courbes, vidéo, entrées).
 - I-TIM-19, 33 à 37 : à regarder à l'écran (curseurs, formes d'onde, pastilles, nom, fichier introuvable).
-- S-MID-04 : mesurer le calage d'une prise sur une vraie carte, dans les deux cas d'écoute (E-MID-06).
+- S-MID-04 : mesurer le calage d'une prise sur une vraie carte, dans les deux cas d'écoute.
 - M-MID-21 : débrancher une vraie carte pendant une prise.
 - M-PLG-04 : écouter plusieurs instruments superposés sur un clip MIDI.
 - S-PLG-08 : écouter ce qui se passe quand un réglage change la latence d'un plugin pendant la lecture.

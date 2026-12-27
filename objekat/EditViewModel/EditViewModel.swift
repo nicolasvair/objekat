@@ -675,7 +675,7 @@ final class EditViewModel {
                 let id = UUID(uuidString: key)
                 DispatchQueue.main.async {
                     guard let self else { return }
-                    if isOpen { self.openEditorPluginID = id; if let id { self.placeTiledEditor(id); self.lockedEditorDidAppear(id) } }
+                    if isOpen { self.openEditorPluginID = id; if let id { self.placeTiledEditor(id); self.lockedEditorDidAppear(id); if self.pluginHands[id] != nil { self.beginPluginParamTouchWatch(id) } } }
                     else if self.openEditorPluginID == id { self.openEditorPluginID = nil }
                     // An editor window that closes by itself (the ✕ button) goes back through
                     // no Swift call: it is here, and nowhere else, that the parameter-touch
@@ -705,6 +705,10 @@ final class EditViewModel {
                     // The bar under the editor, sidechain controls included (@see PluginExpertBar).
                     return self.editorBottomBandView(host: host, plugin: plugin)
                 }
+            }
+            engine?.onPluginHand = { [weak self] key, event, parameter in
+                guard let self, let id = UUID(uuidString: key), let event = PluginHandEvent(rawValue: event) else { return }
+                self.pluginHandSaid(id, event, parameter: parameter)
             }
             engine?.onLinkedPluginStateSynced = { [weak self] _, _ in
                 DispatchQueue.main.async { self?.isDirty = true }
@@ -755,6 +759,8 @@ final class EditViewModel {
     /// The LOCKED editor windows (format 52), by plugin / ARA source / image effect id: where each one lives.
     /// Outside the undo. @see EditViewModel+EditorLocks.
     var editorLocks: [UUID: EditorWindowLock] = [:]
+    /// The audio settings locked to this project (@see EditViewModel+AudioLocks).
+    var audioLocks = AudioLocks()
     /// The locked editors that count as open although no window says so: closed by a tab switch, or read
     /// open in the file and not back yet (never back with `--headless`).
     @PerceptionIgnored var lockedEditorsHeldOpen: Set<UUID> = []
@@ -781,6 +787,12 @@ final class EditViewModel {
     /// to come" row must follow the knob being turned. It is never written from
     /// a render — only from the bridge or an `onChange` — so no invalidation loop.
     var pluginParamValues: [ParamRef: Float] = [:]
+
+    /// The plugins whose window is open, and what a hand is doing there (@see EditViewModel+PluginHand).
+    @PerceptionIgnored var pluginHands: [UUID: PluginHandWatch] = [:]
+    @PerceptionIgnored var pluginHandMonitor: Any?
+    /// The last editor a hand was seen in.
+    @PerceptionIgnored var lastPluginHand: UUID?
 
     /// What each plugin editor's title bar says about its preset (@see EditViewModel+Presets).
     /// Transient: not saved, not in the undo snapshot.

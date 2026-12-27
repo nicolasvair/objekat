@@ -7,6 +7,7 @@
 #pragma clang diagnostic ignored "-Weverything"
 #define OP_EMBED 1
 #include "../../tools/moteur-rust-proto/host.cpp"
+#include "../OBJPluginHand.h"
 namespace oprust {
 #include "../../tools/moteur-rust-proto/player.h"
 #include "../../tools/moteur-rust-proto/rack.h"
@@ -86,6 +87,7 @@ struct OBJRustCardCallback : juce::AudioIODeviceCallback {
 @property (nonatomic, copy, nullable) void (^onARATransportRequest)(NSInteger kind, double a, double b);
 @property (nonatomic, copy, nullable) void (^onEditorVisibilityChanged)(NSString* _Nonnull pluginKey, BOOL isOpen);
 @property (nonatomic, copy, nullable) void (^onPluginParamTouched)(NSString* _Nonnull pluginKey, NSString* _Nonnull paramID, float value01);
+@property (nonatomic, copy, nullable) void (^onPluginHand)(NSString* _Nonnull pluginKey, NSInteger event, NSInteger parameter);
 @property (nonatomic, copy, nullable) void (^onLinkedPluginStateSynced)(NSString* _Nonnull sourceKey, NSArray<NSString*>* _Nonnull targetKeys);
 @property (nonatomic, copy, nullable) void (^onConsolidateEditParamChanged)(void);
 @property (nonatomic, copy, nullable) void (^onAudioDeviceChanged)(void);
@@ -138,7 +140,7 @@ static BOOL gOBJAudioDisabled = NO;
     std::set<juce::String> _heldLanes;                 // the curves a controller has taken over
 }
 
-@synthesize isDocumentInFlight = _isDocumentInFlight, onNeedsDocument = _onNeedsDocument, onPhotograph = _onPhotograph, onEditorVisibilityChanged = _onEditorVisibilityChanged, onPluginParamTouched = _onPluginParamTouched, onLinkedPluginStateSynced = _onLinkedPluginStateSynced, onConsolidateEditParamChanged = _onConsolidateEditParamChanged;
+@synthesize isDocumentInFlight = _isDocumentInFlight, onNeedsDocument = _onNeedsDocument, onPhotograph = _onPhotograph, onEditorVisibilityChanged = _onEditorVisibilityChanged, onPluginParamTouched = _onPluginParamTouched, onPluginHand = _onPluginHand, onLinkedPluginStateSynced = _onLinkedPluginStateSynced, onConsolidateEditParamChanged = _onConsolidateEditParamChanged;
 @synthesize onAudioDeviceChanged = _onAudioDeviceChanged, onInputCardLost = _onInputCardLost, onRecordingFinished = _onRecordingFinished, onMidiDevicesChanged = _onMidiDevicesChanged, onControlMidiEvents = _onControlMidiEvents;
 @synthesize onARAContentChanged = _onARAContentChanged, onARATransportRequest = _onARATransportRequest;
 
@@ -159,9 +161,7 @@ static BOOL gOBJAudioDisabled = NO;
     _cards = std::make_unique<juce::AudioDeviceManager>(); _card.cards = _cards.get();
     _noCard = gOBJAudioDisabled = LaunchHasFlag(@"--no-audio"); if (_noCard) objvirtual::state().active = false;
     // The virtual card BEFORE the first use of the manager: JUCE then never creates the system's (@see OBJEngineCore -init).
-    if (objvirtual::state().active) {
-        _cards->addAudioDeviceType(std::make_unique<objvirtual::OBJVirtualAudioDeviceType>(objvirtual::state().config));
-    }
+    [self installCardTypes];
     __unsafe_unretained OBJRustEngine* me = self;
     _rack->leaving = [me](const juce::String& key) { [me closePluginEditor:rustNS(key)]; };
     _tender = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());

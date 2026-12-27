@@ -28,6 +28,7 @@
 #include "OBJGainTesterPlugin.h"
 #include "OBJOverloadWatch.h"
 #include "OBJAudioProbe.h"
+#include "OBJPluginHand.h"      // what a hand does in a plugin's window (both engines)
 #include "OBJPluginProbe.h"     // trims + gain match around a plugin (engine patch 0045)
 #include "Shared/OBJDiagLog.h"      // le journal de diagnostic (C pur) : le logger JUCE y verse tout, catégorie TE
 
@@ -1340,6 +1341,7 @@ struct OBJProcessorWatcher : public juce::AudioProcessorListener {
 struct OBJTouchWatch {
     te::Plugin::Ptr                  plugin;
     std::unique_ptr<OBJParamMirror>  mirror;
+    std::unique_ptr<objhand::Watcher> hand;      // nul pour un interne, ou tant que l'instance n'est pas là
 };
 
 // Job de bake en tâche de fond : un Edit cloné (rôle forRendering) + son handle de rendu async,
@@ -2618,13 +2620,12 @@ static BOOL gOBJAudioDisabled = NO;
         // types (createDeviceTypesIfNeeded only runs on an empty list), so this run cannot reach
         // a real card, whatever Settings.xml says.
         if (objvirtual::state().active) {
-            _engine->getDeviceManager().deviceManager.addAudioDeviceType(
-                std::make_unique<objvirtual::OBJVirtualAudioDeviceType>(objvirtual::state().config));
             NSLog(@"[OBJ] --virtual-audio : carte « %s » (%d in, %d out, %.0f Hz, %d frames, latences %d/%d)",
                   objvirtual::cardName(), objvirtual::state().config.numIn, objvirtual::state().config.numOut,
                   objvirtual::state().config.sampleRate, objvirtual::state().config.blockSize,
                   objvirtual::state().config.inLatency, objvirtual::state().config.outLatency);
         }
+        [self installCardTypes];
         _engine->getDeviceManager().initialise(0, gOBJAudioDisabled ? 0 : 2);
         // Veilleur du device audio : posé APRÈS initialise() (@see plan_titlebar_audio_device.md
         // §Step 1) — un changement diffusé avant qu'il existe (la restauration au démarrage)
@@ -9874,7 +9875,7 @@ static float objDbToLinear(double db) { return (float) std::pow(10.0, db / 20.0)
 - (void)beginPluginParamTouchWatch:(NSString*)pluginKey {
     if (!pluginKey) return;
     std::string pk([pluginKey UTF8String]);
-    if (_paramTouchWatches.count(pk)) return;          // idempotent (ré-ouverture au premier plan)
+    if (_paramTouchWatches.count(pk)) { [self attachPluginHand:pk]; return; }   // idempotent (ré-ouverture au premier plan)
     auto it = _pluginMap.find(pk);
     if (it == _pluginMap.end()) return;                // instance pas (encore) créée
 
@@ -9890,6 +9891,40 @@ static float objDbToLinear(double db) { return (float) std::pow(10.0, db / 20.0)
         // paramètre, sans avoir à le dérégler d'abord pour qu'on le remarque.
         [weakSelf, pk](int index)         { [weakSelf reportParamTouch:pk index:index]; });
     _paramTouchWatches[pk] = std::move(w);
+    [self attachPluginHand:pk];
+}
+
+// Rappelé quand la fenêtre paraît : à l'ouverture demandée, l'instance n'est pas toujours chargée.
+- (void)attachPluginHand:(const std::string&)pk {
+    auto it = _paramTouchWatches.find(pk);
+    if (it == _paramTouchWatches.end()) return;
+    auto* ext = dynamic_cast<te::ExternalPlugin*>(it->second.plugin.get());
+    juce::AudioProcessor* p = ext ? ext->getAudioPluginInstance() : nullptr;
+    if (it->second.hand && it->second.hand->processor == p) return;
+    it->second.hand.reset();
+    if (!p) return;
+    __unsafe_unretained OBJEngineCore* weakSelf = self;
+    it->second.hand = std::make_unique<objhand::Watcher>(p,
+        [weakSelf, pk](int event, int parameter) {
+            if (weakSelf->_onPluginHand) weakSelf->_onPluginHand([NSString stringWithUTF8String:pk.c_str()], event, parameter);
+        },
+        [ext](juce::AudioProcessor* q) { return ext->getAudioPluginInstance() == q; });   // le plugin est tenu par la même fiche
+}
+
+- (BOOL)hearPluginValues:(NSString*)pluginKey {
+    auto it = _pluginMap.find(std::string([pluginKey UTF8String]));
+    auto* ext = it == _pluginMap.end() ? nullptr : dynamic_cast<te::ExternalPlugin*>(it->second.get());
+    auto* p = ext ? ext->getAudioPluginInstance() : nullptr;
+    if (!p || !objhand::hear(*p)) return NO;
+    [self touchStateCacheForKey:pluginKey];
+    return YES;
+}
+
+- (BOOL)debugPluginHand:(NSString*)action parameter:(NSInteger)parameter value:(float)value forPlugin:(NSString*)pluginKey {
+    auto it = _pluginMap.find(std::string([pluginKey UTF8String]));
+    auto* ext = it == _pluginMap.end() ? nullptr : dynamic_cast<te::ExternalPlugin*>(it->second.get());
+    auto* p = ext ? ext->getAudioPluginInstance() : nullptr;
+    return p && objhand::play(*p, action, (int) parameter, value);
 }
 
 - (void)endPluginParamTouchWatch:(NSString*)pluginKey {
@@ -12537,6 +12572,7 @@ static void objClearCurveBypass(juce::ValueTree& tree) {
           numChans < 2 ? "  ⚠️ MONO" : "", (int) outs.size());
 }
 
+NSString* const OBJInputCardAwaitedReason = @"the input card locked to the project is not there";
 NSString* const OBJInputsSeparateDeviceReason =
     @"the inputs of this device are a separate device (e.g. AirPods): not supported";
 
@@ -13093,7 +13129,11 @@ NSString* const OBJInputsSeparateDeviceReason =
         auto& jdm = _engine->getDeviceManager().deviceManager;
         auto* dev = jdm.getCurrentAudioDevice();
         const double sr = dev != nullptr ? dev->getCurrentSampleRate() : 0.0;
-        const double outMs = (dev != nullptr && sr > 0.0) ? 1000.0 * dev->getOutputLatencyInSamples() / sr : 0.0;
+        // Twice, less a buffer: DeviceManager stamps with `streamTime + outputLatencyTime` (one latency too late already),
+        // and a playback context runs one buffer ahead of that stream (`resyncToReferenceSampleRange` lays the block that
+        // `updateReferenceSampleRange` then steps over). Measured by tools/scenario_take_alignment.py.
+        const double outMs = (dev != nullptr && sr > 0.0)
+            ? 1000.0 * (2 * dev->getOutputLatencyInSamples() - dev->getCurrentBufferSizeSamples()) / sr : 0.0;
         for (auto& mz : midiZones)
             if (auto device = [self midiDeviceForID:mz.second]) {
                 const std::string id(device->getDeviceID().toRawUTF8());
@@ -13467,7 +13507,7 @@ NSString* const OBJInputsSeparateDeviceReason =
     const bool viaAll = target->getName() == "OBJ Virtual MIDI" && all != nullptr;
     // The events are played by ONE thread sleeping to each deadline: `dispatch_after` has a leeway of ~10 % of the
     // delay (a note asked 2 s ahead came 0.2 s late), which a timing test cannot live with.
-    struct Ev { double ms; juce::MidiMessage m; };
+    struct Ev { double ms; juce::MidiMessage m; int click; };
     std::vector<Ev> plan;
     for (NSDictionary* e in events) {
         const bool on = [e[@"kind"] isEqual:@"on"];
@@ -13484,15 +13524,16 @@ NSString* const OBJInputsSeparateDeviceReason =
                             : poly ? juce::MidiMessage::aftertouchChange(ch, note, vel)
                             : cc ? juce::MidiMessage::controllerEvent(ch, note, vel)
                             : on ? juce::MidiMessage::noteOn(ch, note, (juce::uint8) vel)
-                                 : juce::MidiMessage::noteOff(ch, note, (juce::uint8) vel) });
+                                 : juce::MidiMessage::noteOff(ch, note, (juce::uint8) vel), [e[@"click"] intValue] });
     }
-    std::stable_sort(plan.begin(), plan.end(), [](const Ev& a, const Ev& b) { return a.ms < b.ms; });
+    std::stable_sort(plan.begin(), plan.end(), [](const Ev& a, const Ev& b) { return a.click != b.click ? a.click < b.click : a.ms < b.ms; });
     _virtualMidiPending += (int) plan.size();
     __unsafe_unretained OBJEngineCore* me = self;
     std::thread([me, target, all, viaAll, plan = std::move(plan)] {
         const auto t0 = std::chrono::steady_clock::now();
+        const int64_t heard = objvirtual::state().clicks.load();       // `click` n: from the moment the n-th click to come is heard
         for (auto& ev : plan) {
-            std::this_thread::sleep_until(t0 + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+            objvirtual::waitExactly((ev.click > 0 ? objvirtual::waitForClick(heard + ev.click - 1) : t0) + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
                                                    std::chrono::duration<double, std::milli>(ev.ms)));
             // Timestamp 0 = "now" for Tracktion (MidiInputDevice::handleIncomingMessage). The same road as a physical
             // device's message, filter included (patch 0052): the filter is asked ONCE, by the target's own door, and a

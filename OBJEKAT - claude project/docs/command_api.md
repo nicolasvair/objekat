@@ -1388,6 +1388,8 @@ knowing before driving one:
   `baselines` = reference chunk size per instance, `gesture_open`, `pending`, `unstable_types`,
   `timer_running`, `param_propagations` / `param_refused` = mirror relays done / refused as not user-originated, `authority` = group → plugin). None of them opens an editor, so headless can drive the whole path except the
   editor-bound triggers (timer, close).
+  `debug.plugin_hand {plugin, action, index?, value?}` makes a plugin say what its window makes it say, with no
+  window (`open`, `seen`, `begin`, `set`, `end`, `state`, `hear`, `close`): a setting is a step of ⌘Z (M-EDI-30).
   `debug.plugin_force_processor_changed {plugin, details?: "program"|"paraminfo"}` makes an external
   instance emit the notification an AudioUnit sends when it announces a new "present preset" after a
   state load (`audioProcessorChanged(programChanged)`): it re-hands the unit its own state, lifts the
@@ -2948,7 +2950,10 @@ file as it was — `tools/scenario_virtual_audio.py` asserts it by hash.
   launch (and under `--no-audio`).
 * `audio.virtual.capture {on, seconds?, path?}` — keeps what the card PLAYS (`on: true`, 30 s by default, 120 at most), then
   writes it to `path` (`on: false`; stereo, 32-bit float). The only proof of what is heard while playing: an export renders again.
-* `audio.virtual.set_present {present}` — "unplugs" (`false`) or "plugs back" (`true`) the second card (`in2:N`): it leaves
+* `audio.lock {setting?, on?}` — the padlocks of the audio menu (`output`, `input`, `rate`, `buffer`): locks what is in
+  force now to the project, or gives it back to the machine. Under a lock, the matching `audio.set_*` is refused.
+  `audio.status.locks` carries the same answer (`awaited_output`: the locked card is not there, nothing plays).
+* `audio.virtual.set_present {present, card?}` (`card: output` = the second OUTPUT card, `out2:N`, at the rate `sr2:`) — "unplugs" (`false`) or "plugs back" (`true`) the second card (`in2:N`): it leaves
   or rejoins the list the audio system publishes, like a card pulled from the machine. `invalid_state` outside
   `--virtual-audio`. Answers like `audio.virtual.status`.
 * `audio.virtual.set_input {channel, signal, frequency?, amplitude?, period?}` — what input

@@ -200,3 +200,26 @@ Chacun est sur sa branche `delicat/<numéro>`, partie de `feat/ecarts`. La fiche
 - **Fait** : trois points de prise, un bouton « Suivre le volume et le pan », le message à l'ouverture avec la liste. Un envoi qui ne suit pas part au-dessus du volume dans la vue du signal.
 - **Testé** : `scenario_send_follow.py` (69 mesures, deux moteurs), anciens scénarios d'envois adaptés à la nouvelle règle. Ni vu ni écouté.
 - **À confirmer** : les plugins d'un envoi passent maintenant avant le volume, donc un compresseur sur un envoi réagit autrement dans un ancien projet. Le message le dit.
+
+### E-EDI-04 Un réglage dans un plugin est un pas de ⌘Z
+Branche partie de `feat/ecarts`.
+**Plan.** La fenêtre d'un plugin ouverte est écoutée. Le plugin dit « une main prend ce bouton, une valeur bouge, elle lâche » : quand elle a lâché depuis 0,3 s, le réglage d'avant devient un pas. S'il ne dit que « une valeur a bougé », c'est un pas seulement si un clic vient d'être vu dans sa fenêtre. Le jugement est une règle seule, sans moteur (`Shared/PluginHand.swift`).
+**Ce qui peut casser, et comment on le verrait.** Trop de pas (plugin qui bouge tout seul, ouverture sans toucher : nombre de pas compté). Pas mélangés avec un déplacement d'objet (trois ⌘Z, valeurs relues à chacun). Réglage faux après ⌘Z (tous les paramètres relus, fichier du projet comparé). FX link qui se désaccorde (chaque instance relue). Pas ajouté par l'annulation elle-même.
+**Trouvé en route.** ① Certains VST3 (Pro-Q 4) n'apprennent une valeur qu'en jouant : à l'arrêt, leur état disait encore l'ancienne, et un enregistrement du projet perdait le réglage. Ils l'entendent maintenant avant la lecture de leur état, quand la main vient de leur fenêtre. ② Moteur Rust : une instance ajoutée à un FX link juste après un réglage recevait l'ancien ; corrigé.
+**Fait.** Voir la fiche. Pas vu à l'écran, pas entendu.
+**À confirmer.** Un réglage venu d'un contrôleur ou de l'automation ne fait pas de pas, comme avant ; et le défaut ① reste pour lui sur ces VST3, à l'arrêt. Un plugin isolé (moteur Rust) n'a pas la correction ①. Les effets internes font aussi un pas par geste, ce qu'ils ne faisaient pas. Un changement qu'un plugin n'annonce pas part avec le pas suivant.
+
+### E-AUD-06 Cadenas des réglages audio
+Branche partie de `delicat/E-EDI-04`. Commencée la nuit, finie le 27 décembre.
+**Plan.** Le projet porte ses cadenas (format 57). Une règle seule, sans moteur (`Shared/AudioLocks.swift`), dit la prochaine chose à faire pour que l'onglet affiché ait ses réglages ; `AudioLockKeeper` la fait et garde ceux de la machine pour les rendre. La carte verrouillée qui s'en va est fermée avant que JUCE n'en ouvre une autre.
+**Ce qui peut casser, et comment on le verrait.** Une autre carte prise à la place (carte ouverte relue après le débranchement). Réglages de la machine perdus (relus après chaque projet). Ouverture qui marque le projet modifié. Prise coupée. Choix d'un projet écrit dans les préférences (`Settings.xml` comparé).
+**Fait.** Voir la fiche. Pas vu, pas entendu, pas essayé sur une vraie carte.
+**À confirmer.** Fermer ou ouvrir un cadenas ne s'annule pas par ⌘Z, mais marque le projet modifié. Une fréquence ou un bloc que la carte n'offre pas : dit, et la carte garde les siens. Une fréquence changée ailleurs pendant qu'elle est verrouillée est suivie, pas combattue.
+
+### E-MID-06 Calage des prises
+Branche partie de `delicat/E-AUD-06` (elle touche la même carte simulée).
+**Plan.** Mesurer avant de corriger. Audio : un clic du projet revient par la carte simulée. MIDI : un joueur simulé pose une note au moment où chaque clic sort de la carte.
+**Ce qui peut casser, et comment on le verrait.** Toutes les prises décalées : chaque écart est mesuré, à trois tailles de bloc et avec une sortie lente.
+**Trouvé.** La façon de s'écouter et la latence du groupe ne changent rien, ni en audio ni en MIDI. L'audio était juste. Le MIDI, sous Tracktion, retirait une latence de sortie là où il en faut deux moins un tampon ; corrigé. Rust était juste.
+**Fait.** Voir la fiche. Rien d'entendu, aucune vraie carte.
+**À confirmer.** « Calée sur ce qu'on entendait » est lu comme : sur le son du projet entendu en jouant. Le retard de sa propre écoute n'est pas ajouté à la prise.

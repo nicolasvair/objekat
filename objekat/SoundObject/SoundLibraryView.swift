@@ -848,11 +848,16 @@ final class SoundLibraryViewModel {
     /// A click in the waveform gives it, and may give an instant OUTSIDE I–O.
     private func startPreview(node: SoundLibraryNode, byHand: Bool, from start: Double? = nil) {
         stopPreview(.automatic)   // one file giving way to the next: the mode is neither started nor ended by it
+        // The project's card is not there: no other is taken in its place, for a preview either (M-AUD-08).
+        if let absent = AudioLockKeeper.shared.awaitedOutput {
+            if byHand { RefusalBubble.shared.show(L("audio.lock.play.refused", absent)) }
+            return
+        }
         guard let p = try? AVAudioPlayer(contentsOf: node.url) else { return }
         autoPreviewMode.started(byHand: byHand)
         // Plays out of the SAME audio device as the engine (the toolbar choice) — without this,
         // AVAudioPlayer plays on the default system device. nil (not found) ⇒ the system default.
-        if let uid = AudioOutputDevice.shared.uid { p.currentDevice = uid }
+        if let uid = AudioLockKeeper.shared.previewCardUID { p.currentDevice = uid }
         p.volume = Float(ObjekatPreferences.shared.previewVolume)
         let from = start.map { min(max($0, 0), max(p.duration, 0)) } ?? pointI
         p.currentTime = from

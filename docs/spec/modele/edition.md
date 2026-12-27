@@ -54,4 +54,4 @@ Interface : [../interface/edition.md](../interface/edition.md), [../interface/ti
 - **M-EDI-27** Tout ce qui change le son s'annule, bypass compris. Exceptions : solo, boucle de lecture, écoute.
 - **M-EDI-28** 50 pas sont gardés par onglet. Ils ne sont pas enregistrés avec le projet.
 - **M-EDI-29** Annuler est refusé pendant un enregistrement.
-- **M-EDI-30** Un réglage fait dans la fenêtre d'un plugin est un pas à part. **[écart E-EDI-04]**
+- **M-EDI-30** Un réglage fait dans la fenêtre d'un plugin est un pas à part.

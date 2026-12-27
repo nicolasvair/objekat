@@ -1,7 +1,7 @@
 // The pure half of the audio menu (`Shared/AudioMenuModel.swift`): its rows, its ticks, what a click means.
 //
 //     swiftc -parse-as-library ../objekat/Shared/TreePickerModel.swift ../objekat/Shared/AudioMenuModel.swift \
-//         test_audio_menu_model.swift -o /tmp/amm && /tmp/amm
+//         ../objekat/Shared/AudioLocks.swift test_audio_menu_model.swift -o /tmp/amm && /tmp/amm
 //
 // Exit: 0 if every assertion passes, 1 otherwise.
 
@@ -113,6 +113,20 @@ func check(_ label: String, _ ok: Bool, _ detail: String = "") {
         let locked = branches(t).flatMap(\.children).filter { $0.role == .choice }
         check("a recording greys every choice, with its reason (M-AUD-07)",
               !locked.isEmpty && locked.allSatisfy { !$0.isChoosable && $0.disabledReason == "recording" })
+
+        check("... and every padlock", branches(t).allSatisfy { $0.padlock?.enabled == false })
+        t.lockedReason = nil
+        t.locks.output = t.currentOutput; t.locks.sampleRate = 44100
+        let b = branches(t)
+        check("a closed padlock greys its own rows only (I-AUD-09)", b.allSatisfy { branch in
+            let closed = branch.id == "branch.output" || branch.id == "branch.rate"
+            return branch.padlock?.closed == closed
+                && branch.children.filter { $0.role == .choice }.allSatisfy { $0.isChoosable != closed } })
+        t.awaitedOutput = "Gone"; t.currentOutput = nil; t.sampleRates = []; t.currentSampleRate = 0
+        let gone = branches(t)
+        check("the awaited card opens its branch, its padlock stays within reach",
+              gone[0].startsOpen && gone[0].padlock?.enabled == true && gone[0].detail == "Gone")
+        check("so does the locked rate with no card open", gone.contains { $0.id == "branch.rate" && $0.padlock?.enabled == true })
 
         print("\n\(total - fails.count)/\(total) assertions passed")
         exit(fails.isEmpty ? 0 : 1)

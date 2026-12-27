@@ -1174,6 +1174,36 @@ extension CommandRegistry {
             return .object(["plugin": .string(pluginID.uuidString)])
         }
 
+        register("debug.plugin_hand",
+                 summary: """
+                 DEBUG. What a hand does in a plugin's window, without the window (M-EDI-30): `open` and `close` start and stop \
+                 the watch; `seen` is a click in it; `begin` / `set` / `end` are a gesture on one parameter, made at the plugin \
+                 itself; `state` makes it announce that its state changed (a preset chosen in its own menu, laid \
+                 beforehand by `debug.plugin_inject_state`).
+                 """,
+                 params: [ParamSpec("plugin", "uuid", "Target plugin instance."),
+                          ParamSpec("action", "string", "open, close, seen, begin, set, end or state; hear = a VST3 nobody plays takes "
+                                    + "the values set so far into its state."),
+                          ParamSpec("index", "int", required: false, "The parameter, in the plugin's own order."),
+                          ParamSpec("value", "number", required: false, "For `set`: 0…1.")],
+                 undo: .none) { p in
+            let engine = try CommandContext.shared.requireEngine()
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("plugin"), action = try p.string("action")
+            switch action {
+            case "open":  vm.beginPluginParamTouchWatch(id)
+            case "close": vm.endPluginParamTouchWatch(id)
+            case "seen":  vm.pluginHandSeen(id)
+            case "hear":  engine.hearPluginValues(id.uuidString)
+            default:
+                guard engine.debugPluginHand(action, parameter: try p.int("index", or: -1), value: Float(try p.double("value", or: 0)),
+                                             forPlugin: id.uuidString) else {
+                    throw CommandError(code: .invalid_state, message: "\(action): no such parameter, or no live external plugin")
+                }
+            }
+            return .object(["plugin": .string(id.uuidString), "action": .string(action)])
+        }
+
         register("debug.plugin_force_processor_changed",
                  summary: """
                  DEBUG. Makes a live external plugin instance announce "my processor changed" to \

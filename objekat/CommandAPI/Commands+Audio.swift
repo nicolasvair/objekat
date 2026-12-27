@@ -52,8 +52,9 @@ extension CommandRegistry {
                                             "list \(available)")
             }
             let before = AudioDeviceStatus.shared.generation
-            try Self.requireCardFree()
-            OBJEngineCore.noteCardChosen(byScript: true, bufferOnly: true)
+            try Self.requireCardFree(.buffer)
+            AudioLockKeeper.shared.noteChosen(byScript: true, bufferOnly: true)
+            AudioLockKeeper.shared.noteBuffer(frames)
             engine.setBufferSize(frames)
             let settled = await Self.awaitDeviceSettled(from: before)
             return Self.audioStatusPayload(settled: settled)
@@ -72,7 +73,7 @@ extension CommandRegistry {
                                    message: "hz \(hz) not in the device's available list \(available)")
             }
             let before = AudioDeviceStatus.shared.generation
-            try Self.requireCardFree()
+            try Self.requireCardFree(.rate)
             engine.setSampleRate(hz)
             let settled = await Self.awaitDeviceSettled(from: before)
             return Self.audioStatusPayload(settled: settled)
@@ -93,8 +94,8 @@ extension CommandRegistry {
                                    message: "'\(name)' not in the device's available list")
             }
             let before = AudioDeviceStatus.shared.generation
-            try Self.requireCardFree()
-            OBJEngineCore.noteCardChosen(byScript: true, bufferOnly: false)
+            try Self.requireCardFree(.output)
+            AudioLockKeeper.shared.noteChosen(byScript: true, bufferOnly: false)
             engine.setOutputDevice(name)
             let settled = await Self.awaitDeviceSettled(from: before)
             return Self.audioStatusPayload(settled: settled)
@@ -126,6 +127,7 @@ extension CommandRegistry {
             // `null` and an absent key both mean "the output card's own inputs".
             var uid: String? = nil
             if let v = p.raw["uid"], case .null = v { uid = nil } else if p.raw["uid"] != nil { uid = try p.string("uid") }
+            try Self.requireCardFree(.input)
             let before = AudioDeviceStatus.shared.generation
             let refusal = engine.setInputDevice(uid)
             AudioDeviceStatus.shared.inputAttempt(refusal)
@@ -136,6 +138,29 @@ extension CommandRegistry {
             let settled = AudioDeviceStatus.shared.generation != before
                 ? true : await Self.awaitDeviceSettled(from: before, timeoutMs: 600)
             return Self.audioStatusPayload(settled: settled)
+        }
+
+        register("audio.lock",
+                 summary: """
+                 The padlocks of the audio menu: locks a setting to the project on what is in force now (`on: true`), or gives \
+                 it back to the machine (`on: false`). A locked setting is written in the file and taken again whenever the \
+                 project is in front; the others are the machine's. With no `setting`: only the answer. `awaited_output` is a \
+                 locked output card that is not there (nothing plays, no other card is taken), `unmet` the locked rate or \
+                 buffer the card does not offer. `machine` is what is given back.
+                 """,
+                 params: [ParamSpec("setting", "string", required: false, "output | input | rate | buffer."),
+                          ParamSpec("on", "bool", required: false, "Lock or unlock. Default true.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            if let name = try p.optionalString("setting") {
+                guard let setting = AudioLocks.Setting(rawValue: name) else {
+                    throw CommandError(code: .bad_params, message: "setting '\(name)': output, input, rate or buffer")
+                }
+                if let why = vm.setAudioLock(setting, try p.optionalBool("on") ?? true) {
+                    throw CommandError(code: .invalid_state, message: why)
+                }
+            }
+            return Self.audioLocksPayload(vm.audioLocks)
         }
 
         // MARK: The virtual card (--virtual-audio)
@@ -165,14 +190,16 @@ extension CommandRegistry {
                  hardware this way. Nothing switches back when the card returns. Only exists under \
                  `--virtual-audio`.
                  """,
-                 params: [ParamSpec("present", "bool", "false = unplug, true = plug back.")],
+                 params: [ParamSpec("present", "bool", "false = unplug, true = plug back."),
+                          ParamSpec("card", "string", required: false, "`input` (the default) or `output`: the second OUTPUT card, `out2:N`.")],
                  undo: .none) { p in
             let engine = try CommandContext.shared.requireEngine()
             guard OBJEngineCore.isVirtualAudio() else {
                 throw CommandError(code: .invalid_state,
                                    message: "the virtual card is not active (launch with --virtual-audio)")
             }
-            if let why = engine.setVirtualInputCardPresent(try p.bool("present")) {
+            let present = try p.bool("present"), output = try p.optionalString("card") == "output"
+            if let why = output ? engine.setVirtualOutputCardPresent(present) : engine.setVirtualInputCardPresent(present) {
                 throw CommandError(code: .invalid_state, message: why)
             }
             return JSONValue.fromFoundation(engine.virtualAudioStatus())
@@ -279,10 +306,28 @@ extension CommandRegistry {
     /// `AudioDeviceStatus.shared` — the exact snapshot the title bar shows; `live` is read from
     /// the engine RIGHT NOW, so a script can assert the two agree instead of taking it on trust.
     @MainActor
-    static func requireCardFree() throws {
+    static func requireCardFree(_ setting: AudioLocks.Setting) throws {
+        if try CommandContext.shared.requireViewModel().audioLocks.holds(setting) {
+            throw CommandError(code: .invalid_state, message: "this setting is locked to the project: open its lock first (`audio.lock`)")
+        }
         if try CommandContext.shared.requireViewModel().isRecording {
             throw CommandError(code: .invalid_state, message: "a recording is running: the card, its rate and its buffer cannot change")
         }
+    }
+
+    static func audioLocksPayload(_ l: AudioLocks) -> JSONValue {
+        let k = AudioLockKeeper.shared
+        return .object([
+            "output": .stringOrNull(l.output),
+            "input": l.input.map { .object(["uid": .stringOrNull($0.uid), "name": .stringOrNull($0.name)]) } ?? .null,
+            "rate": l.sampleRate.map { .number($0) } ?? .null,
+            "buffer": l.bufferSize.map { .int($0) } ?? .null,
+            "awaited_output": .stringOrNull(k.awaitedOutput),
+            "awaited_input": .stringOrNull(k.awaitedInput),
+            "unmet": .array(k.unmet.map(\.rawValue).sorted().map { .string($0) }),
+            "machine": .object(["output": .stringOrNull(k.machine.output), "input": .stringOrNull(k.machine.input),
+                                "buffer": k.machine.buffer.map { .int($0) } ?? .null]),
+        ])
     }
 
     static func audioStatusPayload(settled: Bool? = nil) -> JSONValue {
@@ -305,6 +350,7 @@ extension CommandRegistry {
             "rate_decision": .string(s.rateDecision.apiName),
             "device_rate_before": .number(s.deviceRateBeforeDecision),
             "text": .string(status.text),
+            "locks": Self.audioLocksPayload(CommandContext.shared.viewModel?.audioLocks ?? AudioLocks()),
             "generation": .int(status.generation),
             // The grey LABEL's own displayed string (@see `TitleBarDeviceLabel`, 4b) — never
             // `window.subtitle` itself, which 4a's measurement retired to always-empty: the

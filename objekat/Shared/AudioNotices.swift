@@ -9,6 +9,8 @@ struct AudioNotices: Equatable {
         case rate(from: Double, to: Double)
         /// An input was refused; why.
         case input(String)
+        /// A setting locked to the project cannot be had: the card is not there, or does not offer it; which.
+        case lock(String)
         /// The sound was cut, the computer being overloaded.
         case overload
 
@@ -16,6 +18,7 @@ struct AudioNotices: Equatable {
             switch self {
             case .rate: return "rate"
             case .input: return "input"
+            case .lock: return "lock"
             case .overload: return "overload"
             }
         }
@@ -29,8 +32,9 @@ struct AudioNotices: Equatable {
     var showsBadge: Bool { !current.isSubset(of: read) }
 
     /// The state the card is in: it stands until the card changes, read or not.
-    mutating func set(rate: (from: Double, to: Double)?, input: String?) {
+    mutating func set(rate: (from: Double, to: Double)?, input: String?, lock: String? = nil) {
         var next: Set<Notice> = []
+        if let lock { next.insert(.lock(lock)) }
         if let rate { next.insert(.rate(from: rate.from, to: rate.to)) }
         if let input { next.insert(.input(input)) }
         if cuts > 0 { next.insert(.overload) }

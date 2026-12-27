@@ -15,7 +15,9 @@ extension EditViewModel {
         if zones.isEmpty {
             return armedGroupIDs.isEmpty ? "no zone is armed" : "the input of the armed zone is not there"
         }
+        if playBlocker != nil { return "the card locked to the project is not there" }
         guard zones.contains(where: { find(id: $0)?.recordMidiInput == nil }) else { return nil }   // MIDI alone: no file
+        if AudioLockKeeper.shared.awaitedInput != nil { return "the input card locked to the project is not there" }
         guard projectURL != nil else { return "the project has not been saved: there is no folder for the takes" }
         return recordDiskIsFull ? "the disk is full" : nil
     }

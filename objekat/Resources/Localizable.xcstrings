@@ -347,6 +347,282 @@
         }
       }
     },
+    "audio.lock.absent": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (not there)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (ausente)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (absente)"
+          }
+        }
+      }
+    },
+    "audio.lock.absent.input.note": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The input locked to the project is not there: no other one is opened. It is taken again as soon as it is back. Open the padlock to choose another."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La entrada bloqueada en el proyecto no está: no se abre ninguna otra. Se retoma en cuanto vuelve. Abre el candado para elegir otra."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’entrée verrouillée au projet n’est pas là : aucune autre n’est ouverte. Elle sera reprise dès son retour. Ouvrez le cadenas pour en choisir une autre."
+          }
+        }
+      }
+    },
+    "audio.lock.absent.output.note": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The card locked to the project is not there: the project does not play. It is taken again as soon as it is back. Open the padlock to choose another."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tarjeta bloqueada en el proyecto no está: el proyecto no suena. Se retoma en cuanto vuelve. Abre el candado para elegir otra."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La carte verrouillée au projet n’est pas là : le projet ne joue pas. Elle sera reprise dès son retour. Ouvrez le cadenas pour en choisir une autre."
+          }
+        }
+      }
+    },
+    "audio.lock.help.closed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Locked to the project: taken again each time it opens. Click to go back to the computer’s setting."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloqueado en el proyecto: se retoma cada vez que se abre. Haz clic para volver al ajuste del ordenador."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verrouillé au projet : repris à chaque ouverture. Cliquez pour revenir au réglage de l’ordinateur."
+          }
+        }
+      }
+    },
+    "audio.lock.help.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lock this setting to the project: it is saved in the file and taken again when it opens."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloquear este ajuste en el proyecto: se guarda en el archivo y se retoma al abrirlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verrouiller ce réglage au projet : il sera enregistré dans le fichier et repris à l’ouverture."
+          }
+        }
+      }
+    },
+    "audio.lock.input.refused": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The input locked to the project, “%@”, is not there. It can be unlocked in the audio menu."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La entrada bloqueada en el proyecto, «%@», no está. Se puede desbloquear en el menú de audio."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’entrée verrouillée au projet, « %@ », n’est pas là. Le menu audio permet de la déverrouiller."
+          }
+        }
+      }
+    },
+    "audio.lock.lost.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” is locked to the project: playback has stopped, and no other card is taken. It is taken again as soon as it is back."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» está bloqueada en el proyecto: la reproducción se ha detenido y no se usa ninguna otra tarjeta. Se retoma en cuanto vuelve."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« %@ » est verrouillée au projet : la lecture s’est arrêtée, et aucune autre carte n’est prise. Elle sera reprise dès son retour."
+          }
+        }
+      }
+    },
+    "audio.lock.lost.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The audio device is gone"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tarjeta de sonido ha desaparecido"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La carte son a disparu"
+          }
+        }
+      }
+    },
+    "audio.lock.nothing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No audio device is open: nothing to lock."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay ninguna tarjeta de sonido abierta: nada que bloquear."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune carte son n’est ouverte : rien à verrouiller."
+          }
+        }
+      }
+    },
+    "audio.lock.play.refused": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The card locked to the project, “%@”, is not there. Plug it in, or unlock it in the audio menu."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tarjeta bloqueada en el proyecto, «%@», no está. Conéctala o desbloquéala en el menú de audio."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La carte verrouillée au projet, « %@ », n’est pas là. Branchez-la, ou déverrouillez-la dans le menu audio."
+          }
+        }
+      }
+    },
+    "audio.lock.row": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Locked to the project: open the padlock to change it."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloqueado en el proyecto: abre el candado para cambiarlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verrouillé au projet : ouvrez le cadenas pour changer."
+          }
+        }
+      }
+    },
+    "audio.lock.unmet.note": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Locked to %@, which this card does not offer."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloqueado en %@, que esta tarjeta no ofrece."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verrouillé à %@, que cette carte ne propose pas."
+          }
+        }
+      }
+    },
     "audio.menu.buffer": {
       "extractionState": "manual",
       "localizations": {
@@ -642,6 +918,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fréquence de la carte hors plage (%@) — conservée"
+          }
+        }
+      }
+    },
+    "audio.status.absent": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — not there, the project waits for it"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — ausente, el proyecto la espera"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — absente, le projet l’attend"
           }
         }
       }

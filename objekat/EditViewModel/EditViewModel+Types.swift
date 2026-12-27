@@ -79,11 +79,14 @@ struct ProjectDocument: Codable {
     /// The locked editor windows (format 52), by plugin / ARA source / image effect id. nil/absent ⇒ none.
     /// See `EditorWindowLock`.
     var editorLocks: [String: EditorWindowLock]?
+    /// The audio settings locked to the project (format 57): card, input, rate, buffer. nil/absent ⇒ none, the machine's
+    /// own are in force. See `AudioLocks`.
+    var audioLocks: AudioLocks?
 
     enum CodingKeys: String, CodingKey {
         case schemaNote = "_readme"
         case version, items, listening, stems, tempo, timeSigNumerator, timeSigDenominator
-        case gridMode, snapEnabled, timeLocked, viewport, leftPanel, markerLanes, comments, fxLinks, canvasSettings, recordInputs, inputChains, midiSequences, controlMappings, exportPrefs, osc, customScripts, editorLocks
+        case gridMode, snapEnabled, timeLocked, viewport, leftPanel, markerLanes, comments, fxLinks, canvasSettings, recordInputs, inputChains, midiSequences, controlMappings, exportPrefs, osc, customScripts, editorLocks, audioLocks
         // The Swift identifier is "consolidated" (@see plan_consolidate.md); the JSON key stays
         // "objectDefinitions" — every session on disk already carries the registry under that
         // key (cas E7: rename the code, never the key).
@@ -111,7 +114,8 @@ struct ProjectDocument: Codable {
          exportPrefs: ExportProjectPrefs? = nil,
          osc: OSCSettings? = nil,
          customScripts: [String: CustomScriptBinding]? = nil,
-         editorLocks: [String: EditorWindowLock]? = nil) {
+         editorLocks: [String: EditorWindowLock]? = nil,
+         audioLocks: AudioLocks? = nil) {
         self.schemaNote = SessionSchema.note
         self.items = items
         self.stems = stems
@@ -136,6 +140,7 @@ struct ProjectDocument: Codable {
         self.osc = osc
         self.customScripts = customScripts
         self.editorLocks = editorLocks
+        self.audioLocks = audioLocks
     }
 
     /// The document as a file laid down in `projectFolder` writes it: the export window's folder

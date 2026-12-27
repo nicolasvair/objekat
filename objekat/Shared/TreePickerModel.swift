@@ -3,6 +3,13 @@ import SwiftUI
 
 // MARK: - The model (pure: no view, no engine, no view-model)
 
+/// A padlock on a branch: open, it is nearly transparent and shows as the pointer comes near; closed, it stays visible.
+struct TreePickerPadlock: Equatable {
+    var closed: Bool
+    var help: String
+    var enabled: Bool = true
+}
+
 /// One row of a tree picker. The sidechain's source picker was the first reader (the stems, then the
 /// objects as a tree of groups); the audio menu is the second (card, rate, buffer). A native `Menu`
 /// could not do either: a submenu's title is not clickable on macOS, a menu closes on every click,
@@ -27,6 +34,8 @@ struct TreePickerNode: Identifiable, Equatable {
     var role: Role = .choice
     /// A `branch`'s current value, in grey at the right of its name.
     var detail: String? = nil
+    /// A `branch`'s padlock, at the far right of its row (the audio menu, I-AUD-09); nil = none.
+    var padlock: TreePickerPadlock? = nil
     /// A `branch` that is open when the popover first appears, whatever is ticked under it.
     var startsOpen: Bool = false
 
@@ -39,9 +48,9 @@ struct TreePickerNode: Identifiable, Equatable {
     }
 
     static func branch(_ id: String, _ name: String, detail: String?, startsOpen: Bool = false,
-                       children: [TreePickerNode]) -> TreePickerNode {
+                       padlock: TreePickerPadlock? = nil, children: [TreePickerNode]) -> TreePickerNode {
         TreePickerNode(id: id, name: name, children: children, selectable: false, role: .branch,
-                       detail: detail, startsOpen: startsOpen)
+                       detail: detail, padlock: padlock, startsOpen: startsOpen)
     }
 
     /// Can a click on the name choose it?

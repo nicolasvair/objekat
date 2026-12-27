@@ -290,7 +290,8 @@ extension EditViewModel {
                         exportPrefs: exportPrefsForDocument(),
                         osc: oscSettings == OSCSettings() ? nil : oscSettings,
                         customScripts: customScriptBindings.isEmpty ? nil : customScriptBindings,
-                        editorLocks: editorLocksForDocument())
+                        editorLocks: editorLocksForDocument(),
+                        audioLocks: audioLocks.isEmpty ? nil : audioLocks)
     }
 
     /// What the document keeps of the export window's settings: the stored prefs, with the boxes the
@@ -390,6 +391,7 @@ extension EditViewModel {
     /// false = nothing was written, and `saveFailure` says why: the caller owes the user that answer
     /// (`announceSaveFailure`), or the script (its error message).
     func writeSession(to requested: URL, asNew: Bool = false) -> Bool {
+        settlePluginHands()      // or its step would come after, and call the file out of date
         saveFailure = nil
         HydraWriting.flushAll()   // a code being typed is saved as it stands
         let isCurrent = requested == projectURL
@@ -539,6 +541,7 @@ extension EditViewModel {
         oscSettings = OSCSettings()             // ... and no OSC listened to (format 46)
         customScriptBindings = [:]              // ... and no custom script on (format 47)
         setEditorLocks(nil)                     // ... and no window locked (format 52)
+        showAudioLocks(AudioLocks())            // ... and the machine's own audio settings (format 57)
         consolidateEditStack.removeAll()
         resetTransientSessionState(preservingClipboard: preservingClipboard)
         // The selections of the objects just emptied (plugin cards, send, crossfade…) name nothing

@@ -13,10 +13,12 @@ struct Held : juce::AudioProcessorListener {
     juce::String error, xml; std::vector<Param> params;
     double unsure = 0; std::atomic<bool> dirty { true }, turned { false }, reshaped { false }, hand { false }, moved { false }, stirred { false }; std::atomic<int> grabbed { -1 };      // grabbed : le réglage que la main vient de saisir
     juce::String group; juce::MemoryBlock base, seen; bool shaky = false; long pushes = 0;      // un FX link : l'état connu de tous, et un plugin qui ne rend jamais deux fois le même
+    std::function<void (int event, int parameter)> told; std::atomic<bool> heard { false };      // une main dans la fenêtre du plugin, telle qu'il la dit (OBJPluginHand.h) ; `told` est posé une fois, avant `heard`, et n'en bouge plus
     double until = 0; juce::String tag;                       // en réserve : jusqu'à quand, ou pour quel onglet
-    void audioProcessorParameterChanged (juce::AudioProcessor*, int i, float) override { dirty.store (true); turned.store (true); moved.store (true); stirred.store (true); if (watched) grabbed.store (i); }
-    void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails&) override { dirty.store (true); reshaped.store (true); moved.store (true); stirred.store (true); }
-    void audioProcessorParameterChangeGestureBegin (juce::AudioProcessor*, int i) override { hand.store (true); grabbed.store (i); }
+    void audioProcessorParameterChanged (juce::AudioProcessor*, int i, float) override { dirty.store (true); turned.store (true); moved.store (true); stirred.store (true); if (watched) grabbed.store (i); if (heard) told (2, i); }
+    void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails& d) override { dirty.store (true); reshaped.store (true); moved.store (true); stirred.store (true); if (heard && (d.programChanged || d.nonParameterStateChanged)) told (3, -1); }
+    void audioProcessorParameterChangeGestureBegin (juce::AudioProcessor*, int i) override { hand.store (true); grabbed.store (i); if (heard) told (0, i); }
+    void audioProcessorParameterChangeGestureEnd (juce::AudioProcessor*, int i) override { if (heard) told (1, i); }
     ~Held() override { if (p) p->removeListener (this); }
     juce::MemoryBlock chunk() const { juce::MemoryBlock m; if (p) p->getStateInformation (m); return m; }
 };
@@ -228,9 +230,11 @@ struct Rack {
     // ---- les FX links : ce qu'une main change sur l'un va aux autres
     void seed (Held& h) { h.seen.reset(); h.base = h.chunk(); h.shaky = h.chunk() != h.base; h.hand.store (false); }
     // Le geste en cours, réglage par réglage ; `spread` dira le reste une fois la main posée.
-    void follow (Held& h, const std::set<int>& driven) {
-        const double t = nowMs(); if (! h.p || ! h.moved.exchange (false) || t - h.laid < 300) return; const auto& a = h.p->getParameters();
-        for (auto& o : kin (h)) if (o->p) { const auto& b = o->p->getParameters(); for (int i = 0; i < std::min (a.size(), b.size()); ++i) if (a[i]->isAutomatable() && ! driven.count (i) && a[i]->getValue() != b[i]->getValue()) { b[i]->setValue (a[i]->getValue()); ++carried; o->dirty.store (true); o->laid = t; } }
+    // Vrai si un autre a changé : c'est elle, désormais, qui fait foi du lien, même si `spread` ne trouve plus rien à porter.
+    bool follow (Held& h, const std::set<int>& driven) {
+        const double t = nowMs(); bool any = false; if (! h.p || ! h.moved.exchange (false) || t - h.laid < 300) return false; const auto& a = h.p->getParameters();
+        for (auto& o : kin (h)) if (o->p) { const auto& b = o->p->getParameters(); for (int i = 0; i < std::min (a.size(), b.size()); ++i) if (a[i]->isAutomatable() && ! driven.count (i) && a[i]->getValue() != b[i]->getValue()) { b[i]->setValue (a[i]->getValue()); ++carried; any = true; o->dirty.store (true); o->laid = t; } }
+        return any;
     }
     std::vector<Ref> kin (const Held& h) const { std::vector<Ref> out; if (h.group.isNotEmpty()) for (auto& [k, o] : all) if (o.get() != &h && o->group == h.group && o->identifier == h.identifier) out.push_back (o); return out; }
     // Tick : un état changé doit être vu deux fois le même avant de partir. Flush : il part s'il a changé. Force : il part.

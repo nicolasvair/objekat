@@ -193,7 +193,9 @@ struct ContentView: View {
             // the list, which could differ from the device actually open → previews and
             // timeline seemed to play out of different cards from the very start).
             let saved = AudioOutputDevice.shared.name
-            if !saved.isEmpty, outputDevices.contains(saved) {
+            if viewModel.audioLocks.holds(.output) {
+                selectedDevice = engine.currentOutputDeviceName() ?? ""   // the project's card, not the machine's
+            } else if !saved.isEmpty, outputDevices.contains(saved) {
                 engine.setOutputDevice(saved)
                 selectedDevice = saved
             } else {
@@ -203,7 +205,7 @@ struct ContentView: View {
             }
             // Input card: the choice (a UID) is handed to the engine, which only remembers it until the
             // inputs open. A card that is not there any more resets the choice to "the output card".
-            if !OBJEngineCore.isVirtualAudio(), let savedInput = AudioInputDevice.shared.uid {
+            if !OBJEngineCore.isVirtualAudio(), !viewModel.audioLocks.holds(.input), let savedInput = AudioInputDevice.shared.uid {
                 let why = engine.setInputDevice(savedInput)
                 if why != nil { AudioInputDevice.shared.uid = nil }
                 AudioDeviceStatus.shared.refresh()

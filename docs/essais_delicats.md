@@ -122,7 +122,11 @@ Ajouté au plan : poser un objet au milieu d'un groupe en boucle ne troue plus s
 - ☐ Plugin dans un FX link : ⌘Z le remet sur tous les objets.
 - ☐ Noter les plugins qui n'annoncent pas leurs changements.
 
-**Fait par la nuit** : —
+**Fait par la nuit** : sur les deux moteurs, sans fenêtre (le plugin annonce ce que sa fenêtre lui fait annoncer).
+- Prouvé : un geste = un pas ; bouton, déplacement, bouton puis trois ⌘Z ; ⌘Z juste après le geste ; preset ; fenêtre ouverte sans toucher ; plugin qui bouge seul ; FX link (tous les objets reviennent) ; bus, groupe, consolidé ouvert ; gestes au hasard, tout annuler puis tout refaire = même projet.
+- Avec : trois effets d'Apple, Pro-Q 4 (AU et VST3), ValhallaVintageVerb (AU et VST3), Faraday Limiter (VST3), EchoBoyJr (VST3).
+- Pas prouvé : une vraie souris dans une vraie fenêtre. Devil-Loc n'expose aucun réglage : à essayer à la main, avec les UAD.
+- Commence par un VST3 FabFilter, lecture arrêtée : tourner, enregistrer, rouvrir.
 
 ## 8. E-AUD-06 — Cadenas des réglages audio
 
@@ -139,7 +143,10 @@ Ajouté au plan : poser un objet au milieu d'un groupe en boucle ne troue plus s
 - ☐ Après tout ça, Réglages Système ▸ Son : rien n'a changé tout seul, sauf la fréquence de la carte verrouillée.
 - ☐ Le cadenas presque transparent se voit-il assez ?
 
-**Fait par la nuit** : —
+**Fait par la nuit** : sur carte simulée, sur les deux moteurs. Aucune vraie carte touchée.
+- Prouvé : les quatre réglages écrits et repris ; ancien projet sans cadenas ; onglets à 44,1 et 96 kHz et onglet libre ; carte retirée en lecture (silence, dit, aucune autre prise), projet modifié, exporté (même fichier) et enregistré sans elle, reprise à son retour ; ouverture sans elle ; cadenas retiré ; entrée absente ; suites de cadenas, d'onglets et de débranchements au hasard, puis réglages de la machine rendus.
+- Pas prouvé : une vraie carte qui met du temps à revenir (cinq essais, un par seconde), une carte Bluetooth, le menu et le cadenas à l'écran, les Réglages Système.
+- Commence par l'Apollo éteinte pendant la lecture d'un projet verrouillé.
 
 ## 9. E-MID-06 — Calage des prises
 
@@ -154,7 +161,12 @@ Ajouté au plan : poser un objet au milieu d'un groupe en boucle ne troue plus s
 - ☐ Clavier MIDI : les deux mêmes essais.
 - ☐ En boucle, trois tours : le 2ᵉ et le 3ᵉ sont calés comme le 1ᵉʳ.
 
-**Fait par la nuit** : —
+**Fait par la nuit** : sur carte simulée, sur les deux moteurs, à 64, 256 et 1024.
+- Audio, déjà juste : le clic revenu par le câble tombe à l'échantillon près, sans écoute, par l'entrée, par le groupe, par les deux, avec 20 ms de latence dans le groupe et dans l'entrée, à l'arrêt, en lecture et sur trois tours de boucle.
+- MIDI, corrigé sous Tracktion : les notes tombaient trop tard de la latence de sortie de la carte, tampon non compris (2 ms sur la carte simulée, 20 ms avec une sortie lente ; bien plus sur du Bluetooth). Elles tombent maintenant à moins de 0,6 ms du clic entendu, sur les deux moteurs.
+- Pas prouvé : une vraie carte, qui peut annoncer une latence fausse ; un vrai clavier, qui a son propre retard.
+- Commence par le clavier MIDI, au casque, puis avec une sortie Bluetooth.
+
 
 ## 10. E-EDI-07 — Couper pendant la lecture, sans silence
 

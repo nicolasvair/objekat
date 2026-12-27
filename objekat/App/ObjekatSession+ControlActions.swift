@@ -43,6 +43,7 @@ extension ObjekatSession {
         switch action {
         case .transportPlayStop:
             guard !vm.isLoadingProject else { return .refused("loading") }
+            if !isPlaying, viewModel.playBlocker != nil { togglePlay(); return .refused("card_absent") }
             togglePlay()
             return .done
 
@@ -50,7 +51,7 @@ extension ObjekatSession {
             guard !vm.isLoadingProject else { return .refused("loading") }
             if isPlaying { return .refused("already_playing") }
             play()
-            return .done
+            return isPlaying ? .done : .refused("card_absent")
 
         case .transportStop:
             stop()

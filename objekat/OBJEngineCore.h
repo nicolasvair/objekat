@@ -1003,6 +1003,15 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
                                                                    NSString * _Nonnull paramID,
                                                                    float value01);
 - (void)beginPluginParamTouchWatch:(NSString*)pluginKey;
+
+// What a hand does in the window of an EXTERNAL plugin, as the plugin says it: 0 a gesture begins, 1 it ends, 2 a value moved,
+// 3 its state changed (a preset). `parameter` is the plugin's own index, -1 when there is none. Main thread, and `0` before the
+// value has moved. Same life as the watch above. @see OBJPluginHand.h, EditViewModel+PluginHand.
+@property (nonatomic, copy, nullable) void (^onPluginHand)(NSString * _Nonnull pluginKey, NSInteger event, NSInteger parameter);
+// Before its state is read: the plugin hears the values its window has just set, even if nothing plays it. @see objhand::hear
+- (BOOL)hearPluginValues:(NSString* _Nonnull)pluginKey;
+// DEBUG: does at the plugin what its window would: "begin", "set" (0…1), "end", "state".
+- (BOOL)debugPluginHand:(NSString* _Nonnull)action parameter:(NSInteger)parameter value:(float)value forPlugin:(NSString* _Nonnull)pluginKey;
 - (void)endPluginParamTouchWatch:(NSString*)pluginKey;
 
 // État de chargement d'un plugin externe :
@@ -1118,6 +1127,14 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 // Device
 - (NSArray<NSString*>*)availableOutputDevices;
 - (void)setOutputDevice:(NSString*)name;
+/// The card the system takes by itself; nil when it has none.
+- (NSString* _Nullable)systemOutputDeviceName;
+/// The output card locked to the project in front (nil = none): if it goes away, it is closed and no other is taken.
+- (void)setLockedOutputCard:(NSString* _Nullable)name;
+/// No card open at all, while the locked one is waited for. `-setOutputDevice:` opens one again.
+- (void)closeOutputCard;
+/// The locked input card that is not there (its name; nil = none): the inputs do not open on another in its place.
+- (void)setAwaitedInputCard:(NSString* _Nullable)name;
 // Nom du device de sortie ACTUELLEMENT utilisé par le moteur (nil si aucun device ouvert).
 // Sert à initialiser le picker de la toolbar sur la vérité moteur (et non le 1er de la liste).
 // MENTIRA sous --no-audio (le device existe, non ouvert) : pour un AFFICHAGE, lire
@@ -1174,6 +1191,8 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 - (NSString* _Nullable)setVirtualInputCardPresent:(BOOL)present;
 /// TEST HOOK (`audio.virtual.capture`): keeps what the virtual card plays, then writes it.
 - (NSString* _Nullable)captureVirtualOutput:(BOOL)on seconds:(double)seconds to:(NSString* _Nullable)path;
+/// The same for the second OUTPUT card (`out2:N`).
+- (NSString* _Nullable)setVirtualOutputCardPresent:(BOOL)present;
 /// Why the last opening failed (the state machine gave up, the frequency rule refused, the system said no); nil otherwise.
 - (NSString* _Nullable)inputsFailureMessage;
 /// YES when the inputs listed under the output device's name belong to ANOTHER device (AirPods), which
@@ -1429,6 +1448,8 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 // annotation wakes -Wnullability-completeness for every line of the file that follows it.
 /// The reason `-openAudioInputs` answers when the inputs are a separate device (compare, do not parse).
 FOUNDATION_EXPORT NSString* _Nonnull const OBJInputsSeparateDeviceReason;
+/// The answer of `-openAudioInputs` while the input card locked to the project is not there.
+FOUNDATION_EXPORT NSString* _Nonnull const OBJInputCardAwaitedReason;
 
 // Declared down here with its annotations for the same reason as the constant above: a plain pointer
 // declaration earlier in the file would add a -Wnullability-completeness warning.
