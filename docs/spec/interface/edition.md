@@ -24,4 +24,4 @@ Modèle : [../modele/edition.md](../modele/edition.md) · Son : [../moteur/editi
 
 ## Annulation
 
-- **I-EDI-12** ⌘Z annule, ⌘⇧Z refait, un pas à la fois, y compris dans un consolidé ouvert. **[écart E-EDI-06]** Une série de crans de molette rapprochés compte pour un seul pas.
+- **I-EDI-12** ⌘Z annule, ⌘⇧Z refait, un pas à la fois, y compris dans un consolidé ouvert. Une série de crans de molette rapprochés compte pour un seul pas.

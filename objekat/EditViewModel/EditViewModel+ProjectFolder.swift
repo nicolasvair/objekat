@@ -165,13 +165,7 @@ extension EditViewModel {
         undoStack = undoStack.map(move.rewriting)
         redoStack = redoStack.map(move.rewriting)
         if let clips = clipboard?.clips { clipboard?.clips = move.rewriting(clips) }
-        for i in consolidateEditStack.indices {
-            let session = consolidateEditStack[i]
-            consolidateEditStack[i].originalPlacement = session.originalPlacement.map(move.rewriting)
-            consolidateEditStack[i].openedSubtree = session.openedSubtree.map(move.rewriting)
-            consolidateEditStack[i].mirrorSnapshots = session.mirrorSnapshots.mapValues(move.rewriting)
-            consolidateEditStack[i].itemsAtOpen = move.rewriting(session.itemsAtOpen)
-        }
+        consolidateEditStack = consolidateEditStack.map { move.rewriting($0) }
         consolidateOriginFolders = consolidateOriginFolders.mapValues(move.rewriting)
         if let folder = exportProjectPrefs?.folder { exportProjectPrefs?.folder = move.rewriting(folder) }
         trashedFileUnits = trashedFileUnits.mapValues {
@@ -205,6 +199,16 @@ extension FolderMove {
         var s = snapshot
         s.items = rewriting(snapshot.items)
         s.heldRedo = snapshot.heldRedo.map(rewriting)
+        s.sessions = snapshot.sessions.map { self.rewriting($0) }
+        return s
+    }
+    func rewriting(_ session: ConsolidateEditSession) -> ConsolidateEditSession {
+        var s = session
+        s.originalPlacement = session.originalPlacement.map { self.rewriting($0) }
+        s.openedSubtree = session.openedSubtree.map { self.rewriting($0) }
+        s.mirrorSnapshots = session.mirrorSnapshots.mapValues { self.rewriting($0) }
+        s.itemsAtOpen = rewriting(session.itemsAtOpen)
+        s.openingPoint = session.openingPoint.map { self.rewriting($0) }
         return s
     }
     func rewriting(_ doc: ProjectDocument) -> ProjectDocument {

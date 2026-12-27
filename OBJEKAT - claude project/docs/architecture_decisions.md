@@ -269,6 +269,17 @@ Details that matter:
 - Each mirror aligns on its **snapshot** from before the session, never on its current state: once mirrored it is a group, it no longer has a `sourceOffset` or a `speedRatio` to question, and the alignment would drift on every pass.
 - The mirrors become baked clips again **before the closing's `pushUndo`**: otherwise, undoing a closing would resurrect N live copies of the content, orphans of any session.
 
+**The undo and an open object (December 2026).** ⌘Z takes back one step and leaves the object open (it used to abandon the whole
+edit, like Esc). What makes it sound: **an undo point carries what was open** (`EditSnapshot.sessions`, the session stack as it was),
+and `applySnapshot` restores it with the items. A point of the content therefore never comes back without its session, and
+crossing an opening or a closing, either way, is a step like another. The rest follows:
+
+- The points of a session are FOUND, not counted: those that carry its `token` (`sessionUndoDepth`). The cap of 50 can drop the
+  opening's own point; the session keeps it (`openingPoint`), so undoing the closing still gives the object as it was before.
+- A point taken right after a gesture carries mirrors one step late. They are laid again by the usual wait, on the signature.
+- Comparing two points (a gesture that changes nothing leaves no step) ignores what the mirrors hold: new ids at every laying.
+- While the closing is being rendered, ⌘Z stops the render: that is the step.
+
 The key files: `EditViewModel+Consolidate.swift`, `EditViewModel+Bake.swift` (the bake primitives: the render span, the copy with fresh ids, realigning a restored sub-tree), `SoundObject/ConsolidateDefinition.swift`, `Timeline/SoundBlockView.swift` / `GroupBlockView.swift`, `Timeline/TimelineView+TapHandler.swift`, `Timeline/TimelineKeyHandler.swift`, `Inspector/Synoptic/SynopticView.swift`.
 
 ### Decision: the render isolates through `allowedClips`, no longer by amputating the clone (August 2026)
@@ -311,7 +322,7 @@ The consequence: moving the clone's construction into a thread removes nothing, 
 ### Decision: editing on a double-click (right-clicking no longer modifies anything)
 
 - **Double-click** on a consolidated object = OPEN; **double-clicking again** on the open object = CLOSE (a new bake). It takes priority over unfolding a group and over the MIDI piano roll; resolved geometrically in `handleCanvasTap` (the block stays pure presentation). The children keep their double-click once the object is open.
-- **Cancelling with a rollback**: `Esc`, `⌘Z`, or the arrow button (`arrow.uturn.backward.circle.fill`) at the top right of the block being edited (the click detected geometrically, in the top-right zone).
+- **Cancelling with a rollback**: `Esc` or the arrow button (`arrow.uturn.backward.circle.fill`) at the top right of the block being edited (the click detected geometrically, in the top-right zone).
 - **Right-click**: keeps only "Consolidate" (an ordinary group/clip) and "Deconsolidate" (an instance). No "Open" / "Close" / "Cancel" entry.
 
 ### Decision: explicit states on the block

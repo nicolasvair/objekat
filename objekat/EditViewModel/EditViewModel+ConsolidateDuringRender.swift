@@ -125,6 +125,16 @@ extension EditViewModel {
         }
     }
 
+    /// ⌘Z or Esc while the closing of the open object is being rendered: the closing is what is given up, and the object is
+    /// still open. True when it stopped one; the render's own end does the rest (@see `endCancelledBake`).
+    @discardableResult
+    func stopClosingRender() -> Bool {
+        guard let id = editingPlacementID, isBaking(id), cancelledBakes[id] == nil else { return false }
+        cancelledBakes[id] = false
+        engine?.cancelRender(forObject: (bakeRenderKeys[id] ?? id).uuidString)
+        return true
+    }
+
     /// The end of a stopped render (`finishConsolidate`, before anything else): the partial wave goes,
     /// the user is told when he edited the content. True when the render had been stopped.
     func endCancelledBake(_ id: UUID, wav: URL, name: String?) -> Bool {

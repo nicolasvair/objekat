@@ -234,6 +234,10 @@ re-baked, no cascade). The setting belongs to the object (its definition), not t
   again (the instance gives the content back whole, no duplicate) and the sounds that entered back where they were
   (same parent, lane and start — the old build lost them); the **⌘Z of the commit** does the same. After a commit
   the sounds that left stay outside as ordinary objects, the content no longer holds them.
+- **`edit.undo` / `edit.redo` go through the door of ⌘Z / ⇧⌘Z**, an open object included: one step at a time, the object stays
+  open, the mirrors follow after the usual 0.6 s. Undoing the step of `edit_begin` closes it as it was, `edit.redo` opens it again.
+  During the render of an `edit_commit`, `edit.undo` stops that render and nothing else: the object is still open. After a commit
+  its steps are one. `edit_cancel` asks for `discard` only when something is left to lose. Each marks the project modified.
 - Session format 37 → 38: `objectDefinitions[].closeMode` (absent or unknown = `ask`).
 - Session format 38 → 39: `video` on a clip (the picture of an imported movie: `pixelSize`, `nominalFPS`); absent = an
   ordinary clip, which is every session written before 39. See "Video: the picture" below.

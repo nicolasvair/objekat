@@ -242,17 +242,96 @@ struct EditSnapshot {
     // The playback loop is outside the history (M-AUD-06), unless the gesture after this point carried it along with
     // time or with the tempo: then the point holds it as it was.
     var loop: LoopState? = nil
+    // The consolidated objects OPEN at that moment, the current one last: what `items` shows of them (a stage, mirrors) means
+    // nothing without them. A step back or forward restores both, so it can cross an opening or a closing (I-EDI-12).
+    var sessions: [ConsolidateEditSession] = []
     // The redo steps this point set aside when it was taken: given back if its gesture changes nothing (M-EDI-26).
     var heldRedo: [EditSnapshot] = []
 
     /// Would going from one to the other change anything? The held redo is not part of the state.
     func isSameState(as other: EditSnapshot) -> Bool {
-        items == other.items && stems == other.stems && consolidateDefinitions == other.consolidateDefinitions
+        sessions.map(\.token) == other.sessions.map(\.token) && itemsWithoutMirroredContent == other.itemsWithoutMirroredContent
+            && stems == other.stems && consolidateDefinitions == other.consolidateDefinitions
             && tempo == other.tempo && timeSigNumerator == other.timeSigNumerator && timeSigDenominator == other.timeSigDenominator
             && markerLanes == other.markerLanes && comments == other.comments && fxLinks == other.fxLinks
             && inputChains == other.inputChains && mappingCuts.isEmpty && other.mappingCuts.isEmpty
             && loop == nil && other.loop == nil
     }
+
+    /// `items` without what the live mirrors hold: it is laid again some time after a gesture, with new ids, and the
+    /// content it copies is compared on the open object.
+    private var itemsWithoutMirroredContent: [SoundObject] {
+        let mirrors = Set(sessions.flatMap { $0.mirrorSnapshots.keys })
+        guard !mirrors.isEmpty else { return items }
+        func strip(_ list: [SoundObject]) -> [SoundObject] {
+            list.map { o in
+                guard case .group(let children, let open) = o.kind else { return o }
+                var n = o
+                n.kind = .group(children: mirrors.contains(o.id) ? [] : strip(children), isExpanded: open)
+                return n
+            }
+        }
+        return strip(items)
+    }
+}
+
+/// A consolidated editing session (an element of `EditViewModel.consolidateEditStack`). Opening a
+/// nested consolidated object stacks a child session; closing/cancelling pops it and picks the parent up again.
+struct ConsolidateEditSession: Identifiable {
+    /// The definition being edited.
+    let defID: UUID
+    /// The materialised placement (its content replaces this placement in `items` for the length of the session).
+    let placementID: UUID
+    /// The CONTENT ROOT inside the stage: the one child of the open placement, and the only thing a
+    /// closing renders. The placement itself (`placementID`) is the STAGE — the instance level
+    /// (@see SoundObject.consolidateStage).
+    ///
+    /// A `var`: a content that is a lone clip (or MIDI clip, aux) is ENVELOPED in a new neutral group
+    /// the first time a sound is added to it (@see `wrapSessionContentInGroup`), and that group is
+    /// the content root from then on.
+    var contentRootID: UUID
+    /// The edit-time instant of the position 0 of the wave the instance read when it was opened:
+    /// `startTime − sourceOffset` of the closed placement. The content root was laid to start exactly
+    /// there, and a new wave's own zero is measured against it (@see SoundObject.realignedInstance).
+    let oldWaveZero: Double
+    /// A snapshot of the baked instance BEFORE materialisation (restored as it is by a cancel; also
+    /// the undo point of a commit — the instance as it was opened).
+    var originalPlacement: SoundObject?
+    /// A snapshot of the CONTENT ROOT as laid at opening (its plugin state coming from the sidecar).
+    /// Used to detect "no modification" at closing → the re-bake is skipped.
+    var openedSubtree: SoundObject?
+    /// The OTHER instances, turned into live mirrors for the length of the session: for each, the
+    /// `.clip` placement from BEFORE (restored on closing as on cancelling). It is also what
+    /// serves as the alignment reference on every re-mirroring — the current mirror is a group, it
+    /// no longer has a sourceOffset or a speedRatio to question.
+    var mirrorSnapshots: [UUID: SoundObject] = [:]
+    /// Where each mirror's content root started when the mirror was laid: a mirror MOVED since carries its
+    /// content with it, a mirror TRIMMED does not — the difference is how far its wave's zero travelled.
+    var mirrorRootStarts: [UUID: Double] = [:]
+    /// The content's signature at the last mirror laid: laying an identical mirror again would cost an
+    /// engine rebuild (hence a re-instantiation of plugins) for nothing.
+    var lastMirrorSignature: Data?
+    /// Names this opening on the undo stack: every point taken while it was open carries the session, hence this
+    /// (@see `sessionUndoDepth`). An undone opening keeps it when it is redone.
+    let token = UUID()
+    /// The state just BEFORE the opening, the point it pushed: what the undo of a closing gives back. Kept here
+    /// because the stack drops its oldest points.
+    var openingPoint: EditSnapshot?
+    /// The signature the content had when an undo laid the opened one back. A plugin given its state back may write it
+    /// otherwise than it did (a default value spelled out): the same setting, and nothing to ask or to render about.
+    var openedAgainSignature: Data?
+    /// The project's items as they were just BEFORE the opening (the stage's placement still a closed
+    /// clip). What crosses the content's boundary during the session is read against it: an object that
+    /// lies inside the content now and was somewhere else here ENTERED, and goes back there on a cancel
+    /// or a ⌘Z of the commit (@see `sessionTraffic`). A value copy: the arrays share their storage.
+    var itemsAtOpen: [SoundObject] = []
+    /// The speed the instance had when it was opened (1 for a clip on its wave at speed 1). The session
+    /// plays the content at speed 1 and forwards; what the closing builds goes back to this speed
+    /// (@see SoundObject.closedInstance).
+    var instanceSpeed: Double { originalPlacement?.speedRatio ?? 1.0 }
+    /// Whether the instance played backwards when it was opened.
+    var instanceReversed: Bool { originalPlacement?.isReversed ?? false }
+    var id: UUID { placementID }
 }
 
 struct LoopState: Equatable {
