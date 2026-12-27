@@ -40,7 +40,8 @@ def one(name):
     d = "%s/%s" % (W, name); os.makedirs(d, exist_ok=True)
     cwd = TOOLS if "../objekat" in cmd or "cd tools" in cmd else ROOT
     cmd = re.sub(r"\bcd tools\s*&&\s*", "", cmd)
-    cmd = re.sub(r"/tmp/", d + "/", cmd)
+    cmd = re.sub(r"/tmp\b", d, cmd)
+    cmd = re.sub(r"\s\[[^\]]*\]\s*$", "", cmd)      # an optional argument, as a header writes it
     if " -o " not in cmd: cmd = cmd.replace("swiftc ", "swiftc -o %s/a.out " % d, 1)
     if "&&" not in cmd.split("swiftc", 1)[1]: cmd += " && " + re.search(r" -o (\S+)", cmd).group(1)
     try:

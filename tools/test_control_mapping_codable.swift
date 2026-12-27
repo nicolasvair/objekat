@@ -5,54 +5,8 @@
 // `controlMappings` key and format 40, and the remap a plugin-id repair applies to a mapping (`PluginIDUniqueness`).
 // Same model dependencies as `test_plugin_id_uniqueness.swift`, plus the two ControlMapping files; run from `tools/`:
 //
-//     cd tools && swiftc -parse-as-library \
-//         ../objekat/ControlMapping/ControlMapping.swift \
-//         ../objekat/ControlMapping/MappableAction.swift \
-//         ../objekat/ControlMapping/ControlTargetLaw.swift \
-//         ../objekat/ControlMapping/MappingCutPlanner.swift \
-//         ../objekat/SoundObject/SoundObject.swift \
-//         ../objekat/SoundObject/MidiExpressions.swift ../objekat/SoundObject/MidiSequenceWindow.swift \
-//         ../objekat/Shared/LoopRetrim.swift \
-//         ../objekat/Video/VideoFacet.swift \
-//         ../objekat/SoundObject/RecordInputs.swift \
-//         ../objekat/Inspector/Synoptic/SynopticGraph.swift \
-//         ../objekat/Inspector/Synoptic/SynopticWidthFlow.swift \
-//         ../objekat/SoundObject/ChannelPick.swift \
-//         ../objekat/Shared/SendChain.swift \
-//         ../objekat/SoundObject/Automation.swift \
-//         ../objekat/SoundObject/AutomationCurveMath.swift \
-//         ../objekat/SoundObject/AutomationCurveShape.swift \
-//         ../objekat/SoundObject/Marker.swift \
-//         ../objekat/SoundObject/ChannelMode.swift \
-//         ../objekat/Shared/LaneEntryIndex.swift \
-//         ../objekat/Timeline/ClipEditZonesOverlay.swift \
-//         ../objekat/Shared/ClipEditZone.swift \
-//         ../objekat/Shared/Compat/CompatPolicy.swift \
-//         ../objekat/SoundObject/InputChains.swift \
-//         ../objekat/Shared/LeftPanelLayout.swift \
-//         ../objekat/SoundObject/ConsolidateDefinition.swift \
-//         ../objekat/SoundObject/FadeCurve.swift \
-//         ../objekat/SoundObject/ComposedName.swift \
-//         ../objekat/SoundObject/FXLink.swift \
-//         ../objekat/SoundObject/SendPosition.swift \
-//         ../objekat/Shared/ObjekatPalette.swift \
-//         ../objekat/Shared/ObjectColorChoice.swift \
-//         ../objekat/Shared/Localization.swift \
-//         ../objekat/SoundObject/GainStage.swift ../objekat/SoundObject/DrawnGain.swift \
-//         ../objekat/SoundObject/LegacyGainMigration.swift \
-//         ../objekat/EditViewModel/EditViewModel+Types.swift \
-//         ../objekat/Export/ExportProjectPrefs.swift \
-//         ../objekat/Export/ExportNameTemplate.swift \
-//         ../objekat/Export/RegionExportNaming.swift \
-//         ../objekat/EditViewModel/ProjectPaths.swift \
-//         ../objekat/SoundObject/ConsolidateFolders.swift \
-//         ../objekat/EditViewModel/SessionSchema.swift \
-//         ../objekat/App/LaunchArguments.swift \
-//         ../objekat/Shared/BridgeScope.swift \
-//         ../objekat/Shared/ExtensionCanvasMemory.swift \
-//         ../objekat/SoundObject/PluginIDUniqueness.swift \
-//         test_control_mapping_codable.swift \
-//         -o /tmp/ctlmap && /tmp/ctlmap
+//     cd tools && swiftc -parse-as-library @sound_object.files \
+//         ../objekat/SoundObject/PluginIDUniqueness.swift test_control_mapping_codable.swift -o /tmp/ctlmap && /tmp/ctlmap
 //
 // (The list is the one of `test_plugin_id_uniqueness.swift` plus the six files that model has grown since its head was
 // written — MidiSequenceWindow, LoopRetrim, ClipEditZone, CompatPolicy, InputChains, LeftPanelLayout. If a file is
@@ -138,7 +92,7 @@ enum ControlMappingCodableTest {
                   && !decodes(ControlSource.self, #"{"type":"key","keyCode":1,"modifiers":["hyper"]}"#))
 
             check("source: an unknown type is a decoding error",
-                  !decodes(ControlSource.self, #"{"type":"osc","address":"/a"}"#))
+                  !decodes(ControlSource.self, #"{"type":"gamepad","button":3}"#))
             check("source: classification",
                   !cc.isNoteOrKey && note.isNoteOrKey && chord.isNoteOrKey && cc.isMIDI && note.isMIDI && !chord.isMIDI && chord.isKey)
         }
@@ -175,7 +129,7 @@ enum ControlMappingCodableTest {
             check("target: an unknown ParamRef inside a param is a decoding error",
                   !decodes(ControlTarget.self, "{\"type\":\"param\",\"objectID\":\"\(objectID)\",\"param\":{\"type\":\"warp\"}}"))
             check("target: an unknown switch kind is a decoding error",
-                  !decodes(ControlTarget.self, "{\"type\":\"objectSwitch\",\"objectID\":\"\(objectID)\",\"kind\":\"solo\"}"))
+                  !decodes(ControlTarget.self, "{\"type\":\"objectSwitch\",\"objectID\":\"\(objectID)\",\"kind\":\"hologram\"}"))
 
             check("target: objectID of a target aimed at an object",
                   ControlTarget.param(objectID: objectID, ref: .pan).objectID == objectID
@@ -380,7 +334,7 @@ enum ControlMappingCodableTest {
             let doc = ProjectDocument(items: [], stems: nil, controlMappings: mappings)
             let data = try! encoder.encode(doc)
             let top = (try! JSONSerialization.jsonObject(with: data)) as! [String: Any]
-            check("document: the session is format 41", SessionSchema.formatVersion == 41 && top["version"] as? Int == 41)
+            check("document: the session is in today's format, 41 or later", SessionSchema.formatVersion >= 41 && top["version"] as? Int == SessionSchema.formatVersion)
             check("document: the key is `controlMappings`, an array of 3", (top["controlMappings"] as? [Any])?.count == 3)
             let back = try! decoder.decode(ProjectDocument.self, from: data)
             check("document: round trip keeps every mapping, in order", back.controlMappings == mappings)
@@ -396,7 +350,7 @@ enum ControlMappingCodableTest {
             check("document: a format 39 file reads with no mappings",
                   (try? decoder.decode(ProjectDocument.self, from: Data(v39.utf8)))?.controlMappings == nil)
             check("document: the notice describes the key and the format",
-                  SessionSchema.note.contains { $0.hasPrefix("controlMappings (format 40") } && SessionSchema.note[0].contains("format 41"))
+                  SessionSchema.note.contains { $0.hasPrefix("controlMappings (format 40") } && SessionSchema.note[0].contains("format \(SessionSchema.formatVersion)"))
         }
 
         // MARK: 8. A plugin-id repair moves the mappings aimed at the re-keyed plugin

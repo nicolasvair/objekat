@@ -4,54 +4,8 @@
 // replay of the effect forward and back — the part ⌘Z relies on, including a mapping the hand removed in between.
 // Same model dependencies as `test_control_mapping_codable.swift`, plus the planner; run from `tools/`:
 //
-//     cd tools && swiftc -parse-as-library \
-//         ../objekat/ControlMapping/MappingCutPlanner.swift \
-//         ../objekat/ControlMapping/ControlMapping.swift \
-//         ../objekat/ControlMapping/MappableAction.swift \
-//         ../objekat/ControlMapping/ControlTargetLaw.swift \
-//         ../objekat/SoundObject/SoundObject.swift \
-//         ../objekat/SoundObject/MidiExpressions.swift ../objekat/SoundObject/MidiSequenceWindow.swift \
-//         ../objekat/Shared/LoopRetrim.swift \
-//         ../objekat/Video/VideoFacet.swift \
-//         ../objekat/SoundObject/RecordInputs.swift \
-//         ../objekat/Inspector/Synoptic/SynopticGraph.swift \
-//         ../objekat/Inspector/Synoptic/SynopticWidthFlow.swift \
-//         ../objekat/SoundObject/ChannelPick.swift \
-//         ../objekat/Shared/SendChain.swift \
-//         ../objekat/SoundObject/Automation.swift \
-//         ../objekat/SoundObject/AutomationCurveMath.swift \
-//         ../objekat/SoundObject/AutomationCurveShape.swift \
-//         ../objekat/SoundObject/Marker.swift \
-//         ../objekat/SoundObject/ChannelMode.swift \
-//         ../objekat/Shared/LaneEntryIndex.swift \
-//         ../objekat/Timeline/ClipEditZonesOverlay.swift \
-//         ../objekat/Shared/ClipEditZone.swift \
-//         ../objekat/Shared/Compat/CompatPolicy.swift \
-//         ../objekat/SoundObject/InputChains.swift \
-//         ../objekat/Shared/LeftPanelLayout.swift \
-//         ../objekat/SoundObject/ConsolidateDefinition.swift \
-//         ../objekat/SoundObject/FadeCurve.swift \
-//         ../objekat/SoundObject/ComposedName.swift \
-//         ../objekat/SoundObject/FXLink.swift \
-//         ../objekat/SoundObject/SendPosition.swift \
-//         ../objekat/Shared/ObjekatPalette.swift \
-//         ../objekat/Shared/ObjectColorChoice.swift \
-//         ../objekat/Shared/Localization.swift \
-//         ../objekat/SoundObject/GainStage.swift ../objekat/SoundObject/DrawnGain.swift \
-//         ../objekat/SoundObject/LegacyGainMigration.swift \
-//         ../objekat/EditViewModel/EditViewModel+Types.swift \
-//         ../objekat/Export/ExportProjectPrefs.swift \
-//         ../objekat/Export/ExportNameTemplate.swift \
-//         ../objekat/Export/RegionExportNaming.swift \
-//         ../objekat/EditViewModel/ProjectPaths.swift \
-//         ../objekat/SoundObject/ConsolidateFolders.swift \
-//         ../objekat/EditViewModel/SessionSchema.swift \
-//         ../objekat/App/LaunchArguments.swift \
-//         ../objekat/Shared/BridgeScope.swift \
-//         ../objekat/Shared/ExtensionCanvasMemory.swift \
-//         ../objekat/SoundObject/PluginIDUniqueness.swift \
-//         test_mapping_cut_planner.swift \
-//         -o /tmp/cutplan && /tmp/cutplan
+//     cd tools && swiftc -parse-as-library @sound_object.files \
+//         ../objekat/SoundObject/PluginIDUniqueness.swift test_mapping_cut_planner.swift -o /tmp/cutplan && /tmp/cutplan
 //
 // Exit: 0 if every assertion passes, 1 otherwise.
 

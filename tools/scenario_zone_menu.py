@@ -343,22 +343,17 @@ try:
                   len(lst) == 3 and lst[1].get("definition") and not lst[0].get("definition")
                   and not lst[2].get("definition"),
                   str([(o["kind"], o["start"], o["duration"], o.get("definition")) for o in lst]))
-            # NB: a lone clip is first WRAPPED in a one-item group (an undo point of its own, as in
-            # objects scope: `consolidateWrappingClip`), so the zone costs THREE ⌘Z — isolation, wrap,
-            # bake — where command_api.md says two.
+            # The wrap of a lone clip in its one-item group belongs to the bake's point: two ⌘Z.
             states = []
-            for _ in range(3):
+            for _ in range(2):
                 undo()
                 states.append(on_row(row, kinds=("clip", "group")))
-            check(T("consolidate: ⌘Z #1 takes the bake back (the middle is a plain wrapper group)"),
-                  len(states[0]) == 3 and not any(o.get("definition") for o in states[0]),
+            check(T("consolidate: ⌘Z #1 takes the bake back, its wrap with it (3 plain clips)"),
+                  len(states[0]) == 3 and all(o["kind"] == "clip" for o in states[0]),
                   str([(o["kind"], o["start"]) for o in states[0]]))
-            check(T("consolidate: ⌘Z #2 takes the wrap back (3 plain clips)"),
-                  len(states[1]) == 3 and all(o["kind"] == "clip" for o in states[1]),
-                  str([(o["kind"], o["start"]) for o in states[1]]))
-            check(T("consolidate: ⌘Z #3 gives the clip back whole (THREE undos)"),
-                  len(states[2]) == 1 and states[2][0]["id"] == x and near(states[2][0]["duration"], 6.0),
-                  str(spans(states[2])))
+            check(T("consolidate: ⌘Z #2 gives the clip back whole"),
+                  len(states[1]) == 1 and states[1][0]["id"] == x and near(states[1][0]["duration"], 6.0),
+                  str(spans(states[1])))
 
             # consolidate a GROUP: isolation + bake = the documented two
             project_new()

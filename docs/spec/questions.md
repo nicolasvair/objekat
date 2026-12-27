@@ -42,9 +42,7 @@ Voulu, à étudier avant de décider :
 
 ## Vérifications à faire
 
-- M-APP-07 : un test qui passe en revue les commandes gérant elles-mêmes l'annulation (environ 150) et cherche les crans vides.
 - M-APP-09 : quels réglages de la machine une commande de l'API peut changer, un par un.
-- I-APP-02 : comparer un par un les raccourcis réels avec ceux affichés dans le menu Aide et l'aide des touches.
 - M-CTL-10 : deux appareils MIDI du même nom, débranchés puis rebranchés.
 - I-CTL-05 : une touche du clavier reliée à deux cibles (testé avec un bouton MIDI, pas avec une touche).
 - S-EDI-04 et S-EDI-06 : relire tout le chemin d'un clip sans fichier et d'un clip inversé.
@@ -52,23 +50,16 @@ Voulu, à étudier avant de décider :
 - S-EDI-10 : mesurer le processeur en Release avec 100 puis 1 000 objets, et autant de sons à la fois.
 - I-TIM-05 : relire les refus du reste de l'app (piano-roll, courbes, vidéo, entrées).
 - I-TIM-19, 33 à 37 : à regarder à l'écran (curseurs, formes d'onde, pastilles, nom, fichier introuvable).
-- I-EDI-12 : consolider une zone au milieu d'un clip se défait en 2 ⌘Z ; `scenario_zone_menu.py` en attend 3 et échoue. Dire si c'est le test ou l'app qui a raison.
-- M-MID-07 et M-MID-11 : les tests Swift `group_instrument_rule` et `record_drop_inheritance` ne compilent plus (fichiers manquants dans leur ligne `swiftc`).
 - S-MID-04 : mesurer le calage d'une prise sur une vraie carte, dans les deux cas d'écoute (E-MID-06).
 - M-MID-21 : débrancher une vraie carte pendant une prise ; et si l'app plante, dire si le fichier de la prise est lisible.
-- M-MIX-10, 14, 26 : les tests Swift `send_chain`, `send_position`, `send_bake_policy`, `channel_picks`, `chain_audibility` et `gain_stage_display` ne compilent plus (fichiers manquants dans leur ligne `swiftc`).
 - S-CRB-02 : démarrer la lecture au milieu d'une courbe donne tout de suite la bonne valeur. Aucun test trouvé.
 - M-PLG-04 : superposer plusieurs instruments sur un clip MIDI, à essayer et à écouter.
 - S-PLG-08 : écouter ce qui se passe quand un réglage change la latence d'un plugin pendant la lecture.
 - I-PLG-18 : la barre d'espace avec de vrais plugins ouverts.
 - Plugins isolés : provoquer des plantages non identifiés avant de décider (voir la fin de `moteur/plugins.md`).
-- `scenario_fx_tool.py` et `scenario_plugin_expert.py` échouent sur des commandes ou des champs qui n'existent plus ; le second cherche aussi le plugin d'un objet dupliqué hors du FX link où il est désormais ; `test_gain_reduction_reading.swift` teste un fichier supprimé.
-- Les tests Swift `fx_strip_layout`, `plugin_id_uniqueness`, `legacy_gain_migration` et `input_chains_codable` ne compilent plus.
 - I-LIE-07, M-LIE-09, S-LIE-03, S-LIE-04 : essayer les choix de canal sur un câble et écouter la somme.
 - I-LIE-03 : regarder à l'écran le repère des objets qui partagent un bac.
 - S-LIE-05 : écouter un clip Melodyne, en lecture puis exporté.
-- `scenario_mono_remove.py` (partie F) et `scenario_insertion_width.py` suivent l'ancienne règle de largeur : à revoir en codant E-LIE-05.
-- Les tests Swift `fxlink_divergence` et `manual_link_migration` ne compilent plus.
 - M-AUD-04 : débrancher une vraie carte de sortie pendant la lecture ; le son doit continuer sur une autre carte.
 - S-AUD-06 : mesurer les verrous courts du moteur (`contextLock`, échange du graphe) pendant une lecture chargée.
 - S-EXP-01, 02, 05, 06 : relancer `scenario_render_latency_start.py` et `scenario_loudness.py` ; vérifier l'écrêtage à 0 dBFS sur un fichier relu.

@@ -5,54 +5,8 @@
 // `effectiveChoice` / `engineFold`, `places`, fresh ids, and `SoundObject.sanitisingChannelPicks`
 // (instruments, sends' plugins, the head of a stereo clip becoming `channelMode`).
 //
-//     cd tools && swiftc -parse-as-library \
-//         ../objekat/SoundObject/SoundObject.swift \
-//         ../objekat/Video/VideoFacet.swift \
-//         ../objekat/SoundObject/MidiExpressions.swift ../objekat/SoundObject/MidiSequenceWindow.swift \
-//         ../objekat/Shared/ClipEditZone.swift \
-//         ../objekat/SoundObject/InputChains.swift \
-//         ../objekat/SoundObject/RecordInputs.swift \
-//         ../objekat/Shared/SendChain.swift \
-//         ../objekat/SoundObject/Automation.swift \
-//         ../objekat/SoundObject/AutomationCurveMath.swift \
-//         ../objekat/SoundObject/AutomationCurveShape.swift \
-//         ../objekat/SoundObject/Marker.swift \
-//         ../objekat/SoundObject/ChannelMode.swift \
-//         ../objekat/Shared/LaneEntryIndex.swift \
-//         ../objekat/Timeline/ClipEditZonesOverlay.swift \
-//         ../objekat/SoundObject/ConsolidateDefinition.swift \
-//         ../objekat/SoundObject/FadeCurve.swift \
-//         ../objekat/SoundObject/ComposedName.swift \
-//         ../objekat/SoundObject/FXLink.swift \
-//         ../objekat/SoundObject/SendPosition.swift \
-//         ../objekat/SoundObject/SendMarkerAudit.swift \
-//         ../objekat/SoundObject/ChannelPick.swift \
-//         ../objekat/Inspector/Synoptic/SynopticGraph.swift \
-//         ../objekat/Inspector/Synoptic/SynopticWidthFlow.swift \
-//         ../objekat/Shared/ObjekatPalette.swift \
-//         ../objekat/Shared/ObjectColorChoice.swift \
-//         ../objekat/Shared/Localization.swift \
-//         ../objekat/SoundObject/GainStage.swift ../objekat/SoundObject/DrawnGain.swift \
-//         ../objekat/SoundObject/LegacyGainMigration.swift \
-//         ../objekat/ControlMapping/ControlMapping.swift \
-//         ../objekat/ControlMapping/MappableAction.swift \
-//         ../objekat/ControlMapping/ControlTargetLaw.swift \
-//         ../objekat/EditViewModel/EditViewModel+Types.swift \
-//         ../objekat/EditViewModel/SessionSchema.swift \
-//         ../objekat/App/LaunchArguments.swift \
-//         ../objekat/Shared/BridgeScope.swift \
-//         ../objekat/Shared/ExtensionCanvasMemory.swift \
-//         ../objekat/Shared/LoopRetrim.swift \
-//         ../objekat/Shared/Compat/CompatPolicy.swift \
-//         ../objekat/Export/ExportProjectPrefs.swift \
-//         ../objekat/Shared/LeftPanelLayout.swift \
-//         ../objekat/ControlMapping/MappingCutPlanner.swift \
-//         ../objekat/Export/ExportNameTemplate.swift \
-//         ../objekat/EditViewModel/ProjectPaths.swift \
-//         ../objekat/Export/RegionExportNaming.swift \
-//         ../objekat/SoundObject/ConsolidateFolders.swift \
-//         test_channel_picks.swift \
-//         -o /tmp/test_channel_picks && /tmp/test_channel_picks
+//     cd tools && swiftc -parse-as-library @sound_object.files \
+//         test_channel_picks.swift -o /tmp/test_channel_picks && /tmp/test_channel_picks
 //
 // Exit: 0 if every assertion passes, 1 otherwise.
 

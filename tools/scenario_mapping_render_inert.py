@@ -25,6 +25,12 @@ def held(c):
     return c.send("mapping.overrides")
 
 
+def sound(path):
+    """The sound of a WAV file, its header left out: it carries the date of the export."""
+    d = open(path, "rb").read()
+    return d[d.index(b"data") + 8:]
+
+
 def renders(c):
     s = c.send("consolidate.state")
     return s.get("renders", [])
@@ -105,7 +111,9 @@ def body(c):
         wait(start(out(name + "_ref.wav")))                    # nobody touches anything: what the file must be
         reset(c)
         cc(c, dev, 20, 0.5)
-        at = volume(c, b)
+        at = -6.0                                              # taken or absorbed, B leaves from the reference's level
+        c.send("object.set_gain", {"ids": [b], "db": at})
+        c.send("wait_idle", {"timeout_ms": 30000})
         h = start(out(name + ".wav"))
         for _ in range(200):
             if c.send("export.status").get("phase") not in (None, "preparing"): break
@@ -119,7 +127,7 @@ def body(c):
         c.send("object.set_gain", {"ids": [b], "db": at})
         wait(h)
         c.send("wait_idle", {"timeout_ms": 30000})
-        same = open(out(name + ".wav"), "rb").read() == open(out(name + "_ref.wav"), "rb").read()
+        same = sound(out(name + ".wav")) == sound(out(name + "_ref.wav"))
         check("%s: the file is the one of an export nobody touched" % name, same)
 
     # In another tab: its own mappings work while the first one's project is being exported.

@@ -89,7 +89,7 @@ extension CommandRegistry {
         register("tool.fx_strip",
                  summary: "What the FX tool's mini signal view shows for an object (hovering it under "
                         + "F, drawn INSIDE its block): `entries` — {id, kind: instrument | plugin | "
-                        + "gain_stage | rack, name, enabled, toggle (has a power button), editor (a "
+                        + "gain_stage | rack, name, enabled, editor (a "
                         + "double click opens a window), bin (index into `bins`, or null), branches "
                         + "(a rack), rack (for a plugin inside a parallel block: the index of its "
                         + "rack's entry, else null), branch (its 0-based branch, else null)} in chain "
@@ -98,10 +98,9 @@ extension CommandRegistry {
                         + "name, detached}] (the FX link blocks, framed); `size` {w, h}: the smallest "
                         + "room (points) the labeled reading needs. With `w` and `h`: `layout` — how "
                         + "it is drawn in a block area of that size: {detail: labeled | dots | "
-                        + "folded_dots | count | empty | none, boxes: [{entry, x, y, w, h, power "
-                        + "(has a power zone), folded}], wires (count), bins (frame count)}. A read: "
-                        + "the power button is `plugin.toggle` / the instrument's toggle, the double "
-                        + "click the editor (no window without an interface).",
+                        + "folded_dots | count | empty | none, boxes: [{entry, x, y, w, h, "
+                        + "folded}], wires (count), bins (frame count)}. A read: "
+                        + "on and off is `plugin.toggle`, the double click the editor (no window without an interface).",
                  params: [ParamSpec("id", "uuid", "The object."),
                           ParamSpec("w", "number", required: false, "The area's width, points (with `h`)."),
                           ParamSpec("h", "number", required: false, "The area's height, points (with `w`).")]) { p in

@@ -4,10 +4,10 @@
 
 The hover itself (the mini view drawn inside the hovered block) cannot be driven from here: the
 headless instance has no timeline view. What this proves is the half under it — the MODEL: the
-chain's order left to right, a gain stage with no power button, a parallel block as its branches
+chain's order left to right, a gain stage, a parallel block as its branches
 (each plugin a box of its own, stacked by branch), an FX link's block as a framed group, a send's
-marker skipped — the LAYOUT at a few block sizes (labeled → dots → "n FX"), and that the power
-button (the signal view's own function) is one undo point. The geometry is asserted by
+marker skipped — the LAYOUT at a few block sizes (labeled → dots → "n FX"), and that
+turning a plugin on or off (the signal view's own function) is one undo point. The geometry is asserted by
 `tools/test_fx_strip_layout.swift`.
 
     objekat.app/Contents/MacOS/objekat --headless --api --no-audio --no-recent --socket=/tmp/o.sock
@@ -75,11 +75,11 @@ with ObjekatClient(SOCK) as c:
     chain_ids = [p["id"] for p in top() if not p.get("is_rack")]
     check("the strip reads the chain left to right, in its order", ids == chain_ids, "%s vs %s" % (ids, chain_ids))
     kinds = {e["id"]: e for e in s["entries"]}
-    check("a plugin: a power button and an editor",
-          kinds[eq]["kind"] == "plugin" and kinds[eq]["toggle"] and kinds[eq]["editor"], str(kinds[eq]))
+    check("a plugin: a box with an editor",
+          kinds[eq]["kind"] == "plugin" and kinds[eq]["editor"], str(kinds[eq]))
     gs = [e for e in s["entries"] if e["kind"] == "gain_stage"]
-    check("a gain stage: a box with NO power button and no editor",
-          len(gs) == 1 and not gs[0]["toggle"] and not gs[0]["editor"], str(gs))
+    check("a gain stage: a box with no editor",
+          len(gs) == 1 and not gs[0]["editor"], str(gs))
 
     # --- on / off through the strip's door (the signal view's) -----------------------------------
     cmd("plugin.toggle", host=X, plugin=eq)
@@ -93,13 +93,12 @@ with ObjekatClient(SOCK) as c:
     cmd("plugin.branch", host=X, at=order.index(comp))
     s = strip()
     racks = [i for i, e in enumerate(s["entries"]) if e["kind"] == "rack"]
-    check("a parallel block: one carrier entry, with its branch count, no power button",
+    check("a parallel block: one carrier entry, with its branch count, no editor",
           len(racks) == 1 and s["entries"][racks[0]]["branches"] == 2
-          and not s["entries"][racks[0]]["toggle"] and not s["entries"][racks[0]]["editor"], str(racks))
+          and not s["entries"][racks[0]]["editor"], str(racks))
     inner = [e for e in s["entries"] if e["rack"] == (racks[0] if racks else -1)]
-    check("…and its plugins ARE entries, with their branch and a power button",
-          comp in [e["id"] for e in inner] and all(e["branch"] is not None for e in inner)
-          and any(e["toggle"] for e in inner), str(inner))
+    check("…and its plugins ARE entries, with their branch",
+          comp in [e["id"] for e in inner] and all(e["branch"] is not None for e in inner), str(inner))
     tree_racks = [n for n in s["tree"] if isinstance(n, dict)]
     check("the tree holds the block with its branches",
           len(tree_racks) == 1 and len(tree_racks[0]["branches"]) == 2, str(s["tree"]))
@@ -111,9 +110,8 @@ with ObjekatClient(SOCK) as c:
     trunk = [i for i, e in enumerate(s["entries"]) if e["rack"] is None and e["kind"] != "rack"]
     check("…the branch's plugin sits off the trunk's row (stacked)",
           ci in byentry and any(byentry[t]["y"] != byentry[ci]["y"] for t in trunk if t in byentry))
-    small = cmd("tool.fx_strip", id=X, w=200, h=12)["layout"]
-    check("a thin block: dots, no power zone", small["detail"] in ("dots", "folded_dots")
-          and not any(b["power"] for b in small["boxes"]), str(small)[:200])
+    small = cmd("tool.fx_strip", id=X, w=200, h=18)["layout"]
+    check("a thin block: dots", small["detail"] in ("dots", "folded_dots"), str(small)[:200])
     tiny = cmd("tool.fx_strip", id=X, w=40, h=18)["layout"]
     check("a narrow block: n FX", tiny["detail"] == "count", str(tiny))
     E = cmd("object.add", path=BIP, lane=6, start=0.0)["id"]
@@ -133,14 +131,14 @@ with ObjekatClient(SOCK) as c:
     check("one bin, named", len(s["bins"]) == 1 and s["bins"][0]["name"] == "Bin"
           and s["bins"][0]["detached"] is False, str(s["bins"]))
     inbin = [e for e in s["entries"] if e["bin"] == 0]
-    check("the bin's plugin sits in it, with its power button",
-          len(inbin) == 1 and inbin[0]["name"] and inbin[0]["toggle"], str(inbin))
+    check("the bin's plugin sits in it",
+          len(inbin) == 1 and inbin[0]["name"], str(inbin))
     check("the trunk's boxes are outside it", all(e["bin"] is None for e in s["entries"] if e not in inbin))
     lb = cmd("tool.fx_strip", id=X, w=900, h=90)["layout"]
     check("the labeled layout frames the bin", lb["bins"] == 1, str(lb["bins"]))
     # The bin's toggle goes through the bin (the definition): the instance shows it.
     cmd("plugin.toggle", host=X, plugin=inbin[0]["id"])
-    check("a bin plugin turned off through the strip's door reads off",
+    check("a bin plugin turned off reads off in the strip",
           next(e for e in strip()["entries"] if e["id"] == inbin[0]["id"])["enabled"] is False)
     cmd("edit.undo")
 

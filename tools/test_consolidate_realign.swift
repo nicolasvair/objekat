@@ -13,61 +13,12 @@
 //
 // Same compile line as `test_consolidate_content_root.swift`, plus the two files under test:
 //
-//     swiftc -parse-as-library \
-//         ../objekat/App/LaunchArguments.swift \
-//         ../objekat/ControlMapping/ControlMapping.swift \
-//         ../objekat/ControlMapping/MappableAction.swift \
-//         ../objekat/ControlMapping/ControlTargetLaw.swift \
-//         ../objekat/EditViewModel/EditViewModel+Types.swift \
-//         ../objekat/Export/ExportProjectPrefs.swift \
-//         ../objekat/Export/ExportNameTemplate.swift \
-//         ../objekat/Export/RegionExportNaming.swift \
-//         ../objekat/EditViewModel/ProjectPaths.swift \
-//         ../objekat/SoundObject/ConsolidateFolders.swift \
-//         ../objekat/EditViewModel/SessionSchema.swift \
-//         ../objekat/Inspector/Synoptic/SynopticGraph.swift \
-//         ../objekat/Inspector/Synoptic/SynopticWidthFlow.swift \
-//         ../objekat/Shared/BridgeScope.swift \
-//         ../objekat/Shared/LaneEntryIndex.swift \
-//         ../objekat/Shared/Localization.swift \
-//         ../objekat/Shared/LoopRetrim.swift \
-//         ../objekat/Shared/ObjectColorChoice.swift \
-//         ../objekat/Shared/ObjekatPalette.swift \
-//         ../objekat/Shared/ExtensionCanvasMemory.swift \
-//         ../objekat/Shared/SendChain.swift \
-//         ../objekat/SoundObject/Automation.swift \
-//         ../objekat/SoundObject/AutomationCurveMath.swift \
-//         ../objekat/SoundObject/AutomationCurveShape.swift \
-//         ../objekat/SoundObject/ChannelMode.swift \
-//         ../objekat/SoundObject/ChannelPick.swift \
-//         ../objekat/SoundObject/ComposedName.swift \
+//     swiftc -parse-as-library @sound_object.files \
 //         ../objekat/SoundObject/ConsolidateContentRoot.swift \
-//         ../objekat/SoundObject/ConsolidateDefinition.swift \
 //         ../objekat/SoundObject/ConsolidateInstanceStage.swift \
-//         ../objekat/SoundObject/ConsolidateRealign.swift \
-//         ../objekat/SoundObject/CrossProjectImport.swift \
-//         ../objekat/SoundObject/FXLink.swift \
-//         ../objekat/SoundObject/FadeCurve.swift \
-//         ../objekat/SoundObject/GainStage.swift ../objekat/SoundObject/DrawnGain.swift \
-//         ../objekat/SoundObject/LegacyGainMigration.swift \
-//         ../objekat/SoundObject/Marker.swift \
-//         ../objekat/SoundObject/MidiExpressions.swift ../objekat/SoundObject/MidiSequenceWindow.swift \
-//         ../objekat/SoundObject/PluginIDReport.swift \
-//         ../objekat/SoundObject/PluginIDUniqueness.swift \
-//         ../objekat/SoundObject/RecordInputs.swift \
-//         ../objekat/SoundObject/SendMarkerAudit.swift \
-//         ../objekat/SoundObject/SendPosition.swift \
-//         ../objekat/SoundObject/SoundObject.swift \
-//         ../objekat/Video/VideoFacet.swift \
-//         ../objekat/Timeline/ClipEditZonesOverlay.swift \
-//         ../objekat/Shared/Compat/CompatPolicy.swift \
-//         ../objekat/SoundObject/InputChains.swift \
-//         ../objekat/Shared/ClipEditZone.swift \
-//         ../objekat/Shared/LeftPanelLayout.swift \
-//         ../objekat/ControlMapping/MappingCutPlanner.swift \
-//         ../objekat/SoundObject/GroupComments.swift \
-//         test_consolidate_realign.swift \
-//         -o /tmp/ccra && /tmp/ccra
+//         ../objekat/SoundObject/ConsolidateRealign.swift ../objekat/SoundObject/CrossProjectImport.swift \
+//         ../objekat/SoundObject/PluginIDReport.swift ../objekat/SoundObject/PluginIDUniqueness.swift \
+//         ../objekat/SoundObject/GroupComments.swift test_consolidate_realign.swift -o /tmp/ccra && /tmp/ccra
 //
 // Exit: 0 if every assertion passes, 1 otherwise.
 

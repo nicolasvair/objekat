@@ -2,70 +2,10 @@
 // main serial chain) — and `ObjectPlugin.withGainStageStoredValues`, the model's mirror of a stage's
 // live value, asserted with no screen and no engine.
 //
-//     swiftc -parse-as-library \
-//         ../objekat/SoundObject/SoundObject.swift \
-//         ../objekat/Video/VideoFacet.swift \
-//         ../objekat/SoundObject/RecordInputs.swift \
-//         ../objekat/SoundObject/ChannelPick.swift \
-//         ../objekat/Shared/SendChain.swift \
-//         ../objekat/SoundObject/Automation.swift \
-//         ../objekat/SoundObject/AutomationCurveMath.swift \
-//         ../objekat/SoundObject/Marker.swift \
-//         ../objekat/SoundObject/ChannelMode.swift \
-//         ../objekat/Shared/LaneEntryIndex.swift \
-//         ../objekat/Timeline/ClipEditZonesOverlay.swift \
-//         ../objekat/SoundObject/ConsolidateDefinition.swift \
-//         ../objekat/SoundObject/FadeCurve.swift \
-//         ../objekat/SoundObject/ComposedName.swift \
-//         ../objekat/SoundObject/FXLink.swift \
-//         ../objekat/SoundObject/SendPosition.swift \
-//         ../objekat/SoundObject/SendMarkerAudit.swift \
-//         ../objekat/SoundObject/GainStage.swift \
-//         ../objekat/SoundObject/LegacyGainMigration.swift \
-//         ../objekat/Shared/ObjekatPalette.swift \
-//         ../objekat/Shared/ObjectColorChoice.swift \
-//         ../objekat/Shared/Localization.swift \
-//         ../objekat/ControlMapping/ControlMapping.swift \
-//         ../objekat/ControlMapping/MappableAction.swift \
-//         ../objekat/ControlMapping/ControlTargetLaw.swift \
-//         ../objekat/EditViewModel/EditViewModel+Types.swift \
-//         ../objekat/EditViewModel/SessionSchema.swift \
-//         ../objekat/App/LaunchArguments.swift \
-//         ../objekat/SoundObject/CrossProjectImport.swift \
-//         ../objekat/SoundObject/PluginIDUniqueness.swift \
-//         ../objekat/SoundObject/PluginIDReport.swift \
-//         ../objekat/Shared/BridgeScope.swift \
-//         ../objekat/Shared/ExtensionCanvasMemory.swift \
-//         ../objekat/Shared/LoopRetrim.swift \
-//         ../objekat/SoundObject/MidiExpressions.swift ../objekat/SoundObject/MidiSequenceWindow.swift \
-//         ../objekat/Inspector/Synoptic/SynopticWidthFlow.swift \
-//         ../objekat/SoundObject/AutomationCurveShape.swift \
-//         ../objekat/Shared/ClipEditZone.swift \
-//         ../objekat/Shared/Compat/CompatPolicy.swift \
-//         ../objekat/Export/ExportProjectPrefs.swift \
-//         ../objekat/SoundObject/InputChains.swift \
-//         ../objekat/Shared/LeftPanelLayout.swift \
-//         ../objekat/ControlMapping/MappingCutPlanner.swift \
-//         ../objekat/SoundObject/GroupComments.swift \
-//         ../objekat/Inspector/Synoptic/SynopticGraph.swift \
-//         ../objekat/Export/ExportNameTemplate.swift \
-//         ../objekat/EditViewModel/ProjectPaths.swift \
-//         ../objekat/Export/RegionExportNaming.swift \
-//         ../objekat/SoundObject/ConsolidateFolders.swift \
-//         ../objekat/Shared/VideoTimeMap.swift ../objekat/Shared/VideoTransform.swift \
-//         ../objekat/Video/VideoEffectChain.swift \
-//         ../objekat/SoundObject/SoundObject+Speed.swift \
-//         ../objekat/SoundObject/SpeedWarp.swift \
-//         ../objekat/ControlMapping/CustomScriptBinding.swift \
-//         ../objekat/Shared/EditorWindowLock.swift \
-//         ../objekat/Shared/VideoCurves.swift \
-//         ../objekat/Shared/VideoHydra.swift \
-//         ../objekat/Shared/WaveformShaping.swift ../objekat/SoundObject/DrawnGain.swift \
-//         ../objekat/Inspector/Synoptic/SynopticBranchRun.swift \
-//         ../objekat/Shared/SeriesLocation.swift \
-//         ../objekat/ControlMapping/OSCSettings.swift \
-//         test_gain_stage_display.swift \
-//         -o /tmp/gsd && /tmp/gsd
+//     swiftc -parse-as-library @sound_object.files \
+//         ../objekat/SoundObject/CrossProjectImport.swift ../objekat/SoundObject/PluginIDUniqueness.swift \
+//         ../objekat/SoundObject/PluginIDReport.swift ../objekat/SoundObject/GroupComments.swift \
+//         test_gain_stage_display.swift -o /tmp/gsd && /tmp/gsd
 //
 // (the same file list as test_legacy_gain_migration.swift, this file in its place).
 //
