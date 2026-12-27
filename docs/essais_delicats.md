@@ -48,7 +48,7 @@ Suivi : ☐ pas essayé · ✅ bon · ❌ problème.
 - ☐ Fondu de sortie sur le groupe : la réverbe s'éteint avec lui.
 - ☐ Bouger volume et pan en lecture : pas de clic.
 
-**Fait par la nuit** : codé dans les deux moteurs, branche locale `delicat/E-MIX-18` (patch moteur 0064, non publié).
+**Fait par la nuit** : codé dans les deux moteurs, branche locale `delicat/E-MIX-18` (patch moteur 0064, publié).
 Prouvé sur exports : 3 points de prise × suivi ou non × 0, 1, 2 groupes, valeurs et courbes, bords et fondus, groupe en boucle, aux dans le groupe du dessus, plugins sur l'envoi, solo de l'aux, groupe muet, export en arrière-plan ; un projet au format 56 ; gestes au hasard défaits et refaits.
 Pas prouvé : l'absence de clic en lecture, l'aspect du bouton et du message.
 Changé par rapport au plan : un ancien projet peut aussi sonner autrement là où un envoi porte des plugins (ils passent maintenant avant le volume) ou sort d'un groupe qui a un fondu ou coupe l'objet ; le message liste ces objets.
@@ -181,7 +181,7 @@ Ajouté au plan : poser un objet au milieu d'un groupe en boucle ne troue plus s
 - ☐ Sur ton projet le plus lourd, à la plus petite taille de bloc.
 - ☐ ⌘Z en lecture juste après.
 
-**Fait par la nuit** : codé, branche locale `delicat/E-EDI-07` (patch moteur 0065, non publié). Seul le moteur Tracktion était en faute ; le Rust était déjà exact.
+**Fait par la nuit** : codé, branche locale `delicat/E-EDI-07` (patch moteur 0065, publié). Seul le moteur Tracktion était en faute ; le Rust était déjà exact.
 Prouvé sur la sortie de la carte simulée, à l'échantillon près contre la même lecture sans coupe : environ 300 coupes par moteur, devant et derrière la tête, blocs de 64, 256 et 1024 ; son simple, vitesse 1,07, fichier 44,1 kHz, boucle, son inversé, groupe, groupe dans un projet de 150 groupes, ⌘Z après chaque coupe. Et sur export : 25 coupes donnent le même fichier.
 Pas prouvé : la note MIDI tenue, une réverbe (le plugin du morceau droit est une copie neuve, sa queue ne passe pas la coupe), une courbe de vitesse, une vraie carte, un gros projet réel.
 
@@ -198,7 +198,7 @@ Pas prouvé : la note MIDI tenue, une réverbe (le plugin du morceau droit est u
 - ☐ La forme d'onde montre-t-elle bien ce qu'on entend ?
 - ☐ Consolider le tout : même son.
 
-**Fait par la nuit** : codé, branche locale `delicat/E-GRP-06` (partie de `delicat/E-EDI-07` ; patch moteur 0066, non publié).
+**Fait par la nuit** : codé, branche locale `delicat/E-GRP-06` (partie de `delicat/E-EDI-07` ; patch moteur 0066, publié).
 Prouvé sur des exports relus, deux moteurs, contre un calcul Python à part : les 8 combinaisons sur 10 tours (et à 0,5, 1,07 et 1,5) ; bords tirés, repères déplacés, coupes, zones supprimées ou collées, clip recouvert, dans un groupe, dans un groupe en boucle, sous le zéro, enregistré puis rouvert, consolidé et rouvert ; lecture sur la carte simulée ; 6 séries de 30 gestes au hasard, tout annulé puis tout refait : même projet, même son. Le modèle de la forme d'onde dit la même place du fichier que le calcul, au repos et pendant qu'on tire un bord.
 Pas prouvé : le dessin lui-même (rien n'a été regardé), l'écoute, une vraie carte. Les 48 échantillons de fichier de chaque côté d'une jointure de tour (96 pour un consolidé et aux bouts du fichier) sont laissés de côté : les deux moteurs y arrondissent le saut.
 

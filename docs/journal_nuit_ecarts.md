@@ -334,7 +334,7 @@ Branche partie de `delicat/E-AUD-06` (elle touche la même carte simulée).
 
 ## L'union : `feat/ecarts-tout`
 
-Partie de `feat/ecarts`, moteur sur la branche locale `delicat/tout` (patchs 0064, 0065 et 0066, non publiés). Les 13 délicats y sont, aucun n'a été laissé dehors.
+Partie de `feat/ecarts`, moteur sur la branche locale `delicat/tout` (patchs 0064, 0065 et 0066, publiés depuis sur le fork). Les 13 délicats y sont, aucun n'a été laissé dehors.
 
 - **Choix faits en réunissant** : un fichier relancé qui est resté le même n'est pas recadré (E-PRJ-04), sinon sa boucle est respectée (E-GRP-06). Une courbe de vitesse peut aller avec une boucle, jamais avec une image. ⌘Z pendant la fermeture d'un consolidé vidéo arrête aussi l'écriture de l'image : aucune des deux branches ne le faisait seule.
 - **Croisements** : `scenario_crossings.py`, vert sur les deux moteurs. Dans un consolidé ouvert : bouton de plugin, extension, clip inversé en boucle, changement d'onglet, tout annuler, tout refaire, fermer, enregistrer, rouvrir. Un groupe en boucle qui contient un clip en boucle, inversé, sous une courbe, avec un envoi : cinq coupes, bords tirés, tête supprimée. Une image consolidée en boucle, inversée, accélérée.

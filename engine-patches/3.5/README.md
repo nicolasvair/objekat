@@ -702,7 +702,7 @@ Checked as still biting: `develop` still had the linear `std::find`.
   leaves its group follows the group's window, fades, volume and pan (S-MIX-16), which live on the GROUP's time, while the child
   of a looping group reads a folded one. `ContainerClipNode` names its frame (clip, time, the outer frame) on the thread that
   processes its content, and `BridgeTapNode` hands the chain of frames to the source (`processTapAncestors`). A tap in no
-  container receives null. Commit `29f0820276d` (local branch `delicat/tout`, on top of 0062; alone, `6d52266a178` on `delicat/0064-envoi-suit-groupes`), **not published**.
+  container receives null. Commit `29f0820276d` (local branch `delicat/tout`, on top of 0062; alone, `6d52266a178` on `delicat/0064-envoi-suit-groupes`), published on the fork (`objekat-patches-3.5`).
   `0063` is reserved by another local branch.
 - `0065` — **a clip cut while playing is heard as if it had not been cut** (27 December 2026; `tools/scenario_live_cut.py`).
   Five things made the handover audible: the sinc reader started with an empty filter (some 25 wrong samples: it now reads what
@@ -711,7 +711,7 @@ Checked as still biting: `develop` still had the linear `std::find`.
   the next graph, which gave the new content to the old graph (it now hands over its time only); a reversed or proxied clip
   released its file 600 ms after ANY change, silencing every clip that reads it; and nobody could tell when the audio thread had
   taken the new graph (`isNewPlaybackGraphPending`). Commit `a7f2e261044` (local branch `delicat/tout`, on top of
-  0064; alone, `a54fec25221` on `delicat/0065-coupe-en-lecture`: the two meet in `ContainerClipNode::process`), **not published**.
+  0064; alone, `a54fec25221` on `delicat/0065-coupe-en-lecture`: the two meet in `ContainerClipNode::process`), published on the fork (`objekat-patches-3.5`).
 - `0066` — **a clip under a speed curve keeps to the curve, and an abandoned reversal leaves no file** (27 December 2026;
   `tools/scenario_loop_reverse_speed.py`). The resampler slides from the ratio of one block to the next one's over the block, so
   under a curve it read less than the block spans and lagged by some 130 samples x (speed - 1): the block is now read in slices of
@@ -719,7 +719,7 @@ Checked as still biting: `develop` still had the linear `std::find`.
   last clip had gone (grouped, undone, another project opened) took the cancellation for a failure and copied the FORWARD file in
   place of the reversed one: every later clip on that file, played backwards, was heard forwards for the whole session. **A project
   with a speed curve sounds a few milliseconds at most away from before.** Commit `7f9bfa1cecd` (local branch
-  `delicat/tout`, on top of 0065; alone, `d008a77a036` on `delicat/0066-courbe-a-l-heure`), **not published**. The next free number is `0067`.
+  `delicat/tout`, on top of 0065; alone, `d008a77a036` on `delicat/0066-courbe-a-l-heure`), published on the fork (`objekat-patches-3.5`). The next free number is `0067`.
 
 **Not carried over:** the 3.2 series' `0002-wavenode-dynamic-offset-time-for-varispeed` (the
 `.patch` file no longer exists anywhere; the commit it carried survives only on the local engine
