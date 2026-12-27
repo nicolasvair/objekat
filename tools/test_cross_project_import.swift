@@ -9,75 +9,12 @@
 // SwiftUI one an incomplete file list resolves to instead), the two files that override needs in
 // turn: LaunchArguments (SessionSchema's `_readme`) and SessionSchema itself.
 //
-//     swiftc -parse-as-library \
-//         ../objekat/SoundObject/SoundObject.swift \
-//         ../objekat/Video/VideoFacet.swift \
-//         ../objekat/Inspector/Synoptic/SynopticGraph.swift \
-//         ../objekat/Inspector/Synoptic/SynopticWidthFlow.swift \
-//         ../objekat/SoundObject/ChannelPick.swift \
-//         ../objekat/Shared/SendChain.swift \
-//         ../objekat/SoundObject/Automation.swift \
-//         ../objekat/SoundObject/AutomationCurveMath.swift \
-//         ../objekat/SoundObject/AutomationCurveShape.swift \
-//         ../objekat/SoundObject/Marker.swift \
+//     swiftc -parse-as-library @sound_object.files \
 //         ../objekat/SoundObject/GroupComments.swift \
-//         ../objekat/SoundObject/MidiExpressions.swift ../objekat/SoundObject/MidiSequenceWindow.swift \
-//         ../objekat/Shared/LoopRetrim.swift \
-//         ../objekat/SoundObject/ChannelMode.swift \
-//         ../objekat/Shared/LaneEntryIndex.swift \
-//         ../objekat/SoundObject/ConsolidateDefinition.swift \
-//         ../objekat/SoundObject/FadeCurve.swift \
-//         ../objekat/SoundObject/ComposedName.swift \
-//         ../objekat/SoundObject/FXLink.swift \
-//         ../objekat/SoundObject/SendPosition.swift \
-//         ../objekat/SoundObject/SendMarkerAudit.swift \
-//         ../objekat/Shared/ObjekatPalette.swift \
-//         ../objekat/Shared/ObjectColorChoice.swift \
-//         ../objekat/Shared/Localization.swift \
-//         ../objekat/SoundObject/GainStage.swift ../objekat/SoundObject/DrawnGain.swift \
-//         ../objekat/SoundObject/LegacyGainMigration.swift \
-//         ../objekat/ControlMapping/ControlMapping.swift \
-//         ../objekat/ControlMapping/MappableAction.swift \
-//         ../objekat/ControlMapping/ControlTargetLaw.swift \
-//         ../objekat/EditViewModel/EditViewModel+Types.swift \
-//         ../objekat/EditViewModel/SessionSchema.swift \
-//         ../objekat/App/LaunchArguments.swift ../objekat/CommandAPI/JSONValue.swift \
 //         ../objekat/SoundObject/CrossProjectImport.swift \
-//         ../objekat/SoundObject/InputChains.swift \
-//         ../objekat/Export/ExportProjectPrefs.swift \
-//         ../objekat/Shared/LeftPanelLayout.swift \
-//         ../objekat/Shared/ClipEditZone.swift \
-//         ../objekat/Export/ExportNameTemplate.swift \
-//         ../objekat/EditViewModel/ProjectPaths.swift \
-//         ../objekat/Export/RegionExportNaming.swift \
-//         ../objekat/SoundObject/ConsolidateFolders.swift \
-//         ../objekat/ControlMapping/MappingCutPlanner.swift \
-//         ../objekat/SoundObject/RecordInputs.swift \
 //         ../objekat/SoundObject/PluginIDUniqueness.swift \
 //         ../objekat/SoundObject/PluginIDReport.swift \
-//         ../objekat/Shared/BridgeScope.swift \
-//         ../objekat/Shared/ExtensionCanvasMemory.swift \
-//         ../objekat/Shared/VideoTimeMap.swift \
-//         ../objekat/SoundObject/HeldLength.swift \
-//         ../objekat/SoundObject/SoundObject+Speed.swift \
-//         ../objekat/Video/VideoEffectChain.swift \
-//         ../objekat/SoundObject/SpeedWarp.swift \
-//         ../objekat/ControlMapping/CustomScriptBinding.swift \
-//         ../objekat/ControlMapping/OSCSettings.swift \
-//         ../objekat/Shared/EditorWindowLock.swift \
-//         ../objekat/Shared/VideoCurves.swift \
-//         ../objekat/Shared/VideoHydra.swift \
-//         ../objekat/Shared/VideoTransform.swift \
-//         ../objekat/Shared/WaveformShaping.swift \
-//         ../objekat/Inspector/Synoptic/SynopticBranchRun.swift \
-//         ../objekat/Shared/SeriesLocation.swift \
-//         test_cross_project_import.swift \
-//         -o /tmp/cpi && /tmp/cpi
-//
-// (List refreshed for Lot D: `EditViewModel+Types.swift` now drags in the types of the session
-// document — InputChains, ExportProjectPrefs and its naming/paths units, LeftPanelState,
-// ClipEditZone, the mapping-cut planner, ConsolidateFolders — and the comments of a group live
-// in `GroupComments.swift`. `ClipEditZonesOverlay.swift` is no longer needed.)
+//         test_cross_project_import.swift -o /tmp/cpi && /tmp/cpi
 //
 // Exit: 0 if every assertion passes, 1 otherwise.
 

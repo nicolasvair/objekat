@@ -15,6 +15,7 @@
 ../objekat/Inspector/Synoptic/SynopticBranchRun.swift
 ../objekat/Inspector/Synoptic/SynopticGraph.swift
 ../objekat/Inspector/Synoptic/SynopticWidthFlow.swift
+../objekat/Shared/AudioLocks.swift
 ../objekat/Shared/BridgeScope.swift
 ../objekat/Shared/ClipEditZone.swift
 ../objekat/Shared/ClipReading.swift
