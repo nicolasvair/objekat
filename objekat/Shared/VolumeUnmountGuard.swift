@@ -3,7 +3,7 @@ import DiskArbitration
 
 // MARK: - The unmount approval (DiskArbitration)
 //
-// OBJEKAT's files are read through descriptors the ENGINE holds (engine patch 0054: nothing outside the boot
+// OBJEKAT's files are read through descriptors the ENGINE holds (nothing outside the boot
 // disk is memory-mapped any more, so a vanished volume can no longer kill the process). A descriptor still
 // keeps the volume BUSY, though: a normal eject — Finder, `diskutil eject`, `hdiutil detach` — is refused
 // ("Resource busy") until somebody lets go. DiskArbitration asks every client that registered an APPROVAL

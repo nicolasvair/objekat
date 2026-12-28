@@ -1082,7 +1082,7 @@ extension EditViewModel {
     // MARK: - Listening while it renders
 
     /// Play / stop the listening. It reads the file BEING WRITTEN — valid the whole way through,
-    /// Tracktion's writer rewriting its header every six seconds of audio. @see ExportAudition
+    /// the writer brings its header up to date every six seconds of audio. @see ExportAudition
     func toggleExportAudition() {
         if exportAudition.isPlaying { exportAudition.stop(); return }
         guard let job = exportJob else { return }

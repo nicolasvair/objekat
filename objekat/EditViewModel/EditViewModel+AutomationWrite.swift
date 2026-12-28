@@ -142,7 +142,7 @@ extension EditViewModel {
 
     /// Ends the live write: the curve keeps what was written, without the provisional hold, and
     /// every curve of the object is pushed once (which also settles the engine's bookkeeping of
-    /// plugin curves, @see pushAutomation). Idempotent.
+    /// plugin curves). Idempotent.
     func endAutomationWrite() {
         guard let s = automationWrite else { return }
         s.timer?.invalidate()
@@ -151,7 +151,6 @@ extension EditViewModel {
         automationWriteTarget = nil
         guard s.writer.hasWritten, find(id: s.target.objectID) != nil else { return }
         layAutomationWrite(s, holding: false)
-        pushAutomation(s.target.objectID)
     }
 
     /// One tick: the hand's value at the playhead, into the writer, into the model, to the engine.
@@ -173,16 +172,9 @@ extension EditViewModel {
             s.undoPushed = true
         }
         let created = layAutomationWrite(s, holding: true)
-        guard let obj = find(id: s.target.objectID) else { return }
-        if created {
-            // The row's first point: a send at -∞ has no engine plugin yet (@see
-            // addAutomationPoint), and a plugin curve enters the push's bookkeeping.
-            if case .send(let auxID) = s.target.param {
-                syncSendEngine(objectID: s.target.objectID, auxID: auxID)
-            }
-            pushAutomation(obj)
-        } else {
-            pushAutomationCurve(s.target.param, on: obj)
+        // The row's first point: a send at -∞ is not laid yet (@see addAutomationPoint).
+        if created, case .send(let auxID) = s.target.param {
+            syncSendEngine(objectID: s.target.objectID, auxID: auxID)
         }
     }
 
@@ -204,16 +196,4 @@ extension EditViewModel {
         return created
     }
 
-    /// Pushes ONE curve of an object — the live write's push, at the tick's rate. The full
-    /// `pushAutomation` pushes every curve of the object (and sweeps the stale plugin ones); a
-    /// write that touches one row has no reason to pay for the others thirty times a second.
-    func pushAutomationCurve(_ ref: ParamRef, on object: SoundObject) {
-        guard let engine, let t = Self.engineTarget(for: ref) else { return }
-        engine.setAutomationCurve(engineCurvePoints(ref, on: object),
-                                  forObject: object.id.uuidString,
-                                  target: t.target,
-                                  targetKey: t.key,
-                                  paramID: t.paramID)
-        if ref == .volume || ref == .pan { pushFollowMix(object) }
-    }
 }

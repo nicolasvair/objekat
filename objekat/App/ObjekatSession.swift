@@ -4,7 +4,7 @@ import Perception
 /// An Objekat session: the engine, the document, and the TRANSPORT state that ties them.
 ///
 /// WHY THIS TYPE — that transport state (`isPlaying`, playhead position, pause,
-/// the Tracktion loop) used to live as `@State` in `ContentView`. Two consequences: it only
+/// the engine's loop) used to live as `@State` in `ContentView`. Two consequences: it only
 /// existed while a view was showing it, and nothing outside the view could read or write it —
 /// a `transport.play` command did start the sound, but the button stayed on ▶ and the playhead
 /// did not run, since nobody had touched the view's `@State`.
@@ -37,9 +37,9 @@ final class ObjekatSession {
     var pausedAt: Double? = nil
 
     /// Distinct from `viewModel.loopModeEnabled`: that one is the user's INTENT (it can be true
-    /// before the loopIn is even reached), this one only becomes true once the Tracktion engine is
+    /// before the loopIn is even reached), this one only becomes true once the engine is
     /// really looping.
-    var tracktionLoopActive = false
+    var engineLoopActive = false
 
     /// The position the transport's time readout shows — and it is NOT `playheadPosition`.
     ///
@@ -86,7 +86,7 @@ final class ObjekatSession {
     /// is evaluated AT THE CALL SITE, hence outside the class's `@MainActor`, while those two
     /// initialisers are isolated to it. Built in the body, we really are isolated.
     init(engine: OBJEngineCore? = nil, viewModel: EditViewModel? = nil) {
-        self.engine = engine ?? (AudioEngineChoice.current == .rust ? OBJRustEngine.makeStandingIn() : OBJEngineCore())
+        self.engine = engine ?? OBJEngineCore()
         self.viewModel = viewModel ?? EditViewModel()
     }
 
@@ -95,7 +95,7 @@ final class ObjekatSession {
     func start() {
         viewModel.engine = engine
         engine.onExportLiftsSolo = { [weak self] lifted in MainActor.assumeIsolated { self?.viewModel.liftSoloForExport(lifted) } }
-        viewModel.sendDocumentToRustEngine()   // the empty project counts too; nothing at all under the usual engine
+        viewModel.sendDocumentToRustEngine()   // the empty project counts too
         // The volume watch belongs to the APP, not to a loaded document: a session that starts on an empty
         // project (`project.new`, the first launch) must see a volume go before it has opened anything.
         // Idempotent — `performFinalize` arms it again at every load. @see EditViewModel+MissingFiles
@@ -119,7 +119,7 @@ final class ObjekatSession {
                 }
             }
         }
-        // The takes of a recording arrive here, whoever ended it (our `stop`, a seek Tracktion refused to
+        // The takes of a recording arrive here, whoever ended it (our `stop`, a seek it did not
         // survive, the card going away): the model gets them, and the transport reads stopped.
         engine.onRecordingFinished = { [weak self] takes in
             MainActor.assumeIsolated {
@@ -228,7 +228,7 @@ final class ObjekatSession {
 
     // MARK: - Playhead tracking
 
-    /// One tick: advances the playhead and arms the Tracktion loop when the playhead enters the
+    /// One tick: advances the playhead and arms the engine's loop when the playhead enters the
     /// region.
     func tickPlayhead() {
         AudioDeviceStatus.shared.readOverloads()
@@ -240,29 +240,29 @@ final class ObjekatSession {
 
         // Under a recording, the loop is armed as it always was: when the playhead ENTERS the region. The end bound is
         // EXCLUDED — a cursor sitting exactly on the loop's end is AFTER it (like a clip's right edge), and we read
-        // straight on. The loop is kept under a recording (engine patch 0050: the recording goes THROUGH it), unless it is
+        // straight on. The loop is kept under a recording (the recording goes THROUGH it), unless it is
         // too short for the recorder (`RecordLoopPlanner.minimumLoopLength`): that one records linearly.
         if viewModel.isRecording {
             if viewModel.loopModeEnabled,
-               !tracktionLoopActive,
+               !engineLoopActive,
                let r = viewModel.loopRegion,
                Self.loopIsLongEnoughToRecord(r),
                playheadPosition >= r.lowerBound,
                playheadPosition < r.upperBound {
-                engine.setTracktionLoopRegionFrom(r.lowerBound, to: r.upperBound)
-                engine.activateTracktionLoop()
-                tracktionLoopActive = true
+                engine.setLoopRegionFrom(r.lowerBound, to: r.upperBound)
+                engine.activateLoop()
+                engineLoopActive = true
             }
             return
         }
-        // Not recording, the loop reaches the head through `syncTracktionLoop` at every gesture that matters (the region, the
+        // Not recording, the loop reaches the head through `syncEngineLoop` at every gesture that matters (the region, the
         // mode, a jump, a start): the tick only keeps a safety net — a loop the hand wants, a head before its end, and the
         // engine not following (a head that was past the end while the region moved, then came back) → armed again.
-        if !tracktionLoopActive,
+        if !engineLoopActive,
            viewModel.loopModeEnabled,
            let r = viewModel.loopRegion,
            playheadPosition < r.upperBound {
-            syncTracktionLoop(head: playheadPosition)
+            syncEngineLoop(head: playheadPosition)
         }
     }
 
@@ -276,20 +276,20 @@ final class ObjekatSession {
     /// Hands the wanted loop to the engine WITHOUT EVER MOVING THE HEAD (Ableton's behaviour): the loop only decides what
     /// happens at the NEXT return. Before the region the head rolls in and loops at its end; inside, it loops at the (new)
     /// end; at its end or after (the end is EXCLUDED), playback carries on straight. Switching the loop off, or moving a
-    /// bound, never jumps. Applied at once and exactly (engine patch 0050, `PlayHead::setLoopRangeRollingIn`), no tick
+    /// bound, never jumps. Applied at once and exactly (`PlayHead::setLoopRangeRollingIn`), no tick
     /// involved. Under a recording the loop keeps its own path (`loopRegionChanged`, `tickPlayhead`).
     /// `head`: where the head is when the caller knows (a jump); the engine decides on the real head either way.
-    func syncTracktionLoop(head: Double? = nil) {
+    func syncEngineLoop(head: Double? = nil) {
         guard !viewModel.isRecording else { return }
         guard isPlaying, let r = wantedLoop, head.map({ $0 < r.upperBound }) ?? true else {
             // Nothing to follow: no loop, or the head is already past its end. Playing, the head keeps its place and the
             // loop goes off at once; stopped, the engine only has to forget it.
-            if isPlaying { _ = engine.applyTracktionLoop(from: 0, to: 0, enabled: false) }
-            else if tracktionLoopActive { engine.deactivateTracktionLoop() }
-            tracktionLoopActive = false
+            if isPlaying { _ = engine.applyLoop(from: 0, to: 0, enabled: false) }
+            else if engineLoopActive { engine.deactivateLoop() }
+            engineLoopActive = false
             return
         }
-        tracktionLoopActive = engine.applyTracktionLoop(from: r.lowerBound, to: r.upperBound, enabled: true)
+        engineLoopActive = engine.applyLoop(from: r.lowerBound, to: r.upperBound, enabled: true)
     }
 
     /// Moves the engine's transport to `t` without the loop re-framing it: a playing transport has its loop disarmed for the
@@ -298,12 +298,12 @@ final class ObjekatSession {
     private func engineSeek(_ t: Double) {
         guard isPlaying, !viewModel.isRecording else { engine.seek(to: t); return }
         let r = wantedLoop
-        tracktionLoopActive = engine.seek(to: t, keepingLoopFrom: r?.lowerBound ?? 0, to: r?.upperBound ?? 0, enabled: r != nil)
+        engineLoopActive = engine.seek(to: t, keepingLoopFrom: r?.lowerBound ?? 0, to: r?.upperBound ?? 0, enabled: r != nil)
     }
 
     /// The state of the loop on the engine's side (tests, `debug.engine_loop`).
     func engineLoopState() -> [String: Double] {
-        (engine.tracktionLoopState() as? [String: NSNumber])?.mapValues { $0.doubleValue } ?? [:]
+        (engine.loopState() as? [String: NSNumber])?.mapValues { $0.doubleValue } ?? [:]
     }
 
     // MARK: - Transport commands
@@ -328,7 +328,7 @@ final class ObjekatSession {
         engine.play()
         // Stock `TransportControl::play` brings a head that is before the loop (or within 0.1 s of its end) back to the loop's
         // start: the loop is therefore handed over AFTER the start, to the head where it really is.
-        syncTracktionLoop(head: playheadPosition)
+        syncEngineLoop(head: playheadPosition)
     }
 
     /// The one door every start of rolling goes through — a play from stop or from pause, a resume after a pause, a recording
@@ -348,16 +348,16 @@ final class ObjekatSession {
     /// Record: the armed zones' inputs are recorded from here to the next stop. Stopped, it plays AND
     /// records from the caret; playing, it is a punch-in on the fly at the current position (the hidden
     /// tracks were readied when the zones were armed, so the graph is not rebuilt under the music).
-    /// Loop is out of it: a loop under recording would make Tracktion cut a take per lap. nil on success,
+    /// Loop is out of it: a loop under recording would cut a take per lap. nil on success,
     /// otherwise why not.
     func startRecording() -> String? {
         guard !viewModel.isLoadingProject else { return "a project is loading" }
         guard !viewModel.isRecording else { return "already recording" }
         if viewModel.playBlocker != nil { return "the card locked to the project is not there" }
-        // The loop is KEPT under the recording (engine patch 0050), except a loop too short for the recorder.
-        if tracktionLoopActive, let r = viewModel.loopRegion, !Self.loopIsLongEnoughToRecord(r) {
-            engine.deactivateTracktionLoop()
-            tracktionLoopActive = false
+        // The loop is KEPT under the recording, except a loop too short for the recorder.
+        if engineLoopActive, let r = viewModel.loopRegion, !Self.loopIsLongEnoughToRecord(r) {
+            engine.deactivateLoop()
+            engineLoopActive = false
         }
         let wasRolling = isPlaying
         if !isPlaying {
@@ -380,7 +380,7 @@ final class ObjekatSession {
     }
 
     /// Ends the recording WITHOUT stopping playback (a punch-out): the takes land in their zones, the head goes on and the
-    /// loop is handed back to the ordinary rule (`syncTracktionLoop`). Space and Stop end both.
+    /// loop is handed back to the ordinary rule (`syncEngineLoop`). Space and Stop end both.
     func stopRecordingOnly() {
         guard viewModel.isRecording else { return }
         Diag.log(.trans, "rec arrêté, la lecture continue")
@@ -389,7 +389,7 @@ final class ObjekatSession {
         punchingOut = false
         // Whatever the engine made of it, nothing may be left recording.
         guard !viewModel.isRecording else { stop(); return }
-        syncTracktionLoop()
+        syncEngineLoop()
     }
 
     /// The record button and ⌘⇧R: ends a recording (playback goes on), or starts one when a zone is armed (and tells why not).
@@ -412,9 +412,9 @@ final class ObjekatSession {
             isPlaying = false
             pausedAt = t
             // Nothing loops while paused: the stock `play` would re-frame the resumed head into the loop.
-            if tracktionLoopActive {
-                engine.deactivateTracktionLoop()
-                tracktionLoopActive = false
+            if engineLoopActive {
+                engine.deactivateLoop()
+                engineLoopActive = false
             }
         } else {
             if let why = viewModel.playBlocker { viewModel.refuse(why); return }
@@ -425,7 +425,7 @@ final class ObjekatSession {
             engine.seek(to: t)
             isPlaying = true
             engine.play()
-            syncTracktionLoop(head: t)   // the loop comes back AFTER the start: the resume is exactly where the pause was
+            syncEngineLoop(head: t)   // the loop comes back AFTER the start: the resume is exactly where the pause was
         }
     }
 
@@ -435,11 +435,11 @@ final class ObjekatSession {
         isPlaying = false
         pausedAt = nil
         playheadPosition = viewModel.cursorPosition
-        // Resets the Tracktion loop for the next play (`loopModeEnabled` stays untouched — that is
+        // Resets the engine's loop for the next play (`loopModeEnabled` stays untouched — that is
         // the user's intent).
-        if tracktionLoopActive {
-            engine.deactivateTracktionLoop()
-            tracktionLoopActive = false
+        if engineLoopActive {
+            engine.deactivateLoop()
+            engineLoopActive = false
         }
     }
 
@@ -456,7 +456,7 @@ final class ObjekatSession {
     /// Moves the cursor AND the playhead. It is the path `transport.seek` takes: setting the
     /// cursor without moving the playhead would leave the screen at odds with the engine.
     func seek(to seconds: Double) {
-        if viewModel.isRecording { stop() }   // a position change ends a recording (Tracktion's rule too)
+        if viewModel.isRecording { stop() }   // a position change ends a recording
         let t = max(0, seconds)
         viewModel.cursorPosition = t
         playheadPosition = t
@@ -490,18 +490,18 @@ final class ObjekatSession {
     }
 
     /// The region moved (a drag of a marker, ⌘L, the API): outside a recording, the engine follows at once, the head where it
-    /// is (@see `syncTracktionLoop`) — a bound dragged under the head makes it linear, dragged over it makes it loop at the new
+    /// is (@see `syncEngineLoop`) — a bound dragged under the head makes it linear, dragged over it makes it loop at the new
     /// end. Under a recording: the engine loop, if active, is resynced; a region under `minimumLoopLength` is ignored (the last
     /// valid bounds are kept), and a ruler marker being dragged is applied once, on release (`EditViewModel.endLoopRegionDrag`)
     /// — the head would otherwise follow every pixel of the drag.
     func loopRegionChanged(_ newRegion: ClosedRange<Double>?) {
         guard viewModel.isRecording else {
-            syncTracktionLoop()
+            syncEngineLoop()
             return
         }
-        if tracktionLoopActive, let r = newRegion {
+        if engineLoopActive, let r = newRegion {
             guard Self.loopIsLongEnoughToRecord(r), !viewModel.loopRegionDragging else { return }
-            engine.setTracktionLoopRegionFrom(r.lowerBound, to: r.upperBound)
+            engine.setLoopRegionFrom(r.lowerBound, to: r.upperBound)
         }
     }
 
@@ -515,12 +515,12 @@ final class ObjekatSession {
     /// Under a recording the loop is cut straight away when switched off (the tick arms it when it is switched on).
     func loopModeChanged(_ enabled: Bool) {
         guard viewModel.isRecording else {
-            syncTracktionLoop()
+            syncEngineLoop()
             return
         }
-        if !enabled && tracktionLoopActive {
-            engine.deactivateTracktionLoop()
-            tracktionLoopActive = false
+        if !enabled && engineLoopActive {
+            engine.deactivateLoop()
+            engineLoopActive = false
         }
     }
 }

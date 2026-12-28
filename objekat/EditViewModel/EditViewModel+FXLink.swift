@@ -182,34 +182,12 @@ extension EditViewModel {
 
     // MARK: Engine — hot pushes (no recompile)
 
-    /// Pushes the effective on/off of one block's instances to the engine, with no recompile: the
-    /// bin's common on/off must not glitch the chain. Silent for a block the engine has not compiled
-    /// yet — the model holds the value, the next compile lays it down. (The bin's output section has
-    /// no engine side any more — format 25: its output is a gain stage, one of the leaves.)
-    func pushFXBlockOutput(hostID: UUID, block: ObjectPlugin) {
-        guard let engine, let fb = block.fxBlock else { return }
-        let out = fxOutput(of: block)
-        for leaf in Self.flattenLeaves(fb.plugins) {
-            engine.setPlugin(leaf.id.uuidString, enabled: engineEnabled(leaf.isEnabled && out.isEnabled, onHost: hostID),
-                             forObjectID: hostID.uuidString)
-        }
-        // The branch gains and mutes of a parallel block of the bin (format 50), hot as well.
-        for p in ObjectPlugin.allEntries(fb.plugins) {
-            guard let rack = p.rack else { continue }
-            for (vi, g) in Self.effectiveWetDb(rack).enumerated() {
-                engine.setVoiceGain(g, forBlockID: p.id.uuidString, voiceIndex: Int32(vi), objectID: hostID.uuidString)
-            }
-        }
-    }
-
     /// The same for every ATTACHED member of bin `linkID`.
     func pushFXLinkOutput(_ linkID: UUID) {
-        for m in fxLinkAttachedMembers(linkID) { pushFXBlockOutput(hostID: m.hostID, block: m.block) }
     }
 
     /// The same for every block of the project — after an undo, which restores the registry
     /// beside chains that may have been kept in place (@see applySnapshot).
     func pushAllFXBlockOutputs() {
-        for m in allFXBlocks() { pushFXBlockOutput(hostID: m.hostID, block: m.block) }
     }
 }

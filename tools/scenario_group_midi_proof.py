@@ -86,7 +86,6 @@ class App:
                 break
             time.sleep(0.25)
         self.c = ObjekatClient(self.sock).connect()
-        self.rust = self.c.on_rust()
 
     def close(self):
         try:
@@ -236,18 +235,14 @@ def group(app, ids):
 
 
 def mount(app, gid):
-    # The Rust engine plays the document: an instrument laid beside the model does not exist for it. There, the
-    # product's own door (the instrument of a group), which came after this experiment, is the one to prove.
-    if app.rust:
-        # It opens in the background: a note already begun when it arrives stays silent (as under Tracktion).
-        key = app.c.send("instrument.set", {"id": gid, **app.inst})["instrument"]["id"]
-        app.c.send("wait_idle", {"timeout_ms": 30000})
-        return key
-    return app.c.send("debug.mount_instrument", {"id": gid, **app.inst})["plugin_key"]
+    # The engine plays the document: an instrument laid beside the model does not exist for it.
+    key = app.c.send("instrument.set", {"id": gid, **app.inst})["instrument"]["id"]
+    app.c.send("wait_idle", {"timeout_ms": 30000})
+    return key
 
 
 def engine_chain(app, gid):
-    return [] if app.rust else app.c.send("debug.engine_chain", {"id": gid})["chain"]
+    return app.c.send("debug.engine_chain", {"id": gid})["chain"]
 
 
 def export(app, name, start, end):
@@ -322,7 +317,6 @@ def p1():
     section("P1  group with an instrument + empty clip")
     app = boot("p1")
     try:
-        c = app.c
         m = scene_basic(app)
         g = group(app, [m])
         wit = export(app, "p1_witness", 0, 4)                 # witness: the group has no instrument yet
@@ -793,7 +787,6 @@ def p10():
     def scene(tag, kind):
         app = boot(tag)
         try:
-            c = app.c
             if kind == "A":
                 ids = [midi_clip(app, 0, 4, 0, nA)]
             elif kind == "B":
@@ -801,8 +794,6 @@ def p10():
             else:
                 ids = [midi_clip(app, 0, 4, 0, nA), midi_clip(app, 0, 4, 1, nB)]
             g = group(app, ids)
-            if kind == "AB-sub":     # each clip in its own sub-group under the host
-                pass
             mount(app, g)
             return export(app, tag, 0, 4)
         finally:
@@ -817,7 +808,6 @@ def p10():
     # sub-groups
     app = boot("p10s")
     try:
-        c = app.c
         m1 = midi_clip(app, 0, 4, 0, nA)
         s1 = group(app, [m1])
         m2 = midi_clip(app, 0, 4, 1, nB)
@@ -900,12 +890,9 @@ def p12():
 
             def setm(v, t):
                 def f():
-                    if app.rust:                  # no mute beside the model there: the object's own
-                        c.send("object.set_mute", {"ids": [m], "muted": v})
-                        steps.append((t, v))
-                        return
-                    r = c.send("debug.midi_mute", {"id": m, "muted": v})
-                    steps.append((t, r["engine_muted"]))
+                    c.send("object.set_mute", {"ids": [m], "muted": v})
+                    steps.append((t, v))
+                    return
                 return f
             ev = [(t, setm(v, n)) for (t, v, n) in events_spec]
             ser = run_rt(app, 0.0, 6.2, events=ev)

@@ -4,7 +4,13 @@
 #import <Foundation/Foundation.h>
 #import <AppKit/AppKit.h>   // NSEvent : @see setPluginKeyFallback:
 
-// Données de transfert Swift → C++. Zéro type JUCE/Tracktion visible en Swift.
+// The app's one engine seam. The class is written by RustEngine/OBJRustEngine.mm: it plays the whole DOCUMENT the app
+// hands it (-openDocument:folder:), found again at every change by watching the model (EditViewModel+RustEngine). So
+// nothing here places, moves, mutes, fades, routes or automates an object: the document says it. What remains is what a
+// document does not carry — the transport, the cards and their inputs, the plugins' live instances and windows, the
+// renders, the meters — and the few gestures the engine wants ahead of the next document.
+
+// Données de transfert Swift → C++. Zéro type JUCE visible en Swift.
 @interface OBJSoundObjectData : NSObject
 @property (nonatomic, strong) NSString* filePath;
 @property (nonatomic) double startTime;   // secondes dans l'Edit
@@ -14,9 +20,7 @@
 @property (nonatomic) double fadeIn;        // secondes (0 = pas de fade)
 @property (nonatomic) double fadeOut;       // secondes (0 = pas de fade)
 @property (nonatomic) double sourceOffset;  // offset dans le fichier source (point I Sonothèque, 0 = début)
-@property (nonatomic) NSInteger lane;       // lane timeline : donnée d'AFFICHAGE. Le moteur ne
-                                            // s'en sert que comme clé d'allocation de piste, via
-                                            // la politique du pool (@see trackSlotForKey:).
+@property (nonatomic) NSInteger lane;       // lane timeline : donnée d'AFFICHAGE.
 @property (nonatomic) NSInteger channelMode; // choix de canal d'un clip stéréo : 0 LR, 1 L, 2 R, 3 C
                                             // (@see updateChannelMode:forID:). 0 = pas de plugin.
 @end
@@ -27,6 +31,23 @@
 
 @interface OBJEngineCore : NSObject
 
+// MARK: The document
+
+/// Any thread, ONE at a time and in order (the caller's serial queue): the project's JSON becomes a graph here, sound
+/// files read included; the plugins are then joined on the main thread. A state older than one already asked is skipped.
+- (void)openDocument:(NSData* _Nonnull)json folder:(NSString* _Nonnull)folder;
+/// The engine has asked for a document (onNeedsDocument) and has not been given it yet.
+@property (nonatomic, readonly) BOOL isDocumentAsked;
+/// Something the document does not carry has changed (a plugin's latency, a setting that lives outside an instance): the
+/// app hands the document over again. Main thread, once per turn at most.
+@property (nonatomic, copy, nullable) void (^onNeedsDocument)(void);
+/// Whether a document handed over is still being read: the player plays the previous one until then.
+@property (nonatomic, copy, nullable) BOOL (^isDocumentInFlight)(void);
+/// The document as it stands NOW, for a render: called on the main thread, answers how to write it (called later, from
+/// any thread, any number of times) and its folder. With an object: it alone, on a bare Main; `neutral` = without its
+/// own fader, window and fades. nil = no project, or no such object.
+@property (nonatomic, copy, nullable) NSData* _Nullable (^ _Nullable (^onPhotograph)(NSString* _Nullable objectID, BOOL neutral, NSString* _Nullable * _Nonnull folder))(void);
+
 /// Coupe l'ouverture de la carte son pour TOUTE instance créée ensuite (`--no-audio`).
 /// À poser avant la première construction : c'est `init` qui ouvre le périphérique.
 + (void)setAudioDisabled:(BOOL)disabled;
@@ -34,100 +55,36 @@
 /// `--virtual-audio[=in:4,out:2,sr:48000,bs:256,inlat:64,outlat:96,splitin:0]`: replaces EVERY sound card with
 /// a virtual one paced on the wall clock, with synthetic inputs (@see OBJVirtualAudioDevice.h).
 /// Same rule as above — set before the first construction. `--no-audio` wins over it. Nothing the
-/// virtual card does is ever written to Settings.xml.
+/// virtual card does is remembered.
 + (void)setVirtualAudio:(BOOL)on spec:(NSString* _Nullable)spec;
 + (BOOL)isVirtualAudio;
 /// Blocks of sound cut since the launch because the computer could not keep up (@see Shared/OBJOverload.h).
 + (NSUInteger)overloadCutCount;
-/// Who chooses the card or the buffer about to be set: a script's choice is applied and never remembered (M-AUD-02).
-+ (void)noteCardChosenByScript:(BOOL)byScript bufferOnly:(BOOL)bufferOnly;
-
 /// `--virtual-midi`: adds ONE in-process MIDI input, "OBJ Virtual MIDI", that `-sendVirtualMidiEvents:` feeds,
 /// so MIDI recording can be tested with no hardware. Same rule as above — set before the first construction.
-/// The MIDI device settings (`virtualmididevices`, `midiin`, `virtualmidiin`) never reach Settings.xml (with or
-/// without the flag: the computer keyboard's input is a virtual device too).
 + (void)setVirtualMidi:(BOOL)on;
 + (BOOL)isVirtualMidi;
 
-// Edit live — muté incrémentalement, jamais reconstruit
+// MARK: What a gesture tells ahead of the next document
 - (void)addSoundObject:(OBJSoundObjectData*)data withID:(NSString*)uuid;
 - (void)removeSoundObjectWithID:(NSString*)uuid;
-// A source file changed on disk. Re-reads its info (length, channels) and throws away the renders
-// the engine derived from it (the reversed copy, the proxy of a compressed format), whose names
-// carry NO mtime and would otherwise be picked up again for the new content. The caller then
-// re-creates the clips (removeSoundObject + addSoundObject), which is what makes the engine
-// really play the new file. Main thread. No engine patch involved.
+// A source file changed on disk: its samples are read again by the next document or render. Main thread.
 - (void)refreshSourceFileAtPath:(NSString*)path;
-// The project folder moved: every live clip that reads a file under one of `oldFolders` (the spellings of
-// ONE folder) is re-aimed at the same file under `newFolder`, in place — chain, plugins and routing stay.
-// Not for an ARA clip: the caller takes its source off first. Main thread.
-- (void)relocateSourceFilesFrom:(NSArray<NSString*>* _Nonnull)oldFolders to:(NSString* _Nonnull)newFolder;
 // loopRangeStart/loopRangeEnd : bornes IN/OUT de la boucle en SECONDES FICHIER (repère
 // sourceOffset), ignorées si loopEnabled=NO. @see [[loop-item-plan]]
 - (void)updatePosition:(double)startTime duration:(double)duration sourceOffset:(double)sourceOffset loopEnabled:(BOOL)loopEnabled loopRangeStart:(double)loopRangeStart loopRangeEnd:(double)loopRangeEnd forID:(NSString*)uuid;
-- (void)updateVolume:(float)volume pan:(float)pan forID:(NSString*)uuid;
-- (void)updateFadeIn:(double)fadeIn fadeOut:(double)fadeOut forID:(NSString*)uuid;
-// Les FORMES des deux fondus, posées à part de leurs longueurs : tout geste qui déplace ou
-// redimensionne un objet repose sa fenêtre, et n'a rien à dire de la forme (@see setCurves).
-// Codes miroir de `FadeShape.engineCode` côté Swift ; les deux `amount` (0…1) disent de COMBIEN
-// la courbe s'écarte de la droite, la forme disant de quel côté.
-- (void)updateFadeCurvesIn:(int)curveIn amountIn:(float)amountIn out:(int)curveOut amountOut:(float)amountOut forID:(NSString*)uuid;
-// Les LONGUEURS seules, posées sur le plugin de fin de chaîne sans toucher à la fenêtre : c'est
-// l'aperçu SONORE d'un fondu pendant qu'une main le tire (@see EditViewModel.previewFade). Deux
-// doubles écrits, rien de reposé, rien de recompilé — d'où son coût, qui autorise l'appel à
-// chaque image du geste, là où updateFadeIn:fadeOut: relit la position du clip et, pour un
-// groupe, repose toute la fenêtre.
-- (void)previewFadesIn:(double)fadeIn out:(double)fadeOut forID:(NSString*)uuid;
-// Choix de canal d'un clip STÉRÉO, en lecture : 0 = LR (le clip tel quel), 1 = L (canal gauche
-// sur les deux côtés), 2 = R, 3 = C (somme mono (L+R)/2 sur les deux côtés). Un plugin de service
-// en tête de la chaîne du clip, qui n'existe que pour un mode différent de LR. Sans effet sur ce
-// qui n'est pas un clip audio. `channelModeForID:` relit ce que le moteur joue VRAIMENT (0 si
-// aucun plugin) — c'est ce que les tests comparent au modèle.
-- (void)updateChannelMode:(NSInteger)mode forID:(NSString*)uuid;
-- (NSInteger)channelModeForID:(NSString*)uuid;
 - (void)updateIsReversed:(BOOL)reversed forID:(NSString*)uuid;
 - (void)updateSpeedRatio:(double)ratio forID:(NSString*)uuid;
-// La courbe de vitesse d'un clip audio (patch moteur 0055, @see SpeedWarp.swift) : nœuds
-// "t:st;t:st;…" en secondes LOCALES à l'objet (repère du modèle) et en demi-tons ; nil = vitesse
-// fixe. Sous courbe, la vitesse du clip est 1 et la lecture passe par W(t). Appeler AVANT
-// updatePosition, qui pose l'offset et décale les nœuds de la tête passée sous le zéro.
-- (void)setSpeedWarp:(nullable NSString*)knots forID:(NSString*)uuid;
-// Change la lane d'un objet top-level : son clip passe sur la piste porteuse de la lane cible
-// (le clip et ses plugins survivent au déplacement). Sans effet pour un enfant de groupe, qui
-// vit dans le container de son groupe et non sur une piste.
-- (void)setLane:(NSInteger)lane forID:(NSString*)uuid;
-
 // MARK: - MIDI
-// addMidiClip : crée un ContainerClip dont l'unique enfant est un clip MIDI, posé comme tout
-//   objet sur la piste de sa lane (ou dans le container de son groupe). Même chaîne qu'un clip
-//   audio — fader ObjGain + fenêtre/fade — l'instrument en tête. `data.filePath`/`sourceOffset`
-//   sont ignorés, `data.lane` non. L'instrument et les FX s'ajoutent ensuite via setInstrument /
-//   compileUserRack.
-// setMidiNotes : remplace les notes du clip MIDI. Chaque dict : @{@"pitch":@int (0-127),
-//   @"start":@double, @"length":@double (en BEATS), @"velocity":@int (0-127)}. `expressions` : les
-//   contrôleurs du clip, un dict par type : @{@"type":@int (CC 0-127, 0x1004 pression d'une note,
-//   0x1005 bend, 0x1007 pression), @"note":@int (0x1004), @"points":@[beat, valeur, beat, valeur…]}.
 // setInstrument : insère l'instrument virtuel en TÊTE de la chaîne du container (index 0).
 //   pluginInfo : @{@"identifier":…, @"format":…, @"name":…, @"pluginKey":… (id d'instance)}.
 //   Remplace l'instrument courant. Retourne le pluginKey enregistré (éditeur/params) ou nil.
 // removeInstrumentForObjectID : retire l'instrument (index 0) s'il existe.
-- (void)addMidiClip:(OBJSoundObjectData*)data withID:(NSString*)uuid;
-- (void)setMidiNotes:(NSArray<NSDictionary*>*)notes expressions:(NSArray<NSDictionary*>*)expressions forID:(NSString*)uuid;
-// setMidiLoop : le motif de notes entre [startBeats, endBeats] (BEATS — le clip MIDI convertit
-// lui-même via le tempo de l'édit) se répète tant que la fenêtre de l'objet le dépasse.
-// `enabled=NO` désactive. @see [[loop-item-plan]]
-// `phaseBeats` : où en est le motif au bord gauche du clip (0 = il y joue IN).
-- (void)setMidiLoop:(BOOL)enabled startBeats:(double)startBeats endBeats:(double)endBeats
-         phaseBeats:(double)phaseBeats forID:(NSString*)uuid;
-// setMidiClipMuted : mute NATIF du te::MidiClip (propriété `mute` du clip, lue en temps réel par le
-// graphe — LiveClipLevel). Distinct du fader ObjGain que le modèle pilote pour un clip à instrument.
-// Un clip MIDI sans instrument propre ne peut pas être coupé au fader (rien à atténuer : il ne produit
-// pas d'audio, ses notes remontent à l'instrument de l'hôte), d'où cette porte. isMidiClipMutedForID
-// en est la relecture ; hasMidiClipForID dit si `uuid` désigne un clip MIDI du moteur.
-// @see plan_groupes_midi.md (E0 / E3)
-- (void)setMidiClipMuted:(BOOL)muted forID:(NSString*)uuid;
-- (BOOL)isMidiClipMutedForID:(NSString*)uuid;
+// Ce que le moteur joue VRAIMENT, relu dans le document qu'il a compilé (tests) : le choix de canal d'un clip stéréo
+// (0 LR, 1 L, 2 R, 3 C), si `uuid` y est un clip MIDI, et s'il y est coupé.
+- (NSInteger)channelModeForID:(NSString*)uuid;
 - (BOOL)hasMidiClipForID:(NSString*)uuid;
+- (BOOL)isMidiClipMutedForID:(NSString*)uuid;
 - (NSString* _Nullable)setInstrument:(NSDictionary*)pluginInfo
                           forObjectID:(NSString*)uuid
                              stateXML:(NSString* _Nullable)stateXML;
@@ -144,133 +101,29 @@
                         atTime:(double)splitTime
                          newID:(NSString*)newID;
 
-// Bus de stem — FolderTrack par stem
-// createStemBus  : crée un FolderTrack pour le stem (appel unique à l'init du stem).
-// disbandStemBus : remonter les membres au top-level et supprimer le FolderTrack.
-// assignObjects:toStemID: : déplace les AudioTracks des objets dans le FolderTrack du stem.
-// moveObject:fromStemID:toStemID: : réaffecte un objet d'un stem à un autre (nil = Main).
-- (void)createStemBus:(NSString*)stemID;
 - (void)disbandStemBus:(NSString*)stemID memberIDs:(NSArray<NSString*>*)memberIDs;
-- (void)assignObjects:(NSArray<NSString*>*)objectIDs toStemID:(NSString*)stemID;
-- (void)moveObject:(NSString*)objectID
-       fromStemID:(NSString* _Nullable)oldStemID
-         toStemID:(NSString* _Nullable)newStemID;
 
 // Mixer : VU des stems et du master (sortie générale). Un bus n'a pas de niveau à lui (M-MIX-11).
 // audioLevelForStem / audioLevelForMaster : niveau 0..1 (RMS -60..0 dB), à poller pour le VU.
 - (float)audioLevelForStem:(NSString*)stemID;
 - (float)audioLevelForMaster;
 
-// Routage du bus vers le Main (master). YES = sortie du FolderTrack vers le device par défaut
-// (sommé dans le Main, défaut) ; NO = sortie détachée (le bus ne contribue plus au Main ; son VU,
-// pris en amont dans le pluginList du folder, reste lisible). Sans effet sur le Main lui-même.
-- (void)setStemRouteToMain:(BOOL)routeToMain stemID:(NSString*)stemID;
-
-// Pas de mute de bus ici : muter un stem se fait objet par objet, en poussant -96 dB sur leurs
-// faders (EditViewModel+Audibility). Couper la sortie du FolderTrack laissait les taps d'envoi
-// de ses objets — prélevés en fin de chaîne, donc en amont du bus — continuer d'alimenter les
-// aux : la réverbe d'un stem muté sonnait encore dans le Main.
-
-// INC 2 — chaîne FX par bus : le rack user d'un stem (FolderTrack) ou du master se compile
-// via compileUserRackForObjectID: en passant l'UUID du stem (ou la clé du Main). Déclare quelle
-// clé représente le Main → userPluginListForKey: la route sur getMasterPluginList().
+// La clé qui désigne le Main dans les appels de plugins (@see compileUserRackForObjectID:).
 - (void)setMasterStemKey:(NSString*)mainStemID;
 
-// Groupes audio — modèle FolderTrack submix (refactor « 1 clip = 1 track, groupe = bus »).
-// Un groupe = un FolderTrack submix SANS position timeline (identité timeline = pur modèle Swift).
-// Ses enfants sont des AudioTracks normaux (créés par addSoundObject) déplacés DANS le folder ;
-// un sous-groupe = un FolderTrack déplacé DANS le folder parent (imbrication native Tracktion).
-//   createGroupFolder        : crée le FolderTrack submix (bus FX/gain) du groupe.
-//   assignObject:toGroupFolder: déplace la piste de l'objet (clip OU sous-groupe) dans le folder.
-//   disbandGroupFolder       : remonte les membres directs au parent du folder, puis le supprime.
-//   removeGroupFolder        : supprime le folder (les descendants doivent être retirés avant).
-- (void)createGroupFolder:(NSString*)groupID;
-- (void)createGroupFolder:(NSString*)groupID lane:(NSInteger)lane;
-- (void)assignObject:(NSString*)objectID toGroupFolder:(NSString*)groupID;
-- (void)disbandGroupFolder:(NSString*)groupID memberIDs:(NSArray<NSString*>*)memberIDs;
 - (void)removeGroupFolder:(NSString*)groupID;
-// Fenêtre + fades du groupe (bornes [start,end] + fadeIn/fadeOut en secondes edit) →
-// plugin ObjWindowFade en fin de chaîne du folder. Gate non-destructif + fade post-bus.
-// `loopEnabled` : le motif entre [loopStart,loopEnd] (secondes EDIT ABSOLUES, même repère que
-// start/end — c'est celui du ContainerClip) se répète tant que [start,end] le dépasse, au lieu
-// de laisser du silence — sans objet pour un groupe infini (pas de fenêtre). @see [[loop-item-plan]]
-- (void)updateGroupWindow:(NSString*)groupID
-                    start:(double)startSecs
-                      end:(double)endSecs
-                   fadeIn:(double)fadeInSecs
-                  fadeOut:(double)fadeOutSecs
-              loopEnabled:(BOOL)loopEnabled
-                loopStart:(double)loopStartSecs
-                  loopEnd:(double)loopEndSecs;
-
-// AUX — returns temporels génériques (objet « reçoit-seulement »), INTERNES à un groupe.
-// createAux        : ContainerClip marqué bus d'aux ; il ne joue pas de contenu, il somme les
-//                    envois qui le visent, puis passe sa chaîne de FX et ses fades.
-// updateAuxWindow  : bornes [start,end] + fadeIn (entrée) / fadeOut (queue, sortie).
-// removeAux        : supprime le container aux ET les envois qui le visaient.
-// Les ENVOIS sont posés par la transaction du pont (voir plus bas) ; la portée est celle du modèle
-// (@see EditViewModel.canRouteSend, BridgeScope).
-- (void)createAux:(NSString*)auxID lane:(NSInteger)lane;
-- (void)createAux:(NSString*)auxID;   // compat : lane 0
-- (void)updateAuxWindow:(NSString*)auxID
-                  start:(double)startSecs
-                    end:(double)endSecs
-                 fadeIn:(double)fadeInSecs
-                fadeOut:(double)fadeOutSecs;
 - (void)removeAux:(NSString*)auxID;
-- (void)setSendLevel:(NSString*)senderID toAux:(NSString*)auxID levelDb:(float)levelDb;
-
-// SENDS ON THE BRIDGE (patch 0039, docs/plan_sends_rework.md). Since INC 1 every send goes through
-// the audio bridge, in one transaction with the sidechain taps (beginBridgeSync … commitBridgeSync):
-// ensureBridgeSend lays (or confirms) ONE send — an engine-only plugin at the end of the sender's
-// chain carrying the level — and commitBridgeSync removes the ones that were not confirmed and
-// rewrites each aux's list of sends. The scope is the model's (BridgeScope): the engine lays what it is
-// told. ensureBridgeSend returns 0 = not laid (aux not born yet / no chain), 1 = laid and already
-// there, 2 = laid with a NEW plugin (the caller pushes the automation curves again), -1 = refused: the
-// sender's plugin list is full (the model shows it as `chainFull`).
-//   setSendLevel     : hot (the plugin smooths the ramp), no rebuild.
-//   setSendGated     : the audibility gate of a send (a group's mute acts downstream of the tap), hot.
-// `position`: where the send sits in its sender's list — 0 the end of the chain, taken after the fader, 1 the end, taken before it, 2 input,
-// 3 in the chain (placed per the order of the last compile, @see OBJBridgeSendPlugin.h). The actual move
-// is made by the transaction's commit and by every compile of the sender's chain, so that a recompile and
-// a sync cannot fight over the order.
-//
-// INC 3 — a send can CARRY plugins (docs/plan_sends_rework.md §D.2.A). The materialisation rule: a
-// send's engine plugin exists iff the send is ALIVE or carries plugins; `alive:NO` lays it disabled
-// (its plugins stay loaded with their editors, nothing is processed, the aux has no reader for it). The
-// CONTENT of a send (its plugins) is the compile's (`compileUserRackForObjectID:tree:sendChains:…`);
-// this transaction owns the ROUTE only. retargetBridgeSend re-keys a send onto another aux IN PLACE
-// (plugin, level curve and carried plugins kept, no instance re-created); call it BEFORE the sync that
-// follows the model change. NO = nothing to re-key, the sync removes and lays as before.
-- (NSInteger)ensureBridgeSendFrom:(NSString* _Nonnull)senderID toAux:(NSString* _Nonnull)auxID levelDb:(float)levelDb gated:(BOOL)gated position:(NSInteger)position alive:(BOOL)alive follows:(BOOL)follows groups:(NSArray<NSString*>* _Nonnull)groups;
-// `follows` / `groups` (M-MIX-14, S-MIX-16): the send follows the volume and the pan of its object, and of the groups between
-// the object and the aux (`groups`, nearest first), whose window and fades act on it in any case.
-// setFollowMix: the values of ONE object, as the MODEL holds them (never the listening's), for the sends that take them
-// from there. Hot. The points are those of setAutomationCurve (edit time), empty = the value rules. @see OBJFollowMix.h
-- (void)setFollowMixForID:(NSString* _Nonnull)uuid gainDb:(float)gainDb pan:(float)pan gainPoints:(NSArray<NSDictionary<NSString*, id>*>* _Nonnull)gainPoints panPoints:(NSArray<NSDictionary<NSString*, id>*>* _Nonnull)panPoints;
-- (BOOL)retargetBridgeSendFrom:(NSString* _Nonnull)senderID oldAux:(NSString* _Nonnull)oldAuxID newAux:(NSString* _Nonnull)newAuxID;
-- (void)setSendGated:(BOOL)gated from:(NSString* _Nonnull)senderID toAux:(NSString* _Nonnull)auxID;
-// The solo of an aux: the objects heard ONLY through their sends. Each one's DIRECT output is cut at the
-// tail of its chain (its window-fade's dry gate; the fader stays open, so its sends keep tapping it) and
-// its post-fader sends are laid before that gate. The whole set, every time (the engine diffs it); a
-// send that has to move costs one rebuild. @see EditViewModel+Audibility (`wetOnlySenders`)
-//
-// A key SOURCE left out by a solo is one of them too (S-MIX-25), and may be a STEM: the gate then sits behind its tap,
-// so that the key goes on. setShutKeySourceIDs: is the opposite — the key alone is cut (S-MIX-26: a muted group above).
-- (void)setWetOnlyObjectIDs:(NSArray<NSString*>* _Nonnull)ids;
-- (void)setShutKeySourceIDs:(NSArray<NSString*>* _Nonnull)ids;
 
 // MARK: - Bake — rendu offline
 // FORMAT DU FICHIER = EXTENSION de `filePath` : `.flac` → FLAC (entier 16 ou 24 bits, 24 par
 // défaut — JAMAIS le 32 flottant du WAV : ce que le moteur rend au-delà de 0 dBFS y est écrêté,
 // d'où `takeRenderPeakForFilePath:`), toute autre extension → WAV (32 bits flottant). Vaut pour les
 // quatre rendus de piste ci-dessous et pour l'export du mix.
-// Rend la sortie complète du sous-mix d'un groupe (FolderTrack + sous-pistes : dry, bus FX,
-// returns d'aux internes) dans un fichier wave, EN TÂCHE DE FOND : rendu sur une COPIE de l'Edit
-// (rôle forRendering → ne touche jamais le graphe live), via EditRenderer async sur son propre
-// thread. La lecture et l'édition continuent normalement pendant le rendu. `completion` est
-// appelé sur le main thread avec YES/NO une fois le wave écrit (ou en cas d'échec). Le détach/
-// bypass se font sur la copie (jetée à la fin) — l'Edit live est intact, rien à restaurer.
+// Rend la sortie complète du sous-mix d'un groupe (contenu, bus FX, returns d'aux
+// internes) dans un fichier wave, EN TÂCHE DE FOND : rendu sur une COPIE du document, dans son
+// propre thread. La lecture et l'édition continuent normalement pendant le rendu. `completion` est
+// appelé sur le main thread avec YES/NO une fois le wave écrit (ou en cas d'échec). Le document
+// vivant est intact, rien à restaurer.
 - (void)renderGroupToFileAsync:(NSString*)groupID
                       filePath:(NSString*)filePath
                          start:(double)startSecs
@@ -278,8 +131,8 @@
                     completion:(void(^)(BOOL ok))completion;
 
 // Bake d'un CLIP simple (tâche de fond) : rend sa chaîne de FX user en un wave, en bypassant son
-// fader (ObjGain) et en neutralisant ses fades natifs (gardés live sur le clip baké). Même
-// mécanique de fond (copie d'Edit) que le bake de groupe. `completion` sur le main thread.
+// fader et en neutralisant ses fades (gardés live sur le clip baké). Même
+// mécanique de fond (copie du document) que le bake de groupe. `completion` sur le main thread.
 - (void)renderClipToFileAsync:(NSString*)clipID
                      filePath:(NSString*)filePath
                         start:(double)startSecs
@@ -292,8 +145,8 @@
 // l'objet (fader + fenêtre/fondus) n'est PAS bypassée : c'est ce qui fait que le fichier, relu à
 // la place de l'objet, sonne comme lui seul (même niveau, même position). La plage est écrite
 // à l'échantillon près (pas de marge de queue), à `sampleRate` / `bitDepth` (24 : entier), sans
-// dither. Même mécanique de fond que le bake (copie d'Edit) ; `completion` sur le main thread.
-// L'audibilité de l'objet (mute, solo d'autres objets) est celle du graphe VIVANT : à l'appelant
+// dither. Même mécanique de fond que le bake ; `completion` sur le main thread.
+// L'audibilité de l'objet (mute, solo d'autres objets) est celle du document VIVANT : à l'appelant
 // de poser un solo direct sur l'objet avant l'appel s'il doit sonner malgré elle.
 - (void)renderObjectAloneToFileAsync:(NSString* _Nonnull)objectID
                             filePath:(NSString* _Nonnull)filePath
@@ -308,14 +161,14 @@
 // le fichier, qui revient à la même place sans rien réappliquer. Comme le rendu « juste l'objet »
 // (sans groupes parents, sans stem ni master, sans aux ni envois ; plage écrite à l'échantillon
 // près, à la fréquence de la carte, 32 bits flottant), avec trois différences :
-//   • RIEN n'est coupé sur la cible : sa fenêtre / ses fondus (ObjWindowFade) restent actifs et
-//     l'étendue de son container n'est PAS ouverte — la fenêtre de la racine fait partie du rendu ;
-//   • les faders (ObjGain) de la cible ET de tout son contenu sont FORCÉS sur le clone aux valeurs du
-//     MODÈLE (`faders`) : sur le graphe vivant ils portent aussi le mute de stem et le solo ailleurs
+//   • RIEN n'est coupé sur la cible : sa fenêtre et ses fondus restent actifs : la fenêtre de la
+//     racine fait partie du rendu ;
+//   • les faders de la cible ET de tout son contenu sont FORCÉS dans la copie aux valeurs du
+//     MODÈLE (`faders`) : en lecture ils portent aussi le mute de stem et le solo ailleurs
 //     (engineVolume), qui ne doivent jamais entrer dans le wave. Une entrée par objet :
 //     @{@"id": uuid, @"gainDb": float, @"pan": float, @"muted": BOOL (mute PROPRE de l'objet : −96 dB,
-//     courbe écartée), @"gainCurve": [@{@"t" (secondes edit), @"v" (dB), @"c"}] (courbe de gain du
-//     modèle, que le solo écarte du graphe vivant)}. L'entrée de la cible est obligatoire : sans
+//     courbe écartée), @"gainCurve": [@{@"t" (secondes de timeline), @"v" (dB), @"c"}] (courbe de gain du
+//     modèle, que le solo écarte en lecture)}. L'entrée de la cible est obligatoire : sans
 //     elle (ou si son fader est inconnu) le rendu est refusé ;
 //   • les groupes ancêtres, eux, restent rendus transparents et ouverts, comme pour un bake.
 // La plage attendue est [début de la racine, début + durée]. Même mécanique de fond que le bake.
@@ -329,7 +182,7 @@
 // Avancement (0…1) du bake EN COURS de cet objet — l'identifiant passé à renderGroupToFileAsync: /
 // renderClipToFileAsync:. -1 si le moteur ne connaît aucun rendu de cet objet (pas encore lancé,
 // déjà terminé). À poller depuis le thread principal pour un indicateur déterminé : c'est le
-// même compteur que `exportProgress`, tenu par l'EditRenderer.
+// même compteur que `exportProgress`.
 - (float)renderProgressForObject:(NSString*)objectID;
 
 // Interrompt le bake EN COURS de cet objet (même identifiant). Le thread de rendu voit le drapeau,
@@ -343,24 +196,7 @@
 // mastering et fader master compris — dans un wave. Aucune liste blanche de clips ni de pistes :
 // on veut TOUT ce qui sonne.
 //
-// DEUX RÉGIMES, choisis par `onEditCopy` — c'est le seul vrai arbitrage de cet export :
-//
-//   • YES — COPIE. On clone l'Edit en rôle forRendering et on rend le clone ; la lecture et
-//     l'édition continuent pendant ce temps. Prix à payer : le clone INSTANCIE tous les AU du
-//     projet sur le thread principal avant de rendre la main. Un bake s'en tire en ne chargeant
-//     que sa chaîne (@see OBJRenderPluginFilter) ; un export ne le peut pas — il rend justement
-//     tout le reste. Sur un projet chargé en AU, c'est plusieurs secondes d'interface figée
-//     AVANT même que le rendu commence. (Optimisation identifiée et pas encore faite : borner ce
-//     chargement aux clips que la fenêtre IN-OUT fait sonner — voir le commentaire détaillé sur
-//     la branche `onEditCopy` dans OBJEngineCore.mm.)
-//
-//   • NO — DIRECT. On rend l'Edit VIVANT, avec les plugins déjà instanciés : le rendu démarre
-//     immédiatement. En échange, l'Edit est retiré du device manager le temps du rendu (la
-//     lecture s'arrête et reprend à la fin) et le projet ne doit PAS être modifié pendant ce
-//     temps — le graphe de rendu lit les mêmes objets que l'éditeur. À l'appelant de le dire à
-//     l'utilisateur ; le moteur, lui, ne verrouille rien.
-//
-// Dans les deux cas le rendu lui-même tourne sur son propre thread : avancement et annulation
+// Le rendu tourne sur son propre thread : avancement et annulation
 // fonctionnent pareil.
 //
 // `sampleRate` est la fréquence de RENDU (le graphe entier tourne à cette fréquence, plugins
@@ -448,9 +284,8 @@
 
 // CRÊTES DU RENDU EN COURS — de quoi dessiner la waveform pendant qu'elle se fabrique.
 //
-// Tracktion offre déjà l'accroche : EditRenderer::render prend un IncomingDataReceiver et lui
-// passe CHAQUE bloc rendu, après dithering et juste avant l'écriture. On voit donc exactement ce
-// qui part sur le disque, sans patch de moteur et sans relire le fichier.
+// Chaque bloc rendu y passe après dithering et juste avant l'écriture : on voit exactement ce qui
+// part sur le disque, sans relire le fichier.
 //
 // La résolution est FIXE (`exportPeakResolution` seaux pour tout le rendu, quelle qu'en soit la
 // durée) : la mémoire ne dépend pas de la longueur, et la waveform pousse de gauche à droite sur
@@ -537,21 +372,9 @@
 // clearPluginCache : supprime le cache UserDefaults (force un nouveau scan au prochain lancement)
 - (void)clearPluginCache;
 
-// addPlugin:toObjectID : insère le plugin dans le rack de l'objet.
-// Retourne un identifiant d'instance (pluginKey) ou nil si échec.
-- (NSString* _Nullable)addPlugin:(NSDictionary*)pluginInfo toObjectID:(NSString*)uuid;
-
-// addPlugin:toObjectID:stateXML : variante avec restauration d'état.
-// Si stateXML est non nil et représente un ValueTree "PLUGIN" valide, le plugin est
-// recréé directement depuis cet arbre (round-trip Tracktion : params built-in +
-// state binaire externe restaurés). Sinon, comportement identique à addPlugin:toObjectID:.
-- (NSString* _Nullable)addPlugin:(NSDictionary*)pluginInfo
-                      toObjectID:(NSString*)uuid
-                        stateXML:(NSString* _Nullable)stateXML;
-
 // getPluginStateXML : état complet du plugin sérialisé en XML (params built-in +
 // state binaire externe), ou nil si le plugin est introuvable. À sauvegarder dans
-// le projet et à repasser à addPlugin:toObjectID:stateXML: à l'ouverture.
+// le projet.
 - (NSString* _Nullable)getPluginStateXML:(NSString*)pluginKey;
 // The same state, for the UNDO snapshot only: answered from a per-plugin cache unless the plugin
 // may have changed since it was last read (a parameter moved, its tree moved, its editor is or was
@@ -569,11 +392,6 @@
 - (int)pluginCurrentProgram:(NSString*)pluginKey;
 - (BOOL)setPluginProgram:(NSString*)pluginKey index:(int)index;
 
-// The trims around a plugin, in dB (engine patch 0045): an input gain before it, an output gain after
-// it, then the compensation (the gain match's) after that; ramped over one block, applied live and in
-// renders, bypassed with the plugin.
-- (void)setPluginTrims:(NSString*)pluginKey inputDb:(double)inputDb outputDb:(double)outputDb
-        compensationDb:(double)compensationDb;
 // Switches the K-weighted measurement of a plugin's input and output on or off (the gain match).
 - (void)setPluginLoudnessMeasuring:(NSString*)pluginKey enabled:(BOOL)enabled;
 // {blocks, total, input_lufs, output_lufs} over the last `seconds` (gated at -70 LUFS); nil = never measured.
@@ -588,9 +406,7 @@
 - (NSDictionary<NSString*, NSNumber*>* _Nullable)pluginInputWatchReading:(NSString*)pluginKey;
 
 // applyPluginStateXML:forPlugin: — ré-applique un état à l'instance VIVANTE, sans la détruire
-// ni la recharger. C'est la contrepartie de getPluginStateXML: pour une annulation, et ce que
-// `restorePluginStateFromValueTree` sait faire depuis toujours (le timer de ré-affirmation s'en
-// sert déjà après chaque chargement). NO si le plugin est introuvable, si l'XML n'est pas un
+// ni la recharger. La contrepartie de getPluginStateXML: pour une annulation. NO si le plugin est introuvable, si l'XML n'est pas un
 // arbre PLUGIN, ou si son format ne sait pas se faire ré-appliquer un état.
 // Ne touche NI les enfants de l'arbre vivant (donc pas ses courbes d'automation, que le modèle
 // repousse de son côté) NI l'identité du plugin.
@@ -606,19 +422,8 @@
 // removePlugin:fromObjectID : retire le plugin (par pluginKey = ObjectPlugin.id.uuidString)
 - (void)removePlugin:(NSString*)pluginKey fromObjectID:(NSString*)uuid;
 
-// setPlugin:enabled:forObjectID : bypass/unbypass
-- (void)setPlugin:(NSString*)pluginKey enabled:(BOOL)enabled forObjectID:(NSString*)uuid;
-
-// movePlugin:toIndex:forObjectID : réordonne le plugin dans la chaîne.
-// toIndex = index final dans le tableau modifié (après retrait de la position source).
-- (void)movePlugin:(NSString*)pluginKey toIndex:(int)toIndex forObjectID:(NSString*)uuid;
-
-// Diagnostic : log tous les AU/VST3 trouvés (dossiers + scan JUCE) dans la console Xcode
-- (void)diagnosticScanPlugins;
-
-// ÉTAPE 2 — compilateur déclaratif : (re)construit en UN SEUL RackType toute la chaîne FX
-// user de l'objet à partir de l'arbre passé (source de vérité = modèle Swift). Réconcilie
-// les Plugin::Ptr par id (réutilise/crée/retire), puis reconstruit toutes les connexions.
+// Compilateur déclaratif : met la chaîne FX de l'objet à l'image de l'arbre passé (source de vérité =
+// modèle Swift), en réconciliant les instances par id (réutilise, crée, retire).
 // Chaque entrée de `tree` :
 //   feuille : @{@"id":…, @"kind":@"plugin", @"identifier":…, @"format":…, @"name":…,
 //              @"stateXML":… (optionnel), @"enabled":@(BOOL)}
@@ -627,8 +432,7 @@
 //              (l'on/off commun du bac est déjà replié dans chaque feuille côté Swift ; sa sortie
 //              est un étage de gain, une feuille comme une autre — format 25)
 // `sendChains` : les plugins que PORTE chaque envoi de l'objet — @[ @{@"aux":…, @"plugins":@[<feuilles>]} ]
-// (INC 3) ; compilés dans la liste propre du plugin d'envoi, posé désactivé si le pont ne l'a pas
-// encore posé. @[] = aucun envoi ne porte de plugin.
+// @[] = aucun envoi ne porte de plugin.
 // Retourne la liste des pluginKeys NON RÉSOLUS (introuvables) — le caller les retire du modèle.
 - (NSArray<NSString*>*)compileUserRackForObjectID:(NSString*)uuid
                                              tree:(NSArray<NSDictionary*>*)tree
@@ -637,17 +441,13 @@
 // Niveau audio mesuré (0..1) à la sortie d'un plugin du rack (vu-mètre par carte synoptique).
 - (float)audioLevelForPluginKey:(NSString*)pluginKey forObjectID:(NSString*)uuid;
 
-// VU par plugin, sans nœud de graphe (patch moteur 0042) : le plugin mesure lui-même sa SORTIE (RMS).
+// VU par plugin : le plugin mesure lui-même sa SORTIE (RMS).
 // `owner` = identifiant de la vue qui s'enregistre ; `keys` = TOUTES les clés qu'elle affiche (liste
 // vide = désenregistrement). Ce qui est mesuré = l'union des propriétaires. Une clé non enregistrée,
 // un plugin désactivé/bypassé, un transport arrêté ou un export en cours lisent 0.
 - (void)setMeteredPluginKeys:(NSArray<NSString*>*)keys forOwner:(NSString*)owner;
 
-// Gain dB d'une voie parallèle (ObjGain de fin de voie), ajusté à chaud (sans recompiler).
-- (void)setVoiceGain:(float)dB forBlockID:(NSString*)blockID voiceIndex:(int)vi objectID:(NSString*)uuid;
-
-// Paramètres AUTOMATABLES d'un plugin — built-in Tracktion comme AU/VST : c'est
-// `getAutomatableParameters()` qui répond, et il vaut pour les deux familles. L'ordre du tableau
+// Paramètres AUTOMATABLES d'un plugin, intégré comme AU/VST. L'ordre du tableau
 // EST l'index attendu par `setPluginParam:index:`.
 //
 // Deux pièges pour l'appelant :
@@ -655,7 +455,7 @@
 //    liste VIDE — ce n'est pas « ce plugin n'a pas de paramètres », c'est « pas encore » ; ne pas
 //    mettre ce résultat en cache (@see pluginInstanceState:) ;
 //  • `minValue`/`maxValue` sont dans l'UNITÉ RÉELLE du paramètre. Les externes sont normalisés
-//    0…1 par Tracktion, mais un built-in ne l'est PAS (une fréquence va de 30 à 18000). Toute
+//    0…1, un intégré ne l'est PAS (une fréquence va de 30 à 18000). Toute
 //    valeur poussée est bornée sur cette plage côté moteur.
 // Chaque dict : @{@"name":…, @"paramID":…, @"value":@float, @"minValue":@float, @"maxValue":@float, @"valueAsString":…,
 // @"defaultValue":@float ou NSNull}
@@ -667,54 +467,24 @@
 // est inconnu (instance externe pas encore chargée comprise).
 - (float)pluginParamValue:(NSString*)pluginKey index:(int)index;
 
-// MARK: - Automations — courbes de paramètre
+// MARK: - Automations
 //
-// Une courbe se pousse ENTIÈREMENT, jamais point par point : le modèle Swift fait foi et
-// l'appel REMPLACE ce que le moteur porte. Une liste vide efface donc la courbe, et le
-// paramètre reprend de lui-même sa valeur statique (celle du dernier setGainDb/setLevelDb) —
-// c'est ainsi qu'on retire une automation, et ainsi qu'on neutralise celle d'un objet réduit au
-// silence par un mute/solo, dont le fader doit rester au -96 poussé par updateVolume:.
-//
-// TEMPS EN SECONDES DE L'EDIT, pas relatif à l'objet : la conversion se fait côté Swift, seul
-// endroit où vit le début de l'objet. Elle vaut aussi pour un objet DANS un groupe — le
-// ContainerClip d'un groupe porte un offset égal à son début, donc temps local = temps edit
-// (@see refreshContainerSpanForKey:), et cela reste vrai à deux niveaux d'imbrication. Corollaire
-// à ne pas oublier côté appelant : tout déplacement ou rognage de l'objet impose un nouveau push.
-//
-// Chaque point : @{@"t":@double (secondes edit), @"v":@float (unité du paramètre),
-//                  @"c":@float (courbure du segment sortant, -1…+1)}. Les points doivent être
-// TRIÉS par temps croissant.
-//
-// Pousser une courbe ne reconstruit PAS le graphe audio : c'est une édition de ValueTree, dont
-// le moteur ne tire qu'un recalcul différé (10 ms) de l'itérateur d'automation du paramètre.
+// Les courbes sont dans le document. Ici : ce qu'un contrôleur leur prend pendant la lecture.
 typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
-    OBJAutomationTargetVolume = 0,  // fader ObjGain de l'objet, paramètre « gain » (dB)
-    OBJAutomationTargetPan,         // fader ObjGain de l'objet, paramètre « pan » (-1…+1)
-    OBJAutomationTargetSend,        // ObjAuxSend vers `targetKey` (= auxID), « level » (dB)
+    OBJAutomationTargetVolume = 0,  // fader de l'objet, paramètre « gain » (dB)
+    OBJAutomationTargetPan,         // fader de l'objet, paramètre « pan » (-1…+1)
+    OBJAutomationTargetSend,        // envoi vers `targetKey` (= auxID), « level » (dB)
     OBJAutomationTargetPlugin,      // plugin user `targetKey`, paramètre `paramID`
 };
-
-// Silencieux si la cible n'existe pas côté moteur (objet dont le rack n'a jamais été compilé,
-// envoi non câblé, plugin retiré) : le modèle fait foi et repoussera quand elle existera.
-- (void)setAutomationCurve:(NSArray<NSDictionary*>*)points
-                 forObject:(NSString*)uuid
-                    target:(OBJAutomationTarget)target
-                 targetKey:(NSString* _Nullable)targetKey
-                   paramID:(NSString* _Nullable)paramID;
 
 // MARK: Contrôleur > automation (docs/plan_midi_mapping.md 2.9, INC 4)
 //
 // Quand un contrôleur MIDI touche un paramètre automatisé, il l'emporte sur la courbe jusqu'au prochain DÉPART de la
-// lecture. Le moteur n'a rien de plus à faire que lever le drapeau `bypass` de la courbe de Tracktion (un atomique lu
-// par `isEnabledAt`) : le paramètre garde alors sa valeur EXPLICITE — celle que l'écriture du contrôleur vient de poser
-// par le setter ordinaire — en lecture comme à l'arrêt. Aucun patch moteur.
+// lecture : le paramètre garde alors sa valeur EXPLICITE — celle que l'écriture du contrôleur vient de poser
+// par le setter ordinaire — en lecture comme à l'arrêt.
 //
-// Un état de SESSION : jamais dans le modèle, jamais dans un instantané d'annulation, jamais dans un rendu (les copies
-// de rendu — export, cuisson, consolidation — le retirent de leur arbre). Le moteur retient l'adresse de ce qu'il tient,
-// car le drapeau ne survit pas à une recompilation de chaîne (un NOUVEAU paramètre) : chaque `setAutomationCurve:` le
-// repose sur le paramètre d'aujourd'hui.
-//
-// Silencieux si la cible n'existe pas côté moteur (comme `setAutomationCurve:`).
+// Un état de SESSION : jamais dans le modèle, jamais dans un instantané d'annulation, jamais dans un rendu
+// (export, cuisson, consolidation). Silencieux si la cible n'existe pas côté moteur.
 - (void)setAutomationOverride:(BOOL)on
                     forObject:(NSString*)uuid
                        target:(OBJAutomationTarget)target
@@ -774,8 +544,8 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 // on such an id.
 - (NSInteger)foreignPluginKeyRefusals;
 // Sidechain probe (debug.plugin_buses) — what an instance REALLY exposes, read off the live
-// instance: Tracktion's own view (`can_sidechain`, the channel names `getChannelNames` hands the
-// graph builder, the sidechain source and its wires) and, for a plugin that wraps a JUCE
+// instance: the engine's own view (`can_sidechain`, the channel names, the
+// sidechain source and its wires) and, for a plugin that wraps a JUCE
 // processor (AU/VST3), every input/output bus as JUCE negotiated it (name, channels, enabled,
 // enabled by default, main, layout). nil = key unknown. `loaded` NO = an external plugin whose
 // instance is still loading: the buses are not known YET, not absent. Reads only, touches nothing.
@@ -804,27 +574,6 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
                                                        forPlugin:(NSString* _Nonnull)pluginKey
                                                      forObjectID:(NSString* _Nullable)hostKey
     NS_SWIFT_NAME(setChannelLayout(variant:forPlugin:forObjectID:));
-// MARK: The audio bridge (sidechain) — docs/plan_sidechain.md §5.8. The model decides what is routed
-// (EditViewModel+Bridge); these lay it down in ONE transaction per sync, on the main thread:
-// beginBridgeSync, the ensure/set calls for every active route, commitBridgeSync (clears what the
-// sync did not touch, then ONE restartPlayback if anything the graph reads changed).
-- (void)beginBridgeSync;
-// An engine-only TAP plugin at the end of `sourceKey`'s chain (an object, or a stem; never the Main),
-// post-fader and post-window. `rank`: -1 for an object, the stem's rank for a stem.
-- (void)ensureBridgeTapForSource:(NSString* _Nonnull)sourceKey rank:(NSInteger)rank;
-// Points a plugin's sidechain input at `sourceKey`'s tap (nil, or a source with no tap, clears it):
-// source id, wires (laid later by the latency tick if the plugin is still loading), the built-in
-// compressor's trigger flag, and the rank the plugin's reader runs at.
-- (void)setSidechainForPlugin:(NSString* _Nonnull)pluginKey source:(NSString* _Nullable)sourceKey rank:(NSInteger)rank NS_SWIFT_NAME(setSidechain(forPlugin:source:rank:));
-// The rank of an object's unit: a child or an aux carries it on its clip, any other top-level object
-// moves to the pool track of (stem, lane, rank). 0 = no rank.
-- (void)setBridgeRank:(NSInteger)rank forID:(NSString* _Nonnull)uuid;
-- (void)commitBridgeSync;
-// The newest published build, as plain data (plan §4.8): `build`, `taps`, `readers`. nil = none yet.
-- (NSDictionary<NSString*, id>* _Nullable)bridgeReport;
-// The sender's plugin list as roles, in order ({index, role, key?, aux?, tap_position?, type?,
-// segment_start?, segment_end?}); nil if the host is unknown.
-- (NSArray<NSDictionary*>* _Nullable)chainLayoutForObjectID:(NSString* _Nonnull)uuid;
 // DEBUG: the host's REAL chain, nested (a parallel block carries its branches): {index, role, type, enabled,
 // key?, mode? (a pick or a fold half), branches?}; nil if the host is unknown.
 - (NSArray<NSDictionary*>* _Nullable)engineChainForObjectID:(NSString* _Nonnull)uuid;
@@ -860,7 +609,7 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 - (void)relinkPluginAdoptingGroup:(NSString*)pluginKey groupID:(NSString*)groupID;
 
 // Éditeur natif du plugin — ouvre une fenêtre DocumentWindow JUCE.
-// Ne fait rien pour les plugins Tracktion built-in (pas d'éditeur natif).
+// Ne fait rien pour les plugins intégrés (pas d'éditeur natif).
 // Si la fenêtre est déjà ouverte, la ramène au premier plan.
 // colorHex : couleur d'identité de l'instance (0xRRGGBB, @see ObjectPlugin.colorIndex),
 // utilisée pour teinter la barre de titre JUCE et le liseret de la fenêtre.
@@ -960,15 +709,10 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 // qui ne passent PAS par le modèle Swift. `beginConsolidateEditParamWatch:` installe un écouteur
 // sur tous les params automatables des plugins USER des objets `objectKeys` (exemplaire
 // matérialisé + descendants) ; chaque changement de valeur appelle
-// `onConsolidateEditParamChanged` sur le main thread. Les plugins système (ObjGain/ObjWindowFade/VU)
-// sont ignorés — leurs params ne représentent pas une modif de contenu (et le VU spammerait).
+// `onConsolidateEditParamChanged` sur le main thread.
 @property (nonatomic, copy, nullable) void (^onConsolidateEditParamChanged)(void);
 - (void)beginConsolidateEditParamWatch:(NSArray<NSString*>*)objectKeys;
 - (void)endConsolidateEditParamWatch;
-// Pousse l'état courant des plugins surveillés dans leur ValueTree (chunk externe inclus) : à
-// appeler juste avant de reposer un miroir ou de baker, pour que la lecture du sous-arbre capture
-// les réglages LIVE des plugins externes (dont le state n'est pas synchronisé en continu).
-- (void)flushConsolidateEditPluginStates;
 
 // MARK: - Dernier paramètre TOUCHÉ (éditeur de plugin ouvert)
 //
@@ -984,7 +728,7 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 // s'est refusé). Un plugin sans éditeur ouvert ne peut être touché QUE par le modèle Swift, qui
 // sait déjà ce qu'il fait.
 //
-// Le watch RETIENT le plugin (`Plugin::Ptr`) : ses paramètres restent donc valides même si le
+// Le watch RETIENT le plugin : ses paramètres restent donc valides même si le
 // plugin quitte la chaîne pendant que sa fenêtre vit encore. Appeler `end` reste la règle — c'est
 // ce qui rend le plugin ET retire les écouteurs.
 //
@@ -1015,25 +759,14 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 - (void)endPluginParamTouchWatch:(NSString*)pluginKey;
 
 // État de chargement d'un plugin externe :
-//   0 = inconnu (clé absente de _pluginMap)
+//   0 = inconnu (clé absente)
 //   1 = en cours de chargement (instance audio pas encore prête)
 //   2 = prêt (instance audio active, ou plugin built-in)
 //   3 = erreur (loadError non vide)
 - (int)pluginInstanceState:(NSString*)pluginKey;
 
-// Message d'erreur de chargement Tracktion (nil si absent ou aucun).
+// Message d'erreur de chargement (nil si absent ou aucun).
 - (NSString* _Nullable)pluginLoadError:(NSString*)pluginKey;
-
-// Diagnostic dlopen d'un bundle VST3 : vérifie existence, architecture, et charge le binaire
-// directement pour obtenir l'erreur précise. Résultats dans la console Xcode.
-- (void)diagnosVST3Load:(NSString*)bundlePath;
-
-// Diagnostic complet pour un plugin AU ou VST3 :
-//   Q1 — Le format est-il enregistré dans le PluginFormatManager ?
-//   Q2 — findAllTypesForFile retourne-t-il des types valides ?
-//   Q3 — Quel ValueTree ExternalPlugin::create produit-il ?
-//   Q4 — PluginFormatManager::createPluginInstance réussit-il directement ?
-- (void)diagnosePlugin:(NSString*)identifier format:(NSString*)format name:(NSString*)name;
 
 // Transport
 - (void)play;
@@ -1042,23 +775,10 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 - (double)currentPlaybackPosition;
 - (BOOL)isCurrentlyPlaying;
 
-// Chargement de projet en masse : inhibe la réallocation du graphe de lecture (te::TransportControl::
-// ReallocationInhibitor) et suspend le veilleur de latence pendant toute la durée du chargement, pour
-// que les dizaines/centaines de compileUserRackForObjectID: qui suivent n'en déclenchent chacun une
-// reconstruction partielle. Appels EMBOÎTABLES en théorie mais utilisés en PAIRE STRICTE (jamais
-// imbriqués) par EditViewModel+ProjectLoad ; `endBulkLoad` réaffirme le contexte et relance la
-// lecture UNE SEULE FOIS, à la fin. Aucun patch du sous-module Tracktion : ReallocationInhibitor est
-// une API publique déjà exposée par tracktion_TransportControl.h.
+// Chargement de projet en masse, par PAIRE STRICTE (jamais imbriquée, EditViewModel+ProjectLoad) : rien
+// n'est relu pendant, le document l'est UNE SEULE FOIS à la fin.
 - (void)beginBulkLoad;
-// DIAGNOSTIC (OBJ_AUDIO_PROBE) : rappels audio horodatés + pic + CPU du mix final. NO sans sonde.
-// Une coupe PENDANT LA LECTURE, encadrée (emboîtable ; sans effet à l'arrêt). Entre les deux,
-// les fenêtres d'objet (ObjWindowFade, un paramètre LIVE) sont retenues : raccourcir la moitié
-// gauche la ferait taire tout de suite, alors que la droite n'est pas encore dans le graphe —
-// le temps d'instancier ses plugins (~50 ms pour un UADx) plus la reconstruction. `end`
-// reconstruit le graphe tout de suite (au lieu des 120 ms de l'amortisseur) puis pose les
-// fenêtres : l'objet entier joue jusqu'à la passation.
-- (void)beginPlaybackEdit;
-- (void)endPlaybackEdit;
+// DIAGNOSTIC (`perf.audio_probe`).
 - (BOOL)audioProbeReset;
 - (void)audioProbeMark:(NSString*)label;
 - (BOOL)audioProbeDumpToPath:(NSString*)path;
@@ -1081,11 +801,7 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 // transport tourne. L'appelant calcule `audible − latency + décalage A/V`. Aucune écriture dans le moteur.
 - (void)videoClockSample:(double * _Nullable)audible latency:(double * _Nullable)latency
                  playing:(BOOL * _Nullable)playing;
-// Recensement du parallélisme exploitable (pistes du pool, plugins externes par piste et par
-// container racine, profondeur max des containers). Plan multi-cœur, étape 0.
-- (NSDictionary * _Nonnull)parallelismCensus;
-// DEBUG / tests : l'arbre RÉEL des clips du moteur, lu dans les pistes du pool puis dans chaque
-// ContainerClip — pas dans les tables. Une entrée par clip : id (clé objet, "" si inconnue), kind
+// DEBUG / tests : l'arbre des clips que le moteur joue. Une entrée par clip : id (clé objet, "" si inconnue), kind
 // (clip / midi / container), parent (id du container hôte, null à la racine), start / end (secondes
 // edit, coupe de tête RENDUE : le début vrai du modèle), track (index de piste du pool). Lecture seule.
 - (NSArray<NSDictionary*> * _Nonnull)debugEngineLayout;
@@ -1104,25 +820,22 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 - (double)getTempo;
 - (void)setTempo:(double)bpm;                        // remap=YES (compat init)
 - (void)setTempo:(double)bpm remap:(BOOL)remap;      // flag explicite
-- (double)getClipStartTimeForID:(NSString*)uuid;     // lit position clip dans Tracktion
 - (NSInteger)getTimeSigNumerator;
 - (NSInteger)getTimeSigDenominator;
 - (void)setTimeSig:(NSInteger)numerator denominator:(NSInteger)denominator;
 
-// Loop Tracktion — distinct du mode loop Objekat (loopModeEnabled dans EditViewModel).
-// Ces méthodes pilotent uniquement l'état interne du moteur Tracktion.
+// Boucle du moteur — distincte du mode loop d'Objekat (loopModeEnabled dans EditViewModel).
 // Le déclenchement est géré depuis ContentView quand le playhead entre dans la loopRegion.
-- (void)setTracktionLoopRegionFrom:(double)start to:(double)end;
-- (void)activateTracktionLoop;
-- (void)deactivateTracktionLoop;
-// Hors enregistrement : la boucle est donnée à la tête du contexte SANS jamais la déplacer (patch 0050,
-// `PlayHead::setLoopRangeRollingIn`) — entre dans la région si elle est avant, boucle si elle est dedans, linéaire si elle
+- (void)setLoopRegionFrom:(double)start to:(double)end;
+- (void)activateLoop;
+- (void)deactivateLoop;
+// Hors enregistrement : la boucle est donnée à la tête du contexte SANS jamais la déplacer — entre dans la région si elle est avant, boucle si elle est dedans, linéaire si elle
 // est à la fin ou après. YES = la tête suit la boucle. Refusé (NO, rien fait) pendant un enregistrement.
-- (BOOL)applyTracktionLoopFrom:(double)start to:(double)end enabled:(BOOL)on;
+- (BOOL)applyLoopFrom:(double)start to:(double)end enabled:(BOOL)on;
 // Déplace le transport sans que la boucle recadre la position : désarme, se déplace (tête comprise), réarme comme ci-dessus.
 - (BOOL)seekTo:(double)seconds keepingLoopFrom:(double)start to:(double)end enabled:(BOOL)on;
 // État de la boucle côté moteur (tests, API debug) : transportLooping, isLooping, isRollingIntoLoop, plage en échantillons, tête.
-- (NSDictionary<NSString*, NSNumber*>*)tracktionLoopState;
+- (NSDictionary<NSString*, NSNumber*>*)loopState;
 
 // Device
 - (NSArray<NSString*>*)availableOutputDevices;
@@ -1254,11 +967,9 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 /// The listening level of an input in dB (0 when none was set).
 - (float)audioInputMonitorGainFirst:(NSInteger)first count:(NSInteger)count;
 
-// RECORDING (@see docs/plan_enregistrement_audio.md). One hidden track per input, targeted by the input
-// device (the same track that carries the monitoring); Tracktion's transport records into it and does
-// the latency compensation (device + graph). Main thread throughout.
-/// Prepares the inputs that are about to record (`{first, count}` each): their hidden track exists and is
-/// targeted, so that pressing record needs no graph rebuild. Replaces the previous set. Harmless while the
+// RECORDING (@see docs/plan_enregistrement_audio.md). The engine does the
+// latency compensation. Main thread throughout.
+/// Prepares the inputs that are about to record (`{first, count}` each). Replaces the previous set. Harmless while the
 /// inputs are closed (nothing is prepared). Not saved.
 - (void)setAudioInputsArmed:(NSArray<NSDictionary<NSString*, NSNumber*>*>* _Nonnull)inputs;
 /// Starts recording the given inputs: audio ones `{first, count, path}` — the WAV file each one writes,
@@ -1278,11 +989,10 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 - (void)debugBroadcastAudioDeviceChange;
 /// Called on the main thread when a recording is over, however it ended (-stop, a position change, the
 /// card). Each take is `{first, count, path, origin, length, sampleRate}`: the file, the timeline instant
-/// of its first sample and its length in seconds. The clips the engine made are already gone from the
-/// hidden tracks; the files stay. A MIDI zone's take is `{zone, device, origin, length, notes: [{pitch,
+/// of its first sample and its length in seconds. The files stay. A MIDI zone's take is `{zone, device, origin, length, notes: [{pitch,
 /// start, end, velocity}], expressions: [{kind, time, value}]}` — seconds on the timeline (kind = `MidiExpressionKind.code`); a zone where nothing was played has an empty `notes`.
 @property (nonatomic, copy, nullable) void (^onRecordingFinished)(NSArray<NSDictionary<NSString*, id>*>* _Nonnull takes);
-/// The PASSES of the recording that just finished (engine patch 0050, docs/plan_enregistrement_audio.md "Rec en boucle"):
+/// The PASSES of the recording that just finished (docs/plan_enregistrement_audio.md "Rec en boucle"):
 /// the journal of the recording clock, one `{clock, timeline}` per discontinuity of the head (seconds; the first is the
 /// anchor at the press, the next ones every loop wrap or jump). `clock` is the time the recording's files and MIDI notes are
 /// written in (it advances one second per second of file, never rebased by a loop edit); `timeline` is where the head was
@@ -1297,19 +1007,18 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 /// nothing records.
 - (NSArray<NSDictionary<NSString*, NSNumber*>*>* _Nonnull)recordJournalNow;
 
-// MIDI INPUTS (rec3-midi). Tracktion's own MIDI devices — physical ones, the "All MIDI Ins" virtual one
+// MIDI INPUTS (rec3-midi). Physical ones, the "All MIDI Ins" virtual one
 // (`all_midi_in`) and, under `--virtual-midi`, "OBJ Virtual MIDI". Independent of the audio inputs: they
 // exist whether or not the card's inputs are open. Main thread.
-/// Every MIDI input the engine knows (the per-track devices left out): `{id, identifier, name, virtual,
-/// computerKeyboard, enabled}`. `id` is Tracktion's device id (stable across launches for a given piece of hardware).
+/// Every MIDI input the engine knows : `{id, identifier, name, virtual,
+/// computerKeyboard, enabled}`. `id` is the device id (stable across launches for a given piece of hardware).
 - (NSArray<NSDictionary<NSString*, id>*>* _Nonnull)midiInputDevices;
 /// The loudest note-on velocity (0...127) seen on each device since the last read, by device id, only for
 /// the devices that played something. Reading clears.
 - (NSDictionary<NSString*, NSNumber*>* _Nonnull)midiInputActivity;
 
 // MIDI OUTPUTS for a controller's feedback (MIDI mapping, step 2: the LED rings of a Midi Fighter Twister). Plain CoreMIDI
-// destinations through JUCE's `MidiOutput`, NOT Tracktion's output devices (those belong to the Edit's tracks): a feedback
-// message is sent now, outside any graph. Main thread.
+// destinations through JUCE's `MidiOutput`: a feedback message is sent now. Main thread.
 /// Every MIDI destination of the system: `{identifier, name}`.
 - (NSArray<NSDictionary<NSString*, NSString*>*>* _Nonnull)midiOutputDevices;
 /// Sends one short message (status, data1, data2) to the destination `identifier`, opening it the first time (kept open
@@ -1344,35 +1053,33 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 
 // MARK: Input chains (plan_groupes_midi.md, E8)
 //
-// An INPUT HOST is an id (a uuid chosen by the app) that names a chain laid on an input's hidden track, so that the
+// An INPUT HOST is an id (a uuid chosen by the app) that names a chain laid on an input, so that the
 // ordinary plugin calls (`addPlugin:toObjectID:`, `compileUserRackForObjectID:`, `setInstrument:forObjectID:`…) work on
-// it like on a stem. An AUDIO host carries FX in front of the listening gain (`[FX…, ObjGain]`); a MIDI host carries
+// it like on a stem. An AUDIO host carries FX in front of the listening gain (`[FX…, gain]`); a MIDI host carries
 // ONE instrument. Both are heard through the Main (its FX and volume apply). Nothing here is recorded: a take is
 // taken from the device, before the track. A host is MOUNTED while registered (its plugins live); the app registers
 // lazily — only a chain that is heard or open.
 ///
-/// Registers the audio host `hostID` on the input `(first, count)`. YES if the input is live and its hidden track
-/// exists (the chain can be compiled); NO if the input is absent (the host is kept, dormant: re-register it when the
+/// Registers the audio host `hostID` on the input `(first, count)`. YES if the input is live (its chain can be compiled); NO if the input is absent (the host is kept, dormant: re-register it when the
 /// card changes).
 - (BOOL)registerAudioInputHost:(NSString* _Nonnull)hostID first:(NSInteger)first count:(NSInteger)count;
-/// Registers the MIDI host `hostID` on the device `deviceID`. YES when its hidden track exists.
+/// Registers the MIDI host `hostID` on the device `deviceID`. YES when the device is there.
 - (BOOL)registerMidiInputHost:(NSString* _Nonnull)hostID device:(NSString* _Nonnull)deviceID;
-/// Tears a host down: editors closed, plugins purged (parked, so a re-mount is cheap), track dropped unless the
-/// input is still wanted for another reason. A host never registered is ignored.
+/// Tears a host down: editors closed, plugins parked, so a re-mount is cheap. A host never registered is ignored.
 - (void)unregisterInputHost:(NSString* _Nonnull)hostID;
 /// Whether `hostID` resolves to a live chain right now.
 - (BOOL)inputHostIsLive:(NSString* _Nonnull)hostID;
 /// Hears (or stops hearing) a MIDI input through the instrument of its host. nil on success, otherwise why not (no
 /// host with an instrument on that device). Not saved.
 - (NSString* _Nullable)setMidiInputMonitor:(BOOL)on device:(NSString* _Nonnull)deviceID;
-/// The LISTENING level of a MIDI input, in dB: an ObjGain at the end of its host's hidden track, after the instrument and
+/// The LISTENING level of a MIDI input, in dB: a gain at the end of its host's chain, after the instrument and
 /// the effects behind it. Hearing only; held by the engine, not saved, applied when the host is mounted. nil on success.
 - (NSString* _Nullable)setMidiInputMonitorGain:(float)db device:(NSString* _Nonnull)deviceID;
 /// The listening level of a MIDI input in dB (0 until one was set).
 - (float)midiInputMonitorGainDevice:(NSString* _Nonnull)deviceID;
 /// The MIDI devices heard through an input chain (ids).
 - (NSArray<NSString*>* _Nonnull)midiInputMonitors;
-/// The COMPUTER KEYBOARD's MIDI input (« Computer Keyboard », a Tracktion virtual device created once at startup
+/// The COMPUTER KEYBOARD's MIDI input (« Computer Keyboard », a virtual device created once at startup
 /// and always listed in `-midiInputDevices` with `computerKeyboard = YES`). Plays one note into it — straight into
 /// the device, never through "All MIDI Ins" — on channel 1. NO when the note is out of range or the device is
 /// missing. Main thread.
@@ -1385,7 +1092,7 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 - (NSString* _Nullable)sendVirtualMidiEvents:(NSArray<NSDictionary<NSString*, id>*>* _Nonnull)events
                                       device:(NSString* _Nullable)deviceID;
 
-// CONTROL MAPPING — the MIDI side (docs/plan_midi_mapping.md 2.3 / 2.4, increment 2; engine patch 0052). The engine
+// CONTROL MAPPING — the MIDI side (docs/plan_midi_mapping.md 2.3 / 2.4, increment 2). The engine
 // asks a filter BEFORE it routes an incoming MIDI message (to the instruments, a recording, "All MIDI Ins"): a message
 // a mapping owns is CONSUMED — whether or not its target is active — and arrives here instead, as an event. The rules
 // (a note let through keeps its note-off, learning consumes all, the bounded queue) are in OBJControlMidiFilter.h.
@@ -1458,15 +1165,13 @@ FOUNDATION_EXPORT NSString* _Nonnull const OBJInputCardAwaitedReason;
 FOUNDATION_EXPORT NSString* _Nonnull const OBJInputsOutputIsGroupReason;
 FOUNDATION_EXPORT NSString* _Nonnull const OBJInputsInputIsGroupReason;
 
-// Declared down here with its annotations for the same reason as the constant above: a plain pointer
-// declaration earlier in the file would add a -Wnullability-completeness warning.
 @interface OBJEngineCore (VolumeEject)
 // A volume is about to go (an eject OBJEKAT approved, a drive pulled): the clips on it have just been
 // removed, and this makes the engine LET GO of the descriptors their readers held — it rebuilds the
 // playback graph NOW (the stock engine does it ~120 ms later, `Edit::restartPlayback`'s damper) so the
 // nodes that owned the readers die, then drops the engine's own handles on each file (the audio file
 // cache, the thumbnails). Nothing is deleted and nothing is re-read: the files are not changing, they are
-// leaving. Main thread. Needs engine patch 0054. @see EditViewModel+VolumeEject
+// leaving. Main thread. @see EditViewModel+VolumeEject
 - (void)releaseAudioReadersForPaths:(NSArray<NSString*>* _Nonnull)paths;
 // The playback graph a rebuild replaced stays alive (with the file readers its nodes own) until the audio
 // thread has swapped to the new one AND somebody frees the slot: this frees it. Does nothing while nothing

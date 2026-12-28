@@ -42,7 +42,7 @@ def check(label, ok, detail=""):
 
 
 client = ObjekatClient(SOCK, timeout=600.0); client.connect()
-LONG = 600.0 if client.on_rust() else 45.0      # the renders must outlast the switch
+LONG = 600.0      # the renders must outlast the switch
 
 
 def c(_cmd, **params): return client.send(_cmd, params or None)

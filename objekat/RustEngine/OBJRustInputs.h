@@ -190,7 +190,7 @@
 /// during a recording.
 - (void)scanMidi {
     if (_recordingActive) { _midiScanLate = YES; return; }
-    _midiScanLate = NO; __unsafe_unretained OBJRustEngine* me = self;
+    _midiScanLate = NO; __unsafe_unretained OBJEngineCore* me = self;
     auto keep = [&](const juce::String& id, const juce::String& name, bool isVirtual, const juce::String& port) {
         if (auto it = _midi.find(id.toStdString()); it != _midi.end()) return it->second;
         auto d = std::make_shared<OBJRustMidiInput>(); d->id = id; d->name = name; d->isVirtual = isVirtual;
@@ -268,7 +268,7 @@
                          : [k isEqual:@"cc"] ? M::controllerEvent(ch, note, vel) : [k isEqual:@"on"] ? M::noteOn(ch, note, (juce::uint8) vel) : M::noteOff(ch, note, (juce::uint8) vel), [e[@"click"] intValue] });
     }
     std::stable_sort(plan.begin(), plan.end(), [](const Ev& a, const Ev& b) { return a.click != b.click ? a.click < b.click : a.ms < b.ms; });
-    _virtualPending += (int) plan.size(); __unsafe_unretained OBJRustEngine* me = self;       // lives as long as the process
+    _virtualPending += (int) plan.size(); __unsafe_unretained OBJEngineCore* me = self;       // lives as long as the process
     std::thread([me, target, mirror = target->name == "OBJ Virtual MIDI", plan = std::move(plan)] {
         const auto t0 = std::chrono::steady_clock::now();
         const int64_t heard = objvirtual::state().clicks.load();       // `click` n: from the moment the n-th click to come is heard
@@ -401,7 +401,7 @@ static NSArray* rustJournal(const std::vector<std::pair<double, double>>& j) { N
             [takes addObject:@{ @"zone": rustNS(juce::String(zone)), @"device": rustNS(juce::String(device)), @"origin": @(origin), @"length": @((double) (c1 - c0) / sr), @"notes": notes, @"expressions": expressions }];
         }
         NSMutableString* points = [NSMutableString string]; for (auto& p : journal) [points appendFormat:@" (%.6f,%.6f)", p.first, p.second];
-        NSLog(@"[REC] +0.0 ms journal: %zu point(s), stock-clock rebases 0 (last 0 samples) (clock,timeline):%@", journal.size(), points);      // the same line as the other engine: the scenarios read it
+        NSLog(@"[REC] +0.0 ms journal: %zu point(s), stock-clock rebases 0 (last 0 samples) (clock,timeline):%@", journal.size(), points);      // the scenarios read this line
     }
     if (_midiScanLate) [self scanMidi];
     [self syncInputMonitors];

@@ -188,7 +188,7 @@ enum InputPairing {
 
 // MARK: - The MIDI inputs, as the PROJECT knows them (rec3-midi)
 
-/// One MIDI input a recording zone listens to. Keyed by Tracktion's device ID and carrying the device's name
+/// One MIDI input a recording zone listens to. Keyed by the engine's device ID and carrying the device's name
 /// as it was: a project opened where the id is different (another machine, a device plugged on another
 /// port) finds the input again by its NAME when exactly one present device bears it, else the input is
 /// "absent" — and the assignment is kept (the same rule as an audio input the card no longer has).
@@ -263,7 +263,7 @@ enum MidiInputResolver {
     /// A constant of the contract, not a label: it is also what a project saved its reference under.
     static let computerKeyboardInternalName = "Computer Keyboard"
 
-    /// Tracktion's id for its "All MIDI Ins" virtual device.
+    /// The engine's id for the "All MIDI Ins" virtual device.
     static let allInputsID = "all_midi_in"
 }
 

@@ -1,20 +1,19 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""The same ARA (Melodyne) sessions under the two engines, compared by the numbers.
+"""ARA (Melodyne) sessions, checked by the numbers.
 
-One app, launched with and without `--engine=rust` (both headless, on a simulated card, one after the other). Each engine
-makes and saves a session, then each engine opens BOTH: the archives cross, and every pair of files is compared.
+Headless, on a simulated card. An app makes and saves a session, another opens it, and the files are compared.
 
   sources   44.1 and 48 kHz files, mono and stereo, a trimmed clip, a faded and filtered one, a nested one, a cut
   heard     the export of the whole, each object alone, with a session rendered at another rate than the file's
             (the only case where an untouched Melodyne leaves a trace, @see scenario_ara.py J)
   crossed   an archive made over ANOTHER file: what comes out is then the archive's work, not the file's
-  played    under Rust, on a simulated card: the live play against its own export, from the head and from a seek
+  played    on a simulated card: the live play against its own export, from the head and from a seek
   handled   gestures drawn at random during the play (move, cut, delete, copy, undo), then the play against the export; a loop;
             nothing left open once the project is gone
-  kept      notes, archive bytes, and a session saved again by the other engine
+  kept      notes, archives, and the session saved again
 
-    ./scenario_ara_engines.py /path/to/objekat.app [--keep]        exit 0 / 1, 3 = no Melodyne
+    ./scenario_ara_sound.py /path/to/objekat.app [--keep]        exit 0 / 1, 3 = no Melodyne
 """
 import json, os, re, shutil, subprocess, sys, tempfile, time
 import numpy as np
@@ -38,9 +37,9 @@ def helpers():            # write_wav, read_wav, make_melody and make_sine, as s
 H = helpers()
 
 class App:
-    def __init__(self, rust, card="--virtual-audio=sr:48000,bs:512"):      # 512: Tracktion renders at the card's block, and Melodyne's last millisecond depends on it (-72 dBFS from 256 to 512). `--no-audio` does not keep Tracktion off the real card
-        self.rust, self.sock = rust, os.path.join(WORK, "r.sock" if rust else "t.sock"); self.log = open(self.sock + ".log", "a")
-        self.p = subprocess.Popen([BIN, "--headless", card, "--api", "--no-recent", "--language=en", "--socket=" + self.sock] + ["--engine=" + ("rust" if rust else "tracktion")], stdout=subprocess.DEVNULL, stderr=self.log)
+    def __init__(self, card="--virtual-audio=sr:48000,bs:512"):
+        self.sock = os.path.join(WORK, "r.sock"); self.log = open(self.sock + ".log", "a")
+        self.p = subprocess.Popen([BIN, "--headless", card, "--api", "--no-recent", "--language=en", "--socket=" + self.sock], stdout=subprocess.DEVNULL, stderr=self.log)
     def __enter__(self):
         for _ in range(240):
             if os.path.exists(self.sock): break
@@ -118,34 +117,29 @@ def hear(a, manifest, tag):
 
 rc = 1
 try:
-    made, heard = {}, {}
-    for rust in (False, True):
-        with App(rust) as a:
-            a.mel = a.melodyne()
-            if not a.mel: print("SKIP: no Melodyne VST3"); rc = 3; raise SystemExit(3)
-            made[rust] = os.path.join(WORK, "made_%s" % ("r" if rust else "t"), "s.objekat"); os.makedirs(os.path.dirname(made[rust])); build(a, made[rust])
-            check("%s: every source of its session has an archive" % ("Rust" if rust else "Tracktion"), len(sources(made[rust])) == 7 and all((o["araSource"].get("archive") or {}).get("data") for o in sources(made[rust])), len(sources(made[rust])))
-    cases = {}
-    for k, m in (("made by Tracktion", made[False]), ("made by Rust", made[True])): cases[k] = m; cases[k + ", crossed archive"] = crossed(m)
-    cases = {"made by Tracktion, that file with no archive": crossed(made[False], False), **cases}      # first: Melodyne remembers an analysis as long as the app runs
+    heard = {}; made = os.path.join(WORK, "made", "s.objekat"); os.makedirs(os.path.dirname(made))
+    with App() as a:
+        a.mel = a.melodyne()
+        if not a.mel: print("SKIP: no Melodyne VST3"); rc = 3; raise SystemExit(3)
+        build(a, made); check("every source of the session has an archive", len(sources(made)) == 7 and all((o["araSource"].get("archive") or {}).get("data") for o in sources(made)), len(sources(made)))
+    cases = {"that file with no archive": crossed(made, False), "the session": made, "crossed archive": crossed(made)}      # the first one first: Melodyne remembers an analysis as long as the app runs
     before = {k: sources(m) for k, m in cases.items()}
-    for rust in (False, True):
-        with App(rust) as a:
-            for k, m in cases.items():           # each engine has its own copy: the second must not read what the first saved
-                d = os.path.join(WORK, "%s_%s" % ("r" if rust else "t", re.sub(r"\W", "", k))); shutil.copytree(os.path.dirname(m), d)
-                p = os.path.join(d, os.path.basename(m)); heard[k, rust] = (*hear(a, p, os.path.basename(d)), sources(p))
-    print("\n-- played (Rust, simulated 48 kHz card)")
-    with App(True, "--virtual-audio=sr:48000,bs:256") as a:
-        for k in ("made by Tracktion", "made by Tracktion, crossed archive"):
+    with App() as a:
+        for k, m in cases.items():
+            d = os.path.join(WORK, "r_" + re.sub(r"\W", "", k)); shutil.copytree(os.path.dirname(m), d)
+            p = os.path.join(d, os.path.basename(m)); heard[k] = (*hear(a, p, os.path.basename(d)), sources(p))
+    print("\n-- played (simulated 48 kHz card)")
+    with App("--virtual-audio=sr:48000,bs:256") as a:
+        for k in ("the session", "crossed archive"):
             hear_p = os.path.join(WORK, "r_" + re.sub(r"\W", "", k), os.path.basename(cases[k])); a.send("project.open", path=hear_p); a.idle()
             for o in sources(hear_p): a.send("object.ara.wait_analysis", id=o["id"], timeout_ms=180000)
-            ref = heard[k, True][0]["mix 48000"]; time.sleep(1.5)
+            ref = heard[k][0]["mix 48000"]; time.sleep(1.5)
             for at in (0.0, 2.5):
                 a.send("transport.seek", seconds=at); time.sleep(.5); was = a.send("perf.audio_probe", action="stats"); a.send("perf.audio_probe", action="reset"); a.send("transport.play", seconds=at)
                 while a.send("perf.audio_probe", action="stats")["kept"] < 4 * 48000: time.sleep(.05)
                 p = os.path.join(WORK, "play.f32"); a.send("perf.audio_probe", action="dump", path=p); a.send("transport.stop"); now = a.send("perf.audio_probe", action="stats")
                 y = np.fromfile(p, "<f4").reshape(-1, 2)[:4 * 48000]; x = ref[int(at * 48000):][:len(y)]; g = np.abs(x - y[:len(x)]).max(1)
-                # Melodyne reads its file late when the play starts in the middle: 16 to 21 ms under Tracktion, 21 to 32 here (measured through a loopback).
+                # Melodyne reads its file late when the play starts in the middle: 21 to 32 ms (measured through a loopback).
                 late = np.nonzero(g[:9600] > 1e-4)[0]; hole = (late[-1] + 1) / 48000 if len(late) else 0.0; e = float(g[int(hole * 48000):].max())
                 check("%s, from %.1f s" % (k, at), e < 1e-4 and hole <= .045 and now["missed"] == was["missed"] and float(np.abs(y).max()) > .01, "gap %.1f dBFS after the first %.1f ms, peak %.1f, empty rings %d" % (db(e), hole * 1e3, db(float(np.abs(y).max())), now["missed"] - was["missed"]))
         # -- handled -------------------------------------------------------------------------------------------------
@@ -173,20 +167,14 @@ try:
         a.send("perf.audio_probe", action="dump", path=p); a.send("transport.stop"); y = np.clip(np.fromfile(p, "<f4").reshape(-1, 2)[:5 * 36000], -1, 1).reshape(5, 36000, 2); g = np.abs(y - ref[A:Z]).max(2); e = float(g[:, 2160:].max())
         check("a 0.75 s loop, 5 turns", e < 1e-4, "gap %.1f dBFS after the first 45 ms of each turn; not yet right at the start of each: %s ms" % (db(e), ["%.0f" % ((np.nonzero(q[:9600] > 1e-4)[0][-1] + 1) / 48 if (q[:9600] > 1e-4).any() else 0) for q in g]))
         a.send("debug.transport_loop", start=0, end=1, enabled=False); a.send("project.new"); a.idle(); time.sleep(3); n = stats(); check("nothing left open once the project is gone", n["ara_held"] == 0 and n["ara_shelved"] == 0 and n["ara_opened"] == n["ara_closed"], {k: n[k] for k in ("ara_opened", "ara_closed", "ara_held", "ara_shelved")})
-        check("no call the Rust engine lacks", not [m for m in a.send("perf.audio_probe", action="stats")["missing_calls"] if "ARA" in m], a.send("perf.audio_probe", action="stats")["missing_calls"])
+    print("\n-- kept")
     for k in cases:
-        print("\n-- %s" % k); (xt, nt, st), (xr, nr, sr) = heard[k, False], heard[k, True]
-        for n in xt:
-            x, y = xt[n], xr[n]; m = min(len(x), len(y)); e = float(np.abs(x[:m] - y[:m]).max()); top = float(np.abs(x).max())
-            check("%-16s" % n, len(x) == len(y) and e < 10 ** (-80 / 20) and top > .01, "gap %.1f dBFS, peak %.1f, frames %d / %d%s" % (db(e), db(top), len(x), len(y), "" if e < 1e-4 else ", worst at %.4f s" % (int(np.abs(x[:m] - y[:m]).max(1).argmax()) / float(n.split()[-1]))))
-        def flat(ns): return {i: [(q["pitch"], round(q["start"], 3), round(q["duration"], 3), q.get("velocity")) for q in v] for i, v in ns.items()}
-        check("same notes", flat(nt) == flat(nr), {i[:8]: (len(nt[i]), len(nr.get(i, []))) for i in nt})
-        check("the session saved again keeps every source and archive", all(len(s) == len(before[k]) and all(o["araSource"]["archive"]["data"] for o in s) for s in (st, sr)), [len(s) for s in (before[k], st, sr)])
+        x, _, again = heard[k]; check("%s: every file sounds" % k, all(float(np.abs(v).max()) > .01 for v in x.values()), {n: "%.1f dBFS" % db(float(np.abs(v).max())) for n, v in x.items()})
+        check("%s: saved again, every source and archive is there" % k, len(again) == len(before[k]) and all(o["araSource"]["archive"]["data"] for o in again), [len(before[k]), len(again)])
     print("\n-- is the archive read, or the file analysed again?")
-    for rust in (False, True):
-        x, n = heard["made by Tracktion, crossed archive", rust][:2]; y, m = heard["made by Tracktion, that file with no archive", rust][:2]; o = heard["made by Tracktion", rust][1]
-        tell = lambda v: {i: [q["pitch"] for q in w] for i, w in v.items()}; g = max(float(np.abs(x[k] - y[k]).max()) for k in x if len(x[k]) == len(y[k]))
-        check("%s: the notes are the archive's, not the file's" % ("Rust" if rust else "Tracktion"), tell(n) == tell(o) and tell(n) != tell(m), "sound with / without the archive: gap %.1f dBFS" % db(g))
+    x, n = heard["crossed archive"][:2]; y, m = heard["that file with no archive"][:2]; o = heard["the session"][1]
+    tell = lambda v: {i: [q["pitch"] for q in w] for i, w in v.items()}; g = max(float(np.abs(x[k] - y[k]).max()) for k in x if len(x[k]) == len(y[k]))
+    check("the notes are the archive's, not the file's", tell(n) == tell(o) and tell(n) != tell(m), "sound with / without the archive: gap %.1f dBFS" % db(g))
     rc = 1 if bad else 0; print("\n%s" % ("all good" if not bad else "%d failed" % bad))
 finally:
     if "--keep" in sys.argv or bad: print("kept: " + WORK)

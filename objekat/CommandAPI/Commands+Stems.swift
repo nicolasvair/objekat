@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - Stems (output buses)
 
-/// A stem is a BUS, not a label: it carries a FolderTrack, its FX chain, its mute and
+/// A stem is a BUS, not a label: it carries its FX chain, its mute and
 /// its routing to the Main. Assigning an object to a stem therefore really moves it inside the
 /// graph — hence always going through `assignStem`, which propagates to the children and
 /// reconciles the sends again (the scope of a send is read off the stem).

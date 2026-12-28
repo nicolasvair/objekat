@@ -8,7 +8,7 @@ looping group cut in two (M-GRP-08), a send that follows its groups (S-MIX-16), 
   porthole a looping group that holds a looping, reversed, curved clip with a send: cut, trimmed, a zone deleted: the same sound
   picture  a consolidated image that loops, reversed or fast; ⌘Z while the image of a closing is being written
 
-    ./scenario_crossings.py /path/to/objekat.app [steps|porthole|picture]      (ENGINE=rust for the other engine)
+    ./scenario_crossings.py /path/to/objekat.app [steps|porthole|picture]
 
 Exit: 0 if every assertion passes.
 """
@@ -25,17 +25,13 @@ NUMBER = "example-tool-extension"
 CURVE = [{"t": 0, "v": 0}, {"t": 1.0, "v": 5}, {"t": 2.5, "v": -4}]
 
 
-RUST = os.environ.get("ENGINE") == "rust"
-
-
 def alike(label, x, y, seams=(), curve=False):
-    """The same sound. Tracktion: a looping group that starts inside its matter opens it over 40 samples (left out here, 1.5 ms;
-    2 samples in Rust, an edge that is not on a whole one), and under a speed curve it may sit half a sample off."""
+    """The same sound, but for 2 samples at each seam (an edge that is not on a whole one)."""
     keep = np.ones(min(len(x), len(y)), bool)
     for t in seams:
-        side = 2 / SR if RUST else 0.0015
+        side = 2 / SR
         keep[max(0, int((t - side) * SR)):int((t + side) * SR)] = False
-    return same_sound(label, x[:len(keep)][keep], y[:len(keep)][keep], 0.03 if curve and not RUST else 2e-5)
+    return same_sound(label, x[:len(keep)][keep], y[:len(keep)][keep], 2e-5)
 
 
 def noise():
@@ -91,11 +87,7 @@ def steps():
             return [quiet(x) for x in v] if isinstance(v, list) else v
         return dict(quiet(view(a)), kept=kept())
     def sound():
-        """Tracktion: Apple's filter GLIDES to its values the first time it plays them (a baked wave holds that glide)."""
-        s = export(a)
-        for t in () if RUST else (0.5, 4.5, 8.5):
-            s[int(t * SR) - 2:int((t + 0.1) * SR)] = 0
-        return s
+        return export(a)
     def knobs(): return [round(p["value"], 5) for p in a("plugin.get_params", plugin=filt)["params"]]
     def clip(): return next(o for o in inside(a) if o["kind"].get("isReversed"))
     def flat(): return next(o for o in inside(a) if o.get("plugins"))

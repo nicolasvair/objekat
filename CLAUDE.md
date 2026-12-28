@@ -10,7 +10,7 @@ traps. The story of each feature is not here.
 | commands, launch arguments, scripts | `OBJEKAT - claude project/docs/command_api.md` |
 | a language of image effects as an extension (Hydra) | `tools/scripts/hydra/README.md` |
 | the vocabulary, FR → EN → ES | `OBJEKAT - claude project/docs/glossary.md` |
-| the engine patches | `engine-patches/3.5/README.md` |
+| the engine | `tools/moteur-rust-proto/README.md`, `OBJEKAT - claude project/docs/branchement_moteur_rust.md` |
 | a feature's plan and journal | `docs/plan_*.md`, `OBJEKAT - claude project/docs/plan_*.md` |
 | the dated history of every change (July → December 2026) | `OBJEKAT - claude project/docs/continuity_memo_history.md` |
 
@@ -24,23 +24,17 @@ rule or a trap that applies beyond itself. Its story goes to the commit message,
 
 ---
 
-## Current state (checked 22 December 2026)
+## Current state (checked 28 December 2026)
 
 - `main`, open source at `github.com/nicolasvair/objekat`. Session format **57**
   (`SessionSchema.formatVersion`), waveform cache `.wfc` format 4.
-- Engine: Tracktion 3.5 + JUCE 8 in the submodule `tracktion_engine/`, pointing at the fork
-  `nicolasvair/tracktion_engine_for_objekat`, branch `objekat-patches-3.5` (`f8e9fefeb61`, up to `0067`). 64 patches in `engine-patches/3.5/`, `0001` → `0067` (`0004` and `0010` are set aside in
-  `pending/`; `0063` was never published: it became `0067`; `0067` is NOT on the fork yet).
-- The next free number is `0068`. Publish a new patch on the fork before pushing a `main` that points at it.
+- **One engine, OBJEKAT's own, in Rust**: `tools/moteur-rust-proto/` (built by `cargo` in the Xcode build) + `objekat/RustEngine/`, with JUCE 8.0.13
+  (submodule `JUCE/`) for the files, the plugins and the cards. It reads the DOCUMENT, not the calls: a state the model does not carry must be
+  laid on its copy (`EditViewModel+RustEngine`). Follow-up and tests: `OBJEKAT - claude project/docs/branchement_moteur_rust.md`.
+- Tracktion was removed on 28 December 2026. The tag `avec-tracktion` is the last commit that had it. The names it left in the session files
+  (`TracktionInternal`, `4bandEq`, `objGainStage`…) stay: they are data.
 - **Never `git push --mirror`**: a local graft (`refs/replace/`) hangs the private pre-publication history
   under the public first commit. A copy is in `../objekat-historique-avant-greffe-2026-09-04.bundle`.
-- In the local clone `tracktion_engine/`, never delete the branch `objekat-patches` (old 3.2 base): it is its
-  only copy.
-
-- **Two engines: Rust by DEFAULT**, Tracktion by the switch in Settings (⌘,), read at launch (`AudioEngineChoice`). `--engine=rust|tracktion` wins over
-  the setting: a test always says its engine, or it follows the user's. The Rust one: `tools/moteur-rust-proto/` + `objekat/RustEngine/`, built by `cargo` in the Xcode build.
-  It reads the DOCUMENT, not the calls: a state the model does not carry must be laid on its copy (`EditViewModel+RustEngine`).
-  Follow-up and tests: `OBJEKAT - claude project/docs/branchement_moteur_rust.md`. A change of sound is made in BOTH engines.
 
 ## Working rules
 
@@ -56,8 +50,6 @@ rule or a trap that applies beyond itself. Its story goes to the commit message,
 - **Ad-hoc signature, no team, on purpose** (`CODE_SIGN_IDENTITY = "-"`, `DEVELOPMENT_TEAM` empty). If Xcode
   writes a team back into `project.pbxproj`, do not commit it. Side effect: macOS asks for folder access again
   after every rebuild.
-- **After any engine commit**: export the patch, push the branch to the fork (`tools/publish-engine-forks.sh`)
-  BEFORE pushing a `main` whose gitlink points at it, or every clone breaks. Procedure: `INSTALL.md`.
 - A perf patch with no measured win is not kept.
 
 ## Testing
@@ -106,25 +98,20 @@ These mistakes are SILENT on a recent Mac. Run `tools/check_macos12_compat.sh` b
 
 ## Threads, engine, C++
 
-- Tracktion mutations on the MAIN thread only. Never modify the Edit during a render of the live Edit.
+- The engine is called from the MAIN thread only.
 - On the audio thread: no allocation, no blocking lock, no unbounded work.
 - **There is ONE `OBJEngineCore` per process**, never destroyed nor duplicated. A tab is a parked document, not a
   second session (`App/Workspace.swift`).
-- **The number of engine tracks is never proportional to the number of objects.** A group is ONE clip
-  (`ContainerClip`).
-- `OBJEngineCore.mm` is **MRC**: a block stored in C++ needs `Block_copy`, dispatch objects `dispatch_release`.
-  A header both engines include shares its state through `inline`, never `static`: each engine would have its own copy.
+- `RustEngine/OBJRustEngine.mm` and `OBJEngineShared.mm` are **MRC**: a block stored in C++ needs `Block_copy`, dispatch objects
+  `dispatch_release`. A header several files include shares its state through `inline`, never `static`.
   Anything new in `OBJEngineCore.h` carries full nullability annotations.
 - `toRawUTF8()` on a local `juce::String` variable, never on a temporary.
 - An AudioUnit can only be instantiated on the main thread: it is the usual cause of a slow gesture. Do not
   rebuild an object for a value that can be pushed.
-- Memory-mapping a file outside the boot disk = `SIGBUS` when the volume goes. Never widen
-  `canMemoryMapAudioFile`. An object whose volume is offline has NO engine clip (`EditViewModel+VolumeEject`).
+- Memory-mapping a file outside the boot disk = `SIGBUS` when the volume goes. An object whose volume is offline has NO engine clip (`EditViewModel+VolumeEject`).
 - A file that cannot be opened leaves the object with no engine clip: repairing it CREATES the clip.
 - Clips resample in sinc, never Lagrange.
-- A render starts by clearing its destination: Tracktion appends otherwise.
-- A render clone is made from the TREE: a live link held outside it (trims, a send's gate and envelope) must be put
-  in the export's snapshot (`OBJExportSnapshot`) and laid again on the clone, or the export silently loses it.
+- A render starts by clearing its destination: a stream opened on an existing file appends.
 - A file ignores the solo: a scenario that reads the solo back from an export asks for `debug.export_keeps_solo`.
 
 ## Model rules
@@ -143,7 +130,6 @@ These mistakes are SILENT on a recent Mac. Run `tools/check_macos12_compat.sh` b
   `SendChain.allRoots`. An engine call that receives a chain host goes through `engineHostKey`.
 - A walker that rebuilds an `ObjectPlugin` field by field must carry the trims (`withTrims(of:)`), the
   sidechain, the link, and keep or deliberately drop a `SendMarker` (`debug.send_marker_audit`).
-- A nested `PluginList` keeps RAW owner pointers: refresh them when a clip changes track.
 - The model is the only authority on automation curves: they are stripped from a plugin's saved state.
 - A built-in's state is a REPLACEMENT: a property missing from the saved state goes back to its default.
 - FX link: a gesture on an attached instance is a gesture on the bin's definition.
@@ -161,7 +147,7 @@ These mistakes are SILENT on a recent Mac. Run `tools/check_macos12_compat.sh` b
   opens are born with no fade.
 
 **Sound**
-- Every fade lives in `ObjWindowFadePlugin`, at the end of the object's chain. Tracktion's own clip fades stay at 0.
+- An object's window and fades act at the END of its chain.
 - An object's window cuts its chain, tails included. A bus that must ring is declared infinite.
 - Send scope, cycles and ranks are decided in ONE pure unit, `Shared/BridgeScope.swift`. An object reaches the
   auxes of its stem or of the Main; a refused send stays in the model, silent, with its reason.
@@ -210,5 +196,4 @@ AppKit traps:
 - Listening and looking: most features were verified with no screen. The list is the history's "Not seen, not
   heard" paragraphs and, up to September 2026, the private memory note `validations-en-attente`.
 - The history's `[[name]]` links are private memory notes, not files of this repository.
-- `ContainerClipNode` cuts the AUDIO at its bounds, not the MIDI: listen before fixing.
 - A `.wfc` is named by the file's basename: two sources of the same name invalidate each other's cache.

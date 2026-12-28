@@ -6,7 +6,7 @@ import Perception
 /// plugin that has a sidechain input and sits in a chain: the sidechain icon, "Choose object" (an icon
 /// that arms a click on the timeline) and the picker of the key's source (none, the stems, the objects
 /// playing at the same time as a tree of groups). Under the native UI of an AU/VST3 (hosted by
-/// `OBJEditorHolder`, @see OBJEngineCore.mm) as under a built-in's editor.
+/// `OBJEditorHolder`, @see OBJEngineShared.mm) as under a built-in's editor.
 struct SidechainControls: View {
     let viewModel: EditViewModel
     let host: UUID

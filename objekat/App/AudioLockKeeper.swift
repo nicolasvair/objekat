@@ -21,9 +21,6 @@ final class AudioLockKeeper {
 
     @PerceptionIgnored private(set) var machine = AudioMachine()
     @PerceptionIgnored private weak var engine: OBJEngineCore?
-    /// The machine's card and buffer were chosen by a script: never remembered (M-AUD-02).
-    @PerceptionIgnored private var scriptOutput = false
-    @PerceptionIgnored private var scriptBuffer = false
     @PerceptionIgnored private var inputsWereOpen = false
     /// `awaitedOutput` is not plugged; false when it is there and does not open.
     @PerceptionIgnored private var absent = false
@@ -83,9 +80,6 @@ final class AudioLockKeeper {
         settling = true
         defer { settling = false }
         engine.setLockedOutputCard(locks.output)
-        // Settings.xml keeps what the hand chose: a project's card is not remembered.
-        OBJEngineCore.noteCardChosen(byScript: locks.output != nil || scriptOutput, bufferOnly: false)
-        OBJEngineCore.noteCardChosen(byScript: locks.output != nil || locks.bufferSize != nil || scriptBuffer, bufferOnly: true)
 
         var now = cards(), before: AudioLockStep? = nil
         engine.setAwaitedInputCard(AudioLockRules.awaitedInput(locks, now).map { $0.name ?? $0.uid ?? "" })
@@ -146,13 +140,6 @@ final class AudioLockKeeper {
     }
 
     // MARK: A choice
-
-    /// The card or the buffer is about to be chosen, by the hand or by a script.
-    func noteChosen(byScript: Bool, bufferOnly: Bool) {
-        if bufferOnly || byScript { scriptBuffer = byScript }
-        if !bufferOnly { scriptOutput = byScript }
-        OBJEngineCore.noteCardChosen(byScript: byScript, bufferOnly: bufferOnly)
-    }
 
     /// A choice has just been applied, by the hand or by a script: what is open and not locked is the machine's. The locked rate
     /// and buffer go to the card just chosen.

@@ -29,15 +29,15 @@
 //  `announced_input_latency` / `announced_output_latency`.
 //
 //  THE DEVICE LIVES IN THE PROCESS ONLY. It must never reach ~/Library/objekat/Settings.xml, or the
-//  next normal launch would look for a card that does not exist: OBJPropertyStorage (OBJEngineCore.mm)
+//  next normal launch would look for a card that does not exist: the engine's settings writer
 //  drops every device setting while `--virtual-audio` is on.
 //
-//  No JUCE module beyond what tracktion_engine.h already brings in; header only, like OBJAudioProbe.h.
+//  Header only.
 //
 
 #pragma once
 
-#include <tracktion_engine/tracktion_engine.h>
+#include <juce_audio_devices/juce_audio_devices.h>
 #include <algorithm>
 #include <array>
 #include <functional>

@@ -3,8 +3,8 @@
 //  objekat
 //
 //  What to do about the sound card's own sample rate, decided from two numbers and a list — the
-//  rate the card is ALREADY running at, and the rates it offers. Plain C++17, header only, no JUCE,
-//  no Tracktion: there is ONE implementation, called by OBJEngineCore.mm (`applySampleRatePolicy`)
+//  rate the card is ALREADY running at, and the rates it offers. Plain C++17, header only, no JUCE:
+//  there is ONE implementation, called by OBJCards.h (`applySampleRatePolicy`)
 //  AND by tools/test_sample_rate_policy.cpp, so what the test asserts is what the app decides.
 //
 //  WHY. OBJEKAT used to IMPOSE a rate: Settings.xml re-asserted `audioDeviceRate` at launch and

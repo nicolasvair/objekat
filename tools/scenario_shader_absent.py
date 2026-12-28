@@ -38,7 +38,7 @@ def refused(command, params, code="invalid_state"):
     return False
 
 
-app = subprocess.Popen([APP + "/Contents/MacOS/objekat", "--headless", "--api", "--no-audio", "--no-recent", "--engine=rust",
+app = subprocess.Popen([APP + "/Contents/MacOS/objekat", "--headless", "--api", "--no-audio", "--no-recent",
                         "--diag-dir=" + os.path.join(WORK, "diag"), "--socket=" + SOCK],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                        env=dict(os.environ, OBJ_SKIP_REAL_CARD="1", OBJEKAT_EXTENSIONS_DIR=EXT))

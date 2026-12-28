@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// A standalone window for the editor of a Tracktion built-in plugin (EQ, Reverb, Compressor…).
-/// The counterpart of `OBJPluginEditorWindow` on the JUCE side (@see OBJEngineCore.mm) for
+/// A standalone window for the editor of a built-in plugin (EQ, Reverb, Compressor…).
+/// The counterpart of `OBJPluginEditorWindow` on the JUCE side (@see OBJEngineShared.mm) for
 /// external plugins: here the UI is 100% SwiftUI, so a real NSWindow rather than a sheet. A
 /// standard native title bar (the attempt at a custom tinted bar ran into liberties AppKit takes
 /// with the safe area of a hand-planted NSHostingView — abandoned), plus a thin border taking the

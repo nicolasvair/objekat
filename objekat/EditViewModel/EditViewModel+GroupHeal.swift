@@ -290,8 +290,6 @@ extension EditViewModel {
     /// that fails half way (it cannot, the plan has checked, but a value-level refusal is
     /// possible) leaves its pieces untouched and the others go on.
     func performGroupHeal(_ plan: GroupHealPlan) -> Result<GroupHealReport, GroupHealRefusal> {
-        engine?.beginPlaybackEdit()           // @see cut(ids:atTime:keeping:)
-        defer { engine?.endPlaybackEdit() }
         pushUndo()
 
         var report = GroupHealReport(mergedIDs: [], absorbedPieceIDs: [], goneChildIDs: [], gluedCount: 0)

@@ -7,9 +7,9 @@ l'app veulent aussi `OBJ_STRESS_APP`. Carte simulée, HOME cloné, aucune fenêt
 |---|---|
 | `fuzz.py EXE GRAINE N JOBS` | projets abîmés au hasard, joués et modifiés en route, sans l'app (`op-proto`). Une graine se rejoue |
 | `sizes.py EXE [cas]` | projets énormes, blocs et fréquences absurdes |
-| `media.py rust\|tracktion [cas]` | fichiers son malades : vides, tronqués, NaN, 64 canaux, fréquence folle, 3 milliards d'images |
-| `monkey.py rust\|tracktion GRAINE N SECONDES JOBS` | gestes au hasard dans l'app, tirés de la description que l'API donne d'elle-même |
-| `abuse.py rust\|tracktion [cas]` | cartes extrêmes, fichiers retirés en lecture, onglets, sorties brutales, rafales, mémoire |
+| `media.py [cas]` | fichiers son malades : vides, tronqués, NaN, 64 canaux, fréquence folle, 3 milliards d'images |
+| `monkey.py GRAINE N SECONDES JOBS` | gestes au hasard dans l'app, tirés de la description que l'API donne d'elle-même |
+| `abuse.py [cas]` | cartes extrêmes, fichiers retirés en lecture, onglets, sorties brutales, rafales, mémoire |
 | `unplug.py [cas]` | un disque (image créée puis retirée) éjecté, arraché en lecture ou pendant un export ; un fichier réécrit sur place |
 | `op-proto rack` | les plugins s'ouvrent dans l'ordre du projet (`rack.h`) |
 | `synthes.cpp` | un synthé AU sans moteur : se répète-t-il, l'ordre d'ouverture s'entend-il |

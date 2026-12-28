@@ -38,7 +38,7 @@ if len(sys.argv) != 3:
 SOCK, PROJ = sys.argv[1], sys.argv[2]
 DIR = os.path.dirname(PROJ)
 T = B.Tally(ObjekatError)
-step, check, probe = T.step, T.check, T.probe
+step, check = T.step, T.check
 OUT = lambda n: os.path.join(DIR, n)
 
 KICK, SINE = OUT("bursts.wav"), OUT("sine.wav")
@@ -117,7 +117,6 @@ def report(c):
 
 with ObjekatClient(SOCK) as c:
     B.require_audio(c)
-    T.rust = c.on_rust()
     c.send("app.set_dialog_policy", {"policy": "assume_yes"})
     c.send("project.new")
     c.send("project.save_as", {"path": PROJ})
@@ -154,13 +153,6 @@ with ObjekatClient(SOCK) as c:
     r = step("set_sidechain y <- x", lambda: c.send("plugin.set_sidechain", {"host": y, "plugin": comp, "source": x}))
     check("the key is active", r and r["active"] is True and r["reason"] is None, r)
     wait(c)
-    rep = report(c)
-    eng = rep["engine"] or {}
-    probe("one tap", len(eng.get("taps", [])) == 1, eng.get("taps"))
-    probe("one reader", len(eng.get("readers", [])) == 1, eng.get("readers"))
-    probe("converged in one pass (a key younger than its host)",
-          eng.get("build", {}).get("converged") is True and eng["build"]["passes"] == 1, eng.get("build"))
-    inst0 = (eng.get("readers") or [{}])[0].get("dest_instance")
 
     # ---- the ear: ducking by export + RMS
     keyed = render(c, "keyed.wav")
@@ -244,9 +236,6 @@ with ObjekatClient(SOCK) as c:
     wait(c)
     after = sidechain_of(c, y, comp)
     check("undo brings the key back", after and after["source"] == x, after)
-    rd = (report(c)["engine"] or {}).get("readers") or [{}]
-    inst1 = next((q.get("dest_instance") for q in rd if q.get("plugin") == comp), None)
-    probe("and the compressor was not rebuilt (same instance)", inst0 is not None and inst1 == inst0, (inst0, inst1))
     step("edit.redo", lambda: c.send("edit.redo"))
     wait(c)
     check("redo clears it again", sidechain_of(c, y, comp) is None, sidechain_of(c, y, comp))
@@ -259,11 +248,8 @@ with ObjekatClient(SOCK) as c:
     wait(c)
     reopened = sidechain_of(c, y, comp)
     check("the key survives a reopen, active", reopened and reopened["source"] == x and reopened["active"] is True, reopened)
-    if T.rust:
-        again = render(c, "reopened.wav", 0.0, 4.0)
-        check("and it ducks again", duck_db(again) <= -6.0, "%.2f dB" % duck_db(again))
-    probe("and the engine is routed again",
-          len(((report(c)["engine"] or {}).get("readers") or [])) >= 1, report(c)["engine"])
+    again = render(c, "reopened.wav", 0.0, 4.0)
+    check("and it ducks again", duck_db(again) <= -6.0, "%.2f dB" % duck_db(again))
 
     # ---- copies
     dup = step("object.duplicate y", lambda: c.send("object.duplicate", {"ids": [y]}))

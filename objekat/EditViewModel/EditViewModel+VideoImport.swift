@@ -371,11 +371,9 @@ extension EditViewModel {
         }
 
         pushUndo()
-        engine?.beginPlaybackEdit()
         let snapshot = laneEntries
         let placed = placeClip(root, snapshot: snapshot)
         resolveOverlaps(for: placed.id)
-        engine?.endPlaybackEdit()
         isDirty = true
         return VideoImportResult(rootID: placed.id, pictureID: picture.id, audioIDs: audio.map(\.id),
                                  hasGroup: !audio.isEmpty, tracks: tracks, duration: info.movieDuration,

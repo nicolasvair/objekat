@@ -11,7 +11,7 @@ struct TimeRulerView: View {
     let snapGrid: Double
     var gridLevels: [GridLevel] = []
     // loopRegion / loopModeEnabled reflect Objekat's state (the user's intent),
-    // not the Tracktion engine's internal state.
+    // not the engine's internal state.
     var loopRegion: ClosedRange<Double>? = nil
     var loopModeEnabled: Bool = false
     var onLoopRegionChanged: ((ClosedRange<Double>) -> Void)? = nil

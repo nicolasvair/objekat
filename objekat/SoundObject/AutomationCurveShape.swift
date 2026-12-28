@@ -2,7 +2,7 @@ import Foundation
 
 // The SHAPE of a bent automation segment — what `AutomationPoint.c` means, in one place.
 //
-// Until October 2026 `c` meant what Tracktion's own `AutomationCurve` makes of it: a quadratic
+// Until October 2026 `c` meant what the former engine made of it: a quadratic
 // bézier up to |c| = 0.5, then PLATEAUX at both ends and a DISCONTINUOUS jump to the far value
 // beyond. Under the hand that read as "bends a little, then clips violently": past the middle of
 // the range the segment stopped being a curve and became a held value plus a cliff.
@@ -17,7 +17,7 @@ import Foundation
 //
 //   • MONOTONIC for every c: a bent segment never overshoots, never turns back.
 //   • SMOOTH in c: no regime change anywhere — the bend grows continuously, and only c = ±1 is a
-//     step (held until the end for +1, reached at once for −1, as Tracktion's ±1 already were).
+//     step (held until the end for +1, reached at once for −1, as ±1 always was).
 //   • SYMMETRIC: `1 − f_c(1 − u) = f_{−c}(u)` — reversing a segment is negating its c, EXACTLY, so
 //     `AutomationLane.mirrored` stays exact; and `f_{−c}` is also the inverse function of `f_c`
 //     (bulged and hollowed are the same amount of bend seen from either side).
@@ -32,12 +32,12 @@ import Foundation
 // 0.375 new; at c = 0.5: 0.264 old, 0.25 new); ±1 stays a step; 0.5 < |c| < 1, which used to be a
 // plateau and a cliff, becomes a smooth, stronger bend in the same direction.
 //
-// The engine does NOT know this family — Tracktion still evaluates its own bézier. So the drawing
+// The engine does NOT know this family. So the drawing
 // and the audio agree by construction: a bent segment is never handed to the engine as a bent
 // segment, it is SAMPLED into straight ones (`engineSegments`) dense enough that the linear
 // interpolation the engine does between them stays within a tolerance of this function
-// (@see EditViewModel.engineCurvePoints). Only the exact steps (c = ±1) go through as they are,
-// because Tracktion's ±1 already IS the same step.
+// (@see EditViewModel.modelCurvePoints). Only the exact steps (c = ±1) go through as they are,
+// because the engine's ±1 IS the same step.
 nonisolated enum AutomationCurveShape {
 
     // MARK: - The family
@@ -293,7 +293,7 @@ nonisolated enum AutomationCurveShape {
 
     /// The sorted points of ONE curve, with every bent segment replaced by straight ones — what
     /// the engine is handed. Each returned point has `c = 0`, except the exact steps (|c| ≥ 1),
-    /// which Tracktion plays exactly as this family defines them and therefore keep their `c`.
+    /// which the engine plays exactly as this family defines them and therefore keep their `c`.
     ///
     /// `range` is the parameter's full value range: the tolerance is a fraction of IT, not of the
     /// segment, so a small bend on a small segment costs nothing.

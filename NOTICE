@@ -18,8 +18,8 @@ WHY THE AGPL, AND NOT THE GPL
 -----------------------------
 
 OBJEKAT itself would sit happily under the GPL. The Affero clause is inherited:
-the app is built on Tracktion Engine, which cannot run without JUCE, and the
-free option of JUCE 8 is the AGPLv3. Section 13 of the GPLv3 expressly allows a
+the app is built on JUCE, and the free option of JUCE 8 is the AGPLv3. Parts
+of the audio engine reproduce Tracktion Engine, taken under the GPLv3. Section 13 of the GPLv3 expressly allows a
 GPLv3 work to be combined with an AGPLv3 one, and states that the AGPL's network
 requirements then apply to the combination. The AGPLv3 is therefore the licence
 that covers the whole.
@@ -29,7 +29,7 @@ that clause never comes into play: it is about users interacting with the
 software remotely, over a network. The command API is a local UNIX socket, not
 a network service.
 
-Anyone holding commercial licences for Tracktion Engine and JUCE is not bound by
+Anyone holding commercial licences for JUCE and Tracktion Engine is not bound by
 this reasoning, and may license their own work as they see fit.
 
 
@@ -40,16 +40,25 @@ Tracktion Engine 3.5
     https://github.com/Tracktion/tracktion_engine
     Copyright (C) Tracktion Software Corporation
     Dual-licensed: GPL3 (or later) / commercial.
-    Used here under the GPL3 option. A submodule — not redistributed in this
-    repository, apart from the patch archives in engine-patches/, which are
-    derivative works of it and fall under the same terms.
+    Used here under the GPL3 option. OBJEKAT was built on it until December 2026
+    and no longer contains, links or needs it. Its own engine
+    (tools/moteur-rust-proto/, objekat/RustEngine/) reproduces some of its
+    computations, among them the built-in effects, the compressor, the dither,
+    the fade and MIDI rules: those parts are derivative works of it and fall
+    under the same terms.
+
+libsamplerate (the coefficient tables of its sinc filters)
+    https://github.com/libsndfile/libsamplerate
+    Copyright (c) 2012-2016, Erik de Castro Lopo <erikd@mega-nerd.com>
+    BSD 2-Clause License, which is compatible with the AGPLv3. Two files, in
+    third_party/libsamplerate/, with the licence itself in COPYING.
 
 JUCE 8.0.13
     https://github.com/juce-framework/JUCE
     Copyright (C) Raw Material Software Limited
     The framework modules are dual-licensed: AGPLv3 / commercial.
-    Used here under the AGPLv3 option. A sub-submodule of Tracktion Engine —
-    not redistributed in this repository.
+    Used here under the AGPLv3 option. A submodule — not redistributed in this
+    repository.
 
 LAME 3.100
     https://lame.sourceforge.io/

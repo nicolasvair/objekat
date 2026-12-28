@@ -19,8 +19,7 @@ struct GroupWaveformView: View {
     let rootMuted: Bool
     let waveformDisplayDB: Double
     /// The GROUP's own loop (not a child's): the envelope of its DIRECT children repeats for as
-    /// long as the group's window exceeds it — @see SoundObject.canLoop/groupContentSpan,
-    /// OBJEngineCore.mm refreshContainerSpanForKey (the same envelope computation). The WHOLE
+    /// long as the group's window exceeds it — @see SoundObject.canLoop/groupContentSpan. The WHOLE
     /// composite (every descendant flattened, not just markers) is redrawn on each repeat,
     /// bounded by the visible window like the rest of the canvas. @see [[loop-item-plan]]
     /// The loop's IN/OUT bounds, in seconds LOCAL to the block (`nil` = no loop).
@@ -99,7 +98,7 @@ enum GroupWaveformDrawing {
     /// root block's loop was expanded, so that a looped group NESTED in another never showed
     /// more than its first period, the waveform coming adrift from the sound at the very next
     /// repeat. The folding is the same as at the root and as on the engine side — the material at
-    /// the IN point lands at the start of each period (@see refreshContainerSpanForKey:).
+    /// the IN point lands at the start of each period.
     /// A MUTED descendant (a clip, a MIDI clip or a subgroup) is LEFT OUT of the parent's composite:
     /// only what is heard is drawn. The MIDI clips go to their own list (`midi`), the budget of
     /// `maxInstances` being shared by both.
@@ -194,7 +193,7 @@ enum GroupWaveformDrawing {
         // The GROUP's loop: how many times to redraw the whole composite, and at what pitch.
         // The period = the [IN,OUT] slice the model set; it repeats FROM THE BLOCK'S LEFT EDGE
         // (the left edge plays the part of the IN point), exactly like the engine's folding —
-        // @see refreshContainerSpanForKey:, ClipReading.
+        // @see ClipReading.
         var groupPeriod = 0.0
         var loopStart = 0.0
         var loopOrigin = 0.0
@@ -208,7 +207,6 @@ enum GroupWaveformDrawing {
             // When the IN PRECEDES the block (the right half of a cut looped group, @see
             // EditViewModel.loopedGroupRightHalf), it is what sets the origin: the grid of repeats
             // is offset by as much, and that is exactly what preserves the phase across the cut.
-            // @see refreshContainerSpanForKey:
             loopOrigin  = min(0, r.start)
             let tStart = Double(visStart) / pixelsPerSecond
             let tEnd   = Double(visEnd) / pixelsPerSecond

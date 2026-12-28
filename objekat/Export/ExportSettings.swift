@@ -205,8 +205,8 @@ struct ExportJob: Equatable {
     var progress: Double = 0
     var destination: URL
     /// The file to LISTEN to while the render runs: the engine's temporary wave, which is a
-    /// VALID wave the whole way through — Tracktion's writer rewrites its header every six
-    /// seconds of audio (`numSamplesPerFlush`) and seeks back, so what is on disk can always be
+    /// VALID wave the whole way through — its writer rewrites its header every six
+    /// seconds of audio and seeks back, so what is on disk can always be
     /// opened and read. Once the export has finished it becomes the final file, which is the
     /// same sound and outlives the temporary. @see ExportAudition
     var previewSource: URL

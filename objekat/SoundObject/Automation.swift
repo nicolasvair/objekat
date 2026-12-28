@@ -92,7 +92,7 @@ enum ParamRef: Codable, Equatable, Hashable {
     /// that a curve and the static setting talk about the same scale.
     ///
     /// Plugin parameters are NORMALISED 0…1 — and that is OUR convention, not the engine's:
-    /// Tracktion does normalise the parameters of an EXTERNAL plugin, but not those of a built-in,
+    /// The engine does normalise the parameters of an EXTERNAL plugin, but not those of a built-in,
     /// whose range is in real units (a frequency runs from 30 to 18000 Hz). Without that
     /// normalisation, the same curve would mean two different things depending on the plugin's
     /// family. Denormalisation happens when pushing, given the range the engine announces
@@ -217,7 +217,7 @@ extension ParamRef {
 /// `c` is the CURVATURE of the segment leaving this point: 0 = straight, ±1 = a step, a smooth
 /// monotonic bend in between (@see AutomationCurveShape for the family and its exact properties).
 /// The engine does not share that family: a bent segment is SAMPLED into straight ones on the way
-/// to it (@see EditViewModel.engineCurvePoints), only straight segments and the ±1 steps going
+/// to it (@see EditViewModel.modelCurvePoints), only straight segments and the ±1 steps going
 /// through as they are.
 nonisolated struct AutomationPoint: Codable, Equatable, Hashable, Sendable {
     var t: Double   // seconds from the start of the clip
@@ -311,7 +311,7 @@ extension AutomationLane {
     /// nor grabbable (the band starts at x = 0), but they really are PUSHED to the engine: a curve
     /// lives in EDIT time, where `start + t` stays positive, and that is what gives the parameter
     /// the RIGHT value from the clip's very first frame — the one the curve reaches on the way,
-    /// not the one of the first point still visible. @see engineCurvePoints, which only bounds at
+    /// not the one of the first point still visible. @see modelCurvePoints, which only bounds at
     /// the TIMELINE's zero.
     func shifted(by dt: Double) -> AutomationLane {
         guard dt != 0 else { return self }

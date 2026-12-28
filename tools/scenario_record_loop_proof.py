@@ -211,7 +211,6 @@ def run(stock):
     out = {}
     try:
         with ObjekatClient(app.sock) as c:
-            rust = c.on_rust()          # its clock never had the defects the two STOCK checks prove, and has no unlooped one
             c.send("project.new")
             c.send("input.enable")
             c.send("audio.virtual.set_input", {"channel": 0, "signal": "sine", "frequency": 440, "amplitude": 0.5})
@@ -236,12 +235,8 @@ def run(stock):
                 dur = len(arr) / sr
                 print("       press at %.3f s (looped), file %.3f s long, LEADING SILENCE %.3f s" % (pos_press, dur, sil))
                 out["p1_silence"] = sil
-                if stock and not rust:
-                    check("[STOCK] DEFECT PROVEN: the file starts with N x L = a multiple of 2 s of silence (%.3f s)" % sil,
-                          sil > 1.5, sil)
-                else:
-                    check("[0050] no silence at the head (%.3f s)" % sil, sil < 0.05, sil)
-                    check("[0050] the file is as long as the recording (%.3f s ~ 1.5 s + latency tail)" % dur, 1.3 < dur < 1.9, dur)
+                check("[0050] no silence at the head (%.3f s)" % sil, sil < 0.05, sil)
+                check("[0050] the file is as long as the recording (%.3f s ~ 1.5 s + latency tail)" % dur, 1.3 < dur < 1.9, dur)
             c.send("edit.undo")
 
             # ── P3 ----------------------------------------------------------------------------------
@@ -265,8 +260,7 @@ def run(stock):
                 time.sleep(1.0)
             rec_going = c.send("rec.status")["recording"]
             if stock:
-                check("[STOCK] DEFECT PROVEN: switching the loop on ended the recording (recording=%s)" % rec_after_on,
-                      rec_after_on is False, rec_after_on) if not rust else check("no such defect: the recording goes on", rec_after_on is True, rec_after_on)
+                check("no such defect: the recording goes on", rec_after_on is True, rec_after_on)
                 c.send("transport.stop") if c.send("transport.state")["playing"] else None
             else:
                 check("[0050] the recording goes on through the three loop edits", rec_going is True, rec_going)
@@ -280,13 +274,11 @@ def run(stock):
                           % (len(pts), rebases, jump, over))
                     print("       points (clock, timeline): %s" % ", ".join("(%.3f, %.3f)" % p for p in pts))
                     check("[0050] the recording clock is monotone (strictly increasing journal)", all(b > a for a, b in zip(clocks, clocks[1:])), clocks)
-                    if not rust: check("[0050] the stock unlooped clock WAS rebased by the loop edits (%d) -- the recording clock was not" % rebases, rebases >= 1, rebases)
                     out["p3_rebases"] = rebases
                     check("[0050] no overflow", not over)
                     if t:
                         sr, arr = read_wav(t[0]["path"])
                         origin = t[0]["start"] - t[0]["source_offset"]
-                        total = clocks[-1] - clocks[0]
                         print("       file %.3f s, origin on the clock %.3f s, journal spans from clock %.3f s" % (len(arr) / sr, origin, clocks[0]))
                         check("[0050] the file is continuous: no stretch is silent (sine all along)",
                               float(np.min(np.abs(np.convolve(np.abs(arr[int(0.2 * sr):, 0]), np.ones(2400) / 2400, "valid")))) > 0.05)
@@ -457,7 +449,6 @@ def run(stock):
                     jumps = [(pts[i][0] - pts[i - 1][0], pts[i - 1][1]) for i in range(1, len(pts))]
                     wrap_ok = all(abs((dc + t0) - 5.0) < 2.0 / sr or abs(dc) < 0.2 for dc, t0 in jumps)
                     check("each pass ends exactly on the loop's end (5.000 s) within 2 samples", wrap_ok, jumps)
-                    after = [p for p in pts if p[1] == pts[-1][1]]
                     check("the passes restart at the loop's start (3.000 s)", all(abs(p[1] - 3.0) < 1.0 / sr for p in pts[2:]), pts)
     finally:
         app.close()

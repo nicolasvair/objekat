@@ -1,5 +1,8 @@
 //
-//  OBJRustEngine.mm  (MRC, like OBJEngineCore.mm)
+//  OBJRustEngine.mm  (MRC)
+//
+//  `OBJEngineCore` (@see OBJEngineCore.h), written on the Rust engine (tools/moteur-rust-proto) and on JUCE for the files,
+//  the plugins and the card. It knows no gesture: it receives the whole document.
 //
 
 #pragma STDC FP_CONTRACT OFF          // the same bits as the prototype's own build (-ffp-contract=off)
@@ -16,7 +19,6 @@ namespace oprust {
 }
 #pragma clang diagnostic pop
 
-#import "OBJRustEngine.h"
 #import "../OBJEngineCore.h"
 #include "../OBJEngineShared.h"
 #include "../OBJRenderTap.h"
@@ -32,8 +34,6 @@ using oprust::Player;
 
 static NSString* rustNS(const juce::String& s) { NSString* n = [NSString stringWithUTF8String:s.toRawUTF8()]; return n ? n : @""; }
 static juce::String rustJ(id _Nullable s) { return [s isKindOfClass:[NSString class]] ? juce::String::fromUTF8([(NSString*) s UTF8String]) : juce::String(); }
-
-static __unsafe_unretained OBJRustEngine* gCurrent = nil;
 
 /// The project as it stood at one instant: the model (written to JSON only when a render reads it) and the state of
 /// every instance. A render reads nothing else, so the project may change, or be closed, right after.
@@ -82,24 +82,9 @@ struct OBJRustCardCallback : juce::AudioIODeviceCallback {
     void audioDeviceStopped() override {}
 };
 
-@interface OBJRustEngine ()
-@property (nonatomic, copy, nullable) void (^onARAContentChanged)(NSString* _Nonnull objectID);
-@property (nonatomic, copy, nullable) void (^onARATransportRequest)(NSInteger kind, double a, double b);
-@property (nonatomic, copy, nullable) void (^onEditorVisibilityChanged)(NSString* _Nonnull pluginKey, BOOL isOpen);
-@property (nonatomic, copy, nullable) void (^onPluginParamTouched)(NSString* _Nonnull pluginKey, NSString* _Nonnull paramID, float value01);
-@property (nonatomic, copy, nullable) void (^onPluginHand)(NSString* _Nonnull pluginKey, NSInteger event, NSInteger parameter);
-@property (nonatomic, copy, nullable) void (^onLinkedPluginStateSynced)(NSString* _Nonnull sourceKey, NSArray<NSString*>* _Nonnull targetKeys);
-@property (nonatomic, copy, nullable) void (^onConsolidateEditParamChanged)(void);
-@property (nonatomic, copy, nullable) void (^onAudioDeviceChanged)(void);
-@property (nonatomic, copy, nullable) void (^onInputCardLost)(NSInteger kind, NSString* _Nonnull name, BOOL tookInterrupted);
-@property (nonatomic, copy, nullable) void (^onRecordingFinished)(NSArray<NSDictionary<NSString*, id>*>* _Nonnull takes);
-@property (nonatomic, copy, nullable) void (^onMidiDevicesChanged)(void);
-@property (nonatomic, copy, nullable) void (^onControlMidiEvents)(NSArray<NSDictionary<NSString*, id>*>* _Nonnull events);
-@end
+static BOOL gOBJAudioDisabled = NO, gVirtualMidi = NO;      // set by main.swift before the engine is built
 
-static BOOL gOBJAudioDisabled = NO;
-
-@implementation OBJRustEngine {
+@implementation OBJEngineCore {
 #include "../OBJCardIvars.h"
     juce::AudioPluginFormatManager _formats; juce::KnownPluginList _known; std::unique_ptr<oprust::Rack> _rack; std::unique_ptr<oprust::Bay> _bay;
     int _bulk; long _tends; BOOL _askedDocument, _stateCacheOff, _editorsSunk; int _cacheHits, _cacheMisses; NSInteger _foreign;
@@ -114,7 +99,6 @@ static BOOL gOBJAudioDisabled = NO;
     std::mutex _playerLock;                       // `_player` is read by the reading queue
     std::atomic<uint64_t> _asked;                 // the last document asked for
     NSData* _json; NSString* _folder;             // it, to open again when the card changes
-    NSMutableDictionary<NSString*, NSNumber*>* _missing;
     double _tempo; NSInteger _num, _den; double _loopA, _loopB; BOOL _noCard;
     std::vector<double> _parseMs, _readMs, _fitMs;    // main thread
     BOOL _unswept;                                   // documents have gone since the sounds were last looked over
@@ -144,25 +128,33 @@ static BOOL gOBJAudioDisabled = NO;
 @synthesize onAudioDeviceChanged = _onAudioDeviceChanged, onInputCardLost = _onInputCardLost, onRecordingFinished = _onRecordingFinished, onMidiDevicesChanged = _onMidiDevicesChanged, onControlMidiEvents = _onControlMidiEvents;
 @synthesize onARAContentChanged = _onARAContentChanged, onARATransportRequest = _onARATransportRequest;
 
-+ (OBJEngineCore*)makeStandingIn {
-    NSAssert(gCurrent == nil, @"one engine per process");
-    gCurrent = [[OBJRustEngine alloc] init];
-    return (OBJEngineCore*) gCurrent;
+// MARK: The launch
+
++ (void)setAudioDisabled:(BOOL)disabled { gOBJAudioDisabled = disabled; }
+/// The spec is parsed here (@see objvirtual::parseConfig); `--no-audio` wins over it (-init).
++ (void)setVirtualAudio:(BOOL)on spec:(NSString*)spec {
+    auto& st = objvirtual::state();
+    st.active = on; st.config = objvirtual::Config();
+    if (on && spec.length > 0) st.config = objvirtual::parseConfig(std::string([spec UTF8String]));
 }
-+ (OBJRustEngine*)current { return gCurrent; }
++ (BOOL)isVirtualAudio { return objvirtual::state().active; }
++ (void)setVirtualMidi:(BOOL)on { gVirtualMidi = on; }
++ (BOOL)isVirtualMidi { return gVirtualMidi; }
++ (NSUInteger)overloadCutCount { return (NSUInteger) objoverload::cuts().load(std::memory_order_relaxed); }
++ (NSInteger)exportPeakResolution { return OBJExportTap::kBuckets; }
 
 - (instancetype)init {
     if (!(self = [super init])) return nil;
     juce::initialiseJuce_GUI();
-    _missing = [NSMutableDictionary new]; _tempo = 120; _num = _den = 4;
+    _tempo = 120; _num = _den = 4;
     juce::addDefaultFormatsToManager(_formats);
     if (NSString* xml = [[NSUserDefaults standardUserDefaults] stringForKey:kOBJPluginCacheKey]) if (auto x = juce::parseXML(rustJ(xml))) _known.recreateFromXml(*x);
     _rack = std::make_unique<oprust::Rack>(_formats, _known); _bay = std::make_unique<oprust::Bay>(_formats, &oprust::gTransport, 48000.0, 512, false, [r = _rack.get()] { return r->serials++; }); _taps = std::make_unique<OBJRustTaps>();
     _cards = std::make_unique<juce::AudioDeviceManager>(); _card.cards = _cards.get();
-    _noCard = gOBJAudioDisabled = LaunchHasFlag(@"--no-audio"); if (_noCard) objvirtual::state().active = false;
-    // The virtual card BEFORE the first use of the manager: JUCE then never creates the system's (@see OBJEngineCore -init).
+    _noCard = gOBJAudioDisabled; if (_noCard) objvirtual::state().active = false;
+    // The virtual card BEFORE the first use of the manager: JUCE then never creates the system's.
     [self installCardTypes];
-    __unsafe_unretained OBJRustEngine* me = self;
+    __unsafe_unretained OBJEngineCore* me = self;
     _rack->leaving = [me](const juce::String& key) { [me closePluginEditor:rustNS(key)]; };
     _tender = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
     dispatch_source_set_timer(_tender, DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC, 20 * NSEC_PER_MSEC);
@@ -173,7 +165,7 @@ static BOOL gOBJAudioDisabled = NO;
     // The card's thread or the main one: the player is rebuilt on the main thread, never here.
     _card.changed = [me] { dispatch_async(dispatch_get_main_queue(), ^{ [me fitPlayerToCard]; }); };
     if (!_noCard) {
-        // The system's default output, at ITS rate. Nothing is ever written to Settings.xml from here.
+        // The system's default output, at ITS rate. Nothing is remembered here: the app holds the choices.
         const juce::String err = _cards->initialiseWithDefaultDevices(0, 2);
         if (err.isNotEmpty()) NSLog(@"[RUST] carte refusée : %s", err.toRawUTF8());
         // The buffer the hand last chose in the menu (@see AudioOutputDevice.bufferSize).
@@ -193,8 +185,6 @@ static BOOL gOBJAudioDisabled = NO;
     NSLog(@"[RUST] moteur Rust");
     return self;
 }
-
-static BOOL LaunchHasFlag(NSString* f) { return [[[NSProcessInfo processInfo] arguments] containsObject:f]; }
 
 /// A player is made for ONE rate and ONE block size: another card setting is another player, which opens the document again.
 - (void)fitPlayerToCard { [self makePlayer:NO]; }
@@ -289,17 +279,17 @@ static BOOL LaunchHasFlag(NSString* f) { return [[[NSProcessInfo processInfo] ar
 - (double)currentPlaybackPosition { return (double) _player->head() / _player->sr; }
 - (BOOL)isCurrentlyPlaying { return _player->playing || _takeWaits; }
 
-/// A loop already on follows its new bounds at once, as Tracktion's transport does (a marker let go under a recording).
-- (void)setTracktionLoopRegionFrom:(double)a to:(double)b { _loopA = a; _loopB = b; if (_player->loopOut > _player->loopIn) [self activateTracktionLoop]; }
-- (void)activateTracktionLoop { _player->loop(_player->samples(_loopA), _player->samples(_loopB)); }
-- (void)deactivateTracktionLoop { _player->loop(0, 0); }
-- (BOOL)applyTracktionLoopFrom:(double)a to:(double)b enabled:(BOOL)on { return _player->loop(on ? _player->samples(a) : 0, on ? _player->samples(b) : 0); }
+/// A loop already on follows its new bounds at once (a marker let go under a recording).
+- (void)setLoopRegionFrom:(double)a to:(double)b { _loopA = a; _loopB = b; if (_player->loopOut > _player->loopIn) [self activateLoop]; }
+- (void)activateLoop { _player->loop(_player->samples(_loopA), _player->samples(_loopB)); }
+- (void)deactivateLoop { _player->loop(0, 0); }
+- (BOOL)applyLoopFrom:(double)a to:(double)b enabled:(BOOL)on { return _player->loop(on ? _player->samples(a) : 0, on ? _player->samples(b) : 0); }
 - (BOOL)seekTo:(double)s keepingLoopFrom:(double)a to:(double)b enabled:(BOOL)on {
-    // The loop goes off BEFORE the move and comes back after it: the head is never re-framed (same order as OBJEngineCore).
+    // The loop goes off BEFORE the move and comes back after it: the head is never re-framed.
     _player->loop(0, 0); [self seekTo:s];
-    return _player->playing && on ? [self applyTracktionLoopFrom:a to:b enabled:YES] : NO;
+    return _player->playing && on ? [self applyLoopFrom:a to:b enabled:YES] : NO;
 }
-- (NSDictionary<NSString*, NSNumber*>*)tracktionLoopState {
+- (NSDictionary<NSString*, NSNumber*>*)loopState {
     const double sr = _player->sr; const BOOL on = _player->loopOut > _player->loopIn; const int64_t h = _player->head();
     return @{ @"transportLooping": @(on), @"transportPlaying": @(_player->playing), @"hasPlayHead": @YES, @"isLooping": @(on),
               @"isRollingIntoLoop": @((BOOL) (on && h < _player->loopIn)), @"transportLoopStart": @(_player->loopIn / sr), @"transportLoopEnd": @(_player->loopOut / sr),
@@ -328,7 +318,6 @@ static BOOL LaunchHasFlag(NSString* f) { return [[[NSProcessInfo processInfo] ar
 // MARK: The card
 
 - (juce::AudioDeviceManager&)cards { return *_cards; }
-- (void)applyOverloadLimit {}      // read by the callback itself
 
 #include "../OBJCards.h"
 
@@ -350,35 +339,14 @@ static BOOL LaunchHasFlag(NSString* f) { return [[[NSProcessInfo processInfo] ar
               @"missed": @(p.probe.missed.load()), @"edits": @(p.probe.edits.load()), @"plugins": @(p.last ? p.last->owned.size() : 0), @"fresh_plugins": @(p.last ? p.last->fresh : 0),
               @"disk": ({ int64_t d[4]; op_stream_stats(d); @[@(d[0]), @(d[1]), @(d[2]), @(d[3])]; }),      // bytes held, pages read, refused by the disk, played as silence
               @"preroll": @(p.probe.preroll.load()), @"serve_ms": @(p.probe.serveMs.load()), @"worst_serve_ms": @(p.probe.worstServe.load()), @"parse_ms": list(_parseMs), @"read_ms": list(_readMs), @"fit_ms": list(_fitMs), @"worst_open_ms": @(_rack->worstOpen), @"worst_close_ms": @(_rack->worstClose), @"worst_state_ms": @(_rack->worstState),
-              @"held": @(_rack->all.size()), @"shelved": @(_rack->shelf.size()), @"opened": @(_rack->opened), @"reused": @(_rack->reused), @"closed": @(_rack->closed), @"ara_held": @(_bay->all.size()), @"ara_shelved": @(_bay->shelf.size()), @"ara_opened": @(_bay->opened), @"ara_closed": @(_bay->closed), @"missing_calls": [self missingCalls] };
+              @"held": @(_rack->all.size()), @"shelved": @(_rack->shelf.size()), @"opened": @(_rack->opened), @"reused": @(_rack->reused), @"closed": @(_rack->closed), @"ara_held": @(_bay->all.size()), @"ara_shelved": @(_bay->shelf.size()), @"ara_opened": @(_bay->opened), @"ara_closed": @(_bay->closed) };
 }
 
-// MARK: What the document already says
-
-// A cut and a send need nothing of the engine: the next document carries them. The app only asks whether it may go on.
+/// The next document carries the cut; the plugins' instances are shared out now. The app only asks whether it may go on.
 - (BOOL)splitSoundObjectWithID:(NSString*)uuid atTime:(double)t newID:(NSString*)newID { [self splitClip:rustJ(uuid) at:t to:rustJ(newID)]; return YES; }
-- (NSInteger)ensureBridgeSendFrom:(NSString*)from toAux:(NSString*)aux levelDb:(float)db gated:(BOOL)gated position:(NSInteger)position alive:(BOOL)alive follows:(BOOL)follows groups:(NSArray<NSString*>*)groups { return 1; }
-- (void)setFollowMixForID:(NSString*)uuid gainDb:(float)gainDb pan:(float)pan gainPoints:(NSArray<NSDictionary*>*)g panPoints:(NSArray<NSDictionary*>*)p {}
-- (BOOL)retargetBridgeSendFrom:(NSString*)from oldAux:(NSString*)a newAux:(NSString*)b { return YES; }
 
 // MARK: Renders
 
 #include "OBJRustRenders.h"
 
-// MARK: Everything else
-
-- (NSDictionary<NSString*, NSNumber*>*)missingCalls { @synchronized (self) { return [[_missing copy] autorelease]; } }
-
-- (BOOL)respondsToSelector:(SEL)s { return [super respondsToSelector:s] || [OBJEngineCore instancesRespondToSelector:s]; }
-- (BOOL)isKindOfClass:(Class)c { return [super isKindOfClass:c] || c == [OBJEngineCore class]; }
-- (NSMethodSignature*)methodSignatureForSelector:(SEL)s {
-    NSMethodSignature* m = [super methodSignatureForSelector:s];
-    return m ? m : [OBJEngineCore instanceMethodSignatureForSelector:s];
-}
-- (void)forwardInvocation:(NSInvocation*)i {
-    NSString* name = NSStringFromSelector(i.selector); BOOL first;
-    @synchronized (self) { first = _missing[name] == nil; _missing[name] = @(_missing[name].integerValue + 1); }
-    if (first) NSLog(@"[RUST] pas encore branché : %@", name);
-    if (const NSUInteger n = i.methodSignature.methodReturnLength) { std::vector<char> zero(n); [i setReturnValue:zero.data()]; }
-}
 @end

@@ -4,10 +4,7 @@ import Foundation
 //
 // This file OPENS, NAMES and EDITS: toggling an object's automation band, composing the
 // label of each of its rows, and mutating its points under the band's gestures
-// (@see AutomationBandView). Every mutation ends with a `pushAutomation` — the push to the
-// engine, written DIRECTLY into the parameter curves (not through `AutomationCurveModifier`),
-// which lives in EditViewModel+AutomationEngine, where the relative time → edit time conversion
-// and the composition with the listening silence are also held.
+// (@see AutomationBandView). The engine reads the curves in the document it is handed (@see EditViewModel+RustEngine).
 extension EditViewModel {
 
     // MARK: - Opening the band
@@ -81,7 +78,7 @@ extension EditViewModel {
             return L("automation.label.send", name)
         case .plugin(let pluginKey, let paramID):
             let name = Self.pluginName(pluginKey, in: object) ?? L("automation.label.unknownPlugin")
-            // The `paramID` is an addressing key, not a name: Tracktion returns the index ("12")
+            // The `paramID` is an addressing key, not a name: the engine returns the index ("12")
             // for an AU and the internal id for a VST3. The readable name lives only in the engine
             // instance (@see pluginParamInfos); failing that, the key beats nothing.
             let param = pluginParamInfos(pluginKey)[paramID]?.name ?? paramID
@@ -178,7 +175,6 @@ extension EditViewModel {
         // point of its curve brings it alive, so it has to be wired BEFORE the curve is pushed.
         if case .send(let auxID) = param { syncSendEngine(objectID: objectID, auxID: auxID) }
         reflowSpeed(objectID: objectID, before: speedBefore)
-        pushAutomation(objectID)
         isDirty = true
         return index
     }
@@ -202,7 +198,6 @@ extension EditViewModel {
         // unwires itself (symmetrical with `addAutomationPoint`).
         if case .send(let auxID) = param { syncSendEngine(objectID: objectID, auxID: auxID) }
         reflowSpeed(objectID: objectID, before: speedBefore)
-        pushAutomation(objectID)
         isDirty = true
     }
 
@@ -242,14 +237,8 @@ extension EditViewModel {
             }
             obj.automation[i].points = pts
         }
-        speedWarpGestureFrame = true
-        defer { speedWarpGestureFrame = false }
         reflowSpeed(objectID: objectID, before: speedBefore)
         if base.restored { syncAfterSpeedFrame(objectID) }
-        // During a drag: one push per frame. This is a ValueTree write, not a graph
-        // rebuild — the engine recomputes the parameter's iterator only once,
-        // on a deferred timer (@see AutomationCurveSource).
-        pushAutomation(objectID)
         isDirty = true
     }
 
@@ -287,13 +276,8 @@ extension EditViewModel {
         pts = capped(lo)
     }
 
-    /// SEVERAL rows mutated under ONE gesture frame, with ONE engine push — the batch form of
+    /// SEVERAL rows mutated under ONE gesture frame, in ONE write of the model — the batch form of
     /// `updateAutomationPoints`, and the only one a multi-row gesture may use.
-    ///
-    /// It is NOT a comfort. `pushAutomation(objectID)` pushes EVERY curve of the object, not the
-    /// one just touched: calling `updateAutomationPoints` row by row therefore costs N × M engine
-    /// writes per frame on a gesture that runs at screen rate (N rows selected, M curves on the
-    /// object). Going through here it is M, once, whatever N is.
     ///
     /// The transform receives the object's WHOLE `automation` array, so it can address its rows by
     /// `param` and write several of them; the same per-point guard as above is applied afterwards,
@@ -323,7 +307,6 @@ extension EditViewModel {
         }
         reflowSpeed(objectID: objectID, before: speedBefore)
         if base.restored { syncAfterSpeedFrame(objectID) }
-        pushAutomation(objectID)
         isDirty = true
     }
 
@@ -422,8 +405,7 @@ extension EditViewModel {
     /// playhead tick (@see ObjekatSession.tickPlayhead), hence twenty times a second: it
     /// writes only if a figure has moved, otherwise it would invalidate the inspector continuously.
     ///
-    /// The same conversion as the engine push — edit time = `automationOrigin + t` (@see
-    /// engineCurvePoints) — and the same interpolation function: what is shown is exactly what
+    /// The conversion of `modelCurvePoints` — edit time = `automationOrigin + t` — and the same interpolation function: what is shown is exactly what
     /// is heard.
     func refreshLiveAutomation(at editTime: Double) {
         var out: [UUID: [ParamRef: Float]] = [:]
@@ -471,9 +453,10 @@ extension EditViewModel {
     /// (@see automatablePluginParams), because they run into the hundreds and are filed by
     /// plugin — mixing them in with these would drown the menu.
     func automatableParams(for object: SoundObject) -> [ParamRef] {
-        pushableAutomationTargets(of: object)
-            .filter { if case .plugin = $0 { return false } else { return true } }
-            .filter { !isAutomated($0, on: object) }
+        let all: [ParamRef] = [.volume, .pan]
+            + (object.canAutomateSpeed || object.hasSpeedCurve ? [.speed] : [])
+            + object.sends.map { .send(auxID: $0.auxID) }
+        return all.filter { !isAutomated($0, on: object) }
     }
 
     /// The automatable parameters of this object's plugins, grouped BY PLUGIN and in the chain's

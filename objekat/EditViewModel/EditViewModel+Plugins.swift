@@ -22,7 +22,7 @@ extension EditViewModel {
         for o in objects { Self.collectPluginRefs(in: o, into: &refs) }
         var seen: Set<String> = []
         var out: [String] = []
-        for p in refs where !p.isBuiltIn {   // the Tracktion built-ins are always available
+        for p in refs where !p.isBuiltIn {   // the built-ins are always available
             let key = "\(p.formatName)\u{1}\(p.identifier)"
             guard !installed.contains(key), seen.insert(key).inserted else { continue }
             out.append("\(p.name) [\(p.formatLabel)]")
@@ -162,17 +162,6 @@ extension EditViewModel {
         scanPlugins()
     }
 
-    func diagnosticScanPlugins() {
-        engine?.diagnosticScanPlugins()
-    }
-
-    func diagnosePlugin(objectID: UUID, pluginID: UUID) {
-        guard let obj = find(id: objectID),
-              let plug = obj.plugins.first(where: { $0.id == pluginID })
-        else { return }
-        engine?.diagnosePlugin(plug.identifier, format: plug.formatName, name: plug.name)
-    }
-
     func diagnosticPluginStates(objectID: UUID) {
         func log(_ msg: String) { print("[DIAG] \(msg)") }
         guard let obj = find(id: objectID) else {
@@ -188,9 +177,6 @@ extension EditViewModel {
             let stateLabel = ["?", "loading", "READY", "ERROR"][min(state, 3)]
             let err = pluginLoadError(pluginID: plug.id).map { " — '\($0)'" } ?? ""
             log("  [\(i)] \(plug.name) [\(plug.formatName)] id=\(plug.id.uuidString.prefix(8)) state=\(stateLabel)\(err)")
-            if state == 3 && plug.formatName == "VST3" {
-                engine?.diagnosVST3Load(plug.identifier)
-            }
         }
         if plugins.isEmpty { log("  (no plugin on this object)") }
         log("─────────────────────────────────────")
@@ -290,7 +276,7 @@ extension EditViewModel {
     /// Records which of `plugins` the engine has no instance of (`failed`) and forgets the others.
     private func noteAbsentPlugins(_ failed: Set<UUID>, among plugins: [ObjectPlugin]) {
         let leaves = Self.pluginLeaves(plugins)
-        // Tracktion keeps an empty place for one it cannot load, the Rust engine says so in `failed`.
+        // The engine says in `failed` the ones it cannot load.
         let empty = leaves.filter { !$0.isBuiltIn && engine?.pluginInstanceState($0.id.uuidString) == 3 }.map(\.id)
         guard !failed.isEmpty || !empty.isEmpty || !absentPluginIDs.isEmpty else { return }
         let now = absentPluginIDs.subtracting(leaves.map(\.id)).union(failed).union(empty)
@@ -408,7 +394,6 @@ extension EditViewModel {
         // A compilation makes plugin instances anew, and their curves live on them (a gain stage's
         // included). No effect for a BUS (stem or master), which is not a sound object and has no
         // automation.
-        pushAutomation(objectID)
         // A recompiled AU is a NEW instance with its sidechain stripped (the model, not the engine,
         // is the authority on keys): lay them again. Coalesced — a load compiles every object.
         scheduleBridgeSync()
@@ -518,7 +503,6 @@ extension EditViewModel {
             noteInstruments(object, laid: engine.setInstruments(infos, forObjectID: object.id.uuidString))
             let ms = (CFAbsoluteTimeGetCurrent() - t0) * 1000
             if ms >= 1 { NSLog("[PERF] %d instruments instantiated in %.0f ms", object.instruments.count, ms) }
-            pushInstrumentSwitches(object)
             if rewireLinks, object.instruments.contains(where: { $0.linkGroupID != nil }) { rewireLinkGroups() }
         } else if let inst = object.instruments.first {
             var info: [String: Any] = [
@@ -534,7 +518,6 @@ extension EditViewModel {
             let t0 = CFAbsoluteTimeGetCurrent()
             noteInstruments(object, laid: [engine.setInstrument(info, forObjectID: object.id.uuidString,
                                                                 stateXML: inst.stateXML)].compactMap { $0 })
-            pushInstrumentSwitches(object)
             let ms = (CFAbsoluteTimeGetCurrent() - t0) * 1000
             if ms >= 1 { NSLog("[PERF] instrument \"%@\" instantiated in %.0f ms", inst.name, ms) }
             // A LINKED instrument: the link arms on the instance that has just been born — otherwise a
@@ -544,14 +527,6 @@ extension EditViewModel {
             if rewireLinks, inst.linkGroupID != nil { rewireLinkGroups() }
         } else {
             engine.removeInstrument(forObjectID: object.id.uuidString)
-        }
-    }
-
-    /// On or off, as the model says it: an instance taken back from the parking (an undo) still wears the switch it
-    /// was put away with.
-    private func pushInstrumentSwitches(_ object: SoundObject) {
-        for inst in object.instruments {
-            engine?.setPlugin(inst.id.uuidString, enabled: inst.isEnabled, forObjectID: object.id.uuidString)
         }
     }
 
@@ -614,12 +589,11 @@ extension EditViewModel {
     /// button on the same card — one of the two without ⌘Z would be the odd one out.
     func toggleInstrumentEnabled(objectID: UUID, pluginID: UUID) {
         if case .midi? = inputHostKind(objectID) { toggleInputInstrumentEnabled(hostID: objectID, pluginID: pluginID); return }
-        guard let engine,
+        guard engine != nil,
               let inst = find(id: objectID)?.instruments.first(where: { $0.id == pluginID })
         else { return }
         let newEnabled = !inst.isEnabled
         pushUndo()
-        engine.setPlugin(pluginID.uuidString, enabled: newEnabled, forObjectID: objectID.uuidString)
         update(id: objectID) { o in
             o.instruments = o.instruments.map { p in
                 guard p.id == pluginID else { return p }
@@ -768,7 +742,7 @@ extension EditViewModel {
         // Recursive reads/writes: the plugin may live in a branch of a parallel block.
         guard let plugins = chainPlugins(objectID),
               let plug = Self.flattenLeaves(plugins).first(where: { $0.id == pluginID }),
-              let engine else { return }
+              engine != nil else { return }
         // A gain stage has no bypass of its own (its card has no power button): neutral is 0 dB.
         // A bin's common on/off still takes it with the rest of the bin (@see GainStage.swift).
         guard !plug.isGainStage else {
@@ -783,8 +757,6 @@ extension EditViewModel {
             return
         }
         pushUndo()
-        engine.setPlugin(pluginID.uuidString, enabled: engineEnabled(newEnabled, onHost: objectID),
-                         forObjectID: engineHostKey(objectID).uuidString)
         updateChainPlugins(objectID) { p in p = Self.settingEnabled(pluginID, newEnabled, in: p) }
         isDirty = true
     }
@@ -972,7 +944,7 @@ extension EditViewModel {
         }
     }
 
-    /// Opens (or brings back to the front if already open) the editor window of a Tracktion
+    /// Opens (or brings back to the front if already open) the editor window of a
     /// built-in plugin. The counterpart of `openPluginEditor` for external plugins — the same role
     /// (`openEditorPluginID`), but with a window managed on the Swift side rather than by the JUCE engine
     /// since the built-in UI is already 100% SwiftUI (@see BuiltInPluginEditorWindowController).
@@ -1300,7 +1272,6 @@ extension EditViewModel {
             }
         }
         // The instances are (re)made: their trims follow them (@see EditViewModel+Trims).
-        syncAllPluginTrims()
     }
 
     /// Every (objectID, plugin) instance in the project, flattened (recursively).

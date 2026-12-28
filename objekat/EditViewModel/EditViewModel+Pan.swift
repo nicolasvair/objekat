@@ -46,7 +46,6 @@ extension EditViewModel {
     func updatePan(id: UUID, pan: Float) {
         update(id: id) { $0.pan = pan.clamped(to: -1...1) }
         recordAutomationTouch(id, .pan)
-        pushMix(id)
     }
 
     /// The door a HAND comes in by when it SETS a pan rather than adding to it (the synoptic's box,
@@ -86,7 +85,6 @@ extension EditViewModel {
                 o.pan = Self.detentedPan((anchor + delta).clamped(to: -1...1), fine: fine)
                 o.recordAutomationTouch(.pan)
             }
-            for id in anchors.keys { pushMix(id) }
             isDirty = true
         }
     }

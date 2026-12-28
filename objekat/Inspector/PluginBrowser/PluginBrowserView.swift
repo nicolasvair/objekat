@@ -644,12 +644,6 @@ struct PluginBrowserView: View {
             // A new scan over a list already there: the same progress, down here.
             if viewModel.isScanning, !viewModel.availablePlugins.isEmpty { scanProgress(width: 90) }
 
-            Button(L("plugins.diagnostic")) {
-                viewModel.diagnosticScanPlugins()
-            }
-            .font(.system(size: 10))
-            .foregroundStyle(.quaternary)
-            .buttonStyle(.plain)
         }
         .padding(6)
         .frame(maxWidth: .infinity)

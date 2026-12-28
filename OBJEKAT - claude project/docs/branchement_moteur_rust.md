@@ -1,5 +1,8 @@
 # Brancher le moteur Rust dans l'app (étape 10)
 
+> Depuis le 28 décembre 2026 ce moteur est le seul : Tracktion a été retiré. Les comparaisons entre les deux moteurs, `--engine=` et
+> `run_both_engines.py` sont de l'histoire ; les scénarios se passent avec `tools/run_scenarios.py`.
+
 Les projets réels des essais portent des noms d'emprunt (CHENE, SAPIN, ERABLE, BOULEAU, FRENE, TILLEUL, HETRE, ORME, CEDRE, PEUPLIER), les mêmes dans tous les documents du moteur Rust.
 
 24 décembre 2026. **État : 10.0 à 10.6, étapes 11 et 12 (ARA) faites.** Jamais écouté, fenêtres jamais vues.

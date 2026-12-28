@@ -446,11 +446,10 @@ extension EditViewModel {
     /// Bypasses (or re-enables) the instrument of a MIDI input: a realtime flag on the live instance and in the model.
     /// One undo point, like an FX's.
     func toggleInputInstrumentEnabled(hostID: UUID, pluginID: UUID) {
-        guard let engine, let key = inputChains.midiKey(ofHost: hostID), var chain = inputChains.midi[key],
+        guard engine != nil, let key = inputChains.midiKey(ofHost: hostID), var chain = inputChains.midi[key],
               var inst = chain.instrument, inst.id == pluginID else { return }
         pushUndo()
         inst.isEnabled.toggle()
-        engine.setPlugin(pluginID.uuidString, enabled: inst.isEnabled, forObjectID: hostID.uuidString)
         chain.instrument = inst
         inputChains.midi[key] = chain
         isDirty = true

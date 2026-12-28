@@ -578,7 +578,6 @@ extension EditViewModel {
                 }
             }
         }
-        pushFXBlockOutput(hostID: hostID, block: Self.findBlock(blockID, in: chainPlugins(hostID) ?? []) ?? block)
         isDirty = true
         return true
     }
@@ -1054,9 +1053,6 @@ extension EditViewModel {
         out.isEnabled = enabled
         updateChainPlugins(hostID) { c in
             c = Self.updatingBlock(blockID, in: c) { $0.fxBlock?.local = out }
-        }
-        if let b = Self.findBlock(blockID, in: chainPlugins(hostID) ?? []) {
-            pushFXBlockOutput(hostID: hostID, block: b)
         }
         isDirty = true
         return true

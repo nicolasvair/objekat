@@ -3,7 +3,7 @@ import AudioToolbox
 
 // MARK: - Reading a file the way the engine does
 //
-// `juce::CoreAudioReader` (the reader Tracktion plays every compressed file through) does NOT open
+// `juce::CoreAudioReader` (the reader the engine plays every compressed file through) does NOT open
 // a file with `ExtAudioFileOpenURL`: it hands CoreAudio a set of read callbacks
 // (`AudioFileOpenWithCallbacks`), wraps the result with `ExtAudioFileWrapAudioFileID`, asks for a
 // non-interleaved 32-bit float client format and reads with `ExtAudioFileRead`

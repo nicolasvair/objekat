@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - A recording made THROUGH a loop — the pure rules
 //
-// (docs/plan_enregistrement_audio.md, "Rec en boucle"; engine patch 0050.)
+// (docs/plan_enregistrement_audio.md, "Rec en boucle".)
 //
 // With the loop on, a recording is still ONE continuous file per input, but the head does not go straight
 // on: at the loop's end it jumps back, and what the file holds is a succession of PASSES — stretches over

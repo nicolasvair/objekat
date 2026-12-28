@@ -1,8 +1,8 @@
 #!/bin/zsh
-# Banc de latence Rust + C++ : compile dans build/. JUCE est LU dans le checkout voisin (jamais modifié).
+# Banc de latence Rust + C++ : compile dans build/. JUCE est LU dans le sous-module du dépôt (jamais modifié).
 set -e; setopt pipefail
 HERE=${0:A:h}; OUT=$HERE/build; mkdir -p $OUT/obj
-JUCE_DIR=${JUCE_DIR:-$HERE/../../../objekat/tracktion_engine/modules/juce/modules}
+JUCE_DIR=${JUCE_DIR:-$HERE/../../JUCE/modules}
 DEFS=(-DJUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1 -DJUCE_STANDALONE_APPLICATION=1 -DJUCE_PLUGINHOST_AU=1 -DJUCE_PLUGINHOST_VST3=1
       -DJUCE_PLUGINHOST_ARA=0 -DJUCE_USE_CURL=0 -DJUCE_WEB_BROWSER=0 -DNDEBUG=1 -DJUCE_DISPLAY_SPLASH_SCREEN=0)
 FLAGS=(-std=c++20 -O3 -ffp-contract=off -arch arm64 -mmacosx-version-min=14.4 -I$JUCE_DIR

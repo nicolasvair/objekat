@@ -208,8 +208,6 @@ def an_instrument_takes_a_key(t):
     s = [x["id"] for x in c("plugin.sidechain_sources", host=k, plugin=found)["sources"]]
     t.check("the audio object is offered", a in s, s)
     r = c("plugin.set_sidechain", host=k, plugin=found, source=a); t.check("the key is taken, and live", r["active"] and r["reason"] is None, r); c.idle()
-    wired = [x for x in c("debug.bridge_report")["engine"]["readers"] if x.get("plugin", "").lower() == found.lower()]
-    t.check("the engine reads it", len(wired) == 1, wired)
     c("edit.undo"); c.idle(); t.check("one undo step", not c("object.get", id=k)["instruments"][0].get("sidechain")); c("edit.redo"); c.idle()
     p = t.path("p", "p.objekat"); d = saved(c, p); t.check("saved with the instrument", '"sourceID"' in json.dumps(d["items"]) or '"sidechain"' in json.dumps(d["items"]))
     x, _ = c.export(t.path("k.wav"), end=3); t.check("the synth still plays in a file", max(abs(v) for v in x) > 1e-3, max(abs(v) for v in x))

@@ -11,22 +11,22 @@ import Foundation
 //     a solo active elsewhere → silence (everything outside the audible closure)
 //
 // "It is heard, whatever the mutes say" holds all the way down the chain: a group's fader
-// is that of its ContainerClip, it MULTIPLIES what it contains. A muted group left at -96 dB
+// MULTIPLIES what it contains. A muted group left at -96 dB
 // would therefore stifle the very clip that has just been asked for — hence `soloRootAncestors`,
 // which reopens the ancestors of a direct solo. It un-mutes nothing else: the group's other children
 // are already silenced by the solo's filtering, and the group stays DISPLAYED muted (its mute still
 // holds for them, and it will fall silent again as soon as the solo is lifted).
 //
 // The same path is opened IN TIME, and for the same reason. A group's window cuts its content
-// (the ContainerClip's span, then the ObjWindowFade at the tail of its chain), and a child can
+// and a child can
 // perfectly well hang outside it — a window is a FRAME laid over absolute positions, not a crop of
 // the children. So a child soloed from the caret's row or from the selection, where it sits past
 // its group's edge, was asked for and stayed SILENT: the one gesture that says "I want to hear
 // THIS" answered with nothing, and nothing on screen said why. A muted ancestor was already
 // reopened by the direct solo; a bounded one was not, and it is the same stifling. So for as long
-// as the direct solo lasts, the windows of the groups it goes through are pushed OPEN — exactly
+// as the direct solo lasts, the windows of the groups it goes through are handed OPEN to the engine — exactly
 // the window an infinite group gets, the container following its children and no fade — and put
-// back as soon as the solo moves off them (@see soloOpensWindow, resyncSoloOpenedWindows).
+// back as soon as the solo moves off them (@see soloOpensWindow).
 //
 // Three limits, all deliberate. It is the ENGINE's window only: the model is not touched, so
 // nothing is dirtied, nothing enters the undo, nothing is saved, and the block keeps drawing the
@@ -50,10 +50,10 @@ import Foundation
 // crushed the clip mutes. (In contrast: `assignStem` PROPAGATES the stemID into the descendants
 // — but that is persistent data, not a listening state.)
 //
-// On the engine side none of these notions exists: -96 dB is pushed onto the object's fader. That fader
-// is a post-FX ObjGain, UPSTREAM of the send tap that lives at the end of the chain — an object reduced to
+// On the engine side none of these notions exists: -96 dB is laid on the object's fader. That fader
+// is post-FX, UPSTREAM of the send tap that lives at the end of the chain — an object reduced to
 // silence therefore also stops feeding the auxes, the reverb shared at the Main included. That is what
-// replaces the FolderTrack mute: cutting at the source rather than at the bus's output. Two
+// replaces a mute of the bus: cutting at the source rather than at the bus's output. Two
 // known costs: -96 dB is not a true zero (enough for the ear, not for a sample-accurate
 // bounce), and the bus's FX tail now dies away by itself instead of being
 // cut off dead.
@@ -115,57 +115,7 @@ extension EditViewModel {
         }
     }
 
-    /// Pushes the gate of every laid send of `object` and of its descendants (hot: no rebuild).
-    func pushSendGates(inSubtreeOf object: SoundObject) {
-        guard let engine, !bridgeLaidSends.isEmpty else { return }
-        func walk(_ o: SoundObject) {
-            for send in o.sends where bridgeLaidSends.contains(SendKey(sender: o.id, aux: send.auxID)) {
-                engine.setSendGated(sendIsGated(sender: o.id, aux: send.auxID),
-                                    from: o.id.uuidString, toAux: send.auxID.uuidString)
-            }
-            if case .group(let children, _) = o.kind { for c in children { walk(c) } }
-        }
-        walk(object)
-    }
-
-    /// Pushes the composed volume + pan for `id`. EVERY path that touches volume, pan or
-    /// mute goes through here: a hard-coded `engine.updateVolume` would contradict the composition —
-    /// moving the fader of a muted but soloed clip would send it back to silence.
-    func pushMix(_ id: UUID) {
-        guard let engine, let obj = find(id: id) else { return }
-        engine.updateVolume(engineVolume(for: obj), pan: obj.pan, forID: id.uuidString)
-        pushFollowMix(obj)
-        // A group's silence acts through its FADER, which does not stop the MIDI crossing it: the empty
-        // clips below it follow natively (E3 of docs/plan_groupes_midi.md). A clip: its own native mute.
-        if obj.isGroup { pushNativeMidiMutes(inSubtreeOf: obj) }
-        else { pushNativeMidiMute(of: obj) }
-        // A group's silence acts downstream of its children's sends: their gates follow (§1.6).
-        if obj.isGroup { pushShutKeys() }
-        if obj.isGroup { pushSendGates(inSubtreeOf: obj) }
-        else if obj.sends.contains(where: { Self.tapsBeforeFader($0, of: obj) }) {
-            // A send that taps before the fader is not silenced by the fader this call just pushed (Q-U12).
-            pushSendGates(inSubtreeOf: obj)
-        }
-        // The composed silence cannot be read from the fader's value alone when a volume CURVE
-        // rules: it would crush it at the next block. `pushAutomation` removes it for as long as
-        // the object is reduced to silence, and puts it back when it becomes audible again. Guarded by
-        // `automation.isEmpty`: this is the path of a fader drag, it must stay free
-        // for objects with no curve (the vast majority).
-        if !obj.automation.isEmpty { pushAutomation(obj) }
-    }
-
-    /// Pushes the mix of `id` AND of all its descendants. What is needed after a change that
-    /// touches the composition without touching the volume — moving an object to another stem, for instance:
-    /// entering a muted bus (or leaving one) changes what the engine must hear.
-    func pushMixTree(_ id: UUID) {
-        guard let obj = find(id: id) else { return }
-        pushMix(id)
-        if case .group(let children, _) = obj.kind {
-            for child in children { pushMixTree(child.id) }
-        }
-    }
-
-    /// Recomputes the listening snapshot AND THEN pushes it to the engine. The only entry point after a
+    /// Recomputes the listening snapshot, which the engine reads with the document. The only entry point after a
     /// change of solo or of bus mute, and after a rebuild (loading, undo/redo).
     /// Idempotent. The snapshot holds only what cannot be read from the object — a clip's mute,
     /// for its part, is always fresh, hence the small number of invalidation points.
@@ -181,11 +131,6 @@ extension EditViewModel {
                 anc = parentGroup(for: a.id)
             }
         }
-        // Read BEFORE the snapshot is replaced: the windows to touch are the ones whose status
-        // CHANGES, and only those — re-laying a window moves a ContainerClip, which costs a graph
-        // rebuild, so a solo retouched by a click must not re-push every group of the project.
-        let previouslyOpened = audibility.soloRootAncestors
-        let previouslyWetOnly = audibility.wetOnlySenders
         let wet = wetListening(roots: roots)
         audibility = AudibilitySnapshot(
             soloRoots:         roots,
@@ -197,26 +142,6 @@ extension EditViewModel {
             wetOnlySenders:    wet.senders,
             wetZone:           wet.zone
         )
-        // The dry gates follow the same order as the windows below, for the same reason: a sender that
-        // ENTERS the wet zone has its dry cut BEFORE its fader is opened, one that LEAVES it is silenced
-        // by its fader (or heard whole) before its dry comes back (`applyAudibilityToEngine` pushes the
-        // final set) — never a few milliseconds of a dry nobody asked for.
-        if !wet.senders.isSubset(of: previouslyWetOnly) {
-            engine?.setWetOnlyObjectIDs(previouslyWetOnly.union(wet.senders).map(\.uuidString))
-        }
-        // The ORDER around the faders is the point, and it runs opposite ways for the two
-        // directions. The window's gate (the ObjWindowFade at the tail) moves the instant it is
-        // written, the faders too: so a window is CLOSED before the faders give the group's other
-        // children their level back, and OPENED only after the faders have silenced them — either
-        // way round, the neighbours sitting outside the edge could sound for the few milliseconds
-        // of the cut's ramp (@see OBJGainPlugin.muteRampSeconds), the one thing a solo must never
-        // do. (The container's own span waits for a graph rebuild and is slower still, which only
-        // makes the opening safer.)
-        let closing = previouslyOpened.subtracting(ancestors)
-        let opening = ancestors.subtracting(previouslyOpened)
-        if !closing.isEmpty { resyncSoloOpenedWindows(closing) }
-        applyAudibilityToEngine()
-        if !opening.isEmpty { resyncSoloOpenedWindows(opening) }
     }
 
     /// The engine is about to read the project for a FILE (`true`), or has done so. @see OBJEngineCore.onExportLiftsSolo
@@ -243,7 +168,7 @@ extension EditViewModel {
     /// of what was asked for. Its other senders are already at -96 dB, post-fader, so opening it
     /// lets through nothing but the soloed child's share.
     ///
-    /// Read by `syncGroupWindow` and `syncAuxWindow` — the only two doors a window goes through —
+    /// Read when the document is handed to the engine (@see EditViewModel+RustEngine),
     /// so a move, a crop or a fade change made DURING the solo keeps the window open instead of
     /// quietly closing it again. An infinite object is open anyway and answers false here: it
     /// needs nothing from the solo.
@@ -258,44 +183,6 @@ extension EditViewModel {
         default:
             return false
         }
-    }
-
-    /// Re-pushes the window of each group in `groupIDs` and of the auxes it hosts directly, which
-    /// is where `soloOpensWindow` changes its answer when a group enters or leaves the solo's path.
-    /// Through the ordinary doors and nothing else: they read the rule themselves. An id that no
-    /// longer names a group (deleted, undone, dissolved since) is skipped — its engine object went
-    /// with it.
-    func resyncSoloOpenedWindows(_ groupIDs: Set<UUID>) {
-        for id in groupIDs {
-            guard let group = find(id: id), case .group(let children, _) = group.kind else { continue }
-            syncGroupWindow(group)
-            for child in children where child.isAux { syncAuxWindow(child) }
-        }
-    }
-
-    /// Reapplies the composition to ALL the objects — groups and auxes included, their faders are
-    /// ObjGains like the others, and a fader left at -96 by a layer lifted since would never
-    /// recover.
-    func applyAudibilityToEngine() {
-        guard let engine else { return }
-        for obj in allObjectsFlat {
-            engine.updateVolume(engineVolume(for: obj), pan: obj.pan, forID: obj.id.uuidString)
-            // As in `pushMix`: a volume curve must disappear (or come back) with the silence.
-            if !obj.automation.isEmpty { pushAutomation(obj) }
-        }
-        // The empty MIDI clips' native mute: a function of the same snapshot, read along the chain of groups.
-        pushNativeMidiMutes(inSubtreeOfItems: items, ancestors: [])
-        // Every laid send: its gate is a function of the same snapshot (§1.6).
-        if !bridgeLaidSends.isEmpty {
-            for key in bridgeLaidSends {
-                engine.setSendGated(sendIsGated(sender: key.sender, aux: key.aux),
-                                    from: key.sender.uuidString, toAux: key.aux.uuidString)
-            }
-        }
-        // The dry gates of the solo of an aux, the whole set (the engine diffs it, so this costs nothing
-        // when it has not changed). After the faders: @see refreshAudibility for the order.
-        engine.setWetOnlyObjectIDs(audibility.wetOnlySenders.map(\.uuidString))
-        pushShutKeys()
     }
 
     // MARK: Native mute of the empty MIDI clips (docs/plan_groupes_midi.md, E3)
@@ -316,32 +203,6 @@ extension EditViewModel {
     /// The clip's own silence, or the silence of a group between it and its host (@see GroupInstrumentRule.midiSilenced).
     func midiSilence(of clip: SoundObject, ancestors: [SoundObject]) -> Bool {
         GroupInstrumentRule.midiSilenced(of: clip, ancestors: ancestors, isSilenced: { audibility.isSilenced($0) })
-    }
-
-    /// Pushes the NATIVE mute of one empty MIDI clip (a `te::MidiClip` property the MIDI node reads in real time,
-    /// no graph rebuild). A clip with an instrument of its own keeps its fader, byte for byte: nothing here.
-    func pushNativeMidiMute(of clip: SoundObject) {
-        guard let engine, GroupInstrumentRule.isEmptyClip(clip) else { return }
-        engine.setMidiClipMuted(midiSilence(of: clip, ancestors: ancestorChain(of: clip.id)),
-                                forID: clip.id.uuidString)
-    }
-
-    /// The same for every empty clip under `group` (a group's silence goes DOWN the tree).
-    func pushNativeMidiMutes(inSubtreeOf group: SoundObject) {
-        guard engine != nil, case .group(let children, _) = group.kind else { return }
-        pushNativeMidiMutes(inSubtreeOfItems: children, ancestors: [group] + ancestorChain(of: group.id))
-    }
-
-    /// One walk, the ancestors carried along (parent first).
-    func pushNativeMidiMutes(inSubtreeOfItems nodes: [SoundObject], ancestors: [SoundObject]) {
-        guard let engine else { return }
-        for o in nodes {
-            if GroupInstrumentRule.isEmptyClip(o) {
-                engine.setMidiClipMuted(midiSilence(of: o, ancestors: ancestors), forID: o.id.uuidString)
-            } else if case .group(let children, _) = o.kind {
-                pushNativeMidiMutes(inSubtreeOfItems: children, ancestors: [o] + ancestors)
-            }
-        }
     }
 
     // MARK: The solo of an aux: hearing what is SENT to it
@@ -443,11 +304,6 @@ extension EditViewModel {
         let sources = Set(acceptedKeyRoutes.map(\.source))
         guard !sources.isEmpty else { return [] }
         return sources.filter { ancestorChain(of: $0).contains(where: { audibility.isSilencedByMute($0) }) }
-    }
-
-    func pushShutKeys() {
-        guard let engine, bridgeEngineHasTaps else { return }
-        engine.setShutKeySourceIDs(shutKeySources.map(\.uuidString))
     }
 
     /// Every object in the project, flattened, groups included (`allClips` gives only the leaves).

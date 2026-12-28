@@ -378,7 +378,7 @@ extension EditViewModel {
         syncAdd(item)
         switch item.kind {
         case .clip, .midiClip:
-            engine?.updateFade(in: item.fadeIn, fadeOut: item.fadeOut, forID: item.id.uuidString)
+            break
         default: break
         }
     }
@@ -389,21 +389,6 @@ extension EditViewModel {
     private func descendantCount(_ item: SoundObject) -> Int {
         guard case .group(let children, _) = item.kind else { return 0 }
         return allDescendantEngineIDs(of: children).count
-    }
-
-    private func wireStemBuses() {
-        for stem in stems.dropFirst() {
-            engine?.createStemBus(stem.id.uuidString)
-            let clipIDs = allClips.filter { $0.stemID == stem.id }.map { $0.id.uuidString }
-            let groupIDs = items.compactMap { item -> String? in
-                guard case .group = item.kind, item.stemID == stem.id else { return nil }
-                return item.id.uuidString
-            }
-            let memberIDs = clipIDs + groupIDs
-            if !memberIDs.isEmpty {
-                engine?.assignObjects(memberIDs, toStemID: stem.id.uuidString)
-            }
-        }
     }
 
     /// Drains ONE entry of `deferredChainCompiles` (FIFO — the order `syncAdd` queued them in,
@@ -429,7 +414,6 @@ extension EditViewModel {
     private func performStemsRouting() {
         resyncAllSends()
         syncStemPlugins()
-        syncStemRouting()
         refreshAudibility()
     }
 
@@ -513,7 +497,6 @@ extension EditViewModel {
             done += ProjectLoadWeight.structurePerObject * Double(1 + descendantCount(item))
             loadState?.fraction = min(1, done / plan.total)
         }
-        wireStemBuses()
         phaseStart = logLoadPhase(.structure, since: phaseStart)
 
         loadState?.phase = .plugins
@@ -620,7 +603,6 @@ extension EditViewModel {
             loadState?.fraction = min(1, done / plan.total)
             await breathIfNeeded(&nextBreath)
         }
-        wireStemBuses()
         phaseStart = logLoadPhase(.structure, since: phaseStart)
 
         loadState?.phase = .plugins

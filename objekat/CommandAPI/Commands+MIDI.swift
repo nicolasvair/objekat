@@ -366,16 +366,13 @@ extension CommandRegistry {
 
         register("debug.midi_mute",
                  summary: """
-                 DEBUG. Sets (or, with no `muted`, only reads) the NATIVE mute of the `te::MidiClip` behind a MIDI                  object — `OBJEngineCore.setMidiClipMuted:forID:` — which the engine reads in real time                  (`LiveClipLevel`) and which is NOT the fader the model drives for a clip with an instrument.                  Engine side only: the model, the undo stack and the dirty flag are not touched. Answers                  `engine_muted` as read BACK from the clip, and `found` (false: no MIDI clip under that id).                  Not present in Release builds.
+                 DEBUG. Whether the engine silences a MIDI object: `engine_muted`, read back from what it plays, and \
+                 `found` (false: no MIDI clip under that id). Not present in Release builds.
                  """,
-                 params: [ParamSpec("id", "uuid", "MIDI object."),
-                          ParamSpec("muted", "bool", required: false, "Omitted: read only.")],
+                 params: [ParamSpec("id", "uuid", "MIDI object.")],
                  undo: .none) { p in
             let engine = try CommandContext.shared.requireEngine()
             let id = try p.uuid("id")
-            if let muted = try p.optionalBool("muted") {
-                engine.setMidiClipMuted(muted, forID: id.uuidString)
-            }
             let found = engine.hasMidiClip(forID: id.uuidString)
             return .object(["id": .string(id.uuidString),
                             "found": .bool(found),
@@ -527,7 +524,7 @@ extension CommandRegistry {
     }
 
     #if DEBUG
-    /// The engine's own state of the loop, as the debug doors answer it (@see `OBJEngineCore.tracktionLoopState`).
+    /// The engine's own state of the loop, as the debug doors answer it (@see `OBJEngineCore.loopState`).
     @MainActor
     static func engineLoopJSON(_ session: ObjekatSession) -> JSONValue {
         .object(session.engineLoopState().mapValues { JSONValue.number($0) })

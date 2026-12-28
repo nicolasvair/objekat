@@ -93,7 +93,6 @@ extension EditViewModel {
                                   velocity: velocity.clamped(to: 0...127)))
             obj.midiNotes = notes
         }
-        if let obj = find(id: id) { syncMidiNotes(obj) }
         isDirty = true
     }
 
@@ -112,7 +111,6 @@ extension EditViewModel {
             obj.midiNotes.removeAll { noteIDs.contains($0.id) }
         }
         selectedMidiNoteIDs.subtract(noteIDs)
-        if let obj = find(id: id) { syncMidiNotes(obj) }
         isDirty = true
     }
 
@@ -140,7 +138,6 @@ extension EditViewModel {
                 obj = absorbingMidiSequence(obj)
                 obj.midiNotes.removeAll { noteIDs.contains($0.id) }
             }
-            if let obj = find(id: clipID) { syncMidiNotes(obj) }
         }
         selectedMidiNoteIDs.removeAll()
         isDirty = true
@@ -180,7 +177,6 @@ extension EditViewModel {
             }
             obj.midiNotes = notes
         }
-        if let obj = find(id: id) { syncMidiNotes(obj) }
         isDirty = true
     }
 }

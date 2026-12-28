@@ -117,7 +117,7 @@ extension SoundObject {
     ///     were the instance's, they are already on the instance (@see automationSurvivingBake).
     ///     What the render carried away (the parameters of the root's user FX) stays;
     ///   • the loop is left as it is. The old bake keeps the container's loop range on the cloned
-    ///     container (`openContainer` in OBJEngineCore.mm moves its span and offset, not its loop),
+    ///     container (its span and offset move, not its loop),
     ///     so a looping group's loop was baked into the wave.
     ///
     /// Idempotent. Never touches the children, the plugins, nor the root's identity (id, name,

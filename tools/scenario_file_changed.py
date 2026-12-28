@@ -29,7 +29,7 @@ What it is out to prove:
      other peaks;
   B. a SHORTER file crops the window like a relink does (slide back, then cut), the fades staying
      valid; a longer one leaves the window alone;
-  C. a REVERSED clip, a FLAC and an MP3 (reversed or not) play the new file — Tracktion's derived
+  C. a REVERSED clip, a FLAC and an MP3 (reversed or not) play the new file — the engine's derived
      files are keyed by a hash of the PATH, so without the purge they would play the old one;
   D. nothing changed → 0 reloads and one `stat` per DISTINCT path; the foreground trigger has its
      2 s anti-bounce;

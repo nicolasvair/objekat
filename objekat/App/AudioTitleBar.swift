@@ -155,7 +155,6 @@ struct AudioSettingsMenu: View {
         switch AudioMenuModel.action(forID: id) {
         case .output(let name):
             // `--virtual-audio` is a test fixture: it must not become the remembered choice.
-            AudioLockKeeper.shared.noteChosen(byScript: false, bufferOnly: false)
             viewModel.engine?.setOutputDevice(name)
             // A card that does not open leaves the one that played: it is said, and it is not a choice to remember.
             guard viewModel.engine?.currentOutputDeviceName() == name else {
@@ -181,7 +180,6 @@ struct AudioSettingsMenu: View {
             viewModel.engine?.setSampleRate(hz)
             AudioLockKeeper.shared.chosen(rate: true)
         case .buffer(let frames):
-            AudioLockKeeper.shared.noteChosen(byScript: false, bufferOnly: true)
             AudioLockKeeper.shared.noteBuffer(frames)
             if !OBJEngineCore.isVirtualAudio() { AudioOutputDevice.shared.rememberBufferSize(frames) }
             viewModel.engine?.setBufferSize(frames)

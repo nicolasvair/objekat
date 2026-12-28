@@ -3,7 +3,7 @@ import Foundation
 // MARK: - What a MIDI recording becomes in a zone — the pure rules
 //
 // The engine hands over what the keyboard played as NOTES in absolute seconds on the timeline (a note still
-// held at the stop is closed there by Tracktion). What a take stores of them is decided HERE:
+// held at the stop is closed there). What a take stores of them is decided HERE:
 //
 //   - a note's timing is in BEATS relative to the take's start, at the project's tempo (`MidiNote`'s unit); a
 //     note that begins BEFORE the take (the take is cropped to the zone's window, the capture is longer) has a

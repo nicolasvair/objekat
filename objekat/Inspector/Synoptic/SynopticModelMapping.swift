@@ -542,10 +542,6 @@ extension EditViewModel {
         updateChainPlugins(objectID) { p in
             p = Self.settingVoiceGain(blockID, voiceIndex, dB, in: p)
         }
-        // Pushes the EFFECTIVE gain: if the branch is muted, it stays silent even while dragging.
-        let eff = chainPlugins(objectID).flatMap { Self.effectiveVoiceGain(blockID, voiceIndex, in: $0) } ?? dB
-        engine?.setVoiceGain(eff, forBlockID: blockID.uuidString,
-                             voiceIndex: Int32(voiceIndex), objectID: objectID.uuidString)
         isDirty = true
     }
 
@@ -573,14 +569,6 @@ extension EditViewModel {
         }
         updateChainPlugins(objectID) { p in
             p = Self.settingVoiceMute(blockID, voiceIndex, muted, in: p)
-        }
-        // The effective gain to push on the fly (mute does not change the stored dB value).
-        let eff: Float? = chainPlugins(objectID).flatMap { p in
-            Self.effectiveVoiceGain(blockID, voiceIndex, in: p)
-        }
-        if let eff {
-            engine?.setVoiceGain(eff, forBlockID: blockID.uuidString,
-                                 voiceIndex: Int32(voiceIndex), objectID: objectID.uuidString)
         }
         isDirty = true
     }

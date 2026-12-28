@@ -2,8 +2,8 @@ import Foundation
 import Darwin
 
 /// How many file DESCRIPTORS this process holds open on files under a folder (a volume's mount point,
-/// usually). The descriptors only: a memory mapping is not one (`vmmap` sees those) and, since engine
-/// patch 0054, nothing outside the boot disk is mapped.
+/// usually). The descriptors only: a memory mapping is not one (`vmmap` sees those) and
+/// nothing outside the boot disk is mapped.
 ///
 /// Pure and stateless — a snapshot of the process's file table through `libproc`, no allocation
 /// in a loop, safe from any thread. Used by `EditViewModel.prepareVolumeForUnmount` (to know when the

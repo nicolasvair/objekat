@@ -748,10 +748,7 @@ extension EditViewModel {
                 }
                 if let obj = find(id: id) {
                     syncPosition(obj)
-                    if obj.isClip || obj.isMIDI {
-                        if obj.isMIDI { syncMidiNotes(obj) }
-                        engine?.updateFade(in: obj.fadeIn, fadeOut: obj.fadeOut, forID: id.uuidString)
-                    } else if case .group = obj.kind, !porthole {
+                    if case .group = obj.kind, !porthole {
                         _cutGroupChildren(groupID: id, cutLo: lo, cutHi: e)
                     }
                 }
@@ -792,11 +789,7 @@ extension EditViewModel {
                 }
                 if let obj = find(id: id) {
                     syncPosition(obj)
-                    if obj.isClip || obj.isMIDI {
-                        if obj.isMIDI { syncMidiNotes(obj) }
-                        // What the model kept, not a zero: the fade-in survives the cut, shortened.
-                        engine?.updateFade(in: obj.fadeIn, fadeOut: obj.fadeOut, forID: id.uuidString)
-                    } else if case .group = obj.kind, !porthole {
+                    if case .group = obj.kind, !porthole {
                         _cutGroupChildren(groupID: id, cutLo: s, cutHi: hi)
                     }
                 }
@@ -822,7 +815,6 @@ extension EditViewModel {
                     }
                     if let obj = find(id: id) {
                         syncPosition(obj)
-                        engine?.updateFade(in: obj.fadeIn, fadeOut: obj.fadeOut, forID: id.uuidString)
                     }
                     continue
                 }
@@ -838,10 +830,7 @@ extension EditViewModel {
                 }
                 if let obj = find(id: id) {
                     syncPosition(obj)
-                    if obj.isClip || obj.isMIDI {
-                        if obj.isMIDI { syncMidiNotes(obj) }
-                        engine?.updateFade(in: obj.fadeIn, fadeOut: 0, forID: id.uuidString)
-                    } else if case .group = obj.kind, !porthole {
+                    if case .group = obj.kind, !porthole {
                         // A porthole: `_splitInternal` has already laid the right half in phase,
                         // and the left keeps its pattern intact — nothing to remove between the two.
                         _cutGroupChildren(groupID: id, cutLo: lo, cutHi: hi)
@@ -899,7 +888,6 @@ extension EditViewModel {
 
         var updated:         [SoundObject] = []
         var needsPosResync:  [UUID]        = []
-        var needsMidiResync: [UUID]        = []   // notes + fades to push again (trimmed MIDI clips)
 
         for child in children {
             let absStart = child.startTime
@@ -930,8 +918,6 @@ extension EditViewModel {
                     c.fadeOut  = 0
                     c.takeMatter(of: whole, from: 0)
                     pushWindow(c)
-                    engine?.updateFade(in: c.fadeIn, fadeOut: 0, forID: c.id.uuidString)
-                    pushAutomation(c)   // the start is unchanged, but the curve follows the geometry pushed
                     updated.append(c)
 
                 } else if headIn && !tailIn {
@@ -945,8 +931,6 @@ extension EditViewModel {
                     c.markers       = child.markers.shiftedInTime(by: -delta)
                     c.takeMatter(of: whole, from: delta)
                     pushWindow(c)
-                    engine?.updateFade(in: 0, fadeOut: c.fadeOut, forID: c.id.uuidString)
-                    pushAutomation(c)   // the start has moved → so has the edit time of the points
                     updated.append(c)
 
                 } else {
@@ -963,11 +947,8 @@ extension EditViewModel {
                     left.markers    = markL
                     left.takeMatter(of: whole, from: 0)
                     pushWindow(left)
-                    engine?.updateFade(in: left.fadeIn, fadeOut: 0, forID: left.id.uuidString)
-                    pushAutomation(left)
                     // The cleared SHAPE too: the engine still holds the window plugin of the
                     // child as it was, and no length carries a curve with it.
-                    pushFadeCurveTree(left)
                     updated.append(left)
 
                     // derivedCopy: the right half inherits the sends/chain gains/consolidated
@@ -987,10 +968,7 @@ extension EditViewModel {
                     )
                     right.takeMatter(of: whole, from: cutHi - absStart)
                     engineAddClip(right)   // the clip is absolute on its track
-                    engine?.assignObject(right.id.uuidString, toGroupFolder: groupID.uuidString)
                     syncSends(right)
-                    pushAutomation(right)
-                    pushFadeCurveTree(right)
                     updated.append(right)
                 }
 
@@ -1009,7 +987,6 @@ extension EditViewModel {
                     c.fadeOut  = 0
                     adopt(midiPiece(of: child, from: 0, to: cutLo - absStart, freshIDs: false), in: &c)
                     needsPosResync.append(c.id)
-                    needsMidiResync.append(c.id)
                     updated.append(c)
 
                 } else if headIn && !tailIn {
@@ -1022,7 +999,6 @@ extension EditViewModel {
                     c.markers    = child.markers.shiftedInTime(by: -(cutHi - absStart))
                     adopt(midiPiece(of: child, from: cutHi - absStart, freshIDs: false), in: &c)
                     needsPosResync.append(c.id)
-                    needsMidiResync.append(c.id)
                     updated.append(c)
 
                 } else {
@@ -1037,7 +1013,6 @@ extension EditViewModel {
                     left.markers    = markL
                     adopt(midiPiece(of: child, from: 0, to: cutLo - absStart, freshIDs: false), in: &left)
                     needsPosResync.append(left.id)
-                    needsMidiResync.append(left.id)
                     updated.append(left)
 
                     let rightPiece = midiPiece(of: child, from: cutHi - absStart, freshIDs: true)
@@ -1054,11 +1029,7 @@ extension EditViewModel {
                         kind: .midiClip(notes: rightPiece.notes, lengthBeats: rightPiece.lengthBeats))
                     adopt(rightPiece, in: &right)
                     engineAddMidiClip(right)
-                    engine?.assignObject(right.id.uuidString, toGroupFolder: groupID.uuidString)
-                    engine?.updateFade(in: 0, fadeOut: right.fadeOut, forID: right.id.uuidString)
                     syncSends(right)
-                    pushAutomation(right)
-                    pushFadeCurveTree(right)
                     updated.append(right)
                 }
 
@@ -1112,11 +1083,6 @@ extension EditViewModel {
         }
         for cid in needsPosResync {
             if let obj = find(id: cid) { syncPosition(obj) }
-        }
-        for cid in needsMidiResync {
-            guard let obj = find(id: cid) else { continue }
-            syncMidiNotes(obj)
-            engine?.updateFade(in: obj.fadeIn, fadeOut: obj.fadeOut, forID: cid.uuidString)
         }
     }
 

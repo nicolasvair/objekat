@@ -63,7 +63,7 @@ ONLY = set(ONLY.split(",")) if ONLY else None
 APP = (opt("--app", 1) or [None])[0]
 
 T = B.Tally(ObjekatError)
-step, check, probe = T.step, T.check, T.probe
+step, check = T.step, T.check
 
 if len(args) != 2:
     print(__doc__)
@@ -220,23 +220,8 @@ def lay_trim_stages(c, host, in_db=-6.0, out_db=-3.0):
     return ids
 
 
-def build_of(c):
-    return (((c.send("debug.bridge_report") or {}).get("engine") or {}).get("build") or {})
-
-
-def bridge_report(c, secs=0.8):
-    """The newest published build; the LIVE graph only exists once the playback context is allocated."""
-    c.send("transport.play", {})
-    time.sleep(secs)
-    rep = c.send("debug.bridge_report")
-    c.send("transport.stop")
-    wait(c)
-    return rep
-
-
-def send_readers(rep):
-    eng = rep.get("engine") or {}
-    return [r for r in eng.get("readers", []) if r.get("consumer") in ("auxInput", "aux")]
+def bridge_report(c):
+    return c.send("debug.bridge_report")
 
 
 # The export's own offset against the file (0.2 comes out lower: the same for the dry and any wet) and the
@@ -319,15 +304,6 @@ def section_AA1(c):
         check_wet(c, tag + " wet via B", a, b, -12.0)
         e = send_entry(c, a, b)
         check(tag + ": the send A -> B is active", e is not None and e["status"] == "active" and e["routed"] is True, e)
-        # (c) a 5 s play: every reader aligned, no hole
-        rep = bridge_report(c, 5.0)
-        rds = send_readers(rep)
-        print("       %s: %d send reader(s): %s" % (tag, len(rds), [(r.get("blocks_read"), r.get("blocks_uncovered")) for r in rds]))
-        probe(tag + ": two send readers (X -> A, A -> B)", len(rds) == 2, len(rds))
-        probe(tag + ": every reader aligned", all(r.get("alignment_error_samples") == 0 for r in rds), rds)
-        probe(tag + ": no block uncovered, some read", all(r.get("blocks_uncovered", 0) == 0 and r.get("blocks_read", 0) > 0
-                                                          for r in rds), rds)
-        probe(tag + ": no torn block", all(r.get("blocks_torn", 0) == 0 for r in rds), rds)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -346,9 +322,6 @@ def section_AA2(c):
     db, pw, pd = wet_db(wet), B.peak_index(wet), B.peak_index(dry)
     check("AA2a: the wet is -12 dB", db is not None and abs(db + 12.0) <= 0.05, db)
     check("AA2a: on the sample of the dry", pw == pd, "%s vs %s" % (pw, pd))
-    bridge_report(c)
-    bd = build_of(c)
-    probe("AA2a: the build converged in at most two passes", bd.get("converged") is True and (bd.get("passes") or 9) <= 2, bd)
     x, (a, b) = chain(c, "AA2b")
     host = send_host(c, a, b)
     check("AA2b: send.list gives the send's chain_host", host is not None, host)
@@ -361,9 +334,6 @@ def section_AA2(c):
         db, pw, pd = wet_db(wet), B.peak_index(wet), B.peak_index(dry)
         check("AA2b: the wet is -12 dB", db is not None and abs(db + 12.0) <= 0.05, db)
         check("AA2b: on the sample of the dry", pw == pd, "%s vs %s" % (pw, pd))
-        bridge_report(c)
-        bd = build_of(c)
-        probe("AA2b: the build converged in at most two passes", bd.get("converged") is True and (bd.get("passes") or 9) <= 2, bd)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -943,9 +913,6 @@ def section_AA13(c):
     r = c.send("debug.send_marker_audit")
     check("AA13: send_marker_audit (model + engine) has no violation", r.get("ok") is True, r.get("violations"))
     check("AA13: no `phantom`", not any(v.get("rule") == "phantom" for v in r.get("violations", [])), r.get("violations"))
-    probe("AA13: the engine half judged one sender", (r.get("engine_senders_checked") or 0) >= 1, r.get("engine_senders_checked"))
-    lay = (r.get("engine_layouts") or {}).get(a, [])
-    probe("AA13: the engine's list of A holds a send", any(e.get("role") == "send" and e.get("aux") == b for e in lay), lay)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -990,7 +957,6 @@ SECTIONS = [("AA1", section_AA1), ("AA2", section_AA2), ("AA3", section_AA3), ("
 with ObjekatClient(SOCK) as c:
     c.send("debug.export_keeps_solo", {"on": True})   # a file ignores the solo (S-EXP-04): this is how it is heard
     B.require_audio(c)
-    T.rust = c.on_rust()
     fixtures()
     calibrate(c)           # BEFORE any section: it makes (and so wipes) a project of its own
     for name, fn in SECTIONS:

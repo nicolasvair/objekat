@@ -51,7 +51,7 @@ struct PluginExpertBar: View {
             // ~30 Hz: the transport state and the plugin's own bypass, never a value cached by the model.
             while !Task.isCancelled {
                 playing = viewModel.isTransportRunning
-                // The plugin's own bypass: nothing is measured while it is on (@see OBJPluginProbe.h).
+                // The plugin's own bypass: nothing is measured while it is on (@see OBJProbeMeasure.h).
                 viewModel.refreshGainMatchBypass(pluginID: plugin)
                 try? await Task.sleep(nanoseconds: 33_000_000)
             }

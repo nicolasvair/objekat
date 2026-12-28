@@ -346,8 +346,7 @@ extension EditViewModel {
     ///
     /// The engine is brought up to date here and nowhere else: what the old per-frame laying left in
     /// it at the end of the gesture is a function of the final objects alone (position, source
-    /// offset, the two fades and their shapes, the automation, a MIDI clip's notes), and that is
-    /// what is pushed — the very calls `updateTrim` / `updateFade…` end with.
+    /// offset, the two fades and their shapes, the automation, a MIDI clip's notes).
     func commitCrossfadeDrag(_ state: CrossfadeDragState) {
         // Whatever the release does — a gesture that asked for nothing included — the picture goes back
         // to what the MODEL says (the preview index of the last frame must not stay on the screen).
@@ -363,10 +362,6 @@ extension EditViewModel {
         for id in shadow.order {
             guard let o = find(id: id) else { continue }
             syncPosition(o)
-            if o.isClip || o.isMIDI {   // the same ObjWindowFade chain on the engine side
-                engine?.updateFade(in: o.fadeIn, fadeOut: o.fadeOut, forID: id.uuidString)
-            }
-            if o.isMIDI { syncMidiNotes(o) }
         }
         isDirty = true
     }

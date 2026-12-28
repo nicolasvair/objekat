@@ -5,7 +5,7 @@
     objekat.app/Contents/MacOS/objekat --headless --api --no-audio --no-recent --socket=/tmp/o.sock
     ./scenario_object_loop_tempo.py /tmp/o.sock
 
-@see EditViewModel.resyncPositionsFromTracktion: in grid mode BPM the bounds name a place in
+@see EditViewModel.resyncPositionsAfterTempoChange: in grid mode BPM the bounds name a place in
 MUSICAL content, so a looping GROUP and a MIDI CLIP have them multiplied by
 the same ratio as their duration; without it the period handed to the engine stayed the old one on a
 stretched content. A looping AUDIO clip reads seconds of the file: its bounds never move.

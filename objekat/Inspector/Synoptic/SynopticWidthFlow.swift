@@ -3,7 +3,7 @@ import Foundation
 // MARK: - Channel width along a chain (mono / mono→stereo / stereo)
 //
 // What the signal view says about width, as PURE arithmetic: no model, no engine, no view. The numbers it
-// reasons on are the ones the engine's graph builder reads (`createNodeForPlugin`, tracktion):
+// reasons on are the ones the engine reads:
 //
 //   • a plugin's `inputs` is its MAIN bus's channel count, its `outputs` that bus's output count (at
 //     least 1);
@@ -12,8 +12,7 @@ import Foundation
 //   • a signal WIDER than E is not touched beyond E: the extra channels pass THROUGH UNPROCESSED (a
 //     stereo signal through a 1→1 plugin leaves the left channel processed and the right one dry);
 //   • a signal as wide as E, through a plugin with ONE input, is read on its first channel only — unless
-//     the plugin's `MonoFold` says right or sum (the app lays a service plugin before it, @see
-//     OBJMonoFoldPlugin.h). A plugin whose fold was CHOSEN (any key in the file, `left` included) has its
+//     the plugin's `MonoFold` says right or sum (folded before it). A plugin whose fold was CHOSEN (any key in the file, `left` included) has its
 //     output replace the pair (the app lays a service plugin after a 1 → 1 one): its output is ONE wire
 //     for a 1 → 1 plugin, two for a 1 → 2. Only a plugin with NO key (written before the choice existed)
 //     keeps the legacy graph: through a 1 → 1 the right channel passes round it dry.

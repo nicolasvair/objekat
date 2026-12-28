@@ -89,7 +89,6 @@ extension EditViewModel {
                 }
             }
             reflowSpeed(objectID: objectID, before: speedBefore)
-            pushAutomation(objectID)
         }
         clearAutomationPointSelection()
         isDirty = true
@@ -99,10 +98,7 @@ extension EditViewModel {
     /// `Request` for every row: it speaks in normalised ratios, and each row converts through its
     /// own `valueRange` — the same proportions, never the same values.
     ///
-    /// Goes through `updateAutomationRows`, and that is NOT an optimisation: a per-row
-    /// `updateAutomationPoints` calls `pushAutomation(objectID)` once per row, and that call
-    /// pushes EVERY curve of the object — N rows selected = N × M engine writes, per frame, on a
-    /// gesture that runs at screen rate.
+    /// Goes through `updateAutomationRows`: one write of the model per frame, whatever the number of rows.
     ///
     /// No `pushUndo`: the gesture pushed one at the grab (@see beginAutomationEdit). And no
     /// composition — the originals are read afresh on every frame, which is what makes the whole

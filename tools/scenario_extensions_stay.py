@@ -8,7 +8,7 @@ misbehave on purpose: killed in the middle of their work, hung and deaf to SIGTE
 answers, the project is what it was or one undo step away, and what each keeps is compared as JSON.
 
     ./scenario_extensions_stay.py /path/to/objekat.app [tool|keys|panel|absent|killed|hung|nonsense|limits|undo|tabs|anyhow]
-                                                                                    (ENGINE=rust for the other engine)
+
 
 Exit: 0 if every assertion passes.
 """
@@ -42,7 +42,7 @@ def app(folder, *args):
     serial += 1
     sock = "/tmp/obje%d-%d.sock" % (os.getpid(), serial)
     p = subprocess.Popen([BIN, "--headless", "--api", "--no-recent", "--language=en", "--socket=" + sock,
-                          "--virtual-audio=bs:256"] + ["--engine=" + os.environ.get("ENGINE", "tracktion")] + list(args),
+                          "--virtual-audio=bs:256"] + list(args),
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          env=dict(os.environ, OBJ_SKIP_REAL_CARD="1", OBJEKAT_EXTENSIONS_DIR=folder))
     atexit.register(lambda: (p.kill(), os.path.exists(sock) and os.remove(sock)))

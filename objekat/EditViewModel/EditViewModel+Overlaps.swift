@@ -94,7 +94,7 @@ extension EditViewModel {
     /// Brings the fades of a piece that survived an overwrite back inside it.
     ///
     /// A trim shortens the window, and a fade longer than what is left starts the object PART-WAY
-    /// DOWN its own curve: `ObjWindowFadePlugin` measures the fade from the edge, so a 2 s fade-out
+    /// DOWN its own curve: the engine measures the fade from the edge, so a 2 s fade-out
     /// left on a 0.5 s piece opens it at a quarter of its level. The group path had always done
     /// this (@see `_applyGroupOp`), the clip path never had — and a crossfade, whose whole point is
     /// a fade exactly as long as the shared zone, is what makes an overwrite land on such an edge
@@ -206,8 +206,6 @@ extension EditViewModel {
             Self.retrim(&items[i], start: t.startTime, duration: t.duration)
             Self.clampFades(&items[i], clearFadeOut: t.holeLeftPiece)
             syncPosition(items[i])
-            engine?.updateFade(in: items[i].fadeIn, fadeOut: items[i].fadeOut,
-                               forID: items[i].id.uuidString)
         }
         for obj in toAdd {
             items.append(obj)
@@ -305,18 +303,12 @@ extension EditViewModel {
             Self.retrim(&piece, start: t.startTime, duration: t.duration)
             Self.clampFades(&piece, clearFadeOut: t.holeLeftPiece)
             pushWindow(piece)
-            engine?.updateFade(in: piece.fadeIn, fadeOut: piece.fadeOut, forID: piece.id.uuidString)
-            // And its SHAPES, which `updateFade` says nothing of: the hole's left-hand piece has
+            // And its SHAPES: the hole's left-hand piece has
             // just had its fade-out curve cleared, and this path goes through no `syncPosition`.
-            pushFadeCurveTree(piece)
-            pushAutomation(piece)
         }
         for obj in toAdd {
             engineAddClip(obj)
-            engine?.assignObject(obj.id.uuidString, toGroupFolder: parent.id.uuidString)
             syncSends(obj)
-            pushAutomation(obj)   // carriers in place → the right-hand piece's curves
-            pushFadeCurveTree(obj)   // …and its fade shapes, born with the window plugin
         }
 
         // Model: a single pass over the parent's CURRENT children (not the snapshot)

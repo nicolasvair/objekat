@@ -6,7 +6,7 @@ import Foundation
 // `objGainStage` (the "gain" face) or `objGainPanMute` (the "gain + pan + mute" face). The engine
 // class is one and the same for both faces, with ONE parameter list — index 0 gain (dB), 1 pan,
 // 2 mute — so that linked instances (paired by INDEX) can never pair a gain with a pan
-// (@see OBJGainStagePlugin.h). Being a leaf, it is copied, cut, linked, put in an FX link, carried
+// Being a leaf, it is copied, cut, linked, put in an FX link, carried
 // to a send's mini-chain, consolidated, baked and automated by every walker that already exists.
 //
 // Two things set it apart from any other plugin, and both are read from HERE: it has no bypass of

@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """The « Computer Keyboard » MIDI input (`--virtual-audio`), headless, through `midi.keyboard.*`.
 
-The mode turns the letter keys into notes on a Tracktion virtual device that is always listed (second,
+The mode turns the letter keys into notes on a virtual device that is always listed (second,
 after "All MIDI Ins"). `midi.keyboard.key` goes through the SAME router as the key monitor (the monitor's
 own early exits -- text field, plugin window -- need a window and are NOT covered here; `input.key` is not used).
 Keys are PHYSICAL keyCodes (AZERTY home row: q=0 d=2 g=5 ... w=6 octave down, x=7 octave up).

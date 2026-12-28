@@ -3,7 +3,7 @@ import sys; sys.path.insert(0,__import__("os").path.dirname(__import__("os").pat
 from lib import *
 import shutil,threading,numpy as np,mut,signal
 from concurrent.futures import ThreadPoolExecutor
-eng=sys.argv[1]; P=lambda n:next(f for f in mut.FILES if f.endswith("/%s.objekat"%n))
+eng="rust"; P=lambda n:next(f for f in mut.FILES if f.endswith("/%s.objekat"%n))
 def cp(n,tag):
     D="/tmp/app_%s_%s"%(eng,tag); shutil.rmtree(D,ignore_errors=True); shutil.copytree(os.path.dirname(P(n)),D); return D,D+"/"+n+".objekat"
 def files(D):
@@ -91,4 +91,4 @@ def go(n):
     except Exception as e: r="*** "+repr(e)[:260]
     return "%-10s %4.0f s  %s"%(n,time.time()-t,r)
 with ThreadPoolExecutor(3) as ex:
-    for l in ex.map(go,sys.argv[2:] or C): print(l,flush=True)
+    for l in ex.map(go,sys.argv[1:] or C): print(l,flush=True)

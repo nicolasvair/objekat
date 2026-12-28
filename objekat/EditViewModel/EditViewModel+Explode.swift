@@ -117,8 +117,6 @@ extension EditViewModel {
 
         let parent = parentGroup(for: id)
         pushUndo()
-        engine?.beginPlaybackEdit()
-        defer { engine?.endPlaybackEdit() }
 
         // The chain of splits: each cut targets the RIGHT half the previous one just produced,
         // in increasing order, so that ids stay resolvable (@see EditViewModel+Cut, `cut`).

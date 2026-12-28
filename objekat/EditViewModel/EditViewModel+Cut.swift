@@ -68,14 +68,8 @@ extension EditViewModel {
     /// `cut(ids:atTime:keeping:windowOnly:)` once the question to the mappings is settled.
     private func cutAsked(ids: [UUID], atTime splitTime: Double, keeping: CutKeepSide?,
                           windowOnly: Bool) -> Set<UUID> {
-        // While playing, the cut is HEARD: the left half would go quiet at once while the right
-        // one — its plugins still to instantiate, then the 120 ms damper on graph rebuilds —
-        // enters the graph much later (a hole of 170-220 ms on a heavy project, more with UADx).
-        // The engine holds the windows back and rebuilds right away at the end: the whole object
-        // plays until the handover, which is exact to the sample (engine patch 0065,
-        // `tools/scenario_live_cut.py`). Stopped, this does nothing.
-        engine?.beginPlaybackEdit()
-        defer { engine?.endPlaybackEdit() }
+        // While playing, the whole object goes on until the engine hands over to the two halves, exact to the
+        // sample (`tools/scenario_live_cut.py`).
         pushUndo()
         let result = cutCore(ids: ids, atTime: splitTime, keeping: keeping, windowOnly: windowOnly)
         guard !result.isEmpty else {
@@ -251,8 +245,6 @@ extension EditViewModel {
 
     private func splitAtBounds(of sel: TimeSelection) -> Bool {
         let t1 = sel.timeRange.lowerBound, t2 = sel.timeRange.upperBound
-        engine?.beginPlaybackEdit()           // @see cut(ids:atTime:keeping:)
-        defer { engine?.endPlaybackEdit() }
         pushUndo()
         var didSplit = false
         // The RIGHT bound first: the left half keeps the original id, so the second cut
@@ -483,7 +475,7 @@ extension EditViewModel {
     /// point then lies at or before its own left edge (IN in `]−P, 0]`): what precedes the edge
     /// stays there, hidden, exactly as when the head is trimmed (@see LoopRetrim.porthole, the one
     /// arithmetic of the three gestures). The engine derives an offset equal to the current phase
-    /// (@see refreshContainerSpanForKey:): the repeat under way carries on identically across the cut.
+    ///: the repeat under way carries on identically across the cut.
     ///
     /// From 15 December to E-GRP-07 (27 December 2026) the content was ROTATED onto the edge (IN = 0),
     /// its children cut and reordered; the rule now says the order is kept.
@@ -617,7 +609,6 @@ extension EditViewModel {
             // The left half's new right edge: no length, and no SHAPE either — the engine keeps
             // the window plugin of the object as it was, curve included (@see freshCutCurve).
             items[i].fadeOutCurve = Self.freshCutCurve
-            engine.updateFade(in: leftFadeIn, fadeOut: leftFadeOut, forID: id.uuidString)
 
             let rightFadeOut = min(original.fadeOut, original.duration - splitRel)
             // derivedCopy: the right half inherits the sends/chain gains/consolidated link
@@ -642,7 +633,6 @@ extension EditViewModel {
             // The right half is the same sound seen through another window (@see ClipReading.window).
             rightObject.takeMatter(of: whole, from: splitRel)
             items.append(rightObject)
-            engine.updateFade(in: 0, fadeOut: rightFadeOut, forID: newID.uuidString)
             // The engine split makes the right clip with NO loop and the left one with a flat offset
             // (@see OBJEngineCore splitSoundObjectWithID:): both are laid again from the model.
             pushLoopWindow(items[i])
@@ -658,13 +648,9 @@ extension EditViewModel {
             // has copied only the engine clip: both have to be pushed again. LAST,
             // once the sends are wired and the right half's rack is compiled — with no carrier,
             // a send or plugin curve would have nowhere to write itself.
-            pushAutomation(items[i])
-            pushAutomation(rightObject)
             // And the SHAPES: nothing on this path relays them (no `syncPosition`, and
             // `setWindowForKey` says nothing of the curve), so the engine would keep the shape the
             // object had on the very edge the cut has just cleared.
-            pushFadeCurveTree(items[i])
-            pushFadeCurveTree(rightObject)
             inheritSolo([(id, newID)])   // last: the listening reads the finished tree
             return newID
         }
@@ -717,7 +703,6 @@ extension EditViewModel {
             guard engine.splitSoundObject(withID: id.uuidString,
                                           atTime: splitTime,
                                           newID: rightID.uuidString) else { return nil }
-            engine.assignObject(rightID.uuidString, toGroupFolder: group.id.uuidString)
             syncSends(rightChild)
 
             update(id: group.id) { obj in
@@ -729,18 +714,12 @@ extension EditViewModel {
             }
 
             // The fades of both fragments (splitSoundObject does not set them).
-            engine.updateFade(in: leftChild.fadeIn, fadeOut: 0, forID: leftChild.id.uuidString)
-            engine.updateFade(in: 0, fadeOut: rightChild.fadeOut, forID: rightChild.id.uuidString)
             pushLoopWindow(leftChild)    // the engine split leaves no loop on the right, a flat offset on the left
             pushLoopWindow(rightChild)
             if rightChild.araSource != nil { syncARASource(rightChild) }   // as in case 1
 
             if !rightChild.plugins.isEmpty { syncPlugins(rightChild) }
             // As in case 1, and for the same reason: last, with the carriers in place.
-            pushAutomation(leftChild)
-            pushAutomation(rightChild)
-            pushFadeCurveTree(leftChild)    // the cleared shapes, as in case 1
-            pushFadeCurveTree(rightChild)
 
             isDirty = true
             inheritSolo([(id, rightID)])
@@ -803,12 +782,7 @@ extension EditViewModel {
 
             // Engine: left = a simple window update (track/plugins/bus unchanged);
             // right = a new aux, put back into the group if the original was in one.
-            syncAuxWindow(left)
-            pushAutomation(left)   // the left is not re-added: its trimmed curve is still to be pushed
-            pushFadeCurveTree(left)   // …and its cleared fade-out shape, which the window says nothing of
             engineAddAux(right)
-            pushFadeCurveTree(right)
-            if let parent { engine?.assignObject(rightID.uuidString, toGroupFolder: parent.id.uuidString) }
             // The right half's own sends (their send plugins are laid by the coalesced bridge sync, a
             // mini-chain by the compile `engineAddAux` schedules). A chain that holds only a send's marker
             // is not a chain to compile for `needsChainCompile`, but the engine needs it to place the send.
@@ -887,16 +861,7 @@ extension EditViewModel {
             // Engine: left = the same object (its window + its notes pushed again);
             // right = a complete new MIDI object, put back into the group or the stem.
             syncPosition(left)
-            syncMidiNotes(left)
-            engine?.updateFade(in: left.fadeIn, fadeOut: 0, forID: id.uuidString)
             engineAddMidiClip(right)
-            if let parent {
-                engine?.assignObject(rightID.uuidString, toGroupFolder: parent.id.uuidString)
-            } else if let sid = right.stemID {
-                engine?.assignObjects([rightID.uuidString], toStemID: sid.uuidString)
-            }
-            engine?.updateFade(in: 0, fadeOut: right.fadeOut, forID: rightID.uuidString)
-            pushFadeCurveTree(right)   // `syncPosition(left)` has already relayed the left's
             syncSends(right)
 
             isDirty = true

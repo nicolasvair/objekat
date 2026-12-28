@@ -26,7 +26,7 @@ struct InputDragPayload: Codable, Equatable {
     var inputs: [Item]?
     var first: Int?
     var count: Int?
-    /// The MIDI inputs carried (Tracktion's device ids), in the order of the lanes they will take, before `inputs`.
+    /// The MIDI inputs carried (the engine's device ids), in the order of the lanes they will take, before `inputs`.
     var midi: [String]?
 
     struct Item: Codable, Equatable {

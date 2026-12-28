@@ -1,11 +1,11 @@
 #!/bin/zsh
-# Prototype du moteur Rust : compile dans build/. JUCE est LU dans le checkout voisin, jamais modifié.
+# Prototype du moteur Rust : compile dans build/. JUCE est LU dans le sous-module du dépôt, jamais modifié.
 #   ./build.sh [arch ...]      défaut : arm64. « arm64 x86_64 » fait le binaire universel (cible Rust x86_64 requise).
 set -e; setopt pipefail
 # Un seul build à la fois sur cette machine : refuse si une autre session compile.
 if pgrep -x xcodebuild cargo >/dev/null; then echo "refus : un autre build tourne"; ps -o pid,command -p $(pgrep -x xcodebuild cargo | paste -sd, -) | cut -c1-140; exit 9; fi
 HERE=${0:A:h}; OUT=$HERE/build; ARCHS=(${@:-arm64}); export PATH=$HOME/.cargo/bin:$PATH
-JUCE_DIR=${JUCE_DIR:-$HERE/../../../objekat/tracktion_engine/modules/juce/modules}; SRC_DIR=$JUCE_DIR/../../3rd_party/libsamplerate
+JUCE_DIR=${JUCE_DIR:-$HERE/../../JUCE/modules}; SRC_DIR=$HERE/../../third_party/libsamplerate
 DEFS=(-DJUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1 -DJUCE_STANDALONE_APPLICATION=1 -DJUCE_PLUGINHOST_AU=1 -DJUCE_PLUGINHOST_VST3=1 -DJUCE_PLUGINHOST_ARA=0
       -DJUCE_USE_CURL=0 -DJUCE_WEB_BROWSER=0 -DNDEBUG=1 -DJUCE_DISPLAY_SPLASH_SCREEN=0 -DJUCE_USE_MP3AUDIOFORMAT=1)
 FW=(-framework Cocoa -framework Foundation -framework IOKit -framework Security -framework Accelerate -framework CoreAudio -framework CoreMIDI -framework AudioToolbox -framework CoreAudioKit -framework QuartzCore -framework Carbon -framework WebKit -framework Metal -framework MetalKit)

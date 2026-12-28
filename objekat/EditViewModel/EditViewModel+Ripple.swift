@@ -681,8 +681,6 @@ extension EditViewModel {
     }
 
     private func rippleCutAsked(range: (lo: Double, hi: Double), container: UUID?, rows: Set<RippleRow>) {
-        engine?.beginPlaybackEdit()           // @see cut(ids:atTime:keeping:)
-        defer { engine?.endPlaybackEdit() }
         pushUndo()
         guard rippleRemoveTimeRange(lo: range.lo, hi: range.hi, container: container, rows: rows) else {
             dropUndoPoint()

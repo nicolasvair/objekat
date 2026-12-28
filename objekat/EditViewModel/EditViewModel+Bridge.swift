@@ -144,7 +144,7 @@ extension EditViewModel {
     /// `force`: the caller (adding to the export queue) needs the engine to follow the model NOW and
     /// has made sure no DIRECT render is reading the live Edit — a render on a copy owns its own.
     func syncBridge(pushingAutomation: Bool = true, force: Bool = false) {
-        guard let engine else { return }
+        guard engine != nil else { return }
         // Never modify the Edit during an export (the engine's own rule). Try again shortly: the
         // model may have changed in the meantime and nothing else would sync it. A render of the export
         // QUEUE does not count, once it is under way: it clones a copy frozen earlier and owns that clone,
@@ -167,7 +167,7 @@ extension EditViewModel {
         // alive but CARRIES plugins is laid all the same — disabled, no route, no reader — so that its
         // plugins stay loaded with their editors. Not a route of the plan: it blocks nothing.
         let carriers = deadSendCarriers()
-        if topology.routes.isEmpty && carriers.isEmpty && !bridgeEngineHasTaps {
+        if topology.routes.isEmpty && carriers.isEmpty && !bridgeHasRoutes {
             if bridgePlan != BridgeScope.Plan() { bridgePlan = BridgeScope.Plan() }
             if !bridgeRouteStatus.isEmpty { bridgeRouteStatus = [:] }
             if !sendRouteStatus.isEmpty { sendRouteStatus = [:] }
@@ -194,78 +194,15 @@ extension EditViewModel {
         // invalidate every view that reads them.
         if plan != bridgePlan { bridgePlan = plan }
         if status != bridgeRouteStatus { bridgeRouteStatus = status }
-        // `sendRouteStatus` is written AFTER the engine laid the sends: a send whose plugin the engine
-        // could not insert (a full chain) joins the plan's refusals, and writing twice per sync would
-        // flicker every view that reads it.
-
-        engine.beginBridgeSync()
-        // Sorted: the order the engine sees must not depend on a dictionary's.
-        for (source, rank) in plan.taps.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
-            engine.ensureBridgeTap(forSource: source.uuidString, rank: rank)
-        }
-        for (i, route) in topology.routes.enumerated() where topology.routeOwners.indices.contains(i) {
-            guard let pluginID = topology.routeOwners[i].pluginID else { continue }     // a send: below
-            let plugin = pluginID.uuidString
-            if plan.refused[i] == nil {
-                engine.setSidechain(forPlugin: plugin, source: route.source.uuidString, rank: plan.readerRanks[i] ?? 0)
-            } else {
-                engine.setSidechain(forPlugin: plugin, source: nil, rank: 0)     // refused: silent
-            }
-        }
-        for (id, rank) in plan.rootRanks.sorted(by: { $0.key.uuidString < $1.key.uuidString }) { engine.setBridgeRank(rank, forID: id.uuidString) }
-        for (id, rank) in plan.auxRanks.sorted(by: { $0.key.uuidString < $1.key.uuidString }) { engine.setBridgeRank(rank, forID: id.uuidString) }
-        for (id, rank) in plan.innerRanks.sorted(by: { $0.key.uuidString < $1.key.uuidString }) { engine.setBridgeRank(rank, forID: id.uuidString) }
-
-        // The sends the plan accepts: one engine-only plugin each, at the end of the sender's chain.
-        // `0` = the engine could not lay it yet (its aux is not born): it is NOT counted as laid, so
-        // the next sync — which the aux's birth provokes — finds it new. `-1` = the sender's list is
-        // full: refused, with a reason (`chainFull`). `2` = a brand-new plugin, whose curve is gone:
-        // the automation is pushed again below.
-        var laid: Set<SendKey> = []
-        var bornAgain = false
-        // A send plugin that is NEW in the engine and carries plugins in the model has an empty
-        // mini-chain: its sender's chain is compiled again (the compile owns that content).
-        var refill: [UUID] = []
-        for i in plan.sendRoutes where topology.routeOwners.indices.contains(i) {
-            guard let key = topology.routeOwners[i].sendKey else { continue }
-            let entry = sendEntry(from: key.sender, to: key.aux)
-            let level = entry?.levelDb ?? sendMinDb
-            let gated = sendIsGated(sender: key.sender, aux: key.aux)
-            let result = engine.ensureBridgeSend(from: key.sender.uuidString, toAux: key.aux.uuidString,
-                                                 levelDb: level, gated: gated,
-                                                 position: enginePosition(of: key), alive: true,
-                                                 follows: entry?.followsMix ?? true,
-                                                 groups: groupsBetween(sender: key.sender, aux: key.aux).map(\.uuidString))
-            if result > 0 { laid.insert(key) }
-            if result == 2 { bornAgain = true }
-            if result == 2, entry?.plugins.isEmpty == false, !refill.contains(key.sender) { refill.append(key.sender) }
-            if result < 0 { sendStatus[key] = .chainFull }      // the engine's own verdict
-        }
-        settleFollowMixes(plan.sendRoutes.compactMap { topology.routeOwners.indices.contains($0) ? topology.routeOwners[$0].sendKey : nil } + carriers)
-        var laidCarriers = 0
-        for key in carriers {
-            let entry = sendEntry(from: key.sender, to: key.aux)
-            let result = engine.ensureBridgeSend(from: key.sender.uuidString, toAux: key.aux.uuidString,
-                                                 levelDb: entry?.levelDb ?? sendMinDb,
-                                                 gated: sendIsGated(sender: key.sender, aux: key.aux),
-                                                 position: enginePosition(of: key), alive: false,
-                                                 follows: entry?.followsMix ?? true,
-                                                 groups: groupsBetween(sender: key.sender, aux: key.aux).map(\.uuidString))
-            if result > 0 { laidCarriers += 1 }
-            if result == 2, !refill.contains(key.sender) { refill.append(key.sender) }
-        }
-        engine.commitBridgeSync()
         if sendStatus != sendRouteStatus { sendRouteStatus = sendStatus }
 
-        bridgeEngineHasTaps = !plan.taps.isEmpty || !laid.isEmpty || laidCarriers > 0
-        bridgeLaidSends = laid
+        // The document carries the sends and the keys; the engine is handed them without the refused ones
+        // (@see EditViewModel+RustEngine). Here: what the interface and the listening read of them.
+        bridgeLaidSends = Set(plan.sendRoutes.compactMap {
+            topology.routeOwners.indices.contains($0) ? topology.routeOwners[$0].sendKey : nil
+        })
+        bridgeHasRoutes = !plan.taps.isEmpty || !bridgeLaidSends.isEmpty || !carriers.isEmpty
         bridgeLastTopology = (topology.nodes, topology.routes, plan)
-        pushShutKeys()
-        // Not during a load: the deferred queue compiles every chain itself, after this.
-        if deferredChainCompiles == nil {
-            for sender in refill { compileRack(objectID: sender) }
-        }
-        if bornAgain && pushingAutomation { pushAllAutomation() }
         settleRoutesAfterGesture()
     }
 

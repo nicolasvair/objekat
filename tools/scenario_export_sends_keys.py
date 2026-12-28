@@ -202,9 +202,6 @@ with ObjekatClient(SOCK) as c:
                     s("plugin.drop_at", **{"from": host}, host=host, plugin=pid, series={"voice": block, "index": 1})
                 label = where + (", in a rack" if rack else "")
 
-                def playing_readers():
-                    return (s("debug.bridge_report")["engine"] or {}).get("readers", [])
-
                 def duck(x):
                     a = sum(B.tone_rms(x, t0, t1, HZ) for t0, t1 in BURSTS) / len(BURSTS)
                     b = sum(B.tone_rms(x, t0, t1, HZ) for t0, t1 in QUIET) / len(QUIET)
@@ -218,29 +215,12 @@ with ObjekatClient(SOCK) as c:
                 for background in (False, True):
                     d = depth[background] = duck(render(c, "k.wav", background))
                     check("%s: ducked, %s" % (label, "background" if background else "direct"), d <= floor, "%.2f dB" % d)
-                if c.on_rust():        # no reader to count there: the duck itself, in what is played (played + 0.6 s, whole seconds of the file)
-                    s("perf.audio_probe", action="reset")
-                    s("transport.seek", seconds=0.0)
-                    s("transport.play")
-                    time.sleep(PLAYED + 0.8)
-                    s("transport.stop")
-                    d = duck(played(c))
-                    check("%s: ducked, in playback" % label, d <= floor and abs(d - depth[False]) < 0.5, "%.2f dB, %.2f in the export" % (d, depth[False]))
-                    continue
-                # Counted once the playhead rolls: the first play of a process runs the graph for a
-                # moment before any clip is read, and every key, whatever its source, reads nothing then.
+                s("perf.audio_probe", action="reset")
+                s("transport.seek", seconds=0.0)
                 s("transport.play")
-                time.sleep(0.6)
-                first = playing_readers()
-                time.sleep(0.9)
-                readers = [{**r, **{k: r[k] - f[k] for k in ("blocks_read", "blocks_uncovered", "blocks_torn")}}
-                           for r, f in zip(playing_readers(), first)]
+                time.sleep(PLAYED + 0.8)
                 s("transport.stop")
-                ok = bool(readers) and all(r["blocks_read"] > 50 and r["blocks_uncovered"] == 0 and r["blocks_torn"] == 0
-                                           for r in readers)
-                check("%s: in playback, no block of the key is missing" % label, ok,
-                      [(r["status"], r["blocks_read"], r["blocks_uncovered"], r["blocks_torn"]) for r in readers])
-                print("       ", {("background" if b else "direct"): round(d, 2) for b, d in depth.items()},
-                      [(r["blocks_read"], r["blocks_uncovered"]) for r in readers])
+                d = duck(played(c))
+                check("%s: ducked, in playback" % label, d <= floor and abs(d - depth[False]) < 0.5, "%.2f dB, %.2f in the export" % (d, depth[False]))
 
 sys.exit(T.finish())

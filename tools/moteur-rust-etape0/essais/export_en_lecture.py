@@ -1,7 +1,7 @@
 import sys,os,json,shutil,argparse,time
 APP,S=sys.argv[1:3]; src=open(S+'/rendus_objets.py').read(); exec(src[:src.index("app,S=")])
 n=sys.argv[3] if len(sys.argv)>3 else 'groupes'
-os.environ.update(OREF_ARGS='--engine='+os.environ.get('E','rust'),OREF_AUDIO='--virtual-audio')
+os.environ.update(OREF_AUDIO='--virtual-audio')
 d=S+'/encours'; shutil.rmtree(d,ignore_errors=True); shutil.copytree(S+'/M/projects/'+n,d)
 with R.App(argparse.Namespace(app=APP),'enc') as c:
     c.send('project.open',{'path':d+'/'+n+'.objekat'}); c.send('wait_idle')

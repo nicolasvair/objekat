@@ -192,7 +192,6 @@
     if (auto* h = [self held:key]; h && h->owner != rustJ(uuid)) { ++_foreign; return NO; }
     return [self applyPluginStateXML:xml forPlugin:key];
 }
-- (void)flushConsolidateEditPluginStates {}                  // a state is always read from the instance here
 
 - (NSArray<NSString*>*)pluginProgramNames:(NSString*)key {
     NSMutableArray* out = [NSMutableArray array]; auto* h = [self held:key]; if (!h || !h->p) return out;
@@ -400,11 +399,11 @@ static NSString* rustSide(int mode) { return @[ @"left", @"left", @"right", @"su
     _rack->open(*h); if (!h->p || !h->p->hasEditor()) return;
     auto* editor = h->p->createEditorIfNeeded(); if (!editor) return;
     std::vector<juce::Component*> open; for (auto& [k, w] : _windows) open.push_back(w.get());
-    __unsafe_unretained OBJRustEngine* me = self; const juce::String k = h->key;
+    __unsafe_unretained OBJEngineCore* me = self; const juce::String k = h->key;
     if (h->group.isNotEmpty()) _rack->seed(*h);
     _windows[k].reset(objMakePluginEditorWindow(k.toStdString(), h->p->getName(), editor, false, !_editorsSunk, color, open, [me, k] {
         // Closing destroys the window and this closure with it: everything it needs is taken first.
-        OBJRustEngine* e = me; NSString* s = rustNS(k); [e closePluginEditor:s]; }));
+        OBJEngineCore* e = me; NSString* s = rustNS(k); [e closePluginEditor:s]; }));
     if (_onEditorVisibilityChanged) _onEditorVisibilityChanged(key, YES);
 }
 - (void)closePluginEditor:(NSString*)key {
@@ -434,7 +433,7 @@ static NSWindow* rustWindow(juce::DocumentWindow& w) { void* v = w.getWindowHand
 - (void)beginPluginParamTouchWatch:(NSString*)key {
     auto* h = [self held:key]; if (!h) return; h->watched = true;
     if (!h->told) {
-        __unsafe_unretained OBJRustEngine* me = self;
+        __unsafe_unretained OBJEngineCore* me = self;
         auto relay = std::make_shared<objhand::Relay>([me, h](int event, int parameter) { if (me->_onPluginHand) me->_onPluginHand(rustNS(h->key), event, parameter); });      // its owner is `h`
         h->told = [relay](int event, int parameter) { relay->say(event, parameter); };
     }

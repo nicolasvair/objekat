@@ -750,7 +750,7 @@ struct SynopticBoundView: View {
     }
 
     /// Toggles the editor: a native window for an external plugin, a dedicated window for a
-    /// Tracktion built-in (the same path as the chip list). The double click that opens also
+    /// built-in (the same path as the chip list). The double click that opens also
     /// closes (@see EditViewModel.togglePluginEditor).
     private func openEditor(_ pluginID: UUID) {
         // A recursive search: the plugin may live in the branch of a parallel block, or be the

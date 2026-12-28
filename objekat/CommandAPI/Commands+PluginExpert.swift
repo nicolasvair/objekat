@@ -3,7 +3,7 @@ import Foundation
 // MARK: - A plugin's expert bar: its trims, its gain match
 
 /// The machine's doors onto what the editor bar of a plugin shows (@see PluginExpertBar):
-/// `plugin.trims` / `plugin.set_trims` / `plugin.nudge_trims` are the gains around a plugin (engine patch 0045);
+/// `plugin.trims` / `plugin.set_trims` / `plugin.nudge_trims` are the gains around a plugin;
 /// `plugin.measure_loudness`, `plugin.loudness` and `plugin.gain_match` are the gain match, which
 /// reads what was PLAYED (the transport must run, the measurement must be on — the bar switches it
 /// on while it is shown, a script does it here).

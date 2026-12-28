@@ -553,7 +553,7 @@ extension CommandRegistry {
 
         register("mapping.midi_filter",
                  summary: """
-                 The state of the engine's MIDI filter (engine patch 0052), which sits in front of every incoming MIDI \
+                 The state of the engine's MIDI filter, which sits in front of every incoming MIDI \
                  message and CONSUMES the ones a mapping owns — whether or not the target is active — so that they reach \
                  no instrument, no recording, no « All MIDI Ins ». Answers `installed`, `learning` (while true, EVERY \
                  message of a device is consumed), `devices` (what the engine was last told, per device id: how many CC \

@@ -8,8 +8,7 @@ import Foundation
 // block (`fxBlock`) and a send's marker (`sendMarker`):
 //
 //   • it is NOT a plugin: no name, no identifier, no card. It has an id of its own, which is the key of
-//     its engine instance (`ObjChannelModePlugin`, the class the audio file's channel choice already
-//     uses — no engine patch) and is unique in the project like any plugin id;
+//     its engine instance and is unique in the project like any plugin id;
 //   • it holds no series (`childSeries` is empty), so no walk descends into it, and it answers
 //     "container" (`isContainer`), so every walk that skips the leaves skips it too — the precedent is
 //     `SendMarker`, and so is its weak point: a hand-rolled walk that rebuilds an `ObjectPlugin` field
@@ -44,12 +43,12 @@ import Foundation
 // Everything here is PURE: no engine, no view-model. Q-numbers in the comments are the rulings of
 // `plan_canaux_cables.md` (the user's decisions of 21 October 2026).
 
-/// The channel a cable carries on (the "mode" of the engine's `ObjChannelModePlugin`). Stereo is not a
+/// The channel a cable carries on (the engine's "mode"). Stereo is not a
 /// case: it is the absence of a pick.
 struct ChannelPick: Codable, Equatable, Sendable {
     var mode: MonoFold
 
-    /// The engine's integer code (`ObjChannelModePlugin::Mode`: 1 = left, 2 = right, 3 = centre). Fixed
+    /// The engine's integer code (1 = left, 2 = right, 3 = centre). Fixed
     /// for good, like `ChannelMode.engineCode`: it is written into the plugin's state.
     var engineCode: Int {
         switch mode {

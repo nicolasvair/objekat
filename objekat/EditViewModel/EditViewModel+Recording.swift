@@ -68,7 +68,7 @@ struct RecordTakeReport: Equatable {
     let muted: [UUID]
     /// The notes of a MIDI take (0 for an audio one); the path is empty for it.
     var notes: Int = 0
-    /// Recording through a loop (engine patch 0050): the pass this take is (0 = the first), how many passes the zone
+    /// Recording through a loop: the pass this take is (0 = the first), how many passes the zone
     /// got, whether this take is the pass the stop cut short, and whether it is heard. A linear recording is one pass.
     var pass: Int = 0
     var passes: Int = 1
@@ -160,7 +160,7 @@ extension EditViewModel {
     // MARK: Moving the engine's playhead from the interface
 
     /// Moves the ENGINE's playhead for a click on the timeline (the sound list, the ruler, a marker, a selection:
-    /// "go and listen there"). While a recording is under way it does nothing at all: Tracktion ends a take on any
+    /// "go and listen there"). While a recording is under way it does nothing at all: the engine ends a take on any
     /// position change, so a click must only move the caret (the caller does that). The deliberate gestures that
     /// are allowed to end the take go through the session (`seek(to:)`, `jumpPlayhead(to:)`, `returnToZero()`).
     func seekEngineUnlessRecording(to seconds: Double) {
@@ -346,7 +346,6 @@ extension EditViewModel {
     private func setMuted(_ ids: [UUID], _ muted: Bool) {
         for id in ids {
             update(id: id) { $0.isMuted = muted }
-            pushMix(id)
         }
     }
 

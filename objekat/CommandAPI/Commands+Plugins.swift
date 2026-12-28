@@ -1212,7 +1212,7 @@ extension CommandRegistry {
                  case: a program change and nothing about the parameter LIST; "paraminfo" also says \
                  the list changed. It turns a race (the notification arrives some 50 ms after the \
                  load settles, or not) into a call. An engine that rebuilds the parameter list on \
-                 every such notification (without patch 0035) then reads the factory defaults back, \
+                 every such notification then reads the factory defaults back, \
                  and an FX link's mirror writes them into the other members; with 0035, "program" \
                  moves nothing, and with 0036 neither does "paraminfo" (the AU re-announces its real \
                  values instead of the rebuilt list's defaults). Wait ~1 s before reading the result \
@@ -1342,18 +1342,12 @@ extension CommandRegistry {
 
         register("debug.bridge_report",
                  summary: """
-                 DEBUG. The audio bridge as the engine built it, plus the model's plan. `engine` (null if no \
-                 build yet): `build` {id, passes, converged, sample_rate, block_size, gate_edges, \
-                 gate_refused}, `taps` [{tap, source, rank, age, cached_age, ring_capacity, ring_generation, \
-                 latest_end, runs}], `readers` [{plugin, dest_instance, tap, consumer, rank, l_ref, declared, \
-                 source_age, delay, status, alignment_error_samples, blocks_read, blocks_uncovered, \
-                 blocks_torn}]. `model`: the plan — `refused` ({plugin: reason}), `root_ranks`, `aux_ranks`, \
-                 `inner_ranks`, `stem_ranks`, `taps`, `send_routes` (the sends laid), `send_refused`; `sends_path` is always \"bridge\" (kept for scripts). The static numbers say what the graph BELIEVES; what the \
-                 ear hears is measured by export. Reads only.
+                 DEBUG. The model's plan of the sends and the side-chain keys. `model`: `refused` ({plugin: reason}), \
+                 `root_ranks`, `aux_ranks`, `inner_ranks`, `stem_ranks`, `taps`, `send_routes` (the sends laid), \
+                 `send_refused`. What the ear hears is measured by export. Reads only.
                  """,
                  undo: .none) { _ in
             let vm = try CommandContext.shared.requireViewModel()
-            let engine = try CommandContext.shared.requireEngine()
             @MainActor func ranks(_ d: [UUID: Int]) -> JSONValue {
                 .object(Dictionary(uniqueKeysWithValues: d.map { ($0.key.uuidString, JSONValue.int($0.value)) }))
             }
@@ -1370,8 +1364,7 @@ extension CommandRegistry {
                     .map { .object(["sender": .string($0.sender.uuidString), "aux": .string($0.aux.uuidString)]) }),
                 "send_refused": .object(Dictionary(uniqueKeysWithValues: vm.sendRouteStatus.map {
                     ("\($0.key.sender.uuidString)|\($0.key.aux.uuidString)", JSONValue.string($0.value.rawValue)) }))])
-            let report = JSONValue.fromFoundation(engine.bridgeReport())
-            return .object(["engine": report, "model": model, "sends_path": .string("bridge")])
+            return .object(["model": model])
         }
 
         register("debug.send_target_menu",
@@ -1457,45 +1450,13 @@ extension CommandRegistry {
                  answers `violations` [{host, path, rule}] — `orphan` (a marker with no send), `duplicate` \
                  (two markers for one aux), `nested` (inside a parallel block or a bin), `on_stem`, \
                  `in_instruments`, and `phantom` (an entry with no plugin identity that is neither a block \
-                 nor a marker: what a marker becomes when a copy rebuilds it as a plugin) — AND the engine's half: \
-                 for every sender whose sends are laid, `index_after_*` / `index_before_*` / `tap_position` \
-                 when the send plugin sits elsewhere in the list than the model asks (`engine_senders_checked` \
-                 says how many senders were judged; call it after `wait_idle`) — plus `markers` \
+                 nor a marker: what a marker becomes when a copy rebuilds it as a plugin) — plus `markers` \
                  (how many, top level) and `ok`. The scenario asserts `ok` after every phase. Reads only.
                  """,
                  undo: .none) { _ in
             let vm = try CommandContext.shared.requireViewModel()
-            var violations = SendMarkerAudit.violations(items: vm.items, stems: vm.stems)
-            // The engine's half: for every sender with a send plugin, where it sits in the list against
-            // where the model asks. Run after `wait_idle` (the bridge sync is coalesced).
-            var engineChecked = 0
-            var layouts: [String: JSONValue] = [:]
-            if let engine = try? CommandContext.shared.requireEngine() {
-                @MainActor func visit(_ array: [SoundObject]) {
-                    for o in array {
-                        if o.sends.contains(where: { s in vm.bridgeLaidSends.contains(SendKey(sender: o.id, aux: s.auxID)) }),
-                           let raw = engine.chainLayout(forObjectID: o.id.uuidString) as? [[String: Any]] {
-                            let layout = raw.compactMap { d -> SendMarkerAudit.LayoutEntry? in
-                                guard let i = d["index"] as? Int, let role = d["role"] as? String else { return nil }
-                                return SendMarkerAudit.LayoutEntry(index: i, role: role, key: d["key"] as? String,
-                                                                   aux: d["aux"] as? String, tapPosition: d["tap_position"] as? Int,
-                                                                   chainPlugins: d["chain_plugins"] as? Int,
-                                                                   segmentStart: d["segment_start"] as? Bool ?? false,
-                                                                   segmentEnd: d["segment_end"] as? Bool ?? false)
-                            }
-                            engineChecked += 1
-                            layouts[o.id.uuidString] = JSONValue.fromFoundation(raw)
-                            violations += SendMarkerAudit.engineViolations(object: o, layout: layout)
-                        }
-                        if case .group(let children, _) = o.kind { visit(children) }
-                    }
-                }
-                visit(vm.items)
-            }
+            let violations = SendMarkerAudit.violations(items: vm.items, stems: vm.stems)
             return .object([
-                "engine_senders_checked": .int(engineChecked),
-                // Each checked sender's list as roles, in order — what a scenario reads to assert an index.
-                "engine_layouts": .object(layouts),
                 "ok": .bool(violations.isEmpty),
                 "markers": .int(SendMarkerAudit.markerCount(items: vm.items)),
                 // INC 3: how many plugins the sends carry, and those of them that hold a link
@@ -1592,8 +1553,7 @@ extension CommandRegistry {
 
         register("debug.ara_probe",
                  summary: """
-                 DEBUG. ARA probe: does this plugin act as an ARA source. Only a VST3 can (Tracktion's \
-                 ARA host only loads VST3; an AudioUnit never is). The module is loaded to read the real \
+                 DEBUG. ARA probe: does this plugin act as an ARA source. Only a VST3 can (an AudioUnit never is). The module is loaded to read the real \
                  `hasARAExtension`. Answers `has_ara`, \
                  `resolved_identifier` / `resolved_format` / `resolved_name` and, from the module's ARA \
                  factory, `factory_archive_id`, `factory_plugin_name`, `api_generation_lowest` / \
@@ -1618,7 +1578,7 @@ extension CommandRegistry {
 
         register("debug.plugin_buses",
                  summary: """
-                 DEBUG. Sidechain probe: what a live instance really exposes. Tracktion's view \
+                 DEBUG. Sidechain probe: what a live instance really exposes. The engine's view \
                  (`can_sidechain`, `te_input_channels` / `te_output_channels` as the graph builder \
                  reads them, `sidechain_source`, `wires`) and, for an AU/VST3, every bus as JUCE \
                  negotiated it (`input_buses` / `output_buses`: name, channels, enabled, \

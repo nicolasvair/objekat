@@ -132,7 +132,7 @@ enum BridgeScope {
             let route = routes[i]
             // A send needs no gate (an aux return runs after everything it sums, by the data graph or by
             // the key edge laid in `accepted`; between two aux returns of one level, the engine's own
-            // explicit edge, patch 0053) and writes no per-source tap: only its index is kept.
+            // explicit edge) and writes no per-source tap: only its index is kept.
             if case .auxInput = route.consumer { plan.sendRoutes.append(i); continue }
             guard let host = world.node(route.host), let source = world.node(route.source) else { continue }
             if source.kind == .stem { plan.stemRanks[source.id] = rank(source.id, in: World.rootScope) }
@@ -277,7 +277,7 @@ enum BridgeScope {
                 continue
             }
             // The order between two AUX returns of one level is an explicit edge of the engine graph
-            // (patch 0053), not a gate: it adds no rank. It still counts for the loop detection.
+            //, not a gate: it adds no rank. It still counts for the loop detection.
             let bothAux = world.index[edge.unit]?.kind == .aux && world.index[edge.after]?.kind == .aux
             g.add(unit: edge.unit, after: edge.after, weight: bothAux ? 0 : 1)
             graphs[edge.scope] = g

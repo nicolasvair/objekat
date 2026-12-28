@@ -551,7 +551,7 @@ private struct StemFXPopover: View {
 
             Divider()
 
-            // The bus (stem = FolderTrack, Main = master) is an FX chain host: we reuse the signal view
+            // The bus is an FX chain host: we reuse the signal view
             // (vertical) as it is, by pointing it at the stem's UUID.
             SynopticBoundView(viewModel: viewModel, objectID: stem.id, scrolls: true)
                 .frame(width: popoverWidth, height: 360)

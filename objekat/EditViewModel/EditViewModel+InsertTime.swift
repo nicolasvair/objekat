@@ -232,7 +232,6 @@ extension EditViewModel {
         let curvesChanged = automation != obj.automation
         guard curvesChanged || markers != obj.markers else { return false }
         update(id: obj.id) { $0.automation = automation; $0.markers = markers }
-        if curvesChanged, let o = find(id: obj.id) { pushAutomation(o) }
         return true
     }
 
@@ -310,8 +309,6 @@ extension EditViewModel {
                                           override: joinGroups) else { return nil }
 
         // While playing, the cut is HEARD at once and the graph rebuilt at the end (@see `cut`).
-        engine?.beginPlaybackEdit()
-        defer { engine?.endPlaybackEdit() }
         pushUndo()
         let outcome = rippleInsertTime(at: lo, length: length, container: container, rows: rows,
                                        skipTimelineComments: marksFollow, joinGroups: join,
@@ -376,8 +373,6 @@ extension EditViewModel {
             if fromRuler { setTimeSelectionFromRuler(s) } else { timeSelection = s }
         }
         let itemsBefore = items, commentsBefore = comments
-        engine?.beginPlaybackEdit()
-        defer { engine?.endPlaybackEdit() }
         let opened: Bool = singleUndoStep {
             // 1. The blank, right behind the zone (nothing after it: no blank, the copy still lands).
             select(hi...(hi + length))
@@ -437,8 +432,6 @@ extension EditViewModel {
                                                                      rows: rippleRows(forLanes: lanes)),
                                           override: joinGroups), settleCopiedPlugins() else { return false }
         let selected = Set(entries.map(\.item.id)), marks = selectedAnnotations
-        engine?.beginPlaybackEdit()
-        defer { engine?.endPlaybackEdit() }
         singleUndoStep {
             timeSelection = TimeSelection(timeRange: hi...(hi + (hi - lo)), lanes: lanes)
             linkingCopies { _ = insertTimeAtTimeSelection(joinGroups: join, roomAtEnd: true) }

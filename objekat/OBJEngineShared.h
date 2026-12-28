@@ -2,7 +2,7 @@
 //  OBJEngineShared.h
 //  objekat
 //
-//  What the two engines share (OBJEngineCore.mm defines it, RustEngine/ uses it too): the plugin catalogue, the
+//  What the engine's files share (defined in OBJEngineShared.mm): the plugin catalogue, the
 //  widths a plugin accepts, and the native editor's window. Nothing here knows an engine. C++ only.
 //
 

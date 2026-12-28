@@ -10,7 +10,7 @@ nonisolated struct PluginPresetKey: Hashable, Sendable {
     let identifier: String
 }
 
-/// One preset: a name and the plugin's FULL state as Tracktion serialises it (`getPluginStateXML`:
+/// One preset: a name and the plugin's FULL state as the engine serialises it (`getPluginStateXML`:
 /// the built-in parameters, or an external plugin's binary chunk) — exactly what `ObjectPlugin.stateXML`
 /// holds, so loading one is the same operation as an undo putting a state back.
 nonisolated struct PluginPreset: Codable, Equatable, Sendable {

@@ -38,7 +38,7 @@ def wait_for(pred, timeout=8.0, step=0.05):
 
 
 def probe(c, oid, param):
-    # The Rust engine reads the document a moment after the gesture: what it plays is asked once it has it (free under Tracktion;
+    # The engine reads the document a moment after the gesture: what it plays is asked once it has it (free under Tracktion;
     # during a recording `wait_idle` never comes back quiet, hence the short budget).
     try:
         c.send("wait_idle", {"timeout_ms": 400})

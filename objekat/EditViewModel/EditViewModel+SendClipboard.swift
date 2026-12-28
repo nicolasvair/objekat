@@ -238,7 +238,6 @@ extension EditViewModel {
         let carried = !(old?.plugins.isEmpty ?? true)
         if carries || carried { compileRack(objectID: objectID) }
         else if markerInvolved { recompileForSendMarker(objectID) }
-        if let now = find(id: objectID) { pushAutomationCurve(.send(auxID: aux), on: now) }
         syncSendEngine(objectID: objectID, auxID: aux)
         scheduleBridgeSync()
     }

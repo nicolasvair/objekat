@@ -118,13 +118,8 @@ class ObjekatClient:
             raise ObjekatError(response.get("error") or {})
         return response.get("result")
 
-    def on_rust(self):
-        """Whether the app runs on the Rust engine (`--engine=rust`). A scenario that also reads the inside of
-        Tracktion (`debug.engine_chain`, `debug.bridge_report`…) skips THAT there, never what it proves by the sound."""
-        return self.send("perf.audio_probe", {"action": "stats"}).get("engine") == "rust"
-
     def played(self, path):
-        """What the Rust engine has just played since `perf.audio_probe reset` + a start: (left, right, rate). `path`: a
+        """What the engine has just played since `perf.audio_probe reset` + a start: (left, right, rate). `path`: a
         scratch file. It has no probe inside a chain: a scenario puts what it listens to last, and reads what comes OUT."""
         self.send("perf.audio_probe", {"action": "dump", "path": path})
         raw = array.array("f")

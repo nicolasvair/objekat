@@ -4,7 +4,7 @@
 //
 //  What is read AROUND a plugin, whatever the engine: the K-weighted loudness of what enters and of what leaves it (the gain
 //  match) and the input watch. Plain arithmetic on channel pointers — no lock, no allocation —, called on the audio thread by
-//  OBJPluginProbe (Tracktion) and by OBJRustTaps (the Rust engine). @see OBJPluginProbe.h for what is measured and why.
+//  OBJRustTaps.
 //
 
 #pragma once
@@ -24,7 +24,7 @@ struct OBJProbeState {
     std::atomic<bool>  measuring { false };
     /// The plugin's OWN bypass is on (its bypass parameter — a VST3's kIsBypass, an AU's BypassEffect —,
     /// read by the main thread, @see OBJEngineCore `refreshProbeBypass:`). OBJEKAT's bypass needs no flag:
-    /// patch 0045 does not call the probe at all then. Either way the block is NOT measured, so the gain
+    /// the probe is not called at all then. Either way the block is NOT measured, so the gain
     /// match's window holds only moments the plugin really processed.
     std::atomic<bool>  pluginBypassed { false };
     /// Bumped by the main thread to throw away what was accumulated (measurement switched on).

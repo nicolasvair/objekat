@@ -26,5 +26,4 @@ Interface : [../interface/application.md](../interface/application.md) · Contra
 
 ## Moteur audio
 
-- **M-APP-14** Le moteur Rust joue par défaut ; Tracktion reste disponible. Le choix est celui de la machine, pas du projet, et vaut à partir du lancement suivant. Un projet s'ouvre et s'enregistre pareil avec les deux.
-- **M-APP-15** Un lancement peut imposer son moteur (`--engine=rust` ou `--engine=tracktion`), sans changer le réglage.
+- **M-APP-14** Objekat a un seul moteur, le sien, écrit en Rust. Un projet fait avec l'ancien moteur (Tracktion) s'ouvre comme avant.

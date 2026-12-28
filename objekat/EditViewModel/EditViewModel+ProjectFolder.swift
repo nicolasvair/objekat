@@ -180,7 +180,6 @@ extension EditViewModel {
             Diag.setProject(name: projectName, path: projectURL?.path)
         }
 
-        engine?.relocateSourceFiles(from: move.old, to: move.new.path)
         for clip in ara { if let moved = find(id: clip.id) { syncARASource(moved) } }
 
         rescanMissingFiles()

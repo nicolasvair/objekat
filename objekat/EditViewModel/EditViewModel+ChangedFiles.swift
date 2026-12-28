@@ -6,7 +6,7 @@ import AppKit
 //
 // A take re-saved by an audio editor, a bounce exported over itself: the project names the same
 // path and the content behind it is no longer the one the app decoded. Two things went on showing
-// the old file — the waveform (the memory cache never noticed anything) and the engine (Tracktion
+// the old file — the waveform (the memory cache never noticed anything) and the engine (it
 // keys its derived files, the reversed render and the proxy of a compressed format, by a hash of
 // the PATH, so they stay stale on a content change). This file is the half that notices and
 // mends, silently; its pure half (what counts as "changed") is `FileChangeDetection`.
@@ -349,7 +349,7 @@ extension EditViewModel {
     // MARK: - The reload
 
     /// Reloads the changed paths — the engine, the model, the waveform — once per path. Runs on
-    /// the main thread, under the engine's own rule (Tracktion is mutated from there only).
+    /// the main thread, under the engine's own rule.
     private func reloadChangedSources(_ changed: [String], identities: [String: SourceFileIdentity?])
         -> (reloadedPaths: [String], objects: Int, araSkipped: Int, unreadable: [String]) {
         let started = CFAbsoluteTimeGetCurrent()

@@ -48,7 +48,7 @@ with ObjekatClient(sys.argv[1]) as c:
 
     host = c.send("input.host", {"first": 0})["host_id"]; ip = c.send("plugin.add", {"host": host, **LPF})["plugin"]["id"]; settle(ip)
     c.send("plugin.set_param", {"plugin": ip, "index": cutoff(ip)[0], "value": ASK}); settle(ip, SET); time.sleep(.6)
-    # What the engine reads back of it (Tracktion's own scale is not the AudioUnit's): the copies are held to that, not to what was asked.
+    # What the engine reads back of it (its scale is not the AudioUnit's): the copies are held to that, not to what was asked.
     SET = cutoff(lead(3)[1])[1]; time.sleep(.3)
     probe = c.send("object.add", {"path": SRC, "lane": 3, "start": 6.0})["id"]; fresh = settle(c.send("plugin.add", {"host": probe, **LPF})["plugin"]["id"])
     check("the setting is not the one it is born with", abs(fresh - SET) > .05, "%.3f, born %.3f" % (SET, fresh))

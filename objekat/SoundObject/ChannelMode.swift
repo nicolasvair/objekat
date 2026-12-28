@@ -12,11 +12,11 @@ import AVFoundation
 /// It only exists for a clip of EXACTLY two channels (@see `ClipChannels`): a mono file has no
 /// second channel to choose and three or more are not a pair. The choice acts on the SOURCE — the
 /// engine puts it at the head of the clip's chain, before the effects, so a compressor sees the
-/// channel that was kept and not the stereo it came from (@see OBJChannelModePlugin.h).
+/// channel that was kept and not the stereo it came from.
 nonisolated enum ChannelMode: String, Codable, CaseIterable, Sendable {
     case lr, l, r, c
 
-    /// The engine's integer code, mirrored in `ObjChannelModePlugin::Mode`. Fixed for good: it is
+    /// The engine's integer code. Fixed for good: it is
     /// written into the plugin's state.
     var engineCode: Int {
         switch self {

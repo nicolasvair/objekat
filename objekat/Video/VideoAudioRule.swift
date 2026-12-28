@@ -102,7 +102,7 @@ nonisolated enum VideoAudioRule {
     }
 
     /// The WAV depth a PCM track is written at: its own; 8 bits widened to 16, 20 to 24, and a 64-bit
-    /// float held in 32 (the widest a WAV read by both engines carries).
+    /// float held in 32 (the widest a WAV the engine reads carries).
     static func pcmDepth(bits: Int, isFloat: Bool) -> WavDepth {
         if isFloat { return .float32 }
         switch bits {

@@ -533,7 +533,7 @@ def path_a(v, S, base):
         link = a.cmd("fxlink.list")["links"][0]["id"]
         refusals = [a.audit()["engine_foreign_refusals"]]
 
-        def gesture(label, act, strict):
+        def gesture(label, act):
             act()
             a.idle()
             cur = owners_now()
@@ -541,42 +541,38 @@ def path_a(v, S, base):
             n = a.audit()["engine_foreign_refusals"]
             check("[A] after %s: the owners are unchanged, the process is alive" % label,
                   cur == expected and a.alive(), "%s vs %s" % (cur, expected))
-            if strict and not a.client.on_rust():       # there a gesture does not call the engine: nothing to refuse again
-                check("[A] ...and the engine refused something more (%d -> %d)" % (refusals[-1], n),
-                      n > refusals[-1])
-            else:
-                check("[A] ...and the refusals did not go down (%d -> %d)" % (refusals[-1], n), n >= refusals[-1])
+            check("[A] ...and the refusals did not go down (%d -> %d)" % (refusals[-1], n), n >= refusals[-1])
             refusals.append(n)
 
         # An attached bin instance is the BIN's: toggling it silences every member, the owner
         # included — that is the gesture's meaning, not a theft. Off then on, then look.
         gesture("plugin.toggle (off, then on) of the dry bin instance",
                 lambda: (a.cmd("plugin.toggle", host=dry_bin, plugin=bin_inst),
-                         a.cmd("plugin.toggle", host=dry_bin, plugin=bin_inst)), True)
+                         a.cmd("plugin.toggle", host=dry_bin, plugin=bin_inst)))
         gesture("plugin.toggle of the dry copy of C's plugin",
-                lambda: a.cmd("plugin.toggle", host=dry_pc_host, plugin=S.pc), True)
+                lambda: a.cmd("plugin.toggle", host=dry_pc_host, plugin=S.pc))
         gesture("plugin.remove of the dry copy of C's plugin",
-                lambda: a.cmd("plugin.remove", host=dry_pc_host, plugin=S.pc), True)
+                lambda: a.cmd("plugin.remove", host=dry_pc_host, plugin=S.pc))
         gesture("fxlink.set_enabled false then true",
                 lambda: (a.cmd("fxlink.set_enabled", link=link, enabled=False),
-                         a.cmd("fxlink.set_enabled", link=link, enabled=True)), False)
+                         a.cmd("fxlink.set_enabled", link=link, enabled=True)))
         gesture("fxlink.detach then reattach of the dry host",
                 lambda: (a.cmd("fxlink.detach", host=dry_bin, link=link), a.idle(),
-                         a.cmd("fxlink.reattach", host=dry_bin, link=link)), False)
+                         a.cmd("fxlink.reattach", host=dry_bin, link=link)))
 
         def undo_all():
             for _ in range(10):
                 if a.refused("edit.undo") is not None:
                     break
                 a.idle()
-        gesture("edit.undo of all of the above", undo_all, False)
+        gesture("edit.undo of all of the above", undo_all)
 
         def delete(oid):
             gone.add(oid)
             a.cmd("object.remove", ids=[oid])
-        gesture("deleting the dry object of the bin", lambda: delete(dry_bin), False)
+        gesture("deleting the dry object of the bin", lambda: delete(dry_bin))
         if dry_pc != S.F:
-            gesture("deleting the dry object of C's plugin", lambda: delete(dry_pc), False)
+            gesture("deleting the dry object of C's plugin", lambda: delete(dry_pc))
         a.cmd("project.new")
         a.idle()
         check("[A] the file on disk is unchanged after all of it and after project.new",

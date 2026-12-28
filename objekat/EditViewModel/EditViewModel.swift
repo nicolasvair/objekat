@@ -516,7 +516,7 @@ final class EditViewModel {
     /// `input.selection` commands read the one selection the hand sees. Cleared with the rename at a tab
     /// switch, and purged of the inputs a pairing change swallowed (@see `purgeRecordInputSelection`).
     var selectedRecordInputs: Set<InputRef> = []
-    /// The MIDI rows selected in the same tab (Tracktion's device ids; @see MidiInputsSection).
+    /// The MIDI rows selected in the same tab (the engine's device ids; @see MidiInputsSection).
     var selectedMidiInputs: Set<String> = []
     /// The stem whose FX popover is open in the toolbar (nil = none; the Main counts, it is a stem too).
     /// Held by the model, not by the toolbar's @State, so that ⌘R knows whether a popover is open.
@@ -585,8 +585,6 @@ final class EditViewModel {
     /// The sends the last sync laid in the engine (alive, accepted by the plan AND confirmed by the
     /// engine): what the knob's per-frame path compares a send's alive-state with.
     @PerceptionIgnored var bridgeLaidSends: Set<SendKey> = []
-    /// The objects whose volume and pan a send reads from the model (@see EditViewModel+SendFollow).
-    @PerceptionIgnored var followMixKeys: Set<UUID> = []
     /// When the hand last beeped for a refused send (@see handMayCreateSend).
     @PerceptionIgnored var lastSendRefusalBeep: CFAbsoluteTime = 0
     /// An aux went from the engine: the next bridge sync sweeps the sends that named it (@see pruneOrphanSends).
@@ -600,7 +598,7 @@ final class EditViewModel {
     @PerceptionIgnored var commandsEditing = 0
     /// The engine holds taps OR sends laid by a previous sync: a sync with no route must still run
     /// once, to take them away.
-    @PerceptionIgnored var bridgeEngineHasTaps = false
+    @PerceptionIgnored var bridgeHasRoutes = false
     /// The topology the last sync laid down and the plan it gave: an equal topology reuses the plan
     /// (the engine is pushed all the same, @see syncBridge).
     @PerceptionIgnored var bridgeLastTopology: (nodes: [BridgeScope.Node], routes: [BridgeScope.Route],
@@ -735,7 +733,7 @@ final class EditViewModel {
     /// its own NSWindow). Drives the link overlay in the timeline (lines + highlighting).
     var openEditorPluginID: UUID? = nil
 
-    /// The editor windows open for Tracktion built-in plugins, by plugin id.
+    /// The editor windows open for built-in plugins, by plugin id.
     /// The counterpart of `_editorWindows` on the JUCE side (@see openBuiltInPluginEditor).
     var builtInEditorWindows: [UUID: BuiltInPluginEditorWindowController] = [:]
 
@@ -825,20 +823,6 @@ final class EditViewModel {
     /// gesture) re-anchors. Outside observation: nothing draws it.
     @PerceptionIgnored var automationCurveWheelAnchor: AutomationCurveWheelAnchor? = nil
 
-    /// The PLUGIN PARAMETER curves already pushed to the engine, per object. A session memory, outside
-    /// observation: it serves only to know what to ERASE when a row disappears from the model
-    /// (@see pushAutomation, which explains why those targets are not swept on every
-    /// push the way the fader or the sends are).
-    @PerceptionIgnored var pushedPluginParams: [UUID: Set<ParamRef>] = [:]
-
-    /// The speed curves already handed to the engine (their knot string, @see SpeedWarp), and the
-    /// instant of the last hand-over: a gesture on the speed rebuilds the clip's reader, so it is
-    /// throttled to ~10 Hz (@see EditViewModel+Speed).
-    @PerceptionIgnored var pushedSpeedWarps: [UUID: String] = [:]
-    @PerceptionIgnored var speedWarpPushTimes: [UUID: Date] = [:]
-    @PerceptionIgnored var pendingSpeedWarpPushes: Set<UUID> = []
-    /// True while a drag frame mutates a curve: the only time the speed hand-over is throttled.
-    @PerceptionIgnored var speedWarpGestureFrame = false
     /// A band drag is under way (@see beginSpeedGesture): each frame of it re-derives the speed
     /// from the object as it stood at the gesture's first frame, never from the previous frame.
     @PerceptionIgnored var speedGestureActive = false
@@ -1463,7 +1447,7 @@ final class EditViewModel {
                 let hi = ts.timeRange.upperBound * ratio
                 if hi > lo { timeSelection = TimeSelection(timeRange: lo...hi, lanes: ts.lanes) }
             }
-            resyncPositionsFromTracktion(remapRatio: ratio)
+            resyncPositionsAfterTempoChange(remapRatio: ratio)
         }
     }
     var timeSigNumerator: Int = 4 {
@@ -2437,8 +2421,8 @@ final class EditViewModel {
             obj.markers = obj.markers.mirroredInTime(over: obj.duration)
         }
         engine?.updateIsReversed(reversed, forID: id.uuidString)
-        // Turning the playback round changes the offset CONVENTION on the engine side (Tracktion then reads a
-        // reversed proxy, and recomputes the offset in its own way in reverseLoopPoints): the model's
+        // Turning the playback round changes the offset CONVENTION on the engine side (it then reads a
+        // reversed proxy): the model's
         // geometry is laid over it so that IT is the authority — otherwise a varispeeded clip
         // shifted inside its file at the moment of the turn.
         // `syncPosition` pushes the turned curves along the way (@see mirroredInTime).
@@ -2461,7 +2445,6 @@ final class EditViewModel {
 
     private func applyLoopEnabled(id: UUID, enabled: Bool) {
         guard find(id: id)?.canLoop == true else { return }
-        var cropped = false
         update(id: id) { obj in
             let wasLooping = obj.loopEnabled
             obj.loopEnabled = enabled
@@ -2480,7 +2463,6 @@ final class EditViewModel {
                 let matter = r.warp.time(atSource: r.isReversed ? r.entry : r.fileDuration - r.entry)
                 if matter > 0.01, obj.duration > matter + 1e-9 {
                     applyDuration(to: &obj, duration: matter)
-                    cropped = true
                 }
                 obj.sourceOffset = max(0, obj.sourceOffset)   // negative only while a reversed clip loops
             }
@@ -2489,9 +2471,8 @@ final class EditViewModel {
         switch obj.kind {
         case .clip:
             syncPosition(obj)
-            if cropped { engine?.updateFade(in: obj.fadeIn, fadeOut: obj.fadeOut, forID: id.uuidString) }
-        case .group:    syncGroupWindow(obj)
-        case .midiClip: syncMidiNotes(obj); syncMidiLoop(obj)   // the pattern's frame depends on the bounds
+        case .group:    break
+        case .midiClip: break
         case .aux:      break
         }
         isDirty = true
@@ -2505,28 +2486,11 @@ final class EditViewModel {
         guard let obj = find(id: id) else { return }
         switch obj.kind {
         case .clip:     syncPosition(obj)
-        case .group:    syncGroupWindow(obj)
-        case .midiClip: syncMidiNotes(obj); syncMidiLoop(obj)   // the pattern's frame depends on the bounds
+        case .group:    break
+        case .midiClip: break
         case .aux:      break
         }
         isDirty = true
-    }
-
-    /// Pushes the MIDI loop to the engine, the IN/OUT bounds converted SECONDS → BEATS through the current
-    /// tempo (`te::MidiClip` loops in beats, @see OBJEngineCore.mm setMidiLoop:).
-    ///
-    /// An IN BEFORE the left edge (what a trim or a cut leaves, the pattern staying anchored) cannot be given as it
-    /// is, the engine's range starting at 0 at the least: the pattern is handed over in its own frame, with the
-    /// PHASE it is at on the left edge (@see MidiContentWindow.engineLoop; `syncMidiNotes` lifts the notes alike).
-    func syncMidiLoop(_ obj: SoundObject) {
-        guard case .midiClip = obj.kind else { return }
-        guard obj.loopEnabled, let s = obj.loopRangeStart, let e = obj.loopRangeEnd, e > s else {
-            engine?.setMidiLoop(false, startBeats: 0, endBeats: 0, phaseBeats: 0, forID: obj.id.uuidString)
-            return
-        }
-        let w = MidiContentWindow.engineLoop(loopIn: beatsFromSeconds(s), loopOut: beatsFromSeconds(e))
-        engine?.setMidiLoop(true, startBeats: w.start, endBeats: w.end, phaseBeats: w.phase,
-                            forID: obj.id.uuidString)
     }
 
     /// The IN/OUT bounds of a looping audio clip, converted from the LOCAL frame (object seconds,
@@ -2635,7 +2599,6 @@ final class EditViewModel {
         engine?.updateSpeedRatio(newSpeed, forID: id.uuidString)
         if let obj = find(id: id) {
             syncPosition(obj)
-            engine?.updateFade(in: obj.fadeIn, fadeOut: obj.fadeOut, forID: id.uuidString)
         }
         isDirty = true
     }
@@ -2839,13 +2802,10 @@ final class EditViewModel {
     #endif
 
     /// Adds a `.clip` object to the engine at its ABSOLUTE position, on its own track.
-    /// Includes volume/pan/fades/speed/reverse/plugins. Does NOT handle membership of a
-    /// group or a stem (the routing — assignObject:toGroupFolder: / assignObjects:toStemID:
-    /// — is laid by the caller). Reused for top-level clips AND for children of groups
-    /// (a child = a top-level clip + an assign into the folder).
+    /// Includes volume/pan/fades/speed/reverse/plugins. Reused for top-level clips AND for children of groups.
     /// `lane` forces the engine lane (the carrying track): used for a child of a group, whose
     /// model lane is relative to the group — it is then born on the group's lane before
-    /// being moved into its ContainerClip.
+    /// being given to it.
     func engineAddClip(_ object: SoundObject, lane: Int? = nil) {
         guard let engine,
               case .clip(let filePath, let sourceOffset, _, let speedRatio, let isReversed) = object.kind
@@ -2871,22 +2831,7 @@ final class EditViewModel {
         engine.addSoundObject(data, withID: object.id.uuidString)
         if isReversed      { engine.updateIsReversed(true, forID: object.id.uuidString) }
         if speedRatio != 1.0 { engine.updateSpeedRatio(speedRatio, forID: object.id.uuidString) }
-        // Reverse: the offset laid by `addSoundObject` has been turned round by Tracktion according to ITS
-        // rule (and even before knowing the speed). The model's is laid again, converted
-        // into the reversed convention — otherwise a reversed clip reloaded did not enter its
-        // file at the right place. A no-op for clips played forwards, hence the test.
-        // Loop: `addSoundObject` never lays the loop range — only `updatePosition`
-        // does — so an object freshly created with the loop already active needs this
-        // same corrective pass.
-        // A start BELOW ZERO: `addSoundObject` lays the position itself, and Tracktion clamps a
-        // negative start while keeping the offset — the clip then plays the head of its file at
-        // t=0 (@see OBJEngineCore `_headCutMap`). `updatePosition` is where that is translated
-        // into a source offset, and it runs here AFTER the speed and the reverse, which it needs.
-        // It is the ordinary state of a child whose group was cropped then brought back to 0,
-        // so it is also the state a project RELOADS in.
-        // A fresh engine clip knows no curve yet, whatever was handed to the one before it.
-        pushedSpeedWarps[object.id] = nil
-        if object.hasSpeedCurve { syncSpeedWarpToEngine(object, immediately: true) }
+        // `addSoundObject` gives a plain clip; what is reversed, looped, bent or starts below zero is told here.
         if isReversed || object.loopEnabled || object.startTime < 0 || object.hasSpeedCurve {
             let loopBounds = clipLoopFileBounds(object)
             engine.updatePosition(object.startTime, duration: object.duration,
@@ -2902,8 +2847,7 @@ final class EditViewModel {
         if object.needsChainCompile { scheduleChainCompile(.plugins(object)) }
     }
 
-    /// Adds a `.midiClip` object to the engine: ContainerClip + a child MIDI clip + the instrument
-    /// (index 0 of the container's chain) + the notes + the FX. The same contract as `engineAddClip` (no
+    /// Adds a `.midiClip` object to the engine: the instrument, the notes, the FX. The same contract as `engineAddClip` (no
     /// group/stem routing; laid by the caller), `lane` included.
     /// See [[project_midi_integration]].
     func engineAddMidiClip(_ object: SoundObject, lane: Int? = nil) {
@@ -2918,20 +2862,7 @@ final class EditViewModel {
         data.fadeIn       = object.fadeIn
         data.fadeOut      = object.fadeOut
         data.sourceOffset = 0
-        engine.addMidiClip(data, withID: object.id.uuidString)
-        // The native mute of an empty clip follows the listening state from the very first block
-        // (a reload, a paste into a muted group): `refreshAudibility` re-pushes it for everyone later.
-        pushNativeMidiMute(of: object)
         scheduleChainCompile(.instrument(object))
-        syncMidiNotes(object)
-        // An object freshly created with the loop already active (paste/duplication): `addMidiClip`
-        // never lays the loop range, only `updateLoopEnabled`/`updateLoopRange` normally
-        // do. @see [[loop-item-plan]]
-        syncMidiLoop(object)
-        // A start BELOW ZERO, exactly as in `engineAddClip`: `addMidiClip` lays the position
-        // itself and Tracktion clamps it, which would carry every note forward by the cut.
-        // `updatePosition` translates it into the clip's offset (the notes are read relative to
-        // its start). @see OBJEngineCore `_headCutMap`
         if object.startTime < 0 {
             engine.updatePosition(object.startTime, duration: object.duration,
                                   sourceOffset: 0, loopEnabled: false,
@@ -2941,83 +2872,12 @@ final class EditViewModel {
         if object.needsChainCompile { scheduleChainCompile(.plugins(object)) }
     }
 
-    /// (Re)pushes the MIDI clip's notes to the engine (replacing the MidiList). Timing in BEATS.
-    func syncMidiNotes(_ object: SoundObject) {
-        guard let engine, case .midiClip = object.kind else { return }
-        // `startBeat < 0` = a note masked by the left trim (it still lives in the model,
-        // reopening the edge gives it back). It is not pushed: the engine has nothing to do with a
-        // negative beat position, and the DAW convention has it that a note whose attack is
-        // trimmed is not re-triggered at the edge. Nor is one lying on the clip's very END (within the
-        // float's noise): it belongs to what follows, and a rounding would let a blip of it through.
-        // A DISABLED note is not pushed either: kept in the model, silent everywhere the engine
-        // renders (playback, export, consolidation).
-        // A LOOPING clip: the pattern in its own frame (@see syncMidiLoop), whatever its window shows.
-        let playing: [MidiNote]
-        if let r = object.loopMarkerLocalRange {
-            playing = MidiContentWindow.patternNotes(object.midiNotes, loopIn: beatsFromSeconds(r.start),
-                                                     loopOut: beatsFromSeconds(r.end))
-        } else {
-            let end = beatsFromSeconds(object.duration)
-            playing = object.midiNotes.filter { $0.startBeat >= 0 && abs($0.startBeat - end) > 1e-6 }
-        }
-        let notes: [[String: Any]] = playing.filter { !$0.disabled }.map { n in
-            ["pitch": n.pitch, "start": n.startBeat, "length": n.lengthBeats, "velocity": n.velocity]
-        }
-        // The expressions over what the engine plays of the clip: its window, or the pattern its loop repeats
-        // (in the same frame as the pattern's notes, @see MidiContentWindow.engineLoop).
-        var played: [MidiExpressionLane]
-        if let r = object.loopMarkerLocalRange {
-            let loopIn = beatsFromSeconds(r.start), loopOut = beatsFromSeconds(r.end)
-            played = MidiExpressions.played(object.midiExpressions, from: loopIn, to: loopOut)
-            played = MidiExpressions.shifted(played, by: -MidiContentWindow.engineLoop(loopIn: loopIn, loopOut: loopOut).lift)
-        } else {
-            played = MidiExpressions.played(object.midiExpressions, from: 0, to: beatsFromSeconds(object.duration))
-        }
-        let expressions: [[String: Any]] = played.map { l in
-            var d: [String: Any] = ["points": l.points.flatMap { [$0.beat, Double($0.value)] }]
-            switch l.kind {
-            case .controller(let n): d["type"] = n
-            case .pitchBend: d["type"] = 0x1005
-            case .channelPressure: d["type"] = 0x1007
-            case .polyPressure(let p): d["type"] = 0x1004; d["note"] = p
-            }
-            return d
-        }
-        engine.setMidiNotes(notes, expressions: expressions, forID: object.id.uuidString)
-    }
-
-    /// Adds an `.aux` object to the engine: a ContainerClip marked as an aux bus + fader + FX. Like
+    /// Adds an `.aux` object to the engine: a bus, its fader, its FX. Like
     /// `engineAddClip`, it does not handle group/stem membership (laid by the caller).
-    /// `lane`: the aux's if it is top-level, the GROUP's if it enters one — in the
-    /// latter case it only passes through the track before assignObject moves it.
+    /// `lane`: the aux's if it is top-level, the GROUP's if it enters one .
     func engineAddAux(_ object: SoundObject, lane: Int? = nil) {
-        guard let engine, case .aux = object.kind else { return }
-        engine.createAux(object.id.uuidString, lane: lane ?? object.lane)
-        engine.updateVolume(engineVolume(for: object), pan: object.pan,
-                            forID: object.id.uuidString)
-        syncAuxWindow(object)
+        guard engine != nil, case .aux = object.kind else { return }
         if object.needsChainCompile { scheduleChainCompile(.plugins(object)) }
-    }
-
-    /// The "infinite" window end pushed to the engine for an infinite bus: a very large value (s)
-    /// → the gate stays open over the whole practical length of a project.
-    static let infiniteWindowEnd: Double = 1_000_000_000
-
-    /// Pushes the aux's bounds (window) + fades: fadeIn = the entry gate, fadeOut = the tail (exit).
-    /// An aux marked INFINITE ignores start/end: a [0, ∞) window, with no fades → a bus always active.
-    /// So does an aux hosted by a group a direct solo is holding open, for as long as it holds it:
-    /// the soloed child is heard WITH its send (@see soloOpensWindow).
-    func syncAuxWindow(_ object: SoundObject) {
-        guard case .aux = object.kind else { return }
-        if object.isInfinite || soloOpensWindow(of: object) {
-            engine?.updateAuxWindow(object.id.uuidString,
-                                    start: 0, end: Self.infiniteWindowEnd,
-                                    fadeIn: 0, fadeOut: 0)
-        } else {
-            engine?.updateAuxWindow(object.id.uuidString,
-                                    start: object.startTime, end: object.startTime + object.duration,
-                                    fadeIn: object.fadeIn, fadeOut: object.fadeOut)
-        }
     }
 
     /// (Re)pushes to the engine the sends of a sender towards its auxes. They are part of the bridge
@@ -3029,60 +2889,30 @@ final class EditViewModel {
     }
 
     func syncAdd(_ object: SoundObject) {
-        guard let engine else { return }
+        guard engine != nil else { return }
         switch object.kind {
         case .clip where object.isPicture:
             break   // a picture has no engine object (@see engineAddClip)
         case .clip:
             engineAddClip(object)
-            if let sid = object.stemID {
-                engine.assignObjects([object.id.uuidString], toStemID: sid.uuidString)
-            }
             syncSends(object)
         case .midiClip:
             engineAddMidiClip(object)
-            if let sid = object.stemID {
-                engine.assignObjects([object.id.uuidString], toStemID: sid.uuidString)
-            }
             syncSends(object)
         case .aux:
             engineAddAux(object)
-            if let sid = object.stemID {
-                engine.assignObjects([object.id.uuidString], toStemID: sid.uuidString)
-            }
         case .group(let children, _):
             syncAddGroup(object, children: children, parentGroupID: nil, absoluteParentStart: 0)
         }
         // The plugins carrying the curves have just been born: push again from the model.
         // (The sends of an aux not created yet will be caught up by `resyncAllSends`.)
-        pushAutomationTree(object)
-        pushFadeCurveTree(object)
-    }
-
-    /// Pushes the SHAPE of the two fades, for the object and every descendant. It travels beside
-    /// `pushAutomationTree` and for the same reason: a shape lives in the ObjWindowFade plugin,
-    /// which is reborn with the object, and every site that lays a fade LENGTH (`setWindowForKey:`)
-    /// says nothing of the shape. Re-pushing from the model systematically, here and after each
-    /// geometry change, is what keeps the two from drifting apart. Two families and two bends:
-    /// cheap enough to do without asking whether it was needed.
-    func pushFadeCurveTree(_ object: SoundObject) {
-        engine?.updateFadeCurves(in: object.fadeInCurve.shape.engineCode,
-                                 amountIn: Float(object.fadeInCurve.amount),
-                                 out: object.fadeOutCurve.shape.engineCode,
-                                 amountOut: Float(object.fadeOutCurve.amount),
-                                 forID: object.id.uuidString)
-        if case .group(let children, _) = object.kind {
-            for child in children { pushFadeCurveTree(child) }
-        }
     }
 
     func syncPosition(_ object: SoundObject) {
         switch object.kind {
         case .clip(_, let sourceOffset, _, _, _):
             // The speed curve first: the bridge reads it to lay the offset (@see EditViewModel+Speed).
-            syncSpeedWarpToEngine(object)
-            // An ABSOLUTE position, including for a child of a group (its ContainerClip has a
-            // null offset → local time = edit time).
+            // An ABSOLUTE position, including for a child of a group.
             let loopBounds = clipLoopFileBounds(object)
             engine?.updatePosition(object.startTime, duration: object.duration,
                                    sourceOffset: sourceOffset, loopEnabled: object.loopEnabled,
@@ -3090,45 +2920,34 @@ final class EditViewModel {
                                    forID: object.id.uuidString)
             // A lane = a track: changing lane moves the clip to another carrying track.
             // A no-op on the engine side if the lane has not moved, or if the object lives inside a group.
-            engine?.setLane(object.lane, forID: object.id.uuidString)
         case .midiClip:
-            // A MIDI object = a ContainerClip + a child MIDI clip; no source offset. The engine
-            // realigns the container's span on the clip that was moved.
+            // A MIDI object has no source offset.
             engine?.updatePosition(object.startTime, duration: object.duration,
                                    sourceOffset: 0, loopEnabled: false,
                                    loopRangeStart: 0, loopRangeEnd: 0, forID: object.id.uuidString)
             // Its loop with it: the bounds follow the left edge (a trim, a cut, an undo), and the phase
             // is laid on the offset the position has just written.
-            syncMidiLoop(object)
             // And its lane moves it to another carrying track, like an audio clip (a no-op if it is
             // the child of a group: it then lives in the group's container).
-            engine?.setLane(object.lane, forID: object.id.uuidString)
         case .aux:
+            break
             // An aux's "position" is its window — that is what bounds its return.
-            syncAuxWindow(object)
             // And its lane is pushed to the engine as for any top-level object: it only serves
             // the track allocation there (a no-op if it is the child of a group — it then lives in the
             // container, which has no track of its own).
-            engine?.setLane(object.lane, forID: object.id.uuidString)
         case .group(let children, _):
             // A group's folder has NO timeline position (a double identity: the position
             // is a pure model fact). Moving a group = repositioning its descendant clips,
             // whose absolute startTime has already been updated in the model (shiftStartTimes).
             repositionDescendantClips(children)
-            // The group's ContainerClip follows its lane (its children travel with it).
-            engine?.setLane(object.lane, forID: object.id.uuidString)
-            // The group's bounds (window) have moved → update the window+fade plugin.
-            syncGroupWindow(object)
         }
         // The points are stored in RELATIVE time: moving or trimming the object does not touch them,
         // but changes their EDIT time. Hence the systematic push again, here and nowhere else —
         // `syncPosition` is the one way through for every geometry change (a move, a trim, a lane,
         // entering/leaving a group). The whole tree for a group: its children have moved with it.
-        pushAutomationTree(object)
         // The fades' SHAPES take the same road, and for the same reason: every geometry change
         // relays the window's bounds and its two fade LENGTHS to the engine, and none of them
         // carries the shape.
-        pushFadeCurveTree(object)
     }
 
     /// Pushes to the engine the absolute position of every descendant clip (sub-groups included).
@@ -3146,7 +2965,7 @@ final class EditViewModel {
                                        sourceOffset: 0, loopEnabled: false,
                                        loopRangeStart: 0, loopRangeEnd: 0, forID: child.id.uuidString)
             case .aux:
-                syncAuxWindow(child)
+                break
             case .group(let grandchildren, _):
                 repositionDescendantClips(grandchildren)
                 // The window (gate) of a SUB-group is in seconds: without this push it stayed
@@ -3154,7 +2973,6 @@ final class EditViewModel {
                 // engine cut the sub-group's inside at the old bounds — invisible on
                 // screen (the model, for its part, is right) and "repaired" by a plain reload,
                 // which goes through syncAddGroup again.
-                syncGroupWindow(child)
             }
         }
     }
@@ -3162,7 +2980,7 @@ final class EditViewModel {
     /// Realigns the model on the engine after a tempo remap (BPM mode).
     ///
     /// `remapRatio` = the old tempo / the new tempo, that is the time-stretching factor.
-    /// - An audio / MIDI clip: its position re-read from the engine (the truth), which has remapped the tracks.
+    /// - An audio / MIDI clip: its start is stretched by the ratio.
     /// - A MIDI clip: its LENGTH is musical (notes in beats) → its duration in seconds follows
     ///   the ratio, otherwise the block keeps its earlier dimensions while the notes move.
     /// - An aux: its window is a pure MODEL fact (no engine clip) → stretched by the ratio.
@@ -3172,24 +2990,13 @@ final class EditViewModel {
     ///   on the real end of its content when the window already matched it — an audio clip
     ///   keeps its length (autoTempo off), so an end simply stretched would cut its tail
     ///   when the tempo goes up. A deliberately wider window ⇒ the stretching is kept.
-    /// The windows pushed to the engine (ObjWindowFade, in seconds) do not follow the remap:
-    /// they are all pushed again at the end of the pass.
-    func resyncPositionsFromTracktion(remapRatio: Double = 1.0) {
-        guard let engine else { return }
+    func resyncPositionsAfterTempoChange(remapRatio: Double = 1.0) {
+        guard engine != nil else { return }
         let scale = (remapRatio.isFinite && remapRatio > 0) ? remapRatio : 1.0
         // The tolerance for judging that a window "matches" its content (floating-point rounding).
         let hugEps = 0.001
-        // A clip's start after the remap. The engine's clip is the authority — except for a clip that
-        // starts BELOW zero (a child of a cropped group): the engine holds it brought up to 0 with
-        // its head cut, so the remap cannot move it and reading it back gives the old start. Its
-        // true start is stretched here like every other time (audit 2026-11-16 #6), and the
-        // `syncPosition` below hands the engine the new head cut. -1 = no engine clip (a ghost).
-        func remappedStart(_ o: SoundObject) -> Double {
-            // The Rust engine holds no clip to read back: it plays the document, and the document is remapped here.
-            if o.startTime < 0 || (OBJRustEngine.current() != nil && !o.isPicture) { return o.startTime * scale }
-            let t = engine.getClipStartTime(forID: o.id.uuidString)
-            return t >= 0 ? t : o.startTime
-        }
+        // A picture's start does not follow the tempo.
+        func remappedStart(_ o: SoundObject) -> Double { o.isPicture ? o.startTime : o.startTime * scale }
         func resync(in arr: inout [SoundObject]) {
             for i in arr.indices {
                 switch arr[i].kind {
@@ -3228,8 +3035,7 @@ final class EditViewModel {
                     arr[i].startTime = newStart
                     arr[i].duration  = max(0.01, newEnd - newStart)
                     // A looping group's IN/OUT bounds are LOCAL seconds (0 = its start): its content
-                    // has been stretched by the ratio, so they follow, or the period `syncGroupWindow`
-                    // hands the engine stayed the old one — the loop kept its old length over a
+                    // has been stretched by the ratio, so they follow, or the loop would keep its old length over a
                     // content that had moved apart.
                     arr[i].scaleLoopRange(by: scale)
                     arr[i].scaleCurvesAndMarkers(by: scale)
@@ -3271,8 +3077,6 @@ final class EditViewModel {
         batchItemsMutation { recount(in: &items) }
         // The engine holds the notes in beats and the clip's own window with them: both are laid again.
         for obj in touched {
-            syncMidiNotes(obj)
-            syncMidiLoop(obj)
             engine?.updatePosition(obj.startTime, duration: obj.duration,
                                    sourceOffset: 0, loopEnabled: false,
                                    loopRangeStart: 0, loopRangeEnd: 0, forID: obj.id.uuidString)

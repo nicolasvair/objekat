@@ -289,14 +289,13 @@ extension EditViewModel {
         if let snapStems = snapshot.stems {
             let restoredIDs = Set(snapStems.map(\.id))
             // Buses absent from the snapshot (undoing an "add a stem"): undo them, otherwise orphan
-            // FolderTracks pile up in the engine.
+            // buses pile up in the engine.
             for old in stems.dropFirst() where !restoredIDs.contains(old.id) {
                 engine?.disbandStemBus(old.id.uuidString, memberIDs: [])
             }
             var liveStems: [UUID: Stem] = [:]
             for s in (live.stems ?? stems) { liveStems[s.id] = s }
             stems = snapStems
-            for stem in stems.dropFirst() { engine?.createStemBus(stem.id.uuidString) }  // idempotent
             // INC 2: restores the bus FX chains then recompiles the stems (master included) whose
             // rack has changed — including to empty a rack whose plugins the undo removed.
             // A bus whose rack is identical keeps its own: recompiling would only rebuild
@@ -322,7 +321,6 @@ extension EditViewModel {
                 }
                 compileRack(objectID: stem.id)
             }
-            syncStemRouting()   // the buses detached from the Main: pushed back to the engine
             refreshAudibility() // bus mutes restored → recomposes the silence of every object
         }
 
@@ -354,7 +352,6 @@ extension EditViewModel {
         // one. `resyncAllSends` (the bridge sync) retargets it onto the new clip (`ensureBridgeSend`).
         resyncAllSends()   // every aux now exists → rewire the sends
         pushAllFXBlockOutputs()   // kept chains: the bins' outputs come back from the restored registry
-        syncAllPluginTrims()      // a patched chain keeps its instances: only its trims move
         syncMidiZones()           // a zone's instrument / input may have moved with the undo
         syncGroupMonitors()
         if let snapChains = snapshot.inputChains { restoreInputChains(snapChains) }   // the inputs' chains (E9)
@@ -431,11 +428,11 @@ extension EditViewModel {
         probe.colorIndex    = new.colorIndex
         probe.colorHex      = new.colorHex
         probe.pianoRollOpen = new.pianoRollOpen
-        // Pushed with the notes (`pushPatch` → `syncMidiNotes`).
+        // Read with the notes.
         probe.midiExpressions = new.midiExpressions
         // `automationOpen` is purely visual (like `pianoRollOpen`): opening/closing a band
         // must not rebuild the object on the engine side. `automation` (the points) has become
-        // so too: a curve is pushed to the engine WHOLESALE (`pushAutomation`), so an
+        // so too: the engine reads a curve WHOLESALE, so an
         // undo of an automation gesture no longer has to destroy the object and re-instantiate its plugins.
         // `pushPatch` takes care of it.
         probe.automationOpen = new.automationOpen
@@ -466,9 +463,7 @@ extension EditViewModel {
         probe.fileSize         = new.fileSize
         probe.recordGhostLanes = new.recordGhostLanes
         // And facts the engine reads but that `pushPatch` already puts right, through the very doors
-        // the gestures use: the fades' SHAPE (`updateFadeCurves`), the loop (`syncPosition` for a clip,
-        // `syncMidiLoop` for a MIDI clip, `syncGroupWindow` for a group) and the infinite (the gate
-        // `syncGroupWindow` / `syncAuxWindow` opens or closes).
+        // the gestures use: the fades' SHAPE, the loop and the infinite.
         probe.fadeInCurve    = new.fadeInCurve
         probe.fadeOutCurve   = new.fadeOutCurve
         probe.loopEnabled    = new.loopEnabled
@@ -638,7 +633,6 @@ extension EditViewModel {
     /// `live` is what the engine is playing — the same object as `isPatchable` was given as `old`.
     /// It is only there to say WHICH plugin states have moved; absent, none is re-applied.
     func pushPatch(_ object: SoundObject, live: SoundObject? = nil) {
-        defer { pushAutomationTree(object) }
         if let live {
             for change in Self.changedPluginStates(live, object) {
                 engine?.applyPluginStateXML(change.xml, forPlugin: change.id.uuidString,
@@ -667,29 +661,13 @@ extension EditViewModel {
         }
         // The channel choice of a stereo clip (no-op for every other kind: the engine looks the
         // clip up and finds none). Pushed only when it moved — a plugin is added or removed for it.
-        if case .clip = object.kind, live == nil || live?.channelMode != object.channelMode {
-            engine?.updateChannelMode(object.channelMode.engineCode, forID: object.id.uuidString)
-        }
         // The fades' SHAPE (@see isPatchable): the plugin carrying it is not reborn on a patch, and no
         // site that lays a fade LENGTH says anything of the shape. This object only — `pushPatch`
         // walks a group's children itself.
-        engine?.updateFadeCurves(in: object.fadeInCurve.shape.engineCode,
-                                 amountIn: Float(object.fadeInCurve.amount),
-                                 out: object.fadeOutCurve.shape.engineCode,
-                                 amountOut: Float(object.fadeOutCurve.amount),
-                                 forID: object.id.uuidString)
         switch object.kind {
         case .clip, .midiClip:
             syncPosition(object)   // position + duration + source offset + lane (+ the loop)
             // Window/fades: AFTER the position, the engine sets them on the clip's span.
-            engine?.updateFade(in: object.fadeIn, fadeOut: object.fadeOut,
-                               forID: object.id.uuidString)
-            if case .midiClip = object.kind {
-                // Notes, then the loop: the order of the loop gestures (@see applyLoopEnabled) —
-                // the pattern's frame depends on the bounds.
-                syncMidiNotes(object)
-                syncMidiLoop(object)
-            }
         case .aux:
             syncPosition(object)   // = the aux's window + fades, then the lane
         case .group(let children, _):
@@ -704,8 +682,6 @@ extension EditViewModel {
             for (i, child) in children.enumerated() {
                 pushPatch(child, live: liveChildren.indices.contains(i) ? liveChildren[i] : nil)
             }
-            engine?.setLane(object.lane, forID: object.id.uuidString)
-            syncGroupWindow(object)
         }
     }
 }

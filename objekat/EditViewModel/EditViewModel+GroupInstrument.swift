@@ -191,13 +191,6 @@ extension EditViewModel {
         return ancestors().contains { $0.isGroup && !$0.instruments.isEmpty }
     }
 
-    /// The on/off to hand the engine for a plugin of `hostID`: the user's choice, unless the chain is passive.
-    /// The hot pushes (a bypass with no recompile) go through here, otherwise a click would wake a passive FX.
-    func engineEnabled(_ enabled: Bool, onHost hostID: UUID) -> Bool {
-        guard enabled, let host = find(id: hostID) else { return enabled }
-        return !isChainPassive(host, ancestors: { ancestorChain(of: hostID) })
-    }
-
     /// Recompiles the rack of every object whose passivity changed since it was last pushed (a host that appeared,
     /// vanished or changed place). Cheap when nothing changed: one walk, no engine call.
     func refreshPassiveChains() {

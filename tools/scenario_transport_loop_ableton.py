@@ -113,7 +113,7 @@ def run(c, duration, events=(), period=0.02):
 
 def anomalies(samples, wraps=()):
     """The gaps beyond JUMP between the clock and the position, minus the expected returns `wraps` = [(from_end, to_start)].
-    The transport's readout stays frozen for ~200 ms after a play / seek (stock Tracktion: it ignores the play head for 200 ms
+    The transport's readout stays frozen for ~200 ms after a play / seek (it ignores the play head for 200 ms
     after a position change) and then catches up in ONE step: that catch-up is not a jump (a frozen run of F seconds followed
     by a step forward of about F + dt)."""
     out = []

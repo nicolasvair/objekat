@@ -24,7 +24,7 @@ import Foundation
 //
 // THE VALUE CONVENTION, decided here: a plugin parameter's curve is stored NORMALISED
 // 0…1 in the model (@see ParamRef.valueRange), and denormalised at push time. This is
-// necessary, not cosmetic: Tracktion normalises the parameters of an EXTERNAL plugin, but not
+// necessary, not cosmetic: the engine normalises the parameters of an EXTERNAL plugin, but not
 // those of a built-in, whose range is in real units (a frequency runs from 30 to 18000 Hz) and to
 // which the engine clamps everything pushed at it. Without this convention the same curve would
 // mean two things depending on the plugin's family, and the band's vertical axis would have no scale.
@@ -38,7 +38,7 @@ extension EditViewModel {
         let index: Int
         /// The readable name as the plugin announces it ("Frequency", "Mix"…).
         let name: String
-        /// The parameter's REAL range on the engine side. 0…1 for an AU/VST (Tracktion normalises them),
+        /// The parameter's REAL range on the engine side. 0…1 for an AU/VST (normalised by the engine),
         /// real units for a built-in.
         let range: ClosedRange<Float>
     }

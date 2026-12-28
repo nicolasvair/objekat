@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """An object written TWICE in the file under one id, side by side in a group or on the timeline (seen in a real project), is
-heard once, under both engines (2026-12-25).
+heard once.
 
-    objekat --headless --api --no-recent --virtual-audio [--engine=rust] --socket=/tmp/ro.sock
+    objekat --headless --api --no-recent --virtual-audio --socket=/tmp/ro.sock
     scenario_repeated_object.py /tmp/ro.sock
 """
 import json, math, os, sys, tempfile

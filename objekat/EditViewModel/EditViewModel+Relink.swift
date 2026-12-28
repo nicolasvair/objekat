@@ -8,15 +8,14 @@ import Foundation
 //
 // **THE MECHANISM, and it is the whole reason this file is not three lines long: a relink CREATES
 // the engine clip, it does not correct a path.** A file the engine cannot open makes
-// `addSoundObject` give up BEFORE the clip exists (@see OBJEngineCore.mm, addSoundObject:withID:),
+// `addSoundObject` give up BEFORE the clip exists (@see addSoundObject:withID:),
 // so an object whose file went missing is a GHOST down there — no clip, no chain, no fades, no
 // sends, no plugins. Writing a new path into the model would therefore mend the drawing and
 // nothing else: the object would still be silent, and silently so. What has to happen is the
 // birth of the whole object on the new file, which is exactly the gesture `applyConsolidateWave`
 // makes when a consolidated object is re-baked onto another wave (@see EditViewModel+Consolidate):
 // removeFromEngine → rewrite the kind → engineAddClip → reattach to the group or the stem →
-// syncSends → updateFade → pushAutomation. `rebuildClip` is that sequence, plus the fade SHAPES
-// (they live in the ObjWindowFade plugin, which is reborn with the object) — and the plugins come
+// syncSends. `rebuildClip` is that sequence — and the plugins come
 // back for free, `engineAddClip` calling `syncPlugins` for any object whose chain is not empty.
 // The model's `stateXML` is what they are rebuilt from, and it has survived: a ghost has no live
 // plugin for `withCapturedPluginStates` to overwrite it with.
@@ -537,18 +536,9 @@ extension EditViewModel {
         // From here on it is `applyConsolidateWave`'s sequence, word for word — the object is born,
         // then put back where it belongs, then given back everything the birth does not carry.
         engineAddClip(after, lane: carrierLane(for: id, fallback: after.lane))
-        if let parent = parentGroup(for: id) {
-            engine?.assignObject(id.uuidString, toGroupFolder: parent.id.uuidString)
-        } else if let sid = after.stemID {
-            engine?.assignObjects([id.uuidString], toStemID: sid.uuidString)
-        }
         syncSends(after)
-        engine?.updateFade(in: after.fadeIn, fadeOut: after.fadeOut, forID: id.uuidString)
         // The fade SHAPES travel beside the lengths and for the same reason the automation does:
-        // they live in the ObjWindowFade plugin, which was reborn a few lines above knowing
-        // nothing but two durations (@see pushFadeCurveTree).
-        pushFadeCurveTree(after)
-        pushAutomation(after)
+        // the object was reborn a few lines above.
         return true
     }
 

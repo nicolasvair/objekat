@@ -73,7 +73,7 @@ static std::map<juce::String, std::unique_ptr<juce::MidiOutput>>& objFeedbackOut
 
 // MARK: Control mapping — MIDI (docs/plan_midi_mapping.md 2.3 / 2.4, increment 2)
 //
-// The filter itself is `OBJControlMidiFilter` (above, the adapter of engine patch 0052) over `objctl::FilterCore`
+// The filter itself is `OBJControlMidiFilter` (above, the adapter) over `objctl::FilterCore`
 // (OBJControlMidiFilter.h, where the rules are). What is here is the main thread's half: the snapshot that says which
 // sources are mapped, and the drain that hands the consumed messages to Swift.
 

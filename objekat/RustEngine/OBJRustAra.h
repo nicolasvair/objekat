@@ -44,7 +44,7 @@ static juce::String araKey(NSString* uuid) { return rustJ(uuid) + "/ara"; }
 }
 - (void)removeARASourceForObjectID:(NSString*)uuid { [self closeARAEditorForObjectID:uuid]; _bay->drop(araKey(uuid)); }
 - (void)tendARA {
-    if (_bay->docs.empty()) return; _bay->time = { _tempo, (int) _num, (int) _den }; __unsafe_unretained OBJRustEngine* me = self;
+    if (_bay->docs.empty()) return; _bay->time = { _tempo, (int) _num, (int) _den }; __unsafe_unretained OBJEngineCore* me = self;
     _bay->tick([me](const juce::String& k) { if (me->_onARAContentChanged) me->_onARAContentChanged(rustNS(k.upToLastOccurrenceOf("/", false, false))); },
                [me](int kind, double a, double b) { if (me->_onARATransportRequest) me->_onARATransportRequest(kind, a, b); });
 }
@@ -89,8 +89,8 @@ static juce::String araKey(NSString* uuid) { return rustJ(uuid) + "/ara"; }
     if (auto it = _windows.find(k); it != _windows.end()) { it->second->setVisible(true); it->second->toFront(true); return; }
     auto* editor = s->p->hasEditor() ? s->p->createEditorIfNeeded() : nullptr; if (!editor) return;
     std::vector<juce::Component*> open; for (auto& [o, w] : _windows) open.push_back(w.get());
-    __unsafe_unretained OBJRustEngine* me = self; _araEditors[rustJ(uuid)] = k;
-    _windows[k].reset(objMakePluginEditorWindow(k.toStdString(), s->name, editor, true, !_editorsSunk, color, open, [me, k] { OBJRustEngine* e = me; NSString* n = rustNS(k); [e closePluginEditor:n]; }));
+    __unsafe_unretained OBJEngineCore* me = self; _araEditors[rustJ(uuid)] = k;
+    _windows[k].reset(objMakePluginEditorWindow(k.toStdString(), s->name, editor, true, !_editorsSunk, color, open, [me, k] { OBJEngineCore* e = me; NSString* n = rustNS(k); [e closePluginEditor:n]; }));
     if (_onEditorVisibilityChanged) _onEditorVisibilityChanged(sourceKey, YES);
     [self notifyARASelection:@[ uuid ]];
 }

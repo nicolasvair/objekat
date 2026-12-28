@@ -4,11 +4,11 @@ import Foundation
 // `AutomationPoint.c` field into a shape.
 //
 // The shape itself lives in `AutomationCurveShape` (the rational tension family, October 2026).
-// It used to be a line-by-line port of Tracktion's bézier (`tracktion_Bezier.h`), whose
+// It used to be a bézier whose
 // |c| > 0.5 regime held a plateau and then jumped — the "clips violently" of the ⌥ bend. The
-// engine still evaluates its own bézier, so it is never handed a bent segment any more: the push
+// engine does not know the family, so it is never handed a bent segment any more: the push
 // SAMPLES each one into straight pieces (@see AutomationCurveShape.engineSegments,
-// EditViewModel.engineCurvePoints). What the editor draws through this function is therefore
+// EditViewModel.modelCurvePoints). What the editor draws through this function is therefore
 // what the engine plays, within the sampling tolerance.
 //
 // The convention kept: `c` belongs to the LEFT point of the segment; 0 = straight; c > 0 holds

@@ -11,10 +11,10 @@ import Perception
 // a fade, a transition or a mastering chain can be judged without waiting for the end.
 //
 // WHAT MAKES IT CHEAP, and it is worth knowing before touching anything here: the engine's
-// temporary wave is a VALID wave from end to end. Tracktion's `AudioFileWriter` rewrites the
-// header with the current length every six seconds of audio (`numSamplesPerFlush`) and seeks back
+// temporary wave is a VALID wave from end to end. Its writer rewrites the
+// header with the current length every six seconds of audio and seeks back
 // to go on writing — so a plain `AVAudioFile` opened on the file in progress reads exactly what
-// has been flushed, and reading it again later sees more. No engine patch, no partial-header
+// has been flushed, and reading it again later sees more. No partial-header
 // parsing, no second copy of the audio in memory: the file is the buffer.
 //
 // The price of that is granularity: nothing can be heard before the first flush, so the first six
@@ -26,7 +26,7 @@ import Perception
 // A FLAC export is listened to the same way: the engine renders a WAV and the FLAC is only made
 // from it at the end (@see FlacConverter, EditViewModel+Export), precisely so that this holds.
 //
-// Deliberately NOT the project's engine: Tracktion is either rendering or playing something else,
+// Deliberately NOT the project's engine: the engine is either rendering or playing something else,
 // and the two must not be entangled. A separate `AVAudioEngine` is one more client of the device,
 // which CoreAudio has always allowed.
 //

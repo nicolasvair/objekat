@@ -12,7 +12,7 @@ asserted of them with no screen:
     buckets have been filled. Caught mid-flight, that number is strictly between nothing and all
     of it — which is the only way to prove growth rather than a drawing made at the end;
   • the file can be LISTENED to while it is written: the render's temporary wave is a valid wave
-    from end to end (Tracktion's writer rewrites its header every six seconds of audio), so
+    from end to end (its writer rewrites its header every six seconds of audio), so
     `audible_seconds` climbs during the render and stops short of the whole — the render runs
     ahead of the flush.
 

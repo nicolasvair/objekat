@@ -8,7 +8,7 @@ the first time: nothing is left out but the ids of what a mirror holds, which ar
 exports. The three instances hold the same content four seconds apart: their exports must be the same samples.
 
     ./scenario_undo_in_consolidate.py /path/to/objekat.app [basic|opening|closing|nested|plugin|outside|empty|many|saved|rendering|anyhow]
-                                                                                       (ENGINE=rust for the other engine)
+
 
 Exit: 0 if every assertion passes.
 """
@@ -39,7 +39,7 @@ def app():
     serial += 1
     sock = "/tmp/obju%d-%d.sock" % (os.getpid(), serial)
     p = subprocess.Popen([BIN, "--headless", "--api", "--no-recent", "--language=en", "--socket=" + sock,
-                          "--virtual-audio=bs:256"] + ["--engine=" + os.environ.get("ENGINE", "tracktion")],
+                          "--virtual-audio=bs:256"],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ, OBJ_SKIP_REAL_CARD="1"))
     atexit.register(p.kill)
     for _ in range(240):
@@ -602,7 +602,7 @@ def rendering():
     """⌘Z while the closing is being rendered: the closing is what goes back, the object stays open."""
     a = app()
     new(a, "rendering")
-    long = 3000 if os.environ.get("ENGINE") == "rust" else 200
+    long = 3000
     x = a("object.add", path=tone(220, long), lane=0, start=0)["id"]
     y = a("object.add", path=tone(330, long), lane=1, start=0)["id"]
     i = a("group.create", ids=[x, y])["id"]

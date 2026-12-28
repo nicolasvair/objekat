@@ -14,49 +14,6 @@ extension EditViewModel {
         object.sendPosition(auxID: send.auxID) != .end || !send.followsMix || !send.plugins.isEmpty
     }
 
-    /// The engine's code for the place of a send (OBJBridgeSendPlugin::TapPosition).
-    func enginePosition(of key: SendKey) -> Int {
-        guard let object = find(id: key.sender), let send = object.sends.first(where: { $0.auxID == key.aux }) else { return 0 }
-        switch object.sendPosition(auxID: key.aux) {
-        case .input?: return 2
-        case .chain?: return 3
-        default:      return Self.tapsBeforeFader(send, of: object) ? 1 : 0
-        }
-    }
-
-    /// The groups a send goes through on its way: those that hold the sender and not the aux, nearest first.
-    func groupsBetween(sender: UUID, aux: UUID) -> [UUID] {
-        let parents = parentIDMap()
-        var above: Set<UUID> = []
-        var a = parents[aux]
-        while let x = a { above.insert(x); a = parents[x] }
-        var out: [UUID] = []
-        var g = parents[sender]
-        while let x = g, !above.contains(x) { out.append(x); g = parents[x] }
-        return out
-    }
-
-    /// Pushes the mix of `object` to the sends that take it from the model. Free when none does.
-    func pushFollowMix(_ object: SoundObject) {
-        guard let engine, followMixKeys.contains(object.id) else { return }
-        func points(_ ref: ParamRef) -> [[String: Any]] {
-            // A controller holds the parameter: the value it writes rules, like on the object's own fader.
-            guard !controlRuntime.automationOverrides.contains(where: { $0.objectID == object.id && $0.ref == ref }) else { return [] }
-            return modelCurvePoints(ref, on: object)
-        }
-        engine.setFollowMixForID(object.id.uuidString, gainDb: object.volume, pan: object.pan,
-                                 gainPoints: points(.volume), panPoints: points(.pan))
-    }
-
-    /// Before the engine lays the sends: the objects they follow, and their mix.
-    func settleFollowMixes(_ sends: [SendKey]) {
-        followMixKeys = sends.reduce(into: []) { keys, s in
-            keys.insert(s.sender)
-            keys.formUnion(groupsBetween(sender: s.sender, aux: s.aux))
-        }
-        for id in followMixKeys { if let o = find(id: id) { pushFollowMix(o) } }
-    }
-
     /// The switch of a send. False: no such send. Takes no undo point.
     @discardableResult
     func setSendFollowsMix(from objectID: UUID, to auxID: UUID, _ follows: Bool) -> Bool {

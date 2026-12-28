@@ -3,9 +3,9 @@ import AppKit
 
 // MARK: - A volume that goes: let its files go, and take them back when it returns
 //
-// WHY. A file the engine plays is held open — and until engine patch 0054 it was MEMORY-MAPPED, so forcing a
-// volume out from under it killed the process (SIGBUS on the next touch of a mapped page). 0054 removes the
-// crash: outside the boot disk, files are read through ordinary descriptors, which a vanished volume turns
+// WHY. A file the engine plays is held open — and were it MEMORY-MAPPED, forcing a
+// volume out from under it would kill the process (SIGBUS on the next touch of a mapped page). So,
+// outside the boot disk, files are read through ordinary descriptors, which a vanished volume turns
 // into read errors. What is left is the other half of the story:
 //
 //   • a descriptor keeps the volume BUSY, so a normal eject is refused (and the user forces it);
@@ -254,7 +254,7 @@ extension EditViewModel {
         var open = openFileCount(under: volume)
         if open > 0 {
             // The graph a rebuild replaced lingers in the player's lock-free slot until the audio thread has
-            // swapped to the new one and somebody frees it (engine patch 0054): try again at every tick.
+            // swapped to the new one and somebody frees it: try again at every tick.
             engine?.releaseStalePlaybackGraph()
             videoFilesHook?(volume)   // a frame that was being drawn may have opened its player again
             open = openFileCount(under: volume)
@@ -320,7 +320,7 @@ extension EditViewModel {
     // MARK: - 2. A volume went without being asked
 
     /// `didUnmount` : whatever of the volume's objects is still alive is released now. Nothing can crash any
-    /// more (patch 0054); what has to hold is the invariant "offline ⇒ ghost", on which the remount rests.
+    /// more; what has to hold is the invariant "offline ⇒ ghost", on which the remount rests.
     /// Called BEFORE the rescan that paints the red.
     func volumeDidUnmount(_ volume: String) {
         guard !isLoadingProject else { return }
@@ -401,11 +401,9 @@ extension EditViewModel {
         }
         if !relaunchedIDs.isEmpty {
             for key in Array(book.released.keys) { book.released[key]?.removeAll { relaunchedIDs.contains($0) } }
-            // The Rust engine reads the document, and nothing in it says an object has its file back.
-            if OBJRustEngine.current() != nil {
-                for clip in allClips where relaunchedIDs.contains(clip.id) {
-                    if case .clip(let path, _, _, _, _) = clip.kind { engine?.refreshSourceFile(atPath: path) }
-                }
+            // The engine reads the document, and nothing in it says an object has its file back.
+            for clip in allClips where relaunchedIDs.contains(clip.id) {
+                if case .clip(let path, _, _, _, _) = clip.kind { engine?.refreshSourceFile(atPath: path) }
             }
         }
         for volume in Set(waiting.values) { videoFilesHook?(volume) }

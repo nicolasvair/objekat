@@ -82,7 +82,6 @@ extension EditViewModel {
             lanes.append(.init(kind: kind, points: bounded.sorted { $0.beat < $1.beat }))
             obj.setMidiExpressions(lanes)
         }
-        if let obj = find(id: id) { syncMidiNotes(obj) }
         // The lane emptied stays in front of the hand.
         if midiExpressionShownByClip[id] == nil { midiExpressionShownByClip[id] = kind.code }
         isDirty = true

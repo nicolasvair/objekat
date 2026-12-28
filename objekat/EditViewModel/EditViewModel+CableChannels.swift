@@ -257,7 +257,6 @@ extension EditViewModel {
     func resetFileChannelMode(host hostID: UUID) {
         guard find(id: hostID) != nil else { return }
         update(id: hostID) { $0.channelMode = .lr }
-        engine?.updateChannelMode(ChannelMode.lr.engineCode, forID: hostID.uuidString)
     }
 
     // MARK: - Writing
@@ -308,7 +307,6 @@ extension EditViewModel {
         if info.fileLevel {
             let mode = ChannelMode(fold: choice.fold)
             update(id: hostID) { $0.channelMode = mode }
-            engine?.updateChannelMode(mode.engineCode, forID: hostID.uuidString)
             if let pid = clearing {
                 updateChainPlugins(hostID) { $0 = Self.clearingMonoFold(of: pid, in: $0) }
                 compileRack(objectID: hostID)

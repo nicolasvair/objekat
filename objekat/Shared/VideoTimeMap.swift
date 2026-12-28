@@ -18,7 +18,7 @@ import Foundation
 //     - a LOOPING group (IN/OUT range, local to the group) folds `t` back onto its slice. The fold
 //       is the engine's: the container's offset is `max(0, start − IN)`, so the grid of repeats
 //       starts at `min(start, start + IN)` and the material at IN lands at the start of each period
-//       (`refreshContainerSpanForKey:`, `ContainerClipNode.cpp:224`) — written the same way in
+//       — written the same way in
 //       `GroupWaveformView.expand` (`origin = min(0, r.start)`), so the picture, the drawn composite
 //       and the sound are one definition seen three times.
 //   then the picture's own window [start, start + duration[ — negative starts included: `t − start`
@@ -56,7 +56,7 @@ nonisolated struct VideoGroupWindow: Equatable, Sendable {
     /// index builder fills it from `AudibilitySnapshot.isSilenced`, never from the object's flag alone.
     var isMuted: Bool = false
     /// The group's own fades, over ITS window (lengths in seconds, with their shapes): they multiply the
-    /// opacity of every picture below it, as `ObjWindowFade` multiplies the sound. An infinite group has
+    /// opacity of every picture below it, as the engine multiplies the sound. An infinite group has
     /// no window, hence no fade.
     var fadeIn: Double = 0
     var fadeOut: Double = 0

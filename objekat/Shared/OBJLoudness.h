@@ -3,9 +3,8 @@
 //  objekat
 //
 //  The signal half of a loudness measurement (ITU-R BS.1770-4 / EBU R128): K-weighting, energy
-//  per 100 ms sub-block, and true peak. Plain C, header only, no JUCE, no Tracktion — which is the
-//  whole point of it being here and not in OBJEngineCore.mm: there is ONE implementation, called
-//  by the export's tap (OBJExportTap, on the render thread) AND by tools/test_loudness.swift
+//  per 100 ms sub-block, and true peak. Plain C, header only, no JUCE: there is ONE implementation, called
+//  by the export's tap (OBJRenderTap.h, on the render thread) AND by tools/test_loudness.swift
 //  (`swiftc -import-objc-header`), so that what the tests measure is what the app measures.
 //
 //  What lives elsewhere: the gating, the momentary / short-term windows, the integrated value and

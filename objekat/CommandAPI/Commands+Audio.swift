@@ -53,7 +53,6 @@ extension CommandRegistry {
             }
             let before = AudioDeviceStatus.shared.generation
             try Self.requireCardFree(.buffer)
-            AudioLockKeeper.shared.noteChosen(byScript: true, bufferOnly: true)
             AudioLockKeeper.shared.noteBuffer(frames)
             engine.setBufferSize(frames)
             AudioLockKeeper.shared.chosen()
@@ -97,7 +96,6 @@ extension CommandRegistry {
             }
             let before = AudioDeviceStatus.shared.generation
             try Self.requireCardFree(.output)
-            AudioLockKeeper.shared.noteChosen(byScript: true, bufferOnly: false)
             engine.setOutputDevice(name)
             AudioLockKeeper.shared.chosen()
             let settled = await Self.awaitDeviceSettled(from: before)

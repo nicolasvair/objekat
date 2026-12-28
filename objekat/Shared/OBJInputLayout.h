@@ -4,8 +4,8 @@
 //
 //  How the sound card's INPUT channels are described to the engine, decided from three things — how
 //  many channels the card offers, which of them are open right now, and which neighbouring pairs the
-//  user declared as stereo. Plain C++17, header only, no JUCE, no Tracktion: there is ONE
-//  implementation, called by OBJEngineCore.mm (`OBJEngineBehaviour::describeWaveDevices`) AND by
+//  user declared as stereo. Plain C++17, header only, no JUCE: there is ONE
+//  implementation, called by OBJCards.h AND by
 //  tools/test_input_layout.cpp, so what the test asserts is what the engine describes.
 //
 //  WHY EVERYTHING IS DESCRIBED UP FRONT. A recording input is either one channel (mono) or two

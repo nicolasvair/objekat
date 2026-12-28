@@ -129,7 +129,7 @@ extension EditViewModel {
         // The markers of the sends that went with the aux go too (a marker needs its send).
         items = Self.sanitisingSendMarkers(result.items).items
         // The Rust engine has no `removeAux` purge: each chain is told again without what its send carried.
-        if OBJRustEngine.current() != nil { for id in carriers { compileRack(objectID: id) } }
+        for id in carriers { compileRack(objectID: id) }
         isDirty = true
         NSLog("[SENDS] purged %d send(s) and %d automation lane(s) aimed at a deleted aux", result.sends, result.lanes)
     }

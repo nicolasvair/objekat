@@ -12,7 +12,7 @@ import Foundation
 // other curve. Without a curve, W(t) = t × speedRatio — the static varispeed.
 //
 // TWO MIRRORS must stay identical, and that is why this is one unit and not a helper per caller:
-//   • the engine (`ClipTimeWarp`, engine patch 0055) reads the source through the same W, from
+//   • the engine (`ClipTimeWarp`) reads the source through the same W, from
 //     the SAME knots this file produces (`engineString`);
 //   • the model's geometry — the duration, the waveform, the cut, the trims — reads W here.
 // A curved segment is therefore never integrated "exactly" on one side and sampled on the other:

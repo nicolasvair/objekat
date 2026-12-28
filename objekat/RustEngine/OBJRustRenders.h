@@ -55,7 +55,7 @@
     }
     for (int k = 0; k < b->plugins(); ++k) { if (r->cancelled) return NO; dispatch_sync(dispatch_get_main_queue(), ^{ b->open(k, *_rack); }); }
     if (b->plugins() > 0) for (int k = 0; k < 30 && !r->cancelled; ++k) juce::Thread::sleep(10);                          // some finish taking their state on the main thread's next turns
-    // Melodyne reads the frozen archive, or listens to the file again: nothing is rendered before it is done (as Tracktion's ARANode).
+    // Melodyne reads the frozen archive, or listens to the file again: nothing is rendered before it is done.
     for (__block bool busy = true; busy;) { if (r->cancelled) return NO; dispatch_sync(dispatch_get_main_queue(), ^{ busy = b->analysing(); }); if (busy) juce::Thread::sleep(50); }
     dispatch_sync(dispatch_get_main_queue(), ^{ b->fit(); });
     const double t1 = juce::Time::getMillisecondCounterHiRes();
@@ -70,11 +70,11 @@
     std::unique_ptr<juce::AudioFormatWriter> w; if (stream) { if (flac) w = juce::FlacAudioFormat().createWriterFor(stream, options); else w = OBJWavAudioFormat().createWriterFor(stream, options); }
     if (!w) { r->error = "Le moteur n'a pas pu préparer le rendu."; return NO; }
     if (r->tap) r->tap->reset(2, r->sr, total);
-    // Tracktion's own dither (tracktion_Ditherer.h): shaped noise, one step wide; an exact silence stays one.
+    // Tracktion Engine's dither (GPLv3, see NOTICE): shaped noise, one step wide; an exact silence stays one.
     struct Dither { float amp, off, s1 = 0, s2 = 0; juce::Random rnd; float was = 0;
         void run(float* x, int n) { for (int i = 0; i < n; ++i) { const float now = rnd.nextFloat(), d = off + amp * (now - was); was = now; float in = x[i]; const bool real = std::abs(in) > 0.000001f; in += 0.5f * (s1 + s1 - s2); const float out = in + d; if (real) x[i] = out; s2 = s1; s1 = in - out; } } };
     const float step = 1.0f / std::pow(2.0f, (float) (bits - 1)); Dither d[2] = { { step, step * 0.5f }, { step, step * 0.5f } };
-    // A bake lets its chain ring past the end, as long as its plugins say, and stops at the first silence (Tracktion's rule, -70 dB).
+    // A bake lets its chain ring past the end, as long as its plugins say, and stops at the first silence (-70 dB).
     int64_t last = total; if (r->ring) last += std::llround(b->tail() * r->sr);
     bool wrote = true, silent = false; int64_t heard = 0;
     const bool whole = b->run(from, last, [&](int64_t at, float* const* ch, int n) {
@@ -84,7 +84,7 @@
         r->progress = (float) ((double) (at + n) / (double) std::max<int64_t>(1, total));
         const juce::AudioBuffer<float> view(ch, 2, n); if (r->tap) r->tap->addBlock(at, view, 0, n);
         wrote = w->writeFromAudioSampleBuffer(view, 0, n);
-        // A WAV can be listened to while it grows: its header is brought up to date as often as Tracktion's.
+        // A WAV can be listened to while it grows: its header is brought up to date every six seconds of audio.
         if (!flac && at + n >= heard + std::llround(6 * r->sr)) { heard = at + n; w->flush(); }
         return wrote && !r->cancelled.load(); });
     if (!wrote) r->error = "Écriture impossible (disque plein ?).";
@@ -95,7 +95,7 @@
     return (whole || silent) && wrote;
 }
 
-// MARK: The mix. `onEditCopy` NO (render the live project) has no meaning here: a render always has its own copy.
+// MARK: The mix. `onEditCopy` NO (render the live project) changes nothing here: a render always has its own copy.
 
 - (void)exportMixToFileAsync:(NSString*)f start:(double)a end:(double)b sampleRate:(double)sr bitDepth:(NSInteger)bits dithering:(BOOL)d onEditCopy:(BOOL)c completion:(void (^)(BOOL, NSString*))done {
     if (!(b > a)) { if (done) done(NO, @"La sélection temporelle est vide."); return; }

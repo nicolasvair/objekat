@@ -4,7 +4,7 @@
 compared, sample by sample, with the same passage played without a cut. The matter is a noise, so any sample lost, doubled or
 laid elsewhere shows.
 
-    ./scenario_live_cut.py /path/to/objekat.app [plain|fast|group|...]      (ENGINE=rust for the other engine)
+    ./scenario_live_cut.py /path/to/objekat.app [plain|fast|group|...]
 
 Exit: 0 if every assertion passes.
 """
@@ -35,7 +35,7 @@ def app(bs=256, *more):
     serial += 1
     sock = "/tmp/objct%d-%d.sock" % (os.getpid(), serial)
     p = subprocess.Popen([BIN, "--headless", "--api", "--no-recent", "--language=en", "--socket=" + sock,
-                          "--virtual-audio=bs:%d" % bs, *more] + ["--engine=" + os.environ.get("ENGINE", "tracktion")],
+                          "--virtual-audio=bs:%d" % bs, *more],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     atexit.register(p.kill)
     for _ in range(240):

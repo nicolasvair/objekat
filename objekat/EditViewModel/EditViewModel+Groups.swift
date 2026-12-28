@@ -5,65 +5,14 @@ extension EditViewModel {
 
     // MARK: - Internal engine sync
 
-    /// Pushes the group's window to the engine (the [start,end] bounds + fades) onto the
-    /// window+fade plugin at the end of the folder's chain. Restores the non-destructive windowing of
-    /// the old ContainerClip + the bus fade (post-returns). To be called at creation, at
-    /// move/resize (through syncPosition) and at a change of fade.
-    /// A group marked INFINITE ignores its bounds: a [0, ∞) window with no fades — its inside
-    /// is open onto the whole timeline (like an infinite aux, see `syncAuxWindow`). Without this the
-    /// folder's gate went on cutting the children at the group's old bounds.
-    ///
-    /// A group a DIRECT SOLO goes through is pushed the same open window for as long as the solo
-    /// lasts, so the soloed child is heard even where it hangs past the group's edge — the model's
-    /// window is left alone, only the engine's is lifted (@see soloOpensWindow and the header of
-    /// EditViewModel+Audibility). Read HERE, at the one door, so that a move, a crop or a fade made
-    /// during the solo does not close it again behind the hand's back.
-    func syncGroupWindow(_ group: SoundObject) {
-        guard case .group = group.kind else { return }
-        if group.isInfinite || soloOpensWindow(of: group) {
-            // No window = nothing to overrun: the loop means nothing here, even if the
-            // model still carried it (@see setObjectInfinite, which turns it off along the way).
-            // A solo never opens a LOOPING group (`soloOpensWindow` refuses it), so dropping the
-            // loop here never silences a repeat the solo was meant to let through.
-            engine?.updateGroupWindow(group.id.uuidString,
-                                      start: 0, end: Self.infiniteWindowEnd,
-                                      fadeIn: 0, fadeOut: 0, loopEnabled: false,
-                                      loopStart: 0, loopEnd: 0)
-        } else {
-            // IN/OUT bounds converted into ABSOLUTE EDIT seconds (+ startTime): the model carries
-            // them LOCALLY (0 = the start of the group), but a group's container has its own
-            // start as its offset — local time = EDIT time, and its children live there at their
-            // absolute position. Giving the range in local terms therefore pointed at a region of the timeline where
-            // there is nothing (the group fell entirely silent as soon as it did not start at 0).
-            // @see SoundObject.loopRangeStart, refreshContainerSpanForKey:, [[loop-item-plan]]
-            engine?.updateGroupWindow(group.id.uuidString,
-                                      start: group.startTime,
-                                      end: group.startTime + group.duration,
-                                      fadeIn: group.fadeIn,
-                                      fadeOut: group.fadeOut, loopEnabled: group.loopEnabled,
-                                      loopStart: group.startTime + (group.loopRangeStart ?? 0),
-                                      loopEnd: group.startTime + (group.loopRangeEnd ?? group.duration))
-        }
-    }
-
-    /// Rebuilds a group in the engine on the folder model: a submix FolderTrack,
-    /// its child clips moved into it (each on its own track, at an absolute position), its sub-groups
-    /// = nested folders. `absoluteParentStart` is no longer used (absolute positions);
+    /// Gives a group to the engine, its children (absolute positions) and its sub-groups with it. `absoluteParentStart` is no longer used (absolute positions);
     /// kept for the callers' compatibility.
     func syncAddGroup(_ group: SoundObject,
                       children: [SoundObject],
                       parentGroupID: String?,
                       absoluteParentStart: Double) {
-        guard let engine else { return }
+        guard engine != nil else { return }
 
-        // The group is a ContainerClip laid on the track of ITS lane (the parent's when it
-        // is nested: it will be moved into the parent container just afterwards anyway).
-        engine.createGroupFolder(group.id.uuidString, lane: group.lane)
-        // The bus fader (gain/pan) = an ObjGainPlugin on the folder.
-        engine.updateVolume(engineVolume(for: group), pan: group.pan,
-                            forID: group.id.uuidString)
-        // The group's window (bounds) + fades = the window+fade plugin at the end of the folder's chain.
-        syncGroupWindow(group)
 
         // Children: each object is born on a track of the pool at its absolute position, then is
         // moved into the container; a sub-group = a nested container (recursion).
@@ -75,19 +24,15 @@ extension EditViewModel {
                 // the GROUP's lane: the clip is born on a track that already exists, before being
                 // moved into the container (its model lane is relative to the group).
                 engineAddClip(child, lane: group.lane)
-                engine.assignObject(child.id.uuidString, toGroupFolder: group.id.uuidString)
                 syncSends(child)
             case .midiClip:
                 // the GROUP's lane, like a clip: the MIDI object is born on a track that already
                 // exists, before being moved into the container.
                 engineAddMidiClip(child, lane: group.lane)
-                engine.assignObject(child.id.uuidString, toGroupFolder: group.id.uuidString)
                 syncSends(child)
             case .aux:
-                // the GROUP's lane, as for a clip: the aux only passes through an
-                // existing track before assignObject moves it into the container.
+                // the GROUP's lane, as for a clip
                 engineAddAux(child, lane: group.lane)
-                engine.assignObject(child.id.uuidString, toGroupFolder: group.id.uuidString)
             case .group(let grandchildren, _):
                 syncAddGroup(child, children: grandchildren,
                              parentGroupID: group.id.uuidString,
@@ -97,11 +42,6 @@ extension EditViewModel {
 
         // The routing of the folder ITSELF: into the parent folder (nesting) or into its stem.
         // Done AFTER the children are added → the children follow the folder as it moves.
-        if let parentID = parentGroupID {
-            engine.assignObject(group.id.uuidString, toGroupFolder: parentID)
-        } else if let sid = group.stemID {
-            engine.assignObjects([group.id.uuidString], toStemID: sid.uuidString)
-        }
 
         // The group's INSTRUMENT first (slot 0 of the container's chain), then the FX behind it. A group
         // with no child has no graph node: the instrument is still instantiated, ready for its editor.
@@ -204,29 +144,18 @@ extension EditViewModel {
             break   // a picture has no engine object (@see engineAddClip)
         case .clip:
             engineAddClip(child)   // the clip is absolute on its track
-            engine?.assignObject(child.id.uuidString, toGroupFolder: toGroupID.uuidString)
             syncSends(child)
         case .midiClip:
             engineAddMidiClip(child)
-            engine?.assignObject(child.id.uuidString, toGroupFolder: toGroupID.uuidString)
             syncSends(child)
         case .aux:
             engineAddAux(child)
-            engine?.assignObject(child.id.uuidString, toGroupFolder: toGroupID.uuidString)
         case .group(let grandchildren, _):
             // A child group: a nested folder + a recursive sync of the descendants.
             syncAddGroup(child, children: grandchildren,
                          parentGroupID: toGroupID.uuidString,
                          absoluteParentStart: group.startTime)
         }
-        // The carrying plugins have just been born (and the sends just wired): the sub-tree's curves
-        // are to be pushed again, as `syncAdd` does for a top-level object.
-        pushAutomationTree(child)
-        // And the fades' SHAPES, which travel beside them and for the same reason: the window
-        // plugin is reborn with the object, straight, and only the model knows it was bent.
-        // Without this, a group split inside another lost the shape of the edges the cut left
-        // alone (@see pushFadeCurveTree, and `syncAdd` which does the same at the top level).
-        pushFadeCurveTree(child)
         isDirty = true
     }
 
@@ -645,12 +574,6 @@ extension EditViewModel {
         guard let group = find(id: id),
               case .group(let children, _) = group.kind else { return }
 
-        // The children's tracks PERSIST: disbandGroupFolder brings the direct members up
-        // to the folder's parent (the enclosing folder, the stem, or the root) and deletes the folder.
-        // No engine re-sync → no capture/restoration of plugins needed.
-        let directChildIDs = children.map { $0.id.uuidString }
-        engine?.disbandGroupFolder(id.uuidString, memberIDs: directChildIDs)
-
         // Model: the children brought up. Their lane made absolute (+ group.lane), their startTime already absolute,
         // their stemID aligned on the group's (consistent with the engine: they inherit the parent folder's).
         let restored: [SoundObject] = children.map {
@@ -928,9 +851,6 @@ extension EditViewModel {
             for obj in ejected {
                 items.append(obj)
                 syncAdd(obj)
-                if obj.isClip || obj.isMIDI {
-                    engine?.updateFade(in: obj.fadeIn, fadeOut: obj.fadeOut, forID: obj.id.uuidString)
-                }
             }
             // A pose OVERWRITES, wherever it lands (the same rule as `reparentToGroup`, as the move
             // within a level and as `altEjectFromGroup`): an object brought up to the root over a

@@ -40,10 +40,6 @@ nonisolated struct LaunchArguments: Sendable {
     var headless: Bool { flag("headless") }
     var noAudio: Bool { flag("no-audio") }
 
-    /// `--engine=rust` or `--engine=tracktion`: the audio engine of THIS launch, whatever the setting says. nil = the
-    /// setting decides (@see `AudioEngineChoice`).
-    var engine: String? { value("engine") }
-
     /// Replaces every sound card with a virtual one, paced on the wall clock and fed synthetic
     /// inputs — audio tests with no hardware (@see `OBJVirtualAudioDevice.h`). `--virtual-audio`
     /// alone takes the defaults; `--virtual-audio=in:4,out:2,sr:48000,bs:256,inlat:64,outlat:96`
@@ -56,7 +52,7 @@ nonisolated struct LaunchArguments: Sendable {
     }
 
     /// Adds ONE in-process MIDI input, "OBJ Virtual MIDI", that `midi.virtual.send` feeds — MIDI tests with no
-    /// hardware. Nothing about MIDI devices is ever written to Settings.xml (@see `OBJPropertyStorage`).
+    /// hardware. Nothing about MIDI devices is ever remembered.
     var virtualMidi: Bool { flag("virtual-midi") }
 
     /// Writes NOTHING into "Recent Projects" during this launch. A test opens and saves throwaway

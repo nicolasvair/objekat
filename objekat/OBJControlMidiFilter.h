@@ -1,9 +1,8 @@
 // OBJControlMidiFilter.h — what decides, for each incoming MIDI message, « mine or the instruments' »
 // (docs/plan_midi_mapping.md, 2.3 / 2.4, increment 2).
 //
-// PURE C++17 — no JUCE, no Tracktion, no Foundation — so that its rules can be compiled and asserted alone
-// (tools/test_control_midi_filter.cpp). The engine's side is a thin adapter in OBJEngineCore.mm: it derives
-// tracktion's `MidiInputMessageFilter` (engine patch 0052), turns a `juce::MidiMessage` into the plain numbers
+// PURE C++17 — no JUCE, no Foundation — so that its rules can be compiled and asserted alone
+// (tools/test_control_midi_filter.cpp). The engine's side is a thin adapter in OBJCardHelpers.h: it turns a `juce::MidiMessage` into the plain numbers
 // below and calls `decide`.
 //
 // ═══ The rules ═══

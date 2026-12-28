@@ -5,7 +5,7 @@ import Foundation
 // A stereo clip can be heard through its left channel alone, its right alone, or their mono sum —
 // on both sides, per clip, the file never touched. The model keeps it in `SoundObject.channelMode`
 // (LR = the key absent from the session); the engine carries it as a small service plugin at the
-// HEAD of the clip's chain (@see OBJChannelModePlugin.h), which exists only while the mode is not
+// HEAD of the clip's chain which exists only while the mode is not
 // LR. Export and consolidation follow for free: they render the engine's graph.
 //
 // The eligibility rule is ONE function, `channelModeRefusal`, read by every door — the inspector
@@ -50,7 +50,6 @@ extension EditViewModel {
         pushUndo()
         for id in changing {
             update(id: id) { $0.channelMode = mode }
-            engine?.updateChannelMode(mode.engineCode, forID: id.uuidString)
         }
         isDirty = true
         return changing
@@ -62,8 +61,8 @@ extension EditViewModel {
         !setChannelMode(ids: [id], mode: mode).isEmpty
     }
 
-    /// What the ENGINE is playing for `id` (0 = LR, when it carries no plugin) — read back by the
-    /// API so a script can assert the model and the engine agree.
+    /// What the ENGINE is playing for `id` (0 = LR) — read back by the API so a script can assert the model and the
+    /// engine agree.
     func engineChannelMode(for id: UUID) -> Int {
         Int(engine?.channelMode(forID: id.uuidString) ?? 0)
     }

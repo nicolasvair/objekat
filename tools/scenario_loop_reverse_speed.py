@@ -7,7 +7,7 @@ place wrong by one sample shows. With no speed in play the matter is a noise as 
 rings over some thirty samples of FILE around a jump: 48 of them are left out on each side of a lap's seam (96 for a consolidated clip, read twice,
 and at the file's own bare ends), nothing else.
 
-    ./scenario_loop_reverse_speed.py /path/to/objekat.app [combos|edges|bounds|cut|...]      (ENGINE=rust for the other engine)
+    ./scenario_loop_reverse_speed.py /path/to/objekat.app [combos|edges|bounds|cut|...]
 
 Exit: 0 if every assertion passes.
 """
@@ -43,7 +43,7 @@ def app(*more):
     serial += 1
     sock = "/tmp/objl%d-%d.sock" % (os.getpid(), serial)
     p = subprocess.Popen([BIN, "--headless", "--api", "--no-recent", "--language=en", "--socket=" + sock,
-                          "--virtual-audio=bs:256", *more] + ["--engine=" + os.environ.get("ENGINE", "tracktion")],
+                          "--virtual-audio=bs:256", *more],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ, OBJ_SKIP_REAL_CARD="1"))
     atexit.register(p.kill)
     for _ in range(240):

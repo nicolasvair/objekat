@@ -157,30 +157,14 @@ def live(tag, host, plugin):
 
 
 def live_once(host, plugin):
-    if cli.on_rust():              # `plugin` is transparent and last: what comes out is what reached it
-        send("perf.audio_probe", {"action": "reset"})
-        send("transport.seek", {"seconds": 0.0})
-        send("transport.play")
-        time.sleep(1.7)
-        send("transport.stop")
-        left, right, _ = cli.played(os.path.join(WORK, "played.f32"))
-        return {"blocks": len(left), "peak_l": max(map(abs, left)), "peak_r": max(map(abs, right)),
-                "max_diff": max(abs(x - y) for x, y in zip(left, right))}
+    send("perf.audio_probe", {"action": "reset"})
     send("transport.seek", {"seconds": 0.0})
-    send("debug.plugin_input", {"host": host, "plugin": plugin, "action": "start"})
     send("transport.play")
-    pos = []
-    for _ in range(5):
-        time.sleep(0.34)
-        st = send("transport.state")
-        pos.append((round(st.get("position", -1), 2), st.get("playing")))
-    r = send("debug.plugin_input", {"host": host, "plugin": plugin, "action": "read"})
-    if not r.get("blocks"):
-        lay = send("plugin.channel_layouts", {"host": host, "plugin": plugin})
-        print("       (no block: transport %s, B layout %s loaded %s)" % (pos, lay.get("current"), lay.get("loaded")))
+    time.sleep(1.7)
     send("transport.stop")
-    send("debug.plugin_input", {"host": host, "plugin": plugin, "action": "stop"})
-    return r
+    left, right, _ = cli.played(os.path.join(WORK, "played.f32"))
+    return {"blocks": len(left), "peak_l": max(map(abs, left)), "peak_r": max(map(abs, right)),
+            "max_diff": max(abs(x - y) for x, y in zip(left, right))}
 
 
 def live_report(tag, r):

@@ -47,17 +47,6 @@ FAILS = []
 TOTAL = [0]
 
 
-RUST = [False]
-
-
-def native_check(label, ok, detail=""):
-    """What Tracktion's own mute flag says of a clip. The Rust engine is told which notes play: the ear above is the proof."""
-    if RUST[0]:
-        print("..    %s (Tracktion only)" % label)
-    else:
-        check(label, ok, detail)
-
-
 def check(label, ok, detail=""):
     TOTAL[0] += 1
     if ok:
@@ -83,7 +72,6 @@ class App:
             time.sleep(0.25)
         self.c = ObjekatClient(self.sock).connect()
         self.c.send("debug.export_keeps_solo", {"on": True})   # a file ignores the solo (S-EXP-04): this is how it is heard
-        RUST[0] = self.c.on_rust()
         self.c.send("project.new")
         insts = self.c.send("plugin.list_available", {"instruments_only": True})["plugins"]
         dls = next(p for p in insts if p["name"] == "DLSMusicDevice")
@@ -329,7 +317,6 @@ def m3():
     check("M3 solo elsewhere: A is silent (RMS %.2e)" % rms(x, *WA), rms(x, *WA) < SILENT)
     check("M3 solo elsewhere: B is silent (RMS %.2e)" % rms(x, *WB), rms(x, *WB) < SILENT)
     check("M3 solo of K == render with A and B deleted, bit for bit (max diff %.2e)" % float(np.max(np.abs(x - ctl))), same(x, ctl))
-    native_check("M3 native mute of A while the solo filters it out (engine_muted=%s)" % e["native_a"], e["native_a"] is True)
     check("M3 C, the soloed one, is not muted natively (engine_muted=%s)" % e["native_c"], e["native_c"] is False)
 
     def cleared(app, ids):
@@ -369,8 +356,6 @@ def m4():
     check("M4 muted sub-group: its clip A is silent (RMS %.2e)" % rms(x, *WA), rms(x, *WA) < SILENT)
     check("M4 muted sub-group == render with A deleted, bit for bit (max diff %.2e)" % float(np.max(np.abs(x - ctl))), same(x, ctl))
     check("M4 B (direct child of the host) still sounds (RMS %.4f)" % rms(x, *WB), rms(x, *WB) > 1e-3)
-    native_check("M4 the sub-group's mute went DOWN the tree to A (engine_muted=%s), not to B (%s)" % (e["native_a"], e["native_b"]),
-          e["native_a"] is True and e["native_b"] is False)
     check("M4 no graph rebuild during the sub-group's mute (%d -> %d)" % (e["n0"], e["n1"]), e["n1"] == e["n0"])
     check("M4 muted host: everything is silent (RMS A %.2e, B %.2e)" % (rms(z, *WA), rms(z, *WB)),
           rms(z, *WA) < SILENT and rms(z, *WB) < SILENT)
@@ -409,8 +394,6 @@ def m5():
           rms(x, *WA) < SILENT and rms(x, *WB) < SILENT)
     check("M5 muted stem == render with the host muted directly, bit for bit (max diff %.2e)" % float(np.max(np.abs(x - ctl))), same(x, ctl))
     check("M5 muted stem: C (not on the stem) is heard (RMS %.4f)" % rms(x, *WC), rms(x, *WC) > 1e-3)
-    native_check("M5 muted stem: the empty clips of its group are natively muted (A %s, B %s)" % (e["native_a"], e["native_b"]),
-          e["native_a"] is True and e["native_b"] is True)
     check("M5 no graph rebuild during the stem's mute (%d -> %d)" % (e["n0"], e["n1"]), e["n1"] == e["n0"])
     check("M5 unmuted: back to the assigned render, bit for bit (native mute %s)" % e2["native_a"],
           same(y, mid) and e2["native_a"] is False)

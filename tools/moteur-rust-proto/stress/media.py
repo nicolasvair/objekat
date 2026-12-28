@@ -14,7 +14,7 @@ C={"vide":b"","entete_seul":wav(b""),"un_echantillon":wav(b"\x00\x20"),"tronque"
 def rf64(p):   # 3 milliards d'images, 8 bits mono, creux sur le disque
     n=3_000_000_000
     with open(p,"wb") as h: h.write(b"RF64\xff\xff\xff\xffWAVEds64"+struct.pack("<IQQQI",28,n+72,n,n,0)+b"fmt "+struct.pack("<IHHIIHH",16,1,1,48000,48000,1,8)+b"data\xff\xff\xff\xff"+b"\x90"*48000); h.truncate(n+80)
-eng=sys.argv[1]; names=sys.argv[2:] or list(C)+["geant","dossier","interdit","absent"]
+eng="rust"; names=sys.argv[1:] or list(C)+["geant","dossier","interdit","absent"]
 base=mut.load(next(f for f in mut.FILES if f.endswith("/chaine.objekat")))
 def run(n):
     D="/tmp/med_%s_%s"%(eng,n); shutil.rmtree(D,ignore_errors=True); os.makedirs(D+"/samples"); p=D+"/samples/x.wav"

@@ -3,7 +3,7 @@ import Foundation
 
 // MARK: - The computer keyboard as a MIDI input
 //
-// The « Computer Keyboard » input is an ordinary MIDI input of the engine (a Tracktion virtual device, created once
+// The « Computer Keyboard » input is an ordinary MIDI input of the engine (a virtual device, created once
 // at launch and always listed — @see OBJEngineCore `sendComputerKeyboardNote:`): it can be armed, recorded, given an
 // instrument and heard like any other. What is specific to it is only WHO FEEDS IT, and that is this file: while the
 // MODE is on, the key monitor (`TimelineKeyHandler`) hands every keyDown to `computerKeyboardKeyDown`, which asks

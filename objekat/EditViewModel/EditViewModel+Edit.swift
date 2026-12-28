@@ -79,9 +79,7 @@ extension EditViewModel {
         isDirty = true
     }
 
-    /// Detaches the object from the engine. Folder model: a clip = its track (removeSoundObject),
-    /// a group = its descendants (recursive, bottom-up) then its FolderTrack. Independent of
-    /// nesting (no more nested/top-level distinction).
+    /// Detaches the object from the engine. A group: its descendants first (recursive), then itself.
     func removeFromEngine(_ obj: SoundObject) {
         if obj.araSource != nil { araForget(obj.id) }
         switch obj.kind {
@@ -119,7 +117,7 @@ extension EditViewModel {
         // The floor at 0, at any depth (@see ZeroFloor): the object stops at 0 — unless it already
         // starts before it, in which case it is free while it stays there (a group's window is a
         // frame and its children keep an absolute start; the engine bridge translates such a head
-        // into a source offset, OBJEngineCore `_headCutMap`, [[project-negative-start-convention]]).
+        // into a source offset, [[project-negative-start-convention]]).
         // A group's children follow it wherever that takes them.
         let raw = snap ? snapTime(newStart) : newStart
         guard let obj = find(id: id) else { return }
@@ -217,12 +215,6 @@ extension EditViewModel {
         update(id: id) { obj in applyDuration(to: &obj, duration: duration) }
         if let obj = find(id: id) {
             syncPosition(obj)
-            if obj.isClip || obj.isMIDI {   // the same ObjWindowFade chain on the engine side
-                engine?.updateFade(in: obj.fadeIn, fadeOut: obj.fadeOut, forID: id.uuidString)
-            }
-            // The engine's MidiList follows the window: a take's resolved again, and a note lying exactly
-            // on the old end is pushed only now (@see syncMidiNotes).
-            if obj.isMIDI { syncMidiNotes(obj) }
         }
         isDirty = true
     }
@@ -293,11 +285,6 @@ extension EditViewModel {
         update(id: id) { obj in applyTrim(to: &obj, newStart: newStart, newDuration: newDuration) }
         if let obj = find(id: id) {
             syncPosition(obj)
-            if obj.isClip || obj.isMIDI {   // the same ObjWindowFade chain on the engine side
-                engine?.updateFade(in: obj.fadeIn, fadeOut: obj.fadeOut, forID: id.uuidString)
-            }
-            // The notes have been rebased on the new edge: the engine's MidiList follows.
-            if obj.isMIDI { syncMidiNotes(obj) }
         }
         isDirty = true
     }

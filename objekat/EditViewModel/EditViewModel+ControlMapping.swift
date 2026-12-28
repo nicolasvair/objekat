@@ -113,7 +113,7 @@ extension EditViewModel {
 
 // MARK: - Listening to MIDI (increment 2 — docs/plan_midi_mapping.md 2.3 / 2.4)
 //
-// The engine owns a FILTER in front of every incoming MIDI message (engine patch 0052). This side tells it, as an
+// The engine owns a FILTER in front of every incoming MIDI message. This side tells it, as an
 // immutable SNAPSHOT, which sources are mapped — it consumes those whether or not their target is active, so a
 // mapped controller never plays an instrument or lands in a take — and receives what it consumed, as events, on the
 // main thread, to publish on the bus.
@@ -475,7 +475,6 @@ extension EditViewModel {
         rt.automationOverrides.append(held)
         rt.overridesRaised += 1
         engine.setAutomationOverride(true, forObject: id.uuidString, target: t.target, targetKey: t.key, paramID: t.paramID)
-        if let object = find(id: id) { pushFollowMix(object) }
     }
 
     /// The controllers let go of the automation: every curve rules again. Called by every door that takes the transport from
@@ -485,10 +484,8 @@ extension EditViewModel {
         let rt = controlRuntime
         rt.overridesLifted += 1
         guard !rt.automationOverrides.isEmpty || (engine?.automationOverrideCount() ?? 0) > 0 else { return }
-        let held = Set(rt.automationOverrides.map(\.objectID))
         rt.automationOverrides = []
         engine?.clearAutomationOverrides()
-        for id in held { if let object = find(id: id) { pushFollowMix(object) } }
     }
 
     private func plannedPluginWrite(_ w: ControlRouter.Write, pluginKey: UUID, paramID: String,

@@ -88,7 +88,6 @@ extension EditViewModel {
         pushUndo()
         let stem = Stem(id: UUID(), name: name, colorIndex: colorIndex, format: format)
         stems.append(stem)
-        engine?.createStemBus(stem.id.uuidString)
         isDirty = true
         return stem.id
     }
@@ -98,8 +97,7 @@ extension EditViewModel {
         pushUndo()
 
         // Every object of the stem, GROUPS INCLUDED: `allClips` flattens the groups, yet it is a
-        // group's ContainerClip that sits on a track of the folder — that is what has to be
-        // brought back, and that is what would be left with a dangling `stemID`. A stemID pointing at a deleted
+        // group itself that would be left with a dangling `stemID`. A stemID pointing at a deleted
         // stem is not cosmetic: the scope of a top-level send is read from it.
         var members: [SoundObject] = []
         func walk(_ arr: [SoundObject]) {
@@ -161,8 +159,8 @@ extension EditViewModel {
         // child directly to a stem while staying in the group = a future "edit group",
         // not implemented.) The UI shows "output → group" instead (GroupRoutingZoneView).
         guard parentGroup(for: objectID) == nil else { return }
-        // An AUX, on the other hand, has one: the engine brings its return up into the FolderTrack of the stem that
-        // carries its ContainerClip (createSubmixAuxReturns), so its wet goes through the bus's FX
+        // An AUX, on the other hand, has one: the engine brings its return up into the stem that
+        // carries it, so its wet goes through the bus's FX
         // and counts in its meter. That is also what defines the scope of a top-level send:
         // the objects of the same stem, plus all the others if the aux is at the Main (see `canRouteSend`)
         // — moving an aux to or out of the Main therefore widens or narrows its clientele.
@@ -183,14 +181,10 @@ extension EditViewModel {
             }
             propagate(children)
         }
-        engine?.moveObject(objectID.uuidString,
-                           fromStemID: oldStemID == mainStemID ? nil : oldStemID.uuidString,
-                           toStemID: isMain ? nil : stemID.uuidString)
 
         // The stem takes part in composing the silence: joining a muted bus (or leaving it)
         // changes what the engine must hear, with no volume having moved. Targeted, and not
         // a global refreshAudibility: `assignStemSelected` calls this in a loop.
-        pushMixTree(objectID)
 
         // The scope of a top-level send is the stem: this move can tip it either
         // way — breaking the sends that now cross a bus, and restoring those that
@@ -275,21 +269,12 @@ extension EditViewModel {
               stems[i].routeToMain != on else { return }
         pushUndo()
         stems[i].routeToMain = on
-        engine?.setStemRouteToMain(on, stemID: stemID.uuidString)
         isDirty = true
-    }
-
-    /// Reapplies the remembered bus routing to the engine (to be called after loading a project,
-    /// once the buses are created). Only detached stems need any action.
-    func syncStemRouting() {
-        for stem in stems where stem.id != mainStemID && !stem.routeToMain {
-            engine?.setStemRouteToMain(false, stemID: stem.id.uuidString)
-        }
     }
 
     // MARK: - The bus mute (the "digit + M" shortcut)
     //
-    // A stem's mute does NOT cut its FolderTrack's output: it is composed at the level of the
+    // A stem's mute does NOT cut its bus's output: it is composed at the level of the
     // objects, which go to -96 dB (@see EditViewModel+Audibility). Two reasons for cutting at the
     // source rather than at the bus's output: an object's fader is upstream of its send tap,
     // so a muted object also stops feeding the auxes — a cut bus used to leave its reverb

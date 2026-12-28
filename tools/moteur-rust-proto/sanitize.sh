@@ -4,7 +4,7 @@
 # build.sh d'abord : les objets de JUCE en viennent, tels quels.
 set -e; HERE=${0:A:h}; K=$1; O=$HERE/build/$K; A=$HERE/build/arm64; T=aarch64-apple-darwin; mkdir -p $O; export PATH=$HOME/.cargo/bin:$PATH
 if pgrep -x xcodebuild cargo >/dev/null; then echo "refus : un autre build tourne"; exit 9; fi
-JUCE_DIR=${JUCE_DIR:-$HERE/../../../objekat/tracktion_engine/modules/juce/modules}
+JUCE_DIR=${JUCE_DIR:-$HERE/../../JUCE/modules}
 eval "$(grep -E '^(DEFS=|      -DJUCE_USE|FW=)' $HERE/build.sh)"
 case $K in
   tsan) R="-Zsanitizer=thread -Cunsafe-allow-abi-mismatch=sanitizer"; C=(-fsanitize=thread);;

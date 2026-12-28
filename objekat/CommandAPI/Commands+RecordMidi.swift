@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - The MIDI inputs (`input.list.midi_inputs`, `input.levels.midi_activity`, `midi.virtual.*`)
 
-/// The MIDI counterpart of the card's inputs. The devices are Tracktion's (physical ones, "All MIDI Ins", and
+/// The MIDI counterpart of the card's inputs. The devices are the engine's (physical ones, "All MIDI Ins", and
 /// under `--virtual-midi` one in-process device a client feeds); they exist whether or not the audio inputs
 /// are open. Recording from them is `rec.*` (a zone with a MIDI input), unchanged.
 extension CommandRegistry {
@@ -11,7 +11,7 @@ extension CommandRegistry {
 
         register("input.list.midi_inputs",
                  summary: """
-                 The MIDI inputs the engine offers, "All MIDI Ins" (`all_midi_in`) first: `id` (Tracktion's, what \
+                 The MIDI inputs the engine offers, "All MIDI Ins" (`all_midi_in`) first: `id` (the engine's, what \
                  `rec.drop` / `rec.assign` take as `midi`), `name`, `virtual` (a software device, like \
                  "All MIDI Ins" or the harness'), `enabled`, `computer_keyboard` (true for the computer keyboard's input, always \
                  listed, second after "All MIDI Ins"). `zones` lists the MIDI recording zones: their `id`, \

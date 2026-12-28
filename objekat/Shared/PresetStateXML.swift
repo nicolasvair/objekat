@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - What of a plugin's state a preset carries
 
-/// A preset is a plugin's SOUND, not its place. The state Tracktion serialises (`getPluginStateXML`)
+/// A preset is a plugin's SOUND, not its place. The state the engine serialises (`getPluginStateXML`)
 /// also carries what belongs to the INSTANCE: its identity (`id`), its bypass (`enabled`), its channel
 /// width (`layout`, mono / stereo — a stereo preset laid on a mono instance would widen it), and where
 /// its window last stood. Those are taken out when a preset is stored, and put back from the live

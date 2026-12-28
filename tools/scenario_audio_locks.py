@@ -11,7 +11,7 @@ Two output cards, "OBJ Virtual" (the machine's, 48 kHz) and "OBJ Virtual Out 2",
   input    the same for the input card; the take under way is kept
   random   a walk of locks, tabs, cards unplugged: the project in front always has its settings, the machine gets its own back
 
-    ./scenario_audio_locks.py /path/to/objekat.app [section ...]      (ENGINE=rust for the other engine)
+    ./scenario_audio_locks.py /path/to/objekat.app [section ...]
 
 Exit: 0 if every assertion passes.
 """
@@ -43,7 +43,6 @@ class App:
         App.n += 1
         self.sock = os.path.join("/tmp", "objlk%d-%d.sock" % (os.getpid(), App.n))
         args = [BIN, "--headless", "--api", "--no-recent", "--language=en", "--socket=" + self.sock, "--virtual-audio=" + spec]
-        args.append("--engine=" + os.environ.get("ENGINE", "tracktion"))
         self.p = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         atexit.register(self.p.kill)      # an assertion that throws leaves nothing running
         for _ in range(240):

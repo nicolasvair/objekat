@@ -18,7 +18,7 @@ extension EditViewModel {
     }
 
     /// Creates `samples/consolidate/` if it is not there yet (cas E3, critical): the ENGINE never
-    /// creates it on its own when rendering (`renderObjectToFileAsync`, `OBJEngineCore.mm`), and
+    /// creates it on its own when rendering (`renderObjectToFileAsync`), and
     /// only the FIRST creation of a definition used to create the folder — a headless re-bake or a
     /// `closeConsolidate` on an OLD project (whose `samples/consolidate/` has never existed) would
     /// otherwise fail its render with no folder to write into. A no-op, cheaply, once the folder
@@ -451,7 +451,6 @@ extension EditViewModel {
         let work = self.work
         work.engineCopies[restored.id] = restored
         syncAdd(restored)
-        engine.updateVolume(-96, pan: restored.pan, forID: restored.id.uuidString)
         // The circle on the instances is keyed by the DEFINITION; the engine renders the
         // temporary. @see EditViewModel+RenderProgress
         recomputeRenderKeys[defID] = restored.id
@@ -492,7 +491,6 @@ extension EditViewModel {
                 discardBake(wav)
                 completion(false); return
             }
-            let waveLen = self.audioFileDuration(wav) ?? (renderEnd - renderStart)
             let prev = self.consolidateDefinitions[defID]
             self.consolidateDefinitions[defID] = ConsolidateDefinition(
                 id: defID, name: prev?.name ?? restored.displayName, wave: wav.lastPathComponent,
@@ -507,7 +505,7 @@ extension EditViewModel {
             NSLog("[OBJECT] headless rebake \(defID) → \(wav.lastPathComponent) (revision \(nextRevision))")
             completion(true)
         }
-        if OBJRustEngine.current() != nil { rustRenderContent[restored.id] = restored }
+        rustRenderContent[restored.id] = restored
         engine.renderConsolidateContent(toFileAsync: restored.id.uuidString, filePath: wav.path,
                                         start: renderStart, end: renderEnd,
                                         faders: contentRenderFaders(of: restored),
@@ -636,15 +634,11 @@ extension EditViewModel {
         // instance's, so they are taken off the live clip for the length of the render and put back
         // after it (the model never changes — the placement takes them from it).
         work.launchPrints.merge(renderLaunchPrints(of: [clipID] + alsoLinkIDs)) { $1 }   // @see RenderLaunchPrint
-        let fadeIn = clip.fadeIn, fadeOut = clip.fadeOut
-        let hasFades = fadeIn > 0 || fadeOut > 0
-        if hasFades { engine.updateFade(in: 0, fadeOut: 0, forID: clipID.uuidString) }
         bakingIDs.insert(clipID)
         watchBakeContent(clipID)
         let completion = withBakedPicture(of: content, key: clipID, wav: wav, start: renderStart, end: renderEnd) { [weak self] ok in
             guard let self else { return }
             self.bakingIDs.remove(clipID)
-            if hasFades { self.engine?.updateFade(in: fadeIn, fadeOut: fadeOut, forID: clipID.uuidString) }
             self.finishConsolidate(objectID: clipID, ok: ok, wav: wav, folder: folder,
                                    defID: defID, original: content, sourceOffset: 0,
                                    renderStart: renderStart, renderEnd: renderEnd,
@@ -655,7 +649,7 @@ extension EditViewModel {
                               start: renderStart, end: renderEnd, completion: completion)
             return
         }
-        if OBJRustEngine.current() != nil { rustRenderContent[clipID] = content }
+        rustRenderContent[clipID] = content
         engine.renderConsolidateContent(toFileAsync: clipID.uuidString, filePath: wav.path,
                                         start: renderStart, end: renderEnd,
                                         faders: contentRenderFaders(of: content),
@@ -785,7 +779,7 @@ extension EditViewModel {
         for id in [objectID] + alsoLinkIDs { work.launchPrints[id] = nil }
         // Stopped by the watch (content edited, object gone): no "render failed", nothing swapped.
         if endCancelledBake(objectID, wav: wav, name: find(id: objectID)?.displayName) { return }
-        guard let engine else { return }
+        guard engine != nil else { return }
         guard ok else {
             bakeAlert(L("consolidate.error.renderFailed.title"), L("consolidate.error.tryAgain.info"))
             return
@@ -852,15 +846,7 @@ extension EditViewModel {
 
         update(id: live.id) { $0 = placement }
         engineAddClip(placement, lane: carrierLane(for: placement.id, fallback: placement.lane))
-        if let parent = parentGroup(for: placement.id) {
-            engine.assignObject(placement.id.uuidString, toGroupFolder: parent.id.uuidString)
-        } else if let sid = placement.stemID {
-            engine.assignObjects([placement.id.uuidString], toStemID: sid.uuidString)
-        }
         syncSends(placement)
-        // The curves that survived the render write themselves onto the baked clip — after the sends,
-        // the only carriers of a send curve (@see pushAutomation).
-        pushAutomation(placement)
 
         // A multiple selection with identical content (a copy-and-paste): the OTHER objects become
         // instances of the SAME definition, with no re-bake (their content is already identical). Each
@@ -891,13 +877,7 @@ extension EditViewModel {
             inst.automationOpen = other.automationOpen && !inst.automation.isEmpty
             update(id: other.id) { $0 = inst }
             engineAddClip(inst, lane: carrierLane(for: inst.id, fallback: inst.lane))
-            if let parent = parentGroup(for: inst.id) {
-                engine.assignObject(inst.id.uuidString, toGroupFolder: parent.id.uuidString)
-            } else if let sid = inst.stemID {
-                engine.assignObjects([inst.id.uuidString], toStemID: sid.uuidString)
-            }
             syncSends(inst)
-            pushAutomation(inst)
             linked.append(inst.id)
         }
 
@@ -1005,11 +985,6 @@ extension EditViewModel {
         removeFromEngine(placement)
         update(id: placementID) { $0 = stage }
         syncAdd(stage)
-        if let parent = parentGroup(for: placementID) {
-            engine?.assignObject(placementID.uuidString, toGroupFolder: parent.id.uuidString)
-        } else if let sid = stage.stemID {
-            engine?.assignObjects([placementID.uuidString], toStemID: sid.uuidString)
-        }
         // The OTHER instances leave the baked wave and become LIVE mirrors of the content
         // just materialised: from here on, they all refer to the same origin.
         // The arming stays suspended for the length of laying them down — they are born identical to the origin.
@@ -1175,7 +1150,7 @@ extension EditViewModel {
                               start: renderStart, end: renderEnd, completion: completion)
             return
         }
-        if OBJRustEngine.current() != nil { rustRenderContent[contentID] = content }
+        rustRenderContent[contentID] = content
         engine.renderConsolidateContent(toFileAsync: contentID.uuidString, filePath: wav.path,
                                         start: renderStart, end: renderEnd,
                                         faders: contentRenderFaders(of: content),
@@ -1246,19 +1221,12 @@ extension EditViewModel {
     /// Replaces the open stage by `placement` — a closed instance — in the model and in the engine,
     /// and lays it back where it belongs (its group or its stem, its sends, its fades, its curves).
     private func layBackClosedInstance(_ placement: SoundObject, replacing stage: SoundObject) {
-        guard let engine else { return }
+        guard engine != nil else { return }
         removeFromEngine(stage)
         update(id: placement.id) { $0 = placement }
         engineAddClip(placement, lane: carrierLane(for: placement.id, fallback: placement.lane))
-        if let parent = parentGroup(for: placement.id) {
-            engine.assignObject(placement.id.uuidString, toGroupFolder: parent.id.uuidString)
-        } else if let sid = placement.stemID {
-            engine.assignObjects([placement.id.uuidString], toStemID: sid.uuidString)
-        }
         syncSends(placement)
-        engine.updateFade(in: placement.fadeIn, fadeOut: placement.fadeOut, forID: placement.id.uuidString)
         // The instance's own automation, on its clip: what the render never carried.
-        pushAutomation(placement)
     }
 
     private func finishCloseConsolidate(defID: UUID, placementID: UUID, ok: Bool, wav: URL,
@@ -1645,7 +1613,7 @@ extension EditViewModel {
     /// `restoreLiveMirrors` has normally already given them back their clip before the call.
     private func applyConsolidateWave(defID: UUID, waveURL: URL, waveLen: Double, excluding: UUID?,
                                       delta: Double = 0) {
-        guard let engine else { return }
+        guard engine != nil else { return }
         for tid in placementIDs(forConsolidate: defID, excluding: excluding) {
             guard let obj = find(id: tid), case .clip = obj.kind else { continue }
             removeFromEngine(obj)
@@ -1653,17 +1621,10 @@ extension EditViewModel {
                 obj.realignedInstance(delta: delta, wavePath: waveURL.path, waveLength: waveLen))
             update(id: tid) { $0 = refreshed }
             engineAddClip(refreshed, lane: carrierLane(for: tid, fallback: refreshed.lane))
-            if let parent = parentGroup(for: tid) {
-                engine.assignObject(tid.uuidString, toGroupFolder: parent.id.uuidString)
-            } else if let sid = refreshed.stemID {
-                engine.assignObjects([tid.uuidString], toStemID: sid.uuidString)
-            }
             syncSends(refreshed)
-            engine.updateFade(in: refreshed.fadeIn, fadeOut: refreshed.fadeOut, forID: tid.uuidString)
             // The engine clip is new: this instance's OWN automation (which the new
             // wave does not touch) has to be rewritten into it, otherwise a re-bake of the definition
             // would silence it on every instance except the one just edited.
-            pushAutomation(refreshed)
         }
     }
 
@@ -1675,7 +1636,7 @@ extension EditViewModel {
     // mirrors of it — the same sub-tree, put back at their position, with their mix. So they all
     // refer to the same origin, with no render taking place.
     //
-    // It is the ContainerClip that makes this regime possible: a group is ONE clip, hence a content
+    // A group is ONE object for the engine, hence a content
     // that can be laid identically elsewhere. The CPU cost does not blow up because only
     // one consolidated object is open at a time, and because each track's CombiningNode only handles a
     // container where it crosses the current block.
@@ -1805,10 +1766,6 @@ extension EditViewModel {
         }
         guard !snapshots.isEmpty else { return }
 
-        // The binary state of external plugins only goes down into their ValueTree on request:
-        // without this flush, the signature would not see a setting made with the mouse in a native
-        // editor, and the mirrors would stay behind.
-        engine.flushConsolidateEditPluginStates()
         let captured  = withCapturedPluginStates(live)
         let signature = subtreeSignature(captured)
 
@@ -1843,7 +1800,7 @@ extension EditViewModel {
     private func applyLiveMirror(to targetID: UUID, alignedTo snapshot: SoundObject,
                                  fromContent liveContent: SoundObject, oldWaveZero: Double,
                                  defID: UUID) {
-        guard let engine else { return }
+        guard engine != nil else { return }
 
         let content = refreshConsolidateReferences(in: deepFreshCopy(liveContent))
         let waveZero = liveContent.startTime + (snapshot.consolidateWaveZero - oldWaveZero)
@@ -1863,11 +1820,6 @@ extension EditViewModel {
             consolidateEditStack[i].mirrorRootStarts[targetID] = root.startTime
         }
         syncAdd(mirror)
-        if let parent = parentGroup(for: targetID) {
-            engine.assignObject(targetID.uuidString, toGroupFolder: parent.id.uuidString)
-        } else if let sid = mirror.stemID {
-            engine.assignObjects([targetID.uuidString], toStemID: sid.uuidString)
-        }
         syncSends(mirror)
     }
 
@@ -1910,7 +1862,7 @@ extension EditViewModel {
     /// Called at closing as at a cancel, BEFORE the undo point: without this, undoing a
     /// closing would resurrect N live copies of the content, orphans of any session.
     private func restoreLiveMirrors() {
-        guard let engine, !consolidateEditStack.isEmpty else { return }
+        guard engine != nil, !consolidateEditStack.isEmpty else { return }
         absorbMirrorEdits()
         let snapshots = consolidateEditStack[consolidateEditStack.count - 1].mirrorSnapshots
         guard !snapshots.isEmpty else { return }
@@ -1922,14 +1874,7 @@ extension EditViewModel {
             removeFromEngine(current)
             update(id: tid) { $0 = snap }
             engineAddClip(snap, lane: carrierLane(for: tid, fallback: snap.lane))
-            if let parent = parentGroup(for: tid) {
-                engine.assignObject(tid.uuidString, toGroupFolder: parent.id.uuidString)
-            } else if let sid = snap.stemID {
-                engine.assignObjects([tid.uuidString], toStemID: sid.uuidString)
-            }
             syncSends(snap)
-            engine.updateFade(in: snap.fadeIn, fadeOut: snap.fadeOut, forID: tid.uuidString)
-            pushAutomation(snap)   // the instance finds its baked clip again AND its own curve
         }
         let restoreMs = (CFAbsoluteTimeGetCurrent() - tRestore) * 1000
         if restoreMs >= 1 {
@@ -1981,7 +1926,7 @@ extension EditViewModel {
     /// for a session).
     /// `acceptingNormalSpeed`: the answer to the question an instance played at another speed raises (M-GRP-25).
     func deconsolidate(placementID: UUID, acceptingNormalSpeed: Bool = false) {
-        guard let engine, let placement = find(id: placementID), placement.isConsolidateInstance,
+        guard engine != nil, let placement = find(id: placementID), placement.isConsolidateInstance,
               let defID = placement.consolidateID, let def = consolidateDefinitions[defID],
               case .clip = placement.kind else { return }
         // Detaching a nested instance DURING the editing of a parent is allowed (it is a
@@ -2032,11 +1977,6 @@ extension EditViewModel {
         removeFromEngine(placement)
         update(id: placementID) { $0 = group }
         syncAdd(group)
-        if let parent = parentGroup(for: placementID) {
-            engine.assignObject(placementID.uuidString, toGroupFolder: parent.id.uuidString)
-        } else if let sid = group.stemID {
-            engine.assignObjects([placementID.uuidString], toStemID: sid.uuidString)
-        }
         syncSends(group)
         selectedIDs = [placementID]
         isDirty = true

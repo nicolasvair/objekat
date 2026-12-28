@@ -1,7 +1,7 @@
 import Foundation
 import Perception
 
-// The Rust engine knows no gesture: it receives the document and finds what changed by itself
+// The engine knows no gesture: it receives the document and finds what changed by itself
 // (docs/branchement_moteur_rust.md). Here the main thread only PHOTOGRAPHS the document (value types: a copy on
 // write); writing it, reading it back and turning it into a graph happen on `RustDocumentFeed.queue`.
 // No gesture calls this: the model is OBSERVED, whole, so a gesture written tomorrow is heard too.
@@ -16,7 +16,7 @@ private final class RustDocumentFeed: @unchecked Sendable {
 
     var isBusy: Bool { lock.lock(); defer { lock.unlock() }; return waiting != nil || reading > 0 }
 
-    func post(_ doc: ProjectDocument, folder: String, to rust: OBJRustEngine) {
+    func post(_ doc: ProjectDocument, folder: String, to rust: OBJEngineCore) {
         lock.lock(); let busy = waiting != nil; waiting = (doc, folder); lock.unlock()
         if busy { return }
         queue.async { [self] in
@@ -33,7 +33,7 @@ private final class RustDocumentFeed: @unchecked Sendable {
 extension EditViewModel {
 
     /// A document on its way to the Rust engine: what it plays is still the previous one (`wait_idle`).
-    var rustDocumentInFlight: Bool { RustDocumentFeed.shared.isBusy || OBJRustEngine.current()?.isDocumentAsked == true }
+    var rustDocumentInFlight: Bool { RustDocumentFeed.shared.isBusy || engine?.isDocumentAsked == true }
 
     /// The document as it is HEARD: a solo is a listening state, never written in the model, and the Rust engine knows
     /// the document only. The rule stays the one of `AudibilitySnapshot`; here it is laid on a copy.
@@ -88,8 +88,8 @@ extension EditViewModel {
         return left
     }
 
-    /// A send or a key the rules refuse stays in the model, silent, and says why (@see BridgeScope). The Rust engine
-    /// only refuses a loop: the verdict is laid on the copy it is given, so both engines play the same routes.
+    /// A send or a key the rules refuse stays in the model, silent, and says why (@see BridgeScope). The engine
+    /// only refuses a loop: the verdict is laid on the copy it is given.
     private func withoutRefusedRoutes(_ doc: ProjectDocument) -> ProjectDocument {
         let topology = bridgeTopology()
         guard !topology.routes.isEmpty else { return doc }
@@ -129,7 +129,7 @@ extension EditViewModel {
     }
 
     /// What a render reads: the document as it stands, or one object of it on its own, written only when asked
-    /// (@see OBJRustEngine.onPhotograph).
+    /// (@see OBJEngineCore.onPhotograph).
     private func photographForRustRender(_ objectID: String?, neutral: Bool,
                                          _ folder: AutoreleasingUnsafeMutablePointer<NSString?>) -> (() -> Data?)? {
         photographingForRust = true
@@ -195,9 +195,9 @@ extension EditViewModel {
         return root
     }
 
-    /// Hands the current document over, and listens for its next change. Does nothing under the usual engine.
+    /// Hands the current document over, and listens for its next change.
     func sendDocumentToRustEngine() {
-        guard let rust = OBJRustEngine.current() else { return }
+        guard let rust = engine else { return }
         rustWatch &+= 1                       // the previous watch is over: one at a time
         let mine = rustWatch
         rust.onNeedsDocument = { [weak self] in MainActor.assumeIsolated { guard let self, !self.isLoadingProject else { return }; self.sendDocumentToRustEngine() } }

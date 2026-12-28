@@ -6,7 +6,7 @@ import CoreAudio
 
 /// What a canvas window plays: the three files the script supplied (@see CanvasSlot — the original,
 /// the result, the delta), through a SECOND `AVAudioEngine` that has nothing to do with the project's
-/// (Tracktion is either playing something else or not at all, and the two must not be entangled — the
+/// (the engine is either playing something else or not at all, and the two must not be entangled — the
 /// reasoning of `ExportAudition`, whose device resolvers this reuses).
 ///
 /// THE STORE IS THE AUTHORITY, this is a follower. The transport model (@see ExtensionCanvasTransport,

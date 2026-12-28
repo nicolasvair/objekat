@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Le moteur Rust DANS l'app (`--engine=rust`) contre le prototype, étape 10.2 : ouvrir, lire, arrêter, sauter, boucler.
+"""Le moteur Rust DANS l'app contre le prototype, étape 10.2 : ouvrir, lire, arrêter, sauter, boucler.
 
     scenario_rust_engine.py --app APP --work DIR son [PROJET ...]     DIR : celui de reference.py ; le son de l'app est celui du prototype
     scenario_rust_engine.py --app APP --work DIR tete [PROJET]        la tête de lecture, à un bloc près ; saut ; arrêt ; reprise
@@ -16,7 +16,7 @@ import numpy as np
 a = argparse.ArgumentParser(); a.add_argument("--app", required=True); a.add_argument("--work", required=True); a.add_argument("--block", type=int, default=256)
 a.add_argument("--seconds", type=float, default=4.0); a.add_argument("--start", type=float, default=0.0); a.add_argument("--jobs", type=int, default=4); a.add_argument("part", choices=["son", "tete", "boucle", "gestes", "rafale"]); a.add_argument("names", nargs="*")
 o = a.parse_args(); SR = 48000; PROTO = HERE + "/moteur-rust-proto/build/op-proto"
-os.environ["OREF_AUDIO"] = "--virtual-audio=sr:%d,bs:%d" % (SR, o.block); os.environ["OREF_ARGS"] = "--engine=rust"
+os.environ["OREF_AUDIO"] = "--virtual-audio=sr:%d,bs:%d" % (SR, o.block)
 import reference as ref
 
 def path(n):
@@ -78,7 +78,7 @@ def tete(n):
         c.send("transport.seek", {"seconds": 1.25}); check(rows, "saut à l'arrêt", abs(stats(c)["head"] - 60000) <= 1)
         time.sleep(.1); check(rows, "et il tient", abs(stats(c)["head"] - 60000) <= 1)
         c.send("transport.play"); time.sleep(.4); p = c.send("transport.state")["position"]; check(rows, "reprise depuis là", 1.3 < p < 1.75, "%.3f" % p)
-        s = stats(c); check(rows, "aucun anneau vide", s["missed"] == 0); rows.append((True, "pas encore branchés : %d méthodes" % len(s["missing_calls"])))
+        s = stats(c); check(rows, "aucun anneau vide", s["missed"] == 0)
     return all(r[0] for r in rows), "\n".join("  %s %s" % ("ok   " if g else "ÉCHEC", m) for g, m in rows)
 
 def boucle(n):

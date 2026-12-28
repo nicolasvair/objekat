@@ -9,7 +9,7 @@ at every lap.
 
 MIDI: a virtual player lays a note at the moment each click is heard out of the card (`midi.virtual.send`, `click`).
 
-    ./scenario_take_alignment.py /path/to/objekat.app [64|256|1024|loop|midi64|midi256|midi1024|midifar ...]      (ENGINE=rust for the other engine)
+    ./scenario_take_alignment.py /path/to/objekat.app [64|256|1024|loop|midi64|midi256|midi1024|midifar ...]
 
 Exit: 0 if every assertion passes.
 """
@@ -38,7 +38,7 @@ def app(*more, card="--virtual-audio"):
     serial += 1
     sock = "/tmp/objal%d-%d.sock" % (os.getpid(), serial)
     p = subprocess.Popen([BIN, "--headless", "--api", "--no-recent", "--language=en", "--socket=" + sock, card, *more]
-                         + ["--engine=" + os.environ.get("ENGINE", "tracktion")],
+                        ,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     atexit.register(p.kill)
     for _ in range(240):
@@ -79,7 +79,7 @@ def zone(a, start, end, **src):
 def lag(a, host):
     a("debug.add_test_plugin", host=host, type="latencyTester", latency_ms=LAG_MS)
     a("wait_idle", timeout_ms=5000)
-    time.sleep(0.6)        # Tracktion reads the plugins' latency on a tick
+    time.sleep(0.6)        # the engine reads the plugins' latency on a tick
 
 
 def samples(path):

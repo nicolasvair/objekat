@@ -2,8 +2,8 @@
 //  OBJRenderTap.h
 //  objekat
 //
-//  What a render writes and measures, whichever engine renders: the file formats, the peaks drawn while it is
-//  made, its loudness. Moved out of OBJEngineCore.mm as it was; nothing here knows an engine. C++ only.
+//  What a render writes and measures: the file formats, the peaks drawn while it is
+//  made, its loudness. Nothing here knows the engine. C++ only.
 //
 
 #pragma once
@@ -17,14 +17,8 @@
 // Format WAV des rendus : celui de JUCE, à une différence près — le champ « Originator » du chunk
 // bext vaut « created by objekat ».
 //
-// Pourquoi ici : Tracktion écrit `"tracktion"` dans ce champ, SANS condition, au moment du rendu
-// (AudioFileUtils::addBWAVStartToMetadata, appelé par NodeRenderContext qui ÉCRASE r.metadata —
-// pré-remplir les métadonnées du Renderer::Parameters ne sert donc à rien). Le seul point de passage
-// qui voit la valeur finale et qui nous appartient est le format d'écriture : on le dérive, on
-// remplace la valeur à la création du writer, et on laisse tout le reste (début BWF, date, taux,
-// profondeur) à JUCE. Pas de patch moteur. « created by objekat » = 18 caractères pour 32 octets.
-// Utilisé aux DEUX seuls sites de rendu : renderTrackToFileAsync (bake, consolidé, aperçu live) et
-// exportMixToFileAsync (export WAV, panneau, régions). Le MP3 n'est pas concerné.
+// Un seul endroit pour tout ce qui écrit un WAV : le format d'écriture remplace la valeur à la création du writer et
+// laisse tout le reste (début BWF, date, taux, profondeur) à JUCE. « created by objekat » = 18 caractères pour 32 octets.
 struct OBJWavAudioFormat final : public juce::WavAudioFormat {
     using juce::WavAudioFormat::createWriterFor;
 
@@ -41,9 +35,7 @@ struct OBJWavAudioFormat final : public juce::WavAudioFormat {
 
 // Sonde du rendu d'export : les crêtes de ce qui vient d'être rendu, pendant qu'on rend.
 //
-// C'est l'accroche que Tracktion offre déjà — NodeRenderContext passe chaque bloc à son
-// IncomingDataReceiver après dithering et juste avant l'écriture. Les échantillons sont donc déjà
-// là : la sonde ne coûte qu'un min/max, sans patch de moteur et sans relire le fichier.
+// Chaque bloc passe ici après dithering et juste avant l'écriture : la sonde ne coûte qu'un min/max, sans relire le fichier.
 //
 // Deux contraintes expliquent la forme. addBlock arrive sur le THREAD DE RENDU et le sondage vient
 // du thread principal : d'où des atomiques relâchées et pas un verrou — un verrou ferait attendre
@@ -227,16 +219,13 @@ struct OBJRenderPeakProbe : public juce::AudioFormatWriter::ThreadedWriter::Inco
 // Choix du format d'écriture d'un rendu d'après l'EXTENSION de la destination : `.flac` → FLAC,
 // tout le reste → WAV (comportement historique, bext « created by objekat »). C'est l'extension, et
 // non un paramètre de plus, qui décide : le nom de fichier est déjà ce que l'appelant maîtrise, et
-// ce que le moteur relira (Tracktion choisit lui aussi son lecteur par l'extension).
+// ce que le moteur relira (le lecteur se choisit lui aussi par l'extension).
 inline bool objIsFlacDestination(const juce::File& f) {
     return f.hasFileExtension("flac");
 }
 
-// La destination d'un rendu doit être VIDÉE avant : l'écrivain de Tracktion ouvre son flux par
-// `File::createOutputStream()`, qui se place à la FIN d'un fichier existant — un rendu par-dessus un
-// fichier ajoutait donc un second RIFF derrière l'ancien, et tout lecteur s'arrêtait au premier,
-// c'est-à-dire à l'ANCIEN rendu. Tracktion attend que l'appelant efface (@see
-// EditRenderer::checkFileForOverwrite) ; ce pont ne passait pas par là.
+// La destination d'un rendu doit être VIDÉE avant : `File::createOutputStream()` se place à la FIN d'un fichier existant,
+// et un second RIFF derrière l'ancien ferait relire l'ANCIEN rendu.
 inline bool objClearRenderDestination(const juce::File& f) {
     if (!f.existsAsFile()) return true;
     if (f.deleteFile()) return true;

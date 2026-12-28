@@ -3,7 +3,7 @@ import Foundation
 // MARK: - Trims and gain match: a gain before a plugin, a gain after it, a compensation after that
 //
 // Three numbers per plugin, `ObjectPlugin.inputTrimDb` / `outputTrimDb` / `compensationDb`, applied
-// by the probe engine patch 0045 puts around the plugin (@see OBJPluginProbe.h): live and in a
+// by the engine around the plugin (@see OBJProbeMeasure.h): live and in a
 // render, bypassed with the plugin, ramped over one block, ±24 dB each. Three SEPARATE gains, moved
 // two ways and only those two:
 //
@@ -114,7 +114,7 @@ extension EditViewModel {
     }
 
     /// Reads the plugin's OWN bypass parameter and tells the measurement (nothing is measured while it
-    /// is on — OBJEKAT's bypass needs no call: patch 0045 skips the probe then). Polled by the bar while
+    /// is on — OBJEKAT's bypass needs no call: nothing is measured then). Polled by the bar while
     /// it measures. Answers whether the plugin bypasses itself.
     @discardableResult
     func refreshGainMatchBypass(pluginID: UUID) -> Bool {
@@ -144,23 +144,8 @@ extension EditViewModel {
         } else {
             _ = updateChainPlugins(host) { $0 = set($0) }
         }
-        engine?.setPluginTrims(pluginID.uuidString, inputDb: Double(input), outputDb: Double(output),
-                               compensationDb: Double(compensation))
     }
 
     // MARK: Engine
 
-    /// Pushes every plugin's trims to the engine. Cheap (a map lookup per plugin, the engine keeps
-    /// nothing for a plugin never trimmed), so it is laid where an instance can have been (re)made
-    /// or the model rewound: the end of `rewireLinkGroups` and of `applySnapshot`.
-    func syncAllPluginTrims() {
-        guard let engine else { return }
-        var all = allPluginRefs().map(\.plugin)
-        for s in stems { all += Self.flattenLeaves(s.plugins) }
-        for p in all {
-            let t = p.trims
-            engine.setPluginTrims(p.id.uuidString, inputDb: Double(t.input), outputDb: Double(t.output),
-                                  compensationDb: Double(p.compensation))
-        }
-    }
 }

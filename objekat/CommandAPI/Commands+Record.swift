@@ -690,7 +690,7 @@ extension CommandRegistry {
                         // Recording, and no zone of it armed any more: it waits for a re-arm.
                         "waiting": .bool(vm.isRecording && !vm.recordingArming.values.contains { $0.isArmed }),
                         "recording_start": vm.recordingStartTime.map { .number($0) } ?? .null,
-                        // Recording through a loop (engine patch 0050): how many times the head has jumped back since the
+                        // Recording through a loop: how many times the head has jumped back since the
                         // press (the passes so far are lap + 1), and where the pass that runs began. 0 / null otherwise.
                         "lap": .int(vm.isRecording ? (vm.engine?.recordPassNow()?["laps"]?.intValue ?? 0) : 0),
                         "pass_start": vm.isRecording ? (vm.engine?.recordPassNow()?["start"]?.doubleValue).map { .number($0) } ?? .null : .null,

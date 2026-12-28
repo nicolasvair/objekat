@@ -63,16 +63,6 @@ def idle():
     send("wait_idle")
 
 
-def readers():
-    send("transport.play", {})
-    time.sleep(0.8)
-    send("transport.stop")
-    idle()
-    rep = send("debug.bridge_report") or {}
-    if os.environ.get("DBG"): print(rep)
-    return [r.get("plugin") for r in (rep.get("engine") or {}).get("readers", [])]
-
-
 def flat(host):
     return send("plugin.list", {"host": host})["plugins"]
 
@@ -92,8 +82,6 @@ try:
     send("plugin.set_sidechain", {"host": y, "plugin": py, "source": x})
     send("plugin.set_sidechain", {"host": w, "plugin": pw, "source": x})
     idle()
-    r = readers()
-    if not cli.on_rust(): check("setup: Y's Pro-C 2 reads X's key", py.upper() in [str(k).upper() for k in r], r)
     send("project.save")
     idle()
     # P2: the SAME file with Y's key taken away (what a version saved before the key, or a Save As whose
@@ -121,11 +109,8 @@ try:
     log = open(os.path.join(WORK, "out.log")).read()
     reused = "repris de la consigne" in log or "d'état différent" not in log
     print("       parking: %s" % ("taken back" if reused else "NOT taken back (full load) — the check below proves nothing"))
-    r = readers()
-    print("       readers in P2: %s" % r)
-    check("engine: P2's Pro-C 2 reads NO key (no leftover sidechain from P1)",
-          py.upper() not in [str(k).upper() for k in r], r)
-    if not cli.on_rust(): check("engine: W still reads X", pw.upper() in [str(k).upper() for k in r], r)
+    was = next(p for p in send("plugin.list", {"host": y})["plugins"] if p["id"].upper() == py.upper())
+    check("P2's Pro-C 2 reads NO key (no leftover sidechain from P1)", not (was.get("sidechain") or {}).get("active"), was.get("sidechain"))
 
     # ── 2. the AUTOMATION curves. Q1: a lowpass whose cutoff is automated down to its minimum; Q2: the
     # same file with the curve deleted. Opening Q2 right after Q1 hands Q1's parked instance — curve in

@@ -521,7 +521,7 @@ extension EditViewModel {
         forgetSendPlugins(sender: objectID, aux: auxID)
         update(id: objectID) { obj in obj = obj.removingSends([auxID]) }
         // The Rust engine has no bridge to purge what the send carried: the chain is told again without it.
-        if carried && OBJRustEngine.current() != nil { compileRack(objectID: objectID) }
+        if carried { compileRack(objectID: objectID) }
         else if hadMarker { recompileForSendMarker(objectID) }
         // A send that was NOT alive but carried plugins was laid all the same (the materialisation
         // rule): the hot path below does not know it, the sync takes it away.
@@ -605,11 +605,7 @@ extension EditViewModel {
             && (!(s?.isSilent ?? true) || isAutomated(.send(auxID: auxID), on: objectID))
 
         let laid = bridgeLaidSends.contains(SendKey(sender: objectID, aux: auxID))
-        if let s, alive, laid {
-            engine?.setSendLevel(objectID.uuidString, toAux: auxID.uuidString, levelDb: s.levelDb)
-        } else if alive || laid {
-            scheduleBridgeSync()
-        }
+        if alive != laid { scheduleBridgeSync() }
     }
 
     /// Reconciles EVERY send in the project with the engine, both ways. To be called after a full
@@ -619,7 +615,6 @@ extension EditViewModel {
         // The sends are part of the plan: ONE sync lays the keys AND the sends, and only then are the
         // curves pushed — a send laid by this sync is a brand-new plugin.
         syncBridge(pushingAutomation: false)
-        pushAllAutomation()
     }
 
     /// Copies onto `newAuxID` every send that targeted `origAuxID`: the same level, on/off AND position

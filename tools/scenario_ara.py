@@ -243,7 +243,7 @@ make_melody(MELODY30, 30.0)
 
 argv = [BIN, "--headless", "--api", "--no-recent", "--language=en", "--socket=" + SOCK]
 if not WITH_AUDIO:
-    argv.insert(2, "--virtual-audio=sr:48000,bs:256")     # `--no-audio` does not keep Tracktion off the real card (@see app.info)
+    argv.insert(2, "--virtual-audio=sr:48000,bs:256")
 LOGFILE = os.path.join(WORK, "app.log")
 proc = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=open(LOGFILE, "w"))
 rc = 1

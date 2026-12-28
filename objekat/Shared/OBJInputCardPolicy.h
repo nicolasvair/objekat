@@ -3,7 +3,7 @@
 //  objekat
 //
 //  What to do when the INPUT card is not the output card: two decisions taken from numbers, no card
-//  and no JUCE. Plain C++17, header only; ONE implementation, called by OBJEngineCore.mm and by
+//  and no JUCE. Plain C++17, header only; ONE implementation, called by OBJCards.h and by
 //  tools/test_input_card_policy.cpp, so what the test asserts is what the app decides.
 //
 //  1. THE FREQUENCY (`objDecideInputRate`). The OUTPUT card decides the project's rate (the

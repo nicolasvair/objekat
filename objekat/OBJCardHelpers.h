@@ -1,9 +1,9 @@
 //
 //  OBJCardHelpers.h
 //
-//  What both engines need of a sound card and of a MIDI input, with no engine in it (JUCE and CoreAudio only): the
+//  What the engine needs of a sound card and of a MIDI input, with no engine in it (JUCE and CoreAudio only): the
 //  private aggregate as everyone else must see it, the meter of the inputs, the watch of the Bluetooth switch, the
-//  activity of a MIDI input, the gate of the control mapping. Included by OBJEngineCore.mm (Tracktion) and
+//  activity of a MIDI input, the gate of the control mapping. Included by
 //  RustEngine/OBJRustEngine.mm. The methods are in OBJCards.h and OBJMidiShared.h, their variables in OBJCardIvars.h.
 //
 
@@ -35,8 +35,8 @@ struct OBJAggState {
     std::string outputUID, inputUID;
     int         inputCount = 0;    // the input window's width (N): the engine sees the card's inputs and no others
 };
-// `inline`, never `static`: both engines include this file, and `OBJInputMeter`, of which the linker keeps one copy, must read
-// the state the running engine writes.
+// `inline`, never `static`: several files include this one, and `OBJInputMeter`, of which the linker keeps one copy, must read
+// the state the engine writes.
 inline OBJAggState& objAgg() { static OBJAggState s; return s; }
 
 namespace objcard {
@@ -110,7 +110,7 @@ static juce::String objRealDeviceName(juce::AudioIODevice& d) {
 }
 
 // The internal name of the computer keyboard's virtual MIDI input: a CONSTANT, never shown as it is (the
-// interface localises it from `computerKeyboard` in -midiInputDevices). Tracktion derives the device id from it
+// interface localises it from `computerKeyboard` in -midiInputDevices). The device id is derived from it
 // (`vmidiin_<hash>`), so it is also stable from one launch, and one machine, to the next.
 static const juce::String kOBJComputerKeyboardMidiName ("Computer Keyboard");
 
@@ -141,7 +141,7 @@ static juce::String objRecordCardSignature(juce::AudioDeviceManager& jdm) {
 }
 
 // Peak meter on the card's INPUTS (recording work, increment 1): a second juce::AudioIODeviceCallback
-// beside Tracktion's DeviceManager, registered only while the inputs are open. It reads the device's
+// beside the engine's own, registered only while the inputs are open. It reads the device's
 // own input buffers — what the card delivers, before any gain or routing — and keeps, per DEVICE
 // channel, the linear peak since the last read (the reader clears it: -audioInputPeaksDb).
 //
@@ -207,7 +207,7 @@ struct OBJLiveMidiEvent {
 // made — a fixed ring of 1024, emptied by `drain` on the main thread. The listener runs on whatever thread delivered
 // the message (CoreMIDI's, the main thread for the computer keyboard, several for "All MIDI Ins"): it never blocks —
 // the lock is only TRIED, and an event that finds it busy or the ring full is dropped (a picture, not the recording,
-// which Tracktion makes by its own road). Nothing is allocated here.
+// which is made by its own road). Nothing is allocated here.
 struct OBJMidiActivityCore {
     static constexpr size_t kLiveRing = 1024;
 
@@ -251,7 +251,7 @@ struct OBJMidiActivityCore {
     void noteOff(int note, int velocity) { push(note, velocity, false); }
 };
 
-// The engine's door for the control mapping (patch 0052 under Tracktion): `consume` is called on the thread that delivers
+// The engine's door for the control mapping : `consume` is called on the thread that delivers
 // each MIDI message (CoreMIDI's, the injecting thread of the virtual device), before anything else sees it. All the
 // rules live in objctl::FilterCore; this only turns a juce message into plain numbers, leaves out the two devices that
 // are never a source ("All MIDI Ins", a mirror; the computer keyboard, which has its own road), and asks the main

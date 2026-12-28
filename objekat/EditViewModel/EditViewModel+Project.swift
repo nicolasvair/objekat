@@ -762,7 +762,7 @@ extension EditViewModel {
         // The audio bridge's cache goes with the engine's: a new document or a tab switch must never
         // start from the previous one's topology, plan or "the engine holds taps" belief.
         bridgeLastTopology = nil
-        bridgeEngineHasTaps = false
+        bridgeHasRoutes = false
         bridgePlan = BridgeScope.Plan()
         bridgeRouteStatus = [:]
         sendRouteStatus = [:]

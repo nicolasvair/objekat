@@ -3,7 +3,7 @@
 //  objekat
 //
 //  What a hand does in a plugin's own window, as the plugin tells it (M-EDI-30, @see EditViewModel+PluginHand). Read at the
-//  juce::AudioProcessor, below Tracktion: some plugins never say it to the AutomatableParameter. Shared by both engines.
+//  juce::AudioProcessor.
 //
 
 #pragma once

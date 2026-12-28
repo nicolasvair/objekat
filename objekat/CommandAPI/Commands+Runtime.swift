@@ -151,7 +151,7 @@ extension CommandRegistry {
                  DIAGNOSTIC (app launched with OBJ_AUDIO_PROBE=1): 'reset' clears the per-block \
                  record of the final mix, 'mark' timestamps a label, 'dump' writes it all as CSV \
                  to 'path', 'stats' summarises what was recorded since the last reset — CPU load \
-                 mean/p99/max (the figure Tracktion compares to its 0.98 muting limit), late \
+                 mean/p99/max (the figure compared to the 0.98 muting limit), late \
                  callbacks (gap > 1.5x the block duration), muted blocks (cpu > 0.98) — plus the \
                  engine's parallelism set-up (`threads`: requested / worker threads / performance \
                  cores / pool strategy, `workgroup`: wanted / offered by the device / active). \
@@ -283,14 +283,6 @@ extension CommandRegistry {
                     "foreach_layers": .object(regimes.layerElements.mapValues { .int($0) }),
                     "foreach_total": .int(regimes.layerElements.values.reduce(0, +)),
                 ]),
-                // The engine-side parallelism census (plan multi-coeur, step 0): pool tracks, external
-                // plugins per track / per root container, container depth. Serial work is what bounds
-                // the multi-core gain, so `external_plugins_busiest_track` and
-                // `external_plugins_largest_root` are the figures to read.
-                "parallelism": JSONValue.fromFoundation(vm.engine?.parallelismCensus()),
-                // The audio graph's node count lives on the engine side and is not exposed to
-                // Swift; exposing it would mean changing OBJEngineCore, which is out of scope here.
-                "engine_nodes": .null,
             ])
         }
 

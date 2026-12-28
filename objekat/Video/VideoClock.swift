@@ -5,7 +5,7 @@ import os
 // MARK: - The clock the picture follows (plan-video §4.1, §4.2)
 //
 // THE AUDIO IS THE MASTER. The picture never commands the engine: its whole contact with it is one
-// read of the position that is really AUDIBLE, taken on the main thread (Tracktion's rule) through the
+// read of the position that is really AUDIBLE, taken on the main thread through the
 // bridge `-[OBJEngineCore videoClockSample:latency:playing:]`.
 //
 //   position the picture shows = audible (block being rendered, minus the graph's own latency)

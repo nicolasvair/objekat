@@ -44,17 +44,12 @@ extension EditViewModel {
             // (@see SoundObject.canLoop, [[loop-item-plan]]).
             if on { $0.loopEnabled = false }
         }
-        if let o = find(id: id), !o.automation.isEmpty { pushAutomation(o) }
         // An infinite bus takes up the full width of its row: it would cover whatever was already
         // there. So it is given ITS row, inserted just below (the bus stays where the eye expects
         // it, its former neighbours keep theirs). Nothing to do if it was already alone there.
         if on { moveInfiniteBusToOwnLane(id: id) }
         // Applied to the engine: aux and group alike open/close their gate window
-        // (infinite ↔ real start/end). For a group it is the folder's ObjWindowFade gate:
-        // without this push, the inside of a group turned infinite stayed cut at the old bounds.
-        if let updated = find(id: id) {
-            if updated.isAux { syncAuxWindow(updated) } else { syncGroupWindow(updated) }
-        }
+        // (infinite ↔ real start/end).
         isDirty = true
     }
 

@@ -1,15 +1,11 @@
-# Prototype du moteur Rust
+# Le moteur Rust
 
-Hors de l'app : aucun interrupteur, aucune interface. Sert à trancher les seuils du §8 de
-`OBJEKAT - claude project/docs/etape0_moteur_rust.md`. Résultats : `OBJEKAT - claude project/docs/prototype_moteur_rust.md`.
+Le moteur (`engine/`, compilé dans l'app) et son banc hors de l'app. Résultats des débuts : `OBJEKAT - claude project/docs/prototype_moteur_rust.md`.
 
 ```bash
 ./build.sh                                                   # arm64 ; « ./build.sh arm64 x86_64 » : universel
-./verify.py --work DIR [--compat] [--hosts 2] [nom ...]      # son contre Tracktion (DIR : voir reference.py)
-./compare_live.py derive PROJET.objekat SORTIE.objekat       # projet que les deux moteurs savent jouer
-./compare_live.py run --app APP_RELEASE [--block 64] PROJET  # CPU en lecture, carte cadencée, aucun son
+./verify.py --work DIR [--compat] [--hosts 2] [nom ...]      # son contre une référence déjà rendue (DIR : voir reference.py)
 build/op-proto live PROJET --hosts=2 --kill-after=2 --count-allocs
-../audio_state_guard.py run -- ./compare_live.py run --real --sr 96000 --app APP PROJET   # vraie carte, muette, à SA fréquence
 ./check_session.py --work DIR PARTIE...                      # transport, écoute, enregistrement, MIDI (parties : les fonctions du fichier)
 ./invariants/invariants.py --work DIR --count 20 [--reduce]  # ce qui ne doit pas changer le son, sur des projets au hasard
 ./sanitize.sh tsan && ./stress/tsan.py 0 8 2 [--app|--rt]    # courses entre fils ; temps réel du fil de la carte
@@ -31,7 +27,7 @@ en direct ne peut pas être avancée.
 
 ## `--compat`
 
-Reproduit des particularités de Tracktion, pour prouver d'où vient l'écart. Éteint par défaut.
+Reproduit des particularités de Tracktion, l'ancien moteur, pour prouver d'où vient un écart avec ses rendus. Éteint par défaut.
 
 1. Un envoi pré-fader n'est pas coupé à la fin de l'objet, mais à la fin du bloc où elle tombe.
 2. La tête de lecture est arrondie à un échantillon de source sur la grille des blocs : la phase d'un fichier

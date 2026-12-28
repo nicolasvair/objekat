@@ -4,7 +4,7 @@ import SwiftUI
 //
 // An abstract representation of a clip's/group's plugin chain as a graph combining
 // SERIES and PARALLEL, recursively (nesting). This model knows NEITHER `ObjectPlugin`
-// NOR tracktion: it only drives the signal view on made-up data, for as long as it
+// NOR the engine: it only drives the signal view on made-up data, for as long as it
 // takes to validate the ergonomics. Wiring it to the engine (phase B) will be done
 // through a `SoundObject.plugins <-> SynopticNode` adapter.
 //

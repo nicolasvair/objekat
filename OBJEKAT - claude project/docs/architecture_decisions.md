@@ -2,6 +2,9 @@
 
 *A living document. Updated at every phase.*
 
+*Until December 2026 the engine was Tracktion: what the entries before that date say of its insides (Edit, tracks, `ContainerClip`, patches,
+`OBJEngineCore.mm`) is history. See « Tracktion removed ».*
+
 ---
 
 ## Phase 0 — Toolchain & the audio bridge (May 2026)
@@ -1280,6 +1283,18 @@ document from one to the other: hence "at the next launch". Only a choice made b
 without a migration. `--headless` follows the setting too (M-APP-12: an export without interface gives the window's file), which is why every
 test tool says `--engine=`: without it, a scenario would follow the user's setting. A build whose Rust engine would not start is still reached
 with `--engine=tracktion`.
+
+### Decision: Tracktion removed (28 December 2026)
+
+Asked by the user. OBJEKAT's own engine is the only one: no switch, no Settings window (it held nothing else), no `--engine`. JUCE becomes a direct
+submodule (`JUCE/`), at the same official commit; the series of engine patches, the fork's tooling and every test that read the inside of Tracktion
+are gone. `OBJEngineCore` keeps its name and its interface, now implemented by `RustEngine/OBJRustEngine.mm`; what the catalogue, the plugin windows and
+the engine share is in `OBJEngineShared.mm`. Every call that only pushed a value of the model to Tracktion was removed from the view-model: the engine reads
+the document.
+
+Kept on purpose: the names Tracktion left in the session files (`TracktionInternal`, `4bandEq`, `objGainStage`…), which are data, and the engine's rules that
+reproduce its sound. The tag `avec-tracktion` is the last commit that builds with it; it points at an engine commit the public fork does not have
+(patch `0067`), whose sources are kept by the author.
 
 ### Decision: a shader engine in the app, its languages in extensions (28 December 2026)
 

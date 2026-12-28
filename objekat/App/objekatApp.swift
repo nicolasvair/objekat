@@ -541,8 +541,6 @@ struct objekatApp: App {
         }
         .windowResizability(.contentMinSize)
         .commands { ObjekatMenus(workspace: workspace, scripts: scripts).commands }
-
-        Settings { PreferencesView() }
     }
 }
 
@@ -560,7 +558,5 @@ struct objekatAppLegacy: App {
             ObjekatMainWindowRoot(workspace: workspace, appDelegate: appDelegate)
         }
         .commands { ObjekatMenus(workspace: workspace, scripts: scripts).commands }
-
-        Settings { PreferencesView() }
     }
 }

@@ -30,7 +30,6 @@ extension CommandRegistry {
                 "api_socket": .stringOrNull(CommandServer.shared.socketPath),
                 "has_document": .bool(vm != nil),
                 "engine_ready": .bool(engine != nil),
-                "audio_engine": .string(AudioEngineChoice.current.rawValue),
                 // false under `--no-recent`: that is how a harness checks, before opening its throwaway
                 // projects, that the instance will not pollute "Recent Projects".
                 "records_recent_projects": .bool(EditViewModel.recordsRecentProjects),
@@ -56,15 +55,6 @@ extension CommandRegistry {
                 // bar read), never the raw getters directly: under `--no-audio`, THOSE answer a
                 // non-nil device name and a real rate although nothing is OPEN (@see
                 // plan_titlebar_audio_device.md §1) — closed here by testing `isOpen()`.
-                // A SEPARATE, pre-existing defect (found 28 September 2026, NOT fixed here — it
-                // sits in Tracktion's own device restore, out of this plan's scope): once
-                // `~/Library/objekat/Settings.xml` holds a saved device with no explicit channel
-                // count (`useDefaultOutputChannels`, the normal case after any real run),
-                // `--no-audio` fails to keep the real device from opening at all — so on a
-                // machine that has ever run the app for real, `output_device` stays non-null even
-                // under `--no-audio`. This field still answers the TRUTH of whatever the engine
-                // actually opened; it is the engine's `--no-audio` guarantee that is short here,
-                // not this snapshot. @see tools/scenario_audio_device.py, phase A.
                 let snap = AudioDeviceStatus.shared.snapshot
                 info["sample_rate"] = .number(snap.sampleRate)
                 info["buffer_size"] = .int(snap.bufferSize)

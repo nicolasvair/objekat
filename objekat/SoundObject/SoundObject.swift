@@ -43,8 +43,7 @@ struct Stem: Identifiable, Codable, Equatable {
     /// DECODE-ONLY: the bus level in dB of a file written before format 57 (@see StemFormat57). A stem has no level.
     var legacyGainDb: Float? = nil
 
-    // The bus's FX chain (INC 2): the same fields as a SoundObject. The bus (the stem's FolderTrack,
-    // or getMasterPluginList() for the Main) hosts a user rack through the same signal pipeline.
+    // The bus's FX chain (INC 2): the same fields as a SoundObject. The bus hosts a user chain through the same signal pipeline.
     var plugins: [ObjectPlugin] = []
     /// DECODE-ONLY: the pre / post FX trims of a file written before format 25 (`chainInGainDb` /
     /// `chainOutGainDb`). Never encoded, never read by anything but `LegacyGainMigration`, which turns a
@@ -53,11 +52,11 @@ struct Stem: Identifiable, Codable, Equatable {
     var legacyChainOutGainDb: Float = 0
 
     /// Routing of the bus's output to the Main (master). true = the stem is summed into the main
-    /// mix (the default and historical behaviour); false = the bus is detached from the master (the
-    /// FolderTrack no longer contributes to the Main, and its VU stays readable). Not applicable to the Main.
+    /// mix (the default and historical behaviour); false = the bus is detached from the master (it
+    /// no longer contributes to the Main, and its VU stays readable). Not applicable to the Main.
     var routeToMain: Bool = true
 
-    /// Bus mute: cuts the output of the stem's FolderTrack (all of its objects at once), without
+    /// Bus mute: cuts the output of the stem (all of its objects at once), without
     /// touching the items' `isMuted` or the gain. The Main is not mutable (always false).
     var muted: Bool = false
 
@@ -181,7 +180,7 @@ struct ObjectPlugin: Identifiable, Codable, Equatable {
     var formatName: String
     var isEnabled: Bool = true
     /// The plugin's full state (built-in params + an external binary state) serialised
-    /// to XML by Tracktion. nil for projects earlier than v9.
+    /// to XML. nil for projects earlier than v9.
     var stateXML: String? = nil
     /// The identity of the 'link' group: every `ObjectPlugin` sharing this same
     /// `linkGroupID` has its parameters synced. nil = an independent instance.
@@ -192,9 +191,7 @@ struct ObjectPlugin: Identifiable, Codable, Equatable {
     /// Mutually exclusive with `linkGroupID`: a plugin is linked, detached, or neither.
     var detachedLinkGroupID: UUID? = nil
     /// Non-nil ⇒ this entry is NOT a plugin but a PARALLEL BLOCK (a rack).
-    /// On the engine side it compiles into ONE `RackInstance` + `RackType` whose graph
-    /// encodes all the internal nesting (tracktion racks do not nest:
-    /// `RackInstance::canBeAddedToRack()==false`). See [[synoptic-plugin-view-design]].
+    /// See [[synoptic-plugin-view-design]].
     var rack: PluginRack? = nil
     /// Non-nil ⇒ this entry is NOT a plugin but an FX LINK's BLOCK: this host's instances of a
     /// shared bin of plugins (@see FXLink). Mutually exclusive with `rack`.
@@ -230,7 +227,7 @@ struct ObjectPlugin: Identifiable, Codable, Equatable {
     /// The TRIMS around the plugin, in dB (nil = 0, neutral): a gain before it and a gain after it,
     /// which the editor bar's coupled gesture moves together (+n in, −n out) and the gain match sets
     /// (the output only). Not automatable; bypassed with the plugin. Session format 29.
-    /// @see EditViewModel+Trims, OBJPluginProbe.h (engine patch 0045)
+    /// @see EditViewModel+Trims, OBJProbeMeasure.h
     var inputTrimDb: Float? = nil
     var outputTrimDb: Float? = nil
     /// The COMPENSATION, in dB (nil = 0): a third gain after the output trim, which the gain match
@@ -340,14 +337,13 @@ struct ObjectPlugin: Identifiable, Codable, Equatable {
 
 // MARK: - Parallel block (rack)
 
-/// The dB gain `ObjGainPlugin` treats as EXACT silence: it is the bottom of its range, and there
+/// The dB gain the engine treats as EXACT silence: it is the bottom of its range, and there
 /// it outputs a zero rather than a very quiet −96 dB. The value pushed to the engine for a muted
 /// branch — any lower value would be brought back here by its clamp, so we may as well say it.
 let objGainSilenceDb: Float = -96.0
 
 /// A persisted parallel block, carried by an `ObjectPlugin` (the `rack` field). Each branch is
-/// a recursive SERIES chain: a branch can itself hold a rack entry (nesting), flattened into a
-/// single `RackType` on the engine side. The recursion does not blow the value's size up
+/// a recursive SERIES chain: a branch can itself hold a rack entry (nesting). The recursion does not blow the value's size up
 /// because it goes through an array (heap indirection).
 struct PluginRack: Codable, Equatable {
     /// N series chains in parallel (split → branch → summed merge). N is free.
@@ -470,8 +466,8 @@ struct AuxSend: Codable, Equatable, Identifiable {
 
 // MARK: - MIDI note
 
-/// One note of a MIDI clip. Timing in BEATS relative to the start of the clip (Tracktion's
-/// `MidiList` is beats-based; the beats↔seconds conversion happens at the current tempo).
+/// One note of a MIDI clip. Timing in BEATS relative to the start of the clip (the
+/// beats↔seconds conversion happens at the current tempo).
 /// `pitch`/`velocity` over 0…127 (MIDI conventions).
 struct MidiNote: Identifiable, Codable, Equatable {
     var id = UUID()
@@ -480,7 +476,7 @@ struct MidiNote: Identifiable, Codable, Equatable {
     var lengthBeats: Double   // length, in beats
     var velocity: Int = 100   // 0…127
     /// A DISABLED note (format 51): kept in the model, drawn greyed, never pushed to the engine —
-    /// so it is silent in playback, export and consolidation alike (@see `syncMidiNotes`, the one
+    /// so it is silent in playback, export and consolidation alike (the document's reading is the one
     /// door to the engine). Written only when true.
     var disabled: Bool = false
 
@@ -535,8 +531,8 @@ struct SoundObject: Identifiable, Codable, Equatable {
     var stemID: UUID?
     var plugins: [ObjectPlugin]
     /// A MIDI clip's virtual instruments (AU/VSTi), at the HEAD of the chain (before the `plugins`
-    /// FX). Empty for audio clips / groups / auxes. Step A: 0 or 1 instrument (slot index 0 of the
-    /// engine track, outside the RackType). An array from now on so as to prepare for several
+    /// FX). Empty for audio clips / groups / auxes. Step A: 0 or 1 instrument (ahead of the
+    /// chain). An array from now on so as to prepare for several
     /// instruments in parallel (an instrument rack with MIDI fan-out), not implemented engine-side in step A.
     var instruments: [ObjectPlugin] = []
     /// DECODE-ONLY: the pre / post FX trims of a file written before format 25 (`chainInGainDb` /
@@ -751,12 +747,12 @@ struct SoundObject: Identifiable, Codable, Equatable {
     /// The natural span (in timeline seconds) of a group's content: the envelope of its direct
     /// children, from the start of the earliest to the end of the latest. `nil` if not a group or
     /// with no child. It is the period of its loop, exactly as `fileDuration - sourceOffset` is for
-    /// a clip — the engine computes the same envelope in C++ (@see refreshContainerSpanForKey).
+    /// a clip — the engine computes the same envelope in C++.
     /// The loop's IN/OUT bounds in seconds LOCAL TO THE BLOCK (0 = `startTime`, the same reference
     /// as `duration`) — what display and interaction (markers, dragging) want, block pixels
     /// obliging. It is ALSO the storage reference, for EVERY kind: the conversion to the engine's
     /// reference (the file for a clip, beats for MIDI, edit seconds for a group) happens at sync
-    /// time only (@see EditViewModel.clipLoopFileBounds, syncMidiLoop, syncGroupWindow). For a
+    /// time only (@see EditViewModel.clipLoopFileBounds). For a
     /// while this getter converted file→local for clips while the rest of the code already stored
     /// local: the markers landed off (and a round trip through dragging shifted the loop by one
     /// `sourceOffset` each time). `nil` if the loop is not active or has no bounds set.
@@ -785,7 +781,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
     }
 
     /// Stretches the loop's IN/OUT bounds (local seconds) by `ratio` — a tempo remap stretches the
-    /// musical content they point into (@see EditViewModel.resyncPositionsFromTracktion).
+    /// musical content they point into (@see EditViewModel.resyncPositionsAfterTempoChange).
     /// Bounds never set stay unset.
     mutating func scaleLoopRange(by ratio: Double) {
         guard ratio.isFinite, ratio > 0, ratio != 1 else { return }
@@ -839,7 +835,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
         t >= markerWindow.lowerBound - 1e-9 && t <= markerWindow.upperBound + 1e-9
     }
     /// Stretches in time what is held in seconds from the object's own zero over MUSICAL content: its
-    /// automation points and its marks (a tempo change, @see EditViewModel.resyncPositionsFromTracktion).
+    /// automation points and its marks (a tempo change, @see EditViewModel.resyncPositionsAfterTempoChange).
     mutating func scaleCurvesAndMarkers(by k: Double) {
         automation = automation.timeScaled(by: k)
         markers    = markers.timeScaled(by: k)

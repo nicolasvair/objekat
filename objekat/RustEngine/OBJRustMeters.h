@@ -7,7 +7,7 @@
 /// The highest level HEARD since the last read (a second at most), in dB.
 - (float)heardDb:(const void*)meter { return juce::Decibels::gainToDecibels(op_meter_read(meter, _player->x.now.load(), (int64_t) _player->sr)); }
 
-/// The Main is read BEFORE its own fader, a stem after its own: that is where Tracktion's meters sit.
+/// The Main is read BEFORE its own fader, a stem after its own.
 - (float)audioLevelForMaster { return [self busLevel:"main"]; }
 - (float)audioLevelForStem:(NSString*)stemID { return stemID ? [self busLevel:"stem " + rustJ(stemID)] : 0.0f; }
 - (float)busLevel:(const juce::String&)name {
@@ -66,4 +66,3 @@
 }
 
 /// There is no clip to read back here: the app keeps its own time.
-- (double)getClipStartTimeForID:(NSString*)uuid { return -1.0; }

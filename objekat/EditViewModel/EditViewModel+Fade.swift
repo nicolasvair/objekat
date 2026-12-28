@@ -30,12 +30,10 @@ extension EditViewModel {
 
     func updateFadeIn(id: UUID, fadeIn: Double) {
         update(id: id) { obj in applyFadeIn(to: &obj, fadeIn: fadeIn) }
-        syncFade(id: id)
     }
 
     func updateFadeOut(id: UUID, fadeOut: Double) {
         update(id: id) { obj in applyFadeOut(to: &obj, fadeOut: fadeOut) }
-        syncFade(id: id)
     }
 
     /// The SHAPE of one edge, or of both. A shape has no length of its own: setting it on an
@@ -43,7 +41,6 @@ extension EditViewModel {
     func updateFadeCurve(id: UUID, fadeIn: FadeCurve? = nil, fadeOut: FadeCurve? = nil) {
         guard fadeIn != nil || fadeOut != nil else { return }
         update(id: id) { obj in applyFadeCurve(to: &obj, fadeIn: fadeIn, fadeOut: fadeOut) }
-        if let obj = find(id: id) { pushFadeCurveTree(obj) }
         isDirty = true
     }
 
@@ -115,15 +112,8 @@ extension EditViewModel {
     /// fadeInAnchoredAtEnd), where the edge is the old one with less room.
     static let freshCutCurve: FadeCurve = .linear
 
-    /// The fade the hand is MAKING, heard while it is being made — pushed to the engine and to
-    /// NOTHING else: no model change, no undo point, no dirty flag. The gesture goes on owning
-    /// the value; this is the engine being told what the eye is already shown.
-    ///
-    /// Why it costs nothing: every fade in OBJEKAT lives in ONE plugin at the tail of the object's
-    /// chain (@see ObjWindowFadePlugin), so a preview is two doubles written into it — no clip
-    /// moved, no window reposed, no graph recompiled. Which is what makes it affordable on every
-    /// frame of a drag, where the committing path (`updateFadeOut` → `syncFade` → the whole group
-    /// window) would not be.
+    /// The fade the hand is MAKING, SEEN while it is being made — for the video preview: no model change, no undo
+    /// point, no dirty flag. The gesture goes on owning the value.
     ///
     /// The length is bounded by the object's CURRENT window: a fade pulled out past its edge will
     /// grow the object at the drop, but until then that matter does not exist, and a fade longer
@@ -163,31 +153,13 @@ extension EditViewModel {
         return index.previewing(fades: patches)
     }
 
-    /// One frame of a fade drag, every object it holds: the picture first (one index, one sending), then
-    /// the engine, object by object.
+    /// One frame of a fade drag, every object it holds, for the picture (one index, one sending). The sound takes
+    /// the fade when the gesture writes it into the model.
     func previewFades(_ items: [FadePreviewItem], spilling copies: [SoundObject] = []) {
         // The picture follows the hand like the sound does (plan-video, fades): the preview window is
-        // handed the index as it would be with these fades, the model still untouched. Where no window is
-        // open nobody listens, and the engine below is the whole of it.
+        // handed the index as it would be with these fades, the model still untouched.
         if let sink = videoFadePreviewSink {
             sink(videoFadeFrameIndex(items, spilling: copies))
-        }
-        guard let engine else { return }
-        for item in items {
-            guard let obj = find(id: item.id) else { continue }
-            let D  = max(0, obj.duration)
-            let fi = min(item.fadeIn  ?? obj.fadeIn,  D)
-            let fo = min(item.fadeOut ?? obj.fadeOut, D)
-            engine.previewFades(in: max(0, fi), out: max(0, fo), forID: item.id.uuidString)
-            if let curve = item.curve {
-                let inCurve  = item.fadeIn  != nil ? curve : obj.fadeInCurve
-                let outCurve = item.fadeOut != nil ? curve : obj.fadeOutCurve
-                engine.updateFadeCurves(in: inCurve.shape.engineCode,
-                                        amountIn: Float(inCurve.amount),
-                                        out: outCurve.shape.engineCode,
-                                        amountOut: Float(outCurve.amount),
-                                        forID: item.id.uuidString)
-            }
         }
     }
 
@@ -199,17 +171,4 @@ extension EditViewModel {
         videoAudibilityRevision &+= 1
     }
 
-    /// Pushes the fade to the engine: the clip's native fade, or the folder's window+fade
-    /// envelope for a group.
-    private func syncFade(id: UUID) {
-        guard let obj = find(id: id) else { return }
-        switch obj.kind {
-        case .clip, .midiClip:
-            engine?.updateFade(in: obj.fadeIn, fadeOut: obj.fadeOut, forID: id.uuidString)
-        case .group:
-            syncGroupWindow(obj)
-        case .aux:
-            syncAuxWindow(obj)
-        }
-    }
 }

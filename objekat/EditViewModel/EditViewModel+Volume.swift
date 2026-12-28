@@ -16,7 +16,6 @@ extension EditViewModel {
         update(id: id) { $0.volume = Self.roundedVolume(volume) }
         // The fader has just been touched: it is the one the automation band will offer.
         recordAutomationTouch(id, .volume)
-        pushMix(id)
     }
 
     func adjustVolumeDB(_ dB: Float) {
@@ -29,7 +28,6 @@ extension EditViewModel {
                 o.volume = Self.roundedVolume(o.volume + dB)
                 o.recordAutomationTouch(.volume)
             }
-            for id in ids { pushMix(id) }
             isDirty = true
         }
     }
@@ -48,7 +46,6 @@ extension EditViewModel {
         if controlLearn.active { controlLearn.swallowed = true; learnTouched(.objectSwitch(objectID: id, kind: .mute)); return }
         guard let cur = find(id: id)?.isMuted else { return }
         update(id: id) { $0.isMuted = !cur }
-        pushMix(id)
         isDirty = true
     }
 
@@ -58,7 +55,6 @@ extension EditViewModel {
     func setMute(id: UUID, _ muted: Bool) {
         guard let cur = find(id: id)?.isMuted, cur != muted else { return }
         update(id: id) { $0.isMuted = muted }
-        pushMix(id)
         isDirty = true
     }
 
@@ -76,7 +72,6 @@ extension EditViewModel {
         batchItemsMutation {
             for id in selectedIDs {
                 update(id: id) { $0.isMuted = targetMuted }
-                pushMix(id)
             }
             isDirty = true
         }

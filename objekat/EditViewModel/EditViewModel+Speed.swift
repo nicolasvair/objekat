@@ -11,9 +11,7 @@ import Foundation
 //     the object's time (the other curves, the markers, the fades, the loop's bounds) is carried by
 //     `t → W_new⁻¹(W_old(t))`, so it stays in front of what it named.
 //
-//   • THE ENGINE. The curve travels as a knot string (`SpeedWarp.engineString`) through
-//     `setSpeedWarp:forID:` (engine patch 0055), throttled to ~10 Hz during a gesture: each new
-//     curve rebuilds the clip's reader.
+//   • THE ENGINE reads the curve in the document, and the source through the same W.
 extension EditViewModel {
 
     // MARK: - The reflow
@@ -73,7 +71,6 @@ extension EditViewModel {
         }
         if let obj = find(id: objectID) {
             syncPosition(obj)
-            engine?.updateFade(in: obj.fadeIn, fadeOut: obj.fadeOut, forID: objectID.uuidString)
         }
     }
 
@@ -126,7 +123,6 @@ extension EditViewModel {
     func syncAfterSpeedFrame(_ objectID: UUID) {
         guard let obj = find(id: objectID) else { return }
         syncPosition(obj)
-        engine?.updateFade(in: obj.fadeIn, fadeOut: obj.fadeOut, forID: objectID.uuidString)
     }
 
     /// The length the window would take under `pts` — the reflow's `D' = W_new⁻¹(W_old(D))`,
@@ -147,33 +143,4 @@ extension EditViewModel {
 
     // MARK: - The engine
 
-    /// Hands the object's speed curve to the engine if it changed since the last hand-over — at
-    /// most every 0.1 s unless `immediately` (a clip being created, a load). Without a curve the
-    /// static speed is laid back. Called from `syncPosition`, BEFORE the position, which reads it.
-    @discardableResult
-    func syncSpeedWarpToEngine(_ object: SoundObject, immediately: Bool = false) -> Bool {
-        guard let engine, object.isClip, !object.isPicture else { return false }
-        let knots = object.speedCurveWarp?.engineString ?? ""
-        let id = object.id
-        guard pushedSpeedWarps[id, default: ""] != knots else { return false }
-        let now = Date()
-        // Throttled only inside a DRAG frame (@see updateAutomationPoints): any other door is one
-        // gesture, and what follows it (an export, a play) must find the curve already there.
-        if !immediately, speedWarpGestureFrame,
-           let last = speedWarpPushTimes[id], now.timeIntervalSince(last) < 0.1 {
-            guard !pendingSpeedWarpPushes.contains(id) else { return false }
-            pendingSpeedWarpPushes.insert(id)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
-                guard let self else { return }
-                self.pendingSpeedWarpPushes.remove(id)
-                if let obj = self.find(id: id) { self.syncPosition(obj) }
-            }
-            return false
-        }
-        speedWarpPushTimes[id] = now
-        pushedSpeedWarps[id] = knots
-        engine.setSpeedWarp(knots.isEmpty ? nil : knots, forID: id.uuidString)
-        if knots.isEmpty { engine.updateSpeedRatio(object.speedRatio, forID: id.uuidString) }
-        return true
-    }
 }

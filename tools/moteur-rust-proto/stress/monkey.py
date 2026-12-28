@@ -5,7 +5,7 @@ import re,shutil,subprocess,socket,numpy as np; import mut
 os.makedirs(os.environ["OBJ_STRESS_WORK"]+"/w",exist_ok=True)
 os.chdir(os.environ["OBJ_STRESS_WORK"]+"/w")      # le singe enregistre des projets sous des noms relatifs
 from concurrent.futures import ThreadPoolExecutor
-eng,s0,N,T=sys.argv[1],int(sys.argv[2]),int(sys.argv[3]),float(sys.argv[4]); J=int(sys.argv[5]) if len(sys.argv)>5 else 3
+eng,s0,N,T="rust",int(sys.argv[1]),int(sys.argv[2]),float(sys.argv[3]); J=int(sys.argv[4]) if len(sys.argv)>4 else 3
 OK=re.compile(r"^(object|group|plugin|instrument|fxlink|send|stem|aux|automation|midi|edit|tab|clipboard|timesel|consolidate|solo|chain|comment|marker|selection|crossfade|transport|rec|input\.(enable|disable|monitor|host|pair|unpair|set_instrument|remove_instrument|set_monitor_gain)|audio\.set_(buffer_size|sample_rate)|audio\.virtual|project\.(set_tempo|save|get_state|new)|job\.(list|cancel))")
 NO=re.compile(r"import_folder|replace_source|plugin\.scan|midi\.out|tab\.open|tab\.close|editor|list_available|ara|preset|wait|render_isolated|clipboard\.x|object\.add$|plugin\.add$|measure_loudness|project\.new|loudness")
 W={"transport.play":25,"transport.stop":8,"transport.seek":25,"edit.undo":30,"edit.redo":18,"object.move":12,"object.trim":12,"object.split_at":10,"object.set_speed":8,"object.set_loop_range":8,"object.set_loop":8,"group.create":8,"object.duplicate":6,"object.remove":4,"plugin.set_param":12,"automation.set_points":10,"send.create":8,"tab.select":6,"object.set_reversed":6,"plugin.branch":5,"consolidate.make":3,"midi.add_note":10,"audio.set_buffer_size":2,"audio.set_sample_rate":1,"project.set_tempo":3}

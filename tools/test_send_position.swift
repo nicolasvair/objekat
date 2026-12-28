@@ -544,68 +544,6 @@ enum SendPositionTest {
                       dp.automation.map(\.param) == [.send(auxID: auxA), .send(auxID: auxB)] && dp.automation[1].points == pts2)
             }
 
-            // The engine's half of the audit: where a send at the END sits depends on what it carries, and on what it follows.
-            do {
-                let host = clip(plugins: [g], sends: [AuxSend(auxID: auxA, plugins: [lp])])
-                func layout(sendAt k: Int, carries: Int?, code: Int = 0) -> [SendMarkerAudit.LayoutEntry] {
-                    // Format 25: no trims — the user segment (here the one fx) carries its frontier flags.
-                    var roles = ["fx", "fader", "windowFade"]
-                    roles.insert("send", at: k)
-                    return roles.enumerated().map { i, r in
-                        SendMarkerAudit.LayoutEntry(index: i, role: r, key: r == "fx" ? g.id.uuidString : nil,
-                                                    aux: r == "send" ? auxA.uuidString : nil,
-                                                    tapPosition: r == "send" ? code : nil,
-                                                    chainPlugins: r == "send" ? carries : nil,
-                                                    segmentStart: r == "fx", segmentEnd: r == "fx")
-                    }
-                }
-                func rules(_ l: [SendMarkerAudit.LayoutEntry], _ o: SoundObject) -> [String] {
-                    SendMarkerAudit.engineViolations(object: o, layout: l).map(\.rule)
-                }
-                let bare = clip(plugins: [g], sends: [AuxSend(auxID: auxA)])
-                let cut = clip(plugins: [g], sends: [AuxSend(auxID: auxA, followsMix: false)])
-                check("audit: WITH plugins, or without following, it sits between the chain and the fader",
-                      rules(layout(sendAt: 1, carries: 1, code: 1), host) == [] && rules(layout(sendAt: 1, carries: 0, code: 1), cut) == [])
-                check("audit: with plugins AFTER the fader is a violation",
-                      rules(layout(sendAt: 2, carries: 1, code: 1), host) == ["index_before_fader"])
-                check("audit: with plugins, the engine taking it after the fader is a violation",
-                      !rules(layout(sendAt: 1, carries: 1), host).isEmpty)
-                check("audit: following WITHOUT plugins stays after the window-fade",
-                      rules(layout(sendAt: 3, carries: 0), bare) == [] && rules(layout(sendAt: 2, carries: 0), bare) == ["index_after_windowFade"])
-                check("audit: the engine's count wins over the model's; without it the model's is used",
-                      rules(layout(sendAt: 3, carries: 0), host) == [] && rules(layout(sendAt: 1, carries: nil, code: 1), host) == []
-                      && rules(layout(sendAt: 3, carries: nil), bare) == [])
-
-                // Format 25: the user segment's frontier replaces the trims (pre / post gain stages are
-                // its first / last entries). Layout [stage-in, fx, stage-out, fader, windowFade].
-                let sin = plugin("stageIn"), sout = plugin("stageOut")
-                func seg(sendAt k: Int, tap: Int) -> [SendMarkerAudit.LayoutEntry] {
-                    var rows: [(String, UUID?)] = [("fx", sin.id), ("fx", g.id), ("fx", sout.id), ("fader", nil), ("windowFade", nil)]
-                    rows.insert(("send", nil), at: k)
-                    return rows.enumerated().map { i, r in
-                        SendMarkerAudit.LayoutEntry(index: i, role: r.0, key: r.1?.uuidString,
-                                                    aux: r.0 == "send" ? auxA.uuidString : nil,
-                                                    tapPosition: r.0 == "send" ? tap : nil,
-                                                    segmentStart: r.1 == sin.id, segmentEnd: r.1 == sout.id)
-                    }
-                }
-                let preHost = clip(plugins: [sin, g, sout], sends: [AuxSend(auxID: auxA, followsMix: false)])
-                let inHost = clip(plugins: [sin, g, sout], sends: [AuxSend(auxID: auxA)]).settingSendPosition(auxID: auxA, .input)
-                check("audit (segment): at the end without following, after the post stage and before the fader is clean",
-                      rules(seg(sendAt: 3, tap: 1), preHost) == [])
-                check("audit (segment): at the end without following, before the post stage is a violation",
-                      rules(seg(sendAt: 2, tap: 1), preHost) == ["index_after_segmentEnd"])
-                check("audit (segment): input before the pre stage is clean, after it a violation",
-                      rules(seg(sendAt: 0, tap: 2), inHost) == [] && rules(seg(sendAt: 1, tap: 2), inHost) == ["index_before_segmentStart"])
-                let emptyIn = clip(plugins: [], sends: [AuxSend(auxID: auxA)]).settingSendPosition(auxID: auxA, .input)
-                let bareRows = ["send", "fader", "windowFade"].enumerated().map { i, r in
-                    SendMarkerAudit.LayoutEntry(index: i, role: r, key: nil, aux: r == "send" ? auxA.uuidString : nil,
-                                                tapPosition: r == "send" ? 2 : nil)
-                }
-                check("audit (segment): an empty segment puts the input before the fader",
-                      rules(bareRows, emptyIn) == [])
-            }
-
             // On disk: `plugins` is written only when the send has some.
             check("encode: a send without plugin writes no `plugins` key", !json(AuxSend(auxID: auxA)).contains("plugins"))
             let round = decode(AuxSend.self, json(AuxSend(auxID: auxA, levelDb: -3, plugins: [lp, sat])))

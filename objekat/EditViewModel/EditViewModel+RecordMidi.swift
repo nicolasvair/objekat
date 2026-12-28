@@ -11,7 +11,7 @@ import Foundation
 //    group's own container like any group's: it plays the notes of the EMPTY clips below it, takes included.
 //    A take is therefore always an empty clip (no instrument of its own). The armed zone owns a hidden track
 //    the device is targeted at (`OBJEngineCore.setMidiZones:`) to capture, and that track plays nothing;
-//  - a take is a `.midiClip` whose notes the engine read off Tracktion's clip (`MidiTakePlanner` puts them in
+//  - a take is a `.midiClip` whose notes the engine hands over (`MidiTakePlanner` puts them in
 //    beats relative to the take; a note before the take's start is a handle);
 //  - no file: nothing to write in `samples/rec/`, so a MIDI-only recording does not need a saved project.
 
@@ -180,7 +180,7 @@ extension EditViewModel {
 
 extension EditViewModel {
 
-    /// The takes a MIDI zone receives from a capture made THROUGH a loop (engine patch 0050): one take per pass that
+    /// The takes a MIDI zone receives from a capture made THROUGH a loop: one take per pass that
     /// crosses the zone's window (`plan`, `RecordLoopPlanner`), all looking through ONE shared sequence — what the
     /// keyboard played during the whole capture, `MidiTakePlanner.notes` taken ONCE, and what it
     /// sent besides (`MidiExpressions`), in beats from the capture's origin. A take is an ordinary empty-instrument `.midiClip`

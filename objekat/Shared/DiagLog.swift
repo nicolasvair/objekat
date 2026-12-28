@@ -47,7 +47,7 @@ nonisolated enum Diag {
         case trans = "TRANS"    // lecture / arrêt / enregistrement
         case plug = "PLUG"      // plugins : ajout, éditeur, chargement d'état
         case audio = "AUDIO"    // carte son
-        case te = "TE"          // messages du moteur (Tracktion / JUCE)
+        case te = "TE"          // messages du moteur (JUCE)
         case dlg = "DLG"        // dialogues
         case issue = "ISSUE"    // problème signalé
         case crash = "CRASH"    // la dernière ligne d'un crash (écrite par le gestionnaire)

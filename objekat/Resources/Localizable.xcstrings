@@ -22243,29 +22243,6 @@
         }
       }
     },
-    "plugins.diagnostic": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diagnostic"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diagnóstico"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diagnostic"
-          }
-        }
-      }
-    },
     "plugins.missing.onBake.info": {
       "extractionState": "manual",
       "localizations": {
@@ -22548,19 +22525,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tracktion Built-In"
+            "value": "Built-in"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tracktion Built-In"
+            "value": "Integrados"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tracktion Built-In"
+            "value": "Intégrés"
           }
         }
       }
@@ -23067,98 +23044,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Près"
-          }
-        }
-      }
-    },
-    "prefs.engine.info": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "When off, Objekat uses Tracktion. The change takes effect at the next launch."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Desactivado, Objekat usa Tracktion. El cambio se aplica en el próximo inicio."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Éteint, Objekat utilise Tracktion. Le changement se fait au prochain lancement."
-          }
-        }
-      }
-    },
-    "prefs.engine.restart": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quit and reopen Objekat to change engines."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cierre y vuelva a abrir Objekat para cambiar de motor."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quittez puis rouvrez Objekat pour changer de moteur."
-          }
-        }
-      }
-    },
-    "prefs.engine.rust": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rust engine"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Motor Rust"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Moteur Rust"
-          }
-        }
-      }
-    },
-    "prefs.engine.section": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Audio engine"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Motor de audio"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Moteur audio"
           }
         }
       }

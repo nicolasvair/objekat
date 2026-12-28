@@ -54,7 +54,7 @@ extension EditViewModel {
     // MARK: - Disable / enable
 
     /// Disables (or re-enables) notes: a disabled note stays in the model, is drawn greyed and is
-    /// never pushed to the engine (@see `MidiNote.disabled`, `syncMidiNotes`). ONE undo point;
+    /// never pushed to the engine (@see `MidiNote.disabled`). ONE undo point;
     /// `noteIDs` may span several clips. Returns how many notes actually changed (0 = nothing done,
     /// no undo point).
     @discardableResult
@@ -76,7 +76,6 @@ extension EditViewModel {
                 obj.midiNotes = notes
             }
             changed += ids.count
-            if let obj = find(id: clipID) { syncMidiNotes(obj) }
         }
         isDirty = true
         return changed
@@ -204,7 +203,6 @@ extension EditViewModel {
                 newIDs.insert(c.id)
             }
         }
-        if let obj = find(id: targetID) { syncMidiNotes(obj) }
         // The notes first (editing them detaches a take from its sequence), then the window: a
         // right edge pulled out through the door the mouse and `object.set_duration` use. A looping
         // clip has no edge (its window is a porthole onto the pattern): left as it is.
@@ -238,7 +236,6 @@ extension EditViewModel {
                     obj.midiNotes[i].pitch = (obj.midiNotes[i].pitch + delta).clamped(to: 0...127)
                 }
             }
-            if let obj = find(id: clipID) { syncMidiNotes(obj) }
             if followWindow {
                 let base = pianoRollBasePitchByClip[clipID] ?? Self.pianoRollDefaultBasePitch
                 // The bound only has to keep the value sane — `basePitchOnC` is what keeps it on
@@ -348,7 +345,6 @@ extension EditViewModel {
                     newIDs.insert(c.id)
                 }
             }
-            if let obj = find(id: clipID) { syncMidiNotes(obj) }
         }
         selectedMidiNoteIDs = newIDs
         isDirty = true
@@ -377,7 +373,6 @@ extension EditViewModel {
             }
             obj.midiNotes.append(contentsOf: newNotes)
         }
-        if let obj = find(id: id) { syncMidiNotes(obj) }
         isDirty = true
         return (newNotes, oldToNew)
     }

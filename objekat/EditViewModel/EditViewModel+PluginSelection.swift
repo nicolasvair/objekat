@@ -150,7 +150,7 @@ extension EditViewModel {
     /// (@see togglePluginEnabled, where the reasoning is written out).
     @discardableResult
     func toggleSelectedPluginsEnabled() -> Bool? {
-        guard let host = selectedPluginHostID, let engine else { return nil }
+        guard let host = selectedPluginHostID, engine != nil else { return nil }
         // A gain stage has no bypass: the gesture passes over it (@see GainStage.swift).
         let selected = orderedSelectedPlugins().filter { !$0.isGainStage }
         guard !selected.isEmpty else { return nil }
@@ -165,10 +165,6 @@ extension EditViewModel {
             } else {
                 ownSelected.append(p)
             }
-        }
-        for p in ownSelected {
-            engine.setPlugin(p.id.uuidString, enabled: engineEnabled(newEnabled, onHost: host),
-                             forObjectID: engineHostKey(host).uuidString)
         }
         updateChainPlugins(host) { plugins in
             for p in ownSelected { plugins = Self.settingEnabled(p.id, newEnabled, in: plugins) }

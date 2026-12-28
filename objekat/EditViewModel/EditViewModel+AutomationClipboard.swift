@@ -197,7 +197,6 @@ extension EditViewModel {
                 }
             }
             reflowSpeed(objectID: objectID, before: speedBefore)
-            pushAutomation(objectID)
         }
         // The frame lands where the passage did, and the points are read back OFF IT — so a second
         // ⌘V after an arrow goes on reading the same way, and the eye sees what was laid down.

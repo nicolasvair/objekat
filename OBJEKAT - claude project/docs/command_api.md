@@ -356,18 +356,8 @@ button headlessly; it was not in the original plan's own list of API changes.
 {"cmd": "project.cancel_load"}   → {"ok": true}
 ```
 
-Internally, the engine's graph reallocation is inhibited for the whole of a load
-(`OBJEngineCore.beginBulkLoad`/`endBulkLoad`, a thin wrapper around Tracktion's own
-`TransportControl::ReallocationInhibitor` — no engine patch). How it gates, read in the
-source (24 September 2026): every rebuild request (`Edit::restartPlayback` → its debounce timer →
-`TransportControl::editHasChanged`) checks `reallocationInhibitors` first and, while one lives,
-only sets `isDelayedChangePending`; `endBulkLoad` then reallocates once
-(`ensureContextAllocated` + `restartPlayback`). (`isAllowedToReallocate()` being called from only
-two places is beside the point: `editHasChanged` reads the counter directly.) With
-`--headless --no-audio` the `[GRAPH] rebuild` log only shows a trivial 2-node placeholder graph
-(no device attached, `perf.census.engine_nodes` = null), so the real per-track graph's single
-rebuild is established by reading the code, not measured — headless
-testing cannot reach it. Each phase's own duration is logged as `[LOAD] <phase> <ms> ms` (the
+Internally, the engine reads the document only once the load is over
+(`OBJEngineCore.beginBulkLoad`/`endBulkLoad`). Each phase's own duration is logged as `[LOAD] <phase> <ms> ms` (the
 plugin phase adds `, <n> plugins`), plus `[LOAD] total <ms> ms` at the end
 (`[LOAD] cancelled after <ms> ms` on a cancellation) — English, machine-facing, not through `L()`.
 
@@ -506,18 +496,9 @@ one SwiftUI subtree, so this is the number a layer is paid in. The layers that u
 are now ONE Canvas each, culled to the viewport, no longer report (`lane_rows` and `range_masks` and
 `piano_roll_tints` since E1).
 
-`perf.census` also carries `parallelism` (multi-core plan, step 0): what the engine could run in parallel,
-read from the live Edit. A pool track processes its clips one after the other, and so does a root group
-(a `ContainerClip`) its children, so the work that is SERIAL is the bound of any multi-core gain:
-`pool_tracks` / `pool_tracks_used`, `top_level_clips`, `root_containers`, `max_container_depth` (1 = a root
-group with no sub-group), `external_plugins_in_pool` (AU / VST instances on clips and groups),
-`external_plugins_busiest_track` and `external_plugins_largest_root` (the share ONE track / ONE root group
-carries), `largest_root_share` (that root over the total), `external_plugins_stems` / `_master`, and `top_roots`
-(the ten heaviest root groups: `group_id`, `external_plugins`, `depth`, `containers`, `leaf_clips`).
-
 `perf.audio_probe {action: "stats"}` summarises what the audio probe recorded since the last `reset` (app launched
 with `OBJ_AUDIO_PROBE=1`; add `OBJ_AUDIO_PROBE_MUTE=1` to measure without sound): `probe.cpu_mean` / `cpu_p99` / `cpu_max`
-(the `getCpuUsage` figure Tracktion compares to its 0.98 limit), `late_callbacks` (a gap between two callbacks above
+(the figure compared to the 0.98 limit), `late_callbacks` (a gap between two callbacks above
 1.5 blocks), `max_gap_ms`, `muted_blocks` (cpu above 0.98: the next block is cut), `block_size`, `sample_rate`. It also
 answers, with or without the probe (`probe_installed`), the parallelism set-up: `threads` (`requested` = compute
 threads, audio thread included, `worker_threads` = what the engine pool really gets, `performance_cores`,
@@ -564,7 +545,7 @@ modification time) at three moments: when a project is opened, when the applicat
 the foreground (2 s anti-bounce), and when a tab comes back to the front (that tab's paths only).
 It costs ONE `stat` per distinct path, off the main thread; no watching, no hashing. A path that
 changed is reloaded once, whatever the number of objects on it: the engine re-reads the file
-(Tracktion's derived files — the reversed render, the proxy of a compressed format — are purged,
+(the engine's derived files — the reversed render, the proxy of a compressed format — are purged,
 they are keyed by the path alone), every object is rebuilt with its window fitted to the new
 length (the relink rule: the window slides back, then is cropped; fades stay valid), `file_duration`
 follows, the waveform is redone. The reload is outside the undo history and does not dirty the
@@ -867,7 +848,6 @@ objekat.app/Contents/MacOS/objekat --headless --api --socket=/tmp/o.sock
 | `--socket=<path>` | an explicit socket (several instances side by side) |
 | `--project=<path>` | opens a project on startup |
 | `--exec=<script.jsonl>` | replays a JSON-lines scenario (`#` for a comment, `{DIR}` = the script's folder) |
-| `--engine=<rust\|tracktion>` | the audio engine of this launch, whatever the setting says; writes nothing. Without it: the setting (OBJEKAT ▸ Settings…), else Rust. A script that compares sounds or reads the inside of Tracktion (`debug.engine_chain`, `debug.bridge_report`…) must say it. `app.info` answers `audio_engine` |
 | `--no-audio` | opens no output device |
 | `--virtual-audio[=in:4,out:2,in2:0,sr:48000,bs:256,inlat:64,outlat:96,splitin:0,hfp:0]` | replaces EVERY sound card with the virtual one, paced on the wall clock, with synthetic inputs (see "The audio device"). `splitin:1` declares the card's inputs to be ANOTHER device with the same name (the AirPods layout): `input.enable` then refuses, unless `in2:N` gives a second, input-only card ("OBJ Virtual In 2", N channels) that can be its microphone. `hfp:1` makes that second card play a Bluetooth microphone (opening it waits for the system to settle, see "An input card other than the output card"). Every key is optional; an unknown key or a bad value falls back to the default. `--no-audio` outranks it |
 | `--no-recent` | writes nothing into "Recent projects" (with or without a window); also keeps the script panels' `remember` memory in the process instead of `UserDefaults` (as `--headless` does) |
@@ -1000,10 +980,7 @@ A send created by a hand starts at -inf. A send whose aux is deleted is purged w
 same undo point (and at load). An older session opens with its sends exactly as they were: the ones once
 silent because out of scope now SOUND (nothing is disabled at migration).
 
-DEBUG: `debug.bridge_report` also answers `sends_path` (always `"bridge"` since INC 2: the pre-bridge path and
-`OBJ_SENDS_LEGACY` were deleted), and `model.send_routes` / `model.send_refused`. In `engine.readers`, a send's
-reader has `consumer: "auxInput"` and carries `aux` and the group's `declared` latency; `engine.sends` lists, per laid send, `sender`, `aux`, `list_index` (its place in the sender's engine list),
-`tap_position` (0 the end taken after the fader, 1 the end taken before it, 2 input, 3 in the chain), `follows_envelope` and `age_samples` (the tap's age).
+DEBUG: `debug.bridge_report`'s `model.send_routes` / `model.send_refused` say which sends are laid and which are refused, and why.
 
 **Position of a send (INC 2).** A send taps where its position says: `input` (before the chain, after the
 instrument of a MIDI object), `chain` (between two plugins of the trunk, held in the model by a MARKER entry,
@@ -1018,11 +995,8 @@ and not listed; `pluginCount` counts plugins only. `consolidate.make` takes `mid
 object's own at the end, following the volume, `remove` deletes them (entry, marker, curve) — both as one undo point of their own,
 taken before the bake. The `lost` ones go with the children whatever the choice.
 
-DEBUG, INC 2: `debug.send_marker_audit {}` -> `{violations, markers, engine_senders_checked, engine_layouts, ok}`
-(model rules: `orphan`, `duplicate`, `nested`, `on_aux`, `on_stem`, `in_instruments`, `phantom`; engine rule: the
-index of each laid send plugin against the model; call after `wait_idle`; each `engine_layouts` entry carries
-`segment_start` / `segment_end` on the first and last entry of the USER SEGMENT — a plugin, a gain stage or a
-chain send — the bounds the old `trimIn` / `trimOut` roles gave, gone with format 25); a measuring gain on a
+DEBUG, INC 2: `debug.send_marker_audit {}` -> `{violations, markers, ok}`
+(model rules: `orphan`, `duplicate`, `nested`, `on_aux`, `on_stem`, `in_instruments`, `phantom`); a measuring gain on a
 chain's ends is now two gain stages (`plugin.add_gain_stage`, `debug.set_chain_gain` is gone);
 `debug.add_test_plugin` also takes `gainTester` (+ `gain_db`);
 `debug.send_target_menu {id, retargeting?}` -> the data of the signal view's "Send to..." menu as the pure builder
@@ -1056,21 +1030,10 @@ live instances (the `chain_host` changes with the aux); `send.remove` forgets th
 undo point; `send.set_position` does not touch them. A send that carries plugins exists in the engine even when it
 is at -inf or disabled (a silent carrier), so its plugins can be opened and set before the level is raised.
 `debug.send_marker_audit` also answers `send_plugins` (count) and `linked_send_plugins` (must be empty);
-`debug.bridge_report`'s `engine.sends` rows gain `enabled`, `chain_plugins`, `chain_keys`, `chain_instances`
-(same order as the keys: "engine plugin address/hosted AU-VST instance address" — compared by the scenario to prove
-that a retarget, a move or an undo re-instantiated nothing) and `chain_latency_samples`. The sender's window and fades are laid on the send's copy AFTER its plugins (an effect's tail follows the
-fade-out and is silent past the window's end, scenario section T3). In the engine's list a post-fader send that
-carries plugins therefore sits between the fader and the window-fade (`list_index`, and `follows_envelope` true),
-one without plugins after the window-fade; `tap_position` is 0 in both cases, and `debug.send_marker_audit`'s
-`layouts` rows give `chain_plugins` for each send.
+The sender's window and fades are laid on the send's copy AFTER its plugins (an effect's tail follows the
+fade-out and is silent past the window's end).
 
-DEBUG builds add `debug.bridge_report {}` → `{engine, model}`: `engine` is the newest graph build
-(`build` {id, passes, converged, sample_rate, block_size, gate_edges, gate_refused}, `taps` [{tap,
-source, rank, age, cached_age, ring_capacity, ring_generation, latest_end, runs}], `readers` [{plugin,
-dest_instance, tap, consumer, rank, l_ref, declared, source_age, delay, status, alignment_error_samples,
-blocks_read, blocks_uncovered, blocks_torn}], null before the first build); `model` is the plan. `dest_instance` is the live
-plugin's address: equal before and after an undo = the destination was not rebuilt. `status` is
-`aligned` / `late` / `over_declared` / `source_absent`. `debug.add_test_plugin {host, type,
+DEBUG builds add `debug.bridge_report {}` → `{model}`: the plan of the sends and the side-chain keys. `debug.add_test_plugin {host, type,
 latency_ms?}` adds `objKeyProbe` (output left = direct signal, right = the key, for alignment
 measures by export) or `latencyTester` through the normal model path; `debug.set_plugin_property
 {plugin, property, value}` sets a numeric property on a live plugin (the latency tester's `time`, in
@@ -1401,11 +1364,9 @@ knowing before driving one:
   `debug.plugin_force_processor_changed {plugin, details?: "program"|"paraminfo"}` makes an external
   instance emit the notification an AudioUnit sends when it announces a new "present preset" after a
   state load (`audioProcessorChanged(programChanged)`): it re-hands the unit its own state, lifts the
-  values JUCE re-read into Tracktion's parameters, then — 300 ms later, on the main thread — posts the
+  values JUCE re-read into the parameters, then — 300 ms later, on the main thread — posts the
   notification (`paraminfo` adds `parameterInfoChanged`, the case where the list really changed).
-  It is the deterministic form of a race: without engine patch `0035` it writes the factory settings
-  into every member of the instance's FX link; with `0035` `program` moves nothing, and with `0036`
-  neither does `paraminfo` (the rebuilt AU list re-reads the unit instead of relaying its defaults). Answers `{plugin, details}`
+  It is the deterministic form of a race: neither may move a value, on the instance or in its FX link. Answers `{plugin, details}`
   at once (`invalid_state` for a built-in or an unloaded instance); wait > 0.5 s before reading.
   DEBUG builds also add `debug.fxlink_create_empty {host, index?, block?}` → `{id, name}`: the plugin
   browser's "New FX link" — an EMPTY bin whose block is laid on `host` at `index` (end by default), ONE
@@ -1423,7 +1384,7 @@ knowing before driving one:
   can_sidechain, in_rack, te_input_channels, te_output_channels, sidechain_source, wires: [{src, dst}],
   loaded, total_input_channels?, total_output_channels?, input_buses, output_buses}`, each bus being
   `{index, name, channels, enabled, enabled_by_default, main, layout}`. The `te_*` channel names are
-  Tracktion's view, the one the graph builder reads; the buses are JUCE's, as negotiated with the
+  the engine's view; the buses are JUCE's, as negotiated with the
   AU/VST3. A sidechain is usable when a SECOND input bus is `enabled` with `channels` > 0 (and then
   `total_input_channels` > the main bus's). `loaded: false` = an external instance still loading,
   buses `null` — ask again. `not_found` = no live instance under that key.
@@ -1485,9 +1446,7 @@ diagonal, the level reached at once. `concave` is its exact reflection through t
 two S's are the same power applied to each half with the second one turned over (`sCurve` = hollow
 then bulge, `sCurveInverse` = the other way round).
 
-Every object wears them, clip and group alike: in this engine ALL fades live in
-`ObjWindowFadePlugin` at the tail of the object's chain, and Tracktion's own clip fades are held at
-zero on purpose (@see OBJEngineCore.mm) — so there is one shape implementation and not two.
+Every object wears them, clip and group alike: ALL fades act at the end of the object's chain — so there is one shape implementation and not two.
 
 **Two gestures shorten an object, and they do NOT treat its fades alike** — which is worth knowing
 before asserting on one.
@@ -1610,8 +1569,7 @@ stereo signal: `stereo` (the cable as it is, nothing written), `left`, `right` o
 Whatever is chosen, what follows is MONO (the chosen channel on both sides). A choice is stored as a
 **pick**, a fourth container entry of an `ObjectPlugin` series (`channelPick: {mode}`, no plugin identity,
 its own id): it stands on the cable point before the card of visible index `i`, ahead of the send markers
-of that gap. The engine lays it as an `ObjChannelMode` instance keyed by that id (`debug.engine_chain`
-shows it as role `pick`). `plugin.list` marks it `is_channel_pick` / `channel_pick: {mode}`.
+of that gap. `plugin.list` marks it `is_channel_pick` / `channel_pick: {mode}`.
 
 `chain.cables {host}` reads every cable point of an object, a stem or the Main (a send's mini-chain takes
 no choice: empty list), series by series — `root`, then `voice-<block id>-<n>` for the branches of a
@@ -1731,8 +1689,7 @@ overlap by `f` centred on the cut and their gains sum to unity: the group render
 sample for sample (a null test). The first piece keeps the original's fade-in and the last one its
 fade-out. A **reversed** clip gets no crossfade (`f = 0`); a source offset that could not go back
 by `h` shrinks the fade instead of going negative. Everything is done on the pieces' copies before
-the group reaches the engine — the fades live in `ObjWindowFadePlugin` as always, no engine patch —
-and it is still ONE undo.
+the group reaches the engine and it is still ONE undo.
 
 Why an app command rather than N × `object.split_at` driven by the script: each cut manufactures
 the id the next one has to aim at, so N separate script-driven calls could never be chained into a
@@ -2405,7 +2362,7 @@ no graph rebuild on a knob move, nothing the UI does not already do.
   action pushes none. The point is laid BEFORE the first modification (never pushed-then-popped).
 - **The controller never writes automation, and it wins over a curve (increment 4, 2.9).** It lays the static value through the
   ordinary setters; when the target carries a curve (`.param` targets only — stems and mutes have none), the curve is HELD
-  (Tracktion's per-curve `bypass` flag, set through `OBJEngineCore setAutomationOverride:`) so the parameter keeps the controller's
+  (`OBJEngineCore setAutomationOverride:`) so the parameter keeps the controller's
   value while rolling. The hold lasts until the transport next STARTS rolling from stop or pause — `play`, a resume after a pause,
   a recording begun from either (`ObjekatSession.willStartRolling`); a lap of a loop is not a start and keeps it. Opening or
   resetting a project lifts it too. It is a state of play: not in the undo, not in the file; the engine re-applies the flag when a
@@ -2919,8 +2876,7 @@ application changed the rate — is reported as `adopt`: that change is followed
 the export keeps its own, distinct rate (`export.run`'s `sample_rate`). Under `--no-audio` nothing is
 ever switched.
 
-A known, pre-existing limitation, found alongside this family and NOT fixed by it (out of scope —
-it sits in Tracktion's own device restore, not in anything above): once
+A known limitation, seen with the former engine and not measured again since: once
 `~/Library/objekat/Settings.xml` holds a saved device with no explicit channel-count attributes
 (the normal case after any real run — `useDefaultOutputChannels` then wins), `--no-audio` fails to
 keep the engine from opening the real device. So on a machine that has ever run the app for real,
@@ -3137,7 +3093,7 @@ dormant.
   `tools/scenario_input_chains.py` uses for the engine-level cases. `debug.transport_loop {start, end, enabled?}`
   (DEBUG) sets the transport's loop region on the view-model, since the public API has no door onto it.
 
-**The computer keyboard as a MIDI input.** « Computer Keyboard » is an ordinary MIDI input of the engine (a Tracktion
+**The computer keyboard as a MIDI input.** « Computer Keyboard » is an ordinary MIDI input of the engine (a
 virtual device created ONCE at launch, always listed — `input.list.midi_inputs` marks it `computer_keyboard: true`, its `name` is
 localised, its `id` is `vmidiin_<hash of the constant internal name>`, stable from one launch to the next). It is armed, dropped on
 the timeline, recorded, given an instrument (`input.set_instrument`) and heard (`input.monitor`) like any other. It is NOT fed by
@@ -3233,7 +3189,7 @@ classic one from then on. The field is absent for every other clip. In the file:
   `last_takes` (the takes of the last recording, below).
 * `rec.start {seconds?}` — the transport's record button. Stopped: plays AND records from the cursor (or
   from `seconds`); playing: punches in at the current position (the graph is not rebuilt). It records the
-  inputs of the ARMED zones on hidden per-input tracks, through Tracktion's transport, which compensates
+  inputs of the ARMED zones and compensates
   the latency of the card and of the graph. ONE 32-bit float WAV per input and per take, at the card's
   rate, in `<project>/samples/rec/` (`Name YYYY-MM-DD HH-MM-SS.wav`, " (2)" for an input of the same
   name), shared by every zone armed on that input. `invalid_state` when nothing is armed, the project is

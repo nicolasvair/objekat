@@ -16,7 +16,7 @@ built, left, or loses one of its cards.
   take     a card goes during a take: it is kept, and another can start
   random   nine long walks of choices, cards unplugged, tabs, locks (`random3` for one of them)
 
-    ./scenario_audio_inputs_output.py /path/to/objekat.app [section ...]      (ENGINE=rust for the other engine)
+    ./scenario_audio_inputs_output.py /path/to/objekat.app [section ...]
 
 Exit: 0 if every assertion passes.
 """

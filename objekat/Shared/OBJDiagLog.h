@@ -4,7 +4,7 @@
 //
 //  Le CŒUR du journal de diagnostic : un fichier en append, une ligne = un write() sous verrou,
 //  aucune file d'attente, aucune allocation sur le chemin chaud. Appelable depuis Swift (via
-//  l'en-tête de pont) ET depuis le pont C++/ObjC (OBJEngineCore.mm).
+//  l'en-tête de pont) ET depuis le pont C++/ObjC (RustEngine/).
 //
 //  Pourquoi du C et pas du Swift : le gestionnaire de crash doit écrire AVANT que le processus
 //  meure, dans un contexte de signal où rien de ce que Swift/ObjC offre n'est sûr (allocation,

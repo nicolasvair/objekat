@@ -56,8 +56,7 @@ nonisolated enum FadeShape: String, Codable, CaseIterable, Sendable {
         }
     }
 
-    /// The engine's integer code, mirrored in `ObjWindowFadePlugin` (which cannot see this enum).
-    /// Fixed for good: it is written into the plugin state, hence into saved projects.
+    /// The engine's integer code. Fixed for good: it is written into saved projects.
     var engineCode: Int32 {
         switch self {
         case .linear:        return 0

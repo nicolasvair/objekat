@@ -336,11 +336,9 @@ extension CommandRegistry {
 
         register("debug.engine_layout",
                  summary: """
-                 DEBUG. The engine's REAL tree of clips, read from the pool tracks and down every \
-                 ContainerClip (not from the bridge's tables): `entries` = [{id, kind (clip / midi / \
-                 container), parent (the hosting container's id, null at the root), start, end \
-                 (edit seconds, the head cut under zero given back: the model's true start), track}]. \
-                 An `id` of "" = a clip the bridge does not know. Reads only; call it after `wait_idle`.
+                 DEBUG. The tree of clips the engine PLAYS: `entries` = [{id, kind (clip / midi / container), \
+                 parent (the group's id, null at the root), start, end (seconds), track}]. Reads only; call it \
+                 after `wait_idle`.
                  """,
                  undo: .none) { _ in
             let engine = try CommandContext.shared.requireEngine()

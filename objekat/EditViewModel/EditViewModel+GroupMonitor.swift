@@ -42,7 +42,7 @@ extension EditViewModel {
             else if let why = armRefusal(of: id) { refusals[id] = why }
             else { next.insert(id) }
         }
-        if next != monitoredGroupIDs { monitoredGroupIDs = next }   // one graph rebuild for all
+        if next != monitoredGroupIDs { monitoredGroupIDs = next }   // one write for all
         return refusals
     }
 

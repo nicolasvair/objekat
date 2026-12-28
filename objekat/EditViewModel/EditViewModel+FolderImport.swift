@@ -257,8 +257,6 @@ extension EditViewModel {
                                         mode: mode, baseLane: insertion?.lane ?? baseLane, baseStart: baseStart)
         // A group of a few hundred clips is a lot of engine work: held as ONE edit, so that a
         // playing transport rebuilds its graph once at the end and not at every clip.
-        engine?.beginPlaybackEdit()
-        defer { engine?.endPlaybackEdit() }
 
         // The room is made BEFORE anything is laid: the lanes at and below the gap go down by the
         // number of lanes the batch takes.

@@ -33,9 +33,8 @@ extension EditViewModel {
         let work = self.work
         work.engineCopies[copy.id] = copy
         syncAdd(copy)
-        engine.updateVolume(-96, pan: copy.pan, forID: copy.id.uuidString)   // silent while the project plays
         bakeRenderKeys[liveID] = copy.id
-        if OBJRustEngine.current() != nil { rustRenderContent[copy.id] = copy }
+        rustRenderContent[copy.id] = copy
         let done: (Bool) -> Void = { [weak self] ok in
             work.bakeRenderKeys[liveID] = nil
             self?.dropEngineCopy(copy.id, of: work)

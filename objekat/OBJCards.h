@@ -1,8 +1,8 @@
 //
 //  OBJCards.h
 //
-//  The sound card, for both engines: the outputs and the inputs, the rate, the buffer, an input card of its own, the
-//  Bluetooth microphone, a card that goes away, the virtual card. Included INSIDE each @implementation (no guard, on
+//  The sound card: the outputs and the inputs, the rate, the buffer, an input card of its own, the
+//  Bluetooth microphone, a card that goes away, the virtual card. Included INSIDE the engine's @implementation (no guard, on
 //  purpose), which gives it `-cards` (the juce::AudioDeviceManager), `-isCurrentlyPlaying`, `-play`, `-stop`,
 //  `-stopRecordingIfActive`, `-syncInputMonitors`, `gOBJAudioDisabled` and the variables of OBJCardIvars.h.
 //
@@ -347,7 +347,6 @@ static void objOutputAlone(juce::AudioDeviceManager::AudioDeviceSetup& setup, co
 /// The load above which the sound is cut. For a test: 0.98 otherwise.
 - (void)setOverloadLimit:(double)limit {
     objoverload::limit() = limit;
-    [self applyOverloadLimit];
 }
 
 - (void)setBufferSize:(NSInteger)frames {
