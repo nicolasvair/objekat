@@ -13,7 +13,7 @@ Tout est sur ton Mac, rien n'est publié ni ajouté à `main`. **Rien n'a été 
 
 **Pas fait**
 - E-MIX-07, deux groupes qui s'envoient l'un à l'autre : Tracktion ne sait pas le jouer.
-- E-MIX-04 : corrigé à part, sur une branche locale ; il manque un patch du moteur publié.
+- E-MIX-04 : fait depuis, le 28 décembre (patch 0067).
 
 **Tests** : tout ce qui se lance sans fenêtre et sans vraie carte est passé avec les deux moteurs ; les échecs qui restent existaient déjà avant les délicats, sauf deux ou trois passagers qu'on n'a pas su reproduire. Détail tout en bas.
 
@@ -117,7 +117,7 @@ Reste dans `questions.md` ce qui demande un œil, une oreille ou une vraie carte
 ## Pas fait
 
 - **E-MIX-07** (deux groupes qui s'envoient l'un à l'autre) : Tracktion calcule un groupe d'un seul tenant. Le permettre demande de le découper dans le moteur ; un seul des deux moteurs saurait le jouer.
-- **E-MIX-04** : la correction existe, mais demande le patch 0063 qui n'est pas sur le fork. Branche gardée en local.
+- **E-MIX-04** : fait depuis, le 28 décembre (patch 0067, d'abord écrit 0063).
 
 ## À confirmer
 

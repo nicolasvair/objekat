@@ -4,7 +4,6 @@
 
 | N° | Règle | Ce que fait le code |
 |---|---|---|
-| E-MIX-04 | S-MIX-30 | La fin d'un groupe est coupée de la latence de ses plugins. Corrigé sur `fix/fin-groupe-envoi-courbe`, pas mergé. |
 | E-MIX-07 | M-MIX-19, M-MIX-20 | Les boucles sont jugées entre groupes entiers : deux groupes qui s'envoient l'un à l'autre, ou un aux qui envoie vers un aux contenu dans un groupe de son niveau, sont refusés même sans vraie boucle. |
 
 Détail, avec les endroits du code : [ecarts_design.md](ecarts_design.md).
