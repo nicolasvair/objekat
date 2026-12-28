@@ -3849,6 +3849,12 @@ too recent and unguarded; it does NOT see the four traps below, which are silent
   the projects concerned sound different from before.** Consolidations already written keep their old wave.
   `tools/scenario_export_sends_keys.py`. Not heard.
 
+- **The end of a group is no longer cut by the latency of what it holds** (28 December 2026, S-MIX-30, engine patch 0067,
+  first written as 0063 on 23 December). A group holding a plugin with latency lost that many samples at its end, also when
+  the plugin sits in a child's send. The Rust engine never had the fault. Trap met while laying it over 0064: just after a loop
+  goes back to its start, a late send still delivers the END of the previous pass, so a time in the past is found by folding again
+  at each level, never by a subtraction (`ContainerFrame::materialPosition`). `tools/scenario_group_end_latency.py`. Not heard.
+
 ## History — where the current model comes from
 
 Condensed; the detail is in `architecture_decisions.md` and in the memory notes.

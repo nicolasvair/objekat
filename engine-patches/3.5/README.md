@@ -703,7 +703,7 @@ Checked as still biting: `develop` still had the linear `std::find`.
   of a looping group reads a folded one. `ContainerClipNode` names its frame (clip, time, the outer frame) on the thread that
   processes its content, and `BridgeTapNode` hands the chain of frames to the source (`processTapAncestors`). A tap in no
   container receives null. Commit `29f0820276d` (local branch `delicat/tout`, on top of 0062; alone, `6d52266a178` on `delicat/0064-envoi-suit-groupes`), published on the fork (`objekat-patches-3.5`).
-  `0063` is reserved by another local branch.
+  `0063` is a hole for good: that fix waited on a local branch and became `0067`.
 - `0065` — **a clip cut while playing is heard as if it had not been cut** (27 December 2026; `tools/scenario_live_cut.py`).
   Five things made the handover audible: the sinc reader started with an empty filter (some 25 wrong samples: it now reads what
   precedes the position first, at the exact phase); a new `WaveNodeRealTime` always faded in (it no longer does when it takes up at
@@ -719,7 +719,21 @@ Checked as still biting: `develop` still had the linear `std::find`.
   last clip had gone (grouped, undone, another project opened) took the cancellation for a failure and copied the FORWARD file in
   place of the reversed one: every later clip on that file, played backwards, was heard forwards for the whole session. **A project
   with a speed curve sounds a few milliseconds at most away from before.** Commit `7f9bfa1cecd` (local branch
-  `delicat/tout`, on top of 0065; alone, `d008a77a036` on `delicat/0066-courbe-a-l-heure`), published on the fork (`objekat-patches-3.5`). The next free number is `0067`.
+  `delicat/tout`, on top of 0065; alone, `d008a77a036` on `delicat/0066-courbe-a-l-heure`), published on the fork (`objekat-patches-3.5`).
+- `0067` — **the end of a container waits for the latency of its content** (28 December 2026; `tools/scenario_group_end_latency.py`).
+  First written as `0063` (`6c53e97e23e`, on top of 0062, never published). It is numbered after 0066 because it can only be applied
+  after it: it is written on the frames of 0064 and the transport of 0065, and the series is applied in the order of its numbers.
+  `ContainerClipNode` cut at its own end what a child's plugins deliver late: the group lost its last samples, as many as the
+  latency. The end is now counted on what comes OUT, and the content is processed until a child's send has finished coming out of
+  its OWN plugins (`drainNumSamples`), with neither sound nor notes of the content going further. A child's send leaves by the
+  bridge and not through the container: `BridgeTapNode` cuts its copy to the windows of the containers around it, at its age.
+  That age is what 0064 missed: just after a loop went back to its start, a latent send still delivers the END of the previous
+  pass, and a plain subtraction put it before the group's start, where the group's window silenced it. `ContainerFrame` now finds
+  the time of a PAST sample by folding again at each level (`materialPosition`, in place of `materialTime`), and
+  `processTapAncestors` receives the age in samples. Not covered: a sidechain KEY taken in a cropped group still spills over; and
+  where a looping GROUP goes back to its start, a child whose own window ends there still loses its latency (its window reads the
+  clock without the folding; the Rust engine has neither). **Groups concerned sound different from before.** Commit `f8e9fefeb61`
+  (local branch `objekat-0067`, on top of 0066), NOT published on the fork yet. The next free number is `0068`.
 
 **Not carried over:** the 3.2 series' `0002-wavenode-dynamic-offset-time-for-varispeed` (the
 `.patch` file no longer exists anywhere; the commit it carried survives only on the local engine
@@ -762,8 +776,8 @@ does not go through the script. Patch `0031` settles it in the branch itself: ju
 HTTPS, same repository, same commit.
 
 Verification: `git -C tracktion_engine log --oneline 494e91d2ff5..HEAD | wc -l`
-must give as many as there are archives in the active series — today **63** (`0001`→`0066`, holes at
-`0004`, `0010` and `0063`). On THIS machine's branch it gives **65**: the history there also
+must give as many as there are archives in the active series — today **64** (`0001`→`0067`, holes at
+`0004`, `0010` and `0063`). On THIS machine's branch it gives **66**: the history there also
 holds a perf patch and its revert (`a1d7c5b13ae`, `43f32a1e866`), whose sum is nothing. That number moves
 with every patch added and with every one set aside; `ls engine-patches/3.5/0*.patch | wc -l`
 says it without getting it wrong.

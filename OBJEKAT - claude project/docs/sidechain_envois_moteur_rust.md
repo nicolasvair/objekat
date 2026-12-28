@@ -73,8 +73,7 @@ Avec ces corrections, l'app rend comme ce moteur. **`main` ne les a pas.**
    corrige l'app) : changer le niveau fixe ne change rien (écart 0,0). L'écart de 250 ms environ est le retard du lissage de 50 ms :
    Rust en `--compat` l'a dès le départ, l'app non, car elle se cale sur la courbe au premier bloc. Ce n'est pas un défaut de l'app.
 4. **Fin de groupe coupée de la latence de son contenu, et envoi d'un enfant** qui débordait jusqu'à un bloc de chaque côté de la
-   fenêtre du groupe : corrigés dans l'app sur la branche locale `fix/fin-groupe-envoi-courbe` (`24080d89`, patch moteur 0063),
-   ni publiée ni mergée. Reste dans l'app : à chaque tour d'un groupe bouclé, la latence d'un enfant est encore perdue.
+   fenêtre du groupe : corrigés dans l'app par le patch moteur 0067 (28 décembre 2026, d'abord écrit 0063). Reste dans l'app : à chaque tour d'un groupe bouclé, la latence d'un enfant est encore perdue.
    **`KNOWN` et `--compat` restent tels quels jusqu'au merge** ; ensuite, refaire les références et retirer ces masques.
 
 ## Limite connue

@@ -229,7 +229,7 @@ public:
 
     /// What the groups above the sender do to it. A group that is not in the frames is not being played (an isolated render).
     void processTapAncestors (juce::AudioBuffer<float>& buffer, int start, int numSamples, int64_t reference,
-                              double ageSeconds, const ContainerFrame* innermost) override
+                              int ageNumSamples, const ContainerFrame* innermost) override
     {
         auto* list = steps.live();
         if (list == nullptr) return;
@@ -242,13 +242,21 @@ public:
             while (frame != nullptr && frame->clipID != s->group) frame = frame->outer;
             if (frame == nullptr) continue;
 
-            const double t = frame->materialTime (reference) - ageSeconds;
-            if (s->window != nullptr)
-                s->window->applyEnvelope (buffer, start, numSamples,
-                                          TimeRange (TimePosition::fromSeconds (t),
-                                                     TimeDuration::fromSeconds (numSamples / frame->sampleRate)));
-            s->continueFrom (reference, numSamples);
-            s->applyMix (buffer, start, numSamples, t, frame->sampleRate);
+            // A copy that comes out late (the send's own plugins) straddles two passes just after a loop went back.
+            for (int done = 0; done < numSamples; )
+            {
+                int64_t run = numSamples - done;
+                const double t = (double) frame->materialPosition (reference + done - ageNumSamples, run) / frame->sampleRate;
+                const int count = (int) run;
+
+                if (s->window != nullptr)
+                    s->window->applyEnvelope (buffer, start + done, count,
+                                              TimeRange (TimePosition::fromSeconds (t),
+                                                         TimeDuration::fromSeconds (count / frame->sampleRate)));
+                s->continueFrom (reference + done, count);
+                s->applyMix (buffer, start + done, count, t, frame->sampleRate);
+                done += count;
+            }
         }
     }
 
