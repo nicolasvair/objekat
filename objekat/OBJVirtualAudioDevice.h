@@ -48,6 +48,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include "Shared/OBJAggregateDevice.h"
 
 namespace objvirtual {
 
@@ -89,6 +90,13 @@ struct Config {
     /// starts the pre-switch, and the card answers with a BURST of device-list changes (the system's way of
     /// republishing a headset that changes profile) before it settles. Reachable with no headset at all.
     bool   hfp         = false;
+    /// `hfpdrop:1`: ... and the second OUTPUT card is that headset's other half: it leaves the list for half a second of the
+    /// burst, the way AirPods republish their speaker with their microphone.
+    bool   hfpDrop     = false;
+    /// `group:1`: the second OUTPUT card is itself a group of devices (AirPlay): no aggregate can hold it.
+    bool   group       = false;
+    /// `insr2:`: the ONE rate the second input card offers (a headset's microphone); 0 = the usual ones.
+    double inRate2     = 0;
 };
 
 /// "in:4,out:2,in2:0,sr:48000,bs:256,inlat:64,outlat:96,splitin:0" — every key optional, unknown keys and malformed
@@ -124,6 +132,9 @@ inline Config parseConfig(const std::string& spec)
         else if (key == "outlat") c.outLatency = std::max(0, (int) v);
         else if (key == "splitin") c.splitIn   = v != 0.0;
         else if (key == "hfp")     c.hfp       = v != 0.0;
+        else if (key == "hfpdrop") c.hfpDrop   = v != 0.0;
+        else if (key == "group")   c.group     = v != 0.0;
+        else if (key == "insr2")   c.inRate2   = std::max(0.0, v);
     }
     c.numIn2 = std::min(c.numIn2, kMaxInputs - c.numIn);       // the signals are shared: 64 channels in all
     return c;
@@ -176,8 +187,13 @@ struct State {
     std::atomic<int64_t> captureAt { -1 };
     std::atomic<bool> capturing { false };
     bool secondOutPresent = true;
-    /// The rate each output card runs at, kept while it is not open, like a real card's. 0 = the configuration's. Main thread.
-    double cardRate[2] = { 0, 0 };
+    /// The rate each card runs at (main, second output, second input), kept while it is not open, like a real card's.
+    /// 0 = the configuration's. Main thread.
+    double cardRate[3] = { 0, 0, 0 };
+    /// `audio.virtual.set_present` with `broken`: the second output card is listed and does not open. Main thread.
+    bool secondOutBroken = false;
+    /// The virtual aggregate that is up: its name, empty when there is none, and its two cards (names). Main thread.
+    std::string aggregateName, aggregateOut, aggregateIn;
     /// The clicks the card has let out on its first channel, and when each is HEARD (the buffer and the output latency later):
     /// a player's note is laid on the sound, not on what the engine is computing (@see waitForClick).
     std::atomic<int64_t> clicks { 0 };
@@ -185,6 +201,57 @@ struct State {
 };
 
 inline State& state() { static State s; return s; }
+
+// MARK: What an aggregate is made of (@see Shared/OBJAggregateDevice.h: the same four questions, asked of the virtual cards)
+
+inline bool describe(const std::string& name, objaggregate::Card& c)
+{
+    auto& st = state();
+    if (name == cardName())               c = { name, name, st.config.numIn, st.config.numOut };
+    else if (name == secondCardName()    && st.config.numIn2 > 0  && st.secondPresent)    c = { name, name, st.config.numIn2, 0 };
+    else if (name == secondOutCardName() && st.config.numOut2 > 0 && st.secondOutPresent) c = { name, name, 0, st.config.numOut2 };
+    else return false;
+    return true;
+}
+
+inline std::vector<double> ratesOf(const std::string& name)
+{
+    return name == secondCardName() && state().config.inRate2 > 0 ? std::vector<double> { state().config.inRate2 } : availableRates();
+}
+
+/// The rate a card runs at (each keeps its own while it is not open).
+inline double& rateSlotOf(const std::string& name) { return state().cardRate[name == secondCardName() ? 2 : name == secondOutCardName() ? 1 : 0]; }
+
+inline double rateOf(const std::string& name)
+{
+    if (const double r = rateSlotOf(name); r > 0) return r;
+    const auto& c = state().config;
+    return name == secondCardName() ? (c.inRate2 > 0 ? c.inRate2 : 48000.0) : name == secondOutCardName() ? c.sampleRate2 : c.sampleRate;
+}
+
+inline bool setRate(const std::string& name, double rate)
+{
+    for (double r : ratesOf(name)) if (std::fabs(r - rate) < 0.5) { rateSlotOf(name) = r; return true; }
+    return false;
+}
+
+inline bool isGroup(const std::string& name) { return state().config.group && name == secondOutCardName(); }
+
+inline objaggregate::Live createAggregate(const objaggregate::Card& out, const objaggregate::Card& in, int serial, std::string& error)
+{
+    if (out.uid == in.uid || isGroup(out.uid) || isGroup(in.uid)) { error = "the aggregate device did not show the channels of its sub-devices"; return {}; }
+    auto& st = state();
+    st.aggregateName = objaggregate::makeName((int) getpid(), serial);
+    st.aggregateOut = out.uid;
+    st.aggregateIn = in.uid;
+    return { (AudioObjectID) serial, st.aggregateName, st.aggregateName };
+}
+
+inline void destroyAggregate(objaggregate::Live& h)
+{
+    if (h.name == state().aggregateName) state().aggregateName.clear();
+    h = {};
+}
 
 /// Sleeps short, then spins the last millisecond and a half: a long sleep wakes up to a tenth of its length late.
 inline void waitExactly(std::chrono::steady_clock::time_point t)
@@ -218,16 +285,18 @@ inline int loopbackDelaySamples(const Config& c, int blockSize)
 class OBJVirtualAudioDevice : public juce::AudioIODevice
 {
 public:
-    /// `inputCard`: 0 = no inputs, 1 = the main card's, 2 = the second card's (`in2:`). A device made with
-    /// the main card as output and the second as input is the virtual equivalent of an aggregate: one
-    /// device, one clock, the inputs of another card.
-    OBJVirtualAudioDevice(const Config& cfg, int inputCard, int outputCard)
-        : juce::AudioIODevice(outputCard == 2 ? secondOutCardName() : cardName(), cardName()),
+    /// `inputCard`: 0 = no inputs, 1 = the main card's, 2 = the second card's (`in2:`). `aggregate`: the name of the aggregate
+    /// of the two, empty for a plain card. Its channels are laid as the system lays them (@see objaggregate::window): the input
+    /// card's first, on both sides. Its outputs before `outputFirst` are the input card's own: nobody hears them.
+    OBJVirtualAudioDevice(const Config& cfg, int inputCard, int outputCard, const std::string& aggregate = {})
+        : juce::AudioIODevice(! aggregate.empty() ? aggregate.c_str() : outputCard == 2 ? secondOutCardName() : cardName(), cardName()),
           config(cfg),
-          outputCount(outputCard == 2 ? cfg.numOut2 : outputCard == 1 ? cfg.numOut : 0),
+          outputFirst(! aggregate.empty() && inputCard == 1 ? cfg.numOut : 0),
+          outputCount(outputFirst + (outputCard == 2 ? cfg.numOut2 : outputCard == 1 ? cfg.numOut : 0)),
           rateSlot(outputCard == 2 ? 1 : 0),
           inputBase(inputCard == 2 ? cfg.numIn : 0),
           inputCount(inputCard == 2 ? cfg.numIn2 : inputCard == 1 ? cfg.numIn : 0),
+          extraInputs(! aggregate.empty() && outputCard == 1 ? cfg.numIn : 0),
           hasIn(inputCount > 0), hasOut(outputCount > 0),
           rate(ownRate()), block(cfg.blockSize),
           inputPrefix(inputCard == 2 ? "In2 " : "In ") {}
@@ -236,7 +305,7 @@ public:
 
     //--------------------------------------------------------------------------
     juce::StringArray getOutputChannelNames() override { return names("Out ", outputCount); }
-    juce::StringArray getInputChannelNames() override  { return names(inputPrefix, hasIn ? inputCount : 0); }
+    juce::StringArray getInputChannelNames() override  { return names(inputPrefix, hasIn ? inputCount + extraInputs : 0); }
 
     juce::Array<double> getAvailableSampleRates() override
     {
@@ -258,11 +327,13 @@ public:
                       double sampleRate, int bufferSizeSamples) override
     {
         stop();
+        if (rateSlot == 1 && state().secondOutBroken) return lastError = "the virtual card refuses to open";
 
         activeIn = inputChannels;
-        activeIn.setRange(hasIn ? inputCount : 0, kMaxInputs, false);
+        activeIn.setRange(hasIn ? inputCount : 0, 2 * kMaxInputs, false);
         activeOut = outputChannels;
         activeOut.setRange(outputCount, 256, false);
+        activeOut.setRange(0, outputFirst, false);
 
         rate = ownRate();
         for (double r : availableRates()) if (std::fabs(r - sampleRate) < 0.5) rate = r;
@@ -490,8 +561,8 @@ private:
     }
 
     const Config config;
-    const int  outputCount, rateSlot;
-    const int  inputBase, inputCount;      // which signals, and how many channels, this device's inputs are
+    const int  outputFirst, outputCount, rateSlot;
+    const int  inputBase, inputCount, extraInputs;      // which signals, and how many channels, this device's inputs are
     const bool hasIn, hasOut;
     double rate;
     int    block;
@@ -527,6 +598,7 @@ public:
             if (config.numOut > 0) names.add(cardName());
             if (config.numOut2 > 0 && state().secondOutPresent) names.add(secondOutCardName());
         }
+        if (! state().aggregateName.empty()) names.add(juce::String(state().aggregateName));
         return names;
     }
 
@@ -546,6 +618,11 @@ public:
                                       const juce::String& inputDeviceName) override
     {
         const juce::String mine(cardName()), second(secondCardName()), out2(secondOutCardName());
+        if (const auto& agg = state().aggregateName; ! agg.empty() && outputDeviceName == juce::String(agg)) {
+            if (inputDeviceName != outputDeviceName) return nullptr;
+            return new OBJVirtualAudioDevice(config, state().aggregateIn == secondCardName() ? 2 : 1,
+                                             state().aggregateOut == secondOutCardName() ? 2 : 1, agg);
+        }
         if (outputDeviceName.isNotEmpty() && outputDeviceName != mine && outputDeviceName != out2) return nullptr;
         if (outputDeviceName == out2 && (config.numOut2 <= 0 || !state().secondOutPresent)) return nullptr;
         if (inputDeviceName.isNotEmpty() && inputDeviceName != mine && inputDeviceName != second) return nullptr;

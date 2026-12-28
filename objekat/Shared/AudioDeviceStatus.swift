@@ -142,6 +142,7 @@ final class AudioDeviceStatus {
 
     /// The answer of an attempt to open or choose an input: nil = it worked.
     func inputAttempt(_ refusal: String?) {
+        if let refusal { Diag.log(.audio, "entrées refusées : \(refusal)") }
         inputRefusal = refusal
         updateNotices()
     }
@@ -200,7 +201,7 @@ final class AudioDeviceStatus {
                                        deviceRateBeforeDecision: live.deviceRateBeforeDecision)
         guard next != snapshot else { return }
         Diag.log(.audio, "carte « \(next.name ?? "?") » (\(next.type ?? "?")) \(Int(next.sampleRate)) Hz tampon=\(next.bufferSize) "
-                 + "sorties=\(next.outputChannels) entrées=\(next.inputChannels) "
+                 + "sorties=\(next.outputChannels) entrées=\(next.inputChannels) depuis « \(next.inputDeviceName ?? "la même") » (\(next.inputsState.apiName)) "
                  + "\(next.running ? "en marche" : "ARRÊTÉE")")
         snapshot = next
         generation &+= 1

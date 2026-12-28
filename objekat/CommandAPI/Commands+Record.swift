@@ -105,7 +105,7 @@ extension CommandRegistry {
                 .object(["channel": .int(i), "peak_db": .number(db)])
             }
             let inputs: [JSONValue] = Self.inputDevices(engine).filter { $0.enabled }.enumerated().map { i, d in
-                let span = (d.first ..< min(d.first + d.count, peaks.count)).map { peaks[$0] }
+                let span = peaks.dropFirst(d.first).prefix(d.count)
                 return .object(["index": .int(i), "name": .string(d.name), "first": .int(d.first),
                                 "count": .int(d.count), "peak_db": .number(span.max() ?? -120)])
             }

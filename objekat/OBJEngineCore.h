@@ -1187,12 +1187,16 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 /// choice of the input card is already back to "the output card's own"; nothing switches back when the card
 /// returns.
 @property (nonatomic, copy, nullable) void (^onInputCardLost)(NSInteger kind, NSString* _Nonnull name, BOOL tookInterrupted);
+/// The output card has left the list for a moment, a headset changing profile, and is being taken again: nothing to decide yet.
+- (BOOL)outputCardIsHeld;
 /// TEST HOOK (`audio.virtual.set_present`): "unplugs" or "plugs back" the virtual second card.
 - (NSString* _Nullable)setVirtualInputCardPresent:(BOOL)present;
 /// TEST HOOK (`audio.virtual.capture`): keeps what the virtual card plays, then writes it.
 - (NSString* _Nullable)captureVirtualOutput:(BOOL)on seconds:(double)seconds to:(NSString* _Nullable)path;
 /// The same for the second OUTPUT card (`out2:N`).
 - (NSString* _Nullable)setVirtualOutputCardPresent:(BOOL)present;
+/// TEST HOOK: the second output card stays listed and refuses to open, until the next call above.
+- (NSString* _Nullable)breakVirtualOutputCard;
 /// Why the last opening failed (the state machine gave up, the frequency rule refused, the system said no); nil otherwise.
 - (NSString* _Nullable)inputsFailureMessage;
 /// YES when the inputs listed under the output device's name belong to ANOTHER device (AirPods), which
@@ -1450,6 +1454,9 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 FOUNDATION_EXPORT NSString* _Nonnull const OBJInputsSeparateDeviceReason;
 /// The answer of `-openAudioInputs` while the input card locked to the project is not there.
 FOUNDATION_EXPORT NSString* _Nonnull const OBJInputCardAwaitedReason;
+/// The output card, or the chosen input card, is itself a group of devices: no aggregate can be made with it.
+FOUNDATION_EXPORT NSString* _Nonnull const OBJInputsOutputIsGroupReason;
+FOUNDATION_EXPORT NSString* _Nonnull const OBJInputsInputIsGroupReason;
 
 // Declared down here with its annotations for the same reason as the constant above: a plain pointer
 // declaration earlier in the file would add a -Wnullability-completeness warning.

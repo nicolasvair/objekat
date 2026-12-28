@@ -151,14 +151,22 @@ struct AudioSettingsMenu: View {
 
     private func choose(_ id: String) {
         if let reason = viewModel.audioCardLock { viewModel.refuse(reason); return }
+        Diag.log(.audio, "menu audio : \(id)")
         switch AudioMenuModel.action(forID: id) {
         case .output(let name):
             // `--virtual-audio` is a test fixture: it must not become the remembered choice.
             AudioLockKeeper.shared.noteChosen(byScript: false, bufferOnly: false)
+            viewModel.engine?.setOutputDevice(name)
+            // A card that does not open leaves the one that played: it is said, and it is not a choice to remember.
+            guard viewModel.engine?.currentOutputDeviceName() == name else {
+                AudioLockKeeper.shared.chosen()
+                viewModel.refuse(L("audio.menu.output.failed", name))
+                break
+            }
             if !OBJEngineCore.isVirtualAudio() {
                 AudioOutputDevice.shared.name = name   // publishes and persists (previews aligned)
             }
-            viewModel.engine?.setOutputDevice(name)    // applies to the engine
+            AudioLockKeeper.shared.chosen()
         case .input(let uid):
             // The engine decides (a recording refuses, a card may not open); what it ends up holding is
             // the choice remembered — `--virtual-audio` being a fixture, it never becomes one.
@@ -168,8 +176,10 @@ struct AudioSettingsMenu: View {
             }
             AudioDeviceStatus.shared.refresh()
             AudioDeviceStatus.shared.inputAttempt(inputError)
+            AudioLockKeeper.shared.chosen()
         case .sampleRate(let hz):
             viewModel.engine?.setSampleRate(hz)
+            AudioLockKeeper.shared.chosen(rate: true)
         case .buffer(let frames):
             AudioLockKeeper.shared.noteChosen(byScript: false, bufferOnly: true)
             AudioLockKeeper.shared.noteBuffer(frames)
@@ -185,11 +195,20 @@ struct AudioSettingsMenu: View {
     /// The sentence under the input rows: a refusal first, else what the engine says of the inputs it is
     /// opening. Nil while all is quiet.
     static func inputNote(_ s: AudioDeviceSnapshot, error: String?) -> String? {
-        if let error { return L("audio.menu.input.failed", error) }
+        if let error { return L("audio.menu.input.failed", refusalWords(error)) }
         switch s.inputsState {
         case .stabilising: return L("audio.menu.input.stabilising")
-        case .failed: return L("audio.menu.input.failed", s.inputsMessage ?? "")
+        case .failed: return L("audio.menu.input.failed", refusalWords(s.inputsMessage ?? ""))
         case .closed, .open: return nil
+        }
+    }
+
+    /// The engine's reasons that have words of the interface; the others are said as they are.
+    static func refusalWords(_ why: String) -> String {
+        switch why {
+        case OBJInputsOutputIsGroupReason: return L("audio.input.refused.outputGroup")
+        case OBJInputsInputIsGroupReason: return L("audio.input.refused.inputGroup")
+        default: return why
         }
     }
 

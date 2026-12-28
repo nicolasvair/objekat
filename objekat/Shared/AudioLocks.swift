@@ -88,7 +88,9 @@ struct AudioMachine: Equatable {
             if locks.bufferSize == nil, cards.buffer > 0 { buffer = cards.buffer }
         }
         // An input card that is gone is not a choice (the engine forgets it by itself, M-AUD-04).
-        if locks.input == nil { input = cards.input }
+        // One that IS the output card for now reads as "the same card": still the choice, for the other output cards.
+        let asOutput = cards.input == nil && cards.inputs.contains { $0.uid == input && $0.sameAsOutput }
+        if locks.input == nil, !asOutput { input = cards.input }
     }
 }
 

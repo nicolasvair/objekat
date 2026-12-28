@@ -19,12 +19,15 @@
     // The output card locked to the project in front, and the locked input card that is not there (its name).
     OBJLockedCardGuard                                    _lockedCard;
     NSString*                                             _awaitedInputCard;
+    double                                                _awaySince;         // @see -outputCardIsAway
+    int                                                   _holdToken;
 
     // The private aggregate held while the inputs come from a card other than the output card
     // (@see -openAggregateInputs). `_aggregateRealSetup` is the setup as it was on the REAL output card
     // just before: leaving the aggregate puts it back, channel mask included.
     objaggregate::Live                                    _aggregate;
     int                                                   _aggregateSerial;
+    BOOL                                                  _aggregateIsVirtual;
 
     // The Bluetooth microphone: the machine that decides when it is safe to build the aggregate, and what it
     // owns while it waits (@see -beginBluetoothOpenFor:). `_btFailure` outlives the machine's `failed` state

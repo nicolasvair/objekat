@@ -19,6 +19,8 @@
     if (type == nullptr) return;
     _lockedCard.cards = &dm;
     _lockedCard.type = type.get();
+    __unsafe_unretained __typeof__(self) me = self;
+    _lockedCard.onAway = [me] { [me outputCardIsAway]; };
     type->addListener(&_lockedCard);
     dm.addAudioDeviceType(std::move(type));
 }
@@ -31,9 +33,137 @@
     if (_awaitedInputCard != name) { [_awaitedInputCard release]; _awaitedInputCard = [name copy]; }
 }
 
+/// Playback goes on after a change of card, once the engine has settled on it.
+- (void)playAgain {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        dispatch_async(dispatch_get_main_queue(), ^{ [self play]; });
+    });
+}
+
+// MARK: The output card, always a real one, always heard
+
+/// A setup that opens a card other than the one it describes: the first pair (I-AUD-06), at the rate the card already runs at
+/// (0, @see AudioDeviceManager::chooseBestSampleRate), inputs closed. Nothing of the channels of the card before may stay: an
+/// aggregate's output window, kept on a real card, opens channels it does not have, and nothing is heard.
+static void objOutputAlone(juce::AudioDeviceManager::AudioDeviceSetup& setup, const juce::String& name) {
+    setup.outputDeviceName = name;
+    setup.useDefaultOutputChannels = false;
+    setup.outputChannels.clear();
+    setup.outputChannels.setRange(0, 2, true);
+    setup.sampleRate = 0;
+    setup.inputDeviceName = {};
+    setup.inputChannels.clear();
+    setup.useDefaultInputChannels = false;
+}
+
+- (BOOL)outputIsOpen {
+    auto* dev = [self cards].getCurrentAudioDevice();
+    return dev != nullptr && dev->isOpen() && !dev->getActiveOutputChannels().isZero();
+}
+
+/// The card is gone or does not open, and none is locked: another of the machine takes over, the system's first (M-AUD-04).
+- (void)takeAnotherOutput {
+    if (_lockedCard.name.isNotEmpty() || gOBJAudioDisabled) return;
+    auto& dm = [self cards];
+    auto* type = dm.getCurrentDeviceTypeObject();
+    if (type == nullptr) return;
+    juce::StringArray names = type->getDeviceNames(false);
+    if (const int first = type->getDefaultDeviceIndex(false); first > 0) names.move(first, 0);
+    for (const auto& name : names) {
+        if (objIsAggregateName(name)) continue;
+        auto setup = dm.getAudioDeviceSetup();
+        objOutputAlone(setup, name);
+        const auto err = dm.setAudioDeviceSetup(setup, false);
+        if (err.isNotEmpty() || ![self outputIsOpen]) continue;
+        NSLog(@"[OBJ] another output card: %s", name.toRawUTF8());
+        [self applySampleRatePolicy];
+        [self forgetInputChoiceOfOutput];
+        return;
+    }
+}
+
+/// The input card chosen has become the output card: it is "the same card" again. Built as another one, it would be an
+/// aggregate of a card with itself, which never opens.
+- (void)forgetInputChoiceOfOutput {
+    if (_inputDeviceUID == nil || _aggregate || ![_inputDeviceUID isEqualToString:@([self outputCardUID].c_str())]) return;
+    [_inputDeviceUID release];
+    _inputDeviceUID = nil;
+}
+
+// A headset's speaker leaves the system's list for a moment when its microphone opens or closes. For that time the output card
+// is HELD: if it leaves it is closed, looked for, and taken again as it was; three seconds later it is judged gone. Our
+// aggregate with no headset in it is judged after half a second: nothing in it is expected back.
+
+- (void)holdOutputCardFor:(double)seconds {
+    if (_lockedCard.away) return;
+    _lockedCard.held = objRealOutputName([self cards].getAudioDeviceSetup());
+    const int token = ++_holdToken;
+    if (seconds <= 0) return;                      // until told otherwise
+    __unsafe_unretained __typeof__(self) me = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t) (seconds * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (me->_holdToken == token && !me->_lockedCard.away) [me releaseOutputCard];
+    });
+}
+
+- (void)releaseOutputCard { ++_holdToken; _lockedCard.held = {}; _lockedCard.away = false; }
+
+- (BOOL)outputCardIsHeld { return _lockedCard.away; }
+
+- (void)outputCardIsAway {
+    _awaySince = [NSProcessInfo processInfo].systemUptime;
+    NSLog(@"[OBJ] the output card has left the list: held");
+    [self lookForHeldCard:++_holdToken];
+}
+
+- (void)lookForHeldCard:(int)token {
+    __unsafe_unretained __typeof__(self) me = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        if (me->_holdToken != token || !me->_lockedCard.away) return;
+        auto& dm = [me cards];
+        auto* type = dm.getCurrentDeviceTypeObject();
+        const juce::String name = objRealOutputName(me->_lockedCard.setup);
+        const BOOL late = [NSProcessInfo processInfo].systemUptime - me->_awaySince > (me->_lockedCard.held.isEmpty() ? 0.5 : 3.0);
+        const BOOL listed = type != nullptr && type->getDeviceNames(false).contains(name);
+        if (!listed && !late) { [me lookForHeldCard:token]; return; }
+        const BOOL aggregate = (bool) me->_aggregate;
+        if (aggregate) {
+            [me releaseOutputCard];
+            [me closeAudioInputs];                 // back on the real card, or on another if it is gone
+            [me setBluetoothFailure:@"one of the two cards stopped answering"];
+        } else {
+            auto setup = me->_lockedCard.setup;
+            objOutputAlone(setup, name);
+            if (listed) dm.setAudioDeviceSetup(setup, true);
+            if (![me outputIsOpen] && !late) { [me lookForHeldCard:token]; return; }
+            const juce::String held = me->_lockedCard.held;
+            [me releaseOutputCard];
+            if ([me outputIsOpen]) { me->_lockedCard.held = held; [me holdOutputCardFor:me->_bt.state == OBJBluetoothInputState::stabilising ? 0 : 3]; }
+            else [me takeAnotherOutput];
+        }
+        [me notifyAudioDeviceChanged];
+    });
+}
+
+/// The inputs of a CHOSEN card, open or opening, are left before the output card or its rate changes under them. Answers whether
+/// they have to be opened again (@see -takeInputsAgain).
+- (BOOL)setInputsAside {
+    const BOOL again = _inputDeviceUID != nil && ([self audioInputsOpen] || _bt.state == OBJBluetoothInputState::stabilising);
+    [self cancelBluetoothOpen];
+    if (_aggregate) [self leaveAggregate];
+    return again;
+}
+
+- (void)takeInputsAgain {
+    NSString* why = [self openAudioInputs];
+    if (why != nil) { [self setBluetoothFailure:why]; NSLog(@"[OBJ] inputs not reopened: %@", why); }
+    [self notifyAudioDeviceChanged];
+}
+
 /// No card at all: the one locked to the project is not there.
 - (void)closeOutputCard {
     auto& dm = [self cards];
+    [self releaseOutputCard];
+    if (_aggregate) [self closeAudioInputs];
     if (dm.getCurrentAudioDevice() == nullptr) return;
     NSLog(@"[OBJ] closeOutputCard");
     [self stop];
@@ -122,58 +252,30 @@
     NSLog(@"[OBJ] setOutputDevice: %@", name);
     auto& dm = [self cards];
     const juce::String newName = juce::String::fromUTF8([name UTF8String]);
-    // Same card while the aggregate is the open device: nothing to do (and never write the real
-    // name over the aggregate's in the setup — that would reopen the card alone, inputs lost).
-    if (_aggregate && dm.getCurrentAudioDevice() != nullptr && objRealOutputName(dm.getAudioDeviceSetup()) == newName) return;
-    BOOL wasPlaying = [self isCurrentlyPlaying];
-    // Inputs on a CHOSEN card that were open (or opening) follow the change of output: reopened on the new one.
-    const BOOL reopenInputs = _inputDeviceUID != nil &&
-        ([self audioInputsOpen] || _bt.state == OBJBluetoothInputState::stabilising);
+    // Already this card, and heard: nothing to do, the inputs taken from another card included.
+    if ([self outputIsOpen] && objRealOutputName(dm.getAudioDeviceSetup()) == newName) return;
+    const BOOL wasPlaying = [self isCurrentlyPlaying];
     [self stop];
-    [self cancelBluetoothOpen];
-    if (_bt.state == OBJBluetoothInputState::open) _bt.close();
-    // Another card: the aggregate is built on the old one, so it goes first (JUCE back on the real
-    // card BEFORE the aggregate is destroyed under it).
-    if (_aggregate) [self leaveAggregate];
+    const BOOL reopenInputs = [self setInputsAside];
+    [self releaseOutputCard];
 
-    auto setup = dm.getAudioDeviceSetup();
-    // Même carte : on ne touche à rien (le setup reste identique, JUCE ne rouvre pas) — c'est le
-    // cas du rappel du choix mémorisé à l'apparition de la fenêtre.
-    const bool sameDevice = dm.getCurrentAudioDevice() != nullptr && setup.outputDeviceName == newName;
-    setup.outputDeviceName = newName;
-    // Autre carte : on N'EMPORTE PAS la fréquence de l'ancienne (c'est elle qui, rejouée sur la
-    // nouvelle, changeait la fréquence nominale d'une carte pour tout le système). 0 = « celle
-    // dont la carte tourne déjà » (AudioDeviceManager::chooseBestSampleRate).
-    if (!sameDevice) {
-        setup.sampleRate = 0;
-        // The inputs belong to the card they were opened on: another card starts with them closed
-        // (the user opens them again), never half-open on the previous card.
-        [self releaseInputMeter];
-        setup.inputDeviceName = {};
-        setup.inputChannels.clear();
-        setup.useDefaultInputChannels = false;
-    }
-    auto err = dm.setAudioDeviceSetup(setup, true);
-    if (!err.isEmpty()) {
+    const auto before = dm.getAudioDeviceSetup();
+    const BOOL hadCard = [self outputIsOpen];
+    // The inputs belong to the card they were opened on: another card starts with them closed.
+    [self releaseInputMeter];
+    auto setup = before;
+    objOutputAlone(setup, newName);
+    const auto err = dm.setAudioDeviceSetup(setup, true);
+    if (err.isNotEmpty() || ![self outputIsOpen]) {
         NSLog(@"[OBJ] ERROR setting device: %s", err.toRawUTF8());
-        return;
-    }
-    if (!sameDevice) [self applySampleRatePolicy];
-    if (reopenInputs && !sameDevice) {
-        // The new output may BE the chosen input card: then it is the same card again.
-        if ([_inputDeviceUID isEqualToString:@([self outputCardUID].c_str())]) { [_inputDeviceUID release]; _inputDeviceUID = nil; }
-        if (_inputDeviceUID != nil) {
-            NSString* why = [self openAudioInputs];
-            if (why != nil) { [self setBluetoothFailure:why]; NSLog(@"[OBJ] inputs not reopened on the new output: %@", why); }
-        }
-        [self notifyAudioDeviceChanged];
-    }
-    // Relance si on était en lecture (l'Edit est intact, pas besoin de reconstruire)
-    if (wasPlaying) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            dispatch_async(dispatch_get_main_queue(), ^{ [self play]; });
-        });
-    }
+        if (_lockedCard.name.isNotEmpty()) { dm.closeAudioDevice(); return; }        // waited for: no other in its place
+        if (hadCard) dm.setAudioDeviceSetup(before, true);
+        if (![self outputIsOpen]) [self takeAnotherOutput];
+        if ([self audioInputsOpen]) [self ensureInputMeter];
+    } else [self applySampleRatePolicy];
+    [self forgetInputChoiceOfOutput];
+    if (reopenInputs) [self takeInputsAgain];
+    if (wasPlaying) [self playAgain];          // the Edit is intact, nothing to rebuild
 }
 
 // MARK: Réglages audio avancés (fréquence d'échantillonnage / taille du buffer)
@@ -181,9 +283,16 @@
 - (NSArray<NSNumber*>*)availableSampleRates {
     auto& dm = [self cards];
     NSMutableArray* result = [NSMutableArray array];
-    if (auto* dev = dm.getCurrentAudioDevice())
-        for (double r : dev->getAvailableSampleRates())
-            [result addObject:@(r)];
+    auto* dev = dm.getCurrentAudioDevice();
+    if (dev == nullptr) return result;
+    std::set<double> rates;
+    if (_aggregate) {                              // the output card's own: it decides (M-AUD-03)
+        std::string uid;
+        { std::lock_guard<std::mutex> lock(objAgg().mutex); uid = objAgg().outputUID; }
+        for (double r : objcard::System { _aggregateIsVirtual == YES }.availableRates(uid)) rates.insert(r);
+    }
+    if (rates.empty()) for (double r : dev->getAvailableSampleRates()) rates.insert(r);
+    for (double r : rates) [result addObject:@(r)];
     return result;
 }
 
@@ -196,27 +305,27 @@
 
 - (void)setSampleRate:(double)rate {
     NSLog(@"[OBJ] setSampleRate: %.0f", rate);
-    BOOL wasPlaying = [self isCurrentlyPlaying];
+    const BOOL wasPlaying = [self isCurrentlyPlaying];
     [self stop];
+    // An input card aligns on the output's rate or is refused (M-AUD-03): its inputs open again on the new one.
+    const BOOL reopenInputs = _aggregate && [self setInputsAside];
 
     auto& dm = [self cards];
-    auto setup = dm.getAudioDeviceSetup();
+    const auto before = dm.getAudioDeviceSetup();
+    auto setup = before;
     setup.sampleRate = rate;
     auto err = dm.setAudioDeviceSetup(setup, true);
     if (!err.isEmpty()) {
         NSLog(@"[OBJ] ERROR setting sample rate: %s", err.toRawUTF8());
-        return;
-    }
-    // Un choix explicite de l'utilisateur : ni imposé ni corrigé, donc `adopt`.
-    if (auto* dev = dm.getCurrentAudioDevice()) {
+        dm.setAudioDeviceSetup(before, true);      // a failure leaves the card closed
+        if (![self outputIsOpen]) [self takeAnotherOutput];
+    } else if (auto* dev = dm.getCurrentAudioDevice()) {
+        // Un choix explicite de l'utilisateur : ni imposé ni corrigé, donc `adopt`.
         _rateDecision       = (int)OBJRateDecisionKind::adopt;
         _rateBeforeDecision = _rateDecided = dev->getCurrentSampleRate();
     }
-    if (wasPlaying) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            dispatch_async(dispatch_get_main_queue(), ^{ [self play]; });
-        });
-    }
+    if (reopenInputs) [self takeInputsAgain];
+    if (wasPlaying) [self playAgain];
 }
 
 - (NSArray<NSNumber*>*)availableBufferSizes {
@@ -247,18 +356,15 @@
     [self stop];
 
     auto& dm = [self cards];
-    auto setup = dm.getAudioDeviceSetup();
+    const auto before = dm.getAudioDeviceSetup();
+    auto setup = before;
     setup.bufferSize = (int)frames;
     auto err = dm.setAudioDeviceSetup(setup, true);
     if (!err.isEmpty()) {
         NSLog(@"[OBJ] ERROR setting buffer size: %s", err.toRawUTF8());
-        return;
+        dm.setAudioDeviceSetup(before, true);
     }
-    if (wasPlaying) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            dispatch_async(dispatch_get_main_queue(), ^{ [self play]; });
-        });
-    }
+    if (wasPlaying) [self playAgain];
 }
 
 // The verdict, from the live system. Only a device we can actually ask about is ever judged
@@ -441,6 +547,7 @@ static bool objOutputInputsAreSeparate(juce::AudioDeviceManager& dm)
     auto* dev = dm.getCurrentAudioDevice();
     if (dev == nullptr || !dev->isOpen()) return @"no audio device is open";
     if (_awaitedInputCard != nil) return OBJInputCardAwaitedReason;
+    [self forgetInputChoiceOfOutput];
     if ([self audioInputsOpen]) { [self ensureInputMeter]; return nil; }
     if (_inputDeviceUID != nil) return [self beginOpenInputsFor:_inputDeviceUID];
 
@@ -497,11 +604,7 @@ static bool objOutputInputsAreSeparate(juce::AudioDeviceManager& dm)
     } else {
         [self ensureInputMeter];
     }
-    if (wasPlaying) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            dispatch_async(dispatch_get_main_queue(), ^{ [self play]; });
-        });
-    }
+    if (wasPlaying) [self playAgain];
     return failure;
 }
 
@@ -542,53 +645,11 @@ static bool objOutputInputsAreSeparate(juce::AudioDeviceManager& dm)
 - (NSString* _Nullable)beginOpenInputsFor:(NSString*)uid {
     [self rememberInputCardName:uid];
     if ([self inputCardIsBluetooth:uid]) return [self beginBluetoothOpenFor:uid];
-    return [self openSeparateAudioInputsFor:uid];
+    return [self openAggregateInputsFor:uid];
 }
 
-/// The inputs of ANOTHER card than the output's. `--virtual-audio`: the virtual second card, as one
-/// device with the output card's outputs. A real CoreAudio card: the private aggregate.
-- (NSString* _Nullable)openSeparateAudioInputsFor:(NSString*)uid {
-    auto& dm = [self cards];
-    auto* type = dm.getCurrentDeviceTypeObject();
-    if (type == nullptr) return @"no audio device is open";
-    if (type->getTypeName() == "CoreAudio") return [self openAggregateInputsFor:uid];
-    if (type->getTypeName() != objvirtual::cardName())
-        return @"an input card different from the output card is not available on this card type";
-
-    auto setup = dm.getAudioDeviceSetup();
-    const juce::String inName = juce::String::fromUTF8([uid UTF8String]);
-    const int numIn = inName == objvirtual::secondCardName() ? objvirtual::state().config.numIn2
-                                                              : objvirtual::state().config.numIn;
-    if (numIn <= 0) return @"this input card has no input channels";
-
-    NSLog(@"[OBJ] openSeparateAudioInputs : %s, %d canaux", inName.toRawUTF8(), numIn);
-    const BOOL wasPlaying = [self isCurrentlyPlaying];
-    [self stop];
-    const auto before = setup;
-    setup.inputDeviceName = inName;
-    setup.useDefaultInputChannels = false;
-    setup.inputChannels.clear();
-    setup.inputChannels.setRange(0, numIn, true);
-    auto err = dm.setAudioDeviceSetup(setup, true);
-    NSString* failure = nil;
-    if (!err.isEmpty()) {
-        NSLog(@"[OBJ] ERROR opening the inputs: %s", err.toRawUTF8());
-        failure = [NSString stringWithUTF8String:err.toRawUTF8()];
-        auto back = before;
-        dm.setAudioDeviceSetup(back, true);
-    } else {
-        [self ensureInputMeter];
-    }
-    if (wasPlaying) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            dispatch_async(dispatch_get_main_queue(), ^{ [self play]; });
-        });
-    }
-    return failure;
-}
-
-/// The inputs of a REAL card other than the output card: one private aggregate of both, opened as ONE
-/// CoreAudio device (so JUCE builds no combiner — the output is the master clock and the input
+/// The inputs of a card other than the output card: one private aggregate of both, opened as ONE
+/// device, the virtual cards' as well (so the tests go the way the real cards go; so JUCE builds no combiner — the output is the master clock and the input
 /// is drift-compensated against it). The input card is listed first, so its channels are the aggregate's
 /// first (window [0, N)); the output card's channels follow, at [J, J+M).
 - (NSString* _Nullable)openAggregateInputsFor:(NSString*)uid {
@@ -596,30 +657,36 @@ static bool objOutputInputsAreSeparate(juce::AudioDeviceManager& dm)
     auto* type = dm.getCurrentDeviceTypeObject();
     auto* cur  = dm.getCurrentAudioDevice();
     if (type == nullptr || cur == nullptr || !cur->isOpen()) return @"no audio device is open";
+    const objcard::System cards { type->getTypeName() == objvirtual::cardName() };
+    if (!cards.isVirtual && type->getTypeName() != "CoreAudio")
+        return @"an input card different from the output card is not available on this card type";
 
     const std::string outUID = [self outputCardUID];
     if (outUID.empty()) return @"the output card cannot be identified";
     const std::string inUID = std::string([uid UTF8String]);
     objaggregate::Card outCard, inCard;
-    if (!objaggregate::describe(outUID, outCard)) return @"the output card is not available";
-    if (!objaggregate::describe(inUID, inCard))   return @"this input card is not available";
+    if (!cards.describe(outUID, outCard)) return @"the output card is not available";
+    if (!cards.describe(inUID, inCard))   return @"this input card is not available";
     if (inCard.inputChannels <= 0) return @"this input card has no input channels";
     if (outCard.outputChannels <= 0) return @"the output card has no output channels";
     const objaggregate::Window win = objaggregate::window(outCard, inCard);
 
+    double outRate = 0;
     // THE FREQUENCY: the output card decides, the input card aligns on it or the choice is refused with a
     // message (never the other way round, never a resampling nobody asked for).
     {
-        const double outRate = cur->getCurrentSampleRate();
-        const OBJInputRateDecision d = objDecideInputRate(outRate, objaggregate::nominalRate(inUID),
-                                                          objaggregate::availableRates(inUID));
+        // Asked of the card: a headset that has just changed profile runs at another rate than the one it was opened at.
+        const double live = cards.nominalRate(outUID);
+        outRate = live > 0 ? live : cur->getCurrentSampleRate();
+        const OBJInputRateDecision d = objDecideInputRate(outRate, cards.nominalRate(inUID),
+                                                          cards.availableRates(inUID));
         if (d.kind == OBJInputRateKind::refuse) {
             NSLog(@"[OBJ] input card refused: %s runs at %.0f Hz and does not offer %.0f Hz", inCard.name.c_str(),
-                  objaggregate::nominalRate(inUID), outRate);
+                  cards.nominalRate(inUID), outRate);
             return [NSString stringWithFormat:@"%s does not offer %.0f Hz, the rate of the output card (it runs at %.0f Hz).",
-                    inCard.name.c_str(), outRate, objaggregate::nominalRate(inUID)];
+                    inCard.name.c_str(), outRate, cards.nominalRate(inUID)];
         }
-        if (d.kind == OBJInputRateKind::align && !objaggregate::setNominalRate(inUID, d.rate))
+        if (d.kind == OBJInputRateKind::align && !cards.setNominalRate(inUID, d.rate))
             return [NSString stringWithFormat:@"%s did not move to %.0f Hz, the rate of the output card.",
                     inCard.name.c_str(), d.rate];
     }
@@ -627,13 +694,15 @@ static bool objOutputInputsAreSeparate(juce::AudioDeviceManager& dm)
     const auto before = dm.getAudioDeviceSetup();     // the REAL setup, put back on any failure
     NSLog(@"[OBJ] openAggregateInputs : in %s (%d), out %s (%d, window from %d)", inCard.name.c_str(), win.inCount,
           outCard.name.c_str(), win.outCount, win.outFirst);
-    const BOOL wasPlaying = [self isCurrentlyPlaying];
-    [self stop];
 
+    // A group of devices (AirPods heard through AirPlay, a multi-output) has not been seen to enter another: tried, not waited for.
+    const bool outGroup = cards.isGroup(outUID), inGroup = cards.isGroup(inUID);
     std::string error;
-    objaggregate::Live live = objaggregate::create(outCard, inCard, ++_aggregateSerial, error);
+    objaggregate::Live live = cards.create(outCard, inCard, ++_aggregateSerial, error, outGroup || inGroup ? 400 : 4000);
     if (!live) {
         NSLog(@"[OBJ] ERROR aggregate: %s", error.c_str());
+        if (outGroup) return OBJInputsOutputIsGroupReason;
+        if (inGroup) return OBJInputsInputIsGroupReason;
         return [NSString stringWithUTF8String:error.c_str()];
     }
     type->scanForDevices();
@@ -641,10 +710,12 @@ static bool objOutputInputsAreSeparate(juce::AudioDeviceManager& dm)
     // with the output already deleted.
     const juce::String aggName(live.name);
     if (!type->getDeviceNames(false).contains(aggName) || !type->getDeviceNames(true).contains(aggName)) {
-        objaggregate::destroy(live);
+        cards.destroy(live);
         NSLog(@"[OBJ] ERROR aggregate: not listed by the audio system");
         return @"the aggregate device is not listed by the audio system";
     }
+    const BOOL wasPlaying = [self isCurrentlyPlaying];
+    [self stop];
 
     // The state the property storage and the readers need, BEFORE JUCE saves the new setup.
     {
@@ -657,6 +728,7 @@ static bool objOutputInputsAreSeparate(juce::AudioDeviceManager& dm)
         objAgg().inputCount = win.inCount;
     }
     _aggregate = live;
+    _aggregateIsVirtual = cards.isVirtual;
     _aggregateRealSetup = before;
 
     // The output channels: the same COUNT as on the real card, shifted to the window.
@@ -674,7 +746,7 @@ static bool objOutputInputsAreSeparate(juce::AudioDeviceManager& dm)
     setup.useDefaultInputChannels = false;
     setup.inputChannels.clear();
     setup.inputChannels.setRange(win.inFirst, win.inCount, true);
-    setup.sampleRate = cur->getCurrentSampleRate();      // the output card's: the aggregate follows its master
+    setup.sampleRate = outRate;      // the output card's: the aggregate follows its master
 
     auto err = dm.setAudioDeviceSetup(setup, true);
     NSString* failure = nil;
@@ -683,7 +755,7 @@ static bool objOutputInputsAreSeparate(juce::AudioDeviceManager& dm)
         // The anti-combiner guard: what is open must be ONE CoreAudio device, our aggregate, with the
         // input window we asked for. Anything else is a combiner (or nothing) — back out.
         auto* d = dm.getCurrentAudioDevice();
-        if (d == nullptr || !d->isOpen() || d->getTypeName() != "CoreAudio" || d->getName() != aggName
+        if (d == nullptr || !d->isOpen() || d->getName() != aggName
             || d->getActiveInputChannels().countNumberOfSetBits() != win.inCount)
             failure = @"the audio system did not open the input card as expected";
     }
@@ -693,11 +765,7 @@ static bool objOutputInputsAreSeparate(juce::AudioDeviceManager& dm)
     } else {
         [self ensureInputMeter];
     }
-    if (wasPlaying) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            dispatch_async(dispatch_get_main_queue(), ^{ [self play]; });
-        });
-    }
+    if (wasPlaying) [self playAgain];
     return failure;
 }
 
@@ -732,6 +800,7 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
     [self setBluetoothFailure:nil];
     [_btUID release];
     _btUID = [uid copy];
+    [self holdOutputCardFor:0];
     _bt.request(objBtNow());
     NSLog(@"[OBJ] Bluetooth input %@: stabilising", uid);
 
@@ -748,6 +817,7 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
         // The simulated profile switch: a burst of device-list changes, a quarter of a second apart.
         for (int i = 0; i < 5; ++i)
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t) (i * 0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                if (objvirtual::state().config.hfpDrop) objvirtual::state().secondOutPresent = i != 1 && i != 2;
                 if (me->_bt.state == OBJBluetoothInputState::stabilising && objvirtual::state().fireDeviceChange)
                     objvirtual::state().fireDeviceChange();
             });
@@ -768,12 +838,14 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
 - (void)bluetoothNoteChange { _bt.noteChange(objBtNow()); }
 
 - (void)bluetoothTick {
+    if (_lockedCard.away) _bt.noteChange(objBtNow());      // its speaker is not back yet
     switch (_bt.poll(objBtNow())) {
         case OBJBluetoothAction::none: return;
         case OBJBluetoothAction::giveUp:
             [self setBluetoothFailure:@"The Bluetooth microphone did not settle: the audio system kept changing. Try again."];
             NSLog(@"[OBJ] Bluetooth input: given up");
             [self releaseBluetoothHelpers];
+            [self holdOutputCardFor:4];
             [self notifyAudioDeviceChanged];
             return;
         case OBJBluetoothAction::openNow: {
@@ -782,9 +854,10 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
             // The watch and the timer go BEFORE the open (it changes the device itself); the pre-switch stays
             // until the inputs are open, or the headset would flip back to music under it.
             [self releaseBluetoothWatching];
-            NSString* why = [self openSeparateAudioInputsFor:uid];
+            NSString* why = [self openAggregateInputsFor:uid];
             if (why != nil) { _bt.failed(); [self setBluetoothFailure:why]; } else _bt.opened();
             [self releaseBluetoothHelpers];
+            [self holdOutputCardFor:4];
             [self notifyAudioDeviceChanged];
             return;
         }
@@ -805,6 +878,7 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
 - (void)cancelBluetoothOpen {
     [self releaseBluetoothHelpers];
     if (_bt.state == OBJBluetoothInputState::closed && _btFailure == nil) return;
+    if (_bt.state != OBJBluetoothInputState::closed) [self holdOutputCardFor:4];      // back to music: its speaker may blink
     _bt.close();
     [self setBluetoothFailure:nil];
     [_btUID release];
@@ -826,18 +900,18 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
     auto& dm = [self cards];
     [self releaseInputMeter];
     auto setup = real;
-    setup.inputDeviceName = {};
-    setup.inputChannels.clear();
-    setup.useDefaultInputChannels = false;
-    // Real card, its own channel mask — the aggregate's is not meaningful on it.
+    // Its own channels, never the aggregate's; the rate it runs at and the buffer in force, which may have been chosen since.
+    objOutputAlone(setup, objRealOutputName(real));
+    if (auto* dev = dm.getCurrentAudioDevice(); dev != nullptr && dev->isOpen()) setup.bufferSize = dev->getCurrentBufferSizeSamples();
     auto err = dm.setAudioDeviceSetup(setup, true);
     if (!err.isEmpty()) NSLog(@"[OBJ] ERROR leaving the aggregate: %s", err.toRawUTF8());
-    objaggregate::destroy(_aggregate);
+    objcard::System { _aggregateIsVirtual == YES }.destroy(_aggregate);
     {
         std::lock_guard<std::mutex> lock(objAgg().mutex);
         objAgg().live = false;           // `name` stays: a late save may still carry it
         objAgg().inputCount = 0;
     }
+    if (![self outputIsOpen]) [self takeAnotherOutput];        // the output card has gone while its inputs were elsewhere
 }
 
 - (void)closeAudioInputs {
@@ -856,11 +930,7 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
         const BOOL wasPlayingAgg = [self isCurrentlyPlaying];
         [self stop];
         [self leaveAggregate];
-        if (wasPlayingAgg) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                dispatch_async(dispatch_get_main_queue(), ^{ [self play]; });
-            });
-        }
+        if (wasPlayingAgg) [self playAgain];
         return;
     }
     if (![self audioInputsOpen]) return;
@@ -874,11 +944,7 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
     setup.useDefaultInputChannels = false;
     auto err = dm.setAudioDeviceSetup(setup, true);
     if (!err.isEmpty()) NSLog(@"[OBJ] ERROR closing the inputs: %s", err.toRawUTF8());
-    if (wasPlaying) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            dispatch_async(dispatch_get_main_queue(), ^{ [self play]; });
-        });
-    }
+    if (wasPlaying) [self playAgain];
 }
 
 - (NSArray<NSString*>*)audioInputChannelNames {
@@ -950,6 +1016,7 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
 
 - (void)checkCardPresence {
     if (gOBJAudioDisabled || _inCardLoss) return;
+    [self forgetInputChoiceOfOutput];              // the output may have fallen back on it
     std::string inUID, outUID;
     if (_aggregate) {
         std::lock_guard<std::mutex> lock(objAgg().mutex);
@@ -1020,9 +1087,17 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
     auto& st = objvirtual::state();
     if (!st.active) return @"the virtual card is not active (launch with --virtual-audio)";
     if (st.config.numOut2 <= 0) return @"the virtual card has no second output card (out2:N)";
+    st.secondOutBroken = false;
     if (st.secondOutPresent == (bool) present) return nil;
     st.secondOutPresent = present;
     if (st.fireDeviceChange) st.fireDeviceChange();
+    return nil;
+}
+
+/// The second output card stays listed and refuses to open, until it is plugged or unplugged.
+- (NSString* _Nullable)breakVirtualOutputCard {
+    if (NSString* why = [self setVirtualOutputCardPresent:YES]) return why;
+    objvirtual::state().secondOutBroken = true;
     return nil;
 }
 
