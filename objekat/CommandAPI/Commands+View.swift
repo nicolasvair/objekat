@@ -15,6 +15,76 @@ extension CommandRegistry {
 
     func registerViewCommands() {
 
+        #if DEBUG
+        register("debug.windows",
+                 summary: "DEBUG. The app's windows on screen, panels included: number, class, title, frame, key, sheet, parent. UI mode only.",
+                 undo: .none) { _ in
+            .object(["windows": .array(NSApp.windows.filter(\.isVisible).map { w in
+                .object(["number": .int(w.windowNumber), "class": .string(String(describing: type(of: w))),
+                         "title": .string(w.title), "key": .bool(w.isKeyWindow), "main": .bool(w.isMainWindow),
+                         "x": .number(w.frame.minX), "y": .number(w.frame.minY),
+                         "width": .number(w.frame.width), "height": .number(w.frame.height),
+                         "alpha": .number(w.alphaValue), "deaf": .bool(w.ignoresMouseEvents),
+                         "sheet": .int(w.attachedSheet?.windowNumber ?? 0),
+                         "sheet_parent": .int(w.sheetParent?.windowNumber ?? 0)])
+            }), "modal": .bool(NSApp.modalWindow != nil), "active": .bool(NSApp.isActive)])
+        }
+
+        register("debug.window_move",
+                 summary: "DEBUG. Moves a window as its title bar would: the notifications of a hand, then the new origin step by step.",
+                 params: [ParamSpec("window", "int", "The window's number."),
+                          ParamSpec("dx", "number", "Travel, right."), ParamSpec("dy", "number", "Travel, up."),
+                          ParamSpec("server", "bool", required: false, "Also asks the window server for a drag (performDrag).")],
+                 undo: .none) { p in
+            let number = try p.int("window")
+            guard let window = NSApp.windows.first(where: { $0.windowNumber == number }) else {
+                throw CommandError(code: .not_found, message: "no window \(number)")
+            }
+            let dx = try p.double("dx"), dy = try p.double("dy"), from = window.frame.origin
+            if try p.bool("server", or: false),
+               let e = NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 100, y: window.frame.height - 8),
+                                          modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                          windowNumber: number, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                window.performDrag(with: e)
+            }
+            NotificationCenter.default.post(name: NSWindow.willMoveNotification, object: window)
+            for i in 1...20 {
+                window.setFrameOrigin(NSPoint(x: from.x + dx * Double(i) / 20, y: from.y + dy * Double(i) / 20))
+                try? await Task.sleep(nanoseconds: 16_000_000)
+            }
+            return .object(["x": .number(window.frame.minX), "y": .number(window.frame.minY)])
+        }
+
+        register("debug.mouse",
+                 summary: "DEBUG. A click, or a drag with `dx`/`dy`, at a point of any window (`debug.windows`), origin "
+                        + "top-left of its frame, through the app's queue. The answer comes once the events are posted. UI mode only.",
+                 params: [ParamSpec("window", "int", "The window's number."),
+                          ParamSpec("x", "number", "From the left."), ParamSpec("y", "number", "From the top."),
+                          ParamSpec("dx", "number", required: false, "Travel, right."),
+                          ParamSpec("dy", "number", required: false, "Travel, down."),
+                          ParamSpec("duration_ms", "number", required: false, "Of the travel (default 80 for a click, 400 for a drag).")],
+                 undo: .none) { p in
+            let number = try p.int("window")
+            guard let window = NSApp.windows.first(where: { $0.windowNumber == number }) else {
+                throw CommandError(code: .not_found, message: "no window \(number)")
+            }
+            let from = CGPoint(x: try p.double("x"), y: try p.double("y"))
+            let dx = try p.double("dx", or: 0), dy = try p.double("dy", or: 0)
+            let isDrag = dx != 0 || dy != 0
+            let ms = try p.double("duration_ms", or: isDrag ? 400 : 80)
+            let steps = isDrag ? max(2, Int(ms / 1000 * 60)) : 1
+            let path = (0...(isDrag ? steps : 0)).map { i in
+                InputSynth.target(in: window, atTopLeft: CGPoint(x: from.x + dx * Double(i) / Double(steps),
+                                                                 y: from.y + dy * Double(i) / Double(steps)))
+            }
+            Self.mouseNumber += 1
+            let inputs = GestureShape.drag(path: path, number: Self.mouseNumber, periodMs: isDrag ? 1000 / 60 : ms,
+                                           holdMs: 0, release: true, flags: [])
+            let outcome = await InputPump.run(inputs, target: path[0], route: .post)
+            return .object(["posted": .int(outcome.posted)])
+        }
+        #endif
+
         // MARK: view.*
 
         register("view.state",

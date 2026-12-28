@@ -700,6 +700,9 @@ onto its target. A horizontal-dominant gesture is left to the ordinary `NSScroll
 the least it takes. `project.save_as` / `project.open` / `tab.*` keep the FRAMED LANE across a
 reopen, not the raw scroll pixel it was saved at.
 
+**`debug.windows`**, **`debug.window_move`**, **`debug.mouse`** (`#if DEBUG`, `Commands+View.swift`, UI mode) list the app's windows,
+panels and sheets included, move one step by step, and click or drag at a point of any of them, title bar included.
+
 **`debug.resize_window`** (`#if DEBUG`, `Commands+Runtime.swift`) resizes the document window's
 frame — the only door a script has onto `available_h` changing (a marker row shown/hidden moves
 it too, with no command needed: it is read live). There is no `window_h` on `view.set` — this

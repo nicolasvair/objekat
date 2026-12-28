@@ -89,6 +89,16 @@ enum InputSynth {
                       canvasPoint: canvas)
     }
 
+    /// A point of ANY window of the app (origin top-left of its frame): a panel, a sheet, the document's.
+    static func target(in window: NSWindow, atTopLeft p: CGPoint) -> Target {
+        let inWindow = CGPoint(x: p.x, y: window.frame.height - p.y)
+        let onScreen = window.convertPoint(toScreen: inWindow)
+        let mainHeight = NSScreen.screens.first?.frame.height ?? 0
+        return Target(windowNumber: window.windowNumber,
+                      globalPoint: CGPoint(x: onScreen.x, y: mainHeight - onScreen.y),
+                      windowPoint: p, appKitWindowPoint: inWindow, canvasPoint: .zero)
+    }
+
     /// Brings the app and the timeline's window to the front: the key monitor only sees key
     /// events of the key window, and a hand scrolls an app it is looking at.
     static func activate() throws {
