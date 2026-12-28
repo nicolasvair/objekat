@@ -11,3 +11,8 @@ Interface : [../interface/audio.md](../interface/audio.md) · Son : [../moteur/a
 - **M-AUD-07** Pendant un enregistrement, on ne change ni carte, ni fréquence, ni taille de bloc : les lignes sont grisées avec la raison.
 - **M-AUD-08** Chaque réglage du menu audio (sortie, entrée, fréquence, taille de bloc) peut être verrouillé au projet : il est enregistré dans le fichier et repris à l'ouverture. Si la carte verrouillée est absente, le projet l'attend, sans en prendre une autre : il s'ouvre et se modifie, mais ne joue pas. Elle est reprise dès qu'elle revient ; retirer le verrou permet d'en choisir une autre.
 - **M-AUD-09** L'onglet affiché décide des réglages audio : changer d'onglet applique ses verrous, et rend les réglages de la machine là où il n'y en a pas. Si la carte, la fréquence ou la taille de bloc change, la lecture s'arrête.
+
+## Latence séparée
+
+- **M-AUD-10** Deux latences : celle de la carte son, pour ce qu'on joue ou chante, et celle de la session, plus grande, pour tout le reste. La seconde n'est jamais plus petite que la première. Option éteinte, une seule taille sert à tout. **[écart E-AUD-07]**
+- **M-AUD-11** La latence de session appartient au Main ; les stems qui vont vers lui la suivent. Un stem détaché qui a sa propre sortie peut avoir la sienne. Latence et sortie sont enregistrées dans le projet, avec le stem. **[écart E-AUD-07]**

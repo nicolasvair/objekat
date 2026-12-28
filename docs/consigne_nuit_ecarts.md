@@ -1,5 +1,7 @@
 # Consigne : coder tous les écarts de la spec
 
+> **Terminée** : résultat dans [journal_nuit_ecarts.md](journal_nuit_ecarts.md). Les écarts ajoutés depuis (E-AUD-07, E-MID-07) n'en font pas partie : voir [spec/questions.md](spec/questions.md).
+
 À donner telle quelle à une session **sur le Mac** (il faut `xcodebuild`, `cargo` et les plugins).
 
 > Lis `CLAUDE.md`, `docs/spec/README.md`, `docs/spec/questions.md`, puis ce fichier. Code tous les écarts, dans l'ordre des lots, en autonomie. Les délicats en dernier.

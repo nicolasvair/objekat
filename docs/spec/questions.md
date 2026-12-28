@@ -5,14 +5,14 @@
 | N° | Règle | Ce que fait le code |
 |---|---|---|
 | E-MIX-07 | M-MIX-19, M-MIX-20 | Les boucles sont jugées entre groupes entiers : deux groupes qui s'envoient l'un à l'autre, ou un aux qui envoie vers un aux contenu dans un groupe de son niveau, sont refusés même sans vraie boucle. |
+| E-MID-07 | I-MID-07, 08, 16, 17, M-MID-10, 22 à 24, S-MID-06 | Pas de groupe d'entrées ; les paires ont leur section en haut et laissent leurs deux entrées dans la liste ; 1-2 et 2-3 peuvent exister ensemble (`InputPairing.visibleInputs`). |
+| E-AUD-07 | I-AUD-06, 10 à 14, M-MIX-01, S-MIX-05, M-AUD-10, 11, S-AUD-07, 08 | Aucun réglage, et un stem détaché n'a pas de sortie. Le moteur sépare déjà les deux, avec une session fixe à 512 ou plus (`player.h`, `sessionBlock`). |
 
 Détail, avec les endroits du code : [ecarts_design.md](ecarts_design.md).
 
 ## Questions : à trancher
 
-- **Q-AUD-02** (I-AUD-06) Une taille de bloc pour la lecture et une plus petite pour l'écoute des entrées, réglable par entrée ? Et l'écoute à travers un groupe : latence de la lecture, ou rapide aussi ? Point de départ : `docs/prompt_monitoring_faible_latence.md`.
 - **Q-AUD-03** (M-AUD-03) Un micro Bluetooth tourne à 16 ou 24 kHz : avec une sortie à 48 kHz, il est refusé. Le laisser entrer, converti par macOS ?
-- **Q-MID-01** (I-MID-08) Groupes d'entrées pour le multimicro : un groupe avec une zone par micro, ou un seul objet à plusieurs canaux ? Couper et déplacer valent-ils pour tous les micros ?
 
 ## Mis de côté
 
