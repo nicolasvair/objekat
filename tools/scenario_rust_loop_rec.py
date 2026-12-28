@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""La boucle d'une prise dont on déplace un bord PENDANT la prise, et la boucle après un changement de carte : les deux moteurs.
+"""La boucle d'une prise dont on déplace un bord PENDANT la prise, et la boucle après un changement de carte.
 
     scenario_rust_loop_rec.py --app APP(Debug) --work DIR
 

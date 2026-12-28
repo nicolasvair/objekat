@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Le moteur Rust DANS l'app contre le prototype, étape 10.2 : ouvrir, lire, arrêter, sauter, boucler.
+"""Le moteur Rust DANS l'app contre le prototype : ouvrir, lire, arrêter, sauter, boucler.
 
     scenario_rust_engine.py --app APP --work DIR son [PROJET ...]     DIR : celui de reference.py ; le son de l'app est celui du prototype
     scenario_rust_engine.py --app APP --work DIR tete [PROJET]        la tête de lecture, à un bloc près ; saut ; arrêt ; reprise
