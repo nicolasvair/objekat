@@ -2941,7 +2941,10 @@ card changes; it is only the answer to "does the output device own its inputs?",
 `in2:N` (default `0`) adds a SECOND card, input-only, "OBJ Virtual In 2", with N channels of its own: the input card
 to choose (`audio.set_input_device`) when it is not the output card. `hfp:1` (default `0`) makes it play a Bluetooth
 headset's microphone: the engine's state machine then waits for a burst of device-list changes (simulated, a quarter of
-a second apart) to calm down before it opens. The card can be unplugged and plugged back with `audio.virtual.set_present`.
+a second apart) to calm down before it opens. `hfpdrop:1` makes the second output card (`out2:N`) leave the list for a moment during
+that burst, as a headset's speaker does. `insr2:R` = the second input card offers that rate only. `group:1` = the second output
+card is itself a group of devices (AirPlay, multi-output), which no aggregate can hold. The inputs of another card open through
+an aggregate, simulated too: the same code as on real cards (`tools/scenario_audio_inputs_output.py`). The card can be unplugged and plugged back with `audio.virtual.set_present`.
 
 The virtual card **never reaches `~/Library/objekat/Settings.xml`**: while it is on, the engine's
 property storage neither reads nor writes any device setting (`audio_device_setup`, the default
@@ -2958,7 +2961,7 @@ file as it was — `tools/scenario_virtual_audio.py` asserts it by hash.
 * `audio.lock {setting?, on?}` — the padlocks of the audio menu (`output`, `input`, `rate`, `buffer`): locks what is in
   force now to the project, or gives it back to the machine. Under a lock, the matching `audio.set_*` is refused.
   `audio.status.locks` carries the same answer (`awaited_output`: the locked card is not there, nothing plays).
-* `audio.virtual.set_present {present, card?}` (`card: output` = the second OUTPUT card, `out2:N`, at the rate `sr2:`) — "unplugs" (`false`) or "plugs back" (`true`) the second card (`in2:N`): it leaves
+* `audio.virtual.set_present {present, card?, broken?}` (`broken`, with `card: output`: listed, but it refuses to open) (`card: output` = the second OUTPUT card, `out2:N`, at the rate `sr2:`) — "unplugs" (`false`) or "plugs back" (`true`) the second card (`in2:N`): it leaves
   or rejoins the list the audio system publishes, like a card pulled from the machine. `invalid_state` outside
   `--virtual-audio`. Answers like `audio.virtual.status`.
 * `audio.virtual.set_input {channel, signal, frequency?, amplitude?, period?}` — what input

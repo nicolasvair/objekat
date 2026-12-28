@@ -112,6 +112,7 @@ These mistakes are SILENT on a recent Mac. Run `tools/check_macos12_compat.sh` b
 - **The number of engine tracks is never proportional to the number of objects.** A group is ONE clip
   (`ContainerClip`).
 - `OBJEngineCore.mm` is **MRC**: a block stored in C++ needs `Block_copy`, dispatch objects `dispatch_release`.
+  A header both engines include shares its state through `inline`, never `static`: each engine would have its own copy.
   Anything new in `OBJEngineCore.h` carries full nullability annotations.
 - `toRawUTF8()` on a local `juce::String` variable, never on a temporary.
 - An AudioUnit can only be instantiated on the main thread: it is the usual cause of a slow gesture. Do not

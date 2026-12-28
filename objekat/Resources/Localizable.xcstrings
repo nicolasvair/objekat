@@ -715,6 +715,75 @@
         }
       }
     },
+    "audio.input.refused.inputGroup": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "this input card is a group of devices: it cannot be used with another output card"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "esta tarjeta de entrada es un grupo de tarjetas: no se puede usar con otra tarjeta de salida"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "cette carte d'entrée est un groupe de cartes : elle ne s'utilise pas avec une autre carte de sortie"
+          }
+        }
+      }
+    },
+    "audio.input.refused.outputGroup": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "the output is a group of devices (AirPlay, multi-output): the inputs of another card cannot be added to it"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "la salida es un grupo de tarjetas (AirPlay, salida múltiple): no se le pueden añadir las entradas de otra tarjeta"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "la sortie est un groupe de cartes (AirPlay, sortie multiple) : on ne peut pas lui ajouter les entrées d'une autre carte"
+          }
+        }
+      }
+    },
+    "audio.menu.output.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” does not open. The output has not changed."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» no se abre. La salida no ha cambiado."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« %@ » ne s'ouvre pas. La sortie n'a pas changé."
+          }
+        }
+      }
+    },
     "audio.menu.input.failed": {
       "extractionState": "manual",
       "localizations": {

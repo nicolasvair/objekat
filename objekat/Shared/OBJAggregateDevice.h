@@ -189,6 +189,16 @@ inline bool describe(const std::string& uid, Card& out)
     return true;
 }
 
+/// Is this card itself an aggregate (the user's own, a multi-output, the one macOS makes for AirPlay)? Never opens it.
+inline bool isGroup(const std::string& uid)
+{
+    const AudioObjectID dev = deviceByUID(uid);
+    if (dev == kAudioObjectUnknown) return false;
+    AudioObjectPropertyAddress a { kAudioDevicePropertyTransportType, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+    UInt32 t = 0, size = sizeof(t);
+    return AudioObjectGetPropertyData(dev, &a, 0, nullptr, &size, &t) == noErr && t == kAudioDeviceTransportTypeAggregate;
+}
+
 /// The card's nominal rate now (0 = unknown) and the rates it offers (empty = unknown).
 inline double nominalRate(const std::string& uid)
 {

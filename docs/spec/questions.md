@@ -12,6 +12,7 @@ Détail, avec les endroits du code : [ecarts_design.md](ecarts_design.md).
 ## Questions : à trancher
 
 - **Q-AUD-02** (I-AUD-06) Une taille de bloc pour la lecture et une plus petite pour l'écoute des entrées, réglable par entrée ? Et l'écoute à travers un groupe : latence de la lecture, ou rapide aussi ? Point de départ : `docs/prompt_monitoring_faible_latence.md`.
+- **Q-AUD-03** (M-AUD-03) Un micro Bluetooth tourne à 16 ou 24 kHz : avec une sortie à 48 kHz, il est refusé. Le laisser entrer, converti par macOS ?
 - **Q-MID-01** (I-MID-08) Groupes d'entrées pour le multimicro : un groupe avec une zone par micro, ou un seul objet à plusieurs canaux ? Couper et déplacer valent-ils pour tous les micros ?
 
 ## Mis de côté
@@ -39,7 +40,8 @@ Voulu, à étudier avant de décider :
 - I-LIE-07, M-LIE-09, S-LIE-03, S-LIE-04 : essayer les choix de canal sur un câble et écouter la somme.
 - I-LIE-03 : regarder à l'écran le repère des objets qui partagent un bac.
 - S-LIE-05 : écouter un clip Melodyne, en lecture puis exporté.
-- M-AUD-04 : débrancher une vraie carte de sortie pendant la lecture ; le son doit continuer sur une autre carte.
+- M-AUD-04 : débrancher une vraie carte de sortie pendant la lecture ; le son doit continuer sur une autre carte. Le refaire avec les entrées ouvertes sur une troisième carte.
+- M-AUD-08 : verrouiller un casque Bluetooth en sortie, ouvrir puis fermer son micro, l'éteindre, le rallumer ; il doit être attendu, puis repris, et s'entendre.
 - S-AUD-06 : mesurer les verrous courts du moteur (`contextLock`, échange du graphe) pendant une lecture chargée.
 - S-EXP-01, 02, 05, 06 : relancer `scenario_render_latency_start.py` et `scenario_loudness.py` ; vérifier l'écrêtage à 0 dBFS sur un fichier relu.
 - S-VID-01, S-VID-02 : essayer sur une vraie machine, image et son ensemble, puis avec une machine trop chargée.

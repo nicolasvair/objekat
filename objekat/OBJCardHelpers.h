@@ -35,22 +35,55 @@ struct OBJAggState {
     std::string outputUID, inputUID;
     int         inputCount = 0;    // the input window's width (N): the engine sees the card's inputs and no others
 };
-static OBJAggState& objAgg() { static OBJAggState s; return s; }
+// `inline`, never `static`: both engines include this file, and `OBJInputMeter`, of which the linker keeps one copy, must read
+// the state the running engine writes.
+inline OBJAggState& objAgg() { static OBJAggState s; return s; }
 
-/// Stands before JUCE on the list of cards: when the card LOCKED to the project goes away (M-AUD-08), it is closed here, so
-/// that JUCE finds nothing open and takes no other card in its place (it would open one, and play on it, at once).
+namespace objcard {
+/// What an aggregate asks of the system's cards, or of the virtual ones: one road for both, so that a test with no card goes
+/// the way a real one goes.
+struct System {
+    bool isVirtual = false;
+    bool describe(const std::string& uid, objaggregate::Card& c) const { return isVirtual ? objvirtual::describe(uid, c) : objaggregate::describe(uid, c); }
+    std::vector<double> availableRates(const std::string& uid) const { return isVirtual ? objvirtual::ratesOf(uid) : objaggregate::availableRates(uid); }
+    double nominalRate(const std::string& uid) const { return isVirtual ? objvirtual::rateOf(uid) : objaggregate::nominalRate(uid); }
+    bool setNominalRate(const std::string& uid, double rate) const { return isVirtual ? objvirtual::setRate(uid, rate) : objaggregate::setNominalRate(uid, rate); }
+    objaggregate::Live create(const objaggregate::Card& out, const objaggregate::Card& in, int serial, std::string& error, int waitMs) const {
+        return isVirtual ? objvirtual::createAggregate(out, in, serial, error) : objaggregate::create(out, in, serial, error, waitMs);
+    }
+    /// Is this card a group made by the system or by the user (AirPlay, multi-output, aggregate)? One cannot hold another.
+    bool isGroup(const std::string& uid) const { return isVirtual ? objvirtual::isGroup(uid) : objaggregate::isGroup(uid); }
+    void destroy(objaggregate::Live& h) const { if (isVirtual) objvirtual::destroyAggregate(h); else objaggregate::destroy(h); }
+};
+} // namespace objcard
+
+inline bool objIsAggregateName(const juce::String& n) { return objaggregate::isOurs(n.toStdString()); }
+
+/// Stands before JUCE on the list of cards. JUCE, seeing the open card gone, takes another at once and plays on it. Three cards
+/// are closed here first, so that it finds nothing open and takes none:
+///  - the card LOCKED to the project (M-AUD-08), which is waited for;
+///  - the card HELD: a headset's speaker leaves the list for a moment when its microphone opens or closes. It is not gone, and
+///    must not cost the user their output (@see -outputCardIsAway);
+///  - our own aggregate, whose real output card is taken again.
 struct OBJLockedCardGuard : public juce::AudioIODeviceType::Listener {
     juce::AudioDeviceManager* cards = nullptr;
     juce::AudioIODeviceType*  type = nullptr;
     juce::String              name;               // empty = no lock: JUCE's own behaviour (M-AUD-04)
+    juce::String              held;               // empty = no card is held
+    bool                      away = false;       // the held card, or the aggregate, has been closed here
+    juce::AudioDeviceManager::AudioDeviceSetup setup;    // what was open then
+    std::function<void()>     onAway;
     void audioDeviceListChanged() override {
-        if (name.isEmpty() || cards == nullptr || cards->getCurrentAudioDevice() == nullptr) return;
-        if (cards->getCurrentAudioDevice()->getName() == name && !type->getDeviceNames(false).contains(name))
-            cards->closeAudioDevice();
+        auto* dev = cards != nullptr ? cards->getCurrentAudioDevice() : nullptr;
+        if (dev == nullptr) return;
+        const juce::String open = dev->getName();
+        const bool ours = objIsAggregateName(open);
+        if ((!ours && open != name && open != held) || type->getDeviceNames(false).contains(open)) return;
+        if (ours || open == held) { away = true; setup = cards->getAudioDeviceSetup(); }
+        cards->closeAudioDevice();
+        if (away && onAway) onAway();
     }
 };
-
-static bool objIsAggregateName(const juce::String& n) { return objaggregate::isOurs(n.toStdString()); }
 
 /// The output card's name as the USER knows it: the setup's own, unless the setup names our aggregate.
 static juce::String objRealOutputName(const juce::AudioDeviceManager::AudioDeviceSetup& setup) {
@@ -61,7 +94,7 @@ static juce::String objRealOutputName(const juce::AudioDeviceManager::AudioDevic
 
 /// How many input channels the engine sees on a device: all of them, except on the aggregate, where
 /// the input card's own window (the output card's inputs sit after it and are never addressed).
-static int objInputWindowCount(juce::AudioIODevice& d) {
+inline int objInputWindowCount(juce::AudioIODevice& d) {
     const int n = d.getInputChannelNames().size();
     if (!objIsAggregateName(d.getName())) return n;
     std::lock_guard<std::mutex> lock(objAgg().mutex);

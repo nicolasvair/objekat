@@ -12574,6 +12574,8 @@ static void objClearCurveBypass(juce::ValueTree& tree) {
 }
 
 NSString* const OBJInputCardAwaitedReason = @"the input card locked to the project is not there";
+NSString* const OBJInputsOutputIsGroupReason = @"the output is a group of devices (AirPlay, multi-output): the inputs of another card cannot be added to it";
+NSString* const OBJInputsInputIsGroupReason = @"this input card is a group of devices: it cannot be used with another output card";
 NSString* const OBJInputsSeparateDeviceReason =
     @"the inputs of this device are a separate device (e.g. AirPods): not supported";
 

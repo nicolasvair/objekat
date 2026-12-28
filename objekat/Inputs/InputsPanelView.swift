@@ -101,12 +101,12 @@ struct InputsPanelView: View {
                 .help(L("inputs.enable.help"))
             }
             if let failure {
-                Text(L("inputs.openFailed", failure))
+                Text(L("inputs.openFailed", AudioSettingsMenu.refusalWords(failure)))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else if snap.inputsState == .failed, let why = snap.inputsMessage {
                 // The opening failed after the click (a Bluetooth microphone that never came).
-                Text(L("inputs.openFailed", why))
+                Text(L("inputs.openFailed", AudioSettingsMenu.refusalWords(why)))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

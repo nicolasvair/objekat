@@ -111,6 +111,21 @@ struct Desk {
         var none = L(); var closed = d.cards; closed.output = nil
         check("no card open: nothing can be locked", !none.close(.output, on: closed) && !none.close(.rate, on: closed) && none.isEmpty)
 
+        // What was chosen since, or the card that took over, is learnt at once: the locked input coming back brings back nothing else.
+        d = Desk(); d.input = "mic"; m = AudioMachine(); was = L(); show(L())
+        var li = L(); _ = li.close(.input, on: d.cards); show(li)
+        d.open = "Apollo"; m.learn(from: d.cards, under: was)
+        d.mics = []; d.input = nil; d.settle(li, &m); d.mics = ["mic"]; d.settle(li, &m)
+        check("only the input locked, it leaves and comes back: the output chosen since stays", d.open == "Apollo" && d.input == "mic", "\(d.steps)")
+
+        // The machine's input which IS the output card for now: "the same card", still its choice elsewhere.
+        d = Desk(); m = AudioMachine(); was = L(); d.input = "uid-Old"
+        d.mics.append("uid-Old"); m.learn(from: d.cards, under: was)
+        d.mics.removeLast(); d.open = "Old"; d.input = nil; m.learn(from: d.cards, under: L(output: "Old"))
+        check("the machine's input is not forgotten under a project locked on that card", m.input == "uid-Old")
+        d.open = "Speakers"; m.learn(from: d.cards, under: L(output: "Speakers"))
+        check("but one that is no longer there is", m.input == nil)
+
         // The file.
         let full = L(output: "Apollo", input: .init(uid: nil, name: nil), sampleRate: 44100, bufferSize: 128)
         let back = try! JSONDecoder().decode(L.self, from: JSONEncoder().encode(full))

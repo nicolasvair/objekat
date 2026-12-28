@@ -56,6 +56,7 @@ extension CommandRegistry {
             AudioLockKeeper.shared.noteChosen(byScript: true, bufferOnly: true)
             AudioLockKeeper.shared.noteBuffer(frames)
             engine.setBufferSize(frames)
+            AudioLockKeeper.shared.chosen()
             let settled = await Self.awaitDeviceSettled(from: before)
             return Self.audioStatusPayload(settled: settled)
         }
@@ -75,6 +76,7 @@ extension CommandRegistry {
             let before = AudioDeviceStatus.shared.generation
             try Self.requireCardFree(.rate)
             engine.setSampleRate(hz)
+            AudioLockKeeper.shared.chosen(rate: true)
             let settled = await Self.awaitDeviceSettled(from: before)
             return Self.audioStatusPayload(settled: settled)
         }
@@ -97,7 +99,11 @@ extension CommandRegistry {
             try Self.requireCardFree(.output)
             AudioLockKeeper.shared.noteChosen(byScript: true, bufferOnly: false)
             engine.setOutputDevice(name)
+            AudioLockKeeper.shared.chosen()
             let settled = await Self.awaitDeviceSettled(from: before)
+            guard LaunchArguments.process.noAudio || engine.currentOutputDeviceName() == name else {
+                throw CommandError(code: .invalid_state, message: "'\(name)' does not open")
+            }
             return Self.audioStatusPayload(settled: settled)
         }
 
@@ -131,6 +137,7 @@ extension CommandRegistry {
             let before = AudioDeviceStatus.shared.generation
             let refusal = engine.setInputDevice(uid)
             AudioDeviceStatus.shared.inputAttempt(refusal)
+            AudioLockKeeper.shared.chosen()
             if let why = refusal {
                 throw CommandError(code: .invalid_state, message: why)
             }
@@ -191,7 +198,8 @@ extension CommandRegistry {
                  `--virtual-audio`.
                  """,
                  params: [ParamSpec("present", "bool", "false = unplug, true = plug back."),
-                          ParamSpec("card", "string", required: false, "`input` (the default) or `output`: the second OUTPUT card, `out2:N`.")],
+                          ParamSpec("card", "string", required: false, "`input` (the default) or `output`: the second OUTPUT card, `out2:N`."),
+                          ParamSpec("broken", "bool", required: false, "With `card: output`: listed, and refuses to open, until the next call.")],
                  undo: .none) { p in
             let engine = try CommandContext.shared.requireEngine()
             guard OBJEngineCore.isVirtualAudio() else {
@@ -199,7 +207,9 @@ extension CommandRegistry {
                                    message: "the virtual card is not active (launch with --virtual-audio)")
             }
             let present = try p.bool("present"), output = try p.optionalString("card") == "output"
-            if let why = output ? engine.setVirtualOutputCardPresent(present) : engine.setVirtualInputCardPresent(present) {
+            if output, try p.optionalBool("broken") == true {
+                if let why = engine.breakVirtualOutputCard() { throw CommandError(code: .invalid_state, message: why) }
+            } else if let why = output ? engine.setVirtualOutputCardPresent(present) : engine.setVirtualInputCardPresent(present) {
                 throw CommandError(code: .invalid_state, message: why)
             }
             return JSONValue.fromFoundation(engine.virtualAudioStatus())

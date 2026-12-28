@@ -25,7 +25,12 @@ final class AudioLockKeeper {
     @PerceptionIgnored private var scriptOutput = false
     @PerceptionIgnored private var scriptBuffer = false
     @PerceptionIgnored private var inputsWereOpen = false
+    /// `awaitedOutput` is not plugged; false when it is there and does not open.
+    @PerceptionIgnored private var absent = false
+    /// The card the locked rate and buffer were last put on.
+    @PerceptionIgnored private var onCard: String?
     @PerceptionIgnored private var retries = 0
+    @PerceptionIgnored private var retryToken = 0
     @PerceptionIgnored private var settling = false
     /// The card, its rate or its buffer is about to change: the transport stops. Answers whether it was running.
     @PerceptionIgnored var stopTransport: (() -> Bool)?
@@ -48,20 +53,26 @@ final class AudioLockKeeper {
         guard active else { locks = next; return }
         machine.learn(from: cards(), under: locks)
         if locks != next { locks = next }
+        retries = 0
         settle()
     }
 
     /// The cards of the system have moved. A card that was locked and has gone is waited for; one that was waited for is taken
-    /// again. Nothing else: a rate changed elsewhere is followed, not fought.
+    /// again; the card that took over from another gets the locked rate and buffer. Nothing else: a rate changed elsewhere is
+    /// followed, not fought.
     func cardsMoved(retrying: Bool = false) {
-        guard active, !settling, locks.output != nil || locks.input != nil else { return }
+        guard active, !settling, !locks.isEmpty, engine?.outputCardIsHeld() != true else { return }
         let now = cards()
         let out = AudioLockRules.awaitedOutput(locks, now), input = AudioLockRules.awaitedInput(locks, now)
         let lost = out != nil && awaitedOutput == nil ? out : nil
         if input != nil, awaitedInput == nil { inputsWereOpen = engine?.audioInputsOpen() ?? false }
         // Plugged, but not open: it came back and did not answer yet.
         let closed = retrying && out == nil && locks.output != nil && now.output == nil
-        guard (out != nil) != (awaitedOutput != nil) || (input != nil) != (awaitedInput != nil) || closed else { return }
+        // A card that refuses to open says at each attempt that it has changed: only its coming or going, or the time, tries again.
+        guard (out != nil) != absent || (input != nil) != (awaitedInput != nil) || closed
+            || (now.output != nil && now.output != onCard) else { return }
+        // What was chosen since, or the card that took over, is the machine's: a card coming back changes nothing else.
+        machine.learn(from: now, under: locks)
         let interrupted = lost != nil && stopTransport?() == true
         settle()
         if let lost, interrupted { onCardLost?(lost) }
@@ -108,12 +119,18 @@ final class AudioLockKeeper {
             now = cards()
         }
         let out = AudioLockRules.awaitedOutput(locks, now)
-        // A card that has just come back may refuse to open for a moment: tried again a few times, and waited for meanwhile.
+        absent = out != nil
+        onCard = now.output
+        // A card that has just come back may refuse to open for a moment, and one held by another application for long: tried
+        // again each second, then every five, and waited for meanwhile.
         let refused = out == nil && locks.output != nil && now.output == nil ? locks.output : nil
-        if refused != nil, retries < 5 {
+        retryToken += 1
+        if refused != nil {
             retries += 1
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.cardsMoved(retrying: true) }
-        } else if refused == nil { retries = 0 }
+            DispatchQueue.main.asyncAfter(deadline: .now() + (retries <= 5 ? 1 : 5)) { [weak self, token = retryToken] in
+                if let self, self.retryToken == token { self.cardsMoved(retrying: true) }
+            }
+        } else { retries = 0 }
 
         let input = AudioLockRules.awaitedInput(locks, now)
         if input == nil { inputsWereOpen = false }
@@ -135,6 +152,16 @@ final class AudioLockKeeper {
         if bufferOnly || byScript { scriptBuffer = byScript }
         if !bufferOnly { scriptOutput = byScript }
         OBJEngineCore.noteCardChosen(byScript: byScript, bufferOnly: bufferOnly)
+    }
+
+    /// A choice has just been applied, by the hand or by a script: what is open and not locked is the machine's. The locked rate
+    /// and buffer go to the card just chosen.
+    func chosen(rate: Bool = false) {
+        guard active else { return }
+        let now = cards()
+        if rate, locks.sampleRate == nil, let card = now.output { machine.rates[card] = nil }
+        machine.learn(from: now, under: locks)
+        if !locks.isEmpty, !settling { settle() }
     }
 
     /// A buffer chosen while the project holds the card: it is the machine's choice all the same.
