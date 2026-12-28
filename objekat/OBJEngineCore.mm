@@ -10321,7 +10321,8 @@ static float objDbToLinear(double db) { return (float) std::pow(10.0, db / 20.0)
         if (!t || objPluginTypeKey(*t) != type) continue;
         targets.push_back(kv.first);
     }
-    if (targets.empty()) { _linkStatePending.erase(pk); return pushed; }
+    // Aucune cible n'arrête rien : seule dans son bac, cette instance n'a personne à qui porter son
+    // changement, mais la définition doit savoir qui l'a fait (autorité, plus bas).
 
     juce::AudioPluginInstance& srcPI = *src->getAudioPluginInstance();
     juce::MemoryBlock cur = objReadInstanceState(srcPI);

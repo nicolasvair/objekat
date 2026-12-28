@@ -42,8 +42,9 @@
 }
 - (NSArray<NSString*>*)spread:(oprust::Held&)h how:(oprust::Rack::Push)how {
     NSMutableArray* out = [NSMutableArray array];
-    for (auto& k : _rack->spread(h, how)) [out addObject:rustNS(k)];
-    if (out.count > 0) { _authority[h.group] = h.key; if (_onLinkedPluginStateSynced) _onLinkedPluginStateSynced(rustNS(h.key), out); }
+    bool spoke = false; for (auto& k : _rack->spread(h, how, spoke)) [out addObject:rustNS(k)];
+    if (spoke || out.count > 0) _authority[h.group] = h.key;
+    if (out.count > 0 && _onLinkedPluginStateSynced) _onLinkedPluginStateSynced(rustNS(h.key), out);
     return out;
 }
 
@@ -342,11 +343,15 @@ static NSString* rustSide(int mode) { return @[ @"left", @"left", @"right", @"su
 // MARK: FX links
 
 - (void)setPluginLinkGroup:(NSString*)key groupID:(NSString*)group { if (auto* h = [self held:key]; h && h->group != rustJ(group)) { h->group = rustJ(group); _rack->seed(*h); } }
-- (void)clearPluginLinkGroup:(NSString*)key {
-    auto* h = [self held:key]; if (!h) return; const auto g = h->group; h->group = {};
-    if (_authority.count(g) && _authority[g] == h->key) { _authority.erase(g); for (auto& [k, o] : _rack->all) if (o->group == g) { _authority[g] = k; break; } }
+- (void)clearPluginLinkGroup:(NSString*)key { if (auto* h = [self held:key]) h->group = {}; }
+/// The member that carried the last change. Gone from the bin, one of those left speaks for it: they were given the same. None left (all of
+/// them being rebuilt): it is still that one, which comes back under its key.
+- (NSString*)linkGroupAuthority:(NSString*)group {
+    const auto g = rustJ(group); auto it = _authority.find(g); if (it == _authority.end()) return nil;
+    if (auto h = _rack->find(it->second); h && h->group == g) return rustNS(it->second);
+    for (auto& [k, o] : _rack->all) if (o->group == g) return rustNS(k);
+    return rustNS(it->second);
 }
-- (NSString*)linkGroupAuthority:(NSString*)group { auto it = _authority.find(rustJ(group)); return it == _authority.end() ? nil : rustNS(it->second); }
 - (void)flushLinkedStateSync {
     std::vector<oprust::Rack::Ref> all; for (auto& [k, h] : _rack->all) if (h->group.isNotEmpty() && (h->hand.load() || h->watched || h->seen.getSize() > 0 || _windows.count(k))) all.push_back(h);
     for (auto& h : all) { if (_rack->follow(*h, [self drivenIn:h->key])) _authority[h->group] = h->key; [self spread:*h how:oprust::Rack::Flush]; }
